@@ -495,3 +495,9 @@ Reserved by the coordinator 2026-11-27 after checking main through M558 and the 
 | 560 | admin_step_up_signin_actions | claude/signin-protection-two-step | Reserved; not applied |
 
 Reserved by the coordinator 2026-11-28 (CTO decision D1 for #1175 slice 5) after checking main through M559. None of M554–M559 redefines the step-up CHECK; M553 is its last definition, so M560 carries every M553 value and must apply after M553 (any later migration that redefines the CHECK must include the three new values). #1175 r9, Owner approval 2026-11-27 (stronger sign-in protection: admin clears a sign-in pause, admin removes a lost authenticator, two-step rollout job). Adds only `signin_pause_clear`, `mfa_factor_remove` and `two_step_rollout` to the cumulative `admin_step_up_authorizations_action_type_check`; no table, column, function, grant, RLS policy or trigger changes. Applying it to staging or production needs separate Owner approval, and it must be applied before the app code that uses these actions is deployed.
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 561 | business_phone_changed_at | claude/signin-protection-two-step-5b | Reserved; not applied |
+
+Reserved by the coordinator 2026-11-28 (CTO decision on #1175 slice 5b item 2, option A) after checking main through M560. Adds `businesses.phone_changed_at` (timestamptz, NULL = not known) and a plain SECURITY INVOKER BEFORE UPDATE OF phone trigger, `trg_stamp_business_phone_changed_at`, which stamps it only when the phone really changes (never on INSERT). Restates `guard_server_managed_columns` (last defined in M508, body unchanged) with `phone_changed_at` added, so no client can set it. The stamp trigger fires after the guard by name order. No grant, policy or RLS change. Any later migration that redefines `guard_server_managed_columns` must keep `phone_changed_at`. Applying it to staging or production needs separate Owner approval, before any deploy of #1188 or slice 5b.

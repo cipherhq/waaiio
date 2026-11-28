@@ -22,6 +22,21 @@ export const FACTOR_REMOVED_TEMPLATE = 'waaiio_two_step_removed';
 export const REQUEST_TTL_MS = 24 * 60 * 60_000;
 export const EMAIL_LINK_TTL_MS = 30 * 60_000;
 
+/**
+ * Owner request 2026-11-28 (CTO: build it, 7 days to confirm with the Owner):
+ * a business phone changed within this many days shows a warning on the admin
+ * Sign-in help page, and a no-email request then also needs a fresh identity
+ * check before the authenticator can be removed.
+ */
+export const PHONE_CHANGE_WARNING_DAYS = 7;
+
+/** True when the business phone changed within PHONE_CHANGE_WARNING_DAYS. Unknown (null) is never recent. */
+export function phoneChangedRecently(changedAt: string | null | undefined, now: number = Date.now()): boolean {
+  if (!changedAt) return false;
+  const t = Date.parse(changedAt);
+  return Number.isFinite(t) && now - t < PHONE_CHANGE_WARNING_DAYS * 24 * 60 * 60_000;
+}
+
 export interface RecoveryRequest {
   id: string;
   userId: string;

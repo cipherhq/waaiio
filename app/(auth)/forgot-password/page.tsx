@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
+import { RESET_EMAIL_HANDOFF_KEY } from '@/lib/auth/reset-email-handoff';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -15,6 +16,15 @@ export default function ForgotPasswordPage() {
   // Supabase checks once its own switch is on (§3.1 step 7).
   const { routeMode } = useSigninRouteMode();
   const check = useBotPasses(1, routeMode === true);
+
+  // From the sign-in pause message: the email arrives in session storage (read once), never in the URL.
+  useEffect(() => {
+    try {
+      const handed = sessionStorage.getItem(RESET_EMAIL_HANDOFF_KEY);
+      sessionStorage.removeItem(RESET_EMAIL_HANDOFF_KEY);
+      if (handed) setEmail(handed);
+    } catch { /* storage off */ }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

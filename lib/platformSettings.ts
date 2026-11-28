@@ -73,6 +73,8 @@ export interface PlatformSettings {
   customer_daily_reply_limit_max: number;
   /** Identical messages in a row that still get a reply; later repeats are ignored (default: 3) */
   customer_repeat_message_limit: number;
+  /** #1175 S21: when merchants with an authenticator start being asked for the code (ISO time). Null = not set, so the code step is off. */
+  two_step_start_date: string | null;
 }
 
 // ── Sentinel Utility ──
@@ -134,7 +136,54 @@ function buildFallback(): PlatformSettings {
     customer_daily_reply_limit: 50,
     customer_daily_reply_limit_max: 500,
     customer_repeat_message_limit: 3,
+    two_step_start_date: null,
   };
+}
+
+// ── Two-step start date (#1175 S21) ──
+
+/** Platform setting key for the two-step start date. Written only by the admin rollout route. */
+export const TWO_STEP_START_KEY = 'two_step_start_date';
+
+let twoStepCache: { startsAt: number | null; malformed: boolean; at: number } | null = null;
+const TWO_STEP_CACHE_TTL = 30_000;
+
+/**
+ * Whether merchants with an authenticator must give the code now (S9, S21).
+ * Read with the service client: anon and authenticated users cannot read this
+ * key (M421 policy). Cached 30 seconds per server instance.
+ *
+ * Fails closed: if the read fails, the last known value is used; with none
+ * known, the code step is on. A value that is not a date also counts as on.
+ * Only an absent key (cleared by the admin rollout route) turns it off.
+ */
+export async function isTwoStepRequiredNow(now: number = Date.now()): Promise<boolean> {
+  if (!twoStepCache || now - twoStepCache.at >= TWO_STEP_CACHE_TTL) {
+    try {
+      const { data, error } = await createServiceClient()
+        .from('platform_settings')
+        .select('value')
+        .eq('key', TWO_STEP_START_KEY)
+        .maybeSingle();
+      if (error) throw error;
+      const raw = data?.value;
+      if (raw === undefined || raw === null) {
+        twoStepCache = { startsAt: null, malformed: false, at: now };
+      } else {
+        const t = typeof raw === 'string' ? Date.parse(raw) : NaN;
+        twoStepCache = { startsAt: Number.isFinite(t) ? t : null, malformed: !Number.isFinite(t), at: now };
+      }
+    } catch {
+      if (!twoStepCache) return true;
+    }
+  }
+  if (twoStepCache.malformed) return true;
+  return twoStepCache.startsAt !== null && now >= twoStepCache.startsAt;
+}
+
+/** Clear the two-step cache (after the rollout route writes the key, and in tests). */
+export function invalidateTwoStepCache(): void {
+  twoStepCache = null;
 }
 
 // ── Cache ──
@@ -173,6 +222,7 @@ export async function loadPlatformSettings(
         'contract_signing_hours', 'abuse_cooldown_soft_minutes', 'abuse_cooldown_hard_minutes',
         'payout_verification_limits', 'minimum_bank_transfer', 'signup_open',
         'customer_daily_reply_limit', 'customer_daily_reply_limit_max', 'customer_repeat_message_limit',
+        TWO_STEP_START_KEY,
       ]);
 
     if (error) throw error;
@@ -253,6 +303,9 @@ export async function loadPlatformSettings(
       customer_repeat_message_limit: map.has('customer_repeat_message_limit')
         ? (map.get('customer_repeat_message_limit') as number)
         : fallback.customer_repeat_message_limit,
+      two_step_start_date: typeof map.get(TWO_STEP_START_KEY) === 'string'
+        ? (map.get(TWO_STEP_START_KEY) as string)
+        : fallback.two_step_start_date,
     };
     cacheTime = Date.now();
     return cache;

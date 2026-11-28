@@ -12,7 +12,8 @@ import { readSigninEnv, signinRouteReady } from '@/lib/auth/signin-config';
 import { StoreUnavailableError, clearPause, normaliseEmail } from '@/lib/auth/signin-pause';
 import {
   FACTOR_REMOVED_TEMPLATE, PAUSE_CLEARED_TEMPLATE,
-  RecoveryStoreUnavailable, closeRequest, getRequest, identityChecksReady, listPendingRequests,
+  PHONE_CHANGE_WARNING_DAYS, RecoveryStoreUnavailable, closeRequest, getRequest, identityChecksReady, listPendingRequests,
+  phoneChangedRecently,
 } from '@/lib/auth/two-step-recovery';
 import { NEW_W13_SUBJECT, NEW_W14_SUBJECT, w13Removed, w14PauseCleared } from '@/lib/auth/recovery-messages';
 import { logger } from '@/lib/logger';
@@ -41,6 +42,15 @@ async function tryNotice(send: () => Promise<boolean>): Promise<boolean> {
 }
 const dateParam = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
+/** When the business phone (the earliest business, where the code went) last changed; null = not known (M561). */
+async function businessPhoneChangedAt(service: ReturnType<typeof createServiceClient>, userId: string): Promise<string | null> {
+  const { data, error } = await service
+    .from('businesses').select('phone_changed_at').eq('owner_id', userId)
+    .order('created_at', { ascending: true }).limit(1).maybeSingle();
+  if (error) throw new Error('business unreadable');
+  return (data?.phone_changed_at as string | null | undefined) ?? null;
+}
+
 export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, { status: 204, headers: adminCorsHeaders(request.headers.get('origin'), 'GET, POST, OPTIONS') });
 }
@@ -51,8 +61,11 @@ export async function GET(request: NextRequest) {
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 403, headers: cors });
   try {
     const requests = await listPendingRequests();
+    const service = createServiceClient();
+    const changed = await Promise.all(requests.map(r => businessPhoneChangedAt(service, r.userId)));
     return NextResponse.json({
-      requests: requests.map(r => ({
+      phoneChangeWarningDays: PHONE_CHANGE_WARNING_DAYS,
+      requests: requests.map((r, i) => ({
         requestId: r.id,
         userId: r.userId,
         email: r.email,
@@ -62,11 +75,13 @@ export async function GET(request: NextRequest) {
         codeConfirmed: r.codeConfirmed,
         emailConfirmed: r.emailConfirmed,
         createdAt: new Date(r.createdAt).toISOString(),
+        phoneChangedAt: changed[i],
+        phoneChangedRecently: phoneChangedRecently(changed[i]),
       })),
     }, { headers: { ...cors, 'Cache-Control': 'no-store' } });
-  } catch (err) {
-    if (err instanceof RecoveryStoreUnavailable) return NextResponse.json({ error: 'Recovery requests are unavailable right now.' }, { status: 503, headers: cors });
-    throw err;
+  } catch {
+    // The store or the business lookup is down: same answer either way.
+    return NextResponse.json({ error: 'Recovery requests are unavailable right now.' }, { status: 503, headers: cors });
   }
 }
 
@@ -122,18 +137,25 @@ export async function POST(request: NextRequest) {
       if (isPlatformAdminRole(targetData.user.app_metadata?.role)) return fail('This is a Waaiio admin account. It cannot be changed here.', 403);
       const calledNumber = body.calledNumber === true;
       const activityConfirmed = body.activityConfirmed === true;
+      const freshIdentityCheck = body.freshIdentityCheck === true;
       if (!identityChecksReady(rec)) return fail('The merchant has not finished the identity checks.', 409);
       if (!rec.email && !(calledNumber && activityConfirmed)) {
         return fail('Call the registered number and confirm recent account activity first.', 409);
       }
+      // A recent phone change: the code and the callback went to the new number.
+      const recentPhoneChange = phoneChangedRecently(await businessPhoneChangedAt(service, rec.userId));
+      if (!rec.email && recentPhoneChange && !freshIdentityCheck) {
+        return fail('The business phone changed recently. Do a fresh identity check first.', 409);
+      }
 
-      await consumeStepUp(admin, stepUpId, 'mfa_factor_remove', rec.userId, { requestId: rec.id, calledNumber, activityConfirmed });
+      await consumeStepUp(admin, stepUpId, 'mfa_factor_remove', rec.userId, { requestId: rec.id, calledNumber, activityConfirmed, freshIdentityCheck });
       // The audit stores that the checks were done, never what was discussed.
       const { error: auditError } = await logAdminAudit({
         actorId: admin.userId, action: 'mfa_factor_removed', entityType: 'user', entityId: rec.userId,
         details: {
           request_id: rec.id, has_email: !!rec.email, code_confirmed: rec.codeConfirmed,
           email_confirmed: rec.emailConfirmed, called_number: calledNumber, activity_confirmed: activityConfirmed,
+          phone_changed_recently: recentPhoneChange, fresh_identity_check: freshIdentityCheck,
         },
         ipAddress: request.headers.get('x-real-ip'),
       });

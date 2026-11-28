@@ -13,6 +13,7 @@ let signInResult: { error: { message: string; status?: number; code?: string } |
 let otpResult: { valid: boolean; reason?: string };
 let updateResult: { error: { message: string } | null };
 let limitedResponse: Response | null;
+let sharedStore: object | null = null;
 
 const getUser = vi.fn(async () => getUserResult);
 const updateUser = vi.fn(async (_attrs: { password: string }) => updateResult);
@@ -30,7 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: (url: string, key: string, opts: unknown) => throwawayClient(url, key, opts),
 }));
-vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
+vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => sharedStore,
   rateLimitResponseAsync: (key: string, max: number, win: number) => rateLimit(key, max, win),
 }));
 vi.mock('@/lib/otp-phone-token', () => ({
@@ -41,6 +42,7 @@ vi.mock('@/lib/logger', () => {
   return { logger: { ...ctx, withContext: () => ctx } };
 });
 
+import { afterEach } from 'vitest';
 import { POST } from '@/app/api/account/password/route';
 
 function req(body: unknown) {
@@ -58,7 +60,18 @@ beforeEach(() => {
   updateResult = { error: null };
   limitedResponse = null;
   otpResult = { valid: true };
+  sharedStore = null;
 });
+afterEach(() => vi.unstubAllEnvs());
+
+/** #1175 route mode: every sign-in setting present (D5 applies only then). */
+function routeModeOn() {
+  vi.stubEnv('NEXT_PUBLIC_SIGNIN_TURNSTILE_SITE_KEY', 'k');
+  vi.stubEnv('SIGNIN_TURNSTILE_SECRET_KEY', 's');
+  vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_x');
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
+  sharedStore = {};
+}
 
 describe('POST /api/account/password', () => {
   it('correct current password: confirms it, then updates the password', async () => {
@@ -129,6 +142,28 @@ describe('POST /api/account/password', () => {
     const res = await POST(req({ currentPassword: 'old-secret', newPassword: 'new-secret' }));
     expect(res.status).toBe(200);
     expect(signInWithPassword).toHaveBeenCalledWith({ phone: '2348031234567', password: 'old-secret' });
+  });
+
+  it('D5: in route mode, an account with no email cannot use the current password; it is told to use a WhatsApp code', async () => {
+    routeModeOn();
+    getUserResult = { data: { user: { id: 'user-2', email: null, phone: '2348031234567', phone_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null };
+    const res = await POST(req({ currentPassword: 'old-secret', newPassword: 'new-secret' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: 'Your account has no email, so please confirm with a WhatsApp code to change your password.',
+      code: 'use_whatsapp_code',
+    });
+    expect(signInWithPassword).not.toHaveBeenCalled();
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
+  it('D5: in route mode the same account changes its password with a WhatsApp code', async () => {
+    routeModeOn();
+    getUserResult = { data: { user: { id: 'user-2', email: null, phone: '2348031234567', phone_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null };
+    const res = await POST(req({ otpCode: '123456', challengeId: 'pin-1', newPassword: 'new-secret' }));
+    expect(res.status).toBe(200);
+    expect(verifyPhoneOtp).toHaveBeenCalledWith('+2348031234567', '123456', 'pin-1');
+    expect(updateUser).toHaveBeenCalledWith({ password: 'new-secret' });
   });
 
   it('account with no email or phone: refused, nothing changed', async () => {

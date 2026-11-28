@@ -81,6 +81,7 @@ const CATALOG: Record<string, Entry> = {
   },
   // Path list only, no call.
   'lib/security/firewall-exclusions.ts': { how: 'firewall path list', marker: /\/api\/auth\/otp\/send/, tests: 'firewall-exclusions-list' },
+  'lib/auth/two-step-gate.ts': { how: 'two-step exempt path list (S9)', marker: /'\/api\/auth\/otp\/send': /, tests: 'merchant-aal-gates' },
 };
 
 function walk(dir: string): string[] {
