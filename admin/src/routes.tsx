@@ -26,6 +26,7 @@ import AuditLog from './pages/AuditLog';
 import Passkeys from './pages/Passkeys';
 import Users from './pages/Users';
 import AdminTeam from './pages/AdminTeam';
+import SigninRecovery from './pages/SigninRecovery';
 import Bookings from './pages/Bookings';
 import Orders from './pages/Orders';
 import Payments from './pages/Payments';
@@ -92,6 +93,7 @@ export const router = createBrowserRouter([
       { path: 'users', element: <RoleGuard roles={ADMIN_PERMISSIONS['users']}><Users /></RoleGuard> },
       { path: 'customers', element: <RoleGuard roles={ADMIN_PERMISSIONS['customers']}><Customers /></RoleGuard> },
       { path: 'admin-team', element: <RoleGuard roles={ADMIN_PERMISSIONS['admin-team']}><AdminTeam /></RoleGuard> },
+      { path: 'signin-help', element: <RoleGuard roles={ADMIN_PERMISSIONS['signin-help']}><SigninRecovery /></RoleGuard> },
       // Businesses
       { path: 'businesses', element: <RoleGuard roles={ADMIN_PERMISSIONS['businesses']}><Businesses /></RoleGuard> },
       { path: 'customer-onboarding', element: <RoleGuard roles={ADMIN_PERMISSIONS['customer-onboarding']}><CustomerOnboarding /></RoleGuard> },

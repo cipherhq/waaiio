@@ -96,6 +96,8 @@ const NOT_CUSTOMERS = [
   'app/api/webhooks/stripe-transfer/route.ts',
   'app/api/whatsapp/flow-callback/onboarding.ts',
   'lib/auth/signin-pause-notice.ts', // #1175 W5: merchant and admin sign-in pause notice
+  'app/api/auth/two-step-recovery/route.ts', // #1175 W16: merchant lost-authenticator confirmation link
+  'app/api/admin/signin-recovery/route.ts', // #1175 W13, W14: merchant/admin sign-in recovery notices
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];

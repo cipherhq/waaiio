@@ -45,10 +45,11 @@ export const PASSKEY_WAIVABLE_ACTIONS: ReadonlySet<StepUpAction> = new Set<StepU
   'reseller_payout_generate',
 ]);
 
-/** Approving or removing a passkey always needs an authenticator code. */
+/** Approving or removing a passkey, or removing a merchant's authenticator, always needs an authenticator code. */
 export const TOTP_ONLY_ACTIONS: ReadonlySet<StepUpAction> = new Set<StepUpAction>([
   'passkey_approve',
   'passkey_remove',
+  'mfa_factor_remove',
 ]);
 
 /** Latest passkey verification time (Unix seconds) in this session, if any. */

@@ -13,17 +13,14 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { findAuthUserByEmail } from '@/lib/onboarding/auth-user';
 import { sendEmail } from '@/lib/email/client';
-import { MetaCloudService } from '@/lib/channels/meta-cloud';
-import { withDirectRouteAttempt } from '@/lib/channels/direct-route-attempt';
-import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
+import { sendPlatformTemplate } from './platform-whatsapp';
 import { logger } from '@/lib/logger';
 import { PAUSE_MINUTES } from './signin-config';
 
-const PLACEHOLDER_EMAIL_DOMAIN = '@phone.waaiio.com';
+export const PLACEHOLDER_EMAIL_DOMAIN = '@phone.waaiio.com';
 
 /** Approved in §3.1 step 5. Its body is W11 with [N] = 15; it has no parameters. */
 export const PAUSE_NOTICE_TEMPLATE = 'waaiio_signin_paused';
-const PAUSE_NOTICE_LANGUAGE = 'en';
 
 export const W5_SUBJECT = 'Sign-in to your Waaiio account was paused';
 export const W5_BODY =
@@ -35,38 +32,6 @@ export type PauseNoticeResult = 'email' | 'whatsapp' | 'no_account' | 'no_channe
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-async function sendWhatsAppNotice(phone: string): Promise<boolean> {
-  const supabase = createServiceClient();
-  const to = phone.replace(/\D/g, '');
-  const { data: channel } = isStagingWhatsAppRouting()
-    ? await loadStagingDesignatedChannel(supabase, { credentials: true })
-      .then(row => ({ data: row?.provider === 'meta_cloud' ? row : null }))
-    : await supabase
-      .from('whatsapp_channels')
-      .select('phone_number_id, meta_access_token')
-      .eq('provider', 'meta_cloud')
-      .eq('is_active', true)
-      .eq('channel_type', 'shared')
-      .limit(1)
-      .maybeSingle();
-
-  // The platform channel's own pair, else the env pair (same order as the sign-in code).
-  const useChannel = !!(channel?.phone_number_id && channel?.meta_access_token);
-  const phoneNumberId = useChannel ? channel!.phone_number_id : process.env.META_CLOUD_PHONE_NUMBER_ID;
-  const accessToken = useChannel ? channel!.meta_access_token : process.env.META_CLOUD_ACCESS_TOKEN;
-  if (!phoneNumberId || !accessToken) return false;
-
-  const cloud = new MetaCloudService({ phoneNumberId, accessToken });
-  const result = await withDirectRouteAttempt(supabase, {
-    businessId: null, attemptScope: 'platform', recipientPhone: to,
-    flowType: 'signin-pause-notice', templateName: PAUSE_NOTICE_TEMPLATE,
-  }, async () => {
-    const sent = await cloud.sendTemplate({ to, templateName: PAUSE_NOTICE_TEMPLATE, languageCode: PAUSE_NOTICE_LANGUAGE });
-    return new Response(JSON.stringify({ messages: [{ id: sent.messageId }] }), { status: 200 });
-  });
-  return result.ok;
 }
 
 /** Send the pause notice for this email. Never throws. */
@@ -87,7 +52,7 @@ export async function sendPauseNotice(email: string): Promise<PauseNoticeResult>
 
     const phone = user.phone_confirmed_at ? user.phone : '';
     if (!phone) return 'no_channel';
-    return (await sendWhatsAppNotice(phone)) ? 'whatsapp' : 'failed';
+    return (await sendPlatformTemplate(phone, PAUSE_NOTICE_TEMPLATE, [], 'signin-pause-notice')) ? 'whatsapp' : 'failed';
   } catch (err) {
     logger.warn('[SIGNIN-PAUSE] Notice not sent:', (err as Error)?.name || 'error');
     return 'failed';
