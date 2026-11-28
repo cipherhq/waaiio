@@ -90,4 +90,18 @@ describe('Bookings page — pre-booking answers', () => {
     expect(one['Pre-booking Answers']).toBe('Any dietary needs or allergies?: Nut allergy <script>x</script>; Earlier question: Window seat');
     expect(two['Pre-booking Answers']).toBe('');
   });
+
+  it('#1180 F11: answers keep showing after the question is limited to other booking types', async () => {
+    const before = state.business.metadata;
+    state.business.metadata = { pre_booking_questions: [{ id: 'q_diet', question: 'Any dietary needs or allergies?', required: false, applies_to: ['table_reservation'] } as any] };
+    try {
+      render(<BookingsPage />);
+      fireEvent.click(await screen.findByText('Guest one'));
+      const items = within(await screen.findByTestId('pre-booking-answers')).getAllByRole('listitem').map(li => li.textContent);
+      expect(items[0]).toBe('Any dietary needs or allergies?: Nut allergy <script>x</script>');
+      expect(state.csv.find(r => r.Reference === 'REF-one')['Pre-booking Answers']).toContain('Any dietary needs or allergies?: Nut allergy');
+    } finally {
+      state.business.metadata = before;
+    }
+  });
 });

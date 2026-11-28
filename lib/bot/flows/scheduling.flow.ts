@@ -18,10 +18,10 @@ import type { ChargeOutcome } from '@/lib/payments/saved-payment-adapter';
 import { safeButtons } from './shared/safe-interactive';
 import { createNotification } from './shared/notifications';
 import { getConfirmationMessage } from './shared/templates';
-import { handlePostCompletion } from './shared/post-completion';
+import { handlePostCompletion, mergeBookingMetadata } from './shared/post-completion';
 import { getTermsPrompt, getBusinessTermsUrl } from './shared/terms';
 import { notifyOwnerNewBooking, notifyOwnerNewPayment } from './shared/notify-owner';
-import { preBookingAnswerLines } from '@/lib/bookings/pre-booking-answers';
+import { preBookingAnswerLines, applicablePreBookingQuestions, preBookingTypeFromSession, isRequiredPreBookingQuestion, type PreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import { analyzeReceipt, receiptMatchesExpected } from '@/lib/bot/receipt-ocr';
 import { parseIvePaidInput, isIvePaidInput } from '@/lib/bot/flows/shared/ive-paid-input';
 import { checkBankTransferEligibility, createPendingTransfer, formatBankTransferBlock, submitTransferProof, BANK_ONLY_BUTTONS } from './shared/bank-transfer';
@@ -408,6 +408,27 @@ async function dateHasRoom(ctx: FlowContext, dateStr: string, rows: SlotBookingR
 const MAX_SLOT_TAKEN_RETRIES = 2;
 /** Postback id of the Skip button on optional pre-booking questions. */
 const PBQ_SKIP_ID = 'pbq_skip';
+
+/**
+ * The business's pre-booking questions that apply to this booking's type
+ * (#1180). skipIf, prompt, validate, next and the steps that lead in all use
+ * this one list, so the counter and the position always agree.
+ */
+function applicableBookingQuestions(ctx: FlowContext): PreBookingQuestion[] {
+  const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
+  return applicablePreBookingQuestions(meta.pre_booking_questions, preBookingTypeFromSession(ctx.session.session_data));
+}
+
+/**
+ * Step after guest names / special requests: the questions when one is still
+ * to be asked, otherwise straight to the intake form. Not opening the question
+ * step at all means a flow-editor "Require" row on it cannot stall the
+ * customer when nothing applies (#1180 S9).
+ */
+function stepAfterGuestDetails(ctx: FlowContext): 'pre_booking_questions' | 'intake_form' {
+  const idx = (ctx.session.session_data._pbq_index as number) || 0;
+  return idx < applicableBookingQuestions(ctx).length ? 'pre_booking_questions' : 'intake_form';
+}
 
 /**
  * create_booking was reached while a new time is still to be picked and
@@ -2549,7 +2570,7 @@ export const schedulingFlow: FlowDefinition = {
         // flow-editor "Require" override on it cannot ask them either.
         if (ctx.session.session_data._is_table_reservation !== true) {
           ctx.session.session_data.special_requests = '';
-          return 'pre_booking_questions';
+          return stepAfterGuestDetails(ctx);
         }
         return 'special_requests';
       },
@@ -2619,33 +2640,34 @@ export const schedulingFlow: FlowDefinition = {
         // Free text input
         return { valid: true, data: { special_requests: input } };
       },
-      async next() { return 'pre_booking_questions'; },
+      async next(ctx: FlowContext) { return stepAfterGuestDetails(ctx); },
     },
 
     // ── Pre-Booking Questions (business-defined, self-looping) ──
+    // Only the questions that apply to this booking's type are asked (#1180).
     {
       id: 'pre_booking_questions',
       async skipIf(ctx: FlowContext) {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string; required?: boolean }> | undefined;
-        if (!questions || questions.length === 0) return true;
+        const questions = applicableBookingQuestions(ctx);
+        if (questions.length === 0) return true;
         // Skip if all questions already answered
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
         return idx >= questions.length;
       },
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string; required?: boolean }>;
+        const questions = applicableBookingQuestions(ctx);
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
-        if (!questions || idx >= questions.length) return [];
+        if (idx >= questions.length) return [];
         const q = questions[idx];
         const progress = questions.length > 1 ? ` (${idx + 1}/${questions.length})` : '';
         const body = `📋 ${q.question}${progress}`;
         // Optional questions get a Skip button; typing "skip" still works.
         // A button body is capped at 1024 characters, so a very long question
         // keeps the plain-text hint instead.
-        if (q.required === false && body.length > 1024) {
+        if (!isRequiredPreBookingQuestion(q) && body.length > 1024) {
           return [{ type: 'text', text: `${body}\n\n_Type *skip* to skip this question_` }];
         }
-        if (q.required === false) {
+        if (!isRequiredPreBookingQuestion(q)) {
           return [{
             type: 'buttons',
             body,
@@ -2655,13 +2677,13 @@ export const schedulingFlow: FlowDefinition = {
         return [{ type: 'text', text: body }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string; required?: boolean }>;
+        const questions = applicableBookingQuestions(ctx);
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
-        if (!questions || idx >= questions.length) return { valid: true, data: {} };
+        if (idx >= questions.length) return { valid: true, data: {} };
         const q = questions[idx];
         const answer = input.trim();
         const isSkip = answer === PBQ_SKIP_ID || answer.toLowerCase() === 'skip';
-        if ((!answer || isSkip) && q.required !== false) {
+        if ((!answer || isSkip) && isRequiredPreBookingQuestion(q)) {
           return { valid: false, errorMessage: 'Please answer this question to continue.' };
         }
         // Store answer (a skipped question stores nothing)
@@ -2669,13 +2691,14 @@ export const schedulingFlow: FlowDefinition = {
         if (!isSkip) {
           answers[q.id] = answer;
         }
-        return { valid: true, data: { _pbq_answers: answers, _pbq_index: idx + 1 } };
+        // _pbq_asked: at least one question was asked in this booking, even if all
+        // were skipped. A reschedule then replaces the saved answers (#1180 F10c).
+        return { valid: true, data: { _pbq_answers: answers, _pbq_index: idx + 1, _pbq_asked: true } };
       },
       async next(ctx: FlowContext) {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string }>;
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
         // More questions? Loop back to same step
-        if (questions && idx < questions.length) return 'pre_booking_questions';
+        if (idx < applicableBookingQuestions(ctx).length) return 'pre_booking_questions';
         return 'intake_form';
       },
     },
@@ -3306,6 +3329,24 @@ export const schedulingFlow: FlowDefinition = {
 
           // #963: a pending after-booking form link now lasts until the new start.
           await syncIntakeExpiry(ctx.supabase, ctx.business!.id, rescheduleId);
+
+          // #1180 F10c: questions asked during this reschedule replace the saved
+          // answers as a whole set (a skipped question ends up with no answer).
+          // Nothing asked → the old answers stay. Written only after the new time
+          // is saved; a failed write keeps the new time and the old answers (F10g).
+          if (d._pbq_asked === true) {
+            const asked = applicableBookingQuestions(ctx);
+            const given = (d._pbq_answers as Record<string, string> | undefined) || {};
+            const replacement: Record<string, string> = {};
+            for (const q of asked) {
+              if (typeof given[q.id] === 'string' && given[q.id].trim()) replacement[q.id] = given[q.id];
+            }
+            try {
+              await mergeBookingMetadata(ctx.supabase, rescheduleId, { custom_answers: replacement });
+            } catch (err) {
+              logger.withContext({ op: 'scheduling.reschedule-answers', ...safeLogErrorContext(err) }).error('[SCHEDULING] Saving rescheduled booking answers failed');
+            }
+          }
 
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
           const dateLabel = new Date((d.date as string) + 'T00:00').toLocaleDateString(getLocale(cc), {

@@ -77,9 +77,10 @@ const ADDON_KEYS = ['_available_addons', '_selected_addons'] as const;
 /**
  * Pre-booking question answers and position (scheduling's pre_booking_questions).
  * They belong to one booking: a kept position skips the questions and the kept
- * answers are saved on the next booking.
+ * answers are saved on the next booking. `_pbq_asked` and `_pbq_booking_type`
+ * belong to one reschedule (#1180).
  */
-const PRE_BOOKING_QUESTION_KEYS = ['_pbq_answers', '_pbq_index'] as const;
+const PRE_BOOKING_QUESTION_KEYS = ['_pbq_answers', '_pbq_index', '_pbq_asked', '_pbq_booking_type'] as const;
 
 /** Clear pre-booking question state. Call whenever a new booking starts. */
 export function clearPreBookingQuestionState(sessionData: Record<string, unknown>): void {
