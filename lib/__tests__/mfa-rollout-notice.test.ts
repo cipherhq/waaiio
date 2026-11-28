@@ -45,7 +45,13 @@ function query(table: keyof typeof m.tables) {
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     from: (t: keyof typeof m.tables) => query(t),
-    auth: { admin: { listUsers: async ({ page }: { page: number }) => ({ data: { users: page === 1 ? m.users : [] }, error: null }) } },
+    auth: {
+      admin: {
+        // Like Supabase: the admin user list carries no factors; a single-user read does.
+        listUsers: async () => ({ data: { users: m.users.map(({ factors: _f, ...u }) => u) }, error: null }),
+        getUserById: async (id: string) => ({ data: { user: m.users.find(u => u.id === id) ?? null }, error: null }),
+      },
+    },
   }),
 }));
 vi.mock('@/lib/admin-audit', () => ({
@@ -106,7 +112,7 @@ describe('rollout job (S21, W12)', () => {
   it('tells each enrolled merchant once, by email and WhatsApp, then sets the start date 7 days later at 12:00 UTC', async () => {
     const { runRollout } = await import('@/lib/auth/two-step-rollout');
     const result = await runRollout((await import('@/lib/supabase/service')).createServiceClient() as any, 'admin-1', new Date('2026-11-28T20:00:00Z'));
-    expect(result).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 2, alreadyNotified: 0, failed: 0 });
+    expect(result).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 2, alreadyNotified: 0, failed: 0, unrecorded: 0 });
     const w12 = "From 5 December 2026, Waaiio will ask for the code from your authenticator app when you sign in. Keep your authenticator phone handy. Lost it? Tap 'Lost your phone?' on the sign-in page.";
     expect(m.sendEmail).toHaveBeenCalledTimes(1);
     expect(m.sendEmail).toHaveBeenCalledWith({ to: 'm1@example.com', subject: 'Two-step sign-in is coming to your Waaiio account', html: `<p>${w12}</p>` });
@@ -129,7 +135,7 @@ describe('rollout job (S21, W12)', () => {
     m.users.push(user('m5'));
     m.tables.businesses.push({ owner_id: 'm5', phone: '+1 555 000 0005', created_at: '2026-02-01' });
     const again = await runRollout(svc, 'admin-1', new Date('2026-11-30T09:00:00Z'));
-    expect(again).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 1, alreadyNotified: 2, failed: 0 });
+    expect(again).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 1, alreadyNotified: 2, failed: 0, unrecorded: 0 });
     expect(m.sendTemplate).toHaveBeenCalledTimes(1);
     expect(m.sendTemplate).toHaveBeenCalledWith('+15550000005', 'waaiio_two_step_notice', ['5 December 2026'], 'two-step-rollout');
   });
@@ -137,13 +143,34 @@ describe('rollout job (S21, W12)', () => {
   it('a merchant nobody could reach is counted as failed and not recorded, so the next run tries again', async () => {
     const { runRollout } = await import('@/lib/auth/two-step-rollout');
     const svc = (await import('@/lib/supabase/service')).createServiceClient() as any;
+    m.sendTemplate.mockImplementationOnce(async () => { throw new Error('send gate'); });
+    m.sendEmail.mockResolvedValueOnce({ success: false });
+    expect(await runRollout(svc, 'admin-1', new Date('2026-11-28T09:00:00Z'))).toMatchObject({ notified: 1, failed: 1 });
+    expect(noticeRows().map(r => r.entity_id)).toEqual(['m2']);
+    expect(await runRollout(svc, 'admin-1', new Date('2026-11-29T09:00:00Z'))).toMatchObject({ notified: 1, alreadyNotified: 1, failed: 0, startDate: '2026-12-05T12:00:00.000Z' });
+  });
+
+  it('nobody reachable: the start date is not set (no code step without the notice); the route says so', async () => {
+    const { runRollout, RolloutNobodyReached } = await import('@/lib/auth/two-step-rollout');
+    const svc = (await import('@/lib/supabase/service')).createServiceClient() as any;
     m.users = [user('m1')];
     m.sendEmail.mockResolvedValue({ success: false });
     m.sendTemplate.mockRejectedValue(new Error('send gate'));
-    expect(await runRollout(svc, 'admin-1', new Date('2026-11-28T09:00:00Z'))).toMatchObject({ notified: 0, failed: 1 });
+    await expect(runRollout(svc, 'admin-1', new Date('2026-11-28T09:00:00Z'))).rejects.toBeInstanceOf(RolloutNobodyReached);
     expect(noticeRows()).toEqual([]);
+    expect(m.tables.platform_settings).toEqual([]);
+    const res = await (await route()).POST(post({ action: 'start', stepUpId: 's' }));
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toBe('No merchant could be reached, so the start date was not set. Check the email and WhatsApp settings, then try again.');
+    expect(m.tables.platform_settings).toEqual([]);
     m.sendEmail.mockResolvedValue({ success: true });
-    expect(await runRollout(svc, 'admin-1', new Date('2026-11-29T09:00:00Z'))).toMatchObject({ notified: 1, failed: 0, startDate: '2026-12-05T12:00:00.000Z' });
+  });
+
+  it('a notice sent but not recorded is reported (a rerun would tell that merchant again)', async () => {
+    const { runRollout } = await import('@/lib/auth/two-step-rollout');
+    const svc = (await import('@/lib/supabase/service')).createServiceClient() as any;
+    m.auditFails = true;
+    expect(await runRollout(svc, 'admin-1', new Date('2026-11-28T09:00:00Z'))).toMatchObject({ notified: 2, unrecorded: 2 });
   });
 });
 

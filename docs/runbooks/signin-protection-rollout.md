@@ -98,6 +98,10 @@ Notes for support:
   - The start date is then set to 12:00 UTC, 7 days later.
   - The result shows how many merchants were told and how many could not be reached.
 - Pressing it again later tells only merchants not yet told about that date. It never moves the date.
+- If nobody could be reached (email and WhatsApp both failed for every merchant), the start date is **not** set, and the page says so. Fix the sender settings, then press it again.
+- If the result says some merchants "were told but not recorded", a later press tells them again. Avoid pressing it again unless needed.
+- If the first press fails before the start date is saved and is pressed again on a later day, the new date can differ from the one already sent. Clear and re-run only when needed, and expect those merchants to get a second notice.
+- Each business owner is read one by one, 10 at a time, because the admin user list does not include authenticators. With many merchants this takes longer; one press handles today's numbers.
 - From the start date, those merchants are asked for their authenticator code after a password or WhatsApp-code sign-in. Merchants who turn on two-step later are asked at once. Merchants without two-step see no change, apart from the dismissible Settings reminder (W8).
 - "Lost your phone?" on the code step leads to the lost-phone request, which an admin finishes on the same page (5a).
 - The start date can only be changed on this page. The general platform settings screen refuses it.

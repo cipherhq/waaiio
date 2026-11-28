@@ -41,14 +41,22 @@ export async function readStartDate(service: SupabaseClient): Promise<string | n
   return typeof data?.value === 'string' ? data.value : null;
 }
 
-async function allUsers(service: SupabaseClient): Promise<User[]> {
+/**
+ * Each business owner's user record with its factors. The admin user list
+ * does not include factors, so each owner is read on its own (getUserById
+ * returns them), a few at a time.
+ */
+async function ownersWithFactors(service: SupabaseClient, ownerIds: string[]): Promise<User[]> {
   const out: User[] = [];
-  for (let page = 1; ; page++) {
-    const { data, error } = await service.auth.admin.listUsers({ page, perPage: 1000 });
-    if (error) throw new Error('users unreadable');
-    out.push(...data.users);
-    if (data.users.length < 1000) return out;
+  for (let i = 0; i < ownerIds.length; i += 10) {
+    const batch = await Promise.all(ownerIds.slice(i, i + 10).map(async id => {
+      const { data, error } = await service.auth.admin.getUserById(id);
+      if (error) throw new Error('user unreadable');
+      return data.user;
+    }));
+    for (const u of batch) if (u) out.push(u);
   }
+  return out;
 }
 
 export interface RolloutResult {
@@ -56,6 +64,13 @@ export interface RolloutResult {
   notified: number;
   alreadyNotified: number;
   failed: number;
+  /** Told, but the record of it was not written: a rerun would tell them again. */
+  unrecorded: number;
+}
+
+/** Nobody could be told: the start date is not set, so no one meets the code step without the notice. */
+export class RolloutNobodyReached extends Error {
+  constructor() { super('No merchant could be reached'); this.name = 'RolloutNobodyReached'; }
 }
 
 export async function runRollout(service: SupabaseClient, actorId: string, now = new Date()): Promise<RolloutResult> {
@@ -82,10 +97,10 @@ export async function runRollout(service: SupabaseClient, actorId: string, now =
       .filter(r => r.details?.start_date === startIso).map(r => r.entity_id),
   );
 
-  const result: RolloutResult = { startDate: startIso, notified: 0, alreadyNotified: 0, failed: 0 };
+  const result: RolloutResult = { startDate: startIso, notified: 0, alreadyNotified: 0, failed: 0, unrecorded: 0 };
   const text = w12RolloutNotice(dateText);
-  for (const user of await allUsers(service)) {
-    if (!hasVerifiedTotp(user) || isPlatformAdminRole(user.app_metadata?.role) || !businessPhone.has(user.id)) continue;
+  for (const user of await ownersWithFactors(service, [...businessPhone.keys()])) {
+    if (!hasVerifiedTotp(user) || isPlatformAdminRole(user.app_metadata?.role)) continue;
     if (told.has(user.id)) { result.alreadyNotified++; continue; }
 
     const email = (user.email || '').toLowerCase();
@@ -107,8 +122,13 @@ export async function runRollout(service: SupabaseClient, actorId: string, now =
       actorId, action: NOTICE_SENT_ACTION, entityType: 'user', entityId: user.id,
       details: { start_date: startIso, email: byEmail, whatsapp: byWhatsApp },
     });
-    if (error) logger.warn('[TWO-STEP-ROLLOUT] Notice record not written');
     result.notified++;
+    if (error) { logger.warn('[TWO-STEP-ROLLOUT] Notice record not written'); result.unrecorded++; }
+  }
+
+  // Merchants to tell, and none told now or before: do not arm the date.
+  if (!existing && result.failed > 0 && result.notified === 0 && result.alreadyNotified === 0) {
+    throw new RolloutNobodyReached();
   }
 
   // §3.1 step 11: the start date is set after the notices go out.

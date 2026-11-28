@@ -12,7 +12,9 @@
   - Only the new admin rollout route can set or clear it; the general settings route refuses the key.
 - **Rollout job (S21, W12):** on the admin Sign-in help page, "Send notice and set start date" (fresh step-up, `two_step_rollout`) sends W12 by email and WhatsApp to every merchant with an authenticator.
   - It then sets the start date to 12:00 UTC, 7 days later.
+  - Each business owner is read with `getUserById`, because the admin user list carries no factors.
   - One audit row per merchant (`two_step_notice_sent`) records who was told, so a rerun tells nobody twice and never moves the date.
+  - If nobody could be reached, the start date is not set.
   - "Clear start date" turns the code step off.
 - **W8 reminder (F12):** merchants without two-step see a dismissible dashboard reminder linking to Settings > Account. The dismissal is stored in `user_metadata` as a UI preference only (D4); a test checks nothing else reads it.
 - **Phone-only password change (D5):** in route mode, an account with no email changes its password with a WhatsApp code only. The server refuses the current-password path, and Settings shows only the code option.

@@ -4,7 +4,7 @@ import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { createServiceClient } from '@/lib/supabase/service';
-import { clearStartDate, notifiedCount, readStartDate, runRollout } from '@/lib/auth/two-step-rollout';
+import { RolloutNobodyReached, clearStartDate, notifiedCount, readStartDate, runRollout } from '@/lib/auth/two-step-rollout';
 import { logger } from '@/lib/logger';
 
 /**
@@ -74,6 +74,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result, { headers: cors });
   } catch (err) {
     if (err instanceof StepUpError) return fail(err.message, 403);
+    if (err instanceof RolloutNobodyReached) {
+      return fail('No merchant could be reached, so the start date was not set. Check the email and WhatsApp settings, then try again.', 502);
+    }
     logger.error('[ADMIN-TWO-STEP-ROLLOUT] Failed');
     return fail('The rollout did not finish. Notices already sent are recorded; run it again to continue.', 500);
   }

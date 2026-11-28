@@ -139,7 +139,8 @@ export default function SigninRecovery() {
       actionType: 'two_step_rollout', targetId: 'platform', params: { action: 'start' },
       description: 'Send the two-step notice and set the start date',
       endpoint: '/api/admin/two-step-rollout', body: { action: 'start' },
-      success: (d) => `Notice sent to ${d.notified ?? 0} merchant(s) (${d.alreadyNotified ?? 0} already told, ${d.failed ?? 0} could not be reached). The code step starts on ${startText(String(d.startDate))}.`,
+      success: (d) => `Notice sent to ${d.notified ?? 0} merchant(s) (${d.alreadyNotified ?? 0} already told, ${d.failed ?? 0} could not be reached). The code step starts on ${startText(String(d.startDate))}.`
+        + (Number(d.unrecorded) > 0 ? ` ${d.unrecorded} were told but not recorded, so running it again would tell them again.` : ''),
     });
   }
 
