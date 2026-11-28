@@ -1,3 +1,205 @@
+## 2026-11-28 — Special requests asked only for table and section reservations
+
+- The WhatsApp booking question "Any special requests?" (Settings → Business → Special Requests) is now asked only for table and section reservations, and only when the merchant has switched it on. Appointments, classes and other scheduling bookings never see it, even with the switch on, the older `require_special_requests` flag, or a flow-editor "Require" override on the step. File: `lib/bot/flows/scheduling.flow.ts` (`collect_guest_names.next()` routes non-table bookings past the step; `special_requests.skipIf()` checks `_is_table_reservation`).
+- An answer left in the session from an earlier table booking is cleared for a later non-table booking, so it is not saved on the wrong booking.
+- Settings → Business → Special Requests now says "Asked only for table and section reservations" and shows OFF when the merchant never saved it, matching the bot (before, it showed ON while the bot did not ask, and saving untouched turned it on). The switch now has an accessible name and switch role. File: `app/dashboard/settings/tabs/BusinessTab.tsx`.
+- Owner request and decisions 2026-11-28 (stays question and party RSVP dietary question unchanged).
+- Tests: `app/dashboard/settings/tabs/__tests__/business-tab-special-requests-table-only.test.tsx` (rendered Settings: label, OFF when never saved, legacy flag, save keeps off / stores on); `lib/__tests__/special-requests-table-only.test.ts` (real FlowExecutor + real scheduling flow: table and section asked when on, skipped when off or never saved, answer saved; appointment never asked with switch on, legacy flag or Require override).
+- Could break: a non-table scheduling merchant who relied on special requests no longer gets them; saved answers on past bookings are unchanged. A merchant whose switch was never saved now sees it OFF; nothing changes for their customers. The stays/property flow's own special-requests question and merchant-typed pre-booking questions are not changed.
+
+## 2026-11-28 — Stronger sign-in protection, slice 3: Waaiio sign-in route, pause and notices (#1175)
+
+**What changed:**
+- New route `/api/auth/sign-in` for merchant email sign-in (`/login`) and admin sign-in (admin site `/login`). It runs these steps in order:
+  1. checks the sign-in bot pass itself, with the sign-in widget's secret (fail closed);
+  2. checks the account's pause;
+  3. signs in with a single-purpose Supabase client, using the secret API key and the person's address from Vercel's trusted header in `Sb-Forwarded-For`;
+  4. counts wrong passwords.
+- **Pause:** 5 wrong passwords within 15 minutes pause password sign-in for that account for 15 minutes, and the page shows W2.
+  - One notice goes out per pause: W5 by email, or W11 on WhatsApp (template `waaiio_signin_paused`) for accounts with no real email.
+  - A failed notice send is retried by the next attempt during the pause, at most 3 times per pause.
+  - An email with no account gets no notice.
+  - 20 wrong passwords from one address within 15 minutes give W6 for that address for 15 minutes. Supabase's own rate-limit answer is also shown as W6.
+- **Store:** pause state is kept only in the shared store, under keyed hashes. A brief store outage lets sign-in continue without the pause and alerts Sentry.
+- **Reset:** a successful password reset ends the pause, through `/api/auth/sign-in/clear-pause` (C4).
+- **Modes:**
+  - Merchant mode accepts JSON from the main-site origin only and writes the session into cookies.
+  - Admin mode accepts allow-listed admin origins only (no localhost in production), sets no main-site cookie, and returns the session. The admin two-step and passkey steps then run unchanged.
+  - Every response is no-store.
+- **Pages:** both sign-in pages show the bot check (new `components/auth/SignInBotCheck.tsx`, plus its admin twin). The button stays disabled until the check passes. A failed check (including one that fails on its first try) or an expired one shows W1. A check that does not load, or a fresh pass that does not arrive within 10 seconds of a submit, shows W9 with "Try again".
+- **Code limits from slice 1:** their store keys become keyed hashes once `SUPABASE_SECRET_KEY` exists.
+
+**Route mode** is on only when all of these settings exist on that environment:
+- `NEXT_PUBLIC_SIGNIN_TURNSTILE_SITE_KEY` (and `VITE_SIGNIN_TURNSTILE_SITE_KEY` for the admin build);
+- `SIGNIN_TURNSTILE_SECRET_KEY`;
+- `SUPABASE_SECRET_KEY`;
+- the Upstash store.
+
+These are #1175 §3.1 steps 2, 3 and 4. Until they all exist, both pages keep today's direct sign-in. `SIGNIN_CAPTCHA_FORWARD=true` turns on the S5 fallback, which forwards a second pass to Supabase.
+
+**Files:**
+- New: `app/api/auth/sign-in/route.ts`, `app/api/auth/sign-in/clear-pause/route.ts`, `lib/auth/{signin-config,signin-pause,signin-pause-notice,password-signin,signin-messages}.ts`, `components/auth/SignInBotCheck.tsx`, `admin/src/lib/signinRoute.ts`, `admin/src/components/SignInBotCheck.tsx`.
+- Changed: `app/(auth)/login/page.tsx`, `app/(auth)/reset-password/page.tsx`, `admin/src/pages/Login.tsx`, `app/form/[token]/TurnstileWidget.tsx` (optional `action` prop, default unchanged), `lib/onboarding/auth-user.ts` (adds `findAuthUserByEmail`), `lib/brute-force.ts`, `.env.example`, `admin/.env.example`.
+- Tests: `signin-route-pause`, `signin-route-origin`, `pause-clear-route`, `pause-notify`, `signin-captcha-ui`, `admin/src/__tests__/login-captcha-ui`, plus helper `lib/__tests__/helpers/fake-upstash.ts`.
+
+**Affects:** merchant email sign-in and admin sign-in, once route mode is on. WhatsApp-code sign-in, sign-up, forgot password, activation, claim-credit, the Settings re-check and payouts move in slice 4. Customers, payments, webhooks, cron and WhatsApp routing are not affected.
+
+**What could break:**
+- Whether Supabase skips its own bot check for requests made with the secret key, and whether it accepts `Sb-Forwarded-For`, are UNVERIFIED. Both are checked on staging before §3.1 step 7.
+- The W11 template must be approved (step 5) before WhatsApp pause notices can be delivered.
+
+## 2026-11-28 — Stronger sign-in protection, slice 4: bot check and route on the remaining sign-in paths (#1175)
+
+**What changed (route mode only, i.e. once #1175 §3.1 steps 2, 3 and 4 exist):**
+
+- **Sign-up** (`/get-started`): one press now makes two checked calls, and each gets its own fresh pass without the person doing anything (F1).
+  - The existing-account check goes through `/api/auth/sign-in`, so it counts toward a pause (F8).
+  - Supabase sign-up gets the second pass as `captchaToken`.
+  - On staging, the sign-in after the staging account is created goes through the route with the second pass.
+- **Forgot password:** the reset request sends its pass as `captchaToken`.
+- **WhatsApp-code request:** `/api/auth/otp/send` requires a sign-in pass before a code is sent (Q1 A). This covers the login phone tab, claim-credit and the Settings change-password code.
+- **WhatsApp-code sign-in** (`/api/auth/otp/verify`): no temporary password any more. The account is signed in with a server-issued one-time sign-in (admin magic-link token, verified on the cookie client, C1 A). A password pause does not stop it (F5), and the account's own password is left as it is. The signed-in account must be the one the confirmed-phone rule selected (otherwise it is signed out and refused). An account's email is used only when it is confirmed; otherwise the account moves to its phone email as before, and a failed move stops the sign-in.
+- **Password re-checks** (F4):
+  - These go through the shared helper: the Settings re-check box (new route mode `recheck`), payout set-up and disconnect, and Settings change-password with the current password.
+  - The pass, the pause and the count all apply.
+  - No new session is kept, so the current session and its two-step level are unchanged (S9).
+  - They are refused with W2 during a pause.
+- **Activation:** the page shows the check, and `/api/onboarding/activate-admin-invite` verifies the pass.
+- **W6** is now "Too many attempts. Please wait a few minutes and try again." (Owner, 2026-11-28).
+- A notice-retry counter left without an expiry gets one.
+
+**Before route mode** every path keeps today's behaviour, including the WhatsApp-code temporary password.
+
+**Files:**
+- New: `lib/auth/{password-recheck,one-time-signin,signin-bot-pass}.ts`, `components/auth/{useSigninRouteMode.ts,BotPasses.tsx}`.
+- Changed pages: `app/(auth)/login/page.tsx`, `app/(auth)/forgot-password/page.tsx`, `app/activate/page.tsx`, `app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/{StepAuth.tsx,types.ts}`, `app/dashboard/claim-credit/page.tsx`, `app/dashboard/payouts/page.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `components/dashboard/ReAuthModal.tsx`.
+- Changed routes: `app/api/auth/sign-in/route.ts`, `app/api/auth/otp/send/route.ts`, `app/api/auth/otp/verify/route.ts`, `app/api/payouts/{setup,disconnect}/route.ts`, `app/api/account/password/route.ts`, `app/api/onboarding/activate-admin-invite/route.ts`.
+- Changed helpers: `lib/auth/{password-signin,signin-pause,signin-messages}.ts`.
+- New tests: `signup-captcha-two-calls`, `otp-verify-captcha`, `payout-reauth-captcha`, `reauth-aal-keep`, `signin-other-pages-ui`, `auth-captcha-callsites`, plus helper `lib/__tests__/helpers/fake-turnstile.ts`.
+- Existing tests: rate-limit mocks gained `getSharedRedis` (the routes now ask it whether route mode is on).
+
+**Affects:** merchant sign-up, password reset requests, WhatsApp-code sign-in and code requests, claim-credit, activation, the Settings re-check and change-password, and payout set-up and disconnect, all in route mode. Customer pages, payments, webhooks and cron are not affected.
+
+**What could break:** `generateLink` and `verifyOtp` with a magic-link token on the cookie client is UNVERIFIED on staging. It must be checked there before §3.1 step 7, alongside Supabase skipping its own check for the secret key.
+
+## 2026-11-28 — Pre-booking questions on the website booking page (#1180, slice 2 of 2)
+
+- The public booking page (`/b/{slug}`) now asks the business's pre-booking questions on the Details step, under the heading "Questions from {business name}", with the same per-type rule as the WhatsApp bot: Services, Classes or Appointments, decided by one shared helper on the page and on the server. Required questions have the red `*`, optional ones say "(optional)"; answers are multi-line, up to 4,096 characters. Continue is blocked while a required question is empty ("Please answer this question."). Typed answers are kept on Back and on a failed submit; picking another item keeps only the answers that still apply. With no question that applies, the page is unchanged. Files: `app/b/[slug]/BookingForm.tsx`, `app/b/[slug]/page.tsx`.
+- The page reads only the questions key of the business metadata on the server and passes the browser only id, question, required and applies_to (`businesses_public` is unchanged). Services now carry `is_class` so class questions apply to class items.
+- `POST /api/bookings/public/create` accepts `answers` and `required_shown`. It works out the item's type itself and refuses with 409 `questions_changed` ("{business name} has just updated its booking questions. Please refresh the page and fill in the form again.", shown with a "Refresh page" button) only when a required question that applies is one the page did not show as required; nothing is created then. Every required question that applies must have a non-blank answer, and answers are at most 4,096 characters (400 with the question id; the page returns to Details and shows it under that question). Answers to deleted or non-applying questions are ignored. Answers are merged into `bookings.metadata.custom_answers` (same shape as the bot) after the slot and amount checks; a failed save keeps the booking. File: `app/api/bookings/public/create/route.ts`.
+- Shared helpers added to `lib/bookings/pre-booking-answers.ts` (`publicPreBookingQuestions`, `preBookingTypeForWebItem`, `checkWebPreBookingAnswers`).
+- No migration, grant, policy, new endpoint or payment change. Rate limit, email code check and customer block on the route are unchanged.
+- Tests: `app/api/bookings/__tests__/public-create-pre-booking.test.ts` (route handler), `app/b/[slug]/__tests__/booking-form-pre-booking.test.tsx` (rendered form), `app/b/[slug]/__tests__/page-pre-booking-questions.test.tsx` (page props).
+- Could break: a booking page that was already open at release, for an item that now has a required question, shows the refresh message once (accepted by the Owner). A merchant changing a question from optional to required while a customer fills in the form makes that customer refresh.
+
+## 2026-11-28 — Pre-booking questions per booking type: Settings and WhatsApp bot (#1180, slice 1 of 2)
+
+- Settings → Bot & Booking → Pre-Booking Questions: each question now has "Ask for:" with "All booking types" (default) or "Only these:" and ticks for Services, Classes, Appointments and Tables & Sections. Only the types the business has turned on are shown, under the business's own bot-menu name when set. With one type or none, no choice is shown. Saving "Only these" with nothing ticked is refused ("Pick at least one booking type, or choose All booking types."). Ticks for a type that is turned off are kept. "All booking types" is saved with no `applies_to`, exactly like questions saved before. File: `app/dashboard/settings/tabs/BusinessTab.tsx`.
+- New shared rule in `lib/bookings/pre-booking-answers.ts`: optional `applies_to` on each question (missing or null = every type), plus the booking-type helpers used by Settings and the bot (the website slice will use the same helpers).
+- WhatsApp bot: only the questions that apply to the booking's type are asked, and "(n/m)" counts only those. When none apply, the customer goes straight on and the question step is not opened, so a flow-editor "Require" row cannot stall them. File: `lib/bot/flows/scheduling.flow.ts` (`pre_booking_questions`, `collect_guest_names.next()`, `special_requests.next()`).
+- Reschedule from "my bookings": question progress left in the session is cleared, the booking type is read from the booking row (appointment, class session or class service, else services), and the questions are asked again. After the new time is saved, the answers given replace the booking's saved answers as a whole set (a skipped question ends with no answer). If no question was asked, the old answers stay. If the reschedule fails, nothing is written; if only the answer save fails, the new time stands and the failure is logged. Files: `lib/bot/handlers/my-bookings.ts`, `lib/bot/flows/scheduling.flow.ts` (reschedule branch, reuses `mergeBookingMetadata` from #1183), `lib/bot/flows/shared/capability-transition.ts` (two new session keys cleared with the others).
+- No migration, grant, policy or payment change. Dashboard reschedule, display, CSV export, owner alert, Special Requests (#1179), the stays question and RSVP "Ask Dietary" are unchanged.
+- Tests: `lib/bookings/__tests__/pre-booking-answers.test.ts` (extended), `app/dashboard/settings/tabs/__tests__/business-tab-pre-booking-types.test.tsx` (rendered Settings), `lib/bot/flows/__tests__/pre-booking-questions-by-type.test.ts` (real FlowExecutor per type), `lib/bot/__tests__/reschedule-pre-booking-answers.test.ts` (handler + real FlowExecutor reschedule), `lib/__tests__/dashboard-reschedule-keeps-answers-1180.test.ts`, `lib/__tests__/owner-alert-applicable-answers-1180.test.ts` (owner alert), `app/dashboard/reservations/__tests__/pre-booking-answers.test.tsx` (extended).
+- Could break: a merchant who limits a question to some types stops seeing it asked for the others (intended). A customer rescheduling now has their saved answers replaced by the new ones. Website bookings are not changed in this slice (they still ask no questions).
+
+## 2026-11-28 — Flow editor branch rules work in the bot
+
+- The bot now reads branch rules the way the dashboard flow editor saves them (`{ field, operator, value, targetStepId }`) and still reads the older nested shape (`{ condition: { field, op, value }, next_step }`). Before, any rule saved by the editor made the step throw after the customer's reply was saved, so the customer stayed stuck on that step. File: `lib/bot/step-overrides.ts` (`evaluateBranchConditions`, `BranchCondition` type).
+- Malformed rules, rules with an empty field or target, and unknown operators are skipped instead of throwing. A rule only jumps to a target that is a real step of the flow the rule was saved for; anything else falls through to the step's normal next step, so a bad target can no longer end the session or leave the flow. File: `lib/bot/flows/executor.ts` (branch evaluation before `step.next()`).
+- No change to the flow editor page or the database. Production had no saved rules, so no data change was needed.
+- Tests: `lib/bot/__tests__/step-overrides-branch-conditions.test.ts` (both shapes, every operator, malformed rows, empty field/target, unknown target, null or missing session values); `lib/__tests__/executor-branch-conditions.test.ts` (real FlowExecutor + real scheduling flow, rules loaded through `loadOverrides` from a mock Supabase: editor rule routes to its target, no-match / malformed / unknown or other-flow target fall through to the default next step without throwing or ending the session).
+- Could break: a merchant rule whose target is a step id from a different flow no longer jumps there (it falls through to the normal next step). Rules are evaluated against the flow whose overrides were loaded for the current step.
+
+## 2026-11-28 — Reviews step no longer wipes a booking's saved details
+
+- When Reviews (`feedback`) was on, the step that runs after a booking completes replaced the whole `bookings.metadata` with `{ feedback_requested, completed_at }`. That erased the customer's pre-booking answers (`custom_answers`), a table booking's `duration_minutes`, the price/promo record (`scheduling_authority_604`) and the table offer (`table_offer`). It now merges its two keys into the existing metadata. File: `lib/bot/flows/shared/post-completion.ts` (new `mergeBookingMetadata`).
+- The merge reads `metadata, updated_at`, writes the merged object only where `updated_at` is unchanged (the `update_bookings_updated_at` trigger moves it on every update), and retries up to 3 times, so a write landing in between is not lost. No migration.
+- Affects every caller of `handlePostCompletion` with a booking: WhatsApp scheduling and reservation flows, paid-booking confirmation (`send-confirmation.ts`, `feedback_marker` effect), check-out status change, and external bookings. The order path (`orders`) is unchanged. Reviews behaviour itself (what is written, when the review request is sent) is unchanged.
+- Found by the #1180 requirements investigation (Q8); Owner approved "Fix it first" on 2026-11-28.
+- Tests: `lib/__tests__/post-completion-feedback-metadata-merge.test.ts` (real `handlePostCompletion`, stateful bookings fake: saved details survive on the bot and paid paths, a concurrent write survives, the Reviews marker is still written, Reviews off / queue reference / order path unchanged). 4 of its 7 tests fail at the previous code.
+- Could break: if three writes in a row land between the read and the update, the Reviews marker is not written and a warning is logged (as for any failed marker write before). Details already erased from past bookings cannot be recovered by this change.
+
+## 2026-11-27 — Stronger sign-in protection, slice 1: shared counting for code limits (#1175)
+
+**What changed:**
+- `lib/brute-force.ts` counts wrong-code attempts in the shared Upstash store when it is configured, so every server sees the same counts.
+  - Without the store, it counts per server as before.
+  - If the store is unreachable, it falls back per server and alerts Sentry. A lock recorded on this server while the store refused writes is still enforced when the store serves reads again.
+- Merchant sign-in codes, customer checkout codes and contract-signing codes are now counted separately. Before, one address count was shared by all three.
+- The numbers are unchanged: 5 failures give a 15-minute wait, and 20 per address give 30 minutes.
+- Store keys hold a hash, never a phone number, email or token.
+- Lock log lines no longer include the identifier.
+- `checkBruteForce`, `recordFailure` and `clearFailures` are now async and take a scope.
+- `lib/rate-limit.ts` exports `getSharedRedis()`.
+- `verifyTurnstileToken` gains an optional `{ secret }` option for a later sign-in widget. When it is given, only that secret is used, even if it is unset (it never falls back to the forms secret). Public forms and demo-request are unchanged.
+- New `lib/security/firewall-exclusions.ts` is the planned firewall path list, with a catalog test against `app/api`.
+
+**Files:**
+- `lib/brute-force.ts`, `lib/rate-limit.ts`, `lib/security/turnstile.ts`, `lib/security/firewall-exclusions.ts`.
+- `app/api/auth/otp/send`, `app/api/auth/otp/verify`, `app/api/auth/email-otp`, `app/api/contracts/otp/verify`, `app/api/trial-credit/claim`.
+- Tests: `lib/__tests__/brute-force-shared.test.ts`, `lib/__tests__/firewall-exclusions-list.test.ts`, `lib/__tests__/turnstile-secret-override.test.ts`; `trial-credit-claim.test.ts` mock signature.
+
+**Affects:** merchant WhatsApp-code sign-in, the claim-credit code, customer booking and ticket email codes, and contract-signing codes. All responses and messages are the same.
+
+**Owner step:** none to deploy. Counts become shared once the Upstash store is connected (#1175 §3.1 step 3).
+
+**What could break:** a caller that forgets `await` would read a Promise as "not blocked". All five callers await, and `tsc` checks the type. An Upstash outage logs and alerts but never blocks a request.
+
+## 2026-11-27 — Stronger sign-in protection, slice 2: stronger new passwords (#1175)
+
+**What changed:**
+- New merchant passwords need at least 8 characters (was 6). Each page states the rule before the merchant types: "Use at least 8 characters." (W3).
+- When Supabase refuses a password that appears on breach lists, the page shows W4 in plain words instead of the raw error.
+- The rule and its wording live in one file, `lib/password-policy.ts`, used by every place a merchant sets a password:
+  - sign-up;
+  - staging sign-up;
+  - set new password;
+  - account activation;
+  - Settings > change password, both the form and `/api/account/password` (on top of #1176);
+  - WhatsApp onboarding.
+- **WhatsApp onboarding (Q13 A):**
+  - The Flow's owner-details "Next" now asks Waaiio to check the length, and stays on that screen with W3 if the password is too short. The Flow now also declares `data_api_version` and `routing_model`, which endpoint Flows need.
+  - At the end, a new account whose password is refused gets a WhatsApp message (W3, or W4 for a breach-list refusal) with a link to finish at waaiio.com/get-started. No account is created.
+  - An existing auth account keeps today's path. Whether an account exists is decided by the auth record, not the profile row. A breach-list refusal never attaches the business to an existing profile.
+- The sign-up and Settings password error boxes are now announced to screen readers (`role="alert"`).
+- Existing passwords are untouched (F7): sign-in, WhatsApp-code sign-in, and the existing-account check on sign-up all still accept older, shorter passwords.
+
+**Files:**
+- New: `lib/password-policy.ts`.
+- Pages: `app/(auth)/reset-password/page.tsx`, `app/activate/page.tsx`, `app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/StepAuth.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`.
+- Routes: `app/api/account/password/route.ts`, `app/api/auth/staging-signup/route.ts`, `app/api/whatsapp/flow-callback/onboarding.ts`, `app/api/whatsapp/flow-data/onboarding.ts`.
+- Flow: `lib/whatsapp-flows/onboarding-flow.json`.
+- New tests: `password-policy-ui`, `password-policy-routes`, `flow-onboarding-password`.
+- Updated tests for the new wording: `account-tab-password-change`, `staging-signup-route-449`, `staging-signup-invite-wizard`.
+
+**Affects:** merchants choosing a new password. Customers, payments, webhooks, cron and WhatsApp routing are not affected.
+
+**Owner steps (after this is live):**
+- Republish the onboarding Flow to Meta (#1175 §3.1 step 5). Until then the published Flow has no screen check, and a short password is caught at the end instead.
+- Set the Supabase minimum to 8 and turn on leaked-password protection (§3.1 step 8). Until then Supabase accepts 6 or more, so only Waaiio's 8-character check applies, and breach-list refusals do not happen yet.
+
+**What could break:**
+- The Flow JSON change has not been checked by Meta's Flow validator yet. Republish it on staging first.
+- A merchant who types a 6–7 character password on sign-up for a new email now sees W3 instead of an account being created. That is intended.
+
+## 2026-11-27 — Settings: confirm it's you before changing the password
+
+- **What changed:**
+  - Settings > Change Password now goes through a new `POST /api/account/password` route, which confirms it's really the account owner before setting the new password.
+  - The owner confirms in one of two ways (Owner decision 2026-11-27):
+    - **Current password:** checked with a throwaway sign-in (the same pattern as payout setup), so the user's own session is not rotated.
+    - **WhatsApp code:** for accounts with a confirmed WhatsApp number, "Use a WhatsApp code instead" sends a code with the existing login code system. The route checks it against the account's own confirmed number, never a number sent by the browser. This is for people who sign in with a WhatsApp code, because that sign-in sets the account password to a random value.
+  - Attempts are limited to 5 per user per 15 minutes.
+  - A wrong password shows "Current password is incorrect." If Supabase can't check the password (for example it's busy), the message asks the user to try again instead of saying the password is wrong.
+  - The 6-character minimum is unchanged.
+- **Files:**
+  - `app/api/account/password/route.ts` (new)
+  - `app/dashboard/settings/tabs/AccountTab.tsx`
+  - `lib/__tests__/account-password-route.test.ts` (new)
+  - `app/dashboard/settings/tabs/__tests__/account-tab-password-change.test.tsx` (new)
+- **What it affects:** Only the Settings password change. Sign-in, WhatsApp-code sign-in, forgot password, reset password and email change are unchanged.
+- **What could break:** Each WhatsApp code sent is a paid message, the same as a login code. Supabase sign-in limits for the account also apply to the password check.
+
 ## 2026-11-27 — Internal template routes: accept the service token in the Authorization header only
 
 **What changed**
