@@ -95,6 +95,7 @@ const NOT_CUSTOMERS = [
   'app/api/webhooks/paystack-transfer/route.ts',
   'app/api/webhooks/stripe-transfer/route.ts',
   'app/api/whatsapp/flow-callback/onboarding.ts',
+  'lib/auth/signin-pause-notice.ts', // #1175 W5: merchant and admin sign-in pause notice
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];
