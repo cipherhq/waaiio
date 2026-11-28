@@ -32,6 +32,9 @@ const CATALOG: Record<string, Entry> = {
     tests: 'admin login-captcha-ui',
   },
   'app/get-started/OnboardingWizard.tsx': {
+    // Its handleSendOtp (WhatsApp-code request) is not rendered anywhere
+    // (StepAuth has no phone form), so it sends no pass; if it is ever wired
+    // up it must take a pass like the login phone tab.
     how: 'route mode: existing-account check and staging sign-in through the route; sign-up with its own pass',
     marker: /captchaToken: secondPasses\[0\]/,
     tests: 'signup-captcha-two-calls',

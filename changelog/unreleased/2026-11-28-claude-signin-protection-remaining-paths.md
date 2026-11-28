@@ -8,7 +8,7 @@
   - On staging, the sign-in after the staging account is created goes through the route with the second pass.
 - **Forgot password:** the reset request sends its pass as `captchaToken`.
 - **WhatsApp-code request:** `/api/auth/otp/send` requires a sign-in pass before a code is sent (Q1 A). This covers the login phone tab, claim-credit and the Settings change-password code.
-- **WhatsApp-code sign-in** (`/api/auth/otp/verify`): no temporary password any more. The account is signed in with a server-issued one-time sign-in (admin magic-link token, verified on the cookie client, C1 A). A password pause does not stop it (F5), and the account's own password is left as it is.
+- **WhatsApp-code sign-in** (`/api/auth/otp/verify`): no temporary password any more. The account is signed in with a server-issued one-time sign-in (admin magic-link token, verified on the cookie client, C1 A). A password pause does not stop it (F5), and the account's own password is left as it is. The signed-in account must be the one the confirmed-phone rule selected (otherwise it is signed out and refused). An account's email is used only when it is confirmed; otherwise the account moves to its phone email as before, and a failed move stops the sign-in.
 - **Password re-checks** (F4):
   - These go through the shared helper: the Settings re-check box (new route mode `recheck`), payout set-up and disconnect, and Settings change-password with the current password.
   - The pass, the pause and the count all apply.

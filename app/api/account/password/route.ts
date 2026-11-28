@@ -72,6 +72,8 @@ export async function POST(request: NextRequest) {
     }
     // #1175 F4: in route mode, the shared sign-in helper (bot pass, pause,
     // count; no new session). Before route mode, the throwaway check below.
+    // A phone-only account (no email) keeps the throwaway check in both
+    // modes: the helper and the pause are keyed by email.
     const rechecked = identity.email
       ? await recheckPassword({
         email: identity.email,

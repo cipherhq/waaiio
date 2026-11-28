@@ -16,11 +16,18 @@ const fake = createFakeUpstash();
 const m = vi.hoisted(() => ({
   storeOn: true,
   profiles: [] as Array<{ id: string; phone: string; first_name: string | null }>,
-  authUsers: [] as Array<{ id: string; phone: string; email: string; phone_confirmed_at?: string | null }>,
-  updateUserById: vi.fn(async () => ({ data: {}, error: null })),
-  createUser: vi.fn(async (attrs: Record<string, unknown>) => ({ data: { user: { id: 'new-user', email: attrs.email } }, error: null })),
-  generateLink: vi.fn(async ({ email }: { email: string }) => ({ data: { properties: { hashed_token: `hash-${email}` } }, error: null })),
-  verifyOtp: vi.fn(async () => ({ data: { session: {} }, error: null })),
+  authUsers: [] as Array<{ id: string; phone: string; email: string; phone_confirmed_at?: string | null; email_confirmed_at?: string | null }>,
+  /** Which account owns each email (as Supabase would resolve a magic link). */
+  emailOwner: new Map<string, string>(),
+  updateUserById: vi.fn(async (_id: string, _attrs: Record<string, unknown>) => ({ data: {}, error: null as null | { message: string } })),
+  createUser: vi.fn(async (attrs: Record<string, unknown>) => { m.emailOwner.set(String(attrs.email), 'new-user'); return { data: { user: { id: 'new-user', email: attrs.email } }, error: null }; }),
+  generateLink: vi.fn(async ({ email }: { email: string }) => ({
+    data: { properties: { hashed_token: `hash-${email}` }, user: { id: m.emailOwner.get(email) ?? 'nobody' } }, error: null,
+  })),
+  verifyOtp: vi.fn(async ({ token_hash }: { token_hash: string }) => ({
+    data: { session: {}, user: { id: m.emailOwner.get(token_hash.replace(/^hash-/, '')) ?? 'nobody' } }, error: null,
+  })),
+  cookieSignOut: vi.fn(async () => ({ error: null })),
   signInWithPassword: vi.fn(async () => ({ error: null })),
   orchestrate: vi.fn(async () => ({ sent: true, deliveryPath: 'primary', waMessageId: 'wamid' })),
 }));
@@ -55,7 +62,7 @@ vi.mock('@/lib/supabase/service', () => ({
   }),
 }));
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({ auth: { signInWithPassword: m.signInWithPassword, verifyOtp: m.verifyOtp } }),
+  createClient: async () => ({ auth: { signInWithPassword: m.signInWithPassword, verifyOtp: m.verifyOtp, signOut: m.cookieSignOut } }),
 }));
 vi.mock('@/lib/otp-phone-token', () => ({
   verifyPhoneOtp: vi.fn(async () => ({ valid: true })),
@@ -101,6 +108,14 @@ beforeEach(() => {
   m.storeOn = true;
   m.profiles = [];
   m.authUsers = [];
+  m.emailOwner = new Map([['owner@example.com', 'owner'], ['2348011112222@phone.waaiio.com', 'owner']]);
+  m.updateUserById.mockImplementation(async () => ({ data: {}, error: null }));
+  m.generateLink.mockImplementation(async ({ email }: { email: string }) => ({
+    data: { properties: { hashed_token: `hash-${email}` }, user: { id: m.emailOwner.get(email) ?? 'nobody' } }, error: null,
+  }));
+  m.verifyOtp.mockImplementation(async ({ token_hash }: { token_hash: string }) => ({
+    data: { session: {}, user: { id: m.emailOwner.get(token_hash.replace(/^hash-/, '')) ?? 'nobody' } }, error: null,
+  }));
   vi.stubGlobal('fetch', siteverify);
   routeModeEnv(true);
 });
@@ -138,7 +153,7 @@ describe('WhatsApp-code sign-in (otp/verify)', () => {
 
   it('route mode, existing account: one-time sign-in on its email; no temporary password is set', async () => {
     m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
-    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: CONFIRMED }];
     const { verify } = await load();
     const res = await verify(post('http://localhost/api/auth/otp/verify', verifyBody));
     expect(res.status).toBe(200);
@@ -153,7 +168,7 @@ describe('WhatsApp-code sign-in (otp/verify)', () => {
 
   it('route mode: works while the account’s password sign-in is paused (F5)', async () => {
     m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
-    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: CONFIRMED }];
     const { pauseKeys } = await import('@/lib/auth/signin-pause');
     await fake.redis.set(pauseKeys('sb_secret_x', 'owner@example.com').pause, '1', { px: 15 * 60_000 });
     const { verify } = await load();
@@ -182,17 +197,59 @@ describe('WhatsApp-code sign-in (otp/verify)', () => {
 
   it('route mode: a one-time sign-in that cannot be issued fails closed', async () => {
     m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
-    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: CONFIRMED }];
     m.generateLink.mockResolvedValue({ data: { properties: { hashed_token: '' } }, error: { message: 'no' } } as never);
     const { verify } = await load();
     expect((await verify(post('http://localhost/api/auth/otp/verify', verifyBody))).status).toBe(500);
     expect(m.verifyOtp).not.toHaveBeenCalled();
   });
 
+  it('route mode: an unconfirmed email is never used; the account is moved to its phone email as before', async () => {
+    m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'unproved@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: null }];
+    m.emailOwner.set('unproved@example.com', 'owner');
+    const { verify } = await load();
+    expect((await verify(post('http://localhost/api/auth/otp/verify', verifyBody))).status).toBe(200);
+    expect(m.generateLink).not.toHaveBeenCalledWith({ type: 'magiclink', email: 'unproved@example.com' });
+    expect(m.updateUserById).toHaveBeenCalledWith('owner', { email: '2348011112222@phone.waaiio.com', email_confirm: true });
+    expect(m.generateLink).toHaveBeenCalledWith({ type: 'magiclink', email: '2348011112222@phone.waaiio.com' });
+  });
+
+  it('route mode: if the phone email cannot be given to the account, it fails closed and signs nobody in', async () => {
+    m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: '', phone_confirmed_at: CONFIRMED }];
+    m.emailOwner.set('2348011112222@phone.waaiio.com', 'someone-else');
+    m.updateUserById.mockImplementation(async (_id: string, attrs: Record<string, unknown>) =>
+      ('email' in attrs ? { data: {}, error: { message: 'email already registered' } } : { data: {}, error: null }));
+    const { verify } = await load();
+    expect((await verify(post('http://localhost/api/auth/otp/verify', verifyBody))).status).toBe(500);
+    expect(m.generateLink).not.toHaveBeenCalled();
+    expect(m.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('route mode: a one-time sign-in issued for another account is refused before it is used', async () => {
+    m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: CONFIRMED }];
+    m.emailOwner.set('owner@example.com', 'someone-else');
+    m.emailOwner.set('2348011112222@phone.waaiio.com', 'someone-else');
+    const { verify } = await load();
+    expect((await verify(post('http://localhost/api/auth/otp/verify', verifyBody))).status).toBe(500);
+    expect(m.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('route mode: if the signed-in account is not the selected one, it is signed out and refused', async () => {
+    m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: CONFIRMED }];
+    m.verifyOtp.mockResolvedValue({ data: { session: {}, user: { id: 'someone-else' } }, error: null } as never);
+    const { verify } = await load();
+    expect((await verify(post('http://localhost/api/auth/otp/verify', verifyBody))).status).toBe(500);
+    expect(m.cookieSignOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
   it('before route mode: today’s temporary-password path is unchanged', async () => {
     routeModeEnv(false);
     m.profiles = [{ id: 'owner', phone: PHONE, first_name: 'Ada' }];
-    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED }];
+    m.authUsers = [{ id: 'owner', phone: '2348011112222', email: 'owner@example.com', phone_confirmed_at: CONFIRMED, email_confirmed_at: CONFIRMED }];
     const { verify } = await load();
     expect((await verify(post('http://localhost/api/auth/otp/verify', verifyBody))).status).toBe(200);
     expect(m.updateUserById).toHaveBeenCalledWith('owner', expect.objectContaining({ password: 'temp-password' }));

@@ -13,6 +13,9 @@ export default function ActivateAdminInvitePage() {
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Once the password is saved, a retry (for example after a refused check)
+  // does not save it again.
+  const [passwordSaved, setPasswordSaved] = useState(false);
   // #1175 F1: in route mode activation shows the sign-in bot check; the
   // activation route verifies the pass.
   const { routeMode } = useSigninRouteMode();
@@ -26,8 +29,11 @@ export default function ActivateAdminInvitePage() {
     setLoading(true);
     setError('');
     const supabase = createClient();
-    const { error: passwordError } = await supabase.auth.updateUser({ password });
-    if (passwordError) { setError(weakPasswordMessage(passwordError) ?? passwordError.message); setLoading(false); return; }
+    if (!passwordSaved) {
+      const { error: passwordError } = await supabase.auth.updateUser({ password });
+      if (passwordError) { setError(weakPasswordMessage(passwordError) ?? passwordError.message); setLoading(false); return; }
+      setPasswordSaved(true);
+    }
     const consent = await fetch('/api/account/consent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketing_emails: false, analytics: false, ai_processing: true, terms_accepted: true }) });
     if (!consent.ok) { setError('Your password was saved, but consent could not be recorded. Please retry.'); setLoading(false); return; }
     const [captchaToken] = check.take();

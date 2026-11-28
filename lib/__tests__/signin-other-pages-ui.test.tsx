@@ -36,20 +36,22 @@ vi.mock('@/lib/supabase/client', () => ({
 }));
 
 let ready = true;
-const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+const defaultFetch = async (url: string, init?: RequestInit) => {
   if (url === '/api/auth/sign-in' && init?.method === 'GET') return new Response(JSON.stringify({ ready, forwardCaptcha: false }));
   if (url === '/api/auth/otp/send') return new Response(JSON.stringify({ pin_id: 'pin-1' }), { status: 200 });
   if (url === '/api/trial-credit/claim') return new Response(JSON.stringify({ ok: true }), { status: 200 });
   if (url.startsWith('/api/trial-credit/status')) return new Response(JSON.stringify({}), { status: 200 });
   if (url === '/api/onboarding/activate-admin-invite') return new Response(JSON.stringify({ error: 'stop here' }), { status: 400 });
   return new Response('{}', { status: 200 });
-});
+};
+const fetchMock = vi.fn(defaultFetch);
 let ts: ReturnType<typeof installFakeTurnstile>;
 
 beforeEach(() => {
   vi.clearAllMocks();
   ready = true;
   ts = installFakeTurnstile();
+  fetchMock.mockImplementation(defaultFetch);
   vi.stubGlobal('fetch', fetchMock);
   vi.stubEnv('NEXT_PUBLIC_SIGNIN_TURNSTILE_SITE_KEY', 'signin-site-key');
 });
@@ -133,6 +135,23 @@ describe('account activation', () => {
     act(() => ts.widgets[0].callback('activate-pass'));
     fireEvent.click(button());
     await waitFor(() => expect(bodyOf('/api/onboarding/activate-admin-invite')).toEqual({ captchaToken: 'activate-pass' }));
+  });
+
+  it('a retry after a refused pass does not save the password again', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth/sign-in' && init?.method === 'GET') return new Response(JSON.stringify({ ready: true, forwardCaptcha: false }));
+      if (url === '/api/onboarding/activate-admin-invite') return new Response(JSON.stringify({ error: 'Please complete the security check and try again.' }), { status: 403 });
+      return new Response('{}', { status: 200 });
+    });
+    await renderAndFill();
+    await waitFor(() => expect(ts.api.render).toHaveBeenCalled());
+    act(() => ts.widgets[0].callback('pass-1'));
+    fireEvent.click(button());
+    expect(await screen.findByText('Please complete the security check and try again.')).toBeTruthy();
+    act(() => ts.widgets[0].callback('pass-2'));
+    fireEvent.click(button());
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => u === '/api/onboarding/activate-admin-invite')).toHaveLength(2));
+    expect(m.updateUser).toHaveBeenCalledTimes(1);
   });
 
   it('before route mode: no check; the activation request carries no pass', async () => {
