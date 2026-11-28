@@ -141,3 +141,81 @@ export function bookingCustomAnswers(metadata: unknown): unknown {
 export function preBookingAnswersText(lines: PreBookingAnswerLine[]): string {
   return lines.map(l => `${l.label}: ${l.answer}`).join('; ');
 }
+
+// ── Website booking page (#1180 F14–F21, S11–S14) ──
+
+/** Longest answer the website accepts for one question. */
+export const PRE_BOOKING_ANSWER_MAX = 4096;
+export const PRE_BOOKING_ANSWER_REQUIRED_ERROR = 'Please answer this question.';
+export const PRE_BOOKING_ANSWER_TOO_LONG_ERROR = 'Please keep your answer to 4,096 characters or fewer.';
+
+/** What the website page receives for each question: these four fields and nothing else (S11). */
+export interface PublicPreBookingQuestion {
+  id: string;
+  question: string;
+  required: boolean;
+  applies_to: PreBookingType[] | null;
+}
+
+/** Projects stored questions to the public fields. A missing or bad value means no questions. */
+export function publicPreBookingQuestions(raw: unknown): PublicPreBookingQuestion[] {
+  return readPreBookingQuestions(raw).map(q => ({
+    id: q.id,
+    question: q.question,
+    required: isRequiredPreBookingQuestion(q),
+    applies_to: Array.isArray(q.applies_to) ? q.applies_to.filter(isPreBookingType) : null,
+  }));
+}
+
+/**
+ * Booking type of an item booked on the website (S12/S14): appointments, else
+ * class services, else services. The page and the create route both call this.
+ */
+export function preBookingTypeForWebItem(item: { isAppointment: boolean; isClass: boolean }): PreBookingType {
+  if (item.isAppointment) return 'appointment';
+  if (item.isClass) return 'class_booking';
+  return 'scheduling';
+}
+
+export type WebPreBookingCheck =
+  | { ok: true; answers: Record<string, string> }
+  | { ok: false; code: 'questions_changed' }
+  | { ok: false; code: 'answer_required' | 'answer_too_long' | 'answer_invalid'; questionId: string };
+
+/**
+ * Server check of a website booking's answers (S12, F20).
+ * R = the current questions that apply to this booking and are required.
+ * - an id in R the page did not show as required → questions_changed (W1);
+ * - otherwise every id in R needs a non-blank answer;
+ * - answers are trimmed strings of at most 4,096 characters;
+ * - keys that are not current applicable questions are ignored.
+ * Returns the answers to save (applicable, non-blank), keyed by question id.
+ */
+export function checkWebPreBookingAnswers(
+  rawQuestions: unknown,
+  type: PreBookingType,
+  answers: unknown,
+  requiredShown: unknown,
+): WebPreBookingCheck {
+  const applicable = applicablePreBookingQuestions(rawQuestions, type);
+  const shown = new Set(Array.isArray(requiredShown) ? requiredShown.filter((id): id is string => typeof id === 'string') : []);
+  const required = applicable.filter(isRequiredPreBookingQuestion);
+  if (required.some(q => !shown.has(q.id))) return { ok: false, code: 'questions_changed' };
+
+  const given = answers && typeof answers === 'object' && !Array.isArray(answers) ? answers as Record<string, unknown> : {};
+  const toSave: Record<string, string> = {};
+  for (const q of applicable) {
+    const value = Object.prototype.hasOwnProperty.call(given, q.id) ? given[q.id] : undefined;
+    if (value !== undefined && value !== null && typeof value !== 'string') {
+      return { ok: false, code: 'answer_invalid', questionId: q.id };
+    }
+    const text = typeof value === 'string' ? value.trim() : '';
+    if (text.length > PRE_BOOKING_ANSWER_MAX) return { ok: false, code: 'answer_too_long', questionId: q.id };
+    if (!text) {
+      if (isRequiredPreBookingQuestion(q)) return { ok: false, code: 'answer_required', questionId: q.id };
+      continue;
+    }
+    toSave[q.id] = text;
+  }
+  return { ok: true, answers: toSave };
+}

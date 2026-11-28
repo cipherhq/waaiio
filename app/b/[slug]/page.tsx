@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { queryBusinessesPublic } from '@/lib/supabase/safe-view-query';
+import { createServiceClient } from '@/lib/supabase/service';
+import { publicPreBookingQuestions, type PublicPreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import BookingForm from './BookingForm';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
 
@@ -39,6 +41,25 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
+/**
+ * #1180 S11: the business's pre-booking questions for the booking page. Reads only
+ * the questions key of businesses.metadata on the server and passes on only
+ * id, question, required and applies_to. Any failure means no questions.
+ */
+async function loadPublicPreBookingQuestions(businessId: string): Promise<PublicPreBookingQuestion[]> {
+  try {
+    const { data, error } = await createServiceClient()
+      .from('businesses')
+      .select('pre_booking_questions:metadata->pre_booking_questions')
+      .eq('id', businessId)
+      .maybeSingle();
+    if (error || !data) return [];
+    return publicPreBookingQuestions((data as { pre_booking_questions?: unknown }).pre_booking_questions);
+  } catch {
+    return [];
+  }
+}
+
 export default async function PublicBookingPage({ params }: PageProps) {
   const { slug } = await params;
   const supabase = await createClient();
@@ -62,17 +83,18 @@ export default async function PublicBookingPage({ params }: PageProps) {
     );
   }
 
-  const [{ data: services }, { data: appointments }] = await Promise.all([
+  const [{ data: services }, { data: appointments }, preBookingQuestions] = await Promise.all([
     supabase
       .from('services')
       .select(
-        'id, name, description, price, deposit_amount, duration_minutes, buffer_minutes, max_capacity, image_url, metadata, intake_form_id',
+        'id, name, description, price, deposit_amount, duration_minutes, buffer_minutes, max_capacity, image_url, metadata, intake_form_id, is_class',
       )
       .eq('business_id', business.id)
       .eq('is_active', true)
       .order('sort_order'),
     // Use public-safe RPC — does NOT expose staff_ids, auto_approve, metadata, etc.
     supabase.rpc('get_active_appointments_public', { p_business_id: business.id }),
+    loadPublicPreBookingQuestions(business.id),
   ]);
 
   const serializedServices = (services || []).map((s) => ({
@@ -85,6 +107,8 @@ export default async function PublicBookingPage({ params }: PageProps) {
     image_url: s.image_url,
     is_dropoff: (s.metadata as Record<string, unknown>)?.is_dropoff === true,
     is_appointment: false,
+    // #1180 S14: class services get class questions, decided by the shared helper.
+    is_class: (s as { is_class?: boolean | null }).is_class === true,
     // #963: a linked client intake form makes the phone number required.
     has_form: !!s.intake_form_id,
   }));
@@ -133,6 +157,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
         country_code: business.country_code,
       }}
       services={allBookableItems}
+      preBookingQuestions={preBookingQuestions}
     />
     </>
   );

@@ -9,6 +9,8 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { deliverAfterBookingIntake, findWebIntake, linkIntakeToBooking, toE164, webBeforeBookingForm } from '@/lib/intake/send';
 import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
 import { markBookingEmailVerified } from '@/lib/customer-email-proof';
+import { checkWebPreBookingAnswers, preBookingTypeForWebItem, PRE_BOOKING_ANSWER_REQUIRED_ERROR, PRE_BOOKING_ANSWER_TOO_LONG_ERROR } from '@/lib/bookings/pre-booking-answers';
+import { mergeBookingMetadata } from '@/lib/bot/flows/shared/post-completion';
 
 /**
  * POST /api/bookings/public/create
@@ -36,6 +38,8 @@ export async function POST(request: NextRequest) {
       classSessionId,
       expectedTerms, preview,
       intakeId,
+      answers,
+      required_shown: requiredShown,
     } = body as {
       businessSlug: string;
       serviceId?: string;
@@ -51,6 +55,10 @@ export async function POST(request: NextRequest) {
       preview?: boolean;
       expectedTerms?: { price: number; deposit: number; country: string; quantity: number; tax_snapshot?: unknown };
       intakeId?: string;
+      /** #1180: pre-booking answers keyed by question id. */
+      answers?: unknown;
+      /** #1180: ids of the questions the page showed as required. */
+      required_shown?: unknown;
     };
 
     // Basic validation — exactly one of serviceId or appointmentId required
@@ -137,6 +145,7 @@ export async function POST(request: NextRequest) {
     let itemRequiresStaff = false;
     let itemStaffIds: string[] = [];
     let itemIntakeFormId: string | null = null;
+    let itemIsClass = false;
     const isAppointmentBooking = !!appointmentId;
 
     if (appointmentId) {
@@ -165,7 +174,7 @@ export async function POST(request: NextRequest) {
     } else {
       const { data: service, error: svcError } = await supabase
         .from('services')
-        .select('id, name, price, deposit_amount, duration_minutes, buffer_minutes, max_capacity, metadata, requires_staff, staff_ids, intake_form_id')
+        .select('id, name, price, deposit_amount, duration_minutes, buffer_minutes, max_capacity, metadata, requires_staff, staff_ids, intake_form_id, is_class')
         .eq('id', serviceId!)
         .eq('business_id', business.id)
         .eq('is_active', true)
@@ -186,6 +195,7 @@ export async function POST(request: NextRequest) {
       itemRequiresStaff = service.requires_staff ?? false;
       itemStaffIds = (service.staff_ids as string[]) || [];
       itemIntakeFormId = (service.intake_form_id as string | null) || null;
+      itemIsClass = (service as { is_class?: boolean | null }).is_class === true;
     }
 
     const currentTerms = { price: itemPrice, deposit: configuredDeposit, country: business.country_code, quantity: partySize };
@@ -197,6 +207,28 @@ export async function POST(request: NextRequest) {
         || expectedTerms.price !== currentTerms.price || expectedTerms.deposit !== currentTerms.deposit
         || expectedTerms.country !== currentTerms.country || expectedTerms.quantity !== partySize) {
       return NextResponse.json({ code: 'terms_changed', error: 'Booking terms changed. Review the current price and confirm again.', currentTerms, taxQuote }, { status: 409 });
+    }
+
+    // #1180 S12: pre-booking questions. The type comes from the item itself, with the
+    // same helper the page uses. Nothing is created when this check refuses.
+    const answerCheck = checkWebPreBookingAnswers(
+      (business.metadata as Record<string, unknown> | null)?.pre_booking_questions,
+      preBookingTypeForWebItem({ isAppointment: isAppointmentBooking, isClass: itemIsClass }),
+      answers,
+      requiredShown,
+    );
+    if (!answerCheck.ok) {
+      if (answerCheck.code === 'questions_changed') {
+        return NextResponse.json({
+          code: 'questions_changed',
+          error: `${business.name} has just updated its booking questions. Please refresh the page and fill in the form again.`,
+        }, { status: 409 });
+      }
+      return NextResponse.json({
+        code: answerCheck.code,
+        questionId: answerCheck.questionId,
+        error: answerCheck.code === 'answer_too_long' ? PRE_BOOKING_ANSWER_TOO_LONG_ERROR : PRE_BOOKING_ANSWER_REQUIRED_ERROR,
+      }, { status: 400 });
     }
 
     // Class XOR validation
@@ -416,6 +448,16 @@ export async function POST(request: NextRequest) {
 
     if (!isSafePurchaseAmount(slotResult.committed_deposit) || !isSafePurchaseAmount(slotResult.committed_total) || slotResult.committed_total < slotResult.committed_deposit) {
       return NextResponse.json({ error: 'Committed booking terms unavailable' }, { status: 503 });
+    }
+
+    // #1180 F19: answers saved with the booking, in the same place and shape as the bot's.
+    // Merged into metadata (never replaced); a failed save keeps the booking.
+    if (Object.keys(answerCheck.answers).length > 0) {
+      try {
+        await mergeBookingMetadata(supabase, slotResult.booking_id, { custom_answers: answerCheck.answers });
+      } catch (answerErr) {
+        logger.withContext({ op: 'public-booking.answers', ...safeLogErrorContext(answerErr) }).error('[PUBLIC_BOOKING] Saving pre-booking answers failed');
+      }
     }
 
     // #1166 S1(b): the guest email on this booking was proved with a code.
