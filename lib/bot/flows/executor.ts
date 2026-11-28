@@ -898,7 +898,11 @@ export class FlowExecutor {
     // ── Branch conditions: check override-based branching before default next() ──
     let nextStepId: string | null = null;
     if (override?.branchConditions && override.branchConditions.length > 0) {
-      nextStepId = evaluateBranchConditions(override.branchConditions, session.session_data);
+      // Only jump to a real step of the flow these overrides belong to; anything
+      // else falls through to step.next() instead of ending the session.
+      const branchFlow = getExtendedFlowDefinition(resolvedFlowType);
+      nextStepId = evaluateBranchConditions(override.branchConditions, session.session_data,
+        target => !!branchFlow?.steps.some(s => s.id === target));
     }
     // Fall through to default next() if no branch matched
     if (!nextStepId) {
