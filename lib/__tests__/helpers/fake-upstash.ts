@@ -1,6 +1,6 @@
 /**
  * In-memory stand-in for the @upstash/redis client methods Waaiio uses
- * (get, set with px/nx, del, incr, pexpire, pttl, multi). Expiry follows
+ * (get, set with px/nx, del, incr, pexpire, pttl, sadd/smembers/srem, multi). Expiry follows
  * Date.now(), so fake timers work. Shared across module instances when the
  * same object is returned from a mocked getSharedRedis().
  */
@@ -34,7 +34,14 @@ export function createFakeUpstash() {
     return 1;
   };
   const redis = {
-    async get(k: string) { guard('get'); const e = live(k); return e ? Number(e.value) : null; },
+    // Like Upstash: numbers come back as numbers, other values as strings.
+    async get(k: string) {
+      guard('get');
+      const e = live(k);
+      if (!e) return null;
+      const n = Number(e.value);
+      return e.value.trim() !== '' && Number.isFinite(n) ? n : e.value;
+    },
     async set(k: string, v: string, opts?: { px?: number; nx?: boolean }) {
       guard('set');
       if (opts?.nx && live(k)) return null;
@@ -45,6 +52,21 @@ export function createFakeUpstash() {
     async incr(k: string) { guard('incr'); return incr(k); },
     async pexpire(k: string, ms: number) { guard('pexpire'); return pexpire(k, ms); },
     async pttl(k: string) { guard('pttl'); const e = live(k); if (!e) return -2; return e.expiresAt === null ? -1 : e.expiresAt - Date.now(); },
+    async sadd(k: string, ...members: string[]) {
+      guard('sadd');
+      const set = new Set<string>(JSON.parse(live(k)?.value || '[]'));
+      members.forEach(m => set.add(m));
+      data.set(k, { value: JSON.stringify([...set]), expiresAt: live(k)?.expiresAt ?? null });
+      return members.length;
+    },
+    async smembers(k: string) { guard('smembers'); return JSON.parse(live(k)?.value || '[]') as string[]; },
+    async srem(k: string, ...members: string[]) {
+      guard('srem');
+      const set = new Set<string>(JSON.parse(live(k)?.value || '[]'));
+      members.forEach(m => set.delete(m));
+      data.set(k, { value: JSON.stringify([...set]), expiresAt: live(k)?.expiresAt ?? null });
+      return members.length;
+    },
     multi() {
       const ops: Array<() => number> = [];
       const tx = {

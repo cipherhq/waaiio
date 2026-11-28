@@ -166,7 +166,8 @@ describe('pause notice', () => {
     for (let i = 0; i < 5; i++) await POST(attempt('2348011112222@phone.waaiio.com', 'wrong'));
     expect(m.sendEmail).not.toHaveBeenCalled();
     expect(meta.sendTemplate).toHaveBeenCalledTimes(1);
-    expect(meta.sendTemplate).toHaveBeenCalledWith({ to: '2348011112222', templateName: 'waaiio_signin_paused', languageCode: 'en' });
+    expect(meta.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: '2348011112222', templateName: 'waaiio_signin_paused', languageCode: 'en' }));
+    expect((meta.sendTemplate.mock.calls[0] as unknown as [{ components: unknown[] }])[0].components).toEqual([]);
     expect(meta.attempts[0]).toMatchObject({ businessId: null, attemptScope: 'platform', flowType: 'signin-pause-notice' });
   });
 
