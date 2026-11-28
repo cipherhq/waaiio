@@ -140,7 +140,8 @@ export default function SigninRecovery() {
       description: 'Send the two-step notice and set the start date',
       endpoint: '/api/admin/two-step-rollout', body: { action: 'start' },
       success: (d) => `Notice sent to ${d.notified ?? 0} merchant(s) (${d.alreadyNotified ?? 0} already told, ${d.failed ?? 0} could not be reached). The code step starts on ${startText(String(d.startDate))}.`
-        + (Number(d.unrecorded) > 0 ? ` ${d.unrecorded} were told but not recorded, so running it again would tell them again.` : ''),
+        + (Number(d.unrecorded) > 0 ? ` ${d.unrecorded} were told but not recorded, so running it again would tell them again.` : '')
+        + (Number(d.unreadable) > 0 ? ` ${d.unreadable} owner account(s) could not be read.` : ''),
     });
   }
 
@@ -200,13 +201,13 @@ export default function SigninRecovery() {
                 return (
                   <tr key={row.requestId} className="border-t border-gray-100 align-top">
                     <td id={`signin-account-${row.requestId}`} className="py-2">{row.email || 'No email'}</td>
-                    <td>
+                    <td id={`signin-business-${row.requestId}`}>
                       {row.businessName || '—'} (•••• {row.phoneLast4})
                       <div className="text-xs text-gray-500">
                         {row.phoneChangedAt ? `Phone last changed ${startText(row.phoneChangedAt)}` : 'Phone change date not known'}
                       </div>
                       {row.phoneChangedRecently && (
-                        <p role="alert" className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">
+                        <p role="note" className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">
                           {`The business phone changed in the last ${warningDays} days. The code went to the new number, so make sure it is really the owner.`}
                         </p>
                       )}
@@ -225,7 +226,7 @@ export default function SigninRecovery() {
                       )}
                     </td>
                     <td>
-                      <button type="button" aria-describedby={`signin-account-${row.requestId}`} disabled={!canRemove(row)} onClick={() => removeFactor(row)} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
+                      <button type="button" aria-describedby={`signin-account-${row.requestId} signin-business-${row.requestId}`} disabled={!canRemove(row)} onClick={() => removeFactor(row)} className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40">
                         Remove two-step
                       </button>
                     </td>

@@ -4,14 +4,20 @@ The staging run sheet for the Owner setting steps in #1175 §3.1 (acceptance led
 
 The code ships as R1: slices 1–5 (#1177, #1178, #1181, #1184, #1188 and the slice 5b PR). Every slice is dormant until its settings exist, so merging and deploying the code changes nothing for merchants until the steps below.
 
-## Before anything: migration M560
+## Before anything: migrations M560 and M561
 
-M560 (`560_admin_step_up_signin_actions.sql`) adds the admin step-up actions used by the Sign-in help page. Apply it to staging, then to production, each with its own Owner OK, **before** any deploy that contains #1188. Without it the Sign-in help actions are refused (they fail closed).
+Apply each to staging, then to production, each with its own Owner OK, **before** any deploy that contains #1188 or the slice 5b PR (#1189):
+- **M560** (`560_admin_step_up_signin_actions.sql`) adds the admin step-up actions used by the Sign-in help page. Without it those actions are refused (they fail closed).
+- **M561** (`561_business_phone_changed_at.sql`) adds `businesses.phone_changed_at` and the trigger that stamps it when the business phone changes. Without it the Sign-in help list answers "unavailable" and removing an authenticator fails without changing anything. Existing businesses show "Phone change date not known" until their phone next changes.
+
+Check on staging after applying M561: change a test business's phone in Settings and confirm it saves, and that the Sign-in help page then shows the new date.
 
 ## Sign-off sheet
 
 | Step | Staging done (date, by) | Staging checks passed | Production approved (Owner, date) | Production done |
 |---|---|---|---|---|
+| M560 migration | | | | |
+| M561 migration | | | | |
 | 1 Sign-in widget | | | | |
 | 2 Site-key variables | | | | |
 | 3 Shared store | | | | |
@@ -106,7 +112,9 @@ Notes for support:
 - "Lost your phone?" on the code step leads to the lost-phone request, which an admin finishes on the same page (5a).
 - The start date can only be changed on this page. The general platform settings screen refuses it.
 - **Undo:** press **Clear start date** (step-up again). The code step turns off within 30 seconds on every server.
-- If the settings database cannot be read, a server keeps the last value it knew. A server that never read it asks for the code (it fails closed).
+- If the settings database cannot be read, a server keeps the last value it knew. A server that never read it asks for the code (it fails closed). This can happen even before a start date is set, during an outage; merchants with an authenticator can still pass with their code.
+- Support note: a merchant with an authenticator who is signed in but has not yet entered the code cannot use other Waaiio pages that call the API in the same browser (for example testing their own booking or pay link) until they enter the code or sign out.
+- Each "Remove two-step" request on the Sign-in help page shows when the business phone last changed. Within 7 days (`PHONE_CHANGE_WARNING_DAYS`), a request with no email also needs "Did a fresh identity check after the phone change".
 
 Staging checks:
 - [ ] A test merchant with an authenticator gets W12 by email and WhatsApp, once.

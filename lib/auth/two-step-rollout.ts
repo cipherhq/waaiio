@@ -35,6 +35,26 @@ export function rolloutStartFrom(now: Date): Date {
 export const formatNoticeDate = (d: Date) =>
   d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
+/** PostgREST answers at most 1,000 rows per request: read every page. */
+const PAGE = 1000;
+async function allRows<T>(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, what: string): Promise<T[]> {
+  const out: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await read(from, from + PAGE - 1);
+    if (error) throw new Error(`${what} unreadable`);
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < PAGE) return out;
+  }
+}
+
+async function noticeRows(service: SupabaseClient) {
+  return allRows<{ entity_id: string; details: { start_date?: string } | null }>(
+    (from, to) => service.from('admin_audit_logs').select('id, entity_id, details').eq('action', NOTICE_SENT_ACTION).order('id').range(from, to),
+    'notice records',
+  );
+}
+
 export async function readStartDate(service: SupabaseClient): Promise<string | null> {
   const { data, error } = await service.from('platform_settings').select('value').eq('key', TWO_STEP_START_KEY).maybeSingle();
   if (error) throw new Error('start date unreadable');
@@ -44,19 +64,24 @@ export async function readStartDate(service: SupabaseClient): Promise<string | n
 /**
  * Each business owner's user record with its factors. The admin user list
  * does not include factors, so each owner is read on its own (getUserById
- * returns them), a few at a time.
+ * returns them), a few at a time. An owner that cannot be read (for example
+ * a deleted account) is counted, not fatal: one bad row never blocks the run.
  */
-async function ownersWithFactors(service: SupabaseClient, ownerIds: string[]): Promise<User[]> {
-  const out: User[] = [];
+async function ownersWithFactors(service: SupabaseClient, ownerIds: string[]): Promise<{ users: User[]; unreadable: number }> {
+  const users: User[] = [];
+  let unreadable = 0;
   for (let i = 0; i < ownerIds.length; i += 10) {
     const batch = await Promise.all(ownerIds.slice(i, i + 10).map(async id => {
-      const { data, error } = await service.auth.admin.getUserById(id);
-      if (error) throw new Error('user unreadable');
-      return data.user;
+      try {
+        const { data, error } = await service.auth.admin.getUserById(id);
+        return error ? null : data.user;
+      } catch {
+        return null;
+      }
     }));
-    for (const u of batch) if (u) out.push(u);
+    for (const u of batch) { if (u) users.push(u); else unreadable++; }
   }
-  return out;
+  return { users, unreadable };
 }
 
 export interface RolloutResult {
@@ -66,6 +91,8 @@ export interface RolloutResult {
   failed: number;
   /** Told, but the record of it was not written: a rerun would tell them again. */
   unrecorded: number;
+  /** Business owners whose account could not be read (for example deleted). */
+  unreadable: number;
 }
 
 /** Nobody could be told: the start date is not set, so no one meets the code step without the notice. */
@@ -80,26 +107,23 @@ export async function runRollout(service: SupabaseClient, actorId: string, now =
   const dateText = formatNoticeDate(start);
 
   // Business owners and each one's earliest business phone.
-  const { data: businesses, error: bizError } = await service
-    .from('businesses').select('owner_id, phone, created_at').order('created_at', { ascending: true });
-  if (bizError) throw new Error('businesses unreadable');
+  const businesses = await allRows<{ owner_id: string | null; phone: string | null }>(
+    (from, to) => service.from('businesses').select('id, owner_id, phone, created_at')
+      .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to),
+    'businesses',
+  );
   const businessPhone = new Map<string, string>();
-  for (const b of (businesses ?? []) as Array<{ owner_id: string | null; phone: string | null }>) {
+  for (const b of businesses) {
     if (b.owner_id && !businessPhone.has(b.owner_id)) businessPhone.set(b.owner_id, b.phone || '');
   }
 
   // Already told about this date.
-  const { data: sentRows, error: sentError } = await service
-    .from('admin_audit_logs').select('entity_id, details').eq('action', NOTICE_SENT_ACTION);
-  if (sentError) throw new Error('notice records unreadable');
-  const told = new Set(
-    ((sentRows ?? []) as Array<{ entity_id: string; details: { start_date?: string } | null }>)
-      .filter(r => r.details?.start_date === startIso).map(r => r.entity_id),
-  );
+  const told = new Set((await noticeRows(service)).filter(r => r.details?.start_date === startIso).map(r => r.entity_id));
 
-  const result: RolloutResult = { startDate: startIso, notified: 0, alreadyNotified: 0, failed: 0, unrecorded: 0 };
+  const owners = await ownersWithFactors(service, [...businessPhone.keys()]);
+  const result: RolloutResult = { startDate: startIso, notified: 0, alreadyNotified: 0, failed: 0, unrecorded: 0, unreadable: owners.unreadable };
   const text = w12RolloutNotice(dateText);
-  for (const user of await ownersWithFactors(service, [...businessPhone.keys()])) {
+  for (const user of owners.users) {
     if (!hasVerifiedTotp(user) || isPlatformAdminRole(user.app_metadata?.role)) continue;
     if (told.has(user.id)) { result.alreadyNotified++; continue; }
 
@@ -154,7 +178,9 @@ export async function clearStartDate(service: SupabaseClient): Promise<void> {
 
 export async function notifiedCount(service: SupabaseClient, startIso: string | null): Promise<number> {
   if (!startIso) return 0;
-  const { data, error } = await service.from('admin_audit_logs').select('entity_id, details').eq('action', NOTICE_SENT_ACTION);
-  if (error) return 0;
-  return ((data ?? []) as Array<{ details: { start_date?: string } | null }>).filter(r => r.details?.start_date === startIso).length;
+  try {
+    return (await noticeRows(service)).filter(r => r.details?.start_date === startIso).length;
+  } catch {
+    return 0;
+  }
 }

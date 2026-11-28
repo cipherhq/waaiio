@@ -158,8 +158,22 @@ describe('Sign-in help: each Remove button names its account (5b a11y)', () => {
     render(<SigninRecovery />);
     const buttons = await screen.findAllByRole('button', { name: 'Remove two-step' });
     expect(buttons).toHaveLength(2);
-    const described = buttons.map(b => document.getElementById(b.getAttribute('aria-describedby')!)?.textContent);
-    expect(described).toEqual(['owner@example.com', 'second@example.com']);
+    const described = (b: Element) => b.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent?.split('(')[0].trim());
+    expect(buttons.map(described)).toEqual([['owner@example.com', 'Ada Salon'], ['second@example.com', 'Ada Salon']]);
+  });
+
+  it('two no-email rows get different descriptions (by business)', async () => {
+    m.get.mockImplementation((url: string) => Promise.resolve(url.includes('two-step-rollout')
+      ? ok({ startDate: null, notified: 0 })
+      : ok({ requests: [
+        row({ email: null, hasEmail: false, emailConfirmed: false, businessName: 'Ada Salon' }),
+        row({ requestId: 'req-2', userId: 'merchant-2', email: null, hasEmail: false, emailConfirmed: false, businessName: 'Bola Spa', phoneLast4: '3333' }),
+      ] })));
+    render(<SigninRecovery />);
+    const buttons = await screen.findAllByRole('button', { name: 'Remove two-step' });
+    const text = (b: Element) => b.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent).join(' | ');
+    expect(text(buttons[0])).not.toBe(text(buttons[1]));
+    expect(text(buttons[1])).toContain('Bola Spa');
   });
 });
 
@@ -172,13 +186,13 @@ describe('Sign-in help: recent business phone change (M561)', () => {
     m.get.mockImplementation(rowsWith({ phoneChangedAt: null, phoneChangedRecently: false }));
     render(<SigninRecovery />);
     expect(await screen.findByText('Phone change date not known')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   it('no email and changed recently: a warning, and Remove stays off until the fresh-check box is ticked; it is bound into the step-up', async () => {
     m.get.mockImplementation(rowsWith({ email: null, hasEmail: false, emailConfirmed: false, phoneChangedAt: '2026-11-27T09:00:00Z', phoneChangedRecently: true }));
     render(<SigninRecovery />);
-    expect((await screen.findByRole('alert')).textContent).toBe('The business phone changed in the last 7 days. The code went to the new number, so make sure it is really the owner.');
+    expect((await screen.findByRole('note')).textContent).toBe('The business phone changed in the last 7 days. The code went to the new number, so make sure it is really the owner.');
     expect(screen.getByText('Phone last changed 27 November 2026')).toBeTruthy();
     const button = screen.getByRole('button', { name: 'Remove two-step' }) as HTMLButtonElement;
     fireEvent.click(screen.getByLabelText('Called the registered number'));
@@ -194,7 +208,7 @@ describe('Sign-in help: recent business phone change (M561)', () => {
   it('with an email, a recent change warns but does not add a box or block', async () => {
     m.get.mockImplementation(rowsWith({ phoneChangedAt: '2026-11-27T09:00:00Z', phoneChangedRecently: true }));
     render(<SigninRecovery />);
-    await screen.findByRole('alert');
+    await screen.findByRole('note');
     expect(screen.queryByLabelText('Did a fresh identity check after the phone change')).toBeNull();
     expect((screen.getByRole('button', { name: 'Remove two-step' }) as HTMLButtonElement).disabled).toBe(false);
   });

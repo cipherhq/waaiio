@@ -32,7 +32,11 @@ function query(table: keyof typeof m.tables) {
     eq: (col: string, val: unknown) => { filters.push(r => r[col] === val); return q; },
     order: () => q,
     maybeSingle: async () => ({ data: m.tables[table].find(r => filters.every(f => f(r))) ?? null, error: null }),
-    then: (res: (v: unknown) => void) => res({ data: m.tables[table].filter(r => filters.every(f => f(r))), error: null }),
+    // Like PostgREST: at most 1,000 rows per request; .range() picks a page.
+    range: (from: number, to: number) => ({
+      then: (res: (v: unknown) => void) => res({ data: m.tables[table].filter(r => filters.every(f => f(r))).slice(from, Math.min(to + 1, from + 1000)), error: null }),
+    }),
+    then: (res: (v: unknown) => void) => res({ data: m.tables[table].filter(r => filters.every(f => f(r))).slice(0, 1000), error: null }),
     upsert: async (row: Row) => {
       const i = m.tables[table].findIndex(r => r.key === row.key);
       if (i >= 0) m.tables[table][i] = row; else m.tables[table].push(row);
@@ -112,7 +116,7 @@ describe('rollout job (S21, W12)', () => {
   it('tells each enrolled merchant once, by email and WhatsApp, then sets the start date 7 days later at 12:00 UTC', async () => {
     const { runRollout } = await import('@/lib/auth/two-step-rollout');
     const result = await runRollout((await import('@/lib/supabase/service')).createServiceClient() as any, 'admin-1', new Date('2026-11-28T20:00:00Z'));
-    expect(result).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 2, alreadyNotified: 0, failed: 0, unrecorded: 0 });
+    expect(result).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 2, alreadyNotified: 0, failed: 0, unrecorded: 0, unreadable: 0 });
     const w12 = "From 5 December 2026, Waaiio will ask for the code from your authenticator app when you sign in. Keep your authenticator phone handy. Lost it? Tap 'Lost your phone?' on the sign-in page.";
     expect(m.sendEmail).toHaveBeenCalledTimes(1);
     expect(m.sendEmail).toHaveBeenCalledWith({ to: 'm1@example.com', subject: 'Two-step sign-in is coming to your Waaiio account', html: `<p>${w12}</p>` });
@@ -135,7 +139,7 @@ describe('rollout job (S21, W12)', () => {
     m.users.push(user('m5'));
     m.tables.businesses.push({ owner_id: 'm5', phone: '+1 555 000 0005', created_at: '2026-02-01' });
     const again = await runRollout(svc, 'admin-1', new Date('2026-11-30T09:00:00Z'));
-    expect(again).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 1, alreadyNotified: 2, failed: 0, unrecorded: 0 });
+    expect(again).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 1, alreadyNotified: 2, failed: 0, unrecorded: 0, unreadable: 0 });
     expect(m.sendTemplate).toHaveBeenCalledTimes(1);
     expect(m.sendTemplate).toHaveBeenCalledWith('+15550000005', 'waaiio_two_step_notice', ['5 December 2026'], 'two-step-rollout');
   });
@@ -164,6 +168,28 @@ describe('rollout job (S21, W12)', () => {
     expect((await res.json()).error).toBe('No merchant could be reached, so the start date was not set. Check the email and WhatsApp settings, then try again.');
     expect(m.tables.platform_settings).toEqual([]);
     m.sendEmail.mockResolvedValue({ success: true });
+  });
+
+  it('reads every page: more than 1,000 businesses and notice records', async () => {
+    const { runRollout } = await import('@/lib/auth/two-step-rollout');
+    const svc = (await import('@/lib/supabase/service')).createServiceClient() as any;
+    for (let i = 0; i < 1200; i++) m.tables.businesses.push({ id: `pad-${String(i).padStart(4, '0')}`, owner_id: `pad-owner-${i}`, phone: '+1 555 111 0000', created_at: '2025-06-01' });
+    m.tables.businesses.push({ id: 'zz-last', owner_id: 'late', phone: '+1 555 000 0099', created_at: '2026-12-01' });
+    m.users.push(user('late'));
+    for (let i = 0; i < 1100; i++) m.tables.admin_audit_logs.push({ id: `a-${String(i).padStart(4, '0')}`, action: 'two_step_notice_sent', entity_id: `other-${i}`, details: { start_date: '2026-12-05T12:00:00.000Z' } });
+    m.tables.admin_audit_logs.push({ id: 'zz-m1', action: 'two_step_notice_sent', entity_id: 'm1', details: { start_date: '2026-12-05T12:00:00.000Z' } });
+    m.tables.platform_settings.push({ key: 'two_step_start_date', value: '2026-12-05T12:00:00.000Z' });
+    const result = await runRollout(svc, 'admin-1', new Date('2026-11-29T09:00:00Z'));
+    // m1 (record on page 2) is not told twice; 'late' (business on page 2) is told.
+    expect(result).toMatchObject({ notified: 2, alreadyNotified: 1, unreadable: 1200 });
+    expect(m.sendTemplate.mock.calls.map(c => c[0])).toEqual(['+447700900002', '+15550000099']);
+  });
+
+  it('an owner whose account cannot be read is counted and does not stop the run', async () => {
+    const { runRollout } = await import('@/lib/auth/two-step-rollout');
+    const svc = (await import('@/lib/supabase/service')).createServiceClient() as any;
+    m.tables.businesses.push({ id: 'gone', owner_id: 'deleted-owner', phone: '+1 555 000 0007', created_at: '2026-03-01' });
+    expect(await runRollout(svc, 'admin-1', new Date('2026-11-28T09:00:00Z'))).toMatchObject({ notified: 2, unreadable: 1 });
   });
 
   it('a notice sent but not recorded is reported (a rerun would tell that merchant again)', async () => {
