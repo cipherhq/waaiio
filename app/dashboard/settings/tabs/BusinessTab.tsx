@@ -71,7 +71,12 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
     (meta.reminder_hours as number[])?.join(', ') || '24, 2'
   );
   const [maxTicketQuantity, setMaxTicketQuantity] = useState<number>((meta.max_ticket_quantity as number) || 10);
-  const [specialRequestsEnabled, setSpecialRequestsEnabled] = useState<boolean>(meta.special_requests_enabled !== false);
+  const [specialRequestsEnabled, setSpecialRequestsEnabled] = useState<boolean>(
+    // Same rule the bot uses: off unless the merchant switched it on (or the older
+    // require_special_requests flag is set and the switch was never turned off).
+    meta.special_requests_enabled === true
+      || (meta.special_requests_enabled !== false && meta.require_special_requests === true)
+  );
   const [specialRequestOptions, setSpecialRequestOptions] = useState<string>(
     ((meta.special_request_options as Array<{ id: string; title: string }>)?.map(o => o.title).join('\n')) || ''
   );
@@ -721,9 +726,13 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-gray-900">Special Requests</h2>
-                <p className="mt-1 text-xs text-gray-500">Quick-reply options shown to customers before confirming their booking.</p>
+                <p className="mt-1 text-xs text-gray-500">Asked only for table and section reservations. Quick-reply options shown to customers before confirming their booking.</p>
               </div>
               <button
+                type="button"
+                role="switch"
+                aria-checked={specialRequestsEnabled}
+                aria-label="Special Requests"
                 onClick={() => setSpecialRequestsEnabled(!specialRequestsEnabled)}
                 className={`relative h-6 w-11 shrink-0 rounded-full transition ${specialRequestsEnabled ? 'bg-brand' : 'bg-gray-200'}`}
               >
