@@ -1,0 +1,102 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.businesses.phone_changed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "00368f36ea06fc6cf498eea14db42d849d5be27edb644d93f884ae20c2a70159",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fd172e406239d5ed4e08a3d06e8a0251565ecb1cbb783a183378ee90949749fe",
+   "identity": "function:public.guard_server_managed_columns()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "b6b9be860289acf246cc8c114484011ee94cae495f10605ed6a690fd6b9decbe",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d97dc110ec33f333c51eb272977db65799a563dd858e2ad9a89f687d62e8456a",
+   "identity": "function:public.stamp_business_phone_changed_at()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER trg_stamp_business_phone_changed_at BEFORE UPDATE OF phone ON businesses FOR EACH ROW EXECUTE FUNCTION stamp_business_phone_changed_at()",
+    "enabled": "O"
+   },
+   "after_sha256": "c7c3335e1b2d6c199190904ef72a047432c54d9c89585937e8c6014d2d8a3b16",
+   "identity": "trigger:public.businesses.trg_stamp_business_phone_changed_at",
+   "operation": "add"
+  }
+ ],
+ "migration": "561_business_phone_changed_at.sql",
+ "migration_sha256": "d544d04b0b3c3ed2f0520b7ec02bfb65d2406975a045684071340d5f51ab7626",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

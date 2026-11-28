@@ -14,6 +14,7 @@ import {
 } from '@/lib/capabilities/types';
 import { ReAuthModal } from '@/components/dashboard/ReAuthModal';
 import { PASSWORD_RULE_TEXT, newPasswordProblem } from '@/lib/password-policy';
+import { NEW_PHONE_ONLY_USE_CODE } from '@/lib/auth/two-step-messages';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
 import type { SettingsTabProps } from './types';
@@ -84,12 +85,16 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   // Owner 2026-11-27: people who sign in with a WhatsApp code can confirm with a code instead.
   const [confirmedPhone, setConfirmedPhone] = useState('');
   const [useCode, setUseCode] = useState(false);
+  // D5 (#1175): in route mode an account with no email changes its password with a WhatsApp code only.
+  const [phoneOnly, setPhoneOnly] = useState(false);
   const [codeChallenge, setCodeChallenge] = useState('');
   // #1175 F1/F4/F5: in route mode the WhatsApp-code request and the
   // current-password check each need a sign-in bot pass.
   const { routeMode: signinRouteMode, forwardCaptcha } = useSigninRouteMode();
   const pwPasses = useBotPasses(forwardCaptcha ? 2 : 1, signinRouteMode === true);
   const [otpCode, setOtpCode] = useState('');
+  const codeOnly = signinRouteMode === true && phoneOnly && !!confirmedPhone;
+  const usingCode = useCode || codeOnly;
   const [sendingCode, setSendingCode] = useState(false);
   const [codeSentNote, setCodeSentNote] = useState('');
 
@@ -99,6 +104,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
     Promise.resolve().then(() => createClient().auth.getUser()).then(({ data }) => {
       const digits = (data?.user?.phone || '').replace(/\D/g, '');
       if (active && digits && data?.user?.phone_confirmed_at) setConfirmedPhone(`+${digits}`);
+      if (active && data?.user && !data.user.email) setPhoneOnly(true);
     }).catch(() => {});
     return () => { active = false; };
   }, []);
@@ -686,13 +692,15 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
           <div className="rounded-xl border border-gray-100 bg-white p-6">
             <h2 className="text-sm font-bold text-gray-900">Change Password</h2>
             <p className="mt-2 text-sm text-gray-600">
-              {confirmedPhone
+              {codeOnly
+                ? <>{NEW_PHONE_ONLY_USE_CODE}</>
+                : confirmedPhone
                 ? <>Update your account password. To confirm it&apos;s you, enter your current password or use a WhatsApp code.</>
                 : <>Update your account password. You&apos;ll need to enter your current password for verification.</>}
             </p>
 
             <div className="mt-4 space-y-3">
-              {!useCode ? (
+              {!usingCode ? (
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700">Current Password</label>
                   <input
@@ -756,13 +764,15 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                     </button>
                   </div>
                   {codeSentNote && <p className="mt-1 text-xs text-gray-500">{codeSentNote}</p>}
-                  <button
-                    type="button"
-                    onClick={() => { setUseCode(false); setOtpCode(''); setPasswordError(''); }}
-                    className="mt-1 text-xs font-medium text-brand hover:underline"
-                  >
-                    Use my current password instead
-                  </button>
+                  {!codeOnly && (
+                    <button
+                      type="button"
+                      onClick={() => { setUseCode(false); setOtpCode(''); setPasswordError(''); }}
+                      className="mt-1 text-xs font-medium text-brand hover:underline"
+                    >
+                      Use my current password instead
+                    </button>
+                  )}
                 </div>
               )}
               <div>
@@ -802,7 +812,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
               onClick={async () => {
                 setPasswordError('');
                 setPasswordSuccess('');
-                if (useCode) {
+                if (usingCode) {
                   if (!codeChallenge) { setPasswordError('Tap "Send code" first.'); return; }
                   if (otpCode.length !== 6) { setPasswordError('Enter the 6-digit code from WhatsApp.'); return; }
                 } else if (!currentPassword) { setPasswordError('Please enter your current password.'); return; }
@@ -815,7 +825,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                   const res = await fetch('/api/account/password', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(useCode
+                    body: JSON.stringify(usingCode
                       ? { otpCode, challengeId: codeChallenge, newPassword }
                       : (() => {
                         const [captchaToken, forwardCaptchaToken] = pwPasses.take();
@@ -849,7 +859,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                   setPasswordSaving(false);
                 }
               }}
-              disabled={passwordSaving || (useCode ? !otpCode : (!currentPassword || signinRouteMode === null || !pwPasses.ready)) || !newPassword || !confirmPassword}
+              disabled={passwordSaving || (usingCode ? !otpCode : (!currentPassword || signinRouteMode === null || !pwPasses.ready)) || !newPassword || !confirmPassword}
               className="mt-4 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {passwordSaving ? 'Updating...' : 'Update Password'}

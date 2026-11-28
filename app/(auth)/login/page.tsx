@@ -10,6 +10,8 @@ import { getPostHogClient } from '@/lib/posthog/client';
 import { SignInBotCheck, signinSiteKey } from '@/components/auth/SignInBotCheck';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
+import { NEW_PAUSE_RESET_BUTTON, NEW_PAUSE_WHATSAPP_BUTTON } from '@/lib/auth/two-step-messages';
+import { RESET_EMAIL_HANDOFF_KEY } from '@/lib/auth/reset-email-handoff';
 
 type Step = 'phone' | 'otp';
 type AuthMode = 'phone' | 'email';
@@ -32,6 +34,8 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(searchParams.get('error') || '');
+  // W2: the account's password sign-in is paused (#1175 F8); offer the ways back in.
+  const [paused, setPaused] = useState(false);
   const { routeMode, forwardCaptcha } = useSigninRouteMode();
   const [checkToken, setCheckToken] = useState('');
   const [forwardToken, setForwardToken] = useState('');
@@ -79,6 +83,7 @@ function LoginForm() {
     const data = await res.json().catch(() => ({})) as { code?: string; message?: string; user?: { id: string } };
     if (!res.ok) {
       const code = data.code || 'unavailable';
+      setPaused(code === 'paused');
       setError(code === 'invalid_credentials' ? INVALID_LOGIN_MESSAGE : (data.message || 'Something went wrong. Please try again.'));
       // Keep the wrong-password reason the same as the direct path (B4 measure).
       getPostHogClient()?.capture('login_failed', { reason: code === 'invalid_credentials' ? 'Invalid login credentials' : code });
@@ -93,6 +98,7 @@ function LoginForm() {
 
     setLoading(true);
     setError('');
+    setPaused(false);
 
     try {
       if (routeMode) {
@@ -126,6 +132,19 @@ function LoginForm() {
     } finally {
       setLoading(false);
     }
+  }
+
+  // The email goes to the reset page in this tab's session storage, never in the URL.
+  function resetPassword() {
+    try { sessionStorage.setItem(RESET_EMAIL_HANDOFF_KEY, email); } catch { /* storage off: the reset page starts empty */ }
+    router.push('/forgot-password');
+  }
+
+  function switchToWhatsAppCode() {
+    setPaused(false);
+    setError('');
+    setAuthMode('phone');
+    setStep('phone');
   }
 
   async function handleSendOtp(e: React.FormEvent) {
@@ -205,7 +224,7 @@ function LoginForm() {
       <div className="mt-4 flex rounded-lg bg-gray-100 p-1">
         <button
           type="button"
-          onClick={() => { setAuthMode('email'); setError(''); }}
+          onClick={() => { setAuthMode('email'); setError(''); setPaused(false); }}
           className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
             authMode === 'email'
               ? 'bg-white text-gray-900 shadow-sm'
@@ -216,7 +235,7 @@ function LoginForm() {
         </button>
         <button
           type="button"
-          onClick={() => { setAuthMode('phone'); setStep('phone'); setError(''); }}
+          onClick={() => { setAuthMode('phone'); setStep('phone'); setError(''); setPaused(false); }}
           className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
             authMode === 'phone'
               ? 'bg-white text-gray-900 shadow-sm'
@@ -230,6 +249,24 @@ function LoginForm() {
       {error && (
         <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+      {paused && authMode === 'email' && (
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={resetPassword}
+            className="flex-1 rounded-lg border border-brand py-2.5 text-sm font-semibold text-brand transition hover:bg-brand-50"
+          >
+            {NEW_PAUSE_RESET_BUTTON}
+          </button>
+          <button
+            type="button"
+            onClick={switchToWhatsAppCode}
+            className="flex-1 rounded-lg border border-gray-300 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
+          >
+            {NEW_PAUSE_WHATSAPP_BUTTON}
+          </button>
         </div>
       )}
 

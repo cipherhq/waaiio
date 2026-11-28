@@ -6,6 +6,8 @@ import { verifyPhoneOtp } from '@/lib/otp-phone-token';
 import { logger } from '@/lib/logger';
 import { recheckPassword } from '@/lib/auth/password-recheck';
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
+import { signinRouteReady } from '@/lib/auth/signin-config';
+import { NEW_PHONE_ONLY_USE_CODE } from '@/lib/auth/two-step-messages';
 
 /**
  * POST /api/account/password — change the signed-in user's password.
@@ -72,8 +74,12 @@ export async function POST(request: NextRequest) {
     }
     // #1175 F4: in route mode, the shared sign-in helper (bot pass, pause,
     // count; no new session). Before route mode, the throwaway check below.
-    // A phone-only account (no email) keeps the throwaway check in both
-    // modes: the helper and the pause are keyed by email.
+    // D5: in route mode a phone-only account (no email) confirms with a
+    // WhatsApp code instead, since the helper and the pause are keyed by
+    // email. Before route mode it keeps the throwaway check.
+    if (!identity.email && signinRouteReady()) {
+      return NextResponse.json({ error: NEW_PHONE_ONLY_USE_CODE, code: 'use_whatsapp_code' }, { status: 400 });
+    }
     const rechecked = identity.email
       ? await recheckPassword({
         email: identity.email,

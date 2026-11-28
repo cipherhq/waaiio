@@ -2,6 +2,9 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { fastHash, getCachedSession, setCachedSession, shouldTouch } from '@/lib/security/session-check';
 import { isStagingTestMode } from '@/lib/staging-test-mode';
+import {
+  TWO_STEP_PAGE, TWO_STEP_REQUIRED_CODE, isTwoStepExemptApi, isTwoStepGatedPage, sessionNeedsTwoStep,
+} from '@/lib/auth/two-step-gate';
 
 type CookieEntry = { name: string; value: string; options: CookieOptions };
 
@@ -352,6 +355,32 @@ export async function middleware(request: NextRequest) {
       url.searchParams.set('redirect', redirect);
     }
     return applySecurityHeaders(NextResponse.redirect(url));
+  }
+
+  // ── Two-step code step (#1175 F11, S9) ──
+  // From the start date, a user with a verified authenticator whose session is
+  // below aal2 gives the code before the dashboard opens or any API answers.
+  // No signed-in user (webhooks, cron, WhatsApp, customers): never affected.
+  const pathname = request.nextUrl.pathname;
+  const twoStepApplies = user && (isTwoStepGatedPage(pathname) || (isApiRoute && !isTwoStepExemptApi(pathname)));
+  if (twoStepApplies && await sessionNeedsTwoStep(supabase, user)) {
+    let blocked: NextResponse;
+    if (isApiRoute) {
+      blocked = NextResponse.json(
+        { error: 'Two-step sign-in required', code: TWO_STEP_REQUIRED_CODE },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } },
+      );
+    } else {
+      const url = request.nextUrl.clone();
+      url.pathname = TWO_STEP_PAGE;
+      url.search = '';
+      const target = `${pathname}${request.nextUrl.search}`;
+      if (target.startsWith('/') && !target.startsWith('//')) url.searchParams.set('redirect', target);
+      blocked = NextResponse.redirect(url);
+    }
+    // Keep any refreshed session cookies.
+    supabaseResponse.cookies.getAll().forEach(c => blocked.cookies.set(c));
+    return applySecurityHeaders(blocked);
   }
 
   // Add no-store cache header for API routes

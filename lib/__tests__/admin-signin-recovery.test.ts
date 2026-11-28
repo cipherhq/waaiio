@@ -18,7 +18,7 @@ const fake = createFakeUpstash();
 const m = vi.hoisted(() => ({
   user: null as null | { id: string; email: string; email_confirmed_at?: string | null; phone?: string; app_metadata?: Record<string, unknown> },
   factors: [] as Array<{ id: string; status: string }>,
-  business: { name: 'Ada Salon', phone: '+234 801 111 2222' } as null | { name: string; phone: string },
+  business: { name: 'Ada Salon', phone: '+234 801 111 2222' } as null | { name: string; phone: string; phone_changed_at?: string | null },
   admin: { userId: 'admin-1', role: 'admin', sessionId: 's1' } as null | { userId: string; role: string; sessionId: string },
   authUsers: [] as Array<{ id: string; email: string; phone?: string; phone_confirmed_at?: string | null; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> }>,
   requireAdmin: vi.fn(),
@@ -355,7 +355,7 @@ describe('admin removes a lost authenticator (F17, W13, Q16)', () => {
     const requestId = await requestWithChecks({ code: true, email: true });
     const res = await (await adminRoute()).POST({ action: 'remove_factor', requestId, stepUpId: 'su' });
     expect(res.status).toBe(200);
-    expect(m.consume).toHaveBeenCalledWith(m.admin, 'su', 'mfa_factor_remove', 'merchant-1', { requestId, calledNumber: false, activityConfirmed: false });
+    expect(m.consume).toHaveBeenCalledWith(m.admin, 'su', 'mfa_factor_remove', 'merchant-1', { requestId, calledNumber: false, activityConfirmed: false, freshIdentityCheck: false });
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'mfa_factor_removed', entityId: 'merchant-1' }));
     expect(m.deleteFactor).toHaveBeenCalledWith({ userId: 'merchant-1', id: 'f1' });
     expect(m.updateUserById).toHaveBeenCalledWith('merchant-1', { user_metadata: { first_name: 'Ada', two_step_reminder_dismissed: false } });
@@ -373,8 +373,43 @@ describe('admin removes a lost authenticator (F17, W13, Q16)', () => {
     expect(m.deleteFactor).not.toHaveBeenCalled();
     expect((await a.POST({ action: 'remove_factor', requestId, stepUpId: 'su', calledNumber: true, activityConfirmed: true })).status).toBe(200);
     const details = (m.audit.mock.calls[0] as unknown as [{ details: Record<string, unknown> }])[0].details;
-    expect(details).toEqual({ request_id: requestId, has_email: false, code_confirmed: true, email_confirmed: false, called_number: true, activity_confirmed: true });
+    expect(details).toEqual({ request_id: requestId, has_email: false, code_confirmed: true, email_confirmed: false, called_number: true, activity_confirmed: true, phone_changed_recently: false, fresh_identity_check: false });
     expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('phone changed recently (M561, 7 days): the list warns; a no-email request also needs a fresh identity check, bound into the step-up', async () => {
+    const requestId = await requestWithChecks({ code: true, email: false, noEmail: true });
+    m.business = { name: 'Ada Salon', phone: '+234 801 111 2222', phone_changed_at: new Date(Date.now() - 2 * 86_400_000).toISOString() };
+    const a = await adminRoute();
+    const list = await (await a.GET()).json();
+    expect(list.phoneChangeWarningDays).toBe(7);
+    expect(list.requests[0]).toMatchObject({ phoneChangedAt: m.business.phone_changed_at, phoneChangedRecently: true });
+    const base = { action: 'remove_factor', requestId, stepUpId: 'su', calledNumber: true, activityConfirmed: true };
+    const refused = await a.POST(base);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toBe('The business phone changed recently. Do a fresh identity check first.');
+    expect(m.consume).not.toHaveBeenCalled();
+    expect(m.deleteFactor).not.toHaveBeenCalled();
+    expect((await a.POST({ ...base, freshIdentityCheck: true })).status).toBe(200);
+    expect(m.consume).toHaveBeenCalledWith(m.admin, 'su', 'mfa_factor_remove', 'merchant-1', { requestId, calledNumber: true, activityConfirmed: true, freshIdentityCheck: true });
+    const details = (m.audit.mock.calls[0] as unknown as [{ details: Record<string, unknown> }])[0].details;
+    expect(details).toMatchObject({ phone_changed_recently: true, fresh_identity_check: true });
+  });
+
+  it('phone change older than 7 days, or not known: no warning and no extra check; with an email, a recent change warns but does not block', async () => {
+    const a = await adminRoute();
+    let requestId = await requestWithChecks({ code: true, email: false, noEmail: true });
+    m.business = { name: 'Ada Salon', phone: '+234 801 111 2222', phone_changed_at: new Date(Date.now() - 8 * 86_400_000).toISOString() };
+    expect((await (await a.GET()).json()).requests[0].phoneChangedRecently).toBe(false);
+    expect((await a.POST({ action: 'remove_factor', requestId, stepUpId: 'su', calledNumber: true, activityConfirmed: true })).status).toBe(200);
+
+    m.business = { name: 'Ada Salon', phone: '+234 801 111 2222', phone_changed_at: null };
+    m.user = { ...MERCHANT };
+    m.adminFactors = [{ id: 'f1', factor_type: 'totp' }];
+    requestId = await requestWithChecks({ code: true, email: true });
+    m.business = { name: 'Ada Salon', phone: '+234 801 111 2222', phone_changed_at: new Date().toISOString() };
+    expect((await (await a.GET()).json()).requests[0]).toMatchObject({ phoneChangedRecently: true });
+    expect((await a.POST({ action: 'remove_factor', requestId, stepUpId: 'su' })).status).toBe(200);
   });
 
   it('another Waaiio admin account is refused: no step-up used, nothing removed', async () => {
