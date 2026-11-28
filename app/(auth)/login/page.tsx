@@ -1,12 +1,39 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { OtpInput } from '@/components/auth/OtpInput';
 import { createClient } from '@/lib/supabase/client';
 import { getPostHogClient } from '@/lib/posthog/client';
+import { SignInBotCheck, signinSiteKey } from '@/components/auth/SignInBotCheck';
+
+const INVALID_LOGIN_MESSAGE = 'Invalid email or password. If you signed up recently, check your email for a confirmation link — it may be in your Spam or Junk folder.';
+
+/**
+ * #1175 S5: route mode (Waaiio's sign-in route with the bot check and the
+ * pause) is used only when this build has the sign-in site key AND the server
+ * says the route is ready. Otherwise today's direct sign-in is used. If the
+ * server cannot be asked but the site key is built in, route mode is used
+ * (no silent fallback once the setting exists).
+ */
+function useSigninRouteMode(): { routeMode: boolean | null; forwardCaptcha: boolean } {
+  const [state, setState] = useState<{ routeMode: boolean | null; forwardCaptcha: boolean }>({ routeMode: null, forwardCaptcha: false });
+  useEffect(() => {
+    const siteKey = signinSiteKey();
+    if (!siteKey) { setState({ routeMode: false, forwardCaptcha: false }); return; }
+    let cancelled = false;
+    fetch('/api/auth/sign-in', { method: 'GET', cache: 'no-store' })
+      .then(r => r.json())
+      .then((d: { ready?: boolean; forwardCaptcha?: boolean }) => {
+        if (!cancelled) setState({ routeMode: d.ready === true, forwardCaptcha: d.forwardCaptcha === true });
+      })
+      .catch(() => { if (!cancelled) setState({ routeMode: true, forwardCaptcha: false }); });
+    return () => { cancelled = true; };
+  }, []);
+  return state;
+}
 
 type Step = 'phone' | 'otp';
 type AuthMode = 'phone' | 'email';
@@ -27,15 +54,72 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(searchParams.get('error') || '');
+  const { routeMode, forwardCaptcha } = useSigninRouteMode();
+  const [checkToken, setCheckToken] = useState('');
+  const [forwardToken, setForwardToken] = useState('');
+  const [checkReset, setCheckReset] = useState(0);
+  const checkReady = routeMode === false || (routeMode === true && !!checkToken && (!forwardCaptcha || !!forwardToken));
+
+  async function afterSignIn(userId: string | undefined) {
+    getPostHogClient()?.capture('login_success', { method: 'email' });
+
+    // Record session for security tracking (non-blocking)
+    fetch('/api/auth/session-bind', { method: 'POST' }).catch(() => {});
+
+    // If user has no business yet, send them to onboarding
+    if (userId) {
+      const supabase = createClient();
+      const { count } = await supabase
+        .from('businesses')
+        .select('id', { count: 'exact', head: true })
+        .eq('owner_id', userId);
+      if (count === 0) {
+        router.push('/get-started');
+        router.refresh();
+        return;
+      }
+    }
+
+    router.push(redirect);
+    router.refresh();
+  }
+
+  async function handleRouteLogin() {
+    const sentToken = checkToken;
+    const sentForward = forwardToken;
+    // A pass works once: drop it and get a fresh one, whatever the answer.
+    setCheckToken('');
+    setForwardToken('');
+    setCheckReset(n => n + 1);
+    const res = await fetch('/api/auth/sign-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'merchant', email, password, captchaToken: sentToken, forwardCaptchaToken: sentForward || undefined }),
+    });
+    const data = await res.json().catch(() => ({})) as { code?: string; message?: string; user?: { id: string } };
+    if (!res.ok) {
+      const code = data.code || 'unavailable';
+      setError(code === 'invalid_credentials' ? INVALID_LOGIN_MESSAGE : (data.message || 'Something went wrong. Please try again.'));
+      // Keep the wrong-password reason the same as the direct path (B4 measure).
+      getPostHogClient()?.capture('login_failed', { reason: code === 'invalid_credentials' ? 'Invalid login credentials' : code });
+      return;
+    }
+    await afterSignIn(data.user?.id);
+  }
 
   async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!email || !password || !checkReady) return;
 
     setLoading(true);
     setError('');
 
     try {
+      if (routeMode) {
+        await handleRouteLogin();
+        return;
+      }
+
       const supabase = createClient();
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email,
@@ -44,7 +128,7 @@ function LoginForm() {
 
       if (signInError) {
         if (signInError.message.includes('Invalid login credentials')) {
-          setError('Invalid email or password. If you signed up recently, check your email for a confirmation link — it may be in your Spam or Junk folder.');
+          setError(INVALID_LOGIN_MESSAGE);
         } else if (signInError.message.includes('Email not confirmed')) {
           setError('Please check your email (including Spam/Junk folders) and click the confirmation link before signing in.');
         } else if (signInError.message.includes('rate limit')) {
@@ -56,26 +140,7 @@ function LoginForm() {
         return;
       }
 
-      getPostHogClient()?.capture('login_success', { method: 'email' });
-
-      // Record session for security tracking (non-blocking)
-      fetch('/api/auth/session-bind', { method: 'POST' }).catch(() => {});
-
-      // If user has no business yet, send them to onboarding
-      if (signInData.user) {
-        const { count } = await supabase
-          .from('businesses')
-          .select('id', { count: 'exact', head: true })
-          .eq('owner_id', signInData.user.id);
-        if (count === 0) {
-          router.push('/get-started');
-          router.refresh();
-          return;
-        }
-      }
-
-      router.push(redirect);
-      router.refresh();
+      await afterSignIn(signInData.user?.id);
     } catch {
       setError('Network error. Please try again.');
     } finally {
@@ -182,7 +247,7 @@ function LoginForm() {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
           {error}
         </div>
       )}
@@ -224,9 +289,17 @@ function LoginForm() {
               </button>
             </div>
           </div>
+          {routeMode && (
+            <>
+              <SignInBotCheck siteKey={signinSiteKey()} onToken={setCheckToken} resetSignal={checkReset} />
+              {forwardCaptcha && (
+                <SignInBotCheck siteKey={signinSiteKey()} onToken={setForwardToken} resetSignal={checkReset} />
+              )}
+            </>
+          )}
           <button
             type="submit"
-            disabled={!email || !password || loading}
+            disabled={!email || !password || loading || !checkReady}
             className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
           >
             {loading ? 'Signing in...' : 'Sign In'}

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { supabase } from '@/lib/supabase';
+import { adminRouteSignIn, adminSigninSiteKey, loadAdminRouteMode } from '@/lib/signinRoute';
+import { SignInBotCheck } from '@/components/SignInBotCheck';
 
 type Step = 'credentials' | 'mfa-enroll' | 'mfa-verify';
 
@@ -26,16 +28,50 @@ export default function Login() {
 
   const from = (location.state as Record<string, string>)?.from || '/dashboard';
 
+  // #1175 S5: route mode (bot check + sign-in pause) once the Owner settings exist.
+  const [routeMode, setRouteMode] = useState<boolean | null>(adminSigninSiteKey() ? null : false);
+  const [forwardCaptcha, setForwardCaptcha] = useState(false);
+  const [checkToken, setCheckToken] = useState('');
+  const [forwardToken, setForwardToken] = useState('');
+  const [checkReset, setCheckReset] = useState(0);
+  useEffect(() => {
+    if (routeMode !== null) return;
+    let cancelled = false;
+    loadAdminRouteMode().then(m => {
+      if (cancelled) return;
+      setRouteMode(m.routeMode);
+      setForwardCaptcha(m.forwardCaptcha);
+    });
+    return () => { cancelled = true; };
+  }, [routeMode]);
+  const checkReady = routeMode === false || (routeMode === true && !!checkToken && (!forwardCaptcha || !!forwardToken));
+
+  /** Password step: Waaiio's route in route mode, otherwise the direct sign-in as before. */
+  async function passwordSignIn() {
+    if (!routeMode) return supabase.auth.signInWithPassword({ email, password });
+    const sentToken = checkToken;
+    const sentForward = forwardToken;
+    // A pass works once: drop it and get a fresh one, whatever the answer.
+    setCheckToken('');
+    setForwardToken('');
+    setCheckReset(n => n + 1);
+    const routed = await adminRouteSignIn({ email, password, captchaToken: sentToken, forwardCaptchaToken: sentForward || undefined });
+    if (!routed.ok) return { data: { user: null, session: null }, error: { message: routed.message }, routeMessage: routed.message };
+    return supabase.auth.setSession(routed.session);
+  }
+
   // Step 1: Email + Password
   async function handleCredentials(e: React.FormEvent) {
     e.preventDefault();
+    if (!checkReady) return;
     setError('');
     setLoading(true);
 
     try {
-      const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password });
-      if (authError) {
-        setError('Invalid email or password.');
+      const result = await passwordSignIn();
+      const { data, error: authError } = result;
+      if (authError || !data.user) {
+        setError(('routeMessage' in result && result.routeMessage) || 'Invalid email or password.');
         setLoading(false);
         return;
       }
@@ -251,7 +287,7 @@ export default function Login() {
 
         <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
           {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
               {error}
             </div>
           )}
@@ -283,9 +319,18 @@ export default function Login() {
                 />
               </div>
 
+              {routeMode && (
+                <>
+                  <SignInBotCheck siteKey={adminSigninSiteKey()} onToken={setCheckToken} resetSignal={checkReset} />
+                  {forwardCaptcha && (
+                    <SignInBotCheck siteKey={adminSigninSiteKey()} onToken={setForwardToken} resetSignal={checkReset} />
+                  )}
+                </>
+              )}
+
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !checkReady}
                 className="mt-6 w-full rounded-xl bg-brand px-6 py-3 text-sm font-bold text-white transition hover:bg-brand-600 disabled:opacity-50"
               >
                 {loading ? (

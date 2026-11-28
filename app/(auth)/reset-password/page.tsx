@@ -48,6 +48,9 @@ export default function ResetPasswordPage() {
         return;
       }
 
+      // #1175 C4: a successful reset ends this account's sign-in pause.
+      await fetch('/api/auth/sign-in/clear-pause', { method: 'POST' }).catch(() => {});
+
       setSuccess(true);
       setTimeout(() => {
         router.push('/dashboard');

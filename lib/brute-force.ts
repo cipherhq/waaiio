@@ -15,11 +15,12 @@
  * checkout codes never count toward a merchant's sign-in lockout, and
  * neither counts toward contract-signing codes.
  *
- * Store keys hold a SHA-256 hash of the identifier, never the raw phone
- * number, email or contract token.
+ * Store keys hold a hash of the identifier, never the raw phone number,
+ * email or contract token: an HMAC keyed with the server-only Supabase secret
+ * key once it exists (#1175 §3.1 step 4, S6), otherwise a plain SHA-256.
  */
 
-import { createHash } from 'crypto';
+import { createHash, createHmac } from 'crypto';
 import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -78,7 +79,10 @@ function memoryKey(scope: BruteForceScope, key: string): string {
 
 /** Store keys: hashed identifier, separate count and lock keys per scope. */
 export function storeKeys(scope: BruteForceScope, key: string): { count: string; lock: string } {
-  const digest = createHash('sha256').update(key).digest('hex');
+  const secret = (process.env.SUPABASE_SECRET_KEY || '').trim();
+  const digest = secret
+    ? createHmac('sha256', secret).update(`waaiio-code-limit:${key}`).digest('hex')
+    : createHash('sha256').update(key).digest('hex');
   return { count: `bf:${scope}:c:${digest}`, lock: `bf:${scope}:l:${digest}` };
 }
 

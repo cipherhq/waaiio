@@ -159,6 +159,18 @@ describe('shared counting (unit)', () => {
     }
   });
 
+  it('with the server-only Supabase secret key set, store keys are keyed hashes (#1175 S6)', async () => {
+    const { createHash } = await import('crypto');
+    const a = await freshInstance();
+    const plain = a.storeKeys('merchant', `otp-phone:${PHONE}`).count;
+    expect(plain).toBe(`bf:merchant:c:${createHash('sha256').update(`otp-phone:${PHONE}`).digest('hex')}`);
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_test');
+    const keyed = a.storeKeys('merchant', `otp-phone:${PHONE}`).count;
+    vi.unstubAllEnvs();
+    expect(keyed).toMatch(/^bf:merchant:c:[0-9a-f]{64}$/);
+    expect(keyed).not.toBe(plain);
+  });
+
   it('without the store, counting is per server instance as before', async () => {
     h.enabled = false;
     const a = await freshInstance();
