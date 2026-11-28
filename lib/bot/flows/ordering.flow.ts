@@ -1124,13 +1124,17 @@ export const orderingFlow: FlowDefinition = {
 
         // Send variant image or product image
         const imageUrl = (d.current_variant_image_url as string) || (d.current_product_image_url as string);
-        if (imageUrl) {
+        // Photo once per item: a retry after a mistyped quantity re-sends this
+        // prompt (it has buttons), and must not send the photo again.
+        const imageKey = `${productId}:${variantId || ''}`;
+        if (imageUrl && d._qty_image_shown !== imageKey) {
           messages.push({
             type: 'image',
             imageUrl,
             caption: `${productName}${variantInfo}`,
           });
         }
+        d._qty_image_shown = imageKey;
         messages.push(...await productGalleryMessages(ctx, imageUrl));
 
         const minQty = (d.current_min_order_qty as number) || 1;
@@ -1415,6 +1419,7 @@ export const orderingFlow: FlowDefinition = {
         if (!d.cart_created_at) d.cart_created_at = Date.now();
 
         // Clean up variant + multi-axis + addon session data
+        delete d._qty_image_shown;
         delete d.current_variant_id;
         delete d.current_variant_label;
         delete d.current_product_has_variants;
@@ -1482,6 +1487,7 @@ export const orderingFlow: FlowDefinition = {
 
         // A new item was added: lists start again from their first page
         delete d._browse_page;
+        delete d._today_page;
         d._cart_page = 0;
 
         return [

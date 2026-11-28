@@ -186,6 +186,22 @@ describe('select_quantity: reply buttons through the real executor', () => {
     expect(s.session_data.cart).toEqual([]);
   });
 
+  it('the product photo is sent once: a retry after a mistyped quantity sends no photo again', async () => {
+    const s = atQuantity(dish, { current_product_image_url: 'https://img.example/jollof.jpg' });
+    const first = await run([dish], s, '');
+    expect(first.filter(m => m.kind === 'image')).toHaveLength(1);
+    expect(buttonIds(first)).toEqual(['1', '2', '3']);
+
+    const retry = await run([dish], s, 'lots');
+    expect(retry.filter(m => m.kind === 'image')).toEqual([]);
+    expect(buttonIds(retry)).toEqual(['1', '2', '3']);
+
+    // Accepted on the next reply; the photo marker is cleared with the item
+    await run([dish], s, '2');
+    expect(s.session_data.cart).toEqual([expect.objectContaining({ product_id: 'p-jollof', quantity: 2 })]);
+    expect(s.session_data._qty_image_shown).toBeUndefined();
+  });
+
   it('minimum order above 1: buttons are the minimum and the two after it; below the minimum is refused', async () => {
     const bulk = product('p-chops', 'Small Chops Tray', 'Party', { min_order_qty: 5 });
     const shown = await run([bulk], atQuantity(bulk), '');
