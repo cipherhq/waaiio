@@ -6,6 +6,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { type CountryCode } from '@/lib/constants';
 import { IntakeFormView } from '@/components/intake/IntakeFormView';
+import {
+  applicablePreBookingQuestions, preBookingTypeForWebItem, PRE_BOOKING_ANSWER_MAX, PRE_BOOKING_ANSWER_REQUIRED_ERROR,
+  type PublicPreBookingQuestion,
+} from '@/lib/bookings/pre-booking-answers';
 
 // ── Types ──
 
@@ -30,6 +34,8 @@ interface ServiceInfo {
   image_url: string | null;
   is_dropoff: boolean;
   is_appointment?: boolean;
+  /** #1180: a class service, so class questions apply. */
+  is_class?: boolean;
   /** #963: the service links a client intake form, so the phone number is required. */
   has_form?: boolean;
 }
@@ -42,6 +48,14 @@ interface TimeSlot {
 interface BookingFormProps {
   business: BusinessInfo;
   services: ServiceInfo[];
+  /** #1180: the business's pre-booking questions (public fields only). */
+  preBookingQuestions?: PublicPreBookingQuestion[];
+}
+
+/** #1180 F14: the questions that apply to this item, with the same rule the server uses. */
+function questionsForItem(questions: PublicPreBookingQuestion[], svc: ServiceInfo | null): PublicPreBookingQuestion[] {
+  if (!svc) return [];
+  return applicablePreBookingQuestions(questions, preBookingTypeForWebItem({ isAppointment: !!svc.is_appointment, isClass: !!svc.is_class })) as PublicPreBookingQuestion[];
 }
 
 // ── Helpers ──
@@ -128,7 +142,7 @@ function StepIndicator({ currentStep }: { currentStep: number }) {
 
 // ── Main Component ──
 
-export default function BookingForm({ business, services }: BookingFormProps) {
+export default function BookingForm({ business, services, preBookingQuestions = [] }: BookingFormProps) {
   const [step, setStep] = useState(1);
   const [taxQuote, setTaxQuote] = useState<{ total: number; deposit: number; tax_snapshot: TaxSnapshot | null } | null>(null);
   const [selectedService, setSelectedService] = useState<ServiceInfo | null>(null);
@@ -158,6 +172,12 @@ export default function BookingForm({ business, services }: BookingFormProps) {
   const onIntakeDone = useCallback(() => setIntake(prev => (prev ? { ...prev, done: true } : prev)), []);
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  // #1180 pre-booking questions: typed answers (kept on Back and failed submits),
+  // per-question errors, and the "questions changed" stop (W1).
+  const [pbqAnswers, setPbqAnswers] = useState<Record<string, string>>({});
+  const [pbqErrors, setPbqErrors] = useState<Record<string, string>>({});
+  const [questionsChanged, setQuestionsChanged] = useState(false);
+  const itemQuestions = questionsForItem(preBookingQuestions, selectedService);
 
   const dates = getNext30Days(business.operating_hours);
 
@@ -197,6 +217,10 @@ export default function BookingForm({ business, services }: BookingFormProps) {
   }
 
   function selectService(svc: ServiceInfo) {
+    // F17: keep answers to questions that still apply to the new item, drop the rest.
+    const stillApply = new Set(questionsForItem(preBookingQuestions, svc).map(q => q.id));
+    setPbqAnswers(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => stillApply.has(id))));
+    setPbqErrors({});
     setSelectedService(svc);
     setIntake(null); // another service never reuses a form answered for this one
     setSelectedDate('');
@@ -292,6 +316,13 @@ export default function BookingForm({ business, services }: BookingFormProps) {
       setError('Please add your phone number.');
       return;
     }
+    // F16: a required question that applies must be answered before continuing.
+    const missing: Record<string, string> = {};
+    for (const q of itemQuestions) {
+      if (q.required && !(pbqAnswers[q.id] || '').trim()) missing[q.id] = PRE_BOOKING_ANSWER_REQUIRED_ERROR;
+    }
+    setPbqErrors(missing);
+    if (Object.keys(missing).length > 0) { setError(''); return; }
     setError(''); setTaxQuote(null); setAgreedToTerms(false);
     try {
       const response = await fetch('/api/bookings/public/create', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -330,6 +361,11 @@ export default function BookingForm({ business, services }: BookingFormProps) {
           guestPhone: guestPhone || undefined,
           otpToken,
           ...(intake?.done ? { intakeId: intake.id } : {}),
+          // #1180 S12: answers to the questions shown, and which of them were shown as required.
+          answers: Object.fromEntries(itemQuestions
+            .map(q => [q.id, (pbqAnswers[q.id] || '').trim()] as const)
+            .filter(([, a]) => a.length > 0)),
+          required_shown: itemQuestions.filter(q => q.required).map(q => q.id),
           expectedTerms: { price: selectedService.price, deposit: selectedService.deposit_amount ?? 0, country: business.country_code, quantity: 1, tax_snapshot: taxQuote?.tax_snapshot ?? null },
         }),
       });
@@ -348,6 +384,20 @@ export default function BookingForm({ business, services }: BookingFormProps) {
           }
         }
         if (data.code === 'intake_required') await loadIntake(intake?.id);
+        // W1 (F20/F21): the questions changed under the customer; nothing was booked.
+        if (data.code === 'questions_changed') {
+          setQuestionsChanged(true);
+          setSubmitting(false);
+          return;
+        }
+        // F16a: a missing or too-long answer goes back to Details, under that question.
+        if ((data.code === 'answer_required' || data.code === 'answer_too_long' || data.code === 'answer_invalid') && typeof data.questionId === 'string') {
+          setStep(4);
+          setPbqErrors({ [data.questionId]: data.error || PRE_BOOKING_ANSWER_REQUIRED_ERROR });
+          setError('');
+          setSubmitting(false);
+          return;
+        }
         setError(data.error || 'Something went wrong. Please try again.');
         setSubmitting(false);
         return;
@@ -658,6 +708,34 @@ export default function BookingForm({ business, services }: BookingFormProps) {
                   countryCode={(cc as CountryCode) || 'US'}
                 />
               </div>
+              {itemQuestions.length > 0 && (
+                <div className="space-y-4 border-t border-gray-100 pt-4">
+                  <h3 className="text-sm font-semibold text-gray-900">Questions from {business.name}</h3>
+                  {itemQuestions.map(q => (
+                    <div key={q.id}>
+                      <label htmlFor={`pbq-${q.id}`} className="mb-1 block text-sm font-medium text-gray-700">
+                        {q.question}{' '}
+                        {q.required ? <span className="text-red-500">*</span> : <span className="text-xs text-gray-400">(optional)</span>}
+                      </label>
+                      <textarea
+                        id={`pbq-${q.id}`}
+                        value={pbqAnswers[q.id] || ''}
+                        maxLength={PRE_BOOKING_ANSWER_MAX}
+                        rows={2}
+                        aria-invalid={!!pbqErrors[q.id]}
+                        aria-describedby={pbqErrors[q.id] ? `pbq-${q.id}-error` : undefined}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setPbqAnswers(prev => ({ ...prev, [q.id]: value }));
+                          if (pbqErrors[q.id]) setPbqErrors(prev => { const next = { ...prev }; delete next[q.id]; return next; });
+                        }}
+                        className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand"
+                      />
+                      {pbqErrors[q.id] && <p id={`pbq-${q.id}-error`} className="mt-1 text-xs text-red-500">{pbqErrors[q.id]}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
               <button
                 onClick={goToConfirm}
                 className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-600 transition"
@@ -732,9 +810,15 @@ export default function BookingForm({ business, services }: BookingFormProps) {
               </label>
 
               {termsNeedRefresh && <button type="button" onClick={() => window.location.reload()} className="text-brand underline">Refresh booking details</button>}
+              {questionsChanged && (
+                <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-gray-800">
+                  <p>{business.name} has just updated its booking questions. Please refresh the page and fill in the form again.</p>
+                  <button type="button" onClick={() => window.location.reload()} className="mt-2 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600">Refresh page</button>
+                </div>
+              )}
               <button
                 onClick={handleBooking}
-                disabled={submitting || !agreedToTerms || termsNeedRefresh || !taxQuote}
+                disabled={submitting || !agreedToTerms || termsNeedRefresh || questionsChanged || !taxQuote}
                 className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 transition"
               >
                 {submitting
