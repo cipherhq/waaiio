@@ -2543,7 +2543,16 @@ export const schedulingFlow: FlowDefinition = {
         const guestList = names.map(name => ({ name }));
         return { valid: true, data: { guest_list: guestList } };
       },
-      async next() { return 'special_requests'; },
+      async next(ctx: FlowContext) {
+        // Special requests are asked only for table and section reservations
+        // (Owner 2026-11-28). Other bookings go straight past the step, so a
+        // flow-editor "Require" override on it cannot ask them either.
+        if (ctx.session.session_data._is_table_reservation !== true) {
+          ctx.session.session_data.special_requests = '';
+          return 'pre_booking_questions';
+        }
+        return 'special_requests';
+      },
     },
 
     // ── Special Requests ──
@@ -2576,6 +2585,11 @@ export const schedulingFlow: FlowDefinition = {
       },
       async skipIf(ctx: FlowContext) {
         const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
+        // Only table and section reservations are asked (Owner 2026-11-28).
+        if (ctx.session.session_data._is_table_reservation !== true) {
+          ctx.session.session_data.special_requests = '';
+          return true;
+        }
         // Skip if business explicitly disabled special requests
         if (meta.special_requests_enabled === false) {
           ctx.session.session_data.special_requests = '';
