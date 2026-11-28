@@ -27,6 +27,7 @@ import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-f
 import { safeButtons } from './shared/safe-interactive';
 import { isProductAvailable, computeVariantAvailability, getViableAxisValues } from './shared/product-availability';
 import { filterAvailableToday } from '@/lib/products/availability-today';
+import { hasAvailabilityLimit } from '@/lib/products/availability';
 import { pageListRows, isListPageNav, nextListPage, LIST_PAGE_MORE, LIST_PAGE_PREV } from './shared/list-pages';
 
 
@@ -131,7 +132,20 @@ async function productGalleryMessages(ctx: FlowContext, shownImageUrl?: string |
   return picked.map(url => ({ type: 'image' as const, imageUrl: url }));
 }
 
+/**
+ * Quantities offered as reply buttons at select_quantity: the minimum and the
+ * two numbers after it (WhatsApp allows 3 reply buttons), never more than the
+ * stock left. Null stock = not tracked = no cap. Empty when nothing can be ordered.
+ */
+export function quantityChoices(minQty: number, available: number | null): number[] {
+  const min = Math.max(1, Math.floor(minQty) || 1);
+  return [min, min + 1, min + 2].filter(n => n <= 9999 && (available === null || n <= available));
+}
+
 type ListRow = { title: string; description?: string; postbackText: string };
+
+/** Row id of "See full menu" on the Today's Menu list. */
+const FULL_MENU_ROW = 'full_menu';
 
 /** "More" / "Previous" rows for a paged list, in the customer's language. */
 function listPageNav(lang: FlowContext['copyLang']): { prev: ListRow; more: ListRow } {
@@ -242,6 +256,9 @@ export const orderingFlow: FlowDefinition = {
           }
           ctx.session.session_data.cart = [];
           ctx.session.session_data.cart_created_at = Date.now();
+          // A new cart is a new visit: offer Today's Menu again
+          delete ctx.session.session_data._full_menu;
+          delete ctx.session.session_data._today_page;
         }
 
         const cc = (ctx.business.country_code || 'NG') as CountryCode;
@@ -260,6 +277,31 @@ export const orderingFlow: FlowDefinition = {
           }
           return { title: truncTitle(p.name, 24), description: desc, postbackText: p.id };
         };
+
+        // Today's Menu first: when some (not all) of what is on sale today is a
+        // day-limited item (weekly menu, M555), list those first with a
+        // "See full menu" row that opens the usual view below. Shops with no
+        // day-limited item on sale today see exactly the usual view.
+        const d = ctx.session.session_data;
+        const todaysItems = products.filter(hasAvailabilityLimit);
+        if (!d._full_menu && !matchedIds?.length && todaysItems.length > 0 && todaysItems.length < products.length) {
+          const fullMenuRow: ListRow = {
+            title: getFlowCopy(ctx.copyLang, 'ordering.see_full_menu'),
+            description: getFlowCopy(ctx.copyLang, 'ordering.see_full_menu_desc'),
+            postbackText: FULL_MENU_ROW,
+          };
+          const pagedToday = pageListRows<ListRow>(todaysItems.map(formatItem), d._today_page, { ...listPageNav(ctx.copyLang), fixed: [fullMenuRow] });
+          d._today_page = pagedToday.page;
+          d._today_menu_shown = true;
+          return [...cartExpiredNotice, {
+            type: 'list',
+            title: getFlowCopy(ctx.copyLang, 'ordering.todays_menu'),
+            body: fillFlowCopy(ctx.copyLang, 'ordering.todays_menu_body', { businessName: ctx.business.name }),
+            buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.todays_menu_button'),
+            items: pagedToday.rows,
+          }];
+        }
+        delete d._today_menu_shown;
 
         // Group products by category
         const categoryMap = new Map<string, typeof products>();
@@ -304,7 +346,15 @@ export const orderingFlow: FlowDefinition = {
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (isListPageNav(input)) {
+          if (ctx.session.session_data._today_menu_shown) {
+            return { valid: true, data: { _today_page: nextListPage(ctx.session.session_data._today_page, input), _list_page_nav: true } };
+          }
           return { valid: true, data: { _browse_page: nextListPage(ctx.session.session_data._browse_page, input), _list_page_nav: true } };
+        }
+
+        // "See full menu" on Today's Menu: show the usual view (re-shown via the page-nav route)
+        if (input === FULL_MENU_ROW) {
+          return { valid: true, data: { _full_menu: true, _list_page_nav: true } };
         }
 
         // Handle category selection in browse-by-category mode
@@ -1093,7 +1143,15 @@ export const orderingFlow: FlowDefinition = {
         }
         promptText += '\n\n' + getFlowCopy(ctx.copyLang, 'ordering.how_many');
 
-        messages.push({ type: 'text', text: promptText });
+        // Quick-pick buttons for the three smallest allowed quantities, capped at
+        // what is left in stock. Each button id is the bare number, so a tap
+        // reaches validate() exactly like typing it. Typing any number still works.
+        const choices = quantityChoices(minQty, available);
+        if (choices.length > 0) {
+          messages.push(...safeButtons(promptText, choices.map(n => ({ id: String(n), title: String(n) }))));
+        } else {
+          messages.push({ type: 'text', text: promptText });
+        }
 
         return messages;
       },
