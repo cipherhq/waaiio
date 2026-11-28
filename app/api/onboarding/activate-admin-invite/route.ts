@@ -2,11 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logAdminAudit } from '@/lib/admin-audit';
+import { checkSigninBotPass } from '@/lib/auth/signin-bot-pass';
 
-export async function POST(_request: NextRequest) {
+export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // #1175 F1: in route mode the activation page's sign-in bot pass is verified
+  // here. Before route mode no pass is asked for, as today.
+  const body = await request.json().catch(() => ({})) as { captchaToken?: unknown };
+  const pass = await checkSigninBotPass(body.captchaToken);
+  if (!pass.ok) return NextResponse.json({ error: pass.message, code: 'check_failed' }, { status: pass.status });
   if (!user.email_confirmed_at) return NextResponse.json({ error: 'Email verification is required' }, { status: 409 });
 
   const service = createServiceClient({ noStore: true });

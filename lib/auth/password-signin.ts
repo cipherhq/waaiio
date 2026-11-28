@@ -44,6 +44,13 @@ export interface PasswordSignInInput {
   forwardToken?: unknown;
   /** The person's address from Vercel's trusted header, or null. */
   address: string | null;
+  /**
+   * false for a password re-check (Settings, payouts, change password): the
+   * password is verified, the pass and pause apply, but the new session is
+   * ended at once and none is returned, so the person's own session (and
+   * its assurance level) is untouched (#1175 F4, S9).
+   */
+  keepSession?: boolean;
 }
 
 function alertStore(operation: string): void {
@@ -139,6 +146,10 @@ export async function passwordSignIn(input: PasswordSignInInput): Promise<Passwo
     logger.withContext({ op: 'signin.supabase', status: error?.status ?? null, code: error?.code ?? null })
       .warn('[SIGNIN] Supabase sign-in did not complete');
     return { ok: false, reason: 'unavailable' };
+  }
+
+  if (input.keepSession === false) {
+    await client.auth.signOut({ scope: 'local' }).catch(() => {});
   }
 
   // 4. Correct password: the count starts again.

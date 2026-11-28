@@ -46,6 +46,10 @@ export interface StepAuthProps {
   /** Staging only: when set, the form asks for the staging invite code. */
   inviteCode?: string;
   setInviteCode?: (v: string) => void;
+  /** #1175 F1: the sign-in bot checks for this press, in route mode. */
+  botChecks?: React.ReactNode;
+  /** False until every check has passed (and while route mode is being decided). */
+  checksReady?: boolean;
 }
 
 export interface StepCategoryProps {

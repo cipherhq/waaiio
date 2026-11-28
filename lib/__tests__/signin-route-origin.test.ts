@@ -41,7 +41,7 @@ vi.mock('@/lib/logger', () => {
 
 const W1 = 'Please complete the security check and try again.';
 const W2 = 'Too many attempts. Please wait 15 minutes and try again, or reset your password to get back in now.';
-const W6 = 'Too many attempts. Please wait a minute and try again.';
+const W6 = 'Too many attempts. Please wait a few minutes and try again.';
 const SECRET = 'sb_secret_test_key';
 const ORIGIN = 'http://localhost';
 

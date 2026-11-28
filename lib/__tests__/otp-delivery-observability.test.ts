@@ -38,7 +38,7 @@ describe('OTP delivery attempt recording', () => {
     insertedRows = [];
 
     vi.doMock('@/lib/brute-force', () => ({ checkBruteForce: vi.fn().mockReturnValue({ blocked: false }) }));
-    vi.doMock('@/lib/rate-limit', () => ({
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
       rateLimitResponseAsync: vi.fn().mockResolvedValue(null),
       getRateLimitKey: vi.fn().mockReturnValue('test'),
     }));
@@ -153,7 +153,7 @@ describe('OTP delivery attempt recording', () => {
     let sendCount = 0;
     const warnings: string[] = [];
     vi.doMock('@/lib/brute-force', () => ({ checkBruteForce: vi.fn().mockReturnValue({ blocked: false }) }));
-    vi.doMock('@/lib/rate-limit', () => ({
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
       rateLimitResponseAsync: vi.fn().mockResolvedValue(null),
       getRateLimitKey: vi.fn().mockReturnValue('test'),
     }));
@@ -238,7 +238,7 @@ describe('OTP delivery attempt recording', () => {
 
     let sendCount = 0;
     vi.doMock('@/lib/brute-force', () => ({ checkBruteForce: vi.fn().mockReturnValue({ blocked: false }) }));
-    vi.doMock('@/lib/rate-limit', () => ({
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
       rateLimitResponseAsync: vi.fn().mockResolvedValue(null),
       getRateLimitKey: vi.fn().mockReturnValue('test'),
     }));

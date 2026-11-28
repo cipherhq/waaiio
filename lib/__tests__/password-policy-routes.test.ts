@@ -29,7 +29,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { g
 vi.mock('@supabase/supabase-js', () => ({
   createClient: () => ({ auth: { signInWithPassword: m.signInWithPassword, signOut: vi.fn(async () => ({ error: null })) } }),
 }));
-vi.mock('@/lib/rate-limit', () => ({ getRateLimitKey: () => 'k', rateLimitResponseAsync: vi.fn(async () => null) }));
+vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => null, getRateLimitKey: () => 'k', rateLimitResponseAsync: vi.fn(async () => null) }));
 vi.mock('@/lib/otp-phone-token', () => ({ verifyPhoneOtp: vi.fn(async () => ({ valid: true })) }));
 vi.mock('@/lib/logger', () => {
   const ctx = { error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() };

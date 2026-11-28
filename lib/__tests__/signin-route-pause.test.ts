@@ -18,14 +18,16 @@ const m = vi.hoisted(() => ({
   sendEmail: vi.fn(async () => ({ success: true })),
   listUsers: vi.fn(),
   users: [] as Array<{ id: string; email: string; phone?: string; phone_confirmed_at?: string | null }>,
+  sessionUser: { id: 'u1', email: 'owner@example.com' } as { id: string; email: string } | null,
+  signOut: vi.fn(async () => ({ error: null })),
 }));
 
 vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => (m.enabled ? fake.redis : null) }));
 vi.mock('@sentry/nextjs', () => ({ captureMessage: m.captureMessage }));
 vi.mock('@supabase/supabase-js', () => ({
-  createClient: (...args: unknown[]) => { m.createClientArgs.push(args); return { auth: { signInWithPassword: m.signIn } }; },
+  createClient: (...args: unknown[]) => { m.createClientArgs.push(args); return { auth: { signInWithPassword: m.signIn, signOut: m.signOut } }; },
 }));
-vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { setSession: m.setSession } }) }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { setSession: m.setSession, getUser: async () => ({ data: { user: m.sessionUser } }) } }) }));
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     auth: { admin: { listUsers: m.listUsers } },
@@ -40,7 +42,7 @@ vi.mock('@/lib/logger', () => {
 
 const W1 = 'Please complete the security check and try again.';
 const W2 = 'Too many attempts. Please wait 15 minutes and try again, or reset your password to get back in now.';
-const W6 = 'Too many attempts. Please wait a minute and try again.';
+const W6 = 'Too many attempts. Please wait a few minutes and try again.';
 const SECRET = 'sb_secret_test_key';
 const ORIGIN = 'http://localhost';
 
@@ -80,6 +82,7 @@ beforeEach(() => {
   fake.reset();
   m.enabled = true;
   m.createClientArgs = [];
+  m.sessionUser = { id: 'u1', email: 'owner@example.com' };
   m.users = [{ id: 'u1', email: 'owner@example.com' }, { id: 'u2', email: 'other@example.com' }];
   m.listUsers.mockImplementation(async () => ({ data: { users: m.users }, error: null }));
   siteverifyOk = true;
@@ -312,5 +315,41 @@ describe('merchant session and admin steps', () => {
     expect(res.status).toBe(429);
     expect((await res.json()).message).toBe(W2);
     expect(m.setSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('recheck mode (Settings password re-check box, F4, S9)', () => {
+  const recheck = (password: string, extra: Record<string, unknown> = {}) =>
+    post({ mode: 'recheck', password, captchaToken: 'good-token', ...extra });
+
+  it('checks the signed-in account’s own password and sets no new session', async () => {
+    const res = await (await route()).POST(recheck('right-password', { email: 'someone-else@example.com' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(m.signIn).toHaveBeenCalledWith({ email: 'owner@example.com', password: 'right-password' });
+    expect(m.setSession).not.toHaveBeenCalled();
+    expect(m.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('refuses without a signed-in user, and a wrong password with its own message', async () => {
+    const { POST } = await route();
+    expect((await POST(recheck('wrong'))).status).toBe(403);
+    m.sessionUser = null;
+    expect((await POST(recheck('right-password'))).status).toBe(401);
+  });
+
+  it('is refused with W2 while the account is paused, and needs a pass', async () => {
+    const { POST } = await route();
+    for (let i = 0; i < 5; i++) await POST(attempt('owner@example.com', 'wrong'));
+    const paused = await POST(recheck('right-password'));
+    expect(paused.status).toBe(429);
+    expect((await paused.json()).message).toBe(W2);
+    const noPass = await POST(post({ mode: 'recheck', password: 'right-password' }));
+    expect(noPass.status).toBe(403);
+  });
+
+  it('answers only the main-site origin', async () => {
+    const res = await (await route()).POST(post({ mode: 'recheck', password: 'right-password', captchaToken: 'good-token' }, { origin: 'https://admin.waaiio.com' }));
+    expect(res.status).toBe(403);
   });
 });

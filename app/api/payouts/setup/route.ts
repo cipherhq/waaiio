@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
+import { recheckPassword } from '@/lib/auth/password-recheck';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 const flutterwaveSecretKey = process.env.FLUTTERWAVE_SECRET_KEY || '';
@@ -36,18 +37,34 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'User email not found' }, { status: 400 });
   }
 
-  // Verify password with a throwaway client so the session cookies are not rotated
-  const authCheck = createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } },
-  );
-  const { error: authError } = await authCheck.auth.signInWithPassword({
+  // #1175 F4: in route mode the re-check goes through the shared sign-in
+  // helper (bot pass, pause, count; no new session). Before route mode, the
+  // throwaway-client check as before.
+  const rechecked = await recheckPassword({
     email: user.email,
     password,
+    captchaToken: body.captchaToken,
+    forwardCaptchaToken: body.forwardCaptchaToken,
+    headers: request.headers,
+    wrongPasswordMessage: 'Incorrect password',
   });
-  if (authError) {
-    return NextResponse.json({ error: 'Incorrect password' }, { status: 403 });
+  if (rechecked && !rechecked.ok) {
+    return NextResponse.json({ error: rechecked.message, code: rechecked.code }, { status: rechecked.status });
+  }
+  if (!rechecked) {
+    // Verify password with a throwaway client so the session cookies are not rotated
+    const authCheck = createSupabaseClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } },
+    );
+    const { error: authError } = await authCheck.auth.signInWithPassword({
+      email: user.email,
+      password,
+    });
+    if (authError) {
+      return NextResponse.json({ error: 'Incorrect password' }, { status: 403 });
+    }
   }
 
   // Verify the user owns this business (session client enforces RLS)

@@ -7,6 +7,8 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from '@testing-library/react';
+import { installFakeTurnstile } from '@/lib/__tests__/helpers/fake-turnstile';
 
 const updateUser = vi.hoisted(() => vi.fn(async () => ({ error: null })));
 const authUser = vi.hoisted(() => ({ current: { id: 'user-1', email: 'owner@example.com' } as Record<string, unknown> }));
@@ -145,3 +147,58 @@ describe('Settings: Change Password', () => {
     expect(updateUser).not.toHaveBeenCalled();
   });
 });
+
+// #1175 F1, F4, F5: in route mode the code request and the current-password
+// change each send a sign-in bot pass; the code-based change needs none.
+describe('Settings: Change Password in route mode', () => {
+  let ts: ReturnType<typeof installFakeTurnstile>;
+  beforeEach(() => {
+    ts = installFakeTurnstile();
+    vi.stubEnv('NEXT_PUBLIC_SIGNIN_TURNSTILE_SITE_KEY', 'signin-site-key');
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth/sign-in' && init?.method === 'GET') return new Response(JSON.stringify({ ready: true, forwardCaptcha: false }), { status: 200 });
+      if (url === '/api/auth/otp/send') return new Response(JSON.stringify({ pin_id: 'chal-1' }), { status: 200 });
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    });
+  });
+  afterEach(() => { ts.uninstall(); vi.unstubAllEnvs(); });
+
+  it('current-password change: disabled until the check passes; the pass is sent with it', async () => {
+    renderTab();
+    await waitFor(() => expect(ts.api.render).toHaveBeenCalled());
+    fireEvent.change(screen.getByPlaceholderText('Enter current password'), { target: { value: 'old-secret' } });
+    fireEvent.change(screen.getByPlaceholderText('Min 8 characters'), { target: { value: 'new-secret' } });
+    fireEvent.change(screen.getByPlaceholderText('Re-enter new password'), { target: { value: 'new-secret' } });
+    const update = screen.getByRole('button', { name: 'Update Password' }) as HTMLButtonElement;
+    expect(update.disabled).toBe(true);
+    act(() => ts.widgets[0].callback('pw-pass'));
+    expect(update.disabled).toBe(false);
+    fireEvent.click(update);
+    await waitFor(() => expect(passwordCalls()).toHaveLength(1));
+    expect(JSON.parse((passwordCalls()[0][1] as RequestInit).body as string))
+      .toEqual({ currentPassword: 'old-secret', newPassword: 'new-secret', captchaToken: 'pw-pass' });
+  });
+
+  it('WhatsApp-code request sends the pass; the code-based change needs none', async () => {
+    authUser.current = { id: 'user-wa', email: '2348031234567@phone.waaiio.com', phone: '2348031234567', phone_confirmed_at: '2026-11-01T00:00:00Z' };
+    renderTab();
+    fireEvent.click(await screen.findByText('Use a WhatsApp code instead'));
+    await waitFor(() => expect(ts.api.render).toHaveBeenCalled());
+    const send = screen.getByRole('button', { name: 'Send code' }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    act(() => ts.widgets[0].callback('code-pass'));
+    fireEvent.click(send);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => u === '/api/auth/otp/send')).toBe(true));
+    const sendCall = fetchMock.mock.calls.find(([url]) => url === '/api/auth/otp/send');
+    expect(JSON.parse((sendCall![1] as RequestInit).body as string)).toEqual({ phone: '+2348031234567', captchaToken: 'code-pass' });
+
+    fireEvent.change(screen.getByPlaceholderText('Enter the 6-digit code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByPlaceholderText('Min 8 characters'), { target: { value: 'new-secret' } });
+    fireEvent.change(screen.getByPlaceholderText('Re-enter new password'), { target: { value: 'new-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update Password' }));
+    await waitFor(() => expect(passwordCalls()).toHaveLength(1));
+    expect(JSON.parse((passwordCalls()[0][1] as RequestInit).body as string))
+      .toEqual({ otpCode: '123456', challengeId: 'chal-1', newPassword: 'new-secret' });
+  });
+});
+

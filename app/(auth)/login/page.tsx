@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { PhoneInput } from '@/components/auth/PhoneInput';
@@ -8,35 +8,13 @@ import { OtpInput } from '@/components/auth/OtpInput';
 import { createClient } from '@/lib/supabase/client';
 import { getPostHogClient } from '@/lib/posthog/client';
 import { SignInBotCheck, signinSiteKey } from '@/components/auth/SignInBotCheck';
-
-const INVALID_LOGIN_MESSAGE = 'Invalid email or password. If you signed up recently, check your email for a confirmation link — it may be in your Spam or Junk folder.';
-
-/**
- * #1175 S5: route mode (Waaiio's sign-in route with the bot check and the
- * pause) is used only when this build has the sign-in site key AND the server
- * says the route is ready. Otherwise today's direct sign-in is used. If the
- * server cannot be asked but the site key is built in, route mode is used
- * (no silent fallback once the setting exists).
- */
-function useSigninRouteMode(): { routeMode: boolean | null; forwardCaptcha: boolean } {
-  const [state, setState] = useState<{ routeMode: boolean | null; forwardCaptcha: boolean }>({ routeMode: null, forwardCaptcha: false });
-  useEffect(() => {
-    const siteKey = signinSiteKey();
-    if (!siteKey) { setState({ routeMode: false, forwardCaptcha: false }); return; }
-    let cancelled = false;
-    fetch('/api/auth/sign-in', { method: 'GET', cache: 'no-store' })
-      .then(r => r.json())
-      .then((d: { ready?: boolean; forwardCaptcha?: boolean }) => {
-        if (!cancelled) setState({ routeMode: d.ready === true, forwardCaptcha: d.forwardCaptcha === true });
-      })
-      .catch(() => { if (!cancelled) setState({ routeMode: true, forwardCaptcha: false }); });
-    return () => { cancelled = true; };
-  }, []);
-  return state;
-}
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 
 type Step = 'phone' | 'otp';
 type AuthMode = 'phone' | 'email';
+
+const INVALID_LOGIN_MESSAGE = 'Invalid email or password. If you signed up recently, check your email for a confirmation link — it may be in your Spam or Junk folder.';
 
 function LoginForm() {
   const router = useRouter();
@@ -59,6 +37,8 @@ function LoginForm() {
   const [forwardToken, setForwardToken] = useState('');
   const [checkReset, setCheckReset] = useState(0);
   const checkReady = routeMode === false || (routeMode === true && !!checkToken && (!forwardCaptcha || !!forwardToken));
+  // #1175 F5 (Q1 A): the WhatsApp-code request has its own check.
+  const phoneCheck = useBotPasses(1, routeMode === true);
 
   async function afterSignIn(userId: string | undefined) {
     getPostHogClient()?.capture('login_success', { method: 'email' });
@@ -150,16 +130,17 @@ function LoginForm() {
 
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!phone) return;
+    if (!phone || routeMode === null || !phoneCheck.ready) return;
 
     setLoading(true);
     setError('');
 
     try {
+      const [captchaToken] = phoneCheck.take();
       const res = await fetch('/api/auth/otp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify(captchaToken ? { phone, captchaToken } : { phone }),
       });
 
       const data = await res.json();
@@ -317,9 +298,10 @@ function LoginForm() {
                   countryCode="US"
                 />
               </div>
+              {phoneCheck.checks}
               <button
                 type="submit"
-                disabled={!phone || loading}
+                disabled={!phone || loading || routeMode === null || !phoneCheck.ready}
                 className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
               >
                 {loading ? 'Sending OTP...' : 'Send OTP'}

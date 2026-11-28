@@ -11,6 +11,8 @@ import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
 import { t } from '@/lib/dashboard-i18n';
 import { formatCalendarDate } from '@/lib/utils/calendar-date';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 
 interface Bank {
   code: string;
@@ -67,6 +69,13 @@ type SetupStep = 'idle' | 'resolving' | 'confirming' | 'creating' | 'done';
 type PageView = 'loading' | 'terms' | 'setup' | 'connected';
 
 export default function PayoutsPage() {
+  // #1175 F4: in route mode the payout password re-checks need a sign-in bot pass.
+  const { routeMode: signinRouteMode, forwardCaptcha } = useSigninRouteMode();
+  const setupPasses = useBotPasses(forwardCaptcha ? 2 : 1, signinRouteMode === true);
+  const disconnectPasses = useBotPasses(forwardCaptcha ? 2 : 1, signinRouteMode === true);
+  const passFields = (tokens: string[]) => (tokens[0]
+    ? { captchaToken: tokens[0], ...(tokens[1] ? { forwardCaptchaToken: tokens[1] } : {}) }
+    : {});
   const business = useBusiness();
   const country = (business.country_code || 'NG') as CountryCode;
   const countryConfig = getCountry(country);
@@ -295,6 +304,7 @@ export default function PayoutsPage() {
           account_number: accountNumber,
           account_name: resolvedName,
           password: pw,
+          ...passFields(setupPasses.take()),
         }),
       });
       const data = await res.json();
@@ -742,6 +752,7 @@ export default function PayoutsPage() {
                 placeholder="Enter your password"
                 className="mt-3 w-full rounded-lg border border-red-300 px-3 py-2 text-sm focus:border-brand focus:outline-none"
               />
+              {signinRouteMode && <div className="mt-3">{disconnectPasses.checks}</div>}
               <div className="mt-3 flex gap-2">
                 <button
                   onClick={async () => {
@@ -755,6 +766,7 @@ export default function PayoutsPage() {
                         body: JSON.stringify({
                           business_id: business.id,
                           password: changePassword,
+                          ...passFields(disconnectPasses.take()),
                         }),
                       });
                       const data = await res.json();
@@ -768,7 +780,7 @@ export default function PayoutsPage() {
                       setPageView('setup');
                     } catch { setError('Something went wrong'); } finally { setChangingAccount(false); }
                   }}
-                  disabled={changingAccount || !changePassword}
+                  disabled={changingAccount || !changePassword || signinRouteMode === null || !disconnectPasses.ready}
                   className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-red-700 disabled:opacity-50"
                 >
                   {changingAccount ? 'Disconnecting...' : 'Disconnect Account'}
@@ -1094,6 +1106,7 @@ export default function PayoutsPage() {
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand"
                 />
                 <p className="mt-1 text-xs text-gray-400">{t('payouts.setup_password_hint')}</p>
+                {signinRouteMode && <div className="mt-3">{setupPasses.checks}</div>}
               </div>
             )}
 
@@ -1108,7 +1121,7 @@ export default function PayoutsPage() {
                 <div className="mt-3 flex gap-3">
                   <button
                     onClick={handleConfirm}
-                    disabled={!setupPassword}
+                    disabled={!setupPassword || signinRouteMode === null || !setupPasses.ready}
                     className="flex-1 rounded-xl bg-brand px-6 py-3 text-sm font-bold text-white transition hover:bg-brand-600 disabled:opacity-50"
                   >
                     Yes, set up payouts
