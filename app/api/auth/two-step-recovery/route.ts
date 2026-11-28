@@ -11,9 +11,10 @@ import {
   markCodeConfirmed, publicStatus,
 } from '@/lib/auth/two-step-recovery';
 import {
-  NEW_CODE_WRONG, NEW_CONFIRM_INVALID, NEW_NO_AUTHENTICATOR, NEW_NO_BUSINESS_PHONE, NEW_SEND_FAILED,
+  NEW_ADMIN_ACCOUNT, NEW_CODE_WRONG, NEW_CONFIRM_INVALID, NEW_NO_AUTHENTICATOR, NEW_NO_BUSINESS_PHONE, NEW_SEND_FAILED,
   W16_BODY, W16_BUTTON, W16_SUBJECT,
 } from '@/lib/auth/recovery-messages';
+import { isPlatformAdminRole } from '@/lib/admin-auth';
 import { logger } from '@/lib/logger';
 
 /**
@@ -22,7 +23,9 @@ import { logger } from '@/lib/logger';
  * GET              → the signed-in merchant's open request (or none).
  * POST request     → signed-in merchant with a verified authenticator: send
  *                    the W15 code to the business's registered phone and the
- *                    W16 link to a real, confirmed account email.
+ *                    W16 link to a real, confirmed account email. Sending
+ *                    again replaces the earlier request (a new code and link).
+ *                    Platform admin accounts are refused (F17 is for merchants).
  * POST code        → the merchant types the W15 code; it must match.
  * POST email       → the W16 button: the link's token, once, within 30 min.
  *                    No session needed (the link may open on another device).
@@ -83,6 +86,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.action !== 'request') return reply({ error: 'Invalid request' }, 400);
+
+    // F17 covers merchants only; admin accounts never use this path.
+    if (isPlatformAdminRole(user.app_metadata?.role)) return reply({ error: NEW_ADMIN_ACCOUNT }, 403);
 
     // Only an account that really has an authenticator can ask.
     const { data: factors } = await supabase.auth.mfa.listFactors();

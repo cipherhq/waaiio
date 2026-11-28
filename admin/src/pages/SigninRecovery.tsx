@@ -59,6 +59,7 @@ export default function SigninRecovery() {
     description: string;
     body: Record<string, unknown>;
     success: string;
+    notNotified: string;
   }) {
     setError('');
     setMessage('');
@@ -66,7 +67,7 @@ export default function SigninRecovery() {
       const res = await adminApiFetch('/api/admin/signin-recovery', { ...opts.body, stepUpId });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setError(data.error || 'Something went wrong.'); return; }
-      setMessage(opts.success);
+      setMessage(data.notified === false ? opts.notNotified : opts.success);
       await load();
     };
     callbackRef.current = onAuthorized;
@@ -90,6 +91,7 @@ export default function SigninRecovery() {
       description: `Clear the sign-in pause for ${email}`,
       body: { action: 'clear_pause', email, reason },
       success: `Sign-in pause cleared for ${email}. The owner has been told.`,
+      notNotified: `Sign-in pause cleared for ${email}. We could not send the notice, so please tell the owner yourself.`,
     });
   }
 
@@ -102,6 +104,7 @@ export default function SigninRecovery() {
       description: `Remove two-step sign-in for ${row.email || row.businessName || row.userId}`,
       body: { action: 'remove_factor', requestId: row.requestId, calledNumber: c.called, activityConfirmed: c.activity },
       success: 'Two-step sign-in removed. The merchant has been told.',
+      notNotified: 'Two-step sign-in removed. We could not send the notice, so please tell the merchant yourself.',
     });
   }
 
@@ -127,7 +130,7 @@ export default function SigninRecovery() {
             <input type="email" value={pauseEmail} onChange={e => setPauseEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
           </label>
           <label className="text-sm text-gray-700">Reason
-            <input type="text" value={pauseReason} onChange={e => setPauseReason(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input type="text" maxLength={500} value={pauseReason} onChange={e => setPauseReason(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
           </label>
           <button type="submit" className="self-end rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Clear pause</button>
         </form>

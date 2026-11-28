@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requirePlatformAdmin } from '@/lib/admin-auth';
+import { isPlatformAdminRole, requirePlatformAdmin } from '@/lib/admin-auth';
 import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { adminCorsHeaders } from '@/lib/admin-cors';
@@ -35,6 +35,10 @@ const realEmail = (email: string | null | undefined) => {
   const e = (email || '').toLowerCase();
   return e && !e.endsWith(PLACEHOLDER_EMAIL_DOMAIN) ? e : null;
 };
+/** A notice that fails never turns a finished change into an error; the admin is told instead. */
+async function tryNotice(send: () => Promise<boolean>): Promise<boolean> {
+  try { return await send(); } catch { logger.warn('[ADMIN-SIGNIN-RECOVERY] Notice not sent'); return false; }
+}
 const dateParam = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 export async function OPTIONS(request: NextRequest) {
@@ -99,15 +103,23 @@ export async function POST(request: NextRequest) {
 
       const notice = w14PauseCleared(new Date());
       const to = realEmail(target.email);
-      if (to) await sendEmail({ to, subject: NEW_W14_SUBJECT, html: `<p>${notice}</p>` });
-      else if (target.phone_confirmed_at && target.phone) await sendPlatformTemplate(target.phone, PAUSE_CLEARED_TEMPLATE, [dateParam(new Date())], 'signin-pause-cleared');
-      return NextResponse.json({ cleared: true }, { headers: cors });
+      let notified = false;
+      if (to) notified = await tryNotice(async () => (await sendEmail({ to, subject: NEW_W14_SUBJECT, html: `<p>${notice}</p>` })).success);
+      else if (target.phone_confirmed_at && target.phone) {
+        const phone = target.phone;
+        notified = await tryNotice(() => sendPlatformTemplate(phone, PAUSE_CLEARED_TEMPLATE, [dateParam(new Date())], 'signin-pause-cleared'));
+      }
+      return NextResponse.json({ cleared: true, notified }, { headers: cors });
     }
 
     if (body.action === 'remove_factor') {
       const rec = typeof body.requestId === 'string' ? await getRequest(body.requestId) : null;
       if (!rec) return fail('Request not found or expired', 404);
       if (rec.userId === admin.userId) return fail('You cannot remove your own authenticator.', 403);
+      // F17 covers merchants only: never remove another admin's authenticator here.
+      const { data: targetData, error: targetError } = await service.auth.admin.getUserById(rec.userId);
+      if (targetError || !targetData?.user) return fail('Request not found or expired', 404);
+      if (isPlatformAdminRole(targetData.user.app_metadata?.role)) return fail('This is a Waaiio admin account. It cannot be changed here.', 403);
       const calledNumber = body.calledNumber === true;
       const activityConfirmed = body.activityConfirmed === true;
       if (!identityChecksReady(rec)) return fail('The merchant has not finished the identity checks.', 409);
@@ -135,15 +147,16 @@ export async function POST(request: NextRequest) {
         if (error) return fail('Could not remove the authenticator. Try again.', 503);
       }
       // Bring back the two-step reminder (F17: asked to set it up again).
-      const { data: userData } = await service.auth.admin.getUserById(rec.userId);
-      const meta = { ...(userData?.user?.user_metadata ?? {}), two_step_reminder_dismissed: false };
+      const meta = { ...(targetData.user.user_metadata ?? {}), two_step_reminder_dismissed: false };
       await service.auth.admin.updateUserById(rec.userId, { user_metadata: meta });
       await closeRequest(rec);
 
+      // The owner is told by every route we have; the admin sees if none got through.
       const notice = w13Removed(new Date());
-      if (rec.email) await sendEmail({ to: rec.email, subject: NEW_W13_SUBJECT, html: `<p>${notice}</p>` });
-      await sendPlatformTemplate(rec.phone, FACTOR_REMOVED_TEMPLATE, [dateParam(new Date())], 'two-step-removed');
-      return NextResponse.json({ removed: true }, { headers: cors });
+      const email = rec.email;
+      const byEmail = email ? await tryNotice(async () => (await sendEmail({ to: email, subject: NEW_W13_SUBJECT, html: `<p>${notice}</p>` })).success) : false;
+      const byWhatsApp = await tryNotice(() => sendPlatformTemplate(rec.phone, FACTOR_REMOVED_TEMPLATE, [dateParam(new Date())], 'two-step-removed'));
+      return NextResponse.json({ removed: true, notified: byEmail || byWhatsApp }, { headers: cors });
     }
 
     return fail('Invalid action', 400);

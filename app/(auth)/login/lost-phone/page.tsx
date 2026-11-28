@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   NEW_CODE_BUTTON, NEW_CODE_CONFIRMED, NEW_CODE_LABEL, NEW_CODE_SENT, NEW_EMAIL_CONFIRMED_STATUS, NEW_EMAIL_SENT,
-  NEW_LOST_PHONE_TITLE, NEW_NO_EMAIL, NEW_REQUEST_READY, NEW_SIGN_IN_FIRST, W17_BUTTON, W17_TEXT,
+  NEW_LOST_PHONE_TITLE, NEW_NO_EMAIL, NEW_REQUEST_READY, NEW_RESEND_BUTTON, NEW_RESEND_BUTTON_NO_EMAIL, NEW_SIGN_IN_FIRST, W17_BUTTON, W17_TEXT,
 } from '@/lib/auth/recovery-messages';
 
 /**
@@ -122,6 +122,15 @@ export default function LostPhonePage() {
           {status.hasEmail && status.emailConfirmed && (
             <p role="status" className="text-sm text-green-700">{NEW_EMAIL_CONFIRMED_STATUS}</p>
           )}
+          {/* The code lasts 5 minutes and the link 30: a new request replaces both. */}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => { setCode(''); post({ action: 'request' }); }}
+            className="w-full rounded-lg border border-gray-300 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+          >
+            {status.hasEmail ? NEW_RESEND_BUTTON : NEW_RESEND_BUTTON_NO_EMAIL}
+          </button>
         </div>
       )}
     </div>

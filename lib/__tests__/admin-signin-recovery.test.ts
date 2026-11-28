@@ -16,11 +16,12 @@ import { createFakeUpstash } from './helpers/fake-upstash';
 
 const fake = createFakeUpstash();
 const m = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; email_confirmed_at?: string | null; phone?: string },
+  user: null as null | { id: string; email: string; email_confirmed_at?: string | null; phone?: string; app_metadata?: Record<string, unknown> },
   factors: [] as Array<{ id: string; status: string }>,
   business: { name: 'Ada Salon', phone: '+234 801 111 2222' } as null | { name: string; phone: string },
   admin: { userId: 'admin-1', role: 'admin', sessionId: 's1' } as null | { userId: string; role: string; sessionId: string },
-  authUsers: [] as Array<{ id: string; email: string; phone?: string; phone_confirmed_at?: string | null; user_metadata?: Record<string, unknown> }>,
+  authUsers: [] as Array<{ id: string; email: string; phone?: string; phone_confirmed_at?: string | null; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> }>,
+  requireAdmin: vi.fn(),
   adminFactors: [] as Array<{ id: string; factor_type: string }>,
   consume: vi.fn(async () => true),
   audit: vi.fn(async () => ({})),
@@ -61,7 +62,10 @@ vi.mock('@/lib/otp-phone-token', () => ({
 }));
 vi.mock('@/lib/auth/platform-whatsapp', () => ({ sendPlatformAuthCode: m.sendCode, sendPlatformTemplate: m.sendTemplate }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: m.sendEmail }));
-vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => m.admin }));
+vi.mock('@/lib/admin-auth', async (orig) => ({
+  isPlatformAdminRole: (await orig<typeof import('@/lib/admin-auth')>()).isPlatformAdminRole,
+  requirePlatformAdmin: m.requireAdmin,
+}));
 vi.mock('@/lib/admin-step-up', () => {
   class StepUpError extends Error {}
   return { consumeStepUp: m.consume, StepUpError };
@@ -104,6 +108,7 @@ beforeEach(() => {
   m.adminFactors = [{ id: 'f1', factor_type: 'totp' }];
   m.consume.mockImplementation(async () => true);
   m.audit.mockImplementation(async () => ({}));
+  m.requireAdmin.mockImplementation(async () => m.admin);
   vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://www.waaiio.com');
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -130,6 +135,51 @@ describe('merchant "Lost your phone?" (F17, W15–W17)', () => {
     expect((m.sendEmail.mock.calls[0] as unknown as [{ html: string }])[0].html).toContain(W16_BUTTON);
     // The store never holds the raw token.
     expect([...fake.data.values()].some(v => v.value.includes(link.token))).toBe(false);
+  });
+
+  it('a platform admin account is refused (F17 is for merchants); nothing sent', async () => {
+    for (const role of ['admin', 'support', 'finance', 'operations']) {
+      m.user = { ...MERCHANT, app_metadata: { role } };
+      const res = await (await merchant()).POST({ action: 'request' });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('This page is for business accounts. Waaiio staff, please contact the Waaiio team.');
+    }
+    expect(m.sendCode).not.toHaveBeenCalled();
+    expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('sending again replaces the request: a new code and link; the old link no longer works', async () => {
+    const r = await merchant();
+    const first = await (await r.POST({ action: 'request' })).json();
+    const oldLink = emailLink();
+    const second = await (await r.POST({ action: 'request' })).json();
+    expect(second.requestId).not.toBe(first.requestId);
+    expect(m.sendCode).toHaveBeenCalledTimes(2);
+    expect((await r.POST({ action: 'email', requestId: oldLink.requestId, token: oldLink.token })).status).toBe(410);
+    expect((await r.POST({ action: 'email', ...emailLink() })).status).toBe(200);
+    expect(await (await r.GET()).json()).toMatchObject({ requestId: second.requestId, emailConfirmed: true });
+  });
+
+  it('the code and the link confirmed at the same moment are both kept', async () => {
+    const r = await merchant();
+    const { requestId } = await (await r.POST({ action: 'request' })).json();
+    const link = emailLink();
+    const [code, email] = await Promise.all([
+      r.POST({ action: 'code', requestId, code: '654321' }),
+      r.POST({ action: 'email', ...link }),
+    ]);
+    expect([code.status, email.status]).toEqual([200, 200]);
+    expect(await (await r.GET()).json()).toMatchObject({ codeConfirmed: true, emailConfirmed: true });
+    // A code save from an earlier read, landing after the link press, keeps the link's confirmation.
+    const store = await import('@/lib/auth/two-step-recovery');
+    const fresh = await (await r.POST({ action: 'request' })).json();
+    const stale = (await store.getRequest(fresh.requestId))!;
+    expect(await store.confirmEmailToken(fresh.requestId, emailLink().token)).toBe(true);
+    await store.markCodeConfirmed(stale);
+    expect(await store.getRequest(fresh.requestId)).toMatchObject({ codeConfirmed: true, emailConfirmed: true });
+    // Two presses of the same link at once: only one confirms.
+    const again = await Promise.all([r.POST({ action: 'email', ...link }), r.POST({ action: 'email', ...link })]);
+    expect(again.map(x => x.status)).toEqual([410, 410]);
   });
 
   it('no business phone: refused, nothing sent', async () => {
@@ -183,6 +233,14 @@ describe('admin route guards (S18)', () => {
     expect((await a.POST({ action: 'clear_pause', email: 'owner@example.com', reason: 'r', stepUpId: 's' })).status).toBe(403);
     expect((await a.POST({ action: 'remove_factor', requestId: 'x', stepUpId: 's' })).status).toBe(403);
     expect(m.consume).not.toHaveBeenCalled();
+  });
+
+  it('every action asks requirePlatformAdmin for the admin role (not support, finance or operations)', async () => {
+    const a = await adminRoute();
+    await a.GET();
+    await a.POST({ action: 'clear_pause', email: 'owner@example.com', reason: 'r', stepUpId: 's' });
+    expect(m.requireAdmin).toHaveBeenCalledTimes(2);
+    for (const call of m.requireAdmin.mock.calls) expect(call[1]).toEqual({ requiredRole: 'admin' });
   });
 
   it('no step-up → 403; a refused step-up changes nothing', async () => {
@@ -239,6 +297,19 @@ describe('admin clears a sign-in pause (F16, W14)', () => {
     expect(m.sendTemplate).toHaveBeenCalledWith('2348011112222', 'waaiio_signin_pause_cleared', [expect.any(String)], 'signin-pause-cleared');
   });
 
+  it('a notice that fails or throws: the pause is still cleared and the admin is told (notified:false)', async () => {
+    m.sendEmail.mockResolvedValueOnce({ success: false } as never);
+    const a = await adminRoute();
+    let res = await a.POST({ action: 'clear_pause', email: 'owner@example.com', reason: 'r', stepUpId: 'su' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ cleared: true, notified: false });
+    m.sendEmail.mockRejectedValueOnce(new Error('mail down'));
+    res = await a.POST({ action: 'clear_pause', email: 'owner@example.com', reason: 'r', stepUpId: 'su' });
+    expect(await res.json()).toEqual({ cleared: true, notified: false });
+    res = await a.POST({ action: 'clear_pause', email: 'owner@example.com', reason: 'r', stepUpId: 'su' });
+    expect(await res.json()).toEqual({ cleared: true, notified: true });
+  });
+
   it('an audit failure changes nothing', async () => {
     const { pauseKeys } = await import('@/lib/auth/signin-pause');
     const k = pauseKeys('sb_secret_x', 'owner@example.com');
@@ -259,6 +330,7 @@ describe('admin removes a lost authenticator (F17, W13, Q16)', () => {
     vi.clearAllMocks();
     m.consume.mockImplementation(async () => true);
     m.audit.mockImplementation(async () => ({}));
+    m.requireAdmin.mockImplementation(async () => m.admin);
     return requestId as string;
   }
 
@@ -303,6 +375,31 @@ describe('admin removes a lost authenticator (F17, W13, Q16)', () => {
     const details = (m.audit.mock.calls[0] as unknown as [{ details: Record<string, unknown> }])[0].details;
     expect(details).toEqual({ request_id: requestId, has_email: false, code_confirmed: true, email_confirmed: false, called_number: true, activity_confirmed: true });
     expect(m.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('another Waaiio admin account is refused: no step-up used, nothing removed', async () => {
+    const requestId = await requestWithChecks({ code: true, email: true });
+    m.authUsers[0].app_metadata = { role: 'support' };
+    const res = await (await adminRoute()).POST({ action: 'remove_factor', requestId, stepUpId: 'su' });
+    expect(res.status).toBe(403);
+    expect(m.consume).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
+    expect(m.deleteFactor).not.toHaveBeenCalled();
+  });
+
+  it('notices that all fail: the factor is still removed and the admin is told (notified:false); one getting through is enough', async () => {
+    let requestId = await requestWithChecks({ code: true, email: true });
+    m.sendEmail.mockResolvedValueOnce({ success: false } as never);
+    m.sendTemplate.mockRejectedValueOnce(new Error('send gate'));
+    let res = await (await adminRoute()).POST({ action: 'remove_factor', requestId, stepUpId: 'su' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ removed: true, notified: false });
+    expect(m.deleteFactor).toHaveBeenCalled();
+
+    requestId = await requestWithChecks({ code: true, email: true });
+    m.sendEmail.mockResolvedValueOnce({ success: false } as never);
+    res = await (await adminRoute()).POST({ action: 'remove_factor', requestId, stepUpId: 'su' });
+    expect(await res.json()).toEqual({ removed: true, notified: true });
   });
 
   it('an admin cannot remove their own authenticator', async () => {

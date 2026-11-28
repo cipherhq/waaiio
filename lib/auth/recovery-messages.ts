@@ -48,4 +48,7 @@ export const NEW_SEND_FAILED = "We couldn't send the code. Please try again in a
 export const NEW_CONFIRM_PAGE_TITLE = 'Confirm removing two-step sign-in';
 export const NEW_CONFIRM_DONE = 'Thank you, your request is confirmed. A Waaiio admin will finish it and let you know.';
 export const NEW_CONFIRM_INVALID = 'This link has expired or was already used.';
+export const NEW_RESEND_BUTTON = 'Send a new code and link';
+export const NEW_RESEND_BUTTON_NO_EMAIL = 'Send a new code';
+export const NEW_ADMIN_ACCOUNT = 'This page is for business accounts. Waaiio staff, please contact the Waaiio team.';
 export const NEW_SIGN_IN_FIRST = 'Please sign in first, then tap "Lost your phone?".';

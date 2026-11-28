@@ -85,6 +85,17 @@ describe('/login/lost-phone (W17)', () => {
     expect(await screen.findByText('Thank you. A Waaiio admin will remove two-step sign-in from your account and let you know.')).toBeTruthy();
   });
 
+  it('a pending request can be sent again (new code and link); without an email the button says "Send a new code"', async () => {
+    status = { requestId: 'req-1', phoneLast4: '2222', hasEmail: true, codeConfirmed: false, emailConfirmed: false };
+    await renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Send a new code and link' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(c => c[1]?.method === 'POST' && JSON.parse(String(c[1].body)).action === 'request')).toBe(true));
+    cleanup();
+    status = { requestId: 'req-1', phoneLast4: '2222', hasEmail: false, codeConfirmed: false, emailConfirmed: false };
+    await renderPage();
+    expect(await screen.findByRole('button', { name: 'Send a new code' })).toBeTruthy();
+  });
+
   it('signed out: asks to sign in first and sends nothing', async () => {
     getStatus = 401;
     await renderPage();

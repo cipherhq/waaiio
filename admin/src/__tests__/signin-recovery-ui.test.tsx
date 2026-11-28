@@ -68,6 +68,28 @@ describe('Sign-in help: lost authenticators', () => {
   });
 });
 
+describe('Sign-in help: a notice that could not be sent', () => {
+  it('removal: says the merchant must be told by the admin', async () => {
+    m.get.mockResolvedValue(ok({ requests: [row({})] }));
+    m.post.mockResolvedValue(ok({ removed: true, notified: false }));
+    render(<SigninRecovery />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove two-step' }));
+    expect(await screen.findByText('Two-step sign-in removed. We could not send the notice, so please tell the merchant yourself.')).toBeTruthy();
+  });
+
+  it('pause cleared: says the owner must be told by the admin; the reason is capped at 500', async () => {
+    m.get.mockResolvedValue(ok({ requests: [] }));
+    m.post.mockResolvedValue(ok({ cleared: true, notified: false }));
+    render(<SigninRecovery />);
+    await screen.findByText('No requests waiting.');
+    expect((screen.getByLabelText('Reason') as HTMLInputElement).maxLength).toBe(500);
+    fireEvent.change(screen.getByLabelText('Account email'), { target: { value: 'owner@example.com' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'r' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear pause' }));
+    expect(await screen.findByText('Sign-in pause cleared for owner@example.com. We could not send the notice, so please tell the owner yourself.')).toBeTruthy();
+  });
+});
+
 describe('Sign-in help: clear a sign-in pause', () => {
   it('needs an email and a reason; runs through a step-up bound to the normalised email and reason', async () => {
     m.get.mockResolvedValue(ok({ requests: [] }));

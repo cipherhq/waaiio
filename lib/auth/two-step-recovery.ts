@@ -48,6 +48,10 @@ const keys = {
   request: (id: string) => `tsr:req:${id}`,
   user: (userId: string) => `tsr:user:${userId}`,
   pending: 'tsr:pending',
+  // Each confirmation is its own key, set once (NX) and never by rewriting the
+  // record, so the code and the link can never undo each other.
+  code: (id: string) => `tsr:code:${id}`,
+  email: (id: string) => `tsr:email:${id}`,
 };
 
 function store() {
@@ -68,9 +72,12 @@ async function save(rec: RecoveryRequest): Promise<void> {
 
 export async function getRequest(id: string): Promise<RecoveryRequest | null> {
   if (!/^[0-9a-f-]{36}$/.test(id)) return null;
-  const raw = await store().get<string | RecoveryRequest>(keys.request(id));
+  const redis = store();
+  const raw = await redis.get<string | RecoveryRequest>(keys.request(id));
   if (!raw) return null;
-  return typeof raw === 'string' ? JSON.parse(raw) as RecoveryRequest : raw;
+  const rec = typeof raw === 'string' ? JSON.parse(raw) as RecoveryRequest : raw;
+  const [code, email] = await Promise.all([redis.get(keys.code(id)), redis.get(keys.email(id))]);
+  return { ...rec, codeConfirmed: !!code, emailConfirmed: !!email, emailTokenUsed: !!email };
 }
 
 export async function getRequestForUser(userId: string): Promise<RecoveryRequest | null> {
@@ -85,7 +92,7 @@ export async function createRequest(input: {
   const redis = store();
   const earlier = await getRequestForUser(input.userId);
   if (earlier) {
-    await redis.del(keys.request(earlier.id));
+    await redis.del(keys.request(earlier.id), keys.code(earlier.id), keys.email(earlier.id));
     await redis.srem(keys.pending, earlier.id);
   }
   const now = Date.now();
@@ -110,8 +117,11 @@ export async function createRequest(input: {
   return { request, emailToken };
 }
 
+/** Sets only this request's code flag; the record itself is never rewritten. */
 export async function markCodeConfirmed(rec: RecoveryRequest): Promise<void> {
-  await save({ ...rec, codeConfirmed: true });
+  const ttl = rec.expiresAt - Date.now();
+  if (ttl <= 0) return;
+  await store().set(keys.code(rec.id), '1', { px: ttl, nx: true });
 }
 
 /**
@@ -125,8 +135,10 @@ export async function confirmEmailToken(id: string, token: string): Promise<bool
   const given = Buffer.from(hash(String(token || '')), 'hex');
   const stored = Buffer.from(rec.emailTokenHash, 'hex');
   if (given.length !== stored.length || !timingSafeEqual(given, stored)) return false;
-  await save({ ...rec, emailConfirmed: true, emailTokenUsed: true });
-  return true;
+  const ttl = rec.expiresAt - Date.now();
+  if (ttl <= 0) return false;
+  // NX: the first press wins; the link works once even if pressed twice at once.
+  return (await store().set(keys.email(rec.id), '1', { px: ttl, nx: true })) === 'OK';
 }
 
 /** Requests waiting for an admin (expired ones are dropped from the list). */
@@ -144,7 +156,7 @@ export async function listPendingRequests(): Promise<RecoveryRequest[]> {
 
 export async function closeRequest(rec: RecoveryRequest): Promise<void> {
   const redis = store();
-  await redis.del(keys.request(rec.id), keys.user(rec.userId));
+  await redis.del(keys.request(rec.id), keys.user(rec.userId), keys.code(rec.id), keys.email(rec.id));
   await redis.srem(keys.pending, rec.id);
 }
 

@@ -7,10 +7,15 @@
   - Waaiio sends a WhatsApp code (W15, the authentication template) to the business's registered phone, and a one-time link (W16, 30 minutes) to a real, confirmed account email.
   - The merchant types the code on the page. The link page (`/two-step/confirm`) only shows the "Yes, remove it" button; the press confirms it.
   - Requests live in the shared store for 24 hours, and the link is stored only as a hash.
+  - The merchant can send the request again ("Send a new code and link"). The new request replaces the old one, so the old code and link stop working.
+  - The code and the link are each confirmed with their own one-time store key, so confirming one never undoes the other, and the link works once even if pressed twice.
+  - Waaiio admin accounts cannot use this page.
 - **Admin "Sign-in help" page** (admin site `/signin-help`, admin role only):
   - Clear a merchant's or another admin's sign-in pause (F16, W14).
   - Remove a lost authenticator (F17, W13). This works only when the WhatsApp code and the email link are both confirmed. A merchant with no email needs the code, plus the admin's call to the registered number and a recent-activity confirmation (Q16).
   - Each action needs a fresh step-up bound to the operation. Removing an authenticator always needs an authenticator code.
+  - Removing an authenticator is refused for any Waaiio admin account (F17 covers merchants only).
+  - If a notice cannot be sent, the change still stands and the admin is told to tell the owner themselves.
   - The audit record is written before the change and stores only that the checks were done. The owner is notified. An admin can never act on their own account.
   - After removal, the two-step reminder comes back so the merchant sets two-step up again.
 - **Shared WhatsApp sender:** `lib/auth/platform-whatsapp.ts` now sends both the sign-in pause notice and these notices from the platform number (Waaiio pays, platform scope).
@@ -26,7 +31,8 @@
   - `lib/admin-step-up.ts`, `app/api/admin/step-up/prepare/route.ts`, `lib/admin-passkey.ts`
   - `lib/auth/signin-pause-notice.ts`
   - `admin/src/{routes.tsx,lib/permissions.ts,components/AdminSidebar.tsx}`
-  - `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml` (new PG test)
+  - `lib/admin-auth.ts` (exports `isPlatformAdminRole`)
+  - `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml` (new PG test), `supabase/catalog-deltas/560_admin_step_up_signin_actions.json` (from the PostgreSQL 17 oracle)
 - Tests:
   - `lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts`
   - `lib/__tests__/admin-signin-recovery.test.ts`

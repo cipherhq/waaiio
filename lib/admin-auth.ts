@@ -21,6 +21,11 @@ export type PlatformAdminRole = 'admin' | 'support' | 'finance' | 'operations';
 
 const PLATFORM_ADMIN_ROLES: PlatformAdminRole[] = ['admin', 'support', 'finance', 'operations'];
 
+/** True when an app_metadata.role value is any platform admin role. */
+export function isPlatformAdminRole(role: unknown): boolean {
+  return typeof role === 'string' && PLATFORM_ADMIN_ROLES.includes(role as PlatformAdminRole);
+}
+
 export interface PlatformAdmin {
   id: string;
   userId: string;
