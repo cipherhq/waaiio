@@ -1,3 +1,124 @@
+## 2026-11-28 — Faster WhatsApp ordering: quantity buttons and Today's Menu first
+
+**What changed:**
+- **Quantity buttons** (`lib/bot/flows/ordering.flow.ts`, `select_quantity`): the "How many?" question now comes with reply buttons for the three smallest allowed quantities. That is 1 · 2 · 3, or the minimum order and the two numbers after it. The buttons never go above the stock left (counting what is already in the cart). With nothing left, the question is plain text as before. Each button id is the bare number, so a tap reaches `validate()` exactly like typing it. Typed quantities, including entity extraction, are unchanged.
+- **Today's Menu first** (`browse_catalog`): when some, but not all, of what is on sale today is day-limited (weekly menu, M555 `available_days` / `available_from` / `available_until`, business timezone), the customer first sees a "Today's Menu" list of those items, with a "See full menu" row. That row opens the usual category or catalog view, unchanged. A new cart offers Today's Menu again. Items limited only by a date range (for example a seasonal dish) count as day-limited too, per the approved rule. The Today's Menu list pages past 10 rows like the other lists.
+- New copy (`lib/bot/flows/flow-localization.ts`): `ordering.todays_menu`, `ordering.todays_menu_body`, `ordering.todays_menu_button`, `ordering.see_full_menu`, `ordering.see_full_menu_desc`, in all 8 languages and registered for the title-length and placeholder checks. Customers get English plus draft Pidgin, Yoruba and Igbo wording (pending review). Hausa, Twi, French and Spanish are not certified, so they get English, as for all their other copy.
+- The product photo at "How many?" is sent once per item (`_qty_image_shown`), so a retry after a mistyped quantity sends only the error and the buttons, not the photo again. Adding an item also resets the Today's Menu page in all-at-once mode, where the catalog page is already reset.
+- Tests: `lib/__tests__/ordering-qty-buttons-todays-menu.test.ts` (real FlowExecutor). `ordering-product-gallery.test.ts` AC3 now expects the question as a buttons message.
+
+**What it affects:** the WhatsApp ordering flow only. Nothing else changes: shops with no day-limited item on sale today, shops where every item on sale today is day-limited, and lists narrowed by a named dish all keep the usual view. Quick-add, add-ons, checkout, payment and the next-steps menu are untouched.
+
+**What could break:** after a wrong typed quantity, the executor now re-sends the question with its buttons (it re-sends interactive prompts on an error), but not the photo. Session keys `_today_menu_shown`, `_today_page`, `_full_menu` and `_qty_image_shown` are new. If they were missing, the customer would only see Today's Menu again, never a wrong item.
+
+## 2026-11-28 — Stronger sign-in protection, slice 5a: sign-in recovery for admins and merchants (#1175)
+
+**What changed:**
+- **M560** (`supabase/migrations/560_admin_step_up_signin_actions.sql`, CHECK only, same shape as M553) adds the step-up actions `signin_pause_clear`, `mfa_factor_remove` and `two_step_rollout`. No table, column, function, grant or RLS change. Applying it to staging or production needs separate Owner approval, before this app code is deployed.
+- **Merchant "Lost your phone?"** (`/login/lost-phone`, W17; F17, D2 A):
+  - A signed-in merchant with an authenticator sends a request.
+  - Waaiio sends a WhatsApp code (W15, the authentication template) to the business's registered phone, and a one-time link (W16, 30 minutes) to a real, confirmed account email.
+  - The merchant types the code on the page. The link page (`/two-step/confirm`) only shows the "Yes, remove it" button; the press confirms it.
+  - Requests live in the shared store for 24 hours, and the link is stored only as a hash.
+  - The merchant can send the request again ("Send a new code and link"). The new request replaces the old one, so the old code and link stop working.
+  - The code and the link are each confirmed with their own one-time store key, so confirming one never undoes the other, and the link works once even if pressed twice.
+  - Waaiio admin accounts cannot use this page.
+- **Admin "Sign-in help" page** (admin site `/signin-help`, admin role only):
+  - Clear a merchant's or another admin's sign-in pause (F16, W14).
+  - Remove a lost authenticator (F17, W13). This works only when the WhatsApp code and the email link are both confirmed. A merchant with no email needs the code, plus the admin's call to the registered number and a recent-activity confirmation (Q16).
+  - Each action needs a fresh step-up bound to the operation. Removing an authenticator always needs an authenticator code.
+  - Removing an authenticator is refused for any Waaiio admin account (F17 covers merchants only).
+  - If a notice cannot be sent, the change still stands and the admin is told to tell the owner themselves.
+  - The audit record is written before the change and stores only that the checks were done. The owner is notified. An admin can never act on their own account.
+  - After removal, the two-step reminder comes back so the merchant sets two-step up again.
+- **Shared WhatsApp sender:** `lib/auth/platform-whatsapp.ts` now sends both the sign-in pause notice and these notices from the platform number (Waaiio pays, platform scope).
+
+**Files:**
+- New:
+  - `supabase/migrations/560_admin_step_up_signin_actions.sql`
+  - `lib/auth/{two-step-recovery,recovery-messages,platform-whatsapp}.ts`
+  - `app/api/auth/two-step-recovery/route.ts`, `app/api/admin/signin-recovery/route.ts`
+  - `app/(auth)/login/lost-phone/page.tsx`, `app/(auth)/two-step/confirm/page.tsx`
+  - `admin/src/pages/SigninRecovery.tsx`
+- Changed:
+  - `lib/admin-step-up.ts`, `app/api/admin/step-up/prepare/route.ts`, `lib/admin-passkey.ts`
+  - `lib/auth/signin-pause-notice.ts`
+  - `admin/src/{routes.tsx,lib/permissions.ts,components/AdminSidebar.tsx}`
+  - `lib/admin-auth.ts` (exports `isPlatformAdminRole`)
+  - `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml` (new PG test), `supabase/catalog-deltas/560_admin_step_up_signin_actions.json` (from the PostgreSQL 17 oracle)
+- Tests:
+  - `lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts`
+  - `lib/__tests__/admin-signin-recovery.test.ts`
+  - `lib/__tests__/lost-phone-ui.test.tsx`
+  - `admin/src/__tests__/signin-recovery-ui.test.tsx`
+  - helper `fake-upstash` (sets, string values)
+
+**Affects:** admins (a new page) and merchants who have lost an authenticator. The two-step code step itself is not asked for yet; that is slice 5b, which stays off until the Owner sets the start date. Payments, webhooks, cron and customer pages are not affected.
+
+**Owner steps:**
+- Apply M560: staging first, then production, each separately approved.
+- Approve the WhatsApp templates `waaiio_signin_pause_cleared` (W14) and `waaiio_two_step_removed` (W13), each with one date parameter (§3.1 step 5).
+- Approve the new wording listed in the PR.
+
+**What could break:** if M560 is not applied, the new step-up actions are refused by the database, so these admin actions fail closed. Recovery requests need the shared store (§3.1 step 3).
+
+## 2026-11-28 — Stronger sign-in protection, slice 5b: two-step code step, reminder and rollout (#1175)
+
+**What changed:**
+- **Two-step code step (F11, S9, W10):** from the start date, a merchant with a verified authenticator app whose session is below aal2 is asked for the 6-digit code before the dashboard opens. This applies after a password sign-in and after a WhatsApp-code sign-in.
+  - Dashboard pages redirect to `/login/two-step` (new page, with a "Lost your phone?" link and Sign Out).
+  - `/api` requests answer 403 `two_step_required`. The same check runs again in `authenticateRequest`.
+  - The only exempt routes are the sign-in, code, session-record and lost-phone routes, listed in one constant (`lib/auth/two-step-gate.ts`). A catalog test checks it against every route under `app/api`.
+  - Requests with no signed-in user (webhooks, cron, WhatsApp, customers) are never affected. Admin-site behaviour is unchanged.
+- **Start date (S21):** read from `platform_settings.two_step_start_date` with the service client, cached for 30 seconds.
+  - An absent key means off.
+  - A failed read keeps the last known value; with none known, the code step is on (fails closed).
+  - Only the new admin rollout route can set or clear it; the general settings route refuses the key.
+- **Rollout job (S21, W12):** on the admin Sign-in help page, "Send notice and set start date" (fresh step-up, `two_step_rollout`) sends W12 by email and WhatsApp to every merchant with an authenticator.
+  - It then sets the start date to 12:00 UTC, 7 days later.
+  - Each business owner is read with `getUserById`, because the admin user list carries no factors.
+  - One audit row per merchant (`two_step_notice_sent`) records who was told, so a rerun tells nobody twice and never moves the date.
+  - If nobody could be reached, the start date is not set.
+  - "Clear start date" turns the code step off.
+- **W8 reminder (F12):** merchants without two-step see a dismissible dashboard reminder linking to Settings > Account. The dismissal is stored in `user_metadata` as a UI preference only (D4); a test checks nothing else reads it.
+- **Phone-only password change (D5):** in route mode, an account with no email changes its password with a WhatsApp code only. The server refuses the current-password path, and Settings shows only the code option.
+- **Pause screen (Owner, 2026-11-28):** under the W2 message on `/login`, two new buttons:
+  - "Reset my password" opens `/forgot-password` with the email filled in. It is passed in session storage, never the URL.
+  - "Sign in with a WhatsApp code" switches to the phone tab.
+- **M561** (`supabase/migrations/561_business_phone_changed_at.sql`) adds `businesses.phone_changed_at`, set by a plain BEFORE UPDATE OF phone trigger only when the phone really changes, never on INSERT. Existing rows stay NULL ("not known"). The M508 column guard is restated with the new column, so no client can set it, and the stamp trigger fires after the guard. No grant, policy or RLS change. Applying it to staging or production needs separate Owner approval, before any deploy of #1188 or this slice.
+- **Admin phone-change warning (Owner 2026-11-28, CTO option A):** each lost-authenticator request on the Sign-in help page shows when the business phone last changed, or "not known".
+  - Within `PHONE_CHANGE_WARNING_DAYS` (7, to be confirmed with the Owner), it shows a warning.
+  - A no-email request then also needs "Did a fresh identity check after the phone change". The server enforces it, the step-up binds it, and the audit stores it as a boolean.
+- **Admin page accessibility:** each "Remove two-step" button is described by its row's account.
+- **Runbook:** `docs/runbooks/signin-protection-rollout.md`, the staging run sheet and undo order for §3.1 steps 1–11 (B5).
+
+**Files:**
+- New:
+  - `supabase/migrations/561_business_phone_changed_at.sql`
+  - `lib/auth/{two-step-gate,two-step-messages,two-step-reminder,two-step-rollout,reset-email-handoff}.ts`
+  - `app/(auth)/login/two-step/page.tsx`
+  - `app/api/admin/two-step-rollout/route.ts`
+  - `components/dashboard/TwoStepReminder.tsx`
+  - `docs/runbooks/signin-protection-rollout.md`
+- Changed:
+  - `middleware.ts`, `lib/api-auth.ts`, `lib/platformSettings.ts`
+  - `app/api/admin/platform-settings/route.ts`
+  - `app/(auth)/login/page.tsx`, `app/(auth)/forgot-password/page.tsx`
+  - `app/api/account/password/route.ts`, `app/dashboard/settings/tabs/AccountTab.tsx`
+  - `app/dashboard/layout.tsx`
+  - `admin/src/pages/SigninRecovery.tsx`, `app/api/admin/signin-recovery/route.ts`, `lib/auth/two-step-recovery.ts`
+  - `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml` (new PG test)
+- Tests:
+  - New: `business-phone-changed-at-561.pg`, `merchant-aal-gates`, `merchant-mfa-signin`, `mfa-rollout-notice`, `mfa-reminder-ui`, `phone-only-password-ui`.
+  - Extended: `admin-signin-recovery`, `account-password-route`, admin `signin-recovery-ui`, and the `auth-captcha-callsites` and `customer-block-inventory` catalogs.
+
+**Affects:** merchants with an authenticator app, only from the start date set at §3.1 step 11. Merchants without one see the W8 reminder. One migration (M561), which needs no data change. Payments, webhooks, cron and customer pages are not affected.
+
+**What could break:**
+- If M561 is not applied, the Sign-in help list cannot read `phone_changed_at` and answers "unavailable", and removing an authenticator fails without changing anything.
+- A merchant with an authenticator who has lost it cannot open the dashboard after the start date until an admin finishes their lost-phone request (5a).
+- If the settings database is unreachable on a server that never read the start date, that server asks merchants with an authenticator for the code (fail closed).
+
 ## 2026-11-28 — Special requests asked only for table and section reservations
 
 - The WhatsApp booking question "Any special requests?" (Settings → Business → Special Requests) is now asked only for table and section reservations, and only when the merchant has switched it on. Appointments, classes and other scheduling bookings never see it, even with the switch on, the older `require_special_requests` flag, or a flow-editor "Require" override on the step. File: `lib/bot/flows/scheduling.flow.ts` (`collect_guest_names.next()` routes non-table bookings past the step; `special_requests.skipIf()` checks `_is_table_reservation`).
