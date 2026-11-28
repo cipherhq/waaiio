@@ -154,6 +154,29 @@ describe('route mode', () => {
     expect(signInButton().disabled).toBe(false);
   });
 
+  it('a check that fails on its first try shows W1 (not W9) and keeps sign-in disabled', async () => {
+    await renderLogin();
+    await waitFor(() => expect(turnstile.render).toHaveBeenCalled());
+    fill();
+    act(() => widgets[0]['error-callback']());
+    expect(screen.getByText(W1)).toBeTruthy();
+    expect(screen.queryByText(W9)).toBeNull();
+    expect(signInButton().disabled).toBe(true);
+  });
+
+  it('after a submit, a fresh pass that never arrives shows W9 after 10 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
+    postReply = { status: 401, body: { code: 'invalid_credentials', message: 'Invalid email or password.' } };
+    await renderLogin();
+    await waitFor(() => expect(turnstile.render).toHaveBeenCalled());
+    fill();
+    act(() => widgets[0].callback('pass-1'));
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(turnstile.reset).toHaveBeenCalled());
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(screen.getByText(W9)).toBeTruthy();
+  });
+
   it('wrong password keeps today’s message and the B4 wrong-password reason', async () => {
     postReply = { status: 401, body: { code: 'invalid_credentials', message: 'Invalid email or password.' } };
     await renderLogin();

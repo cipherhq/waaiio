@@ -8,13 +8,19 @@ export function createFakeUpstash() {
   type Entry = { value: string; expiresAt: number | null };
   const data = new Map<string, Entry>();
   let down = false;
+  /** Methods that throw on their next call(s), to simulate a partial outage. */
+  const failNext = new Map<string, number>();
   const live = (k: string): Entry | undefined => {
     const e = data.get(k);
     if (!e) return undefined;
     if (e.expiresAt !== null && e.expiresAt <= Date.now()) { data.delete(k); return undefined; }
     return e;
   };
-  const guard = () => { if (down) throw new Error('store unreachable'); };
+  const guard = (method?: string) => {
+    if (down) throw new Error('store unreachable');
+    const left = method ? failNext.get(method) ?? 0 : 0;
+    if (left > 0) { failNext.set(method!, left - 1); throw new Error(`store refused ${method}`); }
+  };
   const incr = (k: string) => {
     const e = live(k);
     const n = (e ? Number(e.value) : 0) + 1;
@@ -28,17 +34,17 @@ export function createFakeUpstash() {
     return 1;
   };
   const redis = {
-    async get(k: string) { guard(); const e = live(k); return e ? Number(e.value) : null; },
+    async get(k: string) { guard('get'); const e = live(k); return e ? Number(e.value) : null; },
     async set(k: string, v: string, opts?: { px?: number; nx?: boolean }) {
-      guard();
+      guard('set');
       if (opts?.nx && live(k)) return null;
       data.set(k, { value: v, expiresAt: opts?.px ? Date.now() + opts.px : null });
       return 'OK';
     },
-    async del(...ks: string[]) { guard(); let n = 0; for (const k of ks) if (data.delete(k)) n++; return n; },
-    async incr(k: string) { guard(); return incr(k); },
-    async pexpire(k: string, ms: number) { guard(); return pexpire(k, ms); },
-    async pttl(k: string) { guard(); const e = live(k); if (!e) return -2; return e.expiresAt === null ? -1 : e.expiresAt - Date.now(); },
+    async del(...ks: string[]) { guard('del'); let n = 0; for (const k of ks) if (data.delete(k)) n++; return n; },
+    async incr(k: string) { guard('incr'); return incr(k); },
+    async pexpire(k: string, ms: number) { guard('pexpire'); return pexpire(k, ms); },
+    async pttl(k: string) { guard('pttl'); const e = live(k); if (!e) return -2; return e.expiresAt === null ? -1 : e.expiresAt - Date.now(); },
     multi() {
       const ops: Array<() => number> = [];
       const tx = {
@@ -53,6 +59,7 @@ export function createFakeUpstash() {
     redis,
     data,
     setDown(v: boolean) { down = v; },
-    reset() { data.clear(); down = false; },
+    failNext(method: string, times = 1) { failNext.set(method, times); },
+    reset() { data.clear(); down = false; failNext.clear(); },
   };
 }

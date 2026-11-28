@@ -62,13 +62,24 @@ export function SignInBotCheck({ siteKey, onToken, resetSignal }: Props) {
     onTokenRef.current(token);
   }, []);
 
+  // The check ran and failed (even before any pass): W1. Turnstile retries on its own.
+  const handleFailure = useCallback(() => {
+    setFailed(true);
+    onTokenRef.current('');
+  }, []);
+
+  // Armed on every (re)render and after every reset that follows a submit.
   useEffect(() => {
     gotToken.current = false;
     setNotLoaded(false);
-    let cancelled = false;
     const timer = setTimeout(() => {
       if (!gotToken.current) { setNotLoaded(true); onTokenRef.current(''); }
     }, ADMIN_CHECK_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [attempt, resetSignal]);
+
+  useEffect(() => {
+    let cancelled = false;
     loadScript()
       .then(() => {
         const api = getApi();
@@ -79,18 +90,17 @@ export function SignInBotCheck({ siteKey, onToken, resetSignal }: Props) {
           appearance: 'interaction-only',
           callback: (t: string) => handleToken(t),
           'expired-callback': () => handleToken(''),
-          'error-callback': () => handleToken(''),
+          'error-callback': () => handleFailure(),
         });
       })
       .catch(() => { /* the 10-second timer shows W9 */ });
     return () => {
       cancelled = true;
-      clearTimeout(timer);
       const api = getApi();
       if (api && widgetIdRef.current) api.remove(widgetIdRef.current);
       widgetIdRef.current = null;
     };
-  }, [siteKey, attempt, handleToken]);
+  }, [siteKey, attempt, handleToken, handleFailure]);
 
   useEffect(() => {
     if (resetSignal === 0) return;

@@ -39,6 +39,8 @@ export function SignInBotCheck({ siteKey, onToken, resetSignal }: Props) {
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
 
+  // Armed on every (re)render of the check and after every reset that follows
+  // a submit, so a fresh pass that never arrives still shows W9.
   useEffect(() => {
     gotToken.current = false;
     setNotLoaded(false);
@@ -49,7 +51,7 @@ export function SignInBotCheck({ siteKey, onToken, resetSignal }: Props) {
       }
     }, SIGNIN_CHECK_LOAD_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [attempt]);
+  }, [attempt, resetSignal]);
 
   const handleToken = useCallback((token: string) => {
     if (token) {
@@ -63,8 +65,13 @@ export function SignInBotCheck({ siteKey, onToken, resetSignal }: Props) {
     onTokenRef.current(token);
   }, []);
 
+  // The check ran and failed (even before any pass): W1, and Turnstile retries
+  // on its own, which is the fresh check F2 asks for. If the script itself did
+  // not load, there is no check to retry: W9 at once.
   const handleError = useCallback(() => {
-    if (gotToken.current) setFailed(true);
+    const scriptLoaded = typeof window !== 'undefined' && !!(window as unknown as { turnstile?: unknown }).turnstile;
+    if (scriptLoaded) setFailed(true);
+    else setNotLoaded(true);
   }, []);
 
   return (

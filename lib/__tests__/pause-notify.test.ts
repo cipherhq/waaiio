@@ -141,6 +141,14 @@ describe('pause notice', () => {
     expect(m.sendEmail).toHaveBeenCalledTimes(2);
   });
 
+  it('a notice that keeps failing is retried at most 3 times in one pause', async () => {
+    m.sendEmail.mockResolvedValue({ success: false });
+    const { POST } = await route();
+    for (let i = 0; i < 5; i++) await POST(attempt('owner@example.com', 'wrong'));
+    for (let i = 0; i < 8; i++) await POST(attempt('owner@example.com', 'right-password'));
+    expect(m.sendEmail).toHaveBeenCalledTimes(1 + 3);
+  });
+
   it('an account with no real email gets the W11 WhatsApp template from the platform number; the merchant is not charged', async () => {
     m.users = [{ id: 'u3', email: '2348011112222@phone.waaiio.com', phone: '2348011112222', phone_confirmed_at: '2026-01-01T00:00:00Z' }];
     const { POST } = await route();

@@ -125,6 +125,26 @@ describe('admin sign-in in route mode', () => {
     expect(await screen.findByText('Invalid email or password.')).toBeTruthy();
   });
 
+  it('a check that fails on its first try shows W1 (not W9)', async () => {
+    render(<MemoryRouter><Login /></MemoryRouter>);
+    await waitFor(() => expect(turnstile.render).toHaveBeenCalled());
+    fill();
+    act(() => (widgets[0] as unknown as { 'error-callback': () => void })['error-callback']());
+    expect(screen.getByText(W1)).toBeTruthy();
+    expect(screen.queryByText(W9)).toBeNull();
+    expect(button().disabled).toBe(true);
+  });
+
+  it('an unconfirmed email keeps the admin message', async () => {
+    postReply = { status: 403, body: { code: 'email_not_confirmed', message: 'Please check your email' } };
+    render(<MemoryRouter><Login /></MemoryRouter>);
+    await waitFor(() => expect(turnstile.render).toHaveBeenCalled());
+    fill();
+    act(() => widgets[0].callback('pass-1'));
+    fireEvent.submit(document.querySelector('form')!);
+    expect(await screen.findByText('Invalid email or password.')).toBeTruthy();
+  });
+
   it('an expired check shows W1 and disables sign-in', async () => {
     render(<MemoryRouter><Login /></MemoryRouter>);
     await waitFor(() => expect(turnstile.render).toHaveBeenCalled());

@@ -51,7 +51,8 @@ export async function adminRouteSignIn(input: {
     };
     if (res.ok && data.session) return { ok: true, session: data.session };
     const code = data.code || 'unavailable';
-    const message = code === 'invalid_credentials'
+    // Same text as the direct admin sign-in for a wrong password or an unconfirmed email.
+    const message = code === 'invalid_credentials' || code === 'email_not_confirmed'
       ? 'Invalid email or password.'
       : (data.message || 'An error occurred. Please try again.');
     return { ok: false, code, message };

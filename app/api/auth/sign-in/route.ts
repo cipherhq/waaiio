@@ -66,6 +66,7 @@ function failure(result: Exclude<PasswordSignInResult, { ok: true }>, extra: Rec
     case 'check_unavailable': return reply({ code: 'check_unavailable', message: W1 }, 503, extra);
     case 'paused': return reply({ code: 'paused', message: W2 }, 429, extra);
     case 'address_limited': return reply({ code: 'too_many', message: W6 }, 429, extra);
+    case 'rate_limited': return reply({ code: 'too_many', message: W6 }, 429, extra);
     case 'invalid_credentials': return reply({ code: 'invalid_credentials', message: INVALID }, 401, extra);
     case 'email_not_confirmed': return reply({ code: 'email_not_confirmed', message: NOT_CONFIRMED }, 403, extra);
     case 'misconfigured': return reply({ code: 'unavailable', message: UNAVAILABLE }, 503, extra);

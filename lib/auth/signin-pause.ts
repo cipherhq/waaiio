@@ -48,6 +48,7 @@ export function pauseKeys(secret: string, email: string) {
     count: `sp:c:${id}`,
     pause: `sp:p:${id}`,
     notice: `sp:n:${id}`,
+    retries: `sp:r:${id}`,
   };
 }
 
@@ -81,6 +82,9 @@ export interface PauseState {
  * released its key), claim the notice for this request. True for exactly one
  * request.
  */
+/** Retries of a failed notice allowed per pause (each one may scan the account list). */
+export const NOTICE_MAX_RETRIES = 3;
+
 export async function claimPendingNotice(secret: string, email: string): Promise<boolean> {
   return guarded(async () => {
     const redis = store();
@@ -88,8 +92,17 @@ export async function claimPendingNotice(secret: string, email: string): Promise
     const ttl = await redis.pttl(k.pause);
     if (!(typeof ttl === 'number' && ttl > 0)) return false;
     const won = await redis.set(k.notice, '1', { px: ttl, nx: true });
-    return won === 'OK';
+    if (won !== 'OK') return false;
+    const tries = Number(await redis.incr(k.retries)) || 0;
+    if (tries === 1) await redis.pexpire(k.retries, ttl);
+    // Past the cap, keep the notice key so no further retries happen this pause.
+    return tries <= NOTICE_MAX_RETRIES;
   });
+}
+
+/** Give a count key its window if it has none (first increment, or an earlier expiry call failed). */
+async function ensureWindow(redis: ReturnType<typeof store>, key: string, n: number, windowMs: number): Promise<void> {
+  if (n === 1 || (await redis.pttl(key)) === -1) await redis.pexpire(key, windowMs);
 }
 
 /** Is this account paused, or this address over its limit? */
@@ -122,13 +135,13 @@ export async function recordWrongPassword(secret: string, email: string, address
     const k = pauseKeys(secret, email);
     const failures = Number(await redis.incr(k.count)) || 0;
     // Fixed window from the first wrong password.
-    if (failures === 1) await redis.pexpire(k.count, PAUSE_WINDOW_MS);
+    await ensureWindow(redis, k.count, failures, PAUSE_WINDOW_MS);
     if (address) {
       const ak = addressKeys(secret, address);
       const n = Number(await redis.incr(ak.count)) || 0;
-      if (n === 1) await redis.pexpire(ak.count, ADDRESS_WINDOW_MS);
+      await ensureWindow(redis, ak.count, n, ADDRESS_WINDOW_MS);
       // The 20th wrong password starts a 15-minute limit for this address.
-      if (n === ADDRESS_MAX_FAILURES) await redis.set(ak.limit, '1', { px: ADDRESS_LIMIT_MS });
+      if (n >= ADDRESS_MAX_FAILURES) await redis.set(ak.limit, '1', { px: ADDRESS_LIMIT_MS, nx: true });
     }
     if (failures < PAUSE_MAX_FAILURES) return { failures, sendNotice: false, paused: false };
 
@@ -157,6 +170,6 @@ export async function clearFailures(secret: string, email: string): Promise<void
 export async function clearPause(secret: string, email: string): Promise<void> {
   await guarded(async () => {
     const k = pauseKeys(secret, email);
-    await store().del(k.count, k.pause, k.notice);
+    await store().del(k.count, k.pause, k.notice, k.retries);
   });
 }

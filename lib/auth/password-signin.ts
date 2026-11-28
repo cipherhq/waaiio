@@ -33,7 +33,7 @@ import { sendPauseNotice } from './signin-pause-notice';
 
 export type PasswordSignInResult =
   | { ok: true; session: Session; user: User }
-  | { ok: false; reason: 'check_failed' | 'check_unavailable' | 'paused' | 'address_limited' | 'invalid_credentials' | 'email_not_confirmed' | 'unavailable' | 'misconfigured' };
+  | { ok: false; reason: 'check_failed' | 'check_unavailable' | 'paused' | 'address_limited' | 'rate_limited' | 'invalid_credentials' | 'email_not_confirmed' | 'unavailable' | 'misconfigured' };
 
 export interface PasswordSignInInput {
   email: string;
@@ -84,7 +84,13 @@ export async function passwordSignIn(input: PasswordSignInInput): Promise<Passwo
     const state = await readPauseState(secret, email, input.address);
     if (state.paused) {
       // A notice whose earlier send failed is retried by the next attempt (S6).
-      if (await claimPendingNotice(secret, email)) await notify(secret, email);
+      // A store error here never lets this attempt through: the pause was read.
+      try {
+        if (await claimPendingNotice(secret, email)) await notify(secret, email);
+      } catch (err) {
+        if (!(err instanceof StoreUnavailableError)) throw err;
+        alertStore('notice');
+      }
       return { ok: false, reason: 'paused' };
     }
     if (state.addressLimited) return { ok: false, reason: 'address_limited' };
@@ -125,6 +131,10 @@ export async function passwordSignIn(input: PasswordSignInInput): Promise<Passwo
     }
     if (error?.code === 'email_not_confirmed' || /email not confirmed/i.test(error?.message || '')) {
       return { ok: false, reason: 'email_not_confirmed' };
+    }
+    // Supabase's own per-address limit (the direct path told people to wait).
+    if (error?.status === 429 || /rate limit/i.test(error?.message || '')) {
+      return { ok: false, reason: 'rate_limited' };
     }
     logger.withContext({ op: 'signin.supabase', status: error?.status ?? null, code: error?.code ?? null })
       .warn('[SIGNIN] Supabase sign-in did not complete');

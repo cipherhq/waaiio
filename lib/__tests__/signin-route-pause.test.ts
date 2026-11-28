@@ -225,7 +225,7 @@ describe('per-account pause (F8, F10)', () => {
     const keys = [...fake.data.keys()];
     expect(keys.length).toBeGreaterThan(0);
     for (const k of keys) {
-      expect(k).toMatch(/^sp:[cpnal]:[0-9a-f]{64}$/);
+      expect(k).toMatch(/^sp:[cpnalr]:[0-9a-f]{64}$/);
       expect(k).not.toContain('owner');
       expect(k).not.toContain('203.0.113.7');
     }
@@ -253,6 +253,36 @@ describe('per-account pause (F8, F10)', () => {
     vi.setSystemTime(new Date('2026-11-28T10:29:01Z'));
     expect((await POST(attempt('owner@example.com', 'right-password', {}, from))).status).toBe(200);
     vi.useRealTimers();
+  });
+
+  it('Supabase’s own rate limit is shown as W6 and is not counted as a wrong password', async () => {
+    m.signIn.mockResolvedValue({ data: { session: null, user: null }, error: { status: 429, code: 'over_request_rate_limit', message: 'Request rate limit reached' } });
+    const { POST } = await route();
+    const res = await POST(attempt('owner@example.com', 'right-password'));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ code: 'too_many', message: W6 });
+    expect([...fake.data.keys()].some(k => k.startsWith('sp:c:'))).toBe(false);
+  });
+
+  it('a store error while handling the notice of a known pause still refuses the attempt', async () => {
+    const { POST } = await route();
+    for (let i = 0; i < 5; i++) await POST(attempt('owner@example.com', 'wrong'));
+    m.signIn.mockClear();
+    fake.data.forEach((_v, k) => { if (k.startsWith('sp:n:')) fake.data.delete(k); }); // notice pending
+    fake.failNext('set');
+    const res = await POST(attempt('owner@example.com', 'right-password'));
+    expect(res.status).toBe(429);
+    expect(m.signIn).not.toHaveBeenCalled();
+    expect(m.captureMessage).toHaveBeenCalled();
+  });
+
+  it('a count key whose expiry call failed gets its window on the next wrong password', async () => {
+    const { POST } = await route();
+    fake.failNext('pexpire');
+    await POST(attempt('owner@example.com', 'wrong')); // count = 1, expiry not set (alerted)
+    await POST(attempt('owner@example.com', 'wrong'));
+    const countKey = [...fake.data.keys()].find(k => k.startsWith('sp:c:'))!;
+    expect(await fake.redis.pttl(countKey)).toBeGreaterThan(0);
   });
 
   it('store unreachable (Q14 A): sign-in proceeds without the pause and Sentry is alerted', async () => {
