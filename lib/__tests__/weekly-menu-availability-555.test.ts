@@ -137,7 +137,11 @@ describe('ordering flow shows only today\'s dishes plus standard items', () => {
   it('browse_catalog: Monday 23:59 Lagos', async () => {
     vi.useFakeTimers({ now: MON_2359_LAGOS, toFake: ['Date'] });
     const { client } = makeSupabase({ products: PRODUCTS, businesses: LAGOS_BIZ, product_variants: [] });
-    const ids = postbacks(await browse.prompt(ctxWith(client)));
+    // Opens on Today's Menu: today's day-limited dish only, plus "See full menu"
+    const today = postbacks(await browse.prompt(ctxWith(client)));
+    expect(today).toEqual(['full_menu', 'p-platter']);
+    // The full menu: standard items plus today's dish, never another day's
+    const ids = postbacks(await browse.prompt(ctxWith(client, { _full_menu: true, cart: [], cart_created_at: Date.now() })));
     expect(ids).toContain('p-bowl');
     expect(ids).toContain('p-platter');
     expect(ids).not.toContain('p-salmon');
@@ -146,7 +150,11 @@ describe('ordering flow shows only today\'s dishes plus standard items', () => {
   it('browse_catalog: Tuesday 00:01 Lagos (still Monday in UTC)', async () => {
     vi.useFakeTimers({ now: TUE_0001_LAGOS, toFake: ['Date'] });
     const { client } = makeSupabase({ products: PRODUCTS, businesses: LAGOS_BIZ, product_variants: [] });
-    const ids = postbacks(await browse.prompt(ctxWith(client)));
+    // Opens on Today's Menu: today's day-limited dish only, plus "See full menu"
+    const today = postbacks(await browse.prompt(ctxWith(client)));
+    expect(today).toEqual(['full_menu', 'p-salmon']);
+    // The full menu: standard items plus today's dish, never another day's
+    const ids = postbacks(await browse.prompt(ctxWith(client, { _full_menu: true, cart: [], cart_created_at: Date.now() })));
     expect(ids).toContain('p-bowl');
     expect(ids).toContain('p-salmon');
     expect(ids).not.toContain('p-platter');
