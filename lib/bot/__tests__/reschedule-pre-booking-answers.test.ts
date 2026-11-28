@@ -263,12 +263,26 @@ describe('#1180 F10d/F10g/S15: failures', () => {
     expect(sent.join(' ')).not.toContain('Booking Rescheduled');
   });
 
-  it('cancel / exit / timeout before the new time is saved → nothing written', async () => {
+  it.each(['cancel', 'exit', 'start over'])('customer types %j mid-questions → session ends, nothing rescheduled or written', async word => {
+    const db = buildDb();
+    const biz = business();
+    const session = rescheduleSession(biz.id, 'appointment');
+    await answerQuestions(db, biz, session, ['new all']); // first question answered, second still open
+    expect(session.current_step).toBe('pre_booking_questions');
+    await run(db, biz, session, word);
+    // The real executor's escape hatch ends the flow before create_booking.
+    expect(session.current_step).not.toBe('create_booking');
+    expect(rpcCalls.some(c => c.name === 'reschedule_booking_atomic')).toBe(false);
+    expect(answerWrites()).toEqual([]);
+  });
+
+  it('answers stay in the session until the reschedule is saved (so a timed-out session writes nothing)', async () => {
+    // Timeout is not simulated: a timed-out session never reaches create_booking,
+    // the only place the answers are written (code trace, scheduling.flow.ts reschedule branch).
     const db = buildDb();
     const biz = business();
     const session = rescheduleSession(biz.id, 'appointment');
     await answerQuestions(db, biz, session, ['new all', 'new appt']);
-    // The answers live only in the session until create_booking; leaving drops them.
     expect(answerWrites()).toEqual([]);
     expect(rpcCalls.some(c => c.name === 'reschedule_booking_atomic')).toBe(false);
   });
