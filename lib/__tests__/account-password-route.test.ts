@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/server', () => ({
 vi.mock('@supabase/supabase-js', () => ({
   createClient: (url: string, key: string, opts: unknown) => throwawayClient(url, key, opts),
 }));
-vi.mock('@/lib/rate-limit', () => ({
+vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
   rateLimitResponseAsync: (key: string, max: number, win: number) => rateLimit(key, max, win),
 }));
 vi.mock('@/lib/otp-phone-token', () => ({

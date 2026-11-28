@@ -14,6 +14,8 @@ export function StepAuth({
   emailSent,
   setEmailSent,
   handleEmailSignup,
+  botChecks,
+  checksReady = true,
   setAuthLoading,
   inviteCode,
   setInviteCode,
@@ -109,7 +111,8 @@ export function StepAuth({
               <p className="mt-1 text-xs text-gray-500">This is the test site. Ask the Waaiio team for the invite code.</p>
             </div>
           )}
-          <button type="submit" disabled={!email || !password || authLoading} className="w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-white transition hover:bg-brand-600 disabled:opacity-50">
+          {botChecks}
+          <button type="submit" disabled={!email || !password || authLoading || !checksReady} className="w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-white transition hover:bg-brand-600 disabled:opacity-50">
             {authLoading ? 'Creating account...' : 'Create Account'}
           </button>
           <div className="relative mt-6">

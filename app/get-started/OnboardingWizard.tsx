@@ -24,6 +24,8 @@ import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@
 import { useOnboardingPersistence, clearOnboardingDraft, type OnboardingDraft } from '@/hooks/useOnboardingPersistence';
 import { buildMerchantLink, buildShortMerchantLink } from '@/lib/url';
 import { newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 import type { User } from '@supabase/supabase-js';
 import {
   StepAuth,
@@ -250,6 +252,16 @@ function OnboardingWizard() {
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  // #1175 F1, S5: in route mode one press makes two checked calls (the
+  // existing-account check through Waaiio's sign-in route, then the new
+  // account), so it needs one fresh pass per call, without the person doing
+  // anything. With the S5 fallback on, each route call needs a second pass.
+  const { routeMode: signinRouteMode, forwardCaptcha } = useSigninRouteMode();
+  const routeCallPasses = forwardCaptcha ? 2 : 1;
+  const signupPasses = useBotPasses(
+    routeCallPasses + (isStagingEmailSignupClient() ? routeCallPasses : 1),
+    signinRouteMode === true,
+  );
   const [emailSent, setEmailSent] = useState(false);
 
   // Country
@@ -638,24 +650,52 @@ function OnboardingWizard() {
 
   async function handleEmailSignup(e: React.FormEvent) {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!email || !password || signinRouteMode === null || !signupPasses.ready) return;
     setAuthLoading(true);
     setError('');
+    const passes = signinRouteMode ? signupPasses.take() : [];
+    const firstPasses = passes.slice(0, routeCallPasses);
+    const secondPasses = passes.slice(routeCallPasses);
     try {
       const supabase = createClient();
 
+      /** Password sign-in through Waaiio's sign-in route (cookies are set by the route). */
+      const routeSignIn = async (pass: string[]): Promise<{ ok: true } | { ok: false; code: string; message: string }> => {
+        const res = await fetch('/api/auth/sign-in', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'merchant', email, password, captchaToken: pass[0], forwardCaptchaToken: pass[1] || undefined }),
+        });
+        if (res.ok) return { ok: true };
+        const data = await res.json().catch(() => ({})) as { code?: string; message?: string };
+        return { ok: false, code: data.code || 'unavailable', message: data.message || 'Something went wrong. Please try again.' };
+      };
+
       // Check if the user already exists by trying to sign in first
-      const { data: signInData } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInData.session) {
+      let existingUser: User | null = null;
+      if (signinRouteMode) {
+        const checked = await routeSignIn(firstPasses);
+        if (checked.ok) {
+          existingUser = (await supabase.auth.getUser()).data.user;
+        } else if (checked.code !== 'invalid_credentials' && checked.code !== 'email_not_confirmed') {
+          // Paused, too many attempts or a failed check: say so, create nothing.
+          setError(checked.message);
+          return;
+        }
+      } else {
+        const { data: signInData } = await supabase.auth.signInWithPassword({ email, password });
+        if (signInData.session) existingUser = signInData.user;
+      }
+      if (existingUser) {
         // Existing user with correct password — log them in and continue onboarding
-        setUser(signInData.user);
+        setUser(existingUser);
         getPostHogClient()?.capture('login_from_signup', { method: 'email' });
 
         // Check if they already have a business
         const { count } = await supabase
           .from('businesses')
           .select('id', { count: 'exact', head: true })
-          .eq('owner_id', signInData.user!.id);
+          .eq('owner_id', existingUser.id);
         if (count && count > 0) {
           // Already has a business — redirect to dashboard
           window.location.href = '/dashboard';
@@ -687,16 +727,22 @@ function OnboardingWizard() {
           return;
         }
 
-        const { data: stagingSignInData, error: stagingSignInError } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (stagingSignInError || !stagingSignInData.session || !stagingSignInData.user) {
+        let stagingUser: User | null = null;
+        if (signinRouteMode) {
+          if ((await routeSignIn(secondPasses)).ok) stagingUser = (await supabase.auth.getUser()).data.user;
+        } else {
+          const { data: stagingSignInData, error: stagingSignInError } = await supabase.auth.signInWithPassword({
+            email,
+            password,
+          });
+          if (!stagingSignInError && stagingSignInData.session) stagingUser = stagingSignInData.user;
+        }
+        if (!stagingUser) {
           setError('Staging account was created, but sign-in failed. Please try signing in again.');
           return;
         }
 
-        setUser(stagingSignInData.user);
+        setUser(stagingUser);
         getPostHogClient()?.capture('signup_completed', { method: 'email', staging_test_mode: true });
         setStep('category');
         return;
@@ -708,6 +754,8 @@ function OnboardingWizard() {
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback?next=/get-started`,
+          // #1175 F1: the second pass of this press, for Supabase's own check.
+          ...(secondPasses[0] ? { captchaToken: secondPasses[0] } : {}),
         },
       });
       if (signUpError) {
@@ -1114,6 +1162,8 @@ function OnboardingWizard() {
                 setEmailSent={setEmailSent}
                 handleEmailSignup={handleEmailSignup}
                 setAuthLoading={setAuthLoading}
+                botChecks={signinRouteMode ? signupPasses.checks : null}
+                checksReady={signinRouteMode !== null && signupPasses.ready}
                 {...(isStagingEmailSignupClient() ? { inviteCode, setInviteCode } : {})}
               />
             )}

@@ -4,5 +4,6 @@
  */
 export const W1_CHECK_FAILED = 'Please complete the security check and try again.';
 export const W2_PAUSED = 'Too many attempts. Please wait 15 minutes and try again, or reset your password to get back in now.';
-export const W6_TOO_MANY = 'Too many attempts. Please wait a minute and try again.';
+/** W6, revised by the Owner 2026-11-28 ("Say a few minutes"). */
+export const W6_TOO_MANY = 'Too many attempts. Please wait a few minutes and try again.';
 export const W9_CHECK_NOT_LOADED = "The security check didn't load. Check your connection and tap Try again.";

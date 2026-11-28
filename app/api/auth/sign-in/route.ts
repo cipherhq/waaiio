@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getAdminAllowedOrigins } from '@/lib/admin-cors';
 import { passwordSignIn, type PasswordSignInResult } from '@/lib/auth/password-signin';
+import { recheckPassword } from '@/lib/auth/password-recheck';
 import { readSigninEnv, signinRouteReady, trustedClientAddress } from '@/lib/auth/signin-config';
 import { W1_CHECK_FAILED as W1, W2_PAUSED as W2, W6_TOO_MANY as W6 } from '@/lib/auth/signin-messages';
 
@@ -16,6 +17,9 @@ import { W1_CHECK_FAILED as W1, W2_PAUSED as W2, W6_TOO_MANY as W6 } from '@/lib
  *   - mode "admin": Origin must be an allow-listed admin origin (no localhost
  *     in production); no main-site cookie is set; the session is returned for
  *     the admin page to store. The admin two-step steps then run as today.
+ *   - mode "recheck": the Settings password re-check box (F4). Signed-in
+ *     merchant only, main-site Origin; checks the signed-in account's own
+ *     password and sets no new session (S9).
  * Every response is no-store.
  */
 
@@ -95,7 +99,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return reply({ code: 'bad_request', message: UNAVAILABLE }, 400, cors);
   }
-  const mode = body.mode === 'admin' ? 'admin' : 'merchant';
+  const mode = body.mode === 'admin' ? 'admin' : body.mode === 'recheck' ? 'recheck' : 'merchant';
   const email = typeof body.email === 'string' ? body.email : '';
   const password = typeof body.password === 'string' ? body.password : '';
 
@@ -104,6 +108,25 @@ export async function POST(request: NextRequest) {
   } else if (!origin || !mainSiteOrigins(request).includes(origin)) {
     return reply({ code: 'forbidden' }, 403);
   }
+  if (mode === 'recheck') {
+    // The signed-in account's own email, never one from the body.
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user?.email) return reply({ code: 'unauthorized' }, 401);
+    if (!password) return reply({ code: 'bad_request', message: INVALID }, 400);
+    const checked = await recheckPassword({
+      email: user.email,
+      password,
+      captchaToken: body.captchaToken,
+      forwardCaptchaToken: body.forwardCaptchaToken,
+      headers: request.headers,
+      wrongPasswordMessage: 'Incorrect password. Please try again.',
+    });
+    if (!checked) return reply({ code: 'unavailable', message: UNAVAILABLE }, 503);
+    if (!checked.ok) return reply({ code: checked.code, message: checked.message }, checked.status);
+    return reply({ ok: true }, 200);
+  }
+
   if (!email || !password) return reply({ code: 'bad_request', message: INVALID }, 400, cors);
 
   const result = await passwordSignIn({

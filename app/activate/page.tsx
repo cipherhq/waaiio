@@ -3,6 +3,8 @@
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 import { PASSWORD_MIN_LENGTH, PASSWORD_RULE_TEXT, newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
 
 export default function ActivateAdminInvitePage() {
@@ -11,6 +13,13 @@ export default function ActivateAdminInvitePage() {
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // Once the password is saved, a retry (for example after a refused check)
+  // does not save it again.
+  const [passwordSaved, setPasswordSaved] = useState(false);
+  // #1175 F1: in route mode activation shows the sign-in bot check; the
+  // activation route verifies the pass.
+  const { routeMode } = useSigninRouteMode();
+  const check = useBotPasses(1, routeMode === true);
 
   async function activate(event: FormEvent) {
     event.preventDefault();
@@ -20,11 +29,19 @@ export default function ActivateAdminInvitePage() {
     setLoading(true);
     setError('');
     const supabase = createClient();
-    const { error: passwordError } = await supabase.auth.updateUser({ password });
-    if (passwordError) { setError(weakPasswordMessage(passwordError) ?? passwordError.message); setLoading(false); return; }
+    if (!passwordSaved) {
+      const { error: passwordError } = await supabase.auth.updateUser({ password });
+      if (passwordError) { setError(weakPasswordMessage(passwordError) ?? passwordError.message); setLoading(false); return; }
+      setPasswordSaved(true);
+    }
     const consent = await fetch('/api/account/consent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketing_emails: false, analytics: false, ai_processing: true, terms_accepted: true }) });
     if (!consent.ok) { setError('Your password was saved, but consent could not be recorded. Please retry.'); setLoading(false); return; }
-    const response = await fetch('/api/onboarding/activate-admin-invite', { method: 'POST' });
+    const [captchaToken] = check.take();
+    const response = await fetch('/api/onboarding/activate-admin-invite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(captchaToken ? { captchaToken } : {}),
+    });
     const result = await response.json();
     if (!response.ok) { setError(result.error || 'Activation failed'); setLoading(false); return; }
     if (result.checkout_required) {
@@ -43,7 +60,8 @@ export default function ActivateAdminInvitePage() {
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <label className="block text-sm font-medium text-gray-700">New password<input className="mt-1 w-full rounded-xl border border-gray-300 px-4 py-3" type="password" minLength={PASSWORD_MIN_LENGTH} autoComplete="new-password" aria-describedby="activate-password-rule" value={password} onChange={event => setPassword(event.target.value)} required /><span id="activate-password-rule" className="mt-1 block text-xs font-normal text-gray-500">{PASSWORD_RULE_TEXT}</span></label>
       <label className="flex items-start gap-3 text-sm text-gray-700"><input className="mt-1" type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} /><span>I have read and accept the <a className="text-brand underline" href="/terms" target="_blank">Terms</a> and <a className="text-brand underline" href="/privacy" target="_blank">Privacy Policy</a>.</span></label>
-      <button className="w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={loading || password.length < PASSWORD_MIN_LENGTH || !accepted}>{loading ? 'Activating…' : 'Activate account'}</button>
+      {check.checks}
+      <button className="w-full rounded-xl bg-brand px-4 py-3 font-semibold text-white disabled:opacity-50" disabled={loading || password.length < PASSWORD_MIN_LENGTH || !accepted || routeMode === null || !check.ready}>{loading ? 'Activating…' : 'Activate account'}</button>
     </form>
   </main>;
 }

@@ -427,7 +427,7 @@ describe('Send route response contract', () => {
     vi.doMock('@/lib/brute-force', () => ({
       checkBruteForce: vi.fn().mockReturnValue({ blocked: false }),
     }));
-    vi.doMock('@/lib/rate-limit', () => ({
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
       rateLimitResponseAsync: vi.fn().mockResolvedValue(null),
       getRateLimitKey: vi.fn().mockReturnValue('test-key'),
     }));

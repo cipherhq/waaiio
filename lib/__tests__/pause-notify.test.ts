@@ -47,7 +47,7 @@ vi.mock('@/lib/logger', () => {
 
 const W1 = 'Please complete the security check and try again.';
 const W2 = 'Too many attempts. Please wait 15 minutes and try again, or reset your password to get back in now.';
-const W6 = 'Too many attempts. Please wait a minute and try again.';
+const W6 = 'Too many attempts. Please wait a few minutes and try again.';
 const SECRET = 'sb_secret_test_key';
 const ORIGIN = 'http://localhost';
 
@@ -147,6 +147,17 @@ describe('pause notice', () => {
     for (let i = 0; i < 5; i++) await POST(attempt('owner@example.com', 'wrong'));
     for (let i = 0; i < 8; i++) await POST(attempt('owner@example.com', 'right-password'));
     expect(m.sendEmail).toHaveBeenCalledTimes(1 + 3);
+  });
+
+  it('a notice retry counter whose expiry call failed still gets its expiry', async () => {
+    m.sendEmail.mockResolvedValue({ success: false });
+    const { POST } = await route();
+    for (let i = 0; i < 5; i++) await POST(attempt('owner@example.com', 'wrong'));
+    fake.failNext('pexpire');
+    await POST(attempt('owner@example.com', 'right-password')); // retry 1, expiry call fails
+    await POST(attempt('owner@example.com', 'right-password')); // retry 2 gives the counter its expiry
+    const retries = [...fake.data.keys()].find(k => k.startsWith('sp:r:'))!;
+    expect(await fake.redis.pttl(retries)).toBeGreaterThan(0);
   });
 
   it('an account with no real email gets the W11 WhatsApp template from the platform number; the merchant is not charged', async () => {

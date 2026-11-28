@@ -91,10 +91,13 @@ export async function claimPendingNotice(secret: string, email: string): Promise
     const k = pauseKeys(secret, email);
     const ttl = await redis.pttl(k.pause);
     if (!(typeof ttl === 'number' && ttl > 0)) return false;
+    // A retry counter left without an expiry (an earlier expiry call failed)
+    // gets one here, so it can never outlive this pause.
+    if ((await redis.pttl(k.retries)) === -1) await redis.pexpire(k.retries, ttl);
     const won = await redis.set(k.notice, '1', { px: ttl, nx: true });
     if (won !== 'OK') return false;
     const tries = Number(await redis.incr(k.retries)) || 0;
-    if (tries === 1) await redis.pexpire(k.retries, ttl);
+    await ensureWindow(redis, k.retries, tries, ttl);
     // Past the cap, keep the notice key so no further retries happen this pause.
     return tries <= NOTICE_MAX_RETRIES;
   });

@@ -14,6 +14,8 @@ import {
 } from '@/lib/capabilities/types';
 import { ReAuthModal } from '@/components/dashboard/ReAuthModal';
 import { PASSWORD_RULE_TEXT, newPasswordProblem } from '@/lib/password-policy';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 import type { SettingsTabProps } from './types';
 
 interface AccountConsent {
@@ -83,6 +85,10 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   const [confirmedPhone, setConfirmedPhone] = useState('');
   const [useCode, setUseCode] = useState(false);
   const [codeChallenge, setCodeChallenge] = useState('');
+  // #1175 F1/F4/F5: in route mode the WhatsApp-code request and the
+  // current-password check each need a sign-in bot pass.
+  const { routeMode: signinRouteMode, forwardCaptcha } = useSigninRouteMode();
+  const pwPasses = useBotPasses(forwardCaptcha ? 2 : 1, signinRouteMode === true);
   const [otpCode, setOtpCode] = useState('');
   const [sendingCode, setSendingCode] = useState(false);
   const [codeSentNote, setCodeSentNote] = useState('');
@@ -720,15 +726,16 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                     />
                     <button
                       type="button"
-                      disabled={sendingCode}
+                      disabled={sendingCode || signinRouteMode === null || !pwPasses.ready}
                       onClick={async () => {
                         setPasswordError(''); setCodeSentNote('');
                         setSendingCode(true);
                         try {
+                          const [captchaToken] = pwPasses.take();
                           const res = await fetch('/api/auth/otp/send', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ phone: confirmedPhone }),
+                            body: JSON.stringify(captchaToken ? { phone: confirmedPhone, captchaToken } : { phone: confirmedPhone }),
                           });
                           const result = await res.json().catch(() => ({}));
                           if (!res.ok || !result.pin_id) {
@@ -782,6 +789,8 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
               </div>
             </div>
 
+            {signinRouteMode && <div className="mt-3">{pwPasses.checks}</div>}
+
             {passwordError && (
               <p role="alert" className="mt-3 text-sm text-red-600">{passwordError}</p>
             )}
@@ -808,7 +817,12 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(useCode
                       ? { otpCode, challengeId: codeChallenge, newPassword }
-                      : { currentPassword, newPassword }),
+                      : (() => {
+                        const [captchaToken, forwardCaptchaToken] = pwPasses.take();
+                        return captchaToken
+                          ? { currentPassword, newPassword, captchaToken, ...(forwardCaptchaToken ? { forwardCaptchaToken } : {}) }
+                          : { currentPassword, newPassword };
+                      })()),
                   });
                   const result = await res.json().catch(() => ({}));
                   if (!res.ok) {
@@ -835,7 +849,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                   setPasswordSaving(false);
                 }
               }}
-              disabled={passwordSaving || (useCode ? !otpCode : !currentPassword) || !newPassword || !confirmPassword}
+              disabled={passwordSaving || (useCode ? !otpCode : (!currentPassword || signinRouteMode === null || !pwPasses.ready)) || !newPassword || !confirmPassword}
               className="mt-4 rounded-lg bg-brand px-5 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {passwordSaving ? 'Updating...' : 'Update Password'}

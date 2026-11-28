@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { verifyPhoneOtp } from '@/lib/otp-phone-token';
 import { logger } from '@/lib/logger';
+import { recheckPassword } from '@/lib/auth/password-recheck';
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
 
 /**
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   const limited = await rateLimitResponseAsync(`account-password:${user.id}`, MAX_ATTEMPTS, WINDOW_MS);
   if (limited) return limited;
 
-  let body: { currentPassword?: unknown; newPassword?: unknown; otpCode?: unknown; challengeId?: unknown };
+  let body: { currentPassword?: unknown; newPassword?: unknown; otpCode?: unknown; challengeId?: unknown; captchaToken?: unknown; forwardCaptchaToken?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -69,23 +70,42 @@ export async function POST(request: NextRequest) {
     if (!identity) {
       return NextResponse.json({ error: 'Your account has no email or phone to confirm the password with.' }, { status: 400 });
     }
-    const authCheck = createSupabaseClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      { auth: { persistSession: false, autoRefreshToken: false } },
-    );
-    const { error: checkError } = await authCheck.auth.signInWithPassword({ ...identity, password: currentPassword });
-    if (checkError) {
-      // Only a wrong password is reported as wrong; Supabase limits or outages are not.
-      const wrongPassword = checkError.status === 400 || checkError.code === 'invalid_credentials';
-      if (!wrongPassword) {
-        logger.withContext({ op: 'account.password.check', userId: user.id }).warn('[ACCOUNT] password check unavailable');
-        return NextResponse.json({ error: CHECK_UNAVAILABLE }, { status: 503 });
-      }
-      return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 403 });
+    // #1175 F4: in route mode, the shared sign-in helper (bot pass, pause,
+    // count; no new session). Before route mode, the throwaway check below.
+    // A phone-only account (no email) keeps the throwaway check in both
+    // modes: the helper and the pause are keyed by email.
+    const rechecked = identity.email
+      ? await recheckPassword({
+        email: identity.email,
+        password: currentPassword,
+        captchaToken: body.captchaToken,
+        forwardCaptchaToken: body.forwardCaptchaToken,
+        headers: request.headers,
+        wrongPasswordMessage: 'Current password is incorrect.',
+      })
+      : null;
+    if (rechecked && !rechecked.ok) {
+      return NextResponse.json({ error: rechecked.message, code: rechecked.code }, { status: rechecked.status });
     }
-    // End the throwaway session; the user's own session is untouched.
-    await authCheck.auth.signOut({ scope: 'local' }).catch(() => {});
+    if (!rechecked) {
+      const authCheck = createSupabaseClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        { auth: { persistSession: false, autoRefreshToken: false } },
+      );
+      const { error: checkError } = await authCheck.auth.signInWithPassword({ ...identity, password: currentPassword });
+      if (checkError) {
+        // Only a wrong password is reported as wrong; Supabase limits or outages are not.
+        const wrongPassword = checkError.status === 400 || checkError.code === 'invalid_credentials';
+        if (!wrongPassword) {
+          logger.withContext({ op: 'account.password.check', userId: user.id }).warn('[ACCOUNT] password check unavailable');
+          return NextResponse.json({ error: CHECK_UNAVAILABLE }, { status: 503 });
+        }
+        return NextResponse.json({ error: 'Current password is incorrect.' }, { status: 403 });
+      }
+      // End the throwaway session; the user's own session is untouched.
+      await authCheck.auth.signOut({ scope: 'local' }).catch(() => {});
+    }
   }
 
   const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
