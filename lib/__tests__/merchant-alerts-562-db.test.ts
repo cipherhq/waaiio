@@ -163,12 +163,28 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     expect(enqueue('new_order', `new:orders:${order}`, BIZ, 'orders', order)).toHaveLength(0);
   });
 
-  it('Q10b: a routine renewal payment never alerts', () => {
+  it('email unchanged: an extra email recipient still gets both the order and the payment email, and renewal emails', () => {
+    const email = psql(`INSERT INTO merchant_notification_recipients (business_id, label, channel, address, events, verified_at, consent_version)
+      VALUES ('${BIZ}', 'Books', 'email', 'books-${run}@example.com', ARRAY['sale','payment']::text[], clock_timestamp(), 'merchant-alerts-v1') RETURNING id;`);
+    const order = makeOrder('confirmed');
+    const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, order_id, business_id) VALUES (50, 'gw-${randomUUID()}', 'success', '${order}', '${BIZ}') RETURNING id;`);
+    psql(`UPDATE payments SET finalization_completed_at = now() WHERE id='${pay}';`);
+    const renewalOrder = makeOrder('pending');
+    const renewal = psql(`INSERT INTO payments (amount, gateway_reference, status, order_id, business_id, metadata)
+      VALUES (50, 'gw-${randomUUID()}', 'success', '${renewalOrder}', '${BIZ}', '{"recurring":true}') RETURNING id;`);
+    psql(`UPDATE payments SET finalization_completed_at = now() WHERE id='${renewal}';`);
+    const got = rows(`recipient_id='${email}'`);
+    expect(got.map(r => r.source_table).sort()).toEqual(['orders', 'payments', 'payments']);
+    expect(got.every(r => r.event_key === null)).toBe(true);
+    psql(`UPDATE merchant_notification_recipients SET revoked_at=now(), enabled=false WHERE id='${email}';`);
+  });
+
+  it('Q10b: a routine renewal payment never sends a WhatsApp alert', () => {
     const order = makeOrder('pending');
     const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, order_id, business_id, metadata)
       VALUES (50, 'gw-${randomUUID()}', 'success', '${order}', '${BIZ}', '{"recurring":true,"subscription_id":"${randomUUID()}"}') RETURNING id;`);
     psql(`UPDATE payments SET finalization_completed_at = now() WHERE id='${pay}';`);
-    expect(rows(`source_id='${pay}'`)).toHaveLength(0);
+    expect(rows(`source_id='${pay}' AND channel='whatsapp'`)).toHaveLength(0);
   });
 
   it('F12 item 8: a new paid subscription alerts once; resume or a free one does not', () => {

@@ -83,17 +83,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS merchant_notification_one_per_event
 CREATE SCHEMA IF NOT EXISTS private;
 REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
 
--- Classifies rows written by the #511 capture trigger. A payment for an order, booking or
--- reservation shares that source's key, so its "order received" and "payment received" rows
--- collapse into one alert per recipient (F31).
+-- Classifies rows written by the #511 capture trigger. For WhatsApp, a payment for an order,
+-- booking or reservation shares that source's key, so its "order received" and "payment received"
+-- rows collapse into one paid alert per recipient (F31); email rows keep M511's behaviour.
 CREATE OR REPLACE FUNCTION private.merchant_delivery_classify() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE p jsonb; v_flow text;
 BEGIN
   IF NEW.source_table = 'payments' THEN
     SELECT to_jsonb(x) INTO p FROM public.payments x WHERE x.id = NEW.source_id;
-    -- A routine customer-subscription renewal charge never alerts (Q10b = A).
-    IF NEW.alert_kind IS NULL AND (p -> 'metadata' ->> 'subscription_id' IS NOT NULL OR p -> 'metadata' ->> 'recurring' = 'true') THEN
+    -- A routine customer-subscription renewal charge never sends a paid WhatsApp alert (Q10b = A).
+    -- Email deliveries keep their M511 behaviour.
+    IF NEW.alert_kind IS NULL AND NEW.channel = 'whatsapp'
+       AND (p -> 'metadata' ->> 'subscription_id' IS NOT NULL OR p -> 'metadata' ->> 'recurring' = 'true') THEN
       RETURN NULL;
     END IF;
     IF p->>'booking_id' IS NOT NULL THEN
@@ -117,7 +119,9 @@ BEGIN
       WHEN NEW.event = 'payment' THEN 'payment_received'
     END;
   END IF;
-  IF NEW.event_key IS NULL THEN
+  -- One paid WhatsApp alert per business event (F31). Email rows from the M511 capture get no
+  -- key, so an order email and its payment email both still go, as before.
+  IF NEW.event_key IS NULL AND NEW.channel = 'whatsapp' THEN
     NEW.event_key := CASE
       WHEN NEW.source_table IN ('orders', 'bookings', 'reservations') THEN 'new:' || NEW.source_table || ':' || NEW.source_id
       WHEN NEW.source_table = 'payments' AND p->>'order_id' IS NOT NULL THEN 'new:orders:' || (p->>'order_id')
