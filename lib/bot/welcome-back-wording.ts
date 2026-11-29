@@ -42,7 +42,8 @@ export function buildLastOrderGreeting(businessName: string, order: LastOrderSum
 
 /** Table reservations are described by party size ("Table for 7 (29 Nov)") instead of a service name. */
 export function describeTableRebook(history: Pick<CustomerHistory, 'lastFlowType' | 'lastPartySize' | 'lastVisitDate'>): string | null {
-  if (history.lastFlowType !== 'table_reservation' && history.lastFlowType !== 'reservation') return null;
+  // Only table bookings: flow_type 'reservation' is a stay (apartment), which keeps its own name.
+  if (history.lastFlowType !== 'table_reservation') return null;
   if (!history.lastPartySize || history.lastPartySize < 1) return null;
   const day = formatShortDate(history.lastVisitDate);
   return `Table for ${history.lastPartySize}${day ? ` (${day})` : ''}`;

@@ -193,8 +193,9 @@ async function describeLastOrder(
   } catch { /* date falls back to the stored day */ }
   try {
     const { data: lines } = await supabase.from('order_items')
-      .select('product_id, quantity, created_at').eq('order_id', order.id)
-      .order('created_at', { ascending: true });
+      .select('id, product_id, quantity, created_at').eq('order_id', order.id)
+      // All lines of an order share one created_at; id keeps the pick stable between greetings.
+      .order('created_at', { ascending: true }).order('id', { ascending: true });
     const items = (lines || []) as { product_id: string | null; quantity: number | null }[];
     if (items.length === 0) return described;
     const productIds = [...new Set(items.map(i => i.product_id).filter((id): id is string => !!id))];

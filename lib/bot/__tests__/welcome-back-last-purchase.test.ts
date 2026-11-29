@@ -55,6 +55,7 @@ describe('getCustomerHistory reads the last order items, business-scoped', () =>
     );
     const items = queries.find(q => q.table === 'order_items')!;
     expect(items.filters).toContainEqual(['eq', 'order_id', 'order-1']);
+    expect(items.filters).toContainEqual(['order', 'id', { ascending: true }]);
     const products = queries.find(q => q.table === 'products')!;
     expect(products.filters).toContainEqual(['eq', 'business_id', 'biz-a']);
     expect(products.filters).toContainEqual(['in', 'id', ['p1', 'p2']]);
@@ -132,7 +133,9 @@ describe('buildLastOrderGreeting wording', () => {
 describe('describeTableRebook and formatShortDate', () => {
   it('only table reservations with a party size get "Table for N"', () => {
     expect(describeTableRebook({ lastFlowType: 'table_reservation', lastPartySize: 4, lastVisitDate: '2026-12-01' })).toBe('Table for 4 (1 Dec)');
-    expect(describeTableRebook({ lastFlowType: 'reservation', lastPartySize: 2, lastVisitDate: null })).toBe('Table for 2');
+    expect(describeTableRebook({ lastFlowType: 'table_reservation', lastPartySize: 2, lastVisitDate: null })).toBe('Table for 2');
+    // 'reservation' is a stay (apartment), not a table.
+    expect(describeTableRebook({ lastFlowType: 'reservation', lastPartySize: 2, lastVisitDate: '2026-12-01' })).toBeNull();
     expect(describeTableRebook({ lastFlowType: 'table_reservation', lastPartySize: null, lastVisitDate: '2026-12-01' })).toBeNull();
     expect(describeTableRebook({ lastFlowType: 'scheduling', lastPartySize: 3, lastVisitDate: '2026-12-01' })).toBeNull();
     expect(describeTableRebook({ lastFlowType: null, lastPartySize: 3, lastVisitDate: '2026-12-01' })).toBeNull();

@@ -1910,4 +1910,11 @@ describe('Returning-customer greeting names the last purchase (handleMessage)', 
     expect(svcText).toContain('📋 Hair appointment');
     expect(svcText).not.toContain('Table for');
   });
+
+  it('stay rebook (flow_type reservation) keeps the apartment name, never "Table for"', async () => {
+    const stay = await greet({ lastServiceId: 'svc-3', lastServiceName: 'Lekki Studio', lastFlowType: 'reservation', lastPartySize: 2, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const stayText = stay.map(m => m.text || m.body || '').join('\n');
+    expect(stayText).toContain('📋 Lekki Studio');
+    expect(stayText).not.toContain('Table for');
+  });
 });
