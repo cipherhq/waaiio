@@ -10,6 +10,9 @@ interface Props {
 
 const ADD_NEW = '__add_new_category__';
 
+/** "Signature  Oils " and "signature oils" are the same category. */
+const sameName = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
 /**
  * Product category: pick one the business already uses, or "+ Add new category"
  * to type one. A typed name that matches an existing one (ignoring case and
@@ -22,6 +25,8 @@ export default function CategoryField({ value, categories, onChange }: Props) {
     .sort((a, b) => a.localeCompare(b));
   // A business with no categories yet, or one picking "+ Add new", types the name.
   const [adding, setAdding] = useState(existing.length === 0);
+  // The category before "+ Add new" was picked, put back if the merchant changes their mind.
+  const [beforeAdding, setBeforeAdding] = useState('');
   // Keep a saved category that is not in the list (e.g. its only product) selectable.
   const options = current && !existing.includes(current) ? [...existing, current] : existing;
 
@@ -29,7 +34,7 @@ export default function CategoryField({ value, categories, onChange }: Props) {
 
   function finishTyping() {
     const typed = current.trim();
-    const match = existing.find(c => c.trim().toLowerCase() === typed.toLowerCase());
+    const match = typed ? existing.find(c => sameName(c) === sameName(typed)) : undefined;
     if (match) {
       onChange(match);
       setAdding(false);
@@ -56,7 +61,7 @@ export default function CategoryField({ value, categories, onChange }: Props) {
           {existing.length > 0 && (
             <button
               type="button"
-              onClick={() => { onChange(''); setAdding(false); }}
+              onClick={() => { onChange(beforeAdding); setAdding(false); }}
               className="mt-1 text-xs font-medium text-brand hover:underline"
             >
               Choose an existing category instead
@@ -69,6 +74,7 @@ export default function CategoryField({ value, categories, onChange }: Props) {
           value={current}
           onChange={e => {
             if (e.target.value === ADD_NEW) {
+              setBeforeAdding(current);
               onChange('');
               setAdding(true);
             } else {

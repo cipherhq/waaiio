@@ -56,6 +56,24 @@ describe('CategoryField', () => {
     expect(select().value).toBe('Signature Oils');
   });
 
+  it('inner spaces count as the same name', () => {
+    render(<Harness initial="" categories={['Signature Oils']} />);
+    fireEvent.change(select(), { target: { value: '__add_new_category__' } });
+    const input = screen.getByLabelText('Category');
+    fireEvent.change(input, { target: { value: 'Signature   oils' } });
+    fireEvent.blur(input);
+    expect(latest).toBe('Signature Oils');
+  });
+
+  it('backing out of Add new puts the product\'s category back', () => {
+    render(<Harness initial="Body Butter" categories={['Body Butter', 'Signature Oils']} />);
+    fireEvent.change(select(), { target: { value: '__add_new_category__' } });
+    expect(latest).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose an existing category instead' }));
+    expect(latest).toBe('Body Butter');
+    expect(select().value).toBe('Body Butter');
+  });
+
   it('"Choose an existing category instead" goes back to the list', () => {
     render(<Harness initial="" categories={['Signature Oils']} />);
     fireEvent.change(select(), { target: { value: '__add_new_category__' } });
