@@ -63,6 +63,13 @@ export async function detectBotCodeWithSuggestions(
   text: string,
   callerPhone?: string,
   countryFilter?: string | null,
+  /**
+   * partialNameFallback: "switch <name>" / "connect <name>" only. When the name search
+   * finds businesses containing a typed word but the typo check rejects them all
+   * ("simi" vs "Simi Scents"), offer them as suggestions instead of dropping them.
+   * Ordinary first messages leave it off so category searches are unchanged.
+   */
+  options?: { partialNameFallback?: boolean },
 ): Promise<{
   businessId: string | null;
   suggestions?: { id: string; name: string; bot_code: string }[];
@@ -231,6 +238,34 @@ export async function detectBotCodeWithSuggestions(
         suggestions: rankSuggestions(scored, callerPhone).slice(0, 3),
         authority: 'suggestion',
       };
+    }
+
+    // Switch/connect: the search found businesses containing a typed word, but none
+    // was a near spelling. Offer them, using step 8's rule (words of 3+ letters).
+    // Owner decision 2026-11-29: hiding a business from the directory only keeps it
+    // off the /directory page, so switch/connect offers it to everyone by name.
+    // Messaging-suspended businesses are unavailable and never offered (#1083).
+    if (options?.partialNameFallback) {
+      const words = searchWords.map(w => w.replace(/[^a-z0-9-]/g, '')).filter(w => w.length >= 3);
+      const partial = candidatePool.filter(b => b.bot_code && words.some(w =>
+        b.name.toLowerCase().includes(w) || b.bot_code!.toLowerCase().includes(w)));
+      if (partial.length > 0) {
+        const { data: available } = await supabase
+          .from('businesses')
+          .select('id')
+          .eq('status', 'active')
+          .eq('messaging_suspended', false)
+          .in('id', partial.map(b => b.id));
+        const ok = new Set(((available || []) as { id: string }[]).map(r => r.id));
+        const shown = partial.filter(b => ok.has(b.id));
+        if (shown.length > 0) {
+          return {
+            businessId: null,
+            suggestions: rankSuggestions(shown, callerPhone).slice(0, 3),
+            authority: 'suggestion',
+          };
+        }
+      }
     }
   }
 
