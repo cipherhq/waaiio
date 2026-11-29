@@ -21,13 +21,18 @@ const ALERT_CODE = /^[2-9A-HJKMNP-Z]{6}$/;
 const RSVP_TOKEN = /^[a-f0-9]{24}$/i;
 const FORM_TOKEN = /^[A-Za-z0-9_-]{8,20}$/;
 
+/** Slice by code point, so an emoji is never cut in half (a lone surrogate makes encodeURIComponent throw). */
+const codePoints = (value: string, count: number) => Array.from(value.slice(0, count * 2)).slice(0, count).join('');
+
 /** One line, no control, line-separator or invisible formatting (zero-width, bidi) characters,
  * no trailing full stop (the sentence adds its own), bounded length. */
 export function prefillName(value: unknown, fallback: string, max = 80): string {
-  const flat = String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\p{Cf}/gu, '')
-    .replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
+  // Bound first so every replace below stays cheap. ZWJ/ZWNJ (U+200C/U+200D) are kept: they join
+  // emoji and shape Persian/Indic names, and cannot reorder or hide text.
+  const flat = codePoints(String(value ?? ''), max * 4).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
+    .replace(/(?![\u200c\u200d])\p{Cf}/gu, '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
   if (!flat) return fallback;
-  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+  return Array.from(flat).length > max ? `${codePoints(flat, max - 1).trimEnd()}…` : flat;
 }
 
 // ── Merchant alert confirmation ─────────────────────────────────────────────

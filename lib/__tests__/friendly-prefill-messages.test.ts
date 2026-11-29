@@ -22,6 +22,10 @@ describe('prefillName', () => {
     expect(prefillName('Gl\u200bow\u202e Salon\u2066\ufeff', 'f')).toBe('Glow Salon');
     expect(prefillName('Acme Co.', 'f')).toBe('Acme Co');
     expect(prefillName('...', 'fallback')).toBe('fallback');
+    expect(prefillName('Chef 👩\u200d🍳', 'f')).toBe('Chef 👩\u200d🍳');
+    for (let n = 70; n < 90; n++) expect(() => encodeURIComponent(prefillName('x'.repeat(n) + '🎉'.repeat(40), 'f'))).not.toThrow();
+    expect(() => encodeURIComponent(prefillName('🎉'.repeat(1000), 'f'))).not.toThrow();
+    const started = Date.now(); prefillName('a' + '. '.repeat(100000) + 'b', 'f'); expect(Date.now() - started).toBeLessThan(200);
     expect(prefillName('x'.repeat(200), 'f')).toHaveLength(80);
   });
 });
