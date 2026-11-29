@@ -35,6 +35,7 @@ import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
 import { checkAIFeature, isLanguageAllowed } from './ai-tier-guard';
 import { getCustomerHistory, buildReturnGreeting, buildDefaultWelcomeLine } from './customer-intelligence';
+import { buildLastOrderGreeting, describeTableRebook } from './welcome-back-wording';
 // fuzzy-match utils moved to handlers/bot-code-detection.ts
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { parseGivingCategoryPrefill, resolveGivingCategoryRef } from '@/lib/giving-category-link';
@@ -3055,7 +3056,7 @@ export class BotService {
                 && capabilities.includes('ordering')) {
               await this.messageSender.sendButtons({
                 to: from,
-                body: `Welcome back to ${business.name}! Review your last order (${latestOrder.reference_code}, ${latestOrder.created_at.slice(0, 10)}) again? You'll confirm current items and prices before ordering.`,
+                body: buildLastOrderGreeting(business.name, latestOrder),
                 buttons: [{ id: 'repeat_last_order', title: 'Review last order' }, { id: 'browse_menu', title: 'Business menu' },
                   ...(await isSharedConversation(this.supabase, session.session_data) ? [{ id: 'nav_directory', title: 'Search directory' }] : [])],
               });
@@ -3096,7 +3097,7 @@ export class BotService {
               const actionWord = isGivingRebook ? 'Give' : catLabels.actionVerb || 'Book';
               const promptText = isGivingRebook
                 ? `${rebookMsg}\n\nGive again?\n🙏 ${rebookServiceName}`
-                : `${rebookMsg}\n\n${actionWord} again at ${business.name}?\n📋 ${rebookServiceName}\nYou will review current availability and details before confirming.`;
+                : `${rebookMsg}\n\n${actionWord} again at ${business.name}?\n📋 ${describeTableRebook(custHistory) ?? rebookServiceName}\nYou will review current availability and details before confirming.`;
               // WhatsApp button max 20 chars — use short label if name is long
               const maxNameLen = 20 - actionWord.length - 1; // "Give " = 5 chars
               const buttonLabel = rebookServiceName.length <= maxNameLen

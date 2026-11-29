@@ -1852,3 +1852,69 @@ describe('Codex review follow-ups (#1194)', () => {
     expect((setLang!.args as any).p_session_data._pending_language_switch).toBeUndefined();
   });
 });
+
+// Owner decision 2026-11-29: the welcome-back message names the last purchase
+// (items + date, "Table for N") instead of its reference code. Buttons unchanged.
+describe('Returning-customer greeting names the last purchase (handleMessage)', () => {
+  const baseHistory = {
+    isReturning: true, totalVisits: 3, totalSpent: 0, lastVisitDate: null, ltvTier: 'regular' as const,
+    lastServiceId: null, lastServiceName: null, lastFlowType: null, favoriteServiceId: null,
+    favoriteServiceName: null, daysSinceLastVisit: null, loyaltyPoints: null, lastTransactionAt: null,
+  };
+
+  async function greet(history: Record<string, unknown>, capability: string) {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ name: 'Simi Scents' }),
+      capabilities: [{ capability, is_enabled: true, sort_order: 0 }],
+      translationOverrides: [],
+    });
+    // Import both from the current module registry: an earlier test calls vi.resetModules().
+    const ci = await import('@/lib/bot/customer-intelligence');
+    const { BotService: CurrentBotService } = await import('../bot.service');
+    vi.spyOn(ci, 'getCustomerHistory').mockResolvedValue({ ...baseHistory, ...history } as any);
+    const bot = new CurrentBotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'Hello', 'text', undefined, BIZ_ID);
+    vi.mocked(ci.getCustomerHistory).mockRestore();
+    return sender.getMessages();
+  }
+
+  it('order: names items with ×qty and the date; same buttons as before', async () => {
+    const msgs = await greet({
+      lastOrder: { id: 'o1', reference_code: 'WA-OR-3845', created_at: '2026-11-29T09:00:00Z', localDate: '2026-11-29', itemCount: 3,
+        items: [{ name: 'Oud Royale', quantity: 2 }, { name: 'Vanilla Musk', quantity: 1 }, { name: 'Gift Box', quantity: 1 }] },
+    }, 'ordering');
+    const greeting = msgs.find(m => (m.body || '').startsWith('Welcome back to Simi Scents!'));
+    expect(greeting?.body).toBe("Welcome back to Simi Scents! Order again? Last time: Oud Royale ×2, Vanilla Musk + 1 more (29 Nov). You'll confirm current items and prices before ordering.");
+    expect(greeting?.body).not.toContain('WA-OR-3845');
+    expect(JSON.stringify(greeting)).toContain('repeat_last_order');
+    expect(JSON.stringify(greeting)).toContain('Review last order');
+    expect(JSON.stringify(greeting)).toContain('browse_menu');
+  });
+
+  it('order with no readable items keeps the reference-code text', async () => {
+    const msgs = await greet({ lastOrder: { id: 'o1', reference_code: 'WA-OR-3845', created_at: '2026-11-29T09:00:00Z', items: [] } }, 'ordering');
+    const all = msgs.map(m => m.text || m.body || '').join('\n');
+    expect(all).toContain("Welcome back to Simi Scents! Review your last order (WA-OR-3845, 2026-11-29) again? You'll confirm current items and prices before ordering.");
+  });
+
+  it('table reservation rebook shows "Table for N (date)"; service rebook keeps the service name', async () => {
+    const table = await greet({ lastServiceId: 'svc-1', lastServiceName: 'VIP Booth', lastFlowType: 'table_reservation', lastPartySize: 7, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const tableText = table.map(m => m.text || m.body || '').join('\n');
+    expect(tableText).toContain('📋 Table for 7 (29 Nov)');
+    expect(JSON.stringify(table)).toContain('quick_rebook');
+
+    const svc = await greet({ lastServiceId: 'svc-2', lastServiceName: 'Hair appointment', lastFlowType: 'scheduling', lastPartySize: 1, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const svcText = svc.map(m => m.text || m.body || '').join('\n');
+    expect(svcText).toContain('📋 Hair appointment');
+    expect(svcText).not.toContain('Table for');
+  });
+
+  it('stay rebook (flow_type reservation) keeps the apartment name, never "Table for"', async () => {
+    const stay = await greet({ lastServiceId: 'svc-3', lastServiceName: 'Lekki Studio', lastFlowType: 'reservation', lastPartySize: 2, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const stayText = stay.map(m => m.text || m.body || '').join('\n');
+    expect(stayText).toContain('📋 Lekki Studio');
+    expect(stayText).not.toContain('Table for');
+  });
+});
