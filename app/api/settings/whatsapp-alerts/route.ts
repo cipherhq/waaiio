@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
+import type { createServiceClient } from '@/lib/supabase/service';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { EnrollmentError, failure, issueInvitation, mutationBody, normalizeAddress, requireEnabled, sharedChannel, uuid } from '@/lib/merchant-notifications/enrollment';
 import { isMerchantNotificationsEnabled, MERCHANT_ALERT_NOTICE_VERSION, MERCHANT_NOTIFICATION_TEMPLATE } from '@/lib/merchant-notifications/types';
@@ -31,17 +32,17 @@ export async function GET(request: NextRequest) {
     const agreement = owner.data ? (await db.from('merchant_alert_agreements')
       .select('id,price_minor,currency,agreed_at').eq('business_id', businessId).eq('address', owner.data.address).is('revoked_at', null).maybeSingle()).data : null;
     // F13 / W9: alerts this month, amount charged for them, current balance.
-    const [sent, charged, balance] = await Promise.all([
+    const [sent, chargedMinor, balance, activeWhatsApp] = await Promise.all([
       db.from('merchant_notification_deliveries').select('id', { count: 'exact', head: true })
         .eq('business_id', businessId).eq('channel', 'whatsapp').eq('state', 'accepted').gte('accepted_at', monthStart),
-      db.from('message_send_attempts').select('estimated_cost_minor').eq('business_id', businessId)
-        .eq('template_name', MERCHANT_NOTIFICATION_TEMPLATE).eq('financial_disposition', 'charged').gte('created_at', monthStart),
+      sumChargedAlerts(db, businessId, monthStart),
       price ? db.from('messaging_allowances').select('remaining_minor, expires_at').eq('business_id', businessId).eq('currency_code', price.currency) : Promise.resolve({ data: [] }),
+      // Q18: any WhatsApp number (owner or staff) with an active agreement can be switched off.
+      db.from('merchant_alert_agreements').select('id', { count: 'exact', head: true }).eq('business_id', businessId).is('revoked_at', null),
     ]);
     const now = Date.now();
     const balanceMinor = ((balance.data || []) as Array<{ remaining_minor: number; expires_at: string | null }>)
       .filter(a => !a.expires_at || Date.parse(a.expires_at) > now).reduce((sum, a) => sum + Math.max(0, Number(a.remaining_minor) || 0), 0);
-    const chargedMinor = ((charged.data || []) as Array<{ estimated_cost_minor: number | null }>).reduce((sum, a) => sum + (Number(a.estimated_cost_minor) || 0), 0);
     const priceChange = agreement && price && agreement.currency === price.currency && agreement.price_minor !== price.cost_minor
       ? { direction: price.cost_minor > agreement.price_minor ? 'up' : 'down', old_minor: agreement.price_minor, new_minor: price.cost_minor }
       : null;
@@ -56,6 +57,7 @@ export async function GET(request: NextRequest) {
       agreement: agreement ? { price_minor: agreement.price_minor, currency: agreement.currency, agreed_at: agreement.agreed_at } : null,
       price_change: priceChange,
       stats: { sent_this_month: sent.count ?? 0, charged_minor: chargedMinor, balance_minor: balanceMinor },
+      active_whatsapp_numbers: activeWhatsApp.count ?? 0,
       legacy,
       default_number: authUser?.phone && authUser.phone_confirmed_at ? `+${authUser.phone.replace(/\D/g, '')}` : null,
     }, { headers: { 'Cache-Control': 'no-store' } });
@@ -76,6 +78,14 @@ export async function POST(request: NextRequest) {
       if (error) throw error;
       return NextResponse.json({ off: true });
     }
+    if (body.action === 'resume') {
+      // Q18 = A: switching back on resumes every number whose agreement is still recorded (a
+      // business with staff numbers only has no owner tick to give). Prices are re-checked at send.
+      requireEnabled();
+      const { error } = await auth.service.from('merchant_alert_settings').update({ paused_at: null, updated_at: new Date().toISOString() }).eq('business_id', businessId);
+      if (error) throw error;
+      return NextResponse.json({ resumed: true });
+    }
     if (body.action !== 'on') throw new EnrollmentError('Unknown action.');
     requireEnabled();
     if (!(await checkRateLimitAsync(`merchant-alert-agree:${auth.user.id}`, 20, 3600000)).allowed) {
@@ -93,4 +103,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ on: true, confirmed: !result.needs_link, first_opt_in: !!result.first_opt_in, invitation },
       { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return failure(error); }
+}
+
+/** Sum of charged alert attempts this month, paging past the API row limit (F13 / W9). */
+async function sumChargedAlerts(db: ReturnType<typeof createServiceClient>, businessId: string, since: string): Promise<number> {
+  const page = 1000;
+  let total = 0;
+  for (let from = 0; ; from += page) {
+    const { data, error } = await db.from('message_send_attempts').select('estimated_cost_minor')
+      .eq('business_id', businessId).eq('template_name', MERCHANT_NOTIFICATION_TEMPLATE).eq('financial_disposition', 'charged')
+      .gte('created_at', since).order('id').range(from, from + page - 1);
+    if (error) throw error;
+    const rows = (data || []) as Array<{ estimated_cost_minor: number | null }>;
+    total += rows.reduce((sum, a) => sum + (Number(a.estimated_cost_minor) || 0), 0);
+    if (rows.length < page) return total;
+  }
 }

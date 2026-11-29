@@ -43,6 +43,7 @@ beforeEach(() => {
   mocks.from.mockImplementation((table: string) => {
     const q: any = {};
     for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
+    q.range = async () => ({ data: [], error: null });
     q.update = (v: unknown) => { updates.push([table, v]); return q; };
     q.maybeSingle = async () => ({ data: table === 'businesses' ? (mocks.own ? { id: biz } : null)
       : table === 'merchant_notification_recipients' ? { id: rid, channel: 'whatsapp', address: '+2348099999999' } : null, error: null });
@@ -127,5 +128,29 @@ describe('#1193 paid WhatsApp alert agreement routes', () => {
   it('F33: removing a WhatsApp recipient also ends its agreement (no further charge)', async () => {
     expect((await removeRecipient(req({ business_id: biz, id: rid }, 'DELETE', 'merchant-notifications'))).status).toBe(200);
     expect(updates).toContainEqual(['merchant_alert_agreements', expect.objectContaining({ revoked_reason: 'removed' })]);
+  });
+
+  it('Q18: a business with staff numbers only can resume (owner only, server-side); nothing else changes', async () => {
+    expect((await POST(req({ business_id: biz, action: 'resume' }))).status).toBe(200);
+    expect(updates).toContainEqual(['merchant_alert_settings', expect.objectContaining({ paused_at: null })]);
+    expect(rpcNames()).not.toContain('svc_record_merchant_alert_agreement');
+    mocks.own = false; updates = [];
+    expect((await POST(req({ business_id: biz, action: 'resume' }))).status).toBe(403);
+    expect(updates).toEqual([]);
+  });
+
+  it('F13: the monthly charged total pages past the API row limit', async () => {
+    const pageRows = (n: number) => Array.from({ length: n }, () => ({ estimated_cost_minor: 1300 }));
+    let attemptsPage = 0;
+    mocks.from.mockImplementation((table: string) => {
+      const q: any = {};
+      for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
+      q.range = () => { const rows = pageRows(attemptsPage++ === 0 ? 1000 : 1); return Promise.resolve({ data: rows, error: null }); };
+      q.maybeSingle = async () => ({ data: table === 'businesses' ? { id: biz } : null, error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null, count: 0 });
+      return q;
+    });
+    const res = await GET(new NextRequest(`https://www.waaiio.com/api/settings/whatsapp-alerts?business_id=${biz}`));
+    expect((await res.json()).stats.charged_minor).toBe(1001 * 1300);
   });
 });

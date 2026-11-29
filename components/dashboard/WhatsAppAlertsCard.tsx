@@ -16,6 +16,7 @@ type Status = {
   price_change: { direction: 'up' | 'down'; old_minor: number; new_minor: number } | null;
   stats: { sent_this_month: number; charged_minor: number; balance_minor: number };
   legacy: { number: string } | null; default_number: string | null;
+  active_whatsapp_numbers?: number;
 };
 const endpoint = '/api/settings/whatsapp-alerts';
 const buttonClass = 'rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800';
@@ -84,6 +85,10 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
     setLink(safeWhatsAppLink(data.invitation?.url)); setAgreed(false); setEditing(false);
     await load();
   });
+  const resume = () => act(async () => {
+    await call(endpoint, 'POST', { business_id: businessId, action: 'resume' });
+    if (alive.current) await load();
+  });
   const switchOff = () => act(async () => {
     await call(endpoint, 'POST', { business_id: businessId, action: 'off' });
     if (alive.current) { setLink(null); await load(); }
@@ -140,6 +145,15 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
             <button type="button" className={buttonClass} disabled={busy} onClick={() => { setNumber(status.owner!.address); setEditing(true); }}>Change number</button>
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void switchOff()}>Turn off WhatsApp alerts</button>
           </div>
+        </div>
+      )}
+
+      {!unavailable && !on && !editing && (status?.active_whatsapp_numbers ?? 0) > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {/* Q18: one switch for everyone, also when only staff numbers are set up. */}
+          {status?.paused
+            ? <button type="button" className={buttonClass} disabled={busy} onClick={() => void resume()}>Turn WhatsApp alerts back on for your team</button>
+            : <button type="button" className={buttonClass} disabled={busy} onClick={() => void switchOff()}>Turn off WhatsApp alerts for everyone</button>}
         </div>
       )}
 

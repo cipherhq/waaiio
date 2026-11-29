@@ -93,6 +93,18 @@ describe('#1193 WhatsApp alerts card', () => {
     expect(screen.getByRole('button', { name: 'Turn on WhatsApp alerts' })).toBeTruthy();
   });
 
+  it('Q18: with staff numbers only, the switch-off for everyone is shown, and resume when paused', async () => {
+    serve({ active_whatsapp_numbers: 2 }, () => ({ off: true }));
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off WhatsApp alerts for everyone' }));
+    await waitFor(() => expect(posts()[0].body).toEqual({ business_id: 'biz', action: 'off' }));
+    cleanup(); fetcher.mockReset();
+    serve({ active_whatsapp_numbers: 2, paused: true }, () => ({ resumed: true }));
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn WhatsApp alerts back on for your team' }));
+    await waitFor(() => expect(posts()[0].body).toEqual({ business_id: 'biz', action: 'resume' }));
+  });
+
   it('W16: a price rise pauses alerts and asks to confirm the new price', async () => {
     serve({ price: { cost_minor: 1500, currency: 'NGN', gate_on: true }, owner: { address: '+2348012345678', confirmed: true, stopped: false },
       agreement: { price_minor: 1300, currency: 'NGN' }, price_change: { direction: 'up', old_minor: 1300, new_minor: 1500 } });

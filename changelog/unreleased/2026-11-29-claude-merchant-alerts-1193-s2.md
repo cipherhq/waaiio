@@ -14,8 +14,8 @@
   Raised from `lib/merchant-notifications/delivery.ts` and `lib/bot/flows/shared/notify-owner.ts`. Simultaneous refusals create one notice (deterministic `alerts.id`).
 - **Owner welcome** (`lib/bot/merchant-alert-optin.ts`): the owner confirming their own number through the link gets W3; staff replies unchanged.
 - **Low balance** (`lib/messaging/low-balance-alerts.ts`): with WhatsApp alerts on, the warning says alerts use this balance (W5) and the estimate uses the utility rate (F21).
-- **M563** (`supabase/migrations/563_merchant_alerts_pause_all.sql`, Q18 = A): switching WhatsApp alerts off now stops every number of the business (owner and staff), keeps them listed with their agreements, and the owner's own tick switches them back on. New `merchant_alert_settings` table; `svc_merchant_alerts_off`, `svc_record_merchant_alert_agreement` and `svc_fence_merchant_alert` re-stated in full. Registry: `docs/MIGRATION_REGISTRY.md`.
-- **Agreement route** (`app/api/settings/whatsapp-alerts/route.ts`): GET also returns pause state, price change, this month's stats, the old-setting banner state and the proven sign-in phone.
+- **M563** (`supabase/migrations/563_merchant_alerts_pause_all.sql`, Q18 = A): switching WhatsApp alerts off now stops every number of the business (owner and staff), keeps them listed with their agreements, and the owner's own tick switches them back on (a business with staff numbers only uses "Turn WhatsApp alerts back on for your team", route action `resume`). New `merchant_alert_settings` table; `svc_merchant_alerts_off`, `svc_record_merchant_alert_agreement` and `svc_fence_merchant_alert` re-stated in full. Registry: `docs/MIGRATION_REGISTRY.md`.
+- **Agreement route** (`app/api/settings/whatsapp-alerts/route.ts`): GET also returns pause state, price change, this month's stats (charged total paged past the 1,000-row API limit), the number of active WhatsApp numbers, the old-setting banner state and the proven sign-in phone; POST adds `resume`.
 - **Tests:**
   - `app/dashboard/settings/tabs/__tests__/whatsapp-alerts-cost-notice.test.tsx` (rendered UI)
   - `lib/__tests__/merchant-alert-notices-1193.test.ts`
