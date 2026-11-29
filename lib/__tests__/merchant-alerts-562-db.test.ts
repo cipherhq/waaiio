@@ -225,6 +225,22 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     expect(rows(`recipient_id='${ownerRecipient()}' AND event_key='new:orders:${order}'`)).toHaveLength(1);
   });
 
+  it('Q16: a free ticket reaches a Payments-only extra recipient once, and not a Bookings-only one', () => {
+    const payOnly = addStaff(['payment'], '+2348044440001');
+    const bookOnly = addStaff(['booking'], '+2348044440002');
+    const ticket = psql(`INSERT INTO bookings (business_id, user_id, reference_code, date, time, party_size, status, flow_type)
+      VALUES ('${BIZ}', '${OWNER}', 'TK-${randomUUID().slice(0, 8)}', current_date, '10:00', 1, 'confirmed', 'ticketing') RETURNING id;`);
+    psql(`UPDATE bookings SET party_size = 2 WHERE id='${ticket}';`); // a later edit adds nothing
+    const got = rows(`source_id='${ticket}'`);
+    expect(got.filter(r => r.recipient_id === payOnly)).toHaveLength(1);
+    expect(got.find(r => r.recipient_id === payOnly)).toMatchObject({ alert_kind: 'new_ticket_sale', event: 'payment' });
+    // The Bookings-only recipient's row (from the M511 capture) is under Payments, so the fence suppresses it.
+    const bookRow = got.find(r => r.recipient_id === bookOnly);
+    expect(bookRow?.event).toBe('payment');
+    expect(got.filter(r => r.recipient_id === ownerRecipient())).toHaveLength(1);
+    psql(`UPDATE merchant_notification_recipients SET revoked_at=now(), enabled=false WHERE id IN ('${payOnly}','${bookOnly}');`);
+  });
+
   it('Q10b: a routine renewal payment never sends a WhatsApp alert', () => {
     const order = makeOrder('pending');
     const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, order_id, business_id, metadata)

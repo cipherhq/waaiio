@@ -13,7 +13,8 @@
 --     SECURITY INVOKER BEFORE INSERT trigger fills both for rows the existing #511 capture
 --     writes, so capture_merchant_notification() (M511) is not changed. Two existing CHECKs
 --     widen: event may also be 'owner_only'; source_table may also be 'alert_events'
---     (events with no single source row, e.g. a failed renewal).
+--     (events with no single source row, e.g. a failed renewal). A SECURITY DEFINER trigger on
+--     bookings adds Payments-only extra recipients for confirmed ticket bookings (Q16 = A).
 -- §4. Service-role functions (all SECURITY INVOKER, SET search_path = public, pg_temp, EXECUTE
 --     for service_role only; no SECURITY DEFINER, so DB-001/DB-002/DB-006 do not apply):
 --     svc_merchant_alert_price      live utility price, resolved exactly as billing does (F5, S4)
@@ -479,6 +480,39 @@ DROP TRIGGER IF EXISTS merchant_subscription_signup_alert ON public.customer_sub
 CREATE TRIGGER merchant_subscription_signup_alert AFTER INSERT OR UPDATE OF status ON public.customer_subscriptions
   FOR EACH ROW EXECUTE FUNCTION private.capture_subscription_signup_alert();
 
+-- Q16 = A: a ticket sale belongs to the Payments box. The M511 capture picks recipients by the
+-- Bookings box for a confirmed ticket booking (the classifier then moves the row to Payments), so
+-- an extra recipient with Payments but not Bookings would miss a free ticket (paid tickets reach
+-- them through the payment row). This adds exactly those recipients. Writes never fail (M511).
+CREATE OR REPLACE FUNCTION private.capture_ticket_sale_payments_box() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.flow_type IS DISTINCT FROM 'ticketing' OR NEW.status IS DISTINCT FROM 'confirmed'
+     OR (TG_OP = 'UPDATE' AND OLD.status = 'confirmed') THEN
+    RETURN NEW;
+  END IF;
+  BEGIN
+    INSERT INTO public.merchant_notification_deliveries
+      (business_id, recipient_id, channel, address, whatsapp_channel_id, consent_verified_at, event, source_table, source_id, payload, alert_kind)
+    SELECT NEW.business_id, r.id, r.channel, r.address, r.whatsapp_channel_id, r.verified_at, 'payment', 'bookings', NEW.id,
+           jsonb_build_object('title', 'Ticket sale', 'reference', COALESCE(NEW.reference_code, NEW.id::text),
+                              'detail', 'View your dashboard for the ticket and customer details.'),
+           'new_ticket_sale'
+      FROM public.merchant_notification_recipients r
+     WHERE r.business_id = NEW.business_id AND r.enabled AND r.revoked_at IS NULL AND r.verified_at IS NOT NULL
+       AND r.consent_version = 'merchant-alerts-v1' AND NOT r.is_owner
+       AND 'payment' = ANY(r.events) AND NOT 'booking' = ANY(r.events)
+    ON CONFLICT DO NOTHING;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'ticket alert capture skipped for %: %', NEW.id, SQLSTATE;
+  END;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION private.capture_ticket_sale_payments_box() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS merchant_ticket_sale_payments_box ON public.bookings;
+CREATE TRIGGER merchant_ticket_sale_payments_box AFTER INSERT OR UPDATE ON public.bookings
+  FOR EACH ROW EXECUTE FUNCTION private.capture_ticket_sale_payments_box();
+
 REVOKE ALL ON FUNCTION public.svc_merchant_alert_price(uuid), public.svc_record_merchant_alert_agreement(uuid, uuid, text, text, text, integer, text, uuid, boolean),
   public.svc_merchant_alerts_off(uuid), public.svc_merchant_alert_box(text), public.svc_merchant_alert_pref_key(text),
   public.svc_enqueue_merchant_alert(uuid, text, text, uuid, text, text, text, text), public.svc_claim_merchant_alert(uuid),
@@ -535,6 +569,15 @@ BEGIN
      OR has_function_privilege('service_role', 'private.capture_subscription_signup_alert()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'private.capture_subscription_signup_alert()', 'EXECUTE') THEN
     RAISE EXCEPTION 'M562: subscription alert trigger function attributes';
+  END IF;
+  SELECT proconfig INTO cfg FROM pg_proc WHERE oid = 'private.capture_ticket_sale_payments_box()'::regprocedure;
+  IF NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'private.capture_ticket_sale_payments_box()'::regprocedure)
+     OR NOT COALESCE('search_path=""' = ANY(cfg), false)
+     OR has_function_privilege('service_role', 'private.capture_ticket_sale_payments_box()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'private.capture_ticket_sale_payments_box()', 'EXECUTE')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.bookings'::regclass
+                    AND tgname = 'merchant_ticket_sale_payments_box' AND NOT tgisinternal AND tgenabled = 'O') THEN
+    RAISE EXCEPTION 'M562: ticket sale trigger attributes';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.customer_subscriptions'::regclass
                  AND tgname = 'merchant_subscription_signup_alert' AND NOT tgisinternal AND tgenabled = 'O') THEN
