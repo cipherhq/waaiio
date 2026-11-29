@@ -58,3 +58,5 @@ export async function recordAlertAgreement(db: Database, input: {
     default: throw new EnrollmentError('WhatsApp alerts could not be switched on. Please try again.', 503);
   }
 }
+
+export { formatAlertPrice } from './types';

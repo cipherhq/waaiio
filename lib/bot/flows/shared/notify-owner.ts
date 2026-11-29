@@ -1,5 +1,7 @@
 import { hasMerchantNotificationIntent } from '@/lib/merchant-notifications/compatibility';
 import { queueMerchantAlert, type InlineMerchantAlert } from '@/lib/merchant-notifications/alerts';
+import { raiseMerchantAlertNotice } from '@/lib/merchant-notifications/alert-notices';
+import { isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
 import { sendEmail } from '@/lib/email/client';
@@ -62,16 +64,34 @@ async function fetchOwnerInfo(supabase: SupabaseClient, businessId: string): Pro
   // they are paid template alerts sent only with a server-recorded agreement (#1193 S9).
   const { data: config } = await supabase
     .from('whatsapp_config')
-    .select('notify_email_enabled, notify_sound_enabled')
+    .select('notify_email_enabled, notify_sound_enabled, notify_whatsapp_enabled, notify_whatsapp_phone')
     .eq('business_id', businessId)
     .maybeSingle();
 
   const notifyEmail = config?.notify_email_enabled !== false; // default true
   const notifySound = config?.notify_sound_enabled !== false; // default true
 
+  // F28 / Q7 = A: a merchant who had the old WhatsApp alerts on gets no paid alert until they
+  // confirm, and is told once (W12 dashboard alert + email) the first time an alert would have gone.
+  if (config?.notify_whatsapp_enabled && config.notify_whatsapp_phone && isMerchantNotificationsEnabled()) {
+    void askExistingOptInToConfirm(supabase, businessId, config.notify_whatsapp_phone as string);
+  }
+
   const businessMetadata = (biz.metadata as Record<string, unknown>) || null;
 
   return { ownerEmail, ownerPhone, isDedicated, notifyEmail, notifySound, businessMetadata };
+}
+
+async function askExistingOptInToConfirm(supabase: SupabaseClient, businessId: string, phone: string): Promise<void> {
+  try {
+    const { data: agreement } = await supabase.from('merchant_alert_agreements').select('id')
+      .eq('business_id', businessId).eq('kind', 'own').is('revoked_at', null).limit(1).maybeSingle();
+    if (agreement) return;
+    const { data: price } = await supabase.rpc('svc_merchant_alert_price', { p_business_id: businessId });
+    await raiseMerchantAlertNotice(supabase, businessId, 'existing_confirm', {
+      number: phone, newPrice: price?.available ? { minor: price.cost_minor, currency: price.currency } : undefined,
+    });
+  } catch { /* best effort: email alerts continue either way */ }
 }
 
 interface CartItem {
