@@ -492,7 +492,7 @@ describe('Language picker — customer_profiles.preferred_language suppression',
 // ═══════════════════════════════════════════════════════
 
 describe('Language picker — entitlement refusal', () => {
-  it('lang_pick_pcm on free-tier business (no pcm entitlement) sends lang.not_available', async () => {
+  it('lang_pick_pcm on free-tier business (no pcm entitlement) says the business only replies in English', async () => {
     const sender = createCaptureSender();
     // Active session exists (picker was shown), but business is free tier
     const session = {
@@ -523,12 +523,10 @@ describe('Language picker — entitlement refusal', () => {
 
     const msgs = sender.getMessages();
     const textMsgs = msgs.filter(m => m.type === 'text');
-    // Should receive a "not available" refusal
-    const refusalSent = textMsgs.some(m =>
-      m.text?.toLowerCase().includes('not available') ||
-      m.text?.toLowerCase().includes('not yet available'),
-    );
+    // Owner 2026-11-29: a clear notice naming the business, never its plan
+    const refusalSent = textMsgs.some(m => /only replies in English for now\./.test(m.text || ''));
     expect(refusalSent).toBe(true);
+    expect(textMsgs.some(m => /plan|upgrade/i.test(m.text || ''))).toBe(false);
   });
 });
 
@@ -1567,7 +1565,10 @@ describe('Remembered language activation — customer_profiles.preferred_languag
     expect(langActivationCas).toBeUndefined();
   });
 
-  it('CAS failure during saved-language activation: logs warning, greeting still uses saved language', async () => {
+  it('saved language is part of the new session from the start (no separate activation write that could fail)', async () => {
+    // Owner 2026-11-29: the per-business saved pick is read before the session
+    // is created and goes into its first write, so a later CAS conflict can no
+    // longer leave the customer in the wrong language.
     const sender = createCaptureSender();
     const insertTracker: Array<{ table: string; data: Record<string, unknown> }> = [];
     const rpcTracker: Array<{ fn: string; args: Record<string, unknown> }> = [];
@@ -1580,58 +1581,16 @@ describe('Remembered language activation — customer_profiles.preferred_languag
       insertTracker,
       rpcTracker,
     });
-
-    // Override rpc to make the saved-language CAS call fail
-    const originalRpc = supabase.rpc;
-    let savedLangCasHit = false;
-    supabase.rpc = vi.fn((fn: string, args?: Record<string, unknown>) => {
-      rpcTracker.push({ fn, args: args || {} });
-      if (fn === 'get_bot_context') {
-        return originalRpc(fn, args);
-      }
-      if (fn === 'update_session_cas') {
-        // If this is the saved-language activation CAS (has _detected_language=pcm)
-        if ((args as any)?.p_session_data?._detected_language === 'pcm' && !savedLangCasHit) {
-          savedLangCasHit = true;
-          return Promise.resolve({
-            data: { success: false, reason: 'version_conflict' },
-            error: null,
-          });
-        }
-        // All other CAS calls succeed
-        return Promise.resolve({
-          data: { success: true, version: ((args as any)?.p_expected_version || 0) + 1 },
-          error: null,
-        });
-      }
-      return Promise.resolve({ data: null, error: null });
-    });
-
-    // Sentry mock is module-level; check that captureMessage was called
     const Sentry = await import('@sentry/nextjs');
+    vi.mocked(Sentry.captureMessage).mockClear();
 
     const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
     await bot.handleMessage(PHONE, 'Hello', 'text', undefined, BIZ_ID);
 
-    // CAS failed but language should still be set in-memory
-    expect(savedLangCasHit).toBe(true);
-
-    // Sentry.captureMessage should have been called with the warning
-    expect(Sentry.captureMessage).toHaveBeenCalledWith(
-      'Saved-language CAS conflict',
-      expect.objectContaining({ level: 'warning' }),
-    );
-
-    // The greeting should still use the saved language (pcm) in memory
-    // Check session insert — _detected_language should be pcm
     const sessionInsert = insertTracker.find(i => i.table === 'bot_sessions');
-    // The session was created before the CAS call, so _detected_language
-    // is set in-memory by the code. Check the CAS call args had it.
-    const langCasCall = rpcTracker.find(
-      r => r.fn === 'update_session_cas' &&
-        (r.args as any)?.p_session_data?._detected_language === 'pcm',
-    );
-    expect(langCasCall).toBeDefined();
+    expect(sessionInsert).toBeDefined();
+    expect((sessionInsert!.data.session_data as Record<string, unknown>)._detected_language).toBe('pcm');
+    expect(Sentry.captureMessage).not.toHaveBeenCalledWith('Saved-language CAS conflict', expect.anything());
   });
 });
 
@@ -1725,5 +1684,81 @@ describe('Language picker — business overrides applied', () => {
     expect(pickerList!.body).toContain('Please choose your preferred language:');
     // Default button label
     expect(pickerList!.buttonLabel).toBe('Choose Language');
+  });
+});
+
+// ═══════════════════════════════════════════════════════
+// Owner 2026-11-29: "Change language" menu row and per-business saved pick
+// ═══════════════════════════════════════════════════════
+
+describe('Change language menu row (change_language)', () => {
+  function activeSession() {
+    return {
+      id: 'session-change', user_id: null, phone: PHONE, business_id: BIZ_ID,
+      current_step: 'select_capability', session_data: {}, status: 'active', version: 1,
+    };
+  }
+
+  it('opens the language picker with every language the business offers', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: activeSession(),
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'change_language', 'interactive', undefined, BIZ_ID);
+
+    const picker = sender.getMessages().find(m => m.type === 'list');
+    expect(picker?.items?.map(i => i.postbackText)).toEqual(['lang_pick_pcm', 'lang_pick_en']);
+  });
+
+  it('a business that only replies in English gets the clear notice instead of a picker', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: activeSession(),
+      business: makeBusiness({ subscription_tier: 'free' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'change_language', 'interactive', undefined, BIZ_ID);
+
+    const msgs = sender.getMessages();
+    expect(msgs.find(m => m.type === 'list')).toBeUndefined();
+    expect(msgs.some(m => /only replies in English for now\./.test(m.text || ''))).toBe(true);
+  });
+});
+
+describe('Per-business saved language wins over the customer-wide preference', () => {
+  it('English saved at this business: no "You previously chose Pidgin" offer, session starts in English', async () => {
+    const sender = createCaptureSender();
+    const insertTracker: Array<{ table: string; data: Record<string, unknown> }> = [];
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      customerProfileLanguage: 'en',
+      insertTracker,
+    });
+    vi.resetModules();
+    vi.doMock('@/lib/bot/language-preference', async () => {
+      const actual = await vi.importActual<typeof import('@/lib/bot/language-preference')>('@/lib/bot/language-preference');
+      return { ...actual, readPreferredResponseLanguage: vi.fn().mockResolvedValue('pcm'), writePreferredResponseLanguage: vi.fn().mockResolvedValue(undefined) };
+    });
+    try {
+      const { BotService: FreshBotService } = await import('../bot.service');
+      const bot = new FreshBotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+      await bot.handleMessage(PHONE, 'Hello', 'text', undefined, BIZ_ID);
+    } finally {
+      vi.doUnmock('@/lib/bot/language-preference');
+    }
+
+    const texts = sender.getMessages().map(m => m.text || m.body || '');
+    expect(texts.some(t => /previously chose/i.test(t))).toBe(false);
+    const sessionInsert = insertTracker.find(i => i.table === 'bot_sessions');
+    expect((sessionInsert!.data.session_data as Record<string, unknown>)._detected_language).toBe('en');
   });
 });

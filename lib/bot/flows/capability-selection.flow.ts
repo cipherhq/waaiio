@@ -14,6 +14,7 @@ import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { getCategoryLabels } from '@/lib/categoryConfig';
 import { getUserFacingCapabilities } from '@/lib/bot/handlers/flow-routing';
 import { getFlowCopy } from './flow-localization';
+import { CHANGE_LANGUAGE_POSTBACK } from '@/lib/bot/language-offer';
 import { updatesOptInRowFor, updatesAccountRowFor, askUpdatesOptIn, UPDATES_ACCOUNT_POSTBACK } from '@/lib/bot/customer-updates-optin';
 
 /** WhatsApp list messages show at most 10 rows (meta-cloud sendList keeps the first 10). */
@@ -331,6 +332,12 @@ const selectCapabilityStep: FlowStepConfig = {
     }
     // Append after every existing option, including the unchanged opt-in offer.
     for (const flow of customFlows) capItems.push({ id: `${FLOW_START_PREFIX}${flow.id}`, title: flow.name, postbackText: `${FLOW_START_PREFIX}${flow.id}` });
+    // Owner 2026-11-29: businesses that reply in 2+ languages get a last row
+    // to change language; bot.service answers it with the language picker.
+    if (capItems.length > 0 && (ctx.offeredLanguages?.length || 0) >= 2) {
+      capItems.push({ id: CHANGE_LANGUAGE_POSTBACK, title: getFlowCopy(ctx.copyLang, 'lang.change_row'), postbackText: CHANGE_LANGUAGE_POSTBACK });
+    }
+
     delete ctx.session.session_data._custom_flow_menu;
     const rememberPage = (ids: string[]) => {
       if (customFlows.length && ctx.business) rememberFlowMenu(ctx.session, ctx.business.id, ids);

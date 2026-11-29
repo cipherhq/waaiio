@@ -680,4 +680,89 @@ describe('Pidgin executor switching — executable tests', () => {
     // No pending switch was staged, so this just processes as normal input
     expect(session.session_data._detected_language).toBeUndefined();
   });
+
+  // ── Owner 2026-11-29: switches stick for this business; clear notice when not offered ──
+
+  function withUpsertSpy(sb: ReturnType<typeof createMockSupabase>) {
+    const upserts: Array<{ table: string; row: Record<string, unknown> }> = [];
+    const baseFrom = sb.from.getMockImplementation()!;
+    sb.from.mockImplementation((table: string) => ({
+      ...baseFrom(table),
+      upsert: vi.fn(async (row: Record<string, unknown>) => { upserts.push({ table, row }); return { error: null }; }),
+    }));
+    return upserts;
+  }
+
+  function simpleStep() {
+    return {
+      prompt: vi.fn(async () => [{ type: 'text' as const, text: 'Pick a date:' }]),
+      validate: vi.fn(async () => ({ valid: false, errorMessage: 'Invalid' })),
+      next: vi.fn(async () => null),
+    };
+  }
+
+  it('(z1) a confirmed switch is saved as this business\'s language for the next visit', async () => {
+    const upserts = withUpsertSpy(supabase);
+    mockGetFlowStep.mockReturnValue(simpleStep());
+    const session = createSession();
+    await executor.execute('+2348001234567', 'switch to pidgin', session, BIZ);
+    await executor.execute('+2348001234567', 'YES', session, BIZ);
+    expect(session.session_data._detected_language).toBe('pcm');
+    expect(upserts).toEqual([{ table: 'customer_profiles', row: { business_id: 'biz-1', phone: '+2348001234567', preferred_language: 'pcm' } }]);
+
+    await executor.execute('+2348001234567', 'switch to english', session, BIZ);
+    await executor.execute('+2348001234567', 'YES', session, BIZ);
+    expect(upserts.at(-1)!.row.preferred_language).toBe('en');
+  });
+
+  it('(z2) asking for a language a free-plan business does not offer gets the clear notice, no plan mentioned', async () => {
+    mockGetEffectiveLanguages.mockReturnValueOnce({ allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false });
+    mockGetFlowStep.mockReturnValue(simpleStep());
+    const session = createSession();
+    await executor.execute('+2348001234567', 'switch to pidgin', session, { ...BIZ, subscription_tier: 'free' });
+    const texts = sender.getMessages().map(m => m.text || '');
+    expect(texts).toContain('Sorry, Test Biz only replies in English for now.');
+    expect(texts.join(' ')).not.toMatch(/plan|upgrade/i);
+    expect(session.session_data._pending_language_switch).toBeUndefined();
+  });
+
+  it('(z3) a business offering English and Pidgin names both when Yoruba is asked for', async () => {
+    mockGetEffectiveLanguages.mockReturnValueOnce({ allowedLanguages: ['en', 'pcm'], llmAllowed: true, translationAllowed: true });
+    mockGetFlowStep.mockReturnValue(simpleStep());
+    const session = createSession();
+    await executor.execute('+2348001234567', 'switch to yoruba', session, BIZ);
+    const texts = sender.getMessages().map(m => m.text || '');
+    expect(texts).toContain("Sorry, Yoruba isn't available at Test Biz. You can chat in English and Nigerian Pidgin.");
+  });
+
+  it('(z4) writing in a language the business does not offer gets the notice once per chat, and the message is still handled', async () => {
+    mockGetEffectiveLanguages.mockReturnValueOnce({ allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false })
+      .mockReturnValueOnce({ allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false });
+    // A valid answer that stays on the step, so the message is handled normally.
+    const step = { ...simpleStep(), validate: vi.fn(async () => ({ valid: true })), next: vi.fn(async () => 'test_step') };
+    mockGetFlowStep.mockReturnValue(step);
+    const session = createSession();
+    const free = { ...BIZ, subscription_tier: 'free' };
+    await executor.execute('+2348001234567', 'bawo ni, mo fe book', session, free);
+    await executor.execute('+2348001234567', 'ekaaro', session, free);
+    const notices = sender.getMessages().filter(m => (m.text || '').includes('only replies in English'));
+    expect(notices).toHaveLength(1);
+    expect(session.session_data._lang_not_offered_notice).toBe(true);
+    expect(step.validate).toHaveBeenCalledTimes(2);
+  });
+
+  it('(z5) no notice on a free-text answer (a name can look like another language)', async () => {
+    mockGetEffectiveLanguages.mockReturnValueOnce({ allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false });
+    mockGetFlowStep.mockReturnValue(simpleStep());
+    const session = { ...createSession(), current_step: 'collect_name' };
+    await executor.execute('+2348001234567', 'Omo Bawo', session, { ...BIZ, subscription_tier: 'free' });
+    expect(sender.getMessages().some(m => (m.text || '').includes('only replies in English'))).toBe(false);
+  });
+
+  it('(z6) an offered language written by the customer gets no notice', async () => {
+    mockGetFlowStep.mockReturnValue(simpleStep());
+    const session = createSession();
+    await executor.execute('+2348001234567', 'abeg wetin dey', session, BIZ);
+    expect(sender.getMessages().some(m => /isn't available|only replies/.test(m.text || ''))).toBe(false);
+  });
 });

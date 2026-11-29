@@ -9,6 +9,8 @@ import { localizeMessage } from '@/lib/bot/outbound-localizer';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { paymentNextStepsMenuSent } from '@/lib/payments/next-steps-menu';
 import { getEffectiveLanguages, type LanguageEntitlement } from '@/lib/bot/language-policy';
+import { detectLanguageDeterministic } from '@/lib/bot/language-detect';
+import { offeredLanguages, notOfferedNotice } from '@/lib/bot/language-offer';
 import { createAiConfigReader, type AiConfigReader } from '@/lib/bot/ai-config-reader';
 import type { SupportedLanguage } from '@/lib/bot/languages';
 import { CERTIFIED_LANGUAGES } from '@/lib/bot/languages';
@@ -291,6 +293,7 @@ export class FlowExecutor {
         return translateBotResponse(text, currentLang, translationCtx);
       },
       copyLang: this.resolveCopyLang(session, entitlement),
+      offeredLanguages: offeredLanguages(entitlement),
       currentCanonical, // CAS-004: ephemeral, not persisted
     };
 
@@ -405,9 +408,9 @@ export class FlowExecutor {
             if (!await this.casUpdateSession(session, {
               current_step: session.current_step, session_data: session.session_data,
             })) return;
-            const { getLanguageName } = await import('@/lib/bot/languages');
-            await this.sendText(from, fillFlowCopy(currentLang, 'lang.not_available', {
-              langName: getLanguageName(targetLang),
+            await this.sendText(from, notOfferedNotice({
+              copyLang: currentLang, requested: targetLang,
+              businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
             }), scopedSender);
             return;
           }
@@ -415,6 +418,9 @@ export class FlowExecutor {
           if (!await this.casUpdateSession(session, {
             current_step: session.current_step, session_data: session.session_data,
           })) return;
+          // Owner 2026-11-29: a switch also becomes this business's saved pick,
+          // so the next visit opens in the same language.
+          await this.saveBusinessLanguage(session.business_id, from, targetLang);
           if (session.user_id && pendingLanguage.persistent) {
             try {
               await writePreferredResponseLanguage(this.supabase as never, session.user_id, targetLang);
@@ -567,8 +573,9 @@ export class FlowExecutor {
         && entitlement.allowedLanguages.includes(targetLang)
         && (targetLang === 'en' || entitlement.translationAllowed);
       if (!allowed) {
-        await this.sendText(from, fillFlowCopy(currentLang, 'lang.not_available', {
-          langName: getLanguageName(targetLang),
+        await this.sendText(from, notOfferedNotice({
+          copyLang: currentLang, requested: targetLang,
+          businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
         }), scopedSender);
         const retryMsgs = await step.prompt(ctx);
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
@@ -585,6 +592,25 @@ export class FlowExecutor {
         langName: getLanguageName(targetLang),
       }), scopedSender);
       return;
+    }
+
+    // Owner 2026-11-29: a customer writing in a language this business does
+    // not offer is told once per chat which languages it replies in, then the
+    // message is handled as usual. Skipped on free-text answers (names,
+    // addresses, notes), where a stray word could look like another language.
+    if (business && !session.session_data._lang_not_offered_notice && !FREE_TEXT_STEPS.includes(stepId)) {
+      const writtenIn = detectLanguageDeterministic(input);
+      const offered = ctx.offeredLanguages || ['en'];
+      if (writtenIn && writtenIn !== 'en' && !offered.includes(writtenIn)) {
+        session.session_data._lang_not_offered_notice = true;
+        if (!await this.casUpdateSession(session, {
+          current_step: session.current_step, session_data: session.session_data,
+        })) return;
+        await this.sendText(from, notOfferedNotice({
+          copyLang: this.resolveCopyLang(session, entitlement), requested: writtenIn,
+          businessName: business.name, offered,
+        }), scopedSender);
+      }
     }
 
     // Global escalation escape hatch: "talk to human" works at any step
@@ -1446,6 +1472,26 @@ export class FlowExecutor {
       case 'referral': return 'scheduling'; // referral is post-completion
       case 'staff': return 'scheduling'; // staff enhances scheduling
       default: return 'scheduling';
+    }
+  }
+
+  /**
+   * Save the customer's reply language for this business (customer_profiles,
+   * the same row the first-visit picker writes). Non-fatal: the switch for
+   * this chat already happened.
+   */
+  private async saveBusinessLanguage(businessId: string | null | undefined, from: string, language: string): Promise<void> {
+    if (!businessId) return;
+    try {
+      const phone = from.startsWith('+') ? from : `+${from}`;
+      const { error } = await this.supabase.from('customer_profiles').upsert({
+        business_id: businessId,
+        phone,
+        preferred_language: language,
+      }, { onConflict: 'business_id,phone' });
+      if (error) logger.warn('[EXECUTOR] customer_profiles preferred_language upsert failed:', error.message);
+    } catch (err) {
+      logger.warn('[EXECUTOR] customer_profiles preferred_language upsert failed:', err);
     }
   }
 

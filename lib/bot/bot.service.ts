@@ -29,6 +29,7 @@ import { getCategoryLabels } from '@/lib/categoryConfig';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseSmartIntent, parseSmartIntentHybrid, matchServiceFromKeywords, buildAcknowledgment } from './smart-intent';
 import { translateBotResponse, detectLanguage, getLanguageName, type TranslationContext, type TranslateOptions } from './translate';
+import { CHANGE_LANGUAGE_POSTBACK, offeredLanguages, notOfferedNotice } from './language-offer';
 import { getEffectiveLanguages } from './language-policy';
 import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
@@ -2212,7 +2213,31 @@ export class BotService {
       // boundary. It must never participate in tenant resolution above.
       let rememberedLanguageOffer: string | null = null;
       let hasRememberedLanguage = false;
-      if (business && profile?.id) {
+      // Owner 2026-11-29: the language this customer last chose AT THIS
+      // business (picker, menu row or a confirmed switch) wins over the
+      // customer-wide preference, so a switch sticks on the next visit.
+      let businessSavedLanguage: string | null = null;
+      if (business) {
+        const savedPhone = from.startsWith('+') ? from : '+' + from;
+        const { data: savedRow } = await this.supabase
+          .from('customer_profiles')
+          .select('preferred_language')
+          .eq('business_id', business.id)
+          .eq('phone', savedPhone)
+          .maybeSingle();
+        const saved = savedRow?.preferred_language as string | null | undefined;
+        if (saved) {
+          const savedOffered = offeredLanguages(getEffectiveLanguages(
+            business.subscription_tier,
+            await this.aiConfig.languages(business.id),
+          ));
+          if (savedOffered.includes(saved)) {
+            businessSavedLanguage = saved;
+            hasRememberedLanguage = true;
+          }
+        }
+      }
+      if (business && profile?.id && !businessSavedLanguage) {
         const {
           readPreferredResponseLanguage,
           resolveEffectiveResponseLanguage,
@@ -2443,7 +2468,8 @@ export class BotService {
             ...(givingLinkCategory ? { _repeat_selection_id: givingLinkCategory.id } : {}),
             ...(inboundChannelId ? { _inbound_channel_id: inboundChannelId } : {}),
             ...(forceCapabilityMenu ? { _force_capability_menu: true } : {}),
-            ...(canonicalActivatedLanguage ? { _detected_language: canonicalActivatedLanguage } : {}),
+            ...(canonicalActivatedLanguage ? { _detected_language: canonicalActivatedLanguage }
+              : businessSavedLanguage ? { _detected_language: businessSavedLanguage } : {}),
             ...(!canonicalActivatedLanguage && rememberedLanguageOffer ? {
               _pending_language: rememberedLanguageOffer,
               _pending_language_source: 'remembered',
@@ -3462,6 +3488,32 @@ export class BotService {
       return;
     }
 
+    // ── "Change language" menu row (Owner 2026-11-29) ──
+    // Opens the same picker as the first visit; the lang_pick_ handler below
+    // saves the choice for this business and shows the menu again.
+    if (text === CHANGE_LANGUAGE_POSTBACK && session.business_id) {
+      const { data: langBiz } = await this.supabase.from('businesses')
+        .select('id, name, subscription_tier').eq('id', session.business_id).single();
+      if (langBiz) {
+        const langCtx = await this.buildTranslationContext(langBiz.id, langBiz.subscription_tier || 'free');
+        const offered = offeredLanguages(langCtx.entitlement);
+        if (offered.length >= 2) {
+          const _langOv = await getOverrides(langBiz.id);
+          await runWithTranslationOverrides(_langOv, () =>
+            this.sendLanguagePicker(from, langBiz, offered, this.messageSender)
+          );
+        } else {
+          // The business stopped offering other languages since the menu was sent.
+          const copyLang = (session.session_data._detected_language as string) || 'en';
+          await this.sendText(from, notOfferedNotice({
+            copyLang: offered.includes(copyLang) ? copyLang : 'en', requested: copyLang,
+            businessName: langBiz.name, offered,
+          }));
+        }
+        return;
+      }
+    }
+
     // ── Language picker selection (first-contact picker) ──
     if (text.startsWith('lang_pick_')) {
       const langCode = text.replace('lang_pick_', '');
@@ -3487,8 +3539,13 @@ export class BotService {
         && pickEntitlement.entitlement.allowedLanguages.includes(langCode)
         && (langCode === 'en' || (pickEntitlement.entitlement.translationAllowed && pickEntitlement.entitlement.llmAllowed));
       if (!mayActivate) {
-        const { fillFlowCopy } = await import('@/lib/bot/flows/flow-localization');
-        await this.sendText(from, fillFlowCopy('en', 'lang.not_available', { langName }));
+        const pickBizName = session.business_id
+          ? (await this.supabase.from('businesses').select('name').eq('id', session.business_id).single()).data?.name || ''
+          : '';
+        await this.sendText(from, notOfferedNotice({
+          copyLang: 'en', requested: langCode, businessName: pickBizName,
+          offered: offeredLanguages(pickEntitlement.entitlement),
+        }));
         return;
       }
 
