@@ -216,6 +216,15 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     }
   });
 
+  it('Q17: price accepted alerts as a new order while unpaid; the later confirmed/paid order adds no second alert', () => {
+    const order = makeOrder('pending');
+    expect(enqueue('new_order', `new:orders:${order}`, BIZ, 'orders', order)).toHaveLength(1);
+    psql(`UPDATE orders SET status='confirmed' WHERE id='${order}';`);
+    const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, order_id, business_id) VALUES (50, 'gw-${randomUUID()}', 'success', '${order}', '${BIZ}') RETURNING id;`);
+    psql(`UPDATE payments SET finalization_completed_at = now() WHERE id='${pay}';`);
+    expect(rows(`recipient_id='${ownerRecipient()}' AND event_key='new:orders:${order}'`)).toHaveLength(1);
+  });
+
   it('Q10b: a routine renewal payment never sends a WhatsApp alert', () => {
     const order = makeOrder('pending');
     const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, order_id, business_id, metadata)

@@ -10,7 +10,9 @@ import { isMerchantNotificationsEnabled, type MerchantNotificationDelivery } fro
  */
 export type InlineMerchantAlertKind =
   | 'subscription_signup' | 'renewal_failed' | 'refund_request'
-  | 'new_inquiry' | 'new_queue_checkin' | 'low_stock';
+  | 'new_inquiry' | 'new_queue_checkin' | 'low_stock'
+  /** Q17 = A (Owner 2026-11-29): a customer accepting a price is a new order. */
+  | 'new_order';
 
 export interface InlineMerchantAlert {
   businessId: string;
@@ -20,6 +22,8 @@ export interface InlineMerchantAlert {
   title: string;
   reference: string;
   detail: string;
+  /** A source row the fence re-checks (status, tenant); defaults to a standalone event. */
+  source?: { table: 'orders'; id: string };
 }
 
 /**
@@ -31,7 +35,8 @@ export async function queueMerchantAlert(db: SupabaseClient, alert: InlineMercha
   if (!isMerchantNotificationsEnabled()) return 0;
   try {
     const { data, error } = await db.rpc('svc_enqueue_merchant_alert', {
-      p_business_id: alert.businessId, p_kind: alert.kind, p_source_table: 'alert_events', p_source_id: null,
+      p_business_id: alert.businessId, p_kind: alert.kind,
+      p_source_table: alert.source?.table ?? 'alert_events', p_source_id: alert.source?.id ?? null,
       p_event_key: alert.eventKey, p_title: alert.title, p_reference: alert.reference, p_detail: alert.detail,
     });
     if (error) { logger.error('[MERCHANT-ALERT] enqueue failed:', error.message); return 0; }

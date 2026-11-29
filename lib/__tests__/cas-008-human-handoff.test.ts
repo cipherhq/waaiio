@@ -130,10 +130,21 @@ describe('CAS-008: Human Handoff Reliability (Atomic)', () => {
       expect(customerMsg!.text).toContain('Connecting you to a team member');
       expect(customerMsg!.text).toContain('end chat');
 
-      // Business owner notified
-      const ownerMsg = sentMessages.find(m => m.to === '2341234567890');
-      expect(ownerMsg).toBeTruthy();
-      expect(ownerMsg!.text).toContain('Live chat request');
+      // #1193 Q17 = A: the owner gets a paid template alert (new inquiry), never free text.
+      expect(sentMessages.find(m => m.to === '2341234567890')).toBeUndefined();
+    });
+
+    it('1b. #1193 Q17: the live-chat request queues one new-inquiry template alert keyed by the bot session', async () => {
+      const { escalateToHuman } = await import('@/lib/bot/handoff.service');
+      vi.stubEnv('MERCHANT_NOTIFICATIONS_ENABLED', 'true');
+      mockRpcResult = { success: true, outcome: 'created', conversation_id: 'conv-1' };
+      const supabase = createMockSupabase();
+      await escalateToHuman({ supabase: supabase as any, sender: mockSender, from: '2349000000001', businessId: 'biz-1',
+        businessName: 'Test Salon', sessionId: 'session-1', sessionData: {}, currentStep: 'select_service', customerName: 'Ada' });
+      expect(supabase.rpc).toHaveBeenCalledWith('svc_enqueue_merchant_alert', expect.objectContaining({
+        p_business_id: 'biz-1', p_kind: 'new_inquiry', p_event_key: 'handoff:session-1', p_reference: 'Ada', p_source_table: 'alert_events' }));
+      expect(sentMessages.find(m => m.to === '2341234567890')).toBeUndefined();
+      vi.unstubAllEnvs();
     });
 
     it('2. TRANSACTION FAILURE: RPC error returns failure, no success confirmation', async () => {
