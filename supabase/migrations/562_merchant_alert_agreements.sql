@@ -88,7 +88,7 @@ REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
 -- rows collapse into one paid alert per recipient (F31); email rows keep M511's behaviour.
 CREATE OR REPLACE FUNCTION private.merchant_delivery_classify() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
-DECLARE p jsonb; v_flow text;
+DECLARE p jsonb; v_flow text; v_meta jsonb;
 BEGIN
   IF NEW.source_table = 'payments' THEN
     SELECT to_jsonb(x) INTO p FROM public.payments x WHERE x.id = NEW.source_id;
@@ -118,6 +118,15 @@ BEGIN
       WHEN NEW.event = 'payment' AND p->>'campaign_id' IS NOT NULL THEN 'new_donation'
       WHEN NEW.event = 'payment' THEN 'payment_received'
     END;
+  END IF;
+  -- A WhatsApp row whose business-wide switch is off is not queued at all, so it cannot take the
+  -- event's one alert slot from a sibling whose switch is on (e.g. "New booking" on, "Payment
+  -- received" off: the paid booking still alerts once). The fence re-checks at send time (F11).
+  IF NEW.channel = 'whatsapp' THEN
+    SELECT b.metadata INTO v_meta FROM public.businesses b WHERE b.id = NEW.business_id;
+    IF v_meta -> 'notification_preferences' -> public.svc_merchant_alert_pref_key(NEW.alert_kind) -> 'whatsapp' = 'false'::jsonb THEN
+      RETURN NULL;
+    END IF;
   END IF;
   -- One paid WhatsApp alert per business event (F31). Email rows from the M511 capture get no
   -- key, so an order email and its payment email both still go, as before.
@@ -178,8 +187,8 @@ END $$;
 -- price that is no longer the live price (shown = charged, S4). For the owner's own number
 -- (p_kind 'own') it also makes that number the owner recipient: verified at once when the
 -- number was proven by the sign-up WhatsApp code (Q2 = A, Q3 = A), otherwise it needs the
--- #511 link. A number that replied STOP always needs the link again (F15). The first own
--- agreement for a business sets the Q10 = A WhatsApp defaults (F11).
+-- #511 link. A number that replied STOP always needs the link again (F15). The first agreement
+-- for a business (own or another number) sets the Q10 = A WhatsApp defaults (F11).
 CREATE OR REPLACE FUNCTION public.svc_record_merchant_alert_agreement(
   p_business_id uuid, p_user_id uuid, p_address text, p_kind text, p_notice_version text,
   p_price_minor integer, p_currency text, p_channel_id uuid, p_owner_proven boolean
@@ -209,7 +218,7 @@ BEGIN
   IF (v_price ->> 'cost_minor')::integer IS DISTINCT FROM p_price_minor OR v_price ->> 'currency' IS DISTINCT FROM p_currency THEN
     RETURN jsonb_build_object('recorded', false, 'reason', 'price_changed', 'price', v_price);
   END IF;
-  v_first := NOT EXISTS (SELECT 1 FROM public.merchant_alert_agreements WHERE business_id = p_business_id AND kind = 'own');
+  v_first := NOT EXISTS (SELECT 1 FROM public.merchant_alert_agreements WHERE business_id = p_business_id);
 
   UPDATE public.merchant_alert_agreements SET revoked_at = clock_timestamp(), revoked_reason = 'superseded'
    WHERE business_id = p_business_id AND address = p_address AND revoked_at IS NULL;
@@ -217,8 +226,22 @@ BEGIN
   VALUES (p_business_id, p_address, p_kind, p_user_id, p_notice_version, p_price_minor, p_currency, (v_price ->> 'gate_on')::boolean)
   RETURNING id INTO v_agreement;
 
+  -- F11 / Q10 = A: the first WhatsApp agreement of any kind sets the WhatsApp defaults.
+  IF v_first THEN
+    SELECT COALESCE(metadata -> 'notification_preferences', '{}'::jsonb) INTO v_prefs FROM public.businesses WHERE id = p_business_id;
+    IF jsonb_typeof(v_prefs) <> 'object' THEN v_prefs := '{}'::jsonb; END IF;
+    FOREACH v_key IN ARRAY ARRAY['new_order','new_booking','payment_received','new_ticket_sale','new_donation','new_invoice_payment','subscription_membership'] LOOP
+      v_prefs := jsonb_set(v_prefs, ARRAY[v_key], COALESCE(CASE WHEN jsonb_typeof(v_prefs -> v_key) = 'object' THEN v_prefs -> v_key END, '{}'::jsonb) || '{"whatsapp": true}'::jsonb);
+    END LOOP;
+    FOREACH v_key IN ARRAY ARRAY['new_inquiry','new_queue_checkin','booking_cancelled','refund_request','low_stock'] LOOP
+      v_prefs := jsonb_set(v_prefs, ARRAY[v_key], COALESCE(CASE WHEN jsonb_typeof(v_prefs -> v_key) = 'object' THEN v_prefs -> v_key END, '{}'::jsonb) || '{"whatsapp": false}'::jsonb);
+    END LOOP;
+    UPDATE public.businesses SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{notification_preferences}', v_prefs)
+     WHERE id = p_business_id;
+  END IF;
+
   IF p_kind = 'other' THEN
-    RETURN jsonb_build_object('recorded', true, 'agreement_id', v_agreement, 'first_opt_in', false);
+    RETURN jsonb_build_object('recorded', true, 'agreement_id', v_agreement, 'first_opt_in', v_first);
   END IF;
 
   -- The owner changed their alert number: the old one stops getting alerts and charges.
@@ -251,18 +274,6 @@ BEGIN
     RETURNING * INTO v_recipient;
   END IF;
 
-  IF v_first THEN
-    SELECT COALESCE(metadata -> 'notification_preferences', '{}'::jsonb) INTO v_prefs FROM public.businesses WHERE id = p_business_id;
-    IF jsonb_typeof(v_prefs) <> 'object' THEN v_prefs := '{}'::jsonb; END IF;
-    FOREACH v_key IN ARRAY ARRAY['new_order','new_booking','payment_received','new_ticket_sale','new_donation','new_invoice_payment','subscription_membership'] LOOP
-      v_prefs := jsonb_set(v_prefs, ARRAY[v_key], COALESCE(CASE WHEN jsonb_typeof(v_prefs -> v_key) = 'object' THEN v_prefs -> v_key END, '{}'::jsonb) || '{"whatsapp": true}'::jsonb);
-    END LOOP;
-    FOREACH v_key IN ARRAY ARRAY['new_inquiry','new_queue_checkin','booking_cancelled','refund_request','low_stock'] LOOP
-      v_prefs := jsonb_set(v_prefs, ARRAY[v_key], COALESCE(CASE WHEN jsonb_typeof(v_prefs -> v_key) = 'object' THEN v_prefs -> v_key END, '{}'::jsonb) || '{"whatsapp": false}'::jsonb);
-    END LOOP;
-    UPDATE public.businesses SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{notification_preferences}', v_prefs)
-     WHERE id = p_business_id;
-  END IF;
 
   RETURN jsonb_build_object('recorded', true, 'agreement_id', v_agreement, 'recipient_id', v_recipient.id,
     'verified', v_recipient.verified_at IS NOT NULL, 'needs_link', v_recipient.verified_at IS NULL, 'first_opt_in', v_first);

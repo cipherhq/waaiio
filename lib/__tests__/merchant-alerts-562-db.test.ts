@@ -150,6 +150,14 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     for (const k of ['new_inquiry', 'new_queue_checkin', 'booking_cancelled', 'refund_request', 'low_stock']) expect(prefs[k].whatsapp).toBe(false);
   });
 
+  it('F11: a staff-only first agreement also sets the Q10 defaults', () => {
+    psql(`UPDATE businesses SET metadata = '{}' WHERE id='${BIZ_B}';`);
+    expect(agree({ biz: BIZ_B, user: OTHER_OWNER, address: '+2348012121212', kind: 'other' })).toMatchObject({ recorded: true, first_opt_in: true });
+    const prefs = JSON.parse(psql(`SELECT metadata->'notification_preferences' FROM businesses WHERE id='${BIZ_B}';`));
+    expect(prefs.refund_request.whatsapp).toBe(false);
+    expect(prefs.new_order.whatsapp).toBe(true);
+  });
+
   it('F31: an order confirmed and then paid gives the owner exactly one WhatsApp alert', () => {
     const order = makeOrder('pending');
     expect(rows(`source_id='${order}'`)).toHaveLength(0); // unpaid: nothing
@@ -177,6 +185,35 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     expect(got.map(r => r.source_table).sort()).toEqual(['orders', 'payments', 'payments']);
     expect(got.every(r => r.event_key === null)).toBe(true);
     psql(`UPDATE merchant_notification_recipients SET revoked_at=now(), enabled=false WHERE id='${email}';`);
+  });
+
+  it('F11/F31: with "Payment received" off but "New booking" on, a paid booking still alerts once (and vice versa)', () => {
+    const setPref = (k: string, on: boolean) => psql(`UPDATE businesses SET metadata = jsonb_set(metadata, '{notification_preferences,${k},whatsapp}', '${on}') WHERE id='${BIZ}';`);
+    const paidBooking = () => {
+      const b = psql(`INSERT INTO bookings (business_id, user_id, reference_code, date, time, party_size, status, flow_type)
+        VALUES ('${BIZ}', '${OWNER}', 'BK-${randomUUID().slice(0, 8)}', current_date, '10:00', 1, 'pending', 'reservation') RETURNING id;`);
+      const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, booking_id, business_id) VALUES (50, 'gw-${randomUUID()}', 'success', '${b}', '${BIZ}') RETURNING id;`);
+      psql(`UPDATE payments SET finalization_completed_at = now() WHERE id='${pay}'; UPDATE bookings SET status='confirmed' WHERE id='${b}';`);
+      return rows(`recipient_id='${ownerRecipient()}' AND event_key='new:bookings:${b}'`);
+    };
+    setPref('payment_received', false);
+    expect(paidBooking().map(r => r.alert_kind)).toEqual(['new_booking']);
+    setPref('payment_received', true); setPref('new_booking', false);
+    expect(paidBooking().map(r => r.alert_kind)).toEqual(['payment_received']);
+    setPref('new_booking', true);
+  });
+
+  it('Q16: ticket sales, invoice payments and donations are classified under Payments', () => {
+    const ticket = psql(`INSERT INTO bookings (business_id, user_id, reference_code, date, time, party_size, status, flow_type)
+      VALUES ('${BIZ}', '${OWNER}', 'TK-${randomUUID().slice(0, 8)}', current_date, '10:00', 1, 'confirmed', 'ticketing') RETURNING id;`);
+    expect(rows(`recipient_id='${ownerRecipient()}' AND source_id='${ticket}'`)[0]).toMatchObject({ alert_kind: 'new_ticket_sale', event: 'payment' });
+    const invoice = psql(`INSERT INTO invoices (business_id, customer_name) VALUES ('${BIZ}', 'Ada') RETURNING id;`);
+    const campaign = psql(`INSERT INTO campaigns (business_id, title) VALUES ('${BIZ}', 'Build') RETURNING id;`);
+    for (const [col, id, kind] of [['invoice_id', invoice, 'new_invoice_payment'], ['campaign_id', campaign, 'new_donation']]) {
+      const pay = psql(`INSERT INTO payments (amount, gateway_reference, status, ${col}, business_id) VALUES (50, 'gw-${randomUUID()}', 'success', '${id}', '${BIZ}') RETURNING id;`);
+      psql(`UPDATE payments SET finalization_completed_at = now() WHERE id='${pay}';`);
+      expect(rows(`recipient_id='${ownerRecipient()}' AND source_id='${pay}'`)[0]).toMatchObject({ alert_kind: kind, event: 'payment', event_key: `new:payments:${pay}` });
+    }
   });
 
   it('Q10b: a routine renewal payment never sends a WhatsApp alert', () => {
@@ -207,8 +244,8 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
   });
 
   it('F31 concurrency: two simultaneous enqueues of one event create one alert', async () => {
-    const key = `refund:${randomUUID()}`;
-    const sql = `SET ROLE service_role; SELECT cardinality(public.svc_enqueue_merchant_alert('${BIZ}', 'refund_request', 'alert_events', NULL, '${key}', 'T', 'R', 'D'));`;
+    const key = `renewal_failed:${randomUUID()}:1`;
+    const sql = `SET ROLE service_role; SELECT cardinality(public.svc_enqueue_merchant_alert('${BIZ}', 'renewal_failed', 'alert_events', NULL, '${key}', 'T', 'R', 'D'));`;
     const call = () => execFile('psql', [dbUrl, '-tAXq', '-v', 'ON_ERROR_STOP=1', '-c', sql]);
     const [a, b] = await Promise.all([call(), call()]);
     expect(Number(a.stdout.trim()) + Number(b.stdout.trim())).toBe(1);
@@ -217,6 +254,10 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
 
   it('Q16/F2/F8: a staff number gets only its ticked boxes; owner-only events never reach it', () => {
     const staff = addStaff(['sale', 'payment', 'appointment', 'booking']);
+    // The owner switched these on (Q10 defaults have them off).
+    psql(`UPDATE businesses SET metadata = jsonb_set(jsonb_set(jsonb_set(jsonb_set(metadata,
+      '{notification_preferences,new_inquiry,whatsapp}','true'), '{notification_preferences,new_queue_checkin,whatsapp}','true'),
+      '{notification_preferences,low_stock,whatsapp}','true'), '{notification_preferences,refund_request,whatsapp}','true') WHERE id='${BIZ}';`);
     for (const kind of ['new_inquiry', 'new_queue_checkin', 'low_stock']) {
       const key = `${kind}:${randomUUID()}`;
       enqueue(kind, key);
@@ -229,6 +270,9 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     const order = makeOrder('confirmed');
     expect(rows(`source_id='${order}'`).map(r => r.recipient_id).sort()).toEqual([ownerRecipient(), staff].sort());
     psql(`UPDATE merchant_notification_recipients SET revoked_at=now(), enabled=false WHERE id='${staff}';`);
+    psql(`UPDATE businesses SET metadata = jsonb_set(jsonb_set(jsonb_set(jsonb_set(metadata,
+      '{notification_preferences,new_inquiry,whatsapp}','false'), '{notification_preferences,new_queue_checkin,whatsapp}','false'),
+      '{notification_preferences,low_stock,whatsapp}','false'), '{notification_preferences,refund_request,whatsapp}','false') WHERE id='${BIZ}';`);
   });
 
   it('F14/F17: the fence dispatches a free-plan 51st alert without a cap or allowance use, pinning the price version', () => {
@@ -273,9 +317,12 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     setConfig(1300);
   });
 
-  it('F11: a switched-off event is suppressed at send time', () => {
-    const [id] = enqueue('new_inquiry', `new_inquiry:${randomUUID()}`); // Q10 default: inquiry off
+  it('F11: a switched-off event is never queued; one switched off after queueing is suppressed at send time', () => {
+    expect(enqueue('new_inquiry', `new_inquiry:${randomUUID()}`)).toHaveLength(0); // Q10 default: inquiry off
+    const [id] = enqueue('renewal_failed', `renewal_failed:${randomUUID()}:1`);
+    psql(`UPDATE businesses SET metadata = jsonb_set(metadata, '{notification_preferences,subscription_membership,whatsapp}', 'false') WHERE id='${BIZ}';`);
     expect(claimAndFence(id)).toMatchObject({ dispatched: false, reason: 'event_switched_off' });
+    psql(`UPDATE businesses SET metadata = jsonb_set(metadata, '{notification_preferences,subscription_membership,whatsapp}', 'true') WHERE id='${BIZ}';`);
   });
 
   it('F33: removing a recipient or unticking its box suppresses queued alerts', () => {

@@ -125,6 +125,8 @@ describe('#1193 owner WhatsApp alerts', () => {
     const keys = enqueues(db).map((a: any) => a.p_event_key);
     expect(keys).toEqual(['renewal_failed:sub-1:3', 'renewal_failed:sub-1:3']); // same key → the database keeps one row
     expect(enqueues(db)[0]).toMatchObject({ p_kind: 'renewal_failed', p_business_id: 'biz' });
+    // Queued only: the payment webhook is not slowed by a Meta send; the dispatcher delivers it.
+    expect(mocks.deliver).not.toHaveBeenCalled();
   });
 
   it('F29: the low-stock cron queues a paid template alert and sends no free text', async () => {
@@ -133,7 +135,7 @@ describe('#1193 owner WhatsApp alerts', () => {
     mocks.db = makeDb({ products: [product] });
     const res = await lowStockCron(new NextRequest('https://www.waaiio.com/api/cron/low-stock-alerts'));
     expect(res.status).toBe(200);
-    expect(enqueues(mocks.db)).toEqual([expect.objectContaining({ p_kind: 'low_stock', p_business_id: 'biz', p_reference: '1 product' })]);
+    expect(enqueues(mocks.db)).toEqual([expect.objectContaining({ p_kind: 'low_stock', p_business_id: 'biz', p_reference: '1 product', p_event_key: expect.stringMatching(/^low_stock:[0-9a-f]{32}$/) })]);
     expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@test.com' }));
   });
 });

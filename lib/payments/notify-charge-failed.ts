@@ -123,5 +123,5 @@ async function notifyMerchantRenewalFailed(supabase: SupabaseClient, subscriptio
     title: 'Subscription payment failed',
     reference: (sub.customer_name as string | null)?.trim() || 'A customer',
     detail: 'A customer renewal payment did not go through. View your dashboard for details.',
-  });
+  }, { deliverNow: false });
 }

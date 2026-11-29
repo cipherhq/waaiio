@@ -27,7 +27,7 @@ export interface InlineMerchantAlert {
  * confirmed number and any extra recipient whose box covers it, then try to deliver it now.
  * Anything not delivered now is picked up by the every-minute dispatcher. Never throws.
  */
-export async function queueMerchantAlert(db: SupabaseClient, alert: InlineMerchantAlert): Promise<number> {
+export async function queueMerchantAlert(db: SupabaseClient, alert: InlineMerchantAlert, options: { deliverNow?: boolean } = {}): Promise<number> {
   if (!isMerchantNotificationsEnabled()) return 0;
   try {
     const { data, error } = await db.rpc('svc_enqueue_merchant_alert', {
@@ -36,6 +36,8 @@ export async function queueMerchantAlert(db: SupabaseClient, alert: InlineMercha
     });
     if (error) { logger.error('[MERCHANT-ALERT] enqueue failed:', error.message); return 0; }
     const ids = (Array.isArray(data) ? data : []) as string[];
+    // Payment webhooks and crons queue only; the every-minute dispatcher sends (no added latency).
+    if (options.deliverNow === false) return ids.length;
     for (const id of ids) {
       const claim = await db.rpc('svc_claim_merchant_alert', { p_id: id });
       if (claim.error || !claim.data) continue;
