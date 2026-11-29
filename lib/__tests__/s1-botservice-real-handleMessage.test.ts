@@ -314,6 +314,19 @@ describe('S-1 Real BotService.handleMessage() (#256)', () => {
     expect(fallbackCalls.length).toBe(0);
   });
 
+  it('3b. "switch to french" is a language request (#1194): no partial-name business suggestions', async () => {
+    const cloud = createMockCloud();
+    const sender = new MetaCloudSender(cloud as any, createTestSupabase());
+    mockDetectionResult = { businessId: null, suggestions: [] };
+    const supabase = createTableAwareSupabase({});
+    const bot = new BotService(supabase as any, sender, createStandaloneService(), createMockIntelligence() as any);
+    const { detectBotCodeWithSuggestions } = await import('@/lib/bot/handlers/bot-code-detection');
+    vi.mocked(detectBotCodeWithSuggestions).mockClear();
+    await bot.handleMessage('+234800', 'switch to french', 'text', 'pnid-1').catch(() => undefined);
+    expect(detectBotCodeWithSuggestions).toHaveBeenCalledWith(
+      expect.anything(), 'to french', '+234800', undefined, { partialNameFallback: false });
+  });
+
   it('4. B selection: picker postback resolves B, evaluates B authorization, produces B provider calls', async () => {
     const cloud = createMockCloud();
     const sender = new MetaCloudSender(cloud as any, createTestSupabase());

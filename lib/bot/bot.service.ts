@@ -1492,7 +1492,11 @@ export class BotService {
       const keyword = switchMatch[1].trim().toLowerCase();
 
       // Look up BEFORE deactivating — preserve the current session until we know
-      const detection = await this.detectBotCodeWithSuggestions(keyword, from, undefined, { partialNameFallback: true });
+      // "switch to french" is a language request (#1194), handled later by the flow:
+      // never turn it into partial business-name suggestions ("French Bakery").
+      const { parseLanguagePreferenceIntent } = await import('./language-preference');
+      const isLanguageRequest = parseLanguagePreferenceIntent(text) !== null;
+      const detection = await this.detectBotCodeWithSuggestions(keyword, from, undefined, { partialNameFallback: !isLanguageRequest });
 
       if (detection.authority === 'exact' && detection.businessId) {
         if (sharedConversation) {
