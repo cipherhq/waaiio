@@ -298,6 +298,10 @@ describe('S-1 Real BotService.handleMessage() (#256)', () => {
     });
     const bot = new BotService(supabase as any, sender, createStandaloneService(), createMockIntelligence() as any);
     await bot.handleMessage('+234800', 'switch spa', 'text', 'pnid-1');
+    // switch/connect asks detection for partial-name suggestions ("switch simi" → Simi Scents)
+    const { detectBotCodeWithSuggestions } = await import('@/lib/bot/handlers/bot-code-detection');
+    expect(detectBotCodeWithSuggestions).toHaveBeenCalledWith(
+      expect.anything(), 'spa', '+234800', undefined, { partialNameFallback: true });
     // Discovery mode clears business binding
     expect(sender.boundBusinessId).toBe('');
     // Platform-scoped picker send reached Meta (sendText or sendButtons for the suggestion list)

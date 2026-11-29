@@ -1491,7 +1491,7 @@ export class BotService {
       const keyword = switchMatch[1].trim().toLowerCase();
 
       // Look up BEFORE deactivating — preserve the current session until we know
-      const detection = await this.detectBotCodeWithSuggestions(keyword, from);
+      const detection = await this.detectBotCodeWithSuggestions(keyword, from, undefined, { partialNameFallback: true });
 
       if (detection.authority === 'exact' && detection.businessId) {
         if (sharedConversation) {
@@ -5005,14 +5005,14 @@ export class BotService {
     return _detectBotCode(this.supabase, text);
   }
 
-  private async detectBotCodeWithSuggestions(text: string, callerPhone?: string, countryFilter?: string | null): Promise<{
+  private async detectBotCodeWithSuggestions(text: string, callerPhone?: string, countryFilter?: string | null, options?: { partialNameFallback?: boolean }): Promise<{
     businessId: string | null;
     suggestions?: { id: string; name: string; bot_code: string }[];
     isCategory?: boolean;
     deepLinkCapability?: string;
     authority: 'exact' | 'suggestion';
   }> {
-    return _detectBotCodeWithSuggestions(this.supabase, text, callerPhone, countryFilter);
+    return _detectBotCodeWithSuggestions(this.supabase, text, callerPhone, countryFilter, options);
   }
 
   private rankSuggestions(

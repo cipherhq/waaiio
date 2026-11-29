@@ -63,6 +63,13 @@ export async function detectBotCodeWithSuggestions(
   text: string,
   callerPhone?: string,
   countryFilter?: string | null,
+  /**
+   * partialNameFallback: "switch <name>" / "connect <name>" only. When the name search
+   * finds businesses containing a typed word but the typo check rejects them all
+   * ("simi" vs "Simi Scents"), offer them as suggestions instead of dropping them.
+   * Ordinary first messages leave it off so category searches are unchanged.
+   */
+  options?: { partialNameFallback?: boolean },
 ): Promise<{
   businessId: string | null;
   suggestions?: { id: string; name: string; bot_code: string }[];
@@ -231,6 +238,21 @@ export async function detectBotCodeWithSuggestions(
         suggestions: rankSuggestions(scored, callerPhone).slice(0, 3),
         authority: 'suggestion',
       };
+    }
+
+    // Switch/connect: the search found businesses containing a typed word, but none
+    // was a near spelling. Offer them, using step 8's rule (words of 3+ letters).
+    if (options?.partialNameFallback) {
+      const words = searchWords.filter(w => w.length >= 3);
+      const partial = candidatePool.filter(b => b.bot_code && words.some(w =>
+        b.name.toLowerCase().includes(w) || b.bot_code!.toLowerCase().includes(w)));
+      if (partial.length > 0) {
+        return {
+          businessId: null,
+          suggestions: rankSuggestions(partial, callerPhone).slice(0, 3),
+          authority: 'suggestion',
+        };
+      }
     }
   }
 
