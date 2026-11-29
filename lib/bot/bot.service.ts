@@ -29,7 +29,7 @@ import { getCategoryLabels } from '@/lib/categoryConfig';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseSmartIntent, parseSmartIntentHybrid, matchServiceFromKeywords, buildAcknowledgment } from './smart-intent';
 import { translateBotResponse, detectLanguage, getLanguageName, type TranslationContext, type TranslateOptions } from './translate';
-import { CHANGE_LANGUAGE_POSTBACK, offeredLanguages, notOfferedNotice, saveBusinessLanguage } from './language-offer';
+import { CHANGE_LANGUAGE_POSTBACK, offeredLanguages, notOfferedNotice, saveBusinessLanguage, clearlyWrittenIn } from './language-offer';
 import { getEffectiveLanguages } from './language-policy';
 import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
@@ -3298,6 +3298,35 @@ export class BotService {
           }
         }
 
+        // Owner 2026-11-29: an opening message clearly written in a language
+        // this business does not offer gets the not-offered notice once, then
+        // the usual first step. (The executor's own check only sees later
+        // messages: it is called here with the step's input, not the text.)
+        if (business && session && text && !session.session_data._lang_not_offered_notice) {
+          const openingLang = clearlyWrittenIn(text);
+          if (openingLang && openingLang !== 'en') {
+            const openingOffered = offeredLanguages(getEffectiveLanguages(
+              business.subscription_tier,
+              await this.aiConfig.languages(business.id),
+            ));
+            if (!openingOffered.includes(openingLang)) {
+              session.session_data._lang_not_offered_notice = true;
+              const noticeCas = await this.supabase.rpc('update_session_cas', {
+                p_session_id: session.id,
+                p_expected_version: session.version,
+                p_current_step: session.current_step,
+                p_session_data: session.session_data,
+              });
+              if (noticeCas.data?.success) session.version = noticeCas.data.version;
+              const sessionLang = session.session_data._detected_language as string | undefined;
+              await this.sendText(from, notOfferedNotice({
+                copyLang: sessionLang && openingOffered.includes(sessionLang) ? sessionLang : 'en',
+                requested: openingLang, businessName: business.name, offered: openingOffered,
+              }));
+            }
+          }
+        }
+
         // Delegate to flow executor for the first step prompt
         // CAS-004: pass canonical result ephemerally — NOT persisted to session
         const _newSessionOv = business ? await getOverrides(business.id) : emptyOverrides;
@@ -3558,8 +3587,13 @@ export class BotService {
         return;
       }
 
-      // CAS update session language
+      // CAS update session language. The picker choice replaces any language
+      // confirmation still waiting (a typed "switch to X" or an offer), so the
+      // next tap is not caught by it.
       session.session_data._detected_language = langCode;
+      delete session.session_data._pending_language_switch;
+      delete session.session_data._pending_language;
+      delete session.session_data._pending_language_source;
       const langCasResult = await this.supabase.rpc('update_session_cas', {
         p_session_id: session.id,
         p_expected_version: session.version,

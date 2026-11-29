@@ -7,12 +7,13 @@
   - A typed switch confirmed with YES (`executor.ts`, e.g. "English", "switch to Yoruba") now also saves the choice for this business (`customer_profiles.preferred_language`, the row the picker already wrote) via the new `saveBusinessLanguage`.
   - On a new conversation, `bot.service.ts` now reads that per-business choice first. If the business still offers it, the session starts in it, written in the session's first insert. It wins over the customer-wide preference ("You previously chose …" offer), which is then not shown.
   - A detected language in the first message still wins, as before.
+  - A picker choice clears any language confirmation still waiting (`_pending_language_switch`, `_pending_language`), so the next menu tap is not caught by it.
 - **Clear notice when a language isn't offered** (new `lib/bot/language-offer.ts`: `offeredLanguages`, `notOfferedNotice`):
   - An English-only business: "Sorry, {Business} only replies in English for now."
   - Otherwise: "Sorry, {language} isn't available at {Business}. You can chat in {languages}."
   - It never mentions the business's plan.
   - It replaces "{language} is not available for this business right now." for a typed switch request, a confirmed switch, and a stale picker tap.
-  - It is also sent once per chat (`_lang_not_offered_notice`) when a customer writes in a language the business does not offer (deterministic detector, no AI cost). Marker words that are also everyday English or names ("im", "comment", "Ina", "Omo", …) are ignored for this notice only (`clearlyWrittenIn`). The message is then handled as usual. It is skipped on free-text steps (names, addresses, notes).
+  - It is also sent once per chat (`_lang_not_offered_notice`) when a customer writes in a language the business does not offer (deterministic detector, no AI cost). Marker words that are also everyday English or names ("im", "comment", "Ina", "Omo", …) are ignored for this notice only (`clearlyWrittenIn`). The message is then handled as usual. It is skipped on free-text steps (names, addresses, notes). A new conversation's opening message gets the same check in `bot.service.ts` before the first step is shown.
 - New copy (`flow-localization.ts`): `lang.change_row` (registered as a list and button title), `lang.not_offered_english`, `lang.not_offered` (placeholders registered), in all 8 languages. Pidgin, Yoruba, Igbo, French and Spanish have draft wording pending review; Hausa and Twi use English.
 - Tests:
   - `pidgin-executor-switching.test.ts` (z1–z6)

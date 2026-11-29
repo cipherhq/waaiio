@@ -1801,3 +1801,54 @@ describe('Accepting or declining a language offer sticks for this business', () 
     expect(upsertTracker.filter(u => u.table === 'customer_profiles').map(u => (u.data as Record<string, unknown>).preferred_language)).toEqual(['en']);
   });
 });
+
+describe('Codex review follow-ups (#1194)', () => {
+  it('an opening message in a language the business does not offer gets the notice, then the usual greeting', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ subscription_tier: 'free' }),
+      capabilities: [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'bawo ni, mo fe book', 'text', undefined, BIZ_ID);
+    const texts = sender.getMessages().map(m => m.text || m.body || '');
+    expect(texts.filter(t => /only replies in English for now\./.test(t))).toHaveLength(1);
+    expect(texts.length).toBeGreaterThan(1);
+  });
+
+  it('an English opening message gets no notice', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ subscription_tier: 'free' }),
+      capabilities: [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'Hi, im looking to book', 'text', undefined, BIZ_ID);
+    expect(sender.getMessages().some(m => /only replies in English/.test(m.text || ''))).toBe(false);
+  });
+
+  it('a picker choice clears a language confirmation still waiting', async () => {
+    const rpcTracker: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const supabase = createTableMock({
+      activeSession: {
+        id: 'session-pending', user_id: null, phone: PHONE, business_id: BIZ_ID,
+        current_step: 'select_capability', status: 'active', version: 1,
+        session_data: { _pending_language_switch: { language: 'pcm', persistent: false } },
+      },
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      rpcTracker,
+    });
+    const bot = new BotService(supabase, createCaptureSender(), createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'lang_pick_en', 'interactive', undefined, BIZ_ID);
+    const setLang = rpcTracker.find(r => r.fn === 'update_session_cas'
+      && (r.args as any)?.p_session_data?._detected_language === 'en');
+    expect(setLang).toBeDefined();
+    expect((setLang!.args as any).p_session_data._pending_language_switch).toBeUndefined();
+  });
+});
