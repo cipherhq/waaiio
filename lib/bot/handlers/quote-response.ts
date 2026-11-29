@@ -1,6 +1,8 @@
 import { logger } from '@/lib/logger';
 import { quoteAcceptanceDigest } from '@/lib/tax/quote-acceptance';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
+import { notifyOwnerGeneric } from '@/lib/bot/flows/shared/notify-owner';
+import { createNotification } from '@/lib/bot/flows/shared/notifications';
 import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { stripPlus } from '@/lib/utils/phone';
@@ -56,29 +58,15 @@ export async function handleQuoteResponse(
 
       await sendText(from, 'Price declined. Thank you for considering!');
 
-      // Notify business owner of rejection
+      // Notify business owner of rejection: email + dashboard only, no WhatsApp (#1193 Q17 = A).
       try {
         const businessId = result.business_id as string;
         const customerName = result.customer_name || result.customer_phone || 'customer';
-        const { data: biz } = await supabase
-          .from('businesses')
-          .select('phone, country_code, owner_id, profiles:owner_id (phone)')
-          .eq('id', businessId)
-          .single();
-
+        const { data: biz } = await supabase.from('businesses').select('country_code').eq('id', businessId).single();
         const cc = (biz?.country_code || 'NG') as CountryCode;
-        const ownerPhone = (biz?.phone as string) || ((biz?.profiles as unknown as { phone?: string })?.phone);
-
-        if (ownerPhone) {
-          const resolver = new ChannelResolver(supabase);
-          const resolved = await resolver.resolveByBusinessId(businessId);
-          if (resolved?.sender) {
-            await resolved.sender.sendText({
-              to: stripPlus(ownerPhone),
-              text: `❌ Price declined by ${customerName}.\n\nEstimated: ${formatCurrency(result.estimated_subtotal, cc)}\nYour price: ${formatCurrency(result.quoted_amount, cc)}`,
-            });
-          }
-        }
+        const body = `Price declined by ${customerName}. Estimated: ${formatCurrency(result.estimated_subtotal, cc)}. Your price: ${formatCurrency(result.quoted_amount, cc)}.`;
+        await createNotification(supabase, { businessId, type: 'quote_declined', channel: 'system', subject: 'Price declined', body, metadata: { quote_id: quoteId } });
+        await notifyOwnerGeneric({ supabase, businessId, subject: 'Price declined', emailHtml: `<p>${escapeHtml(body)}</p>`, whatsappText: body });
       } catch (err) {
         logger.error('[QUOTE-RESPONSE] Owner reject notification failed:', err);
       }
@@ -250,18 +238,15 @@ export async function handleQuoteResponse(
     if (result.already_accepted) {
       return;
     }
+    // #1193 Q17 = A (Owner 2026-11-29): a paid template alert as a new order (Sales box). Same key
+    // as the #511 order capture, so the later paid/confirmed order does not alert again (F31).
     try {
-      const ownerPhone = (biz?.phone as string) || ((biz?.profiles as unknown as { phone?: string })?.phone);
-      if (ownerPhone) {
-        const resolver = new ChannelResolver(supabase);
-        const resolved = await resolver.resolveByBusinessId(result.business_id as string);
-        if (resolved?.sender) {
-          await resolved.sender.sendText({
-            to: stripPlus(ownerPhone),
-            text: `✅ Price accepted by customer!\n\n🔑 Order: *${referenceCode}*\n💰 Amount: *${formatCurrency(total, cc)}*`,
-          });
-        }
-      }
+      await queueMerchantAlert(supabase, {
+        businessId: result.business_id as string, kind: 'new_order', eventKey: `new:orders:${orderId}`,
+        source: { table: 'orders', id: orderId },
+        title: 'Price accepted', reference: referenceCode || 'Order',
+        detail: `A customer accepted your price of ${formatCurrency(total, cc)}. Open your dashboard to manage this order.`,
+      });
     } catch (err) {
       logger.error('[QUOTE-RESPONSE] Owner accept notification failed:', err);
     }
@@ -270,3 +255,5 @@ export async function handleQuoteResponse(
     await sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
   }
 }
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));

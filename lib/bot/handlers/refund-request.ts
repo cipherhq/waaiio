@@ -298,7 +298,7 @@ async function handleRefundReason(
     : formatCurrency(selected.amount/100,selected.currency as CountryCode);
 
   // Insert refund request
-  const { error: insertError } = await supabase.from('refund_requests').insert({
+  const { data: refundRow, error: insertError } = await supabase.from('refund_requests').insert({
     business_id: selected.businessId,
     payment_id: selected.id,
     booking_id: selected.bookingId,
@@ -307,7 +307,7 @@ async function handleRefundReason(
     amount: selected.amount,
     reason,
     status: 'pending',
-  });
+  }).select('id').single();
 
   if (insertError) {
     logger.error('[REFUND-REQUEST] Failed to insert refund request:', insertError);
@@ -336,6 +336,9 @@ async function handleRefundReason(
     subject: 'New Refund Request',
     emailHtml: `<p><strong>${customerName || phoneP}</strong> has requested a refund of ${requestedDisplay}.</p><p><strong>Reason:</strong> ${reason}</p><p>Review this request in your dashboard.</p>${getPoweredByHtml(null)}`,
     whatsappText: `💰 *New Refund Request*\n\nFrom: ${customerName || phoneP}\nAmount: ${requestedDisplay}\nReason: ${reason}\n\nReview in your dashboard.`,
+    // #1193 F12 item 10: paid template alert, sent only if the owner switched refund requests on.
+    whatsappAlert: { kind: 'refund_request', eventKey: `refund:${refundRow?.id ?? selected.id}`, title: 'New refund request',
+      reference: customerName || 'A customer', detail: `Refund of ${requestedDisplay} requested. Review it in your dashboard.` },
   }).catch(err => logger.error('[REFUND-REQUEST] Failed to notify owner:', err));
 
   // Confirm to customer

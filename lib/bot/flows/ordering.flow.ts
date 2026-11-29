@@ -2766,6 +2766,7 @@ export const orderingFlow: FlowDefinition = {
             estimatedSubtotal,
             deliveryZoneName: (d.delivery_zone_name as string) || undefined,
             customOrderData: customOrderData || undefined,
+            quoteId: quote?.id,
           }).catch(err => logger.error('[ORDERING] Quote notification error:', err));
         }
 

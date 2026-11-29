@@ -25,6 +25,9 @@ export interface AttemptParams {
   templateName?: string;
   isFreeEntryPoint?: boolean;
   configVersionId?: string;
+  /** #1193 S12: price checked before the send; billing refuses (uncharged) if it differs. */
+  estimatedCostMinor?: number;
+  currencyCode?: string;
 }
 
 /**
@@ -92,6 +95,8 @@ export async function createAttempt(
         template_name: params.templateName || null,
         is_free_entry_point: params.isFreeEntryPoint || false,
         config_version_id: params.configVersionId || null,
+        estimated_cost_minor: params.estimatedCostMinor ?? null,
+        currency_code: params.currencyCode || null,
         status: 'pending_authorization',
         financial_disposition: 'pending_authorization',
       })

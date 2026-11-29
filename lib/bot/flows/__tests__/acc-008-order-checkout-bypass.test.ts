@@ -362,11 +362,14 @@ describe('ACC-008: customer spend timing', () => {
 // ══════════════════════════════════════════════════════════
 
 describe('ACC-008: pending order visibility', () => {
-  it('owner notification shows Awaiting Payment for non-zero orders', () => {
+  // #1193 F31/Q10c (Owner approval 2026-11-29): an unpaid order's "awaiting payment" notice goes by
+  // email/dashboard only, never as a paid WhatsApp alert; the order alerts on WhatsApp once paid.
+  // Behaviour is proven in lib/bot/flows/__tests__/owner-alert-template.test.ts.
+  it('owner notification still accepts paymentPending and never sends free-form WhatsApp text', () => {
     const fs = require('fs');
     const src = fs.readFileSync('lib/bot/flows/shared/notify-owner.ts', 'utf-8');
-    expect(src).toContain('Awaiting Payment');
     expect(src).toContain('paymentPending');
+    expect(src).not.toContain('sendText(');
   });
 
   it('dashboard orders page includes pending status with yellow badge', () => {

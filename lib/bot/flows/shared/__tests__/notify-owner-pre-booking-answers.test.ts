@@ -39,7 +39,10 @@ const base = {
 describe('owner new-booking notification — pre-booking answers', () => {
   beforeEach(() => vi.mocked(sendEmail).mockClear());
 
-  it('email and WhatsApp list each answer as "Question: Answer", escaped in the email', async () => {
+  // #1193 F29 (Owner approval 2026-11-29): the owner's WhatsApp booking alert is now the approved
+  // utility template from the #511 queue, which has no answers field. The answers stay in the
+  // email (below) and on the dashboard; no free-form WhatsApp text is sent.
+  it('email lists each answer as "Question: Answer", escaped; no free-form WhatsApp text is sent', async () => {
     const s = sender();
     const answers = [
       { label: 'Any dietary needs or allergies?', answer: 'Nut allergy <b>severe</b>' },
@@ -53,25 +56,13 @@ describe('owner new-booking notification — pre-booking answers', () => {
     expect(html).not.toContain('<b>severe</b>');
     expect(html).toContain('Earlier question');
     expect(html).toContain('Window seat');
-
-    const text = s.sendText.mock.calls[0][0].text as string;
-    expect(text).toContain('Pre-booking answers');
-    expect(text).toContain('Any dietary needs or allergies?: Nut allergy <b>severe</b>');
-    expect(text).toContain('Earlier question: Window seat');
+    expect(s.sendText).not.toHaveBeenCalled();
   });
 
   it('shows no answers section when the customer gave none', async () => {
     const s = sender();
     await notifyOwnerNewBooking({ ...base, supabase: db() as never, sender: s as never, preBookingAnswers: [] });
     expect(vi.mocked(sendEmail).mock.calls[0][0].html).not.toContain('Earlier question');
-    expect(s.sendText.mock.calls[0][0].text).not.toContain('Pre-booking answers');
-  });
-
-  it('keeps a very long answer short in the WhatsApp alert', async () => {
-    const s = sender();
-    await notifyOwnerNewBooking({ ...base, supabase: db() as never, sender: s as never, preBookingAnswers: [{ label: 'Q', answer: 'x'.repeat(5000) }] });
-    const text = s.sendText.mock.calls[0][0].text as string;
-    expect(text.length).toBeLessThan(1000);
-    expect(text).toContain('Q: ' + 'x'.repeat(299) + '…');
+    expect(s.sendText).not.toHaveBeenCalled();
   });
 });

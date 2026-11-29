@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { createHash } from 'node:crypto';
+import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
 import { sendEmail } from '@/lib/email/client';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { logger } from '@/lib/logger';
@@ -16,7 +17,6 @@ export async function GET(request: NextRequest) {
   if (authError) return authError;
 
   const supabase = createServiceClient();
-  const resolver = new ChannelResolver(supabase);
   let alertsSent = 0;
 
   // 1. Find products with stock at or below threshold that haven't been alerted
@@ -85,25 +85,21 @@ export async function GET(request: NextRequest) {
 
   // 3. For each business: send WhatsApp alert + email
   for (const [bizId, info] of bizMap) {
-    const productList = info.items
-      .map((p) => `\u2022 ${p.name} \u2014 ${p.stock} left (threshold: ${p.threshold})`)
-      .join('\n');
-
-    const msg = `\u26a0\ufe0f Low Stock Alert\n\nThe following products are running low:\n${productList}\n\nRestock soon to avoid missing orders.`;
-
     let whatsappSent = false;
 
-    // Send WhatsApp via channel resolver (if preference allows)
-    if (info.ownerPhone && shouldNotify(info.bizMetadata, 'low_stock', 'whatsapp')) {
-      try {
-        const resolved = await resolver.resolveByBusinessId(bizId);
-        if (resolved) {
-          await resolved.sender.sendText({ to: info.ownerPhone, text: msg });
-          whatsappSent = true;
-        }
-      } catch (err) {
-        logger.error(`[LOW-STOCK-CRON] WhatsApp send failed for ${bizId}:`, err);
-      }
+    // WhatsApp (#1193 F9, F29): a paid template alert to the owner's confirmed number only,
+    // never free text; sent only if the owner switched low stock on for WhatsApp.
+    if (shouldNotify(info.bizMetadata, 'low_stock', 'whatsapp')) {
+      const queued = await queueMerchantAlert(supabase, {
+        businessId: bizId, kind: 'low_stock',
+        // One alert per run-out episode: the day plus the set of newly low products (they are
+        // marked alerted below and reset on restock). Retries the same day stay one alert;
+        // other products running low later, or the same ones after a restock, alert again.
+        eventKey: `low_stock:${new Date().toISOString().slice(0, 10)}:${createHash('sha256').update([...info.productIds].sort().join(',')).digest('hex').slice(0, 32)}`,
+        title: 'Low stock', reference: `${info.items.length} product${info.items.length === 1 ? '' : 's'}`,
+        detail: `${info.items.slice(0, 3).map(p => `${p.name} (${p.stock} left)`).join(', ')}. Restock soon to avoid missing orders.`,
+      });
+      whatsappSent = queued > 0;
     }
 
     // Send email to business owner (if preference allows)
