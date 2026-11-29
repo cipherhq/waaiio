@@ -12,7 +12,10 @@ export async function GET(request: NextRequest) {
     const {data,error} = await auth.service.from('merchant_notification_recipients').select(RECIPIENT_FIELDS).eq('business_id',auth.businessId!).is('revoked_at',null).order('created_at');
     const enabled = isMerchantNotificationsEnabled();
     if (error && !(missingSchema(error) && !enabled)) throw error;
-    return NextResponse.json({enabled,recipients:data || [],readiness:{whatsapp:enabled && !!await sharedChannel(auth.service,auth.businessId!),email:enabled && !!process.env.RESEND_API_KEY}},{headers:{'Cache-Control':'no-store'}});
+    // #1193 F6/Q1b: each staff WhatsApp number's agreed price, so a price rise can be re-confirmed per number.
+    const agreed = await auth.service.from('merchant_alert_agreements').select('address,price_minor,currency').eq('business_id',auth.businessId!).eq('kind','other').is('revoked_at',null);
+    const agreements = Object.fromEntries(((agreed.data || []) as Array<{address:string;price_minor:number;currency:string}>).map(a => [a.address,{price_minor:a.price_minor,currency:a.currency}]));
+    return NextResponse.json({enabled,recipients:data || [],agreements,readiness:{whatsapp:enabled && !!await sharedChannel(auth.service,auth.businessId!),email:enabled && !!process.env.RESEND_API_KEY}},{headers:{'Cache-Control':'no-store'}});
   } catch(error) { return failure(error); }
 }
 async function mutate(request: NextRequest, method: 'POST'|'PATCH'|'DELETE') {
@@ -40,6 +43,15 @@ async function mutate(request: NextRequest, method: 'POST'|'PATCH'|'DELETE') {
     if (method === 'DELETE') update = {enabled:false,verified_at:null,consent_version:null,revoked_at:new Date().toISOString()};
     else {
       if ('address' in body || 'channel' in body) throw new EnrollmentError('Remove and add a recipient to change their destination.');
+      if (body.reconfirm === true) {
+        // #1193 F6/Q1b, W2b: re-tick a staff WhatsApp number at the new price.
+        requireEnabled();
+        const {data:existing,error:readError} = await auth.service.from('merchant_notification_recipients').select('channel,address,is_owner').eq('id',id).eq('business_id',businessId).is('revoked_at',null).maybeSingle();
+        if (readError) throw readError;
+        if (!existing || existing.channel !== 'whatsapp' || existing.is_owner) throw new EnrollmentError('Recipient not found.',404);
+        await recordAlertAgreement(auth.service,{businessId,userId:auth.user.id,address:existing.address,kind:'other',agreed:body.agreed,priceMinor:body.price_minor,currency:body.currency});
+        return NextResponse.json({reconfirmed:true});
+      }
       if (!isMerchantNotificationsEnabled() && body.enabled !== false) requireEnabled();
       update = {};
       if ('enabled' in body) {

@@ -137,13 +137,23 @@ describe('#1193 WhatsApp alerts card', () => {
     expect(await screen.findByText('+2348012345678: Stopped — they replied STOP')).toBeTruthy();
   });
 
-  it('a typed number gets the WhatsApp confirmation link (F7)', async () => {
-    serve({ default_number: null }, () => ({ on: true, confirmed: false, invitation: { url: 'https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20x' } }));
+  it('a typed number gets the WhatsApp confirmation link (F7); editing the number clears the tick', async () => {
+    let switchedOn = false;
+    fetcher.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') { switchedOn = true; return json({ on: true, confirmed: false, invitation: { url: 'https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20x' } }); }
+      return json({ ...base, default_number: null, ...(switchedOn ? { owner: { address: '+2348087654321', confirmed: false, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } } : {}) });
+    });
     card();
-    fireEvent.change(await screen.findByLabelText('Your personal WhatsApp number'), { target: { value: '+2348087654321' } });
+    const input = await screen.findByLabelText('Your personal WhatsApp number');
+    fireEvent.change(input, { target: { value: '+2348087654320' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.change(input, { target: { value: '+2348087654321' } });
+    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Turn on WhatsApp alerts' }));
-    await waitFor(() => expect(posts().length).toBe(1));
+    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe('https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20x');
+    expect(posts()[0].body).toMatchObject({ number: '+2348087654321' });
+    expect(screen.getByText('Confirm +2348087654321 on WhatsApp to start your alerts.')).toBeTruthy();
   });
 });
 
@@ -159,6 +169,25 @@ describe('#1193 staff WhatsApp number tick (W2b, F8)', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /I agree to pay/ }));
     fireEvent.click(add);
     await waitFor(() => expect(posts()[0].body).toMatchObject({ channel: 'whatsapp', address: '+2348099999999', agreed: true, price_minor: 1300, currency: 'NGN' }));
+  });
+
+  it('F6/Q1b: after a price rise each staff number can be re-confirmed at the new price (W2b)', async () => {
+    fetcher.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') return json({ reconfirmed: true });
+      if (String(url).startsWith('/api/settings/whatsapp-alerts')) return json({ ...base, price: { cost_minor: 1500, currency: 'NGN', gate_on: true } });
+      return json({ enabled: true, readiness: { whatsapp: true, email: true }, agreements: { '+2348099999999': { price_minor: 1300, currency: 'NGN' } }, recipients: [
+        { id: 's', business_id: 'biz', label: 'Manager', channel: 'whatsapp', address: '+2348099999999', events: ['sale'], enabled: true, verified_at: '2026-11-29', revoked_at: null },
+      ] });
+    });
+    render(<MerchantNotificationRecipients businessId="biz" />);
+    expect(await screen.findByText('The price of a WhatsApp alert has gone up from ₦13.00 to ₦15.00. Alerts to this number are paused until you confirm the new price.')).toBeTruthy();
+    const confirm = screen.getByRole('button', { name: 'Confirm new price' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to pay ₦15.00 .* sent to \+2348099999999/ }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    const patch = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
+    expect(JSON.parse(String(patch[1].body))).toEqual({ business_id: 'biz', id: 's', reconfirm: true, agreed: true, price_minor: 1500, currency: 'NGN' });
   });
 
   it('a staff number that replied STOP shows W10; the owner number is not listed here', async () => {

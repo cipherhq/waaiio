@@ -38,8 +38,9 @@ async function noticeForSuppression(db: SupabaseClient, d: MerchantNotificationD
         db.rpc('svc_merchant_alert_price', { p_business_id: d.business_id }),
       ]);
       if (!agreement || !price?.available) return;
+      // Once per rise for the business, however many numbers are paused by it (W16).
       await raiseMerchantAlertNotice(db, d.business_id, 'price_rise', {
-        episode: `${agreement.id}:${price.cost_minor}`,
+        episode: `${price.currency}:${price.cost_minor}`,
         oldPrice: { minor: agreement.price_minor, currency: agreement.currency },
         newPrice: { minor: price.cost_minor, currency: price.currency },
       });

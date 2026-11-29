@@ -162,7 +162,7 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
           {status?.paused && <p className="text-xs text-gray-600 dark:text-gray-400">WhatsApp alerts are off for everyone on your team. Turn them back on below; your team&apos;s numbers stay in the list.</p>}
           <div>
             <label htmlFor={`${prefix}-number`} className="text-xs font-medium text-gray-700 dark:text-gray-300">Your personal WhatsApp number</label>
-            <input id={`${prefix}-number`} type="tel" required maxLength={20} value={number} onChange={event => setNumber(event.target.value)} placeholder="+2348012345678"
+            <input id={`${prefix}-number`} type="tel" required maxLength={20} value={number} onChange={event => { setNumber(event.target.value); setAgreed(false); }} placeholder="+2348012345678"
               className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100" />
             <p className="mt-1 text-[11px] text-gray-400">Use your own phone, not your bot number. Include the country code.</p>
           </div>

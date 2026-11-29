@@ -47,7 +47,7 @@ export function merchantAlertNoticeText(kind: MerchantAlertNoticeKind, businessN
         body: `The price of a WhatsApp alert has gone up from ${ctx.oldPrice ? formatAlertPrice(ctx.oldPrice.minor, ctx.oldPrice.currency) : ''} to ${ctx.newPrice ? formatAlertPrice(ctx.newPrice.minor, ctx.newPrice.currency) : ''}. We've paused WhatsApp alerts for ${businessName} until you confirm the new price. Email alerts are still on.` };
     case 'existing_confirm':
       return { subject: 'Confirm your WhatsApp alerts', title: 'Confirm your WhatsApp alerts',
-        body: `WhatsApp alerts now cost ${ctx.newPrice ? formatAlertPrice(ctx.newPrice.minor, ctx.newPrice.currency) : 'a small fee'} each from your messaging balance. Confirm to keep getting them on ${ctx.number}. Until you confirm, we'll only send alerts by email.` };
+        body: `WhatsApp alerts now cost ${ctx.newPrice ? formatAlertPrice(ctx.newPrice.minor, ctx.newPrice.currency) : ''} each from your messaging balance. Confirm to keep getting them on ${ctx.number}. Until you confirm, we'll only send alerts by email.` };
   }
 }
 
@@ -67,6 +67,8 @@ export async function raiseMerchantAlertNotice(db: SupabaseClient, businessId: s
     if (!episode && kind === 'number_now_bot') episode = ctx.number || 'unknown';
     if (!episode && kind === 'existing_confirm') episode = 'v1';
     if (!episode) return false;
+    // W12 states the price; without a resolvable price the notice is not raised (retried on a later alert).
+    if (kind === 'existing_confirm' && !ctx.newPrice) return false;
 
     const { data: biz } = await db.from('businesses').select('name, profiles:owner_id (email)').eq('id', businessId).maybeSingle();
     const b = biz as { name?: string; profiles?: { email?: string | null } | null } | null;
@@ -84,7 +86,10 @@ export async function raiseMerchantAlertNotice(db: SupabaseClient, businessId: s
     }
     const to = b?.profiles?.email;
     if (to) {
-      await sendEmail({ to, subject: text.subject, html: `<p>${esc(text.body)}</p><p><a href="${appUrl()}/dashboard/settings">Open alert settings</a></p>`, noRetry: true })
+      const button = kind === 'existing_confirm' ? 'Confirm WhatsApp alerts' : kind === 'price_rise' ? 'Confirm new price'
+        : kind === 'paused_balance' ? 'Top up' : 'Open alert settings';
+      const href = kind === 'paused_balance' ? `${appUrl()}/dashboard/billing` : `${appUrl()}/dashboard/settings`;
+      await sendEmail({ to, subject: text.subject, html: `<p>${esc(text.body)}</p><p><a href="${href}">${button}</a></p>`, noRetry: true })
         .catch(err => logger.warn('[MERCHANT-ALERT-NOTICE] email failed:', (err as Error).message));
     }
     return true;

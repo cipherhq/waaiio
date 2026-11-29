@@ -73,6 +73,8 @@ function RecipientManager({ businessId }: { businessId: string }) {
   const [invitations, setInvitations] = useState<Record<string, Invitation>>({});
   const [price, setPrice] = useState<{ cost_minor: number; currency: string } | null>(null);
   const [agreed, setAgreed] = useState(false);
+  const [agreements, setAgreements] = useState<Record<string, { price_minor: number; currency: string }>>({});
+  const [reconfirmTicks, setReconfirmTicks] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -87,6 +89,7 @@ function RecipientManager({ businessId }: { businessId: string }) {
       if (!alive.current || sequence !== loadSequence.current) return;
       setPrice(alerts?.price && Number.isSafeInteger(alerts.price.cost_minor) ? { cost_minor: alerts.price.cost_minor, currency: alerts.price.currency } : null);
       setReadiness(data.readiness || null);
+      setAgreements(data.agreements && typeof data.agreements === 'object' ? data.agreements : {});
       setEnabled(data.enabled === true);
       setError('');
     } catch (cause) {
@@ -130,6 +133,18 @@ function RecipientManager({ businessId }: { businessId: string }) {
     });
   }
 
+  async function reconfirm(recipient: Recipient) {
+    if (!price) return;
+    await act(async () => {
+      await request(endpoint, 'PATCH', { business_id: businessId, id: recipient.id, reconfirm: true, agreed: reconfirmTicks[recipient.id] === true,
+        price_minor: price.cost_minor, currency: price.currency });
+      if (!alive.current) return;
+      setReconfirmTicks(current => ({ ...current, [recipient.id]: false }));
+      await load();
+      if (alive.current) setNotice('New price confirmed. Alerts to this number continue.');
+    });
+  }
+
   async function enroll(recipient: Recipient) {
     await act(async () => {
       const data = await request(`${endpoint}/enrollment`, 'POST', { business_id: businessId, id: recipient.id });
@@ -165,6 +180,9 @@ function RecipientManager({ businessId }: { businessId: string }) {
             const revoked = !!recipient.revoked_at;
             const status = revoked ? 'Removed' : recipient.stopped_at ? 'Stopped — they replied STOP' : !recipient.enabled ? 'Disabled' : recipient.verified_at ? 'Confirmed' : 'Awaiting confirmation';
             const invitation = invitations[recipient.id];
+            // #1193 F6/Q1b: a price rise pauses this number until the owner re-ticks it (W2b) at the new price.
+            const agreedPrice = recipient.channel === 'whatsapp' ? agreements[recipient.address] : undefined;
+            const priceRose = !!agreedPrice && !!price && agreedPrice.currency === price.currency && price.cost_minor > agreedPrice.price_minor;
             return (
               <article key={recipient.id} aria-label={`${recipient.label} ${recipient.channel}`} className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -175,6 +193,12 @@ function RecipientManager({ businessId }: { businessId: string }) {
                   <fieldset disabled={busy || !enabled} className="mt-3"><legend className="text-xs font-medium text-gray-600 dark:text-gray-400">Alerts for {recipient.label}</legend>
                     <div className="mt-2 grid gap-2 sm:grid-cols-2">{eventTypes.map(event => <label key={event} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><input type="checkbox" checked={recipient.events.includes(event)} disabled={busy || recipient.events.length === 1 && recipient.events.includes(event)} onChange={() => void updateRecipient(recipient, { events: recipient.events.includes(event) ? recipient.events.filter(item => item !== event) : [...recipient.events, event] })} />{eventLabels[event]}</label>)}</div>
                   </fieldset>
+                  {priceRose && price && agreedPrice && <div role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                    <p>The price of a WhatsApp alert has gone up from {formatAlertPrice(agreedPrice.price_minor, agreedPrice.currency)} to {formatAlertPrice(price.cost_minor, price.currency)}. Alerts to this number are paused until you confirm the new price.</p>
+                    <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={reconfirmTicks[recipient.id] === true} onChange={event => setReconfirmTicks(current => ({ ...current, [recipient.id]: event.target.checked }))} className="mt-1" />
+                      <span>I agree to pay {formatAlertPrice(price.cost_minor, price.currency)} from my messaging balance for each WhatsApp alert sent to {recipient.address}. Each number is charged for every alert it receives.</span></label>
+                    <button type="button" className={`${buttonClass} mt-2`} disabled={busy || reconfirmTicks[recipient.id] !== true} onClick={() => void reconfirm(recipient)}>Confirm new price</button>
+                  </div>}
                   <div className="mt-4 flex flex-wrap gap-2">
                     {!recipient.verified_at && recipient.enabled && <button type="button" className={buttonClass} disabled={busy || !enabled || readiness?.[recipient.channel] === false} onClick={() => void enroll(recipient)}>{recipient.channel === 'whatsapp' ? invitation ? 'Renew confirmation link' : 'Create confirmation link' : invitation ? 'Resend confirmation email' : 'Send confirmation email'}</button>}
                     <button type="button" disabled={busy || (!enabled && !recipient.enabled)} className={buttonClass} onClick={() => void updateRecipient(recipient, { enabled: !recipient.enabled })}>{recipient.enabled ? 'Disable' : 'Enable'}</button>
@@ -198,7 +222,7 @@ function RecipientManager({ businessId }: { businessId: string }) {
         <fieldset disabled={busy || loading || !enabled} className="mt-3 space-y-3">
           <div><label htmlFor={`${prefix}-label`} className="text-sm text-gray-700 dark:text-gray-300">Name or team</label><input id={`${prefix}-label`} required maxLength={80} value={label} onChange={event => setLabel(event.target.value)} placeholder="e.g. Store manager" className={inputClass} /></div>
           <div><label htmlFor={`${prefix}-channel`} className="text-sm text-gray-700 dark:text-gray-300">Send alerts by</label><select id={`${prefix}-channel`} value={channel} onChange={event => { setChannel(event.target.value as Channel); setAddress(''); }} className={inputClass}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></div>
-          <div><label htmlFor={`${prefix}-address`} className="text-sm text-gray-700 dark:text-gray-300">{channel === 'whatsapp' ? 'Personal WhatsApp number' : 'Email address'}</label><input id={`${prefix}-address`} type={channel === 'email' ? 'email' : 'tel'} required maxLength={254} value={address} onChange={event => setAddress(event.target.value)} placeholder={channel === 'whatsapp' ? '+2348012345678' : 'manager@example.com'} className={inputClass} /><p className="mt-1 text-xs text-gray-500">{channel === 'whatsapp' ? 'Include the country code. Use the recipient’s phone, not your bot number.' : 'The recipient will confirm from their own inbox.'}</p></div>
+          <div><label htmlFor={`${prefix}-address`} className="text-sm text-gray-700 dark:text-gray-300">{channel === 'whatsapp' ? 'Personal WhatsApp number' : 'Email address'}</label><input id={`${prefix}-address`} type={channel === 'email' ? 'email' : 'tel'} required maxLength={254} value={address} onChange={event => { setAddress(event.target.value); setAgreed(false); }} placeholder={channel === 'whatsapp' ? '+2348012345678' : 'manager@example.com'} className={inputClass} /><p className="mt-1 text-xs text-gray-500">{channel === 'whatsapp' ? 'Include the country code. Use the recipient’s phone, not your bot number.' : 'The recipient will confirm from their own inbox.'}</p></div>
           {channel === 'whatsapp' && (price ? (
             <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
               <input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} className="mt-1" />

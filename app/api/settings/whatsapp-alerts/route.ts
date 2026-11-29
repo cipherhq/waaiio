@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     const agreement = owner.data ? (await db.from('merchant_alert_agreements')
       .select('id,price_minor,currency,agreed_at').eq('business_id', businessId).eq('address', owner.data.address).is('revoked_at', null).maybeSingle()).data : null;
     // F13 / W9: alerts this month, amount charged for them, current balance.
-    const [sent, chargedMinor, balance, activeWhatsApp] = await Promise.all([
+    const [sent, charged, balance, activeWhatsApp] = await Promise.all([
       db.from('merchant_notification_deliveries').select('id', { count: 'exact', head: true })
         .eq('business_id', businessId).eq('channel', 'whatsapp').eq('state', 'accepted').gte('accepted_at', monthStart),
       sumChargedAlerts(db, businessId, monthStart),
@@ -56,7 +56,9 @@ export async function GET(request: NextRequest) {
       owner: owner.data ? { address: owner.data.address, confirmed: !!owner.data.verified_at, stopped: !!owner.data.stopped_at } : null,
       agreement: agreement ? { price_minor: agreement.price_minor, currency: agreement.currency, agreed_at: agreement.agreed_at } : null,
       price_change: priceChange,
-      stats: { sent_this_month: sent.count ?? 0, charged_minor: chargedMinor, balance_minor: balanceMinor },
+      // F13: delivered alerts are the charged ones while billing is on; with billing off nothing is
+      // charged, so the count falls back to alerts the provider accepted.
+      stats: { sent_this_month: price?.gate_on ? charged.count : (sent.count ?? 0), charged_minor: charged.total, balance_minor: balanceMinor },
       active_whatsapp_numbers: activeWhatsApp.count ?? 0,
       legacy,
       default_number: authUser?.phone && authUser.phone_confirmed_at ? `+${authUser.phone.replace(/\D/g, '')}` : null,
@@ -105,10 +107,11 @@ export async function POST(request: NextRequest) {
   } catch (error) { return failure(error); }
 }
 
-/** Sum of charged alert attempts this month, paging past the API row limit (F13 / W9). */
-async function sumChargedAlerts(db: ReturnType<typeof createServiceClient>, businessId: string, since: string): Promise<number> {
+/** Count and sum of charged (delivered) alert attempts this month, paging past the API row limit (F13 / W9). */
+async function sumChargedAlerts(db: ReturnType<typeof createServiceClient>, businessId: string, since: string): Promise<{ count: number; total: number }> {
   const page = 1000;
   let total = 0;
+  let count = 0;
   for (let from = 0; ; from += page) {
     const { data, error } = await db.from('message_send_attempts').select('estimated_cost_minor')
       .eq('business_id', businessId).eq('template_name', MERCHANT_NOTIFICATION_TEMPLATE).eq('financial_disposition', 'charged')
@@ -116,6 +119,7 @@ async function sumChargedAlerts(db: ReturnType<typeof createServiceClient>, busi
     if (error) throw error;
     const rows = (data || []) as Array<{ estimated_cost_minor: number | null }>;
     total += rows.reduce((sum, a) => sum + (Number(a.estimated_cost_minor) || 0), 0);
-    if (rows.length < page) return total;
+    count += rows.length;
+    if (rows.length < page) return { count, total };
   }
 }

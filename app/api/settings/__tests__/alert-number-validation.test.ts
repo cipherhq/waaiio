@@ -16,7 +16,7 @@ vi.mock('@/lib/merchant-notifications/enrollment', async () => {
   return { ...actual, sharedChannel: mocks.shared, issueInvitation: mocks.invite };
 });
 import { GET, POST } from '@/app/api/settings/whatsapp-alerts/route';
-import { POST as addRecipient, DELETE as removeRecipient } from '@/app/api/settings/merchant-notifications/route';
+import { POST as addRecipient, DELETE as removeRecipient, PATCH as patchRecipient } from '@/app/api/settings/merchant-notifications/route';
 import { BOT_NUMBER_ERROR, ALERTS_UNAVAILABLE } from '@/lib/merchant-notifications/agreements';
 
 const biz = '11111111-1111-4111-8111-111111111111';
@@ -152,5 +152,33 @@ describe('#1193 paid WhatsApp alert agreement routes', () => {
     });
     const res = await GET(new NextRequest(`https://www.waaiio.com/api/settings/whatsapp-alerts?business_id=${biz}`));
     expect((await res.json()).stats.charged_minor).toBe(1001 * 1300);
+  });
+
+  it('F6/Q1b: a staff number is re-confirmed at the new price via PATCH reconfirm; the owner row is refused', async () => {
+    const res = await patchRecipient(req({ business_id: biz, id: rid, reconfirm: true, agreed: true, price_minor: 1500, currency: 'NGN' }, 'PATCH', 'merchant-notifications'));
+    expect(res.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith('svc_record_merchant_alert_agreement', expect.objectContaining({ p_kind: 'other', p_address: '+2348099999999', p_price_minor: 1500 }));
+    mocks.rpc.mockClear();
+    expect((await patchRecipient(req({ business_id: biz, id: rid, reconfirm: true, agreed: false, price_minor: 1500, currency: 'NGN' }, 'PATCH', 'merchant-notifications'))).status).toBe(400);
+    expect(rpcNames()).not.toContain('svc_record_merchant_alert_agreement');
+  });
+
+  it('F13/F7/F28/Q18: GET returns delivered count (charged, billing on), paused, legacy, price change and the proven phone', async () => {
+    let page = 0;
+    mocks.from.mockImplementation((table: string) => {
+      const q: any = {};
+      for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
+      q.range = async () => ({ data: page++ === 0 ? [{ estimated_cost_minor: 1300 }, { estimated_cost_minor: 1300 }] : [], error: null });
+      const rows: Record<string, unknown> = {
+        businesses: { id: biz }, merchant_alert_settings: { paused_at: '2026-11-29T00:00:00Z' },
+        whatsapp_config: { notify_whatsapp_enabled: true, notify_whatsapp_phone: '+2348033333333' },
+      };
+      q.maybeSingle = async () => ({ data: rows[table] ?? null, error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null, count: 7 });
+      return q;
+    });
+    const body = await (await GET(new NextRequest(`https://www.waaiio.com/api/settings/whatsapp-alerts?business_id=${biz}`))).json();
+    expect(body).toMatchObject({ paused: true, legacy: { number: '+2348033333333' }, default_number: '+2348012345678',
+      stats: { sent_this_month: 2, charged_minor: 2600 }, owner: null, price_change: null });
   });
 });

@@ -126,12 +126,31 @@ describe('#1193 delivery raises the notices', () => {
     expect([...db.alerts.values()].map((a: any) => [a.metadata.kind, a.metadata.episode])).toEqual([['number_now_bot', '+2348012345678']]);
   });
 
+  it('W16: two paused numbers for one price rise give one notice; W12 needs a price; email buttons use the approved labels', async () => {
+    const db = makeDb({ businesses: biz, merchant_alert_agreements: { id: 'ag-owner', price_minor: 1300, currency: 'NGN' } },
+      { svc_fence_merchant_alert: { dispatched: false, reason: 'price_above_agreed' }, svc_merchant_alert_price: { available: true, cost_minor: 1500, currency: 'NGN' } });
+    await deliverMerchantNotification(db, delivery());
+    db.from.mockClear();
+    const staffDb = makeDb({ businesses: biz, merchant_alert_agreements: { id: 'ag-staff', price_minor: 1300, currency: 'NGN' } },
+      { svc_fence_merchant_alert: { dispatched: false, reason: 'price_above_agreed' }, svc_merchant_alert_price: { available: true, cost_minor: 1500, currency: 'NGN' } });
+    staffDb.alerts = db.alerts;
+    const insert = staffDb.from; staffDb.from = vi.fn((t: string) => { const q = insert(t); if (t === 'alerts') q.insert = vi.fn(async (r: any) => db.alerts.has(r.id) ? { error: { code: '23505' } } : (db.alerts.set(r.id, r), { error: null })); return q; });
+    await deliverMerchantNotification(staffDb, { ...delivery(), address: '+2348099999999', recipient_id: 'staff' });
+    expect(db.alerts.size).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.sendEmail.mock.calls[0][0].html).toContain('>Confirm new price</a>');
+    expect(await raiseMerchantAlertNotice(makeDb({ businesses: biz }), 'biz', 'existing_confirm', { number: '+2348033333333' })).toBe(false);
+    const w12 = makeDb({ businesses: biz });
+    await raiseMerchantAlertNotice(w12, 'biz', 'existing_confirm', { number: '+2348033333333', newPrice: { minor: 1300, currency: 'NGN' } });
+    expect(h.sendEmail.mock.calls.at(-1)![0].html).toContain('>Confirm WhatsApp alerts</a>');
+  });
+
   it('F6/Q1b: a price above the agreed price raises W16 once per rise', async () => {
     const db = makeDb({ businesses: biz, merchant_alert_agreements: { id: 'ag', price_minor: 1300, currency: 'NGN' } },
       { svc_fence_merchant_alert: { dispatched: false, reason: 'price_above_agreed' }, svc_merchant_alert_price: { available: true, cost_minor: 1500, currency: 'NGN' } });
     await deliverMerchantNotification(db, delivery());
     await deliverMerchantNotification(db, delivery());
-    expect([...db.alerts.values()].map((a: any) => [a.metadata.kind, a.metadata.episode])).toEqual([['price_rise', 'ag:1500']]);
+    expect([...db.alerts.values()].map((a: any) => [a.metadata.kind, a.metadata.episode])).toEqual([['price_rise', 'NGN:1500']]);
     expect(h.sendEmail).toHaveBeenCalledTimes(1);
   });
 });
