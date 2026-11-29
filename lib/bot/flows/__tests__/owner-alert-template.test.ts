@@ -135,7 +135,7 @@ describe('#1193 owner WhatsApp alerts', () => {
     mocks.db = makeDb({ products: [product] });
     const res = await lowStockCron(new NextRequest('https://www.waaiio.com/api/cron/low-stock-alerts'));
     expect(res.status).toBe(200);
-    expect(enqueues(mocks.db)).toEqual([expect.objectContaining({ p_kind: 'low_stock', p_business_id: 'biz', p_reference: '1 product', p_event_key: expect.stringMatching(/^low_stock:[0-9a-f]{32}$/) })]);
+    expect(enqueues(mocks.db)).toEqual([expect.objectContaining({ p_kind: 'low_stock', p_business_id: 'biz', p_reference: '1 product', p_event_key: expect.stringMatching(/^low_stock:\d{4}-\d{2}-\d{2}:[0-9a-f]{32}$/) })]);
     expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@test.com' }));
   });
 });

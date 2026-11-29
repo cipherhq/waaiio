@@ -92,9 +92,10 @@ export async function GET(request: NextRequest) {
     if (shouldNotify(info.bizMetadata, 'low_stock', 'whatsapp')) {
       const queued = await queueMerchantAlert(supabase, {
         businessId: bizId, kind: 'low_stock',
-        // One alert per set of newly low products (they are marked alerted below), so products
-        // that run low later the same day still alert.
-        eventKey: `low_stock:${createHash('sha256').update([...info.productIds].sort().join(',')).digest('hex').slice(0, 32)}`,
+        // One alert per run-out episode: the day plus the set of newly low products (they are
+        // marked alerted below and reset on restock). Retries the same day stay one alert;
+        // other products running low later, or the same ones after a restock, alert again.
+        eventKey: `low_stock:${new Date().toISOString().slice(0, 10)}:${createHash('sha256').update([...info.productIds].sort().join(',')).digest('hex').slice(0, 32)}`,
         title: 'Low stock', reference: `${info.items.length} product${info.items.length === 1 ? '' : 's'}`,
         detail: `${info.items.slice(0, 3).map(p => `${p.name} (${p.stock} left)`).join(', ')}. Restock soon to avoid missing orders.`,
       });
