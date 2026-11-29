@@ -1,3 +1,167 @@
+## 2026-11-29 — Welcome-back message names the last order by its items and date
+
+- **What changed (Owner decision 2026-11-29, "Items + date"):** a returning customer whose last purchase was an order now sees "Welcome back to Simi Scents! Order again? Last time: Oud Royale ×2 and Vanilla Musk (29 Nov). You'll confirm current items and prices before ordering." instead of the order reference code. Up to two product names are shown (×qty only when more than one), then "+ N more"; names longer than 40 characters are shortened with "…"; the date is day + short month in the business timezone. If no item names can be read, the old reference-code text is sent unchanged. A rebook of a table reservation (flow_type `table_reservation`) that reaches the quick-rebook message shows "📋 Table for 7 (29 Nov)" instead of the service name; appointments, services and stays (flow_type `reservation`) keep their name.
+- **Files:** `lib/bot/customer-intelligence.ts` (`getCustomerHistory` now also reads the last order's `order_items` by that order id, product names only from this business's `products`, and the business timezone; it also returns `lastPartySize` from `bookings.party_size`; any failure here leaves the order as before), `lib/bot/welcome-back-wording.ts` (new; pure wording helpers `buildLastOrderGreeting`, `describeTableRebook`, `formatShortDate`), `lib/bot/bot.service.ts` (the two greeting bodies use the helpers).
+- **Unchanged:** buttons (Review last order / Business menu / Search directory; quick_rebook), which branch fires, the `repeat_last_order` flow, localisation (the order body stays an inline English string as before; the rebook body still goes through `translateBotResponse`).
+- **Note:** bot-made table reservations (`book_table_atomic`, flow_type `table_reservation`) have no service id, so today they get the plain welcome-back text, not the quick-rebook message; "Table for N" shows only for a reservation booking that has a service.
+- **Tests:** `lib/bot/__tests__/welcome-back-last-purchase.test.ts` (new), `lib/bot/__tests__/language-picker.test.ts` (three BotService.handleMessage cases).
+- **What could break:** two or three extra small reads (businesses, order_items, products) when a returning customer has an order; a slow read only delays the greeting, and an error falls back to the old text.
+
+## 2026-11-29 — "switch simi" now suggests businesses whose name contains the word
+
+- **What changed:** typing `switch <name>` or `connect <name>` with part of a business name (e.g. "switch simi" for "Simi Scents") now shows "Which business did you mean?" with that business. Before, the name search found it but the spelling check (built for typos) rejected it because the typed word was much shorter than the full name, and the bot replied that no business had that name.
+- **Files:** `lib/bot/handlers/bot-code-detection.ts` (`detectBotCodeWithSuggestions` takes an optional `partialNameFallback`; when every business the name search found fails the spelling check, they are offered as suggestions, using words of 3+ letters, the same rule as the existing step 8 fallback), `lib/bot/bot.service.ts` (the switch/connect command passes the option; the private wrapper forwards it).
+- **Tests:** `lib/bot/__tests__/switch-partial-name-suggestions.test.ts` (new; real detection code on an executable fake database), `lib/__tests__/s1-botservice-real-handleMessage.test.ts` (switch passes the option).
+- **Directory visibility (Owner decision 2026-11-29):** hiding a business from the directory (merchant `discovery_enabled=false` or admin `directory_hidden`) only keeps it off the /directory page; customers can still shop there. So switch/connect offers a hidden business to everyone by partial name ("switch simi" → Simi Scents, which is hidden on staging). This is a deliberate change from the #1083 rule for this command only; the bot's general directory search and the /directory page still leave hidden businesses out. Messaging-suspended businesses are never offered (#1083).
+- **Language requests are left alone (#1194):** "switch to french", "switch back to english" and the other `parseLanguagePreferenceIntent` patterns do not turn on the partial-name fallback, so a business like "French Bakery" never takes over a language switch; the flow handles the language change as before.
+- **What it affects:** only the switch/connect command. An exact bot code still enters the business directly; a name nobody has still gets the same reply; inactive businesses are never suggested. Ordinary first messages (e.g. "salon") are unchanged, so category and directory searches are not affected.
+- **What could break:** a switch/connect inside an active business flow that names part of another business now shows the suggestion picker instead of being passed to the flow. That is the existing rule for any suggestion match.
+
+## 2026-11-29 — Release lock: staging measured corrections for M562 and M563 table permissions
+
+- **What changed:** two staging-only measured corrections in `scripts/release-v3/lock.json`, for `table:public.merchant_alert_agreements` (M562) and `table:public.merchant_alert_settings` (M563). The lock also records the read-only readings of both environments after M562–M563 (`lock.observed.measured_corrections_2026_11_29`). `docs/RELEASE_V3_GATE.md` adds the "Fourth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
+- **Why:** both migrations revoke only client roles and grant the server role SELECT, INSERT, UPDATE. Staging's default server-role grants differ from production's, which the replay models, so on staging the two tables end with the server role's read/add/change rights only, not the predicted full rights. This is the same cause as M547/M556/M559. Production equals the lock plus reviewed deltas through M563 exactly (7287 objects, `da2f11ee…`). With the two corrections, staging equals them too (7308, `33cca217…`).
+- **What it affects:** only Release V3 prepare admission for staging. No schema, data or app change.
+- **What could break:** nothing at runtime. A later lock re-bootstrap past M563 drops these entries, and a correction naming a migration that is not admitted fails closed.
+
+## 2026-11-29 — Product category pick list, "Always available", and no repeated category name on WhatsApp
+
+**What changed:**
+- **Category pick list** (new `app/dashboard/products/components/CategoryField.tsx`, used by `ProductForm.tsx`): the product form's Category is now a dropdown of the business's existing categories (sorted, with blanks and repeats removed), plus "No category" and "+ Add new category". "Add new" opens a text box, with a "Choose an existing category instead" link back. A typed name that matches an existing category, ignoring case and spaces, uses the existing spelling, so "oils" does not create a second "Oils" in the bot menu. A business with no categories yet types the first one directly. A saved category that is not in the list stays selectable. Saving is unchanged: the page still stores `category?.trim() || null`.
+- **"Always available"** (`AvailabilityFields.tsx`, `WeeklyMenuUpload.tsx` chip): the "Every day" button now reads "Always available", and the hint reads "Customers can order this any day. Pick days to limit it." Behaviour and stored values (M555 `available_days` null = every day) are unchanged. The weekly-menu review headings ("Every day this week") are unchanged.
+- **WhatsApp category list** (`lib/bot/flows/ordering.flow.ts`, `browse_category_items`): the category name showed twice, once as the list heading and again in bold as the message's first line. The message now leaves it out, unless the heading had to shorten it (over 24 characters), in which case the full name still appears. The cart line and "Select an item:" are unchanged.
+- Tests: new `lib/__tests__/product-category-field.test.tsx`; `ordering-list-limits.test.ts` has a new "category item list heading" block; `product-availability-form-555.test.tsx` uses the new wording.
+
+**What it affects:** the merchant product form (add and edit), the weekly menu upload's day chip, and the WhatsApp category item list. No database, API, payment or other flow change.
+
+**What could break:** the Category box is now a dropdown, so any test or script that typed into it as a text input must pick an option or choose "+ Add new category" first. The category list comes from the products already loaded on the Products page, as the old suggestions did.
+
+## 2026-11-29 — Faster sign-up and the alerts checklist, slice 3 (#1193 r5, Q6 = A, Q9b = A)
+
+**What changed:**
+- **Shorter web sign-up** (`app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/StepDetails.tsx`, `app/get-started/steps/types.ts`; F22, F27):
+  - The flow is now category → details → alerts → success.
+  - Choosing a category goes straight to details with the category's free defaults. There is no features or plan step, and every web sign-up starts free with the existing 14-day trial through `/api/onboarding/verify`.
+  - Details no longer asks street address, state or zip; city stays.
+  - Back from details goes to category.
+  - A `?plan=` from the pricing page is no longer preselected.
+  - A saved draft on the old features or plan step resumes at details. The draft is cleared on the alerts step and never saved or restored there (`hooks/useOnboardingPersistence.ts`).
+- **Register route** (`app/api/onboarding/register/route.ts`): requires name, city, phone and category. The address is optional (stored as `''`, since the column is NOT NULL); a non-text address gets 400. Admin-assisted onboarding is unchanged and still requires its fields.
+- **Optional alerts step** (new `app/get-started/steps/StepAlerts.tsx`; F23, W6):
+  - Says email alerts are on and free.
+  - Offers "Turn on WhatsApp alerts", using the same server-checked card as Settings and showing the exact price; or W13 when WhatsApp alerts are unavailable.
+  - Offers "Email only", which is saved on the server, and "Skip for now". None blocks sign-up.
+- **Dashboard checklist** (`components/dashboard/OnboardingChecklist.tsx`; F24, F25, F26, W7): new items after the existing ones:
+  - "Set up your alerts", with Set up, Email only and Skip. It is done when "Email only" was chosen or an active WhatsApp alert agreement exists and WhatsApp alerts are not switched off (Q18 keeps agreements while off).
+  - "Add your business address": done when an address is saved.
+  - "Choose your plan": done on a paid plan.
+  - "Fine-tune your features" and "Personalise your bot greeting": done only by Skip, because r5 gives no other done signal.
+
+  Each has its own Skip. Skips and "Email only" are stored on the server in `businesses.metadata.onboarding_checklist` (new owner-only route `app/api/onboarding/checklist/route.ts`, which merges with a compare-and-swap on `businesses.updated_at` so a concurrent metadata write is re-read, never overwritten; helpers `lib/onboarding/checklist.ts`). After a save the dashboard layout is refreshed so Settings screens that save the whole metadata object keep the choice, so they hold on every device. Skipped items are hidden and do not block "all complete". Businesses made through the WhatsApp-Flow onboarding see the same items.
+- **Empty address on customer screens**: a code survey showed every customer-facing address display already hides an empty address (booking form, JSON-LD, calendar invites, bot "where" answers, FAQ, business knowledge, custom flows, Facebook profile). No code change was needed.
+- **Tests:**
+  - `app/get-started/steps/__tests__/short-signup.test.tsx` (rendered wizard and real hook)
+  - `app/api/onboarding/__tests__/register-short.test.ts` (route handler)
+  - `components/dashboard/__tests__/onboarding-checklist-alerts.test.tsx` (rendered checklist, alerts step, details step, checklist route)
+  - The wizard tests that walked the removed features and plan steps now assert the new flow: `onboarding-wizard-pricing-lifecycle`, `onboarding-free-defaults-component`, `onboarding-navigation`, `address-forms-751`. Existing checklist count tests mark the new items as skipped so their counts still hold.
+
+**What it affects:** new web sign-ups and the overview checklist. There are no SQL, payment, fee or bot changes.
+
+**What could break:**
+- Merchants can no longer pay for a plan during sign-up; they upgrade from "Choose your plan" afterwards.
+- A pricing outage no longer blocks a free sign-up, because the details step never shows prices.
+- Old businesses see the new checklist items until done or skipped, unless their checklist was already dismissed on that device (the existing dismiss is still per device).
+
+## 2026-11-29 — Paid WhatsApp merchant alerts, slice 2: merchant screens, notices and one switch for everyone (#1193 r5, Q18)
+
+**What changed:**
+- **Settings → WhatsApp alerts** (new `components/dashboard/WhatsAppAlertsCard.tsx`, used by `app/dashboard/settings/tabs/FeaturesTab.tsx`): replaces the old free switch and "Free tier: 50/month" copy. Shows the exact live price (W14, W1), the not-charged note while billing is off (W15) and the agreement tick (W2). The switch only works after the tick, and a double click sends one request. Once on, it shows W18 and this month's alerts, the amount charged, the balance and a Top up link (W9/F13). It also has the price-rise confirm banner (W16), the price-drop note (W17), the confirm banner for merchants who had the old WhatsApp setting on (W12), STOP status (W10), the confirmation link for a typed number, and "not available" (W13). Settings no longer writes `whatsapp_config.notify_whatsapp_*` from the browser.
+- **Team recipients** (`components/dashboard/MerchantNotificationRecipients.tsx`): adding a staff WhatsApp number needs the W2b tick at the exact price, a number that replied STOP shows W10, and the owner's own number is managed in the card above. `RECIPIENT_FIELDS` adds `stopped_at`, `is_owner`.
+- **Settings → Notifications** (`NotificationsTab.tsx`, `lib/bot/flows/shared/notifications.ts`): new "Subscriptions and Memberships" switch (F11).
+- **One-time notices** (new `lib/merchant-notifications/alert-notices.ts`): a dashboard alert and an email, once per episode, for each of these:
+  - balance ran out (W4)
+  - spending limit reached (W4b)
+  - number now a bot number (W11)
+  - price rise (W16)
+  - old WhatsApp setting needs confirming (W12, on the first owner alert)
+
+  Raised from `lib/merchant-notifications/delivery.ts` and `lib/bot/flows/shared/notify-owner.ts`. Simultaneous refusals create one notice (deterministic `alerts.id`).
+- **Owner welcome** (`lib/bot/merchant-alert-optin.ts`): the owner confirming their own number through the link gets W3; staff replies unchanged.
+- **Low balance** (`lib/messaging/low-balance-alerts.ts`): with WhatsApp alerts on, the warning says alerts use this balance (W5) and the estimate uses the utility rate (F21).
+- **M563** (`supabase/migrations/563_merchant_alerts_pause_all.sql`, Q18 = A): switching WhatsApp alerts off now stops every number of the business (owner and staff), keeps them listed with their agreements, and the owner's own tick switches them back on (a business with staff numbers only uses "Turn WhatsApp alerts back on for your team", route action `resume`). New `merchant_alert_settings` table; `svc_merchant_alerts_off`, `svc_record_merchant_alert_agreement` and `svc_fence_merchant_alert` re-stated in full. Registry: `docs/MIGRATION_REGISTRY.md`.
+- **Agreement route** (`app/api/settings/whatsapp-alerts/route.ts`): GET also returns pause state, price change, this month's stats (charged total paged past the 1,000-row API limit), the number of active WhatsApp numbers, the old-setting banner state and the proven sign-in phone; POST adds `resume`.
+- **Tests:**
+  - `app/dashboard/settings/tabs/__tests__/whatsapp-alerts-cost-notice.test.tsx` (rendered UI)
+  - `lib/__tests__/merchant-alert-notices-1193.test.ts`
+  - `lib/__tests__/merchant-alerts-563-db.test.ts` (real PostgreSQL, new CI step in Migration shard B)
+  - updated: `merchant-alerts-562-db.test.ts`, `merchant-notifications-811.test.tsx`, `alert-number-validation.test.ts`
+
+**What it affects:** Settings (Features and Notifications tabs), team recipients, the success step's recipients panel, owner alert delivery notices, the owner link-confirmation reply and low-balance warnings. No payment, fee, payout, refund or settlement change; `authorize_message_send` unchanged.
+
+**What could break:**
+- Switching WhatsApp alerts off now pauses staff numbers too (Q18).
+- A staff WhatsApp number cannot be added without the tick.
+- The old `notify_whatsapp_*` columns are no longer written by Settings.
+- M563 must be applied before this code is deployed.
+- Slice 1 and slice 2 must be released together.
+
+## 2026-11-29 — Paid WhatsApp merchant alerts, slice 1: delivery and charging (#1193 r5)
+
+**What changed:**
+- **M562** (`supabase/migrations/562_merchant_alert_agreements.sql`): server-recorded payment agreement per business and WhatsApp number (`merchant_alert_agreements`); the owner's own number as a #511 recipient (`is_owner`); one paid WhatsApp alert per business event per recipient (`event_key`, unique index), filled by a classifier trigger for WhatsApp rows the #511 capture writes (routine renewal payments are skipped for WhatsApp; ticket sales go under Payments). #511 email rows keep their M511 behaviour; a new paid subscription alerts once (trigger on `customer_subscriptions`); nine `svc_*` service-role functions (price, agreement, alerts off, enqueue, claim, fence, recovery and two maps). The new fence checks the agreement, live price ≤ agreed price, that the number is not a bot number, the business-wide switch and the recipient's box. No monthly cap and no allowance use for paid alerts. Registry: `docs/MIGRATION_REGISTRY.md`.
+- **Delivery** (`lib/merchant-notifications/delivery.ts`): uses the new fence; pins the checked price on the send (`lib/channels/message-sender.ts`, `lib/channels/attempt-recording.ts`); billing refusals are stored as `insufficient_balance`, `spend_cap_reached`, `price_changed` or `billing_refused` (failed, never resent) instead of `provider_outcome_unknown`; the checked config version, cost and currency are pinned on the attempt, so any change before authorization is refused uncharged; all four template params are cleaned for Meta.
+- **Owner alerts** (`lib/bot/flows/shared/notify-owner.ts`): no free-form WhatsApp owner text or images any more, and no 50/month counter. Orders, bookings, reservations, ticket sales, invoice payments, donations and other payments come from the #511 queue; price requests (inquiry), queue check-ins, refund requests (`lib/bot/handlers/refund-request.ts`), low stock (`app/api/cron/low-stock-alerts/route.ts`) and failed customer renewals (`lib/payments/notify-charge-failed.ts`) queue the approved template through `lib/merchant-notifications/alerts.ts`. Feedback, poll, survey, RSVP, keyword and contract notices are email only. The owner's email alerts are unchanged. Extra #511 email recipients (off today) now follow the business-wide switches and the Q16 boxes (ticket sales under Payments) and also get subscription, failed-renewal and refund-request alerts (F2).
+- **Other owner messages (Q17 = B, Owner 2026-11-29):** price accepted is a paid new-order alert keyed to its order (`lib/bot/handlers/quote-response.ts`); a live-chat request is a paid new-inquiry alert, owner only, default off (`lib/bot/handoff.service.ts`); price declined and contract declined (`app/api/contracts/decline/route.ts`) are email + dashboard only. The merchant's own automation rule "notify owner" is unchanged.
+- **Agreement API** (new `app/api/settings/whatsapp-alerts/route.ts`, `lib/merchant-notifications/agreements.ts`): switch the owner's alerts on (tick, exact live price, bot-number refusal, OTP-proven sign-in phone verified at once, otherwise the #511 link) or off. `app/api/settings/merchant-notifications/route.ts`: a WhatsApp recipient needs the W2b tick first; removing one ends its agreement.
+- Tests: `lib/__tests__/merchant-alerts-562-db.test.ts` (real PostgreSQL, new CI step in Migration shard B), `lib/bot/flows/__tests__/owner-alert-template.test.ts`, `app/api/settings/__tests__/alert-number-validation.test.ts`, `lib/__tests__/merchant-notifications-delivery-811.test.ts` (updated).
+
+**What it affects:** every owner WhatsApp alert, the #511 delivery queue, the low-stock cron, the failed-renewal hook and the recipients route. No customer message, payment, fee, payout, refund or settlement change; `authorize_message_send` is unchanged.
+
+**What could break:** after deploy, owners stop receiving free-form WhatsApp alerts. They get WhatsApp alerts again only after they agree to the price (slice 2 UI) and while `MERCHANT_NOTIFICATIONS_ENABLED` is on; email continues. Bank-transfer proof uploads, invoice link opens and bookings awaiting approval no longer send a WhatsApp alert (F12/F31: only confirmed or paid events). M562 must be applied before this code is deployed.
+
+## 2026-11-29 — WhatsApp pre-filled messages read as a friendly sentence with the code at the end
+
+- **What changed (Owner decision 2026-11-29, "Friendly + code at end"):** the message WhatsApp pre-fills when someone taps a Waaiio click-to-chat link no longer starts with a raw code.
+  - Merchant alert confirmation: `Hi Waaiio! Please send {Business}'s sale, payment, appointment and booking alerts to this number. Reply STOP to unsubscribe. (Code: K7P2QX)`. The WhatsApp code is now 6 characters from an unambiguous alphabet (no 0/O/1/I/L). Email confirmation links keep the 43-character token.
+  - Party/event RSVP: `Hi! I'd like to RSVP to {party or event name}. (Ref: {token})`. Token unchanged (24 hex characters, bearer invite).
+  - Native WhatsApp forms: `Hi! I'd like to fill in {form title}. (Ref: {token})`. Token unchanged.
+- **Why a 6-character alert code is safe:** `consume_merchant_notification_invitation` (M511, not redefined since) only accepts a WhatsApp invitation from the invited number on the invited channel before the 48-hour expiry (M512). A code typed from any other number is refused with no change. Stored and compared as a SHA-256 hash, as before. `token_hash` is UNIQUE, so a code that was ever used before fails with 23505; the whole RPC rolls back and a fresh code is tried (up to 5 times). No migration.
+- **Old links keep working:** the parsers accept both the new text and the old `WAAIIO ALERTS <token>`, `RSVP <token>` and `waaiio_form:<token>` texts.
+- **Parsing rules:** the message must start with the fixed greeting and end with the labelled code; only the final `(Code: …)` / `(Ref: …)` is read and its alphabet and length are checked. Names are put on one line (control characters, newlines and Unicode line separators become spaces; invisible formatting characters such as zero-width spaces and bidi marks are removed, but emoji/script joiners U+200C/U+200D are kept; length is cut by whole characters so an emoji is never split; a trailing full stop is dropped so the sentence doesn't end with "..") and capped, so a name holding a fake code cannot change the code that is read.
+- **Files:** `lib/whatsapp/prefill-messages.ts` (new: builders and parsers, no Node APIs so client pages can use it), `lib/merchant-notifications/enrollment.ts` (6-character WhatsApp code, collision retry, friendly text), `lib/bot/merchant-alert-optin.ts` (new parser), `components/dashboard/MerchantNotificationRecipients.tsx` (the dashboard's WhatsApp-link safety check accepts the new text; before, it only accepted links starting `WAAIIO ALERTS`), `app/rsvp/[token]/page.tsx` and `app/join-event/[id]/page.tsx` (friendly RSVP text), `lib/bot/bot.service.ts` (RSVP token from the new parser; handler order unchanged), `app/forms/whatsapp/[token]/route.ts` (reads the form title for the text), `lib/whatsapp-forms/webhook.ts` (form entry via the new parser).
+- **Tests:** `lib/__tests__/friendly-prefill-messages.test.ts` (new), `lib/__tests__/merchant-notification-enrollment.test.ts` (code length/alphabet, hash only, collision retry and cap, sender binding, wrong number/expired, ordinary text ignored), `lib/__tests__/party-questions-botservice-489.test.ts` (real BotService: new and old RSVP text), `lib/__tests__/native-form-http-591.test.ts` (signed webhook opens the form from the new text; link text), `components/dashboard/__tests__/merchant-notifications-811.test.tsx` (rendered link and QR with the new text). Contract doc `docs/contracts/811-merchant-notifications.md` updated.
+- **What it affects:** only the text of these three pre-filled messages and how the bot reads them. English only, as before.
+- **What could break:** a customer who edits the pre-filled text so that it no longer starts with the greeting or no longer ends with the code gets the ordinary bot reply instead. A merchant confirmation that was edited this way can be re-sent from settings.
+
+## 2026-11-29 — WhatsApp bot: "Change language" menu row, switches that stick, and a clear notice for languages a business does not offer
+
+**What changed** (Owner decisions 2026-11-29: "Menu option + remember", "Clear notice, once"):
+- **"🌐 Change language" row** (`lib/bot/flows/capability-selection.flow.ts`, `select_capability`): the main menu shows it as the last row when the business replies in 2 or more languages. The offered languages come from the new `FlowContext.offeredLanguages`, which `executor.ts` sets from the live entitlement. Tapping it (`change_language`, handled in `lib/bot/bot.service.ts` just before the `lang_pick_` handler) opens the same picker as a first visit. The existing `lang_pick_` handler then saves the choice and shows the menu again. If the business no longer offers other languages, the customer gets the notice instead.
+- **Switches stick for that business:**
+  - Accepting or declining the bot's own language offer ("Yes, {language}" / "English is fine", the `lang_yes`/`lang_no` handler) also saves the choice for this business.
+  - A typed switch confirmed with YES (`executor.ts`, e.g. "English", "switch to Yoruba") now also saves the choice for this business (`customer_profiles.preferred_language`, the row the picker already wrote) via the new `saveBusinessLanguage`.
+  - On a new conversation, `bot.service.ts` now reads that per-business choice first. If the business still offers it, the session starts in it, written in the session's first insert. It wins over the customer-wide preference ("You previously chose …" offer), which is then not shown.
+  - A detected language in the first message still wins, as before.
+  - A picker choice clears any language confirmation still waiting (`_pending_language_switch`, `_pending_language`), so the next menu tap is not caught by it.
+- **Clear notice when a language isn't offered** (new `lib/bot/language-offer.ts`: `offeredLanguages`, `notOfferedNotice`):
+  - An English-only business: "Sorry, {Business} only replies in English for now."
+  - Otherwise: "Sorry, {language} isn't available at {Business}. You can chat in {languages}."
+  - It never mentions the business's plan.
+  - It replaces "{language} is not available for this business right now." for a typed switch request, a confirmed switch, and a stale picker tap.
+  - It is also sent once per chat (`_lang_not_offered_notice`) when a customer writes in a language the business does not offer (deterministic detector, no AI cost). Marker words that are also everyday English or names ("im", "comment", "Ina", "Omo", …) are ignored for this notice only (`clearlyWrittenIn`). The message is then handled as usual. It is skipped on free-text steps (names, addresses, notes). A new conversation's opening message gets the same check in `bot.service.ts` before the first step is shown.
+- New copy (`flow-localization.ts`): `lang.change_row` (registered as a list and button title), `lang.not_offered_english`, `lang.not_offered` (placeholders registered), in all 8 languages. Pidgin, Yoruba, Igbo, French and Spanish have draft wording pending review; Hausa and Twi use English.
+- Tests:
+  - `pidgin-executor-switching.test.ts` (z1–z6)
+  - `language-picker.test.ts`: the menu row handler, per-business precedence, free-tier notice, and a reworded saved-language test now that the language is in the first session write
+  - `capability-menu-correctness.test.ts`: "change language row"
+
+**What it affects:** the WhatsApp bot's main menu (businesses with 2+ languages get one more row, so a 3-option menu becomes a list), language switching, and what returning customers see first. No database schema change: `customer_profiles.preferred_language` already exists (M445).
+
+**What could break:**
+- A returning customer with a per-business saved language no longer gets the "You previously chose …" offer at that business.
+- The once-per-chat notice uses keyword markers. English look-alike words are ignored, but an unusual English message could still show the notice once.
+- Menus that were exactly 3 buttons become a list at multi-language businesses.
+
 ## 2026-11-28 — Faster WhatsApp ordering: quantity buttons and Today's Menu first
 
 **What changed:**

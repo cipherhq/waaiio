@@ -1,6 +1,0 @@
-## 2026-11-29 — Release lock: staging measured corrections for M562 and M563 table permissions
-
-- **What changed:** two staging-only measured corrections in `scripts/release-v3/lock.json`, for `table:public.merchant_alert_agreements` (M562) and `table:public.merchant_alert_settings` (M563). The lock also records the read-only readings of both environments after M562–M563 (`lock.observed.measured_corrections_2026_11_29`). `docs/RELEASE_V3_GATE.md` adds the "Fourth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
-- **Why:** both migrations revoke only client roles and grant the server role SELECT, INSERT, UPDATE. Staging's default server-role grants differ from production's, which the replay models, so on staging the two tables end with the server role's read/add/change rights only, not the predicted full rights. This is the same cause as M547/M556/M559. Production equals the lock plus reviewed deltas through M563 exactly (7287 objects, `da2f11ee…`). With the two corrections, staging equals them too (7308, `33cca217…`).
-- **What it affects:** only Release V3 prepare admission for staging. No schema, data or app change.
-- **What could break:** nothing at runtime. A later lock re-bootstrap past M563 drops these entries, and a correction naming a migration that is not admitted fails closed.
