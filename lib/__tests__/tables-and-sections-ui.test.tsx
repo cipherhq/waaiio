@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
 const state = vi.hoisted(() => ({
-  business: { id: 'own', bot_code: '' },
+  business: { id: 'own', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } },
   capabilities: [] as string[],
   rows: {} as Record<string, Row[]>,
   errors: new Set<string>(),
@@ -44,6 +44,8 @@ vi.mock('@/lib/supabase/client', () => ({
   }),
 }));
 
+// #1193 F24/F25: the new "finish later" items are skipped here so these #762/#1150 cases keep
+// counting the original steps; the new items are tested in onboarding-checklist-alerts.test.tsx.
 import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist';
 import { StepFeatures } from '@/app/get-started/steps/StepFeatures';
 import { getPricingTiers, BUSINESS_CATEGORIES, type SubscriptionTier } from '@/lib/constants';
@@ -58,7 +60,7 @@ async function settled() {
 }
 
 beforeEach(() => {
-  state.business = { id: 'own', bot_code: '', category: 'lounge' };
+  state.business = { id: 'own', bot_code: '', category: 'lounge', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
   state.capabilities = [];
   state.rows = {};
   state.errors.clear();
@@ -103,7 +105,7 @@ describe('Checklist nudge: Add your tables & sections', () => {
   });
 
   it('does not show for a non-food business that has table_reservation on (and does not query seating)', async () => {
-    state.business = { id: 'own', bot_code: '', category: 'church' };
+    state.business = { id: 'own', bot_code: '', category: 'church', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     state.capabilities = ['table_reservation'];
     render(<OnboardingChecklist />);
     await settled();
@@ -113,7 +115,7 @@ describe('Checklist nudge: Add your tables & sections', () => {
   });
 
   it.each([['food_delivery'], [null], [undefined]])('does not show for category %s, even with table_reservation on', async (category) => {
-    state.business = { id: 'own', bot_code: '', category };
+    state.business = { id: 'own', bot_code: '', category, metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     state.capabilities = ['table_reservation'];
     render(<OnboardingChecklist />);
     await settled();
@@ -122,7 +124,7 @@ describe('Checklist nudge: Add your tables & sections', () => {
   });
 
   it.each(['restaurant', 'cafe', 'bar', 'lounge', 'bakery', 'catering', 'food_truck'])('shows for food & drink category %s', async (category) => {
-    state.business = { id: 'own', bot_code: '', category };
+    state.business = { id: 'own', bot_code: '', category, metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     state.capabilities = ['table_reservation'];
     render(<OnboardingChecklist />);
     await settled();

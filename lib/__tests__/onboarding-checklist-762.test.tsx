@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = Record<string, unknown>;
 type Result = { count: number | null; error: { message: string } | null };
 const state = vi.hoisted(() => ({
-  business: { id: 'own', bot_code: '' },
+  business: { id: 'own', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } },
   capabilities: [] as string[],
   rows: {} as Record<string, Row[]>,
   responses: new Map<string, Promise<Result>>(),
@@ -44,6 +44,8 @@ vi.mock('@/lib/supabase/client', () => ({
     },
   }),
 }));
+// #1193 F24/F25: the new "finish later" items are skipped here so these #762/#1150 cases keep
+// counting the original steps; the new items are tested in onboarding-checklist-alerts.test.tsx.
 import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist';
 
 function add(table: string, row: Row = {}) {
@@ -61,7 +63,7 @@ function deferred() {
   return { promise, resolve };
 }
 beforeEach(() => {
-  state.business = { id: 'own', bot_code: '' };
+  state.business = { id: 'own', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
   state.capabilities = [];
   state.rows = {};
   state.responses.clear();
@@ -173,7 +175,7 @@ describe('#762 actual onboarding checklist', () => {
     add('payout_accounts', { is_active: true });
     const view = render(<OnboardingChecklist />);
     await waitFor(() => expect(state.queries.some(q => q.table === 'conversation_usage')).toBe(true));
-    state.business = { id: 'other', bot_code: '' };
+    state.business = { id: 'other', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     view.rerender(<OnboardingChecklist />);
     await settled();
     expect(screen.getByText('1 of 5 steps completed')).toBeTruthy();
@@ -191,7 +193,7 @@ describe('#762 actual onboarding checklist', () => {
     expect(done('Test your bot')).toBe(true);
     const pending = deferred();
     state.responses.set('conversation_usage:other', pending.promise);
-    state.business = { id: 'other', bot_code: '' };
+    state.business = { id: 'other', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     view.rerender(<OnboardingChecklist />);
     expect(screen.queryByText('Test your bot')).toBeNull();
     await act(async () => { pending.resolve({ count: 0, error: null }); });
@@ -204,11 +206,11 @@ describe('#762 actual onboarding checklist', () => {
     await settled();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(localStorage.getItem('waaiio-checklist-dismissed-own')).toBe('true');
-    state.business = { id: 'other', bot_code: '' };
+    state.business = { id: 'other', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     view.rerender(<OnboardingChecklist />);
     await settled();
     expect(screen.getByText('1 of 5 steps completed')).toBeTruthy();
-    state.business = { id: 'own', bot_code: '' };
+    state.business = { id: 'own', bot_code: '', metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
     view.rerender(<OnboardingChecklist />);
     expect(screen.queryByText('Test your bot')).toBeNull();
     expect(localStorage.getItem('waaiio-checklist-dismissed-other')).toBeNull();
