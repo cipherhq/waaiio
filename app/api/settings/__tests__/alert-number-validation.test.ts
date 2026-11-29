@@ -42,7 +42,7 @@ beforeEach(() => {
   });
   mocks.from.mockImplementation((table: string) => {
     const q: any = {};
-    for (const m of ['select', 'eq', 'is', 'order']) q[m] = () => q;
+    for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
     q.update = (v: unknown) => { updates.push([table, v]); return q; };
     q.maybeSingle = async () => ({ data: table === 'businesses' ? (mocks.own ? { id: biz } : null)
       : table === 'merchant_notification_recipients' ? { id: rid, channel: 'whatsapp', address: '+2348099999999' } : null, error: null });

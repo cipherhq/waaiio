@@ -7,7 +7,7 @@ import { sendEmail } from '@/lib/email/client';
 import { MERCHANT_NOTIFICATION_EVENTS, isMerchantNotificationsEnabled } from './types';
 
 type Database = ReturnType<typeof createServiceClient>;
-export const RECIPIENT_FIELDS = 'id,business_id,label,channel,address,events,enabled,verified_at,revoked_at,created_at,whatsapp_channel_id';
+export const RECIPIENT_FIELDS = 'id,business_id,label,channel,address,events,enabled,verified_at,revoked_at,created_at,whatsapp_channel_id,stopped_at,is_owner';
 export class EnrollmentError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }

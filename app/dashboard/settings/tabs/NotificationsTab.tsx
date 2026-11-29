@@ -21,6 +21,7 @@ interface NotificationPreferences {
   new_donation: NotificationPref;
   new_invoice_payment: NotificationPref;
   new_queue_checkin: NotificationPref;
+  subscription_membership: NotificationPref;
 }
 
 const NOTIFICATION_TYPES: Array<{
@@ -34,6 +35,7 @@ const NOTIFICATION_TYPES: Array<{
   { key: 'new_ticket_sale', label: 'Ticket Sale', description: 'When a ticket is purchased for your event' },
   { key: 'new_donation', label: 'New Donation', description: 'When someone makes a donation or offering' },
   { key: 'new_invoice_payment', label: 'Invoice Paid', description: 'When an invoice payment is received' },
+  { key: 'subscription_membership', label: 'Subscriptions and Memberships', description: 'When a customer starts a paid subscription or membership, or a renewal payment fails' },
   { key: 'booking_cancelled', label: 'Booking Cancelled', description: 'When a customer cancels a booking' },
   { key: 'low_stock', label: 'Low Stock Alert', description: 'When product stock falls below the threshold' },
   { key: 'refund_request', label: 'Refund Request', description: 'When a customer requests a refund' },
@@ -53,6 +55,7 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   new_donation: { whatsapp: true, email: true },
   new_invoice_payment: { whatsapp: true, email: true },
   new_queue_checkin: { whatsapp: true, email: true },
+  subscription_membership: { whatsapp: true, email: true },
 };
 
 export function NotificationsTab({ business, saving, setSaving, saved, setSaved, openSections, toggleSection }: SettingsTabProps) {

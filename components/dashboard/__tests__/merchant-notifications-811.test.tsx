@@ -28,7 +28,7 @@ describe('merchant recipient management', () => {
     expect(screen.getByText('Awaiting confirmation')).toBeTruthy();
     expect(screen.queryByText('Confirmed')).toBeNull();
     expect(screen.getByText(/Either option works/)).toBeTruthy();
-    expect(fetcher.mock.calls[1][1].body).toBe(JSON.stringify({business_id:'business-a',id:'r1'}));
+    expect(fetcher.mock.calls.find(([,init])=>init.method==='POST')![1].body).toBe(JSON.stringify({business_id:'business-a',id:'r1'}));
   });
   it('renders confirmed, disabled, removed statuses and saves per-recipient event preferences', async () => {
     fetcher.mockImplementation(() => response(payload([{...recipient,verified_at:'2026-01-01'}, {...recipient,id:'r2',label:'Owner',enabled:false}, {...recipient,id:'r3',label:'Old team',revoked_at:'2026-01-01'}])));

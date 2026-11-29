@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { StyledQRCode } from '@/components/ui/StyledQRCode';
+import { formatAlertPrice } from '@/lib/merchant-notifications/types';
 
 type Channel = 'whatsapp' | 'email';
 type Event = 'sale' | 'payment' | 'appointment' | 'booking';
@@ -15,6 +16,8 @@ type Recipient = {
   enabled: boolean;
   verified_at: string | null;
   revoked_at: string | null;
+  stopped_at?: string | null;
+  is_owner?: boolean;
 };
 type Invitation = { url?: string; expires_at: string; sent?: boolean };
 const eventLabels: Record<Event, string> = {
@@ -68,6 +71,8 @@ function RecipientManager({ businessId }: { businessId: string }) {
   const [address, setAddress] = useState('');
   const [events, setEvents] = useState<Event[]>(eventTypes);
   const [invitations, setInvitations] = useState<Record<string, Invitation>>({});
+  const [price, setPrice] = useState<{ cost_minor: number; currency: string } | null>(null);
+  const [agreed, setAgreed] = useState(false);
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -75,7 +80,12 @@ function RecipientManager({ businessId }: { businessId: string }) {
       const data = await request(`${endpoint}?business_id=${encodeURIComponent(businessId)}`);
       if (!Array.isArray(data.recipients)) throw new Error('Unable to load notification recipients.');
       if (!alive.current || sequence !== loadSequence.current) return;
-      setRecipients(data.recipients.filter((item: Recipient) => item.business_id === businessId));
+      // The owner's own number is managed in the WhatsApp alerts card (#1193).
+      setRecipients(data.recipients.filter((item: Recipient) => item.business_id === businessId && !item.is_owner));
+      // #1193 W2b: the exact live per-alert price for the staff WhatsApp tick.
+      const alerts = await request(`/api/settings/whatsapp-alerts?business_id=${encodeURIComponent(businessId)}`).catch(() => null);
+      if (!alive.current || sequence !== loadSequence.current) return;
+      setPrice(alerts?.price && Number.isSafeInteger(alerts.price.cost_minor) ? { cost_minor: alerts.price.cost_minor, currency: alerts.price.currency } : null);
       setReadiness(data.readiness || null);
       setEnabled(data.enabled === true);
       setError('');
@@ -104,9 +114,10 @@ function RecipientManager({ businessId }: { businessId: string }) {
 
   async function addRecipient() {
     await act(async () => {
-      await request(endpoint, 'POST', { business_id: businessId, label: label.trim(), channel, address: address.trim(), events });
+      await request(endpoint, 'POST', { business_id: businessId, label: label.trim(), channel, address: address.trim(), events,
+        ...(channel === 'whatsapp' && price ? { agreed, price_minor: price.cost_minor, currency: price.currency } : {}) });
       if (!alive.current) return;
-      setLabel(''); setAddress('');
+      setLabel(''); setAddress(''); setAgreed(false);
       await load();
       if (alive.current) setNotice('Recipient added. Ask them to confirm before alerts can start.');
     });
@@ -152,7 +163,7 @@ function RecipientManager({ businessId }: { businessId: string }) {
           {!recipients.length && <p className="text-sm text-gray-500">No team recipients added yet.</p>}
           {recipients.map(recipient => {
             const revoked = !!recipient.revoked_at;
-            const status = revoked ? 'Removed' : !recipient.enabled ? 'Disabled' : recipient.verified_at ? 'Confirmed' : 'Awaiting confirmation';
+            const status = revoked ? 'Removed' : recipient.stopped_at ? 'Stopped — they replied STOP' : !recipient.enabled ? 'Disabled' : recipient.verified_at ? 'Confirmed' : 'Awaiting confirmation';
             const invitation = invitations[recipient.id];
             return (
               <article key={recipient.id} aria-label={`${recipient.label} ${recipient.channel}`} className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
@@ -188,9 +199,15 @@ function RecipientManager({ businessId }: { businessId: string }) {
           <div><label htmlFor={`${prefix}-label`} className="text-sm text-gray-700 dark:text-gray-300">Name or team</label><input id={`${prefix}-label`} required maxLength={80} value={label} onChange={event => setLabel(event.target.value)} placeholder="e.g. Store manager" className={inputClass} /></div>
           <div><label htmlFor={`${prefix}-channel`} className="text-sm text-gray-700 dark:text-gray-300">Send alerts by</label><select id={`${prefix}-channel`} value={channel} onChange={event => { setChannel(event.target.value as Channel); setAddress(''); }} className={inputClass}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></div>
           <div><label htmlFor={`${prefix}-address`} className="text-sm text-gray-700 dark:text-gray-300">{channel === 'whatsapp' ? 'Personal WhatsApp number' : 'Email address'}</label><input id={`${prefix}-address`} type={channel === 'email' ? 'email' : 'tel'} required maxLength={254} value={address} onChange={event => setAddress(event.target.value)} placeholder={channel === 'whatsapp' ? '+2348012345678' : 'manager@example.com'} className={inputClass} /><p className="mt-1 text-xs text-gray-500">{channel === 'whatsapp' ? 'Include the country code. Use the recipient’s phone, not your bot number.' : 'The recipient will confirm from their own inbox.'}</p></div>
+          {channel === 'whatsapp' && (price ? (
+            <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+              <input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} className="mt-1" />
+              <span>I agree to pay {formatAlertPrice(price.cost_minor, price.currency)} from my messaging balance for each WhatsApp alert sent to {address.trim() || 'this number'}. Each number is charged for every alert it receives. We&apos;ll send this person a link to confirm they want the alerts — nothing is sent or charged until they confirm.</span>
+            </label>
+          ) : <p className="text-sm text-amber-700">WhatsApp alerts aren&apos;t available for your business right now. You&apos;ll keep getting alerts by email.</p>)}
           <fieldset><legend className="text-sm text-gray-700 dark:text-gray-300">Which alerts?</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{eventTypes.map(event => <label key={event} className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><input type="checkbox" checked={events.includes(event)} onChange={() => setEvents(current => current.includes(event) ? current.filter(item => item !== event) : [...current, event])} />{eventLabels[event]}</label>)}</div></fieldset>
-          <button type="submit" disabled={!events.length || !label.trim() || !address.trim() || busy || loading} className="rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Add recipient</button>
-          <p className="text-xs text-gray-500">Up to 20 recipients per business. Add another entry if the same person wants both WhatsApp and email. Message usage limits apply to each WhatsApp send.</p>
+          <button type="submit" disabled={!events.length || !label.trim() || !address.trim() || busy || loading || (channel === 'whatsapp' && (!price || !agreed))} className="rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Add recipient</button>
+          <p className="text-xs text-gray-500">Up to 20 recipients per business. Add another entry if the same person wants both WhatsApp and email. Email alerts are free; each WhatsApp alert is charged to your messaging balance.</p>
         </fieldset>
       </form>
     </section>

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { EnrollmentError, failure, issueInvitation, mutationBody, normalizeAddress, requireEnabled, sharedChannel, uuid } from '@/lib/merchant-notifications/enrollment';
-import { isMerchantNotificationsEnabled, MERCHANT_ALERT_NOTICE_VERSION } from '@/lib/merchant-notifications/types';
+import { isMerchantNotificationsEnabled, MERCHANT_ALERT_NOTICE_VERSION, MERCHANT_NOTIFICATION_TEMPLATE } from '@/lib/merchant-notifications/types';
 import { ownerPhoneProven, readAlertPrice, recordAlertAgreement } from '@/lib/merchant-notifications/agreements';
 
 /**
@@ -15,19 +15,49 @@ export async function GET(request: NextRequest) {
     uuid(request.nextUrl.searchParams.get('business_id'));
     const auth = await authenticateRequest(request, { requireBusinessOwnership: true, businessIdKey: 'business_id' });
     if (auth instanceof NextResponse) return auth;
+    const db = auth.service;
     const businessId = auth.businessId!;
     const enabled = isMerchantNotificationsEnabled();
-    const channel = enabled ? await sharedChannel(auth.service, businessId) : null;
-    const price = await readAlertPrice(auth.service, businessId);
-    const owner = await auth.service.from('merchant_notification_recipients')
-      .select('id,address,verified_at,stopped_at,enabled').eq('business_id', businessId).eq('is_owner', true).is('revoked_at', null).maybeSingle();
-    const agreement = owner.data ? await auth.service.from('merchant_alert_agreements')
-      .select('price_minor,currency,agreed_at,notice_version').eq('business_id', businessId).eq('address', owner.data.address).is('revoked_at', null).maybeSingle() : null;
+    const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1)).toISOString();
+    const [channel, price, owner, settings, config, user] = await Promise.all([
+      enabled ? sharedChannel(db, businessId) : Promise.resolve(null),
+      readAlertPrice(db, businessId),
+      db.from('merchant_notification_recipients').select('id,address,verified_at,stopped_at,enabled')
+        .eq('business_id', businessId).eq('is_owner', true).is('revoked_at', null).maybeSingle(),
+      db.from('merchant_alert_settings').select('paused_at').eq('business_id', businessId).maybeSingle(),
+      db.from('whatsapp_config').select('notify_whatsapp_enabled, notify_whatsapp_phone').eq('business_id', businessId).maybeSingle(),
+      db.auth.admin.getUserById(auth.user.id),
+    ]);
+    const agreement = owner.data ? (await db.from('merchant_alert_agreements')
+      .select('id,price_minor,currency,agreed_at').eq('business_id', businessId).eq('address', owner.data.address).is('revoked_at', null).maybeSingle()).data : null;
+    // F13 / W9: alerts this month, amount charged for them, current balance.
+    const [sent, charged, balance] = await Promise.all([
+      db.from('merchant_notification_deliveries').select('id', { count: 'exact', head: true })
+        .eq('business_id', businessId).eq('channel', 'whatsapp').eq('state', 'accepted').gte('accepted_at', monthStart),
+      db.from('message_send_attempts').select('estimated_cost_minor').eq('business_id', businessId)
+        .eq('template_name', MERCHANT_NOTIFICATION_TEMPLATE).eq('financial_disposition', 'charged').gte('created_at', monthStart),
+      price ? db.from('messaging_allowances').select('remaining_minor, expires_at').eq('business_id', businessId).eq('currency_code', price.currency) : Promise.resolve({ data: [] }),
+    ]);
+    const now = Date.now();
+    const balanceMinor = ((balance.data || []) as Array<{ remaining_minor: number; expires_at: string | null }>)
+      .filter(a => !a.expires_at || Date.parse(a.expires_at) > now).reduce((sum, a) => sum + Math.max(0, Number(a.remaining_minor) || 0), 0);
+    const chargedMinor = ((charged.data || []) as Array<{ estimated_cost_minor: number | null }>).reduce((sum, a) => sum + (Number(a.estimated_cost_minor) || 0), 0);
+    const priceChange = agreement && price && agreement.currency === price.currency && agreement.price_minor !== price.cost_minor
+      ? { direction: price.cost_minor > agreement.price_minor ? 'up' : 'down', old_minor: agreement.price_minor, new_minor: price.cost_minor }
+      : null;
+    const authUser = user.data?.user;
+    const legacy = config.data?.notify_whatsapp_enabled && config.data.notify_whatsapp_phone && !agreement
+      ? { number: config.data.notify_whatsapp_phone as string } : null;
     return NextResponse.json({
       enabled, available: enabled && !!channel && !!price,
       price, notice_version: MERCHANT_ALERT_NOTICE_VERSION,
+      paused: !!settings.data?.paused_at,
       owner: owner.data ? { address: owner.data.address, confirmed: !!owner.data.verified_at, stopped: !!owner.data.stopped_at } : null,
-      agreement: agreement?.data ?? null,
+      agreement: agreement ? { price_minor: agreement.price_minor, currency: agreement.currency, agreed_at: agreement.agreed_at } : null,
+      price_change: priceChange,
+      stats: { sent_this_month: sent.count ?? 0, charged_minor: chargedMinor, balance_minor: balanceMinor },
+      legacy,
+      default_number: authUser?.phone && authUser.phone_confirmed_at ? `+${authUser.phone.replace(/\D/g, '')}` : null,
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return failure(error); }
 }

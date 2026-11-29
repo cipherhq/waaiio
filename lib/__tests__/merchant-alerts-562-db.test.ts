@@ -387,10 +387,10 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
     expect(rows(`business_id='${BIZ_B}'`)).toHaveLength(0);
   });
 
-  it('F16: switching off revokes the owner number and its agreement; queued alerts are then suppressed', () => {
+  it('F16 (as changed by M563, Q18 = A): switching off pauses; queued alerts are then suppressed', () => {
+    // Full Q18 behaviour (all numbers, staff kept, resume on re-tick) is in merchant-alerts-563-db.test.ts.
     const [id] = enqueue('renewal_failed', `renewal_failed:${randomUUID()}:1`);
-    expect(svc(`SELECT public.svc_merchant_alerts_off('${BIZ}');`)).toBe('1');
-    expect(psql(`SELECT count(*) FROM merchant_alert_agreements WHERE business_id='${BIZ}' AND kind='own' AND revoked_at IS NULL;`)).toBe('0');
-    expect(claimAndFence(id)).toMatchObject({ dispatched: false, reason: 'recipient_changed' });
+    svc(`SELECT public.svc_merchant_alerts_off('${BIZ}');`);
+    expect(claimAndFence(id)).toMatchObject({ dispatched: false, reason: 'alerts_off' });
   });
 });

@@ -2,6 +2,7 @@ import { PreEmissionRecoveryError } from '@/lib/channels/pre-emission-error';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver, type ResolvedChannel } from '@/lib/channels/channel-resolver';
 import { sendEmail } from '@/lib/email/client';
+import { raiseMerchantAlertNotice } from './alert-notices';
 import { isMerchantNotificationsEnabled, MERCHANT_NOTIFICATION_TEMPLATE, MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE, type MerchantNotificationDelivery } from './types';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -24,6 +25,26 @@ export function billingRefusalReason(error: unknown): string | null {
   if (match[1] === 'spend_cap_exceeded') return 'spend_cap_reached';
   if (match[1] === 'config_version_mismatch' || match[1] === 'pricing_mismatch') return 'price_changed';
   return 'billing_refused';
+}
+/** F32 (W11) and F6 (W16): tell the merchant once when the fence refuses for these reasons. */
+async function noticeForSuppression(db: SupabaseClient, d: MerchantNotificationDelivery, reason: unknown) {
+  if (d.channel !== 'whatsapp') return;
+  if (reason === 'recipient_is_bot_number') {
+    await raiseMerchantAlertNotice(db, d.business_id, 'number_now_bot', { number: d.address });
+  } else if (reason === 'price_above_agreed') {
+    try {
+      const [{ data: agreement }, { data: price }] = await Promise.all([
+        db.from('merchant_alert_agreements').select('id, price_minor, currency').eq('business_id', d.business_id).eq('address', d.address).is('revoked_at', null).maybeSingle(),
+        db.rpc('svc_merchant_alert_price', { p_business_id: d.business_id }),
+      ]);
+      if (!agreement || !price?.available) return;
+      await raiseMerchantAlertNotice(db, d.business_id, 'price_rise', {
+        episode: `${agreement.id}:${price.cost_minor}`,
+        oldPrice: { minor: agreement.price_minor, currency: agreement.currency },
+        newPrice: { minor: price.cost_minor, currency: price.currency },
+      });
+    } catch { /* notice is best effort; the alert stays suppressed */ }
+  }
 }
 /** Safe retries stop at the durable dispatch fence. Provider acceptance is not delivery. */
 export async function deliverMerchantNotification(db: SupabaseClient, d: MerchantNotificationDelivery) {
@@ -66,7 +87,10 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
   // business-wide switch and recipient box). No monthly cap and no allowance use.
   const fence = await db.rpc('svc_fence_merchant_alert',{p_id:d.id,p_claim_token:d.claim_token});
   if (fence.error) throw new Error('Merchant notification dispatch fence unavailable');
-  if (!fence.data || fence.data.dispatched !== true) return 'suppressed';
+  if (!fence.data || fence.data.dispatched !== true) {
+    await noticeForSuppression(db, d, fence.data?.reason);
+    return 'suppressed';
+  }
   const pin = {
     configVersionId: typeof fence.data.config_version_id === 'string' ? fence.data.config_version_id : undefined,
     estimatedCostMinor: Number.isSafeInteger(fence.data.cost_minor) ? fence.data.cost_minor as number : undefined,
@@ -91,7 +115,13 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
     }
     // Billing refused before any provider call: not sent, not charged, never resent (F17, F19).
     const refusal = d.channel === 'whatsapp' ? billingRefusalReason(error) : null;
-    if (refusal) return finish('failed', refusal);
+    if (refusal) {
+      const outcome = await finish('failed', refusal);
+      // F18 / Q14: one dashboard alert + email per paused episode (W4 balance, W4b spend cap).
+      if (refusal === 'insufficient_balance') await raiseMerchantAlertNotice(db, d.business_id, 'paused_balance');
+      if (refusal === 'spend_cap_reached') await raiseMerchantAlertNotice(db, d.business_id, 'paused_cap');
+      return outcome;
+    }
     // Timeout/crash can occur after provider acceptance; never automatically replay.
     return finish('unknown','provider_outcome_unknown');
   }
