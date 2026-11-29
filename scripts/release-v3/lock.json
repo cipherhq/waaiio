@@ -112,6 +112,20 @@
     "migration": "559_customer_email_blocks",
     "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
     "reason": "M559 revokes only client roles; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547). Measured read-only 2026-11-27."
+   },
+   {
+    "identity": "table:public.merchant_alert_agreements",
+    "measured_sha256": "9336a00bf165a649fce5f8f405e38dbd2e4fa55e18aec2fdd376337d4d37b413",
+    "migration": "562_merchant_alert_agreements",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M562/M563 revoke only client roles and grant the server role SELECT, INSERT, UPDATE; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547/M559). Measured read-only 2026-11-29 after M562-M563."
+   },
+   {
+    "identity": "table:public.merchant_alert_settings",
+    "measured_sha256": "9336a00bf165a649fce5f8f405e38dbd2e4fa55e18aec2fdd376337d4d37b413",
+    "migration": "563_merchant_alerts_pause_all",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M562/M563 revoke only client roles and grant the server role SELECT, INSERT, UPDATE; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547/M559). Measured read-only 2026-11-29 after M562-M563."
    }
   ]
  },
@@ -199,6 +213,19 @@
     "count": 7252,
     "sha256": "171bdeb05c64ce27f1b8011cad57d0d58b398619f33c2b9bf1126a088661e1fb",
     "through": "559_customer_email_blocks"
+   }
+  },
+  "measured_corrections_2026_11_29": {
+   "method": "read-only catalog-v3.sql aggregate via the Supabase connector as postgres, after M562-M563 were applied to both environments",
+   "production": {
+    "count": 7287,
+    "sha256": "da2f11eebcfae21596f53c75ccb8bf9309c9041c4ae49811ea81f3a05a026949",
+    "through": "563_merchant_alerts_pause_all"
+   },
+   "staging": {
+    "count": 7308,
+    "sha256": "33cca2172f28e4a3f03307cf831ca4a940ed1b519347f6bb90dd3a03922361b7",
+    "through": "563_merchant_alerts_pause_all"
    }
   },
   "method": "authorized Supabase connector, read-only SELECT",
