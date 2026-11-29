@@ -449,3 +449,34 @@ describe('skipIf → prompt integration', () => {
     expect(ctx.session.session_data.active_capability).toBeUndefined();
   });
 });
+
+// ── Owner 2026-11-29: "Change language" row ──
+
+describe('change language row', () => {
+  const CAPS = ['payment', 'ordering', 'chat', 'giving', 'appointment'];
+  const BACKING: Record<string, number> = { products: 5, services: 3, appointments: 2 };
+
+  it('is the last row when the business offers 2+ languages', async () => {
+    const ctx = buildCtx({ capabilities: CAPS, tableCounts: BACKING });
+    ctx.offeredLanguages = ['en', 'pcm'];
+    const [msg] = await step.prompt(ctx);
+    const postbacks = getPostbacks(msg);
+    expect(postbacks.at(-1)).toBe('change_language');
+    expect(getItems(msg).at(-1).title).toBe('🌐 Change language');
+  });
+
+  it('is not shown when the business only replies in English', async () => {
+    const ctx = buildCtx({ capabilities: CAPS, tableCounts: BACKING });
+    ctx.offeredLanguages = ['en'];
+    const [msg] = await step.prompt(ctx);
+    expect(getPostbacks(msg)).not.toContain('change_language');
+  });
+
+  it('uses the customer\'s current language for its title', async () => {
+    const ctx = buildCtx({ capabilities: CAPS, tableCounts: BACKING });
+    ctx.offeredLanguages = ['en', 'yo'];
+    ctx.copyLang = 'yo';
+    const [msg] = await step.prompt(ctx);
+    expect(getItems(msg).at(-1).title).toBe('🌐 Yí èdè padà');
+  });
+});
