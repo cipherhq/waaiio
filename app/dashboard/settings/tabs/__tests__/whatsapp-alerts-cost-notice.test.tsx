@@ -131,6 +131,17 @@ describe('#1193 WhatsApp alerts card', () => {
     expect((screen.getByLabelText('Your personal WhatsApp number') as HTMLInputElement).value).toBe('+2348033333333');
   });
 
+  it('F7: an unconfirmed owner number can get a new confirmation link after leaving Settings', async () => {
+    fetcher.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ url: 'https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20y', expires_at: '2099-01-01T00:00:00Z' });
+      return json({ ...base, owner: { id: 'owner-r', address: '+2348087654321', confirmed: false, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } });
+    });
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Get a new confirmation link' }));
+    expect((await screen.findByRole('link', { name: 'Open WhatsApp to confirm' })).getAttribute('href')).toBe('https://wa.me/2340000000000?text=WAAIIO%20ALERTS%20y');
+    expect(posts()).toEqual([{ url: '/api/settings/merchant-notifications/enrollment', body: { business_id: 'biz', id: 'owner-r' } }]);
+  });
+
   it('W10: a number that replied STOP shows as stopped', async () => {
     serve({ owner: { address: '+2348012345678', confirmed: false, stopped: true }, agreement: { price_minor: 1300, currency: 'NGN' } });
     card();

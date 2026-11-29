@@ -11,7 +11,7 @@ import { formatAlertPrice } from '@/lib/merchant-notifications/types';
 type Price = { cost_minor: number; currency: string; gate_on: boolean };
 type Status = {
   enabled: boolean; available: boolean; price: Price | null; paused: boolean;
-  owner: { address: string; confirmed: boolean; stopped: boolean } | null;
+  owner: { id?: string; address: string; confirmed: boolean; stopped: boolean } | null;
   agreement: { price_minor: number; currency: string } | null;
   price_change: { direction: 'up' | 'down'; old_minor: number; new_minor: number } | null;
   stats: { sent_this_month: number; charged_minor: number; balance_minor: number };
@@ -89,6 +89,14 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
     await call(endpoint, 'POST', { business_id: businessId, action: 'resume' });
     if (alive.current) await load();
   });
+  // F7: an unconfirmed (or STOPped) owner number can get a new WhatsApp confirmation link at any time.
+  const newLink = () => act(async () => {
+    if (!status?.owner?.id) return;
+    const data = await call('/api/settings/merchant-notifications/enrollment', 'POST', { business_id: businessId, id: status.owner.id });
+    const url = safeWhatsAppLink(data.url);
+    if (!url) throw new Error('The confirmation link could not be created. Please try again.');
+    if (alive.current) setLink(url);
+  });
   const switchOff = () => act(async () => {
     await call(endpoint, 'POST', { business_id: businessId, action: 'off' });
     if (alive.current) { setLink(null); await load(); }
@@ -137,6 +145,9 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
           )}
           {link && !status.owner.confirmed && (
             <a href={link} target="_blank" rel="noopener noreferrer" className="inline-block rounded-lg bg-whatsapp px-3 py-2 text-xs font-semibold text-white">Open WhatsApp to confirm</a>
+          )}
+          {!link && (!status.owner.confirmed || status.owner.stopped) && status.owner.id && (
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void newLink()}>Get a new confirmation link</button>
           )}
           <p className="text-xs text-gray-500">
             {status.stats.sent_this_month} WhatsApp alerts this month · {formatAlertPrice(status.stats.charged_minor, status.price!.currency)} charged · Balance {formatAlertPrice(status.stats.balance_minor, status.price!.currency)} · <a href="/dashboard/billing" className="font-medium text-brand underline">Top up</a>

@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       enabled, available: enabled && !!channel && !!price,
       price, notice_version: MERCHANT_ALERT_NOTICE_VERSION,
       paused: !!settings.data?.paused_at,
-      owner: owner.data ? { address: owner.data.address, confirmed: !!owner.data.verified_at, stopped: !!owner.data.stopped_at } : null,
+      owner: owner.data ? { id: owner.data.id, address: owner.data.address, confirmed: !!owner.data.verified_at, stopped: !!owner.data.stopped_at } : null,
       agreement: agreement ? { price_minor: agreement.price_minor, currency: agreement.currency, agreed_at: agreement.agreed_at } : null,
       price_change: priceChange,
       // F13: delivered alerts are the charged ones while billing is on; with billing off nothing is
