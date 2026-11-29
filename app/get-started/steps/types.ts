@@ -8,7 +8,7 @@ import type {
 import type { CapabilityId } from '@/lib/capabilities/types';
 import type { CountryRow } from '@/lib/countries';
 
-export type WizardStep = 'auth' | 'category' | 'features' | 'plan' | 'details' | 'success';
+export type WizardStep = 'auth' | 'category' | 'features' | 'plan' | 'details' | 'alerts' | 'success';
 export type AuthSubStep = 'phone' | 'otp';
 export type AuthMode = 'phone' | 'email';
 export type WhatsAppMethod = 'shared' | 'transfer' | 'coexist';
