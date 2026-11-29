@@ -13,6 +13,7 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import PlacesAutocomplete from '@/components/ui/PlacesAutocomplete';
 import { TicketTypeEditForm } from './TicketTypeEditForm';
 import { validateTicketTierEdit, type TicketTierEditable } from '@/lib/events/ticket-tier-edit';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface EventItem {
   id: string;
@@ -606,7 +607,8 @@ export default function EventsPage() {
           <div className="space-y-4">
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Event Name <span className="text-red-400">*</span></label>
-              <input type="text" aria-label="Event name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Gospel Concert 2024" className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100" autoFocus />
+              <input type="text" aria-label="Event name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. Gospel Concert 2024" aria-describedby="event-name-hint" className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100" autoFocus />
+              <WhatsAppTitleHint id="event-name-hint" value={form.name} />
             </div>
 
             <div>
@@ -829,8 +831,10 @@ export default function EventsPage() {
                     value={newTypeName}
                     onChange={e => setNewTypeName(e.target.value)}
                     placeholder="e.g. VIP"
+                    aria-describedby="new-ticket-type-hint"
                     className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100"
                   />
+                  <WhatsAppTitleHint id="new-ticket-type-hint" value={newTypeName} />
                 </div>
                 <div className="w-24">
                   <input

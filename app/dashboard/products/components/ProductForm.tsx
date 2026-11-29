@@ -23,6 +23,7 @@ import AvailabilityFields from './AvailabilityFields';
 import CategoryField from './CategoryField';
 import OptionValueInput from './OptionValueInput';
 import { ItemTaxFields } from '@/components/dashboard/ItemTaxFields';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface ProductFormProps {
   view: 'add' | 'edit';
@@ -263,9 +264,11 @@ export default function ProductForm({
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="e.g. Jollof Rice, Men's T-Shirt, Movie Ticket"
+              aria-describedby="product-name-hint"
               className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100"
               autoFocus
             />
+            <WhatsAppTitleHint id="product-name-hint" value={form.name} />
           </div>
 
           {/* Price + Stock — side by side (hidden when variants enabled) */}

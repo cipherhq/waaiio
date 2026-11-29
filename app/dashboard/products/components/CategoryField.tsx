@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface Props {
   value: string | null | undefined;
@@ -56,8 +57,10 @@ export default function CategoryField({ value, categories, onChange }: Props) {
             onChange={e => onChange(e.target.value)}
             onBlur={finishTyping}
             placeholder="New category name, e.g. Food, Drinks, Accessories"
+            aria-describedby="product-category-hint"
             className={inputClass}
           />
+          <WhatsAppTitleHint id="product-category-hint" value={current} />
           {existing.length > 0 && (
             <button
               type="button"
