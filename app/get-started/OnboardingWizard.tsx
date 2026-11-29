@@ -410,7 +410,8 @@ function OnboardingWizard() {
     setZipCode(draft.zipCode);
     setSelectedGroup(draft.selectedGroup);
     setCategory(draft.category as BusinessCategoryKey | '');
-    setSelectedCapabilities(draft.selectedCapabilities);
+    // #1193 F27: web sign-up is free (with the trial), so a draft keeps only free-tier features.
+    setSelectedCapabilities((draft.selectedCapabilities || []).filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
     setName(draft.businessName);
     setFirstName(draft.firstName);
     setLastName(draft.lastName);
@@ -418,7 +419,7 @@ function OnboardingWizard() {
     setBusinessPhone(draft.phone);
     setEmail(draft.email);
     setCustomBotCode(draft.customBotCode);
-    setSelectedPlan(draft.selectedPlan);
+    setSelectedPlan('free'); // #1193 F27: a draft saved with a paid plan before this change starts free too.
     setWaMethod(draft.waMethod);
     if (draft.pendingBusinessId) setPendingRetryId(draft.pendingBusinessId);
     setShowDraftRestored(true);
@@ -1294,7 +1295,7 @@ function OnboardingWizard() {
                 setStep={setStep}
               />
             ) : step === 'details' ? (
-              <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('plan')} />
+              <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('category')} />
             ) : null}
 
             {/* Persona and Connect steps removed — persona is post-signup, connect is merged into details */}

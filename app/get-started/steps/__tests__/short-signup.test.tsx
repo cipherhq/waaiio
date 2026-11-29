@@ -192,15 +192,18 @@ describe('#1193 short web sign-up (rendered wizard)', () => {
     await waitFor(() => expect(container.textContent).not.toContain('Get told about new orders'));
   }, 20000);
 
-  it('a saved draft on the removed plan step resumes at details, not plan', async () => {
+  it('a saved draft on the removed plan step resumes at details, not plan, and on the free plan', async () => {
     h.draft = {
       step: 'plan', selectedCountry: 'NG', city: 'Lagos', state: '', zipCode: '', selectedGroup: null, category: 'events',
       selectedCapabilities: [], businessName: '', firstName: '', lastName: '', address: '', phone: '', email: 'test@test.com',
-      customBotCode: '', selectedPlan: 'free', waMethod: 'shared', savedAt: Date.now(),
+      customBotCode: '', selectedPlan: 'business', waMethod: 'shared', savedAt: Date.now(),
     };
     const container = await renderWizard();
     await waitFor(() => expect(container.textContent).toContain('First Name'), { timeout: 3000 });
     expect(container.textContent).not.toContain('Choose your plan');
+    // F27: a draft saved with a paid plan before this change still starts free (no pay CTA).
+    expect(container.textContent).toContain('Start Free Trial');
+    expect(container.textContent).not.toContain('& Launch');
   }, 10000);
 });
 

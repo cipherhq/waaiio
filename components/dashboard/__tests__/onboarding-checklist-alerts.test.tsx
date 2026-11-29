@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   business: {} as Record<string, unknown>,
   agreements: 0,
   paused: false,
+  refresh: vi.fn(),
   updates: [] as unknown[],
   own: true,
   metadata: {} as Record<string, unknown>,
@@ -21,6 +22,7 @@ vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useBusiness: () => h.business,
   useCapabilities: () => ({ hasCapability: () => false }),
 }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock('next/link', () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
 vi.mock('@/components/dashboard/WhatsAppAlertsCard', () => ({ WhatsAppAlertsCard: () => <div>WhatsApp alerts card</div> }));
 vi.mock('@/lib/supabase/client', () => ({
@@ -67,27 +69,43 @@ describe('#1193 W7 checklist items', () => {
     render(<OnboardingChecklist />);
     expect(await screen.findByText('Set up your alerts')).toBeTruthy();
     expect(screen.getByText('Email is on. Add WhatsApp or more people.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Set up' }).getAttribute('href')).toBe('/dashboard/settings?tab=features');
-    expect(screen.getByRole('button', { name: 'Email only' })).toBeTruthy();
-    for (const label of ['Add your business address', 'Choose your plan', 'Fine-tune your features', 'Personalise your bot greeting']) expect(screen.getByText(label)).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Skip' })).toHaveLength(5);
+    expect(screen.getByRole('link', { name: 'Set up: Set up your alerts' }).getAttribute('href')).toBe('/dashboard/settings?tab=features&section=notifications');
+    expect(screen.getByRole('button', { name: 'Email only: Set up your alerts' })).toBeTruthy();
+    // Each Skip names its item for screen readers (WCAG 2.4.6).
+    for (const label of ['Set up your alerts', 'Add your business address', 'Choose your plan', 'Fine-tune your features', 'Personalise your bot greeting']) {
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByRole('button', { name: `Skip: ${label}` })).toBeTruthy();
+    }
   });
 
   it('F25: Skip is saved on the server and the item disappears', async () => {
     render(<OnboardingChecklist />);
     await screen.findByText('Personalise your bot greeting');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Skip' })[4]);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip: Personalise your bot greeting' }));
     await waitFor(() => expect(screen.queryByText('Personalise your bot greeting')).toBeNull());
     const post = fetcher.mock.calls.find(([url]) => url === '/api/onboarding/checklist')!;
     expect(JSON.parse(String(post[1].body))).toEqual({ business_id: 'biz', item: 'greeting', action: 'skip' });
+    // The layout's business is reloaded, so Settings saves of the whole metadata keep the skip.
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed save neither hides the item nor reloads the layout', async () => {
+    fetcher.mockImplementation((url: string) => String(url).startsWith('/api/trial-credit') ? json({ phone_verified: false }) : json({ error: 'x' }, false));
+    render(<OnboardingChecklist />);
+    await screen.findByText('Personalise your bot greeting');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip: Personalise your bot greeting' }));
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => url === '/api/onboarding/checklist')).toBe(true));
+    expect(screen.getByText('Personalise your bot greeting')).toBeTruthy();
+    expect(h.refresh).not.toHaveBeenCalled();
   });
 
   it('F24: "Email only" marks the alerts item done', async () => {
     render(<OnboardingChecklist />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Email only' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Email only: Set up your alerts' }));
     await waitFor(() => expect(screen.getByText('Set up your alerts').classList.contains('line-through')).toBe(true));
     const post = fetcher.mock.calls.find(([url]) => url === '/api/onboarding/checklist')!;
     expect(JSON.parse(String(post[1].body))).toEqual({ business_id: 'biz', item: 'alerts', action: 'email_only' });
+    expect(h.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('F24/F25: done and skipped state come from the server (every device): agreement, address, paid plan, skips', async () => {
@@ -105,16 +123,11 @@ describe('#1193 W7 checklist items', () => {
     h.agreements = 1; h.paused = true;
     render(<OnboardingChecklist />);
     expect((await screen.findByText('Set up your alerts')).classList.contains('line-through')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Email only' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Email only: Set up your alerts' })).toBeTruthy();
   });
 
-  it('F25: skipped items do not block "all complete" (auto-dismiss)', async () => {
-    h.business = { id: 'biz', bot_code: 'MAMA', address: '', subscription_tier: 'free',
-      metadata: { onboarding_checklist: { skipped: { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' } } } };
-    fetcher.mockImplementation(() => json({ phone_verified: true }));
-    const { container } = render(<OnboardingChecklist />);
-    await waitFor(() => expect(container.textContent).not.toContain('Set up your alerts'));
-  });
+  // F25 auto-dismiss with skipped items is proven in lib/__tests__/onboarding-checklist-762.test.tsx
+  // ("preserves automatic dismissal": all five new items skipped, dismiss key set).
 });
 
 describe('#1193 checklist route (server-side skip state, Q9b = A)', () => {
@@ -171,7 +184,7 @@ describe('#1193 F23 / W6 alerts step', () => {
     render(<StepAlerts businessId="biz" businessName="Mama Put" onDone={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Turn on WhatsApp alerts' }));
     expect(screen.getByText('WhatsApp alerts card')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Continue' }));
   });
 
   it('F34: no WhatsApp option when alerts are unavailable; email only or skip', async () => {

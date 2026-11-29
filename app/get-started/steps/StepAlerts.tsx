@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WhatsAppAlertsCard } from '@/components/dashboard/WhatsAppAlertsCard';
 import { formatAlertPrice } from '@/lib/merchant-notifications/types';
 
@@ -16,6 +16,10 @@ export function StepAlerts({ businessId, businessName, onDone }: { businessId: s
   const [showWhatsApp, setShowWhatsApp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const continueRef = useRef<HTMLButtonElement>(null);
+
+  // The "Turn on" button disappears when the card opens, so keep keyboard focus in the step.
+  useEffect(() => { if (showWhatsApp) continueRef.current?.focus(); }, [showWhatsApp]);
 
   useEffect(() => {
     let alive = true;
@@ -62,7 +66,7 @@ export function StepAlerts({ businessId, businessName, onDone }: { businessId: s
       {showWhatsApp ? (
         <div className="mt-4 space-y-4">
           <WhatsAppAlertsCard businessId={businessId} businessName={businessName} />
-          <button type="button" onClick={onDone} className="w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-white hover:bg-brand-600">Continue</button>
+          <button ref={continueRef} type="button" onClick={onDone} className="w-full rounded-xl bg-brand py-3.5 text-sm font-bold text-white hover:bg-brand-600">Continue</button>
         </div>
       ) : (
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:flex-wrap">

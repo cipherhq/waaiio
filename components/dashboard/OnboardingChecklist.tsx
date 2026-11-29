@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useBusiness, useCapabilities } from './DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import type { CapabilityId } from '@/lib/capabilities/types';
@@ -37,6 +38,7 @@ function BusinessOnboardingChecklist() {
   const [dismissed, setDismissed] = useState(false);
   const [skipped, setSkipped] = useState<Partial<Record<ChecklistSkippable, string>>>(() => readChecklistState(business.metadata).skipped || {});
   const [saving, setSaving] = useState(false);
+  const router = useRouter();
   const checklistState = readChecklistState(business.metadata);
 
   // Determine setup step based on enabled capabilities
@@ -160,7 +162,7 @@ function BusinessOnboardingChecklist() {
       key: 'alerts', skippable: 'alerts', action: 'Set up',
       label: 'Set up your alerts',
       description: 'Email is on. Add WhatsApp or more people.',
-      href: '/dashboard/settings?tab=features',
+      href: '/dashboard/settings?tab=features&section=notifications',
       // Done when WhatsApp alerts are on (a server-recorded agreement, not switched off: Q18 keeps
       // agreements while paused) or the merchant chose Email only.
       check: async () => {
@@ -249,6 +251,9 @@ function BusinessOnboardingChecklist() {
       if (!res.ok) return;
       if (action === 'skip') setSkipped(current => ({ ...current, [item]: new Date().toISOString() }));
       else setCompleted(current => ({ ...current, alerts: true }));
+      // Reload the layout's business so Settings screens that write the whole metadata object
+      // start from the saved checklist state instead of the copy loaded with the dashboard.
+      router.refresh();
     } finally {
       setSaving(false);
     }
@@ -351,11 +356,11 @@ function BusinessOnboardingChecklist() {
               </Link>
               {item.skippable && !completed[item.key] && (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {item.action && <Link href={item.href} className="rounded-lg border border-brand-200 px-2.5 py-1 text-xs font-medium text-brand">{item.action}</Link>}
+                  {item.action && <Link href={item.href} aria-label={`${item.action}: ${item.label}`} className="rounded-lg border border-brand-200 px-2.5 py-1 text-xs font-medium text-brand">{item.action}</Link>}
                   {item.key === 'alerts' && (
-                    <button type="button" disabled={saving} onClick={() => void saveChoice('alerts', 'email_only')} className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50">Email only</button>
+                    <button type="button" disabled={saving} aria-label={`Email only: ${item.label}`} onClick={() => void saveChoice('alerts', 'email_only')} className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50">Email only</button>
                   )}
-                  <button type="button" disabled={saving} onClick={() => void saveChoice(item.skippable!, 'skip')} className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50">Skip</button>
+                  <button type="button" disabled={saving} aria-label={`Skip: ${item.label}`} onClick={() => void saveChoice(item.skippable!, 'skip')} className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50">Skip</button>
                 </div>
               )}
             </div>
