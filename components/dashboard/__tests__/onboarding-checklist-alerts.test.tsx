@@ -17,6 +17,9 @@ const h = vi.hoisted(() => ({
   updates: [] as unknown[],
   own: true,
   metadata: {} as Record<string, unknown>,
+  updatedAt: 't1',
+  /** Simulates another writer landing between the route's read and its update (once). */
+  raceWith: null as null | Record<string, unknown>,
 }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useBusiness: () => h.business,
@@ -42,8 +45,19 @@ vi.mock('@/lib/supabase/service', () => ({
     from: (table: string) => {
       const q: any = {};
       for (const m of ['select', 'eq']) q[m] = () => q;
-      q.update = (v: unknown) => { h.updates.push([table, v]); return { eq: async () => ({ error: null }) }; };
-      q.maybeSingle = async () => ({ data: table === 'businesses' ? (h.own ? { id: 'biz', metadata: h.metadata } : null) : null, error: null });
+      // Compare-and-swap double: the update only lands while updated_at is unchanged since the read.
+      q.update = (v: { metadata: Record<string, unknown> }) => {
+        const where: Record<string, unknown> = {};
+        const chain: any = { eq: (k: string, val: unknown) => { where[k] = val; return chain; } };
+        chain.select = async () => {
+          if (h.raceWith) { h.metadata = h.raceWith; h.updatedAt = 't2'; h.raceWith = null; }
+          if (where.updated_at !== h.updatedAt) return { data: [], error: null };
+          h.updates.push([table, v]); h.metadata = v.metadata; h.updatedAt = `${h.updatedAt}+`;
+          return { data: [{ id: 'biz' }], error: null };
+        };
+        return chain;
+      };
+      q.maybeSingle = async () => ({ data: table === 'businesses' ? (h.own ? { id: 'biz', metadata: h.metadata, updated_at: h.updatedAt } : null) : null, error: null });
       return q;
     },
   }),
@@ -58,7 +72,7 @@ const json = (data: unknown, ok = true) => Promise.resolve({ ok, json: async () 
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear();
   h.business = { id: 'biz', bot_code: 'MAMA', address: '', subscription_tier: 'free', metadata: {} };
-  h.agreements = 0; h.paused = false; h.updates = []; h.own = true; h.metadata = { other: 1 };
+  h.agreements = 0; h.paused = false; h.updates = []; h.own = true; h.metadata = { other: 1 }; h.updatedAt = 't1'; h.raceWith = null;
   vi.stubGlobal('fetch', fetcher);
   fetcher.mockImplementation((url: string) => String(url).startsWith('/api/trial-credit') ? json({ phone_verified: false }) : json({ saved: true }));
 });
@@ -140,6 +154,16 @@ describe('#1193 checklist route (server-side skip state, Q9b = A)', () => {
     const [, update] = h.updates.find(([t]) => t === 'businesses') as [string, { metadata: any }];
     expect(update.metadata.other).toBe(1);
     expect(update.metadata.onboarding_checklist.skipped.address).toEqual(expect.any(String));
+  });
+
+  it('a concurrent metadata write between read and update is re-read and kept, not overwritten', async () => {
+    h.metadata = { other: 1, onboarding_checklist: { skipped: { plan: 'earlier' } } };
+    h.raceWith = { other: 1, time_format: '24h', onboarding_checklist: { skipped: { plan: 'earlier', features: 'other-tab' } } };
+    expect((await checklistRoute(req({ business_id: biz, item: 'address', action: 'skip' }))).status).toBe(200);
+    expect(h.updates).toHaveLength(1);
+    const saved = h.metadata as any;
+    expect(saved.time_format).toBe('24h');
+    expect(Object.keys(saved.onboarding_checklist.skipped).sort()).toEqual(['address', 'features', 'plan']);
   });
 
   it('stores "Email only" for the alerts item only', async () => {

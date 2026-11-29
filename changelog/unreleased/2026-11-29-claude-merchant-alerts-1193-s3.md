@@ -19,7 +19,7 @@
   - "Choose your plan": done on a paid plan.
   - "Fine-tune your features" and "Personalise your bot greeting": done only by Skip, because r5 gives no other done signal.
 
-  Each has its own Skip. Skips and "Email only" are stored on the server in `businesses.metadata.onboarding_checklist` (new owner-only route `app/api/onboarding/checklist/route.ts`, helpers `lib/onboarding/checklist.ts`), so they hold on every device. Skipped items are hidden and do not block "all complete". Businesses made through the WhatsApp-Flow onboarding see the same items.
+  Each has its own Skip. Skips and "Email only" are stored on the server in `businesses.metadata.onboarding_checklist` (new owner-only route `app/api/onboarding/checklist/route.ts`, which merges with a compare-and-swap on `businesses.updated_at` so a concurrent metadata write is re-read, never overwritten; helpers `lib/onboarding/checklist.ts`). After a save the dashboard layout is refreshed so Settings screens that save the whole metadata object keep the choice, so they hold on every device. Skipped items are hidden and do not block "all complete". Businesses made through the WhatsApp-Flow onboarding see the same items.
 - **Empty address on customer screens**: a code survey showed every customer-facing address display already hides an empty address (booking form, JSON-LD, calendar invites, bot "where" answers, FAQ, business knowledge, custom flows, Facebook profile). No code change was needed.
 - **Tests:**
   - `app/get-started/steps/__tests__/short-signup.test.tsx` (rendered wizard and real hook)
