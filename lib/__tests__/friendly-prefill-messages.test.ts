@@ -19,6 +19,9 @@ describe('prefillName', () => {
     expect(prefillName('Ada\n\r\t Party  \u0085x', 'f')).toBe('Ada Party x');
     expect(prefillName('   ', 'fallback')).toBe('fallback');
     expect(prefillName(null, 'fallback')).toBe('fallback');
+    expect(prefillName('Gl\u200bow\u202e Salon\u2066\ufeff', 'f')).toBe('Glow Salon');
+    expect(prefillName('Acme Co.', 'f')).toBe('Acme Co');
+    expect(prefillName('...', 'fallback')).toBe('fallback');
     expect(prefillName('x'.repeat(200), 'f')).toHaveLength(80);
   });
 });
@@ -63,6 +66,7 @@ describe('party / event RSVP', () => {
   it('builds the friendly sentence and parses it back', () => {
     const text = rsvpPrefillText("Ada's 30th", hex);
     expect(text).toBe(`Hi! I'd like to RSVP to Ada's 30th. (Ref: ${hex})`);
+    expect(rsvpPrefillText('Gala Night.', hex)).toBe(`Hi! I'd like to RSVP to Gala Night. (Ref: ${hex})`);
     expect(parseRsvpPrefill(text)).toBe(hex);
   });
   it('keeps the 24-character token unchanged and accepts the old "RSVP <token>" format', () => {

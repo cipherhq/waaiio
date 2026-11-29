@@ -21,9 +21,11 @@ const ALERT_CODE = /^[2-9A-HJKMNP-Z]{6}$/;
 const RSVP_TOKEN = /^[a-f0-9]{24}$/i;
 const FORM_TOKEN = /^[A-Za-z0-9_-]{8,20}$/;
 
-/** One line, no control or line-separator characters, bounded length. */
+/** One line, no control, line-separator or invisible formatting (zero-width, bidi) characters,
+ * no trailing full stop (the sentence adds its own), bounded length. */
 export function prefillName(value: unknown, fallback: string, max = 80): string {
-  const flat = String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  const flat = String(value ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\p{Cf}/gu, '')
+    .replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '');
   if (!flat) return fallback;
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 }

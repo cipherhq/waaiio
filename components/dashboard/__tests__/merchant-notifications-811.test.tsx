@@ -30,6 +30,15 @@ describe('merchant recipient management', () => {
     expect(screen.getByText(/Either option works/)).toBeTruthy();
     expect(fetcher.mock.calls.find(([,init])=>init.method==='POST')![1].body).toBe(JSON.stringify({business_id:'business-a',id:'r1'}));
   });
+  it('shows the friendly confirmation link (Owner 2026-11-29) to both the button and the QR', async () => {
+    const url = `https://wa.me/15551234567?text=${encodeURIComponent("Hi Waaiio! Please send Acme's sale, payment, appointment and booking alerts to this number. Reply STOP to unsubscribe. (Code: K7P2QX)")}`;
+    fetcher.mockImplementation((_url, init) => response(init.method === 'POST' ? {url,expires_at:'2099-01-01T00:00:00Z'} : payload()));
+    render(<MerchantNotificationRecipients businessId="business-a" />);
+    fireEvent.click(await screen.findByRole('button',{name:'Create confirmation link'}));
+    const link = await screen.findByRole('link',{name:'Open WhatsApp to confirm'});
+    expect(link.getAttribute('href')).toBe(url);
+    expect(screen.getByTestId('qr').getAttribute('data-value')).toBe(url);
+  });
   it('renders confirmed, disabled, removed statuses and saves per-recipient event preferences', async () => {
     fetcher.mockImplementation(() => response(payload([{...recipient,verified_at:'2026-01-01'}, {...recipient,id:'r2',label:'Owner',enabled:false}, {...recipient,id:'r3',label:'Old team',revoked_at:'2026-01-01'}])));
     render(<MerchantNotificationRecipients businessId="business-a" />);
