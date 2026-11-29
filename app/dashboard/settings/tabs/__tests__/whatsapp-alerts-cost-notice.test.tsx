@@ -63,6 +63,18 @@ describe('#1193 WhatsApp alerts card', () => {
     expect(await screen.findByText('Not charged yet — charging starts when messaging billing is switched on.')).toBeTruthy();
   });
 
+  it('Q18/F16: while alerts are temporarily unavailable, existing numbers can still be switched off (not resumed)', async () => {
+    serve({ available: false, active_whatsapp_numbers: 1, owner: { id: 'o', address: '+2348012345678', confirmed: true, stopped: false }, agreement: { price_minor: 1300, currency: 'NGN' } }, () => ({ off: true }));
+    card();
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off WhatsApp alerts for everyone' }));
+    await waitFor(() => expect(posts()[0].body).toEqual({ business_id: 'biz', action: 'off' }));
+    cleanup(); fetcher.mockReset();
+    serve({ available: false, active_whatsapp_numbers: 1, paused: true });
+    card();
+    await screen.findByText(/WhatsApp alerts aren.t available/);
+    expect(screen.queryByRole('button', { name: 'Turn WhatsApp alerts back on for your team' })).toBeNull();
+  });
+
   it('F34/W13: no shared Waaiio number → email only, no switch', async () => {
     serve({ available: false });
     card();

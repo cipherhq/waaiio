@@ -160,10 +160,11 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
         </div>
       )}
 
-      {!unavailable && !on && !editing && (status?.active_whatsapp_numbers ?? 0) > 0 && (
+      {(unavailable || (!on && !editing)) && (status?.active_whatsapp_numbers ?? 0) > 0 && !(unavailable && status?.paused) && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {/* Q18: one switch for everyone, also when only staff numbers are set up. */}
-          {status?.paused
+          {/* Q18: one switch for everyone, also when only staff numbers are set up, and while alerts
+              are temporarily unavailable (switching off is always allowed; resuming is not). */}
+          {status?.paused && !unavailable
             ? <button type="button" className={buttonClass} disabled={busy} onClick={() => void resume()}>Turn WhatsApp alerts back on for your team</button>
             : <button type="button" className={buttonClass} disabled={busy} onClick={() => void switchOff()}>Turn off WhatsApp alerts for everyone</button>}
         </div>
