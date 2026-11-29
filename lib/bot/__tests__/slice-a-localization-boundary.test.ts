@@ -357,8 +357,8 @@ describe('Slice A — real FlowExecutor language-switch + outbound behavior', ()
     // Session must NOT have _detected_language='fr'
     expect(session.session_data._detected_language).toBeUndefined();
 
-    // Must send a safe "not available" message
-    expect(sender.hasMessageContaining('not available')).toBe(true);
+    // Must send a safe refusal (Owner 2026-11-29 wording: names the business, never its plan)
+    expect(sender.hasMessageContaining('only replies in English for now')).toBe(true);
 
     // Must re-prompt the current step after rejection
     expect(testStep.prompt).toHaveBeenCalled();
