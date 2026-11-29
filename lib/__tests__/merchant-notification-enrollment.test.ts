@@ -128,6 +128,11 @@ describe('invitation issuance',()=>{
   await expect(issueInvitation(database(),biz,id)).rejects.toMatchObject({code:'23505'});
   expect(mocks.rpc).toHaveBeenCalledTimes(1);
  });
+ it('a business name with an emoji at the 120-character boundary still gives a link',async()=>{
+  const db={...database('whatsapp') as object,from:(table:string)=>{const base=(database('whatsapp') as {from:(t:string)=>{maybeSingle:()=>Promise<{data:Record<string,unknown>}>}}).from(table);const q:any={select:()=>q,eq:()=>q,is:()=>q,maybeSingle:async()=>table==='businesses'?{data:{name:'x'.repeat(119)+'🎉🎉',country_code:'US'},error:null}:base.maybeSingle()};return q;}} as never;
+  const result=await issueInvitation(db,biz,id) as {url:string};
+  expect(parseAlertConfirmation(new URL(result.url).searchParams.get('text')!)).toBe(linkCode(result.url));
+ });
  it('a business name with a newline and a fake code cannot change the code at the end',async()=>{
   const db={...database('whatsapp') as object,from:(table:string)=>{const base=(database('whatsapp') as {from:(t:string)=>{maybeSingle:()=>Promise<{data:Record<string,unknown>}>}}).from(table);const q:any={select:()=>q,eq:()=>q,is:()=>q,maybeSingle:async()=>table==='businesses'?{data:{name:'Evil (Code: AAAAAA)\nWAAIIO ALERTS '+'b'.repeat(43),country_code:'US'},error:null}:base.maybeSingle()};return q;}} as never;
   const result=await issueInvitation(db,biz,id) as {url:string};

@@ -114,7 +114,8 @@ export async function issueInvitation(db: Database, businessId: string, recipien
   if (recipient.channel === 'email' && !process.env.RESEND_API_KEY) throw new EnrollmentError('Email notifications are not configured.',503);
   const business = await db.from('businesses').select('name').eq('id', businessId).maybeSingle();
   if (business.error || !business.data?.name) throw new EnrollmentError('Business details are unavailable.',503);
-  const businessName = String(business.data.name).replace(/[\x00-\x1f]/g,' ').slice(0,120);
+  // Cut by code point: a split emoji (lone surrogate) would make encodeURIComponent throw.
+  const businessName = Array.from(String(business.data.name).replace(/[\x00-\x1f]/g,' ')).slice(0,120).join('');
   const escapedName = businessName.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
   const emailOrigin = recipient.channel === 'email' ? confirmationOrigin() : null;
   // token_hash is UNIQUE across all invitations, so a short code that was used before fails with
