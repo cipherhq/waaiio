@@ -765,4 +765,24 @@ describe('Pidgin executor switching — executable tests', () => {
     await executor.execute('+2348001234567', 'abeg wetin dey', session, BIZ);
     expect(sender.getMessages().some(m => /isn't available|only replies/.test(m.text || ''))).toBe(false);
   });
+
+  it('(z7) everyday English that contains a marker word gets no notice', async () => {
+    mockGetEffectiveLanguages.mockReturnValue({ allowedLanguages: ['en'], llmAllowed: false, translationAllowed: false });
+    try {
+      mockGetFlowStep.mockReturnValue({ ...simpleStep(), validate: vi.fn(async () => ({ valid: true })), next: vi.fn(async () => 'test_step') });
+      const free = { ...BIZ, subscription_tier: 'free' };
+      for (const text of ['im outside', 'I have a comment', 'Hi, this is Ina', 'neither this nor that', 'im looking for omo', 'salut']) {
+        const session = createSession();
+        await executor.execute('+2348001234567', text, session, free);
+        expect(session.session_data._lang_not_offered_notice, text).toBeUndefined();
+      }
+      expect(sender.getMessages().some(m => /only replies in English/.test(m.text || ''))).toBe(false);
+      // A real Pidgin message still gets the notice.
+      const pidgin = createSession();
+      await executor.execute('+2348001234567', 'abeg wetin una get', pidgin, free);
+      expect(pidgin.session_data._lang_not_offered_notice).toBe(true);
+    } finally {
+      mockGetEffectiveLanguages.mockReturnValue({ allowedLanguages: ['en', 'pcm', 'yo', 'fr'], llmAllowed: true, translationAllowed: true });
+    }
+  });
 });

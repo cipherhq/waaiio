@@ -29,7 +29,7 @@ import { getCategoryLabels } from '@/lib/categoryConfig';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseSmartIntent, parseSmartIntentHybrid, matchServiceFromKeywords, buildAcknowledgment } from './smart-intent';
 import { translateBotResponse, detectLanguage, getLanguageName, type TranslationContext, type TranslateOptions } from './translate';
-import { CHANGE_LANGUAGE_POSTBACK, offeredLanguages, notOfferedNotice } from './language-offer';
+import { CHANGE_LANGUAGE_POSTBACK, offeredLanguages, notOfferedNotice, saveBusinessLanguage } from './language-offer';
 import { getEffectiveLanguages } from './language-policy';
 import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
@@ -3473,6 +3473,8 @@ export class BotService {
         await this.supabase.from('bot_sessions')
           .update({ session_data: updatedData })
           .eq('id', session.id);
+        // Owner 2026-11-29: accepting the offer is a switch, so it sticks here.
+        await saveBusinessLanguage(this.supabase as never, session.business_id, from, pendingLang);
         const confirmMsg = await translateBotResponse(`Great! I'll respond in ${langName} from now on.`, pendingLang, confirmEntitlement);
         await this.sendText(from, confirmMsg);
       } else {
@@ -3483,6 +3485,7 @@ export class BotService {
         await this.supabase.from('bot_sessions')
           .update({ session_data: updatedData })
           .eq('id', session.id);
+        await saveBusinessLanguage(this.supabase as never, session.business_id, from, 'en');
         await this.sendText(from, 'No problem! I\'ll keep responding in English.');
       }
       return;

@@ -6,8 +6,11 @@
  * offer, and never mentions the business's plan.
  */
 import { CERTIFIED_LANGUAGES, getLanguageName } from './languages';
+import { detectLanguageDeterministic } from './language-detect';
 import { fillFlowCopy } from './flows/flow-localization';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LanguageEntitlement } from './language-policy';
+import { logger } from '@/lib/logger';
 
 /** Main-menu row that opens the language picker (handled in bot.service). */
 export const CHANGE_LANGUAGE_POSTBACK = 'change_language';
@@ -47,4 +50,43 @@ export function notOfferedNotice(params: {
     businessName,
     languages: listNames(offered),
   });
+}
+
+/**
+ * Marker words that are also everyday English ("im outside", "I have a
+ * comment", the name "Ina"). Ignored when deciding whether to send the
+ * not-offered notice, so an English message never triggers it; the shared
+ * detector itself is unchanged.
+ */
+const ENGLISH_LOOKALIKES = /\b(im|dem|sha|dis|dat|nor|una|ina|comment|salut|abi|sef|oga|bros|omo)\b/gi;
+
+/** The language a message is clearly written in, or null (English or unsure). */
+export function clearlyWrittenIn(text: string): string | null {
+  return detectLanguageDeterministic(text.replace(ENGLISH_LOOKALIKES, ' '));
+}
+
+/**
+ * Save the customer's reply language for one business (customer_profiles,
+ * the row the first-visit picker writes), so the next visit opens in it.
+ * Owner 2026-11-29: any switch sticks. Non-fatal: the switch for this chat
+ * has already happened.
+ */
+export async function saveBusinessLanguage(
+  supabase: SupabaseClient,
+  businessId: string | null | undefined,
+  from: string,
+  language: string,
+): Promise<void> {
+  if (!businessId) return;
+  try {
+    const phone = from.startsWith('+') ? from : `+${from}`;
+    const { error } = await supabase.from('customer_profiles').upsert({
+      business_id: businessId,
+      phone,
+      preferred_language: language,
+    }, { onConflict: 'business_id,phone' });
+    if (error) logger.warn('[LANGUAGE] customer_profiles preferred_language upsert failed:', error.message);
+  } catch (err) {
+    logger.warn('[LANGUAGE] customer_profiles preferred_language upsert failed:', err);
+  }
 }

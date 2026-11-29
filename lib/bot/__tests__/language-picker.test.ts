@@ -169,7 +169,8 @@ function createTableMock(config: {
     // Override insert: it captures the data AND returns a chain whose .select().single()
     // returns a synthetic session object built from the inserted data.
     chain.insert = vi.fn((data: Record<string, unknown>) => {
-      insertTracker.push({ table: 'bot_sessions', data });
+      // A copy: the bot later changes the same object, so a copy shows what was first written.
+      insertTracker.push({ table: 'bot_sessions', data: structuredClone(data) });
       const syntheticSession = {
         id: 'session-new-' + Math.random().toString(36).slice(2, 8),
         ...data,
@@ -1760,5 +1761,43 @@ describe('Per-business saved language wins over the customer-wide preference', (
     expect(texts.some(t => /previously chose/i.test(t))).toBe(false);
     const sessionInsert = insertTracker.find(i => i.table === 'bot_sessions');
     expect((sessionInsert!.data.session_data as Record<string, unknown>)._detected_language).toBe('en');
+  });
+});
+
+describe('Accepting or declining a language offer sticks for this business', () => {
+  function offeredSession() {
+    return {
+      id: 'session-offer', user_id: null, phone: PHONE, business_id: BIZ_ID,
+      current_step: 'select_capability', session_data: { _pending_language: 'pcm', _pending_language_source: 'remembered' },
+      status: 'active', version: 1,
+    };
+  }
+
+  it('"Yes, Pidgin" saves Pidgin for this business', async () => {
+    const upsertTracker: Array<{ table: string; data: unknown }> = [];
+    const supabase = createTableMock({
+      activeSession: offeredSession(),
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      upsertTracker,
+    });
+    const bot = new BotService(supabase, createCaptureSender(), createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'lang_yes', 'interactive', undefined, BIZ_ID);
+    expect(upsertTracker.filter(u => u.table === 'customer_profiles').map(u => (u.data as Record<string, unknown>).preferred_language)).toEqual(['pcm']);
+  });
+
+  it('"English is fine" saves English for this business', async () => {
+    const upsertTracker: Array<{ table: string; data: unknown }> = [];
+    const supabase = createTableMock({
+      activeSession: offeredSession(),
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      upsertTracker,
+    });
+    const bot = new BotService(supabase, createCaptureSender(), createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'lang_no', 'interactive', undefined, BIZ_ID);
+    expect(upsertTracker.filter(u => u.table === 'customer_profiles').map(u => (u.data as Record<string, unknown>).preferred_language)).toEqual(['en']);
   });
 });
