@@ -76,6 +76,14 @@ describe('WhatsApp title hint preview matches the bot list row', () => {
     expect(title).toBe(previewTitle(LONG, 24, 'word'));
   });
 
+  it('ticket type list (events page add and edit, cut="word")', async () => {
+    const step = ticketingFlow.steps.find(s => s.id === 'select_ticket_type')!;
+    const types = [{ id: 'tt1', name: LONG, price: 1000, total_tickets: 10, tickets_sold: 0, sort_order: 0, is_active: true },
+      { id: 'tt2', name: 'Regular', price: 500, total_tickets: 10, tickets_sold: 0, sort_order: 1, is_active: true }];
+    const title = firstRowTitle(await step.prompt(ctxWith({}, { event_id: 'e1', _ticket_types: types })));
+    expect(title).toBe(previewTitle(LONG, 24, 'word'));
+  });
+
   it('product list (product form and weekly menu dish, cut="word")', async () => {
     const step = orderingFlow.steps.find(s => s.id === 'browse_catalog')!;
     const product = { id: 'p1', name: LONG, price: 2500, is_available: true, has_variants: false, track_inventory: false, category: null };

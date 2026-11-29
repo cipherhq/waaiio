@@ -834,7 +834,6 @@ export default function EventsPage() {
                     aria-describedby="new-ticket-type-hint"
                     className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100"
                   />
-                  <WhatsAppTitleHint id="new-ticket-type-hint" value={newTypeName} />
                 </div>
                 <div className="w-24">
                   <input
@@ -865,6 +864,7 @@ export default function EventsPage() {
                   Add
                 </button>
               </div>
+              <WhatsAppTitleHint id="new-ticket-type-hint" value={newTypeName} />
             </div>
           </div>
 
