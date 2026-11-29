@@ -12,21 +12,35 @@ import { BotService } from '@/lib/bot/bot.service';
 const biz={id:'business',name:'Host',slug:'host',category:'events',flow_type:'ticketing',subscription_tier:'business',metadata:{},country_code:'US'};
 const party={id:'party',name:'Party',date:'2027-01-01',allow_plus_ones:false,ask_dietary:false,question_definitions:[{id:'access',label:'Access?',type:'yes_no',required:true}],question_revision:1,businesses:biz};
 function harness(phone='15551234567') {
- const calls:Record<string,unknown>[]=[]; const updates:string[]=[];
+ const calls:Record<string,unknown>[]=[]; const updates:string[]=[]; const eqs:[string,string,unknown][]=[];
  const sender={sendText:vi.fn().mockResolvedValue({success:true}),bindBusiness:vi.fn()};
  const rpc=vi.fn().mockResolvedValue({data:{status:'maybe'},error:null});
  const db={rpc,from:(table:string)=>{
    const filters:Record<string,unknown>={}; let columns=''; let inserted:Record<string,unknown>|undefined;
    const data=()=> table==='platform_settings'?{value:false}:table==='bot_sessions'?(inserted?{id:'session',version:0,...inserted}:null):table==='event_invites'?(filters.event_id?null:{id:'00000000-0000-4000-a489-000000000007',party_id:'party',business_id:'business',guest_phone:phone,invite_token:'a'.repeat(24),status:'maybe',plus_ones:0,custom_answers:{},parties:party}):null;
-   const q:any={select:(s:string)=>{columns=s;return q;},eq:(k:string,v:unknown)=>{filters[k]=v;return q;},not:(k:string)=>{filters[k]=true;return q;},or:()=>q,in:()=>q,order:()=>q,limit:()=>q,gte:()=>q,lt:(k:string,v:unknown)=>{filters[k]=v;return q;},is:()=>q,update:()=>{updates.push(table);return q;},insert:(v:Record<string,unknown>)=>{inserted=v;calls.push(v);return q;},single:async()=>({data:data(),error:null}),maybeSingle:async()=>({data:data(),error:null}),then:(resolve:(v:unknown)=>unknown)=>Promise.resolve({data:data(),error:null}).then(resolve)};
+   const q:any={select:(s:string)=>{columns=s;return q;},eq:(k:string,v:unknown)=>{filters[k]=v;eqs.push([table,k,v]);return q;},not:(k:string)=>{filters[k]=true;return q;},or:()=>q,in:()=>q,order:()=>q,limit:()=>q,gte:()=>q,lt:(k:string,v:unknown)=>{filters[k]=v;return q;},is:()=>q,update:()=>{updates.push(table);return q;},insert:(v:Record<string,unknown>)=>{inserted=v;calls.push(v);return q;},single:async()=>({data:data(),error:null}),maybeSingle:async()=>({data:data(),error:null}),then:(resolve:(v:unknown)=>unknown)=>Promise.resolve({data:data(),error:null}).then(resolve)};
    return q;
  }};
  const intelligence={isTimedOut:()=>({timedOut:false}),containsProfanity:()=>false};
  const bot=new BotService(db as never,sender as never,{} as never,intelligence as never);
- return {bot,sender,rpc,calls,updates};
+ return {bot,sender,rpc,calls,updates,eqs};
 }
 beforeEach(()=>vi.clearAllMocks());
 describe('real BotService Party RSVP entry',()=>{
+ // Owner decision 2026-11-29 "Friendly + code at end": the RSVP page link now pre-fills a sentence.
+ it.each([
+  ['friendly link text',`Hi! I'd like to RSVP to Party. (Ref: ${'a'.repeat(24)})`],
+  ['old link text',`RSVP ${'a'.repeat(24)}`],
+ ])('%s starts the RSVP flow for exactly that invite token and the sender phone',async(_label,text)=>{
+   const h=harness(); await h.bot.handleMessage('15551234567',text,'text');
+   expect(h.eqs).toContainEqual(['event_invites','invite_token','a'.repeat(24)]);
+   expect(h.calls[0]).toMatchObject({business_id:'business',current_step:'rsvp_welcome',session_data:{rsvp_token:'a'.repeat(24),rsvp_party_id:'party'}});
+   expect(mocks.execute).toHaveBeenCalledTimes(1);
+ });
+ it('a fake ref inside the party name is ignored; only the final ref is looked up',async()=>{
+   const h=harness(); await h.bot.handleMessage('15551234567',`Hi! I'd like to RSVP to Party (Ref: ${'b'.repeat(24)}). (Ref: ${'a'.repeat(24)})`,'text');
+   expect(h.eqs.filter(e=>e[1]==='invite_token').map(e=>e[2])).toEqual(['a'.repeat(24),'a'.repeat(24)]);
+ });
  it('rejects mismatched sender before shared completion or session creation',async()=>{
    const h=harness('15559999999'); await h.bot.handleMessage('15551234567','rsvp_yes_00000000-0000-4000-a489-000000000007','text');
    expect(h.rpc.mock.calls.filter((call: unknown[]) => call[0] !== 'record_customer_inbound')).toEqual([]); expect(h.calls).toHaveLength(0); expect(mocks.execute).not.toHaveBeenCalled();

@@ -102,7 +102,9 @@ describe('#591 real owner/public HTTP routes with external egress mocked', () =>
     const result = await status(new NextRequest(`https://example.test/api/forms/native-flow/status?businessId=${biz}&formId=${form}`));
     expect(await result.json()).toMatchObject({ published: true, token: 'abcdefgh' });
     const redirect = await link(new Request('https://example.test'), { params: Promise.resolve({ token: 'abcdefgh' }) });
-    expect(redirect.status).toBe(302); expect(redirect.headers.get('location')).toBe('https://wa.me/12404712139?text=waaiio_form%3Aabcdefgh');
+    expect(redirect.status).toBe(302); const location = new URL(redirect.headers.get('location')!);
+    expect(location.origin + location.pathname).toBe('https://wa.me/12404712139');
+    expect(location.searchParams.get('text')).toBe("Hi! I'd like to fill in Church signup. (Ref: abcdefgh)");
     m.db.tables.forms[0].title = 'Edited';
     expect((await link(new Request('https://example.test'), { params: Promise.resolve({ token: 'abcdefgh' }) })).status).toBe(404);
   });
@@ -132,6 +134,11 @@ describe('#591 actual signature-verified Meta HTTP entry', () => {
     m.rpc.mockImplementation(async (...args) => args[0] === 'complete_webhook_event' ? {data:null,error:{message:'Unavailable'}} : original(...args));
     expect((await webhook(inbound({text:{body:'waaiio_form:abcdefgh'}}))).status).toBe(503);
     expect((await webhook(inbound({text:{body:'waaiio_form:abcdefgh'}}))).status).toBe(503);
+    expect(m.sendFlow).toHaveBeenCalledTimes(1);
+  });
+  it('friendly link text "Hi! I\'d like to fill in … (Ref: token)" opens the same form through the signed webhook', async () => {
+    seedPublication();
+    await webhook(inbound({text:{body:"Hi! I'd like to fill in Church signup. (Ref: abcdefgh)"}}));
     expect(m.sendFlow).toHaveBeenCalledTimes(1);
   });
   it('captures a signed nfm_reply before acknowledgement and does not acknowledge its duplicate', async () => {

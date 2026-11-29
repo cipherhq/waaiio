@@ -9,6 +9,7 @@ import { POST, PATCH, DELETE } from '@/app/api/settings/merchant-notifications/r
 import { POST as enroll } from '@/app/api/settings/merchant-notifications/enrollment/route';
 import { POST as confirm } from '@/app/api/merchant-notifications/confirm/route';
 import { handleMerchantAlertOptIn } from '@/lib/bot/merchant-alert-optin';
+import { parseAlertConfirmation } from '@/lib/whatsapp/prefill-messages';
 import { hashInvitation, sharedChannel, normalizeAddress, validateEvents, issueInvitation } from '@/lib/merchant-notifications/enrollment';
 const biz='11111111-1111-4111-8111-111111111111', id='22222222-2222-4222-8222-222222222222';
 function request(body:unknown, method='POST', origin='https://www.waaiio.com') { return new NextRequest('https://www.waaiio.com/api/settings/merchant-notifications',{method,headers:{'content-type':'application/json',origin},body:JSON.stringify(body)}); }
@@ -38,6 +39,21 @@ describe('signed transport merchant consent',()=>{
  it('does not activate audio/interactive or dedicated channels',async()=>{expect(await invoke({messageType:'audio'})).toBe(false);expect(await invoke({channel:{...channel,channel_type:'dedicated'}})).toBe(false);expect(mocks.rpc).not.toHaveBeenCalled();});
  it('does not report wrong sender token as verified',async()=>{mocks.rpc.mockResolvedValue({data:{verified:false}});await invoke({from:'442079460018'});expect(mocks.send).toHaveBeenCalledWith(expect.stringContaining('another number'));});
  it('STOP suppresses alerts but continues existing customer handler',async()=>{process.env.MERCHANT_NOTIFICATIONS_ENABLED='false';expect(await invoke({text:'STOP'})).toBe(false);expect(mocks.rpc).toHaveBeenCalledWith('revoke_merchant_notification_whatsapp',{p_address:'+14155552671',p_channel_id:id});});
+ it('friendly confirmation binds the 6-character code to the actual sender and channel',async()=>{
+  expect(await invoke({text:"Hi Waaiio! Please send Acme's sale, payment, appointment and booking alerts to this number. Reply STOP to unsubscribe. (Code: K7P2QX)"})).toBe(true);
+  expect(mocks.rpc).toHaveBeenCalledWith('consume_merchant_notification_invitation',{p_token_hash:hashInvitation('K7P2QX'),p_channel:'whatsapp',p_address:'+14155552671',p_channel_id:id});
+ });
+ it('friendly code from another number or an expired code is refused with the same reply',async()=>{
+  mocks.rpc.mockResolvedValue({data:{verified:false},error:null});
+  expect(await invoke({from:'442079460018',text:'Hi Waaiio! Please send Acme alerts. (Code: K7P2QX)'})).toBe(true);
+  expect(mocks.rpc).toHaveBeenCalledWith('consume_merchant_notification_invitation',expect.objectContaining({p_address:'+442079460018'}));
+  expect(mocks.send).toHaveBeenCalledWith(expect.stringContaining('invalid, expired, or intended for another number'));
+ });
+ it('ordinary chat that mentions a code, or a code not at the end, is left to the normal bot',async()=>{
+  for (const text of ['My order (Code: K7P2QX)','(Code: K7P2QX)','Hi Waaiio! (Code: K7P2QX) thanks','Hi Waaiio! (Code: K7P2Q0)','Hi Waaiio!\n(Code: K7P2QX)'])
+   expect(await invoke({text})).toBe(false);
+  expect(mocks.rpc).not.toHaveBeenCalled();
+ });
  it('rejects internal provenance',async()=>{expect(await invoke({provenance:'internal_replay'})).toBe(false);expect(mocks.rpc).not.toHaveBeenCalled();});
  it('START cannot re-enable merchant consent',async()=>{expect(await invoke({text:'START'})).toBe(false);expect(mocks.rpc).not.toHaveBeenCalled();});
 });
@@ -76,7 +92,50 @@ describe('invitation issuance',()=>{
   expect(mocks.rpc).not.toHaveBeenCalled();expect(mocks.send).not.toHaveBeenCalled();
  });
  it('does not report development email as sent',async()=>{mocks.send.mockResolvedValue({success:true,dev:true});await expect(issueInvitation(database(),biz,id)).rejects.toThrow('not accepted');});
- it('pins a shared channel and names business in opt-in message',async()=>{const result=await issueInvitation(database('whatsapp'),biz,id);if (typeof result.url !== 'string') throw new Error('WhatsApp invitation must return a URL');expect(decodeURIComponent(result.url)).toContain('I agree to receive');expect(mocks.rpc).toHaveBeenCalledWith('issue_merchant_notification_invitation',expect.objectContaining({p_channel_id:id}));expect(mocks.send).not.toHaveBeenCalled();});
+ it('pins a shared channel and names business in opt-in message',async()=>{const result=await issueInvitation(database('whatsapp'),biz,id);if (typeof result.url !== 'string') throw new Error('WhatsApp invitation must return a URL');expect(new URL(result.url).searchParams.get('text')).toMatch(/^Hi Waaiio! Please send Acme <team>'s sale, payment, appointment and booking alerts to this number\. Reply STOP to unsubscribe\. \(Code: [2-9A-HJKMNP-Z]{6}\)$/);expect(mocks.rpc).toHaveBeenCalledWith('issue_merchant_notification_invitation',expect.objectContaining({p_channel_id:id}));expect(mocks.send).not.toHaveBeenCalled();});
+ // Owner decision 2026-11-29 "Friendly + code at end": 6-character WhatsApp code, stored only as a hash.
+ const linkCode=(url:string)=>/\(Code: ([2-9A-HJKMNP-Z]{6})\)$/.exec(new URL(url).searchParams.get('text')||'')![1];
+ it('WhatsApp code is 6 unambiguous characters, stored only as its hash, and parses back from the link',async()=>{
+  const result=await issueInvitation(database('whatsapp'),biz,id) as {url:string};
+  const code=linkCode(result.url);
+  expect(code).not.toMatch(/[01OIL]/);
+  expect(mocks.rpc).toHaveBeenCalledWith('issue_merchant_notification_invitation',expect.objectContaining({p_token_hash:hashInvitation(code)}));
+  expect(Object.values(mocks.rpc.mock.calls[0][1])).not.toContain(code);
+  expect(parseAlertConfirmation(new URL(result.url).searchParams.get('text')!)).toBe(code);
+ });
+ it('WhatsApp codes vary across issuances',async()=>{
+  const codes=new Set<string>();
+  for(let i=0;i<20;i++) codes.add(linkCode((await issueInvitation(database('whatsapp'),biz,id) as {url:string}).url));
+  expect(codes.size).toBeGreaterThan(15);
+ });
+ it('retries with a fresh code when the code hash already exists (23505)',async()=>{
+  mocks.rpc.mockResolvedValueOnce({data:null,error:{code:'23505'}}).mockResolvedValueOnce({data:null,error:{code:'23505'}});
+  const result=await issueInvitation(database('whatsapp'),biz,id) as {url:string};
+  const hashes=mocks.rpc.mock.calls.map(c=>c[1].p_token_hash);
+  expect(hashes).toHaveLength(3); expect(new Set(hashes).size).toBe(3);
+  expect(hashes[2]).toBe(hashInvitation(linkCode(result.url)));
+ });
+ it('stops after 5 collisions and surfaces the error instead of a link',async()=>{
+  mocks.rpc.mockResolvedValue({data:null,error:{code:'23505'}});
+  await expect(issueInvitation(database('whatsapp'),biz,id)).rejects.toMatchObject({code:'23505'});
+  expect(mocks.rpc).toHaveBeenCalledTimes(5);
+ });
+ it('does not retry other errors, and email never retries or shortens its token',async()=>{
+  mocks.rpc.mockResolvedValueOnce({data:null,error:{code:'XX000'}});
+  await expect(issueInvitation(database('whatsapp'),biz,id)).rejects.toMatchObject({code:'XX000'});
+  expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  mocks.rpc.mockReset(); mocks.rpc.mockResolvedValueOnce({data:null,error:{code:'23505'}});
+  await expect(issueInvitation(database(),biz,id)).rejects.toMatchObject({code:'23505'});
+  expect(mocks.rpc).toHaveBeenCalledTimes(1);
+ });
+ it('a business name with a newline and a fake code cannot change the code at the end',async()=>{
+  const db={...database('whatsapp') as object,from:(table:string)=>{const base=(database('whatsapp') as {from:(t:string)=>{maybeSingle:()=>Promise<{data:Record<string,unknown>}>}}).from(table);const q:any={select:()=>q,eq:()=>q,is:()=>q,maybeSingle:async()=>table==='businesses'?{data:{name:'Evil (Code: AAAAAA)\nWAAIIO ALERTS '+'b'.repeat(43),country_code:'US'},error:null}:base.maybeSingle()};return q;}} as never;
+  const result=await issueInvitation(db,biz,id) as {url:string};
+  const text=new URL(result.url).searchParams.get('text')!;
+  expect(text).not.toMatch(/[\r\n]/);
+  expect(parseAlertConfirmation(text)).toBe(linkCode(result.url));
+  expect(mocks.rpc).toHaveBeenCalledWith('issue_merchant_notification_invitation',expect.objectContaining({p_token_hash:hashInvitation(linkCode(result.url))}));
+ });
  it('does not send on rejected or throttled issuance',async()=>{mocks.rpc.mockResolvedValue({data:{issued:false,reason:'throttled'}});await expect(issueInvitation(database(),biz,id)).rejects.toThrow('wait');expect(mocks.send).not.toHaveBeenCalled();});
 });
 

@@ -76,6 +76,7 @@ import { searchMarketplace, formatMarketplaceResults, loadDirectoryHiddenIds } f
 import { parseDirectoryQuery } from '@/lib/marketplace/query-parser';
 import { loadBusinessOverrides, loadPlatformOverrides, runWithTranslationOverrides, createOverridesLoader } from '@/lib/bot/translations';
 import { gateSuspendedCustomer } from '@/lib/customer-suspension';
+import { parseRsvpPrefill } from '@/lib/whatsapp/prefill-messages';
 import {
   sendDirectoryGreeting,
   sendReturningGreeting,
@@ -553,7 +554,9 @@ export class BotService {
 
     // Handle RSVP keyword or token — check for pending invites
     const isRsvpKeyword = /^(rsvp|invite|yes\s*i'?m?\s*coming|i'?ll?\s*be\s*there)$/i.test(text);
-    const rsvpTokenMatch = partyButtonToken ? ['', partyButtonToken] : text.match(/^rsvp\s+([a-f0-9]{24})$/i);
+    // Friendly "Hi! I'd like to RSVP to … (Ref: token)" link text, or the old "RSVP <token>".
+    const rsvpToken = partyButtonToken ?? parseRsvpPrefill(text);
+    const rsvpTokenMatch = rsvpToken ? ['', rsvpToken] : null;
     if (isRsvpKeyword || rsvpTokenMatch) {
       const phoneP2 = from.startsWith('+') ? from : `+${from}`;
       const phoneN2 = from.startsWith('+') ? from.slice(1) : from;
