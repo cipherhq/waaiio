@@ -66,6 +66,7 @@ const NOT_CUSTOMERS = [
   'lib/bot/handlers/chat-handoff.ts',
   'lib/merchant-notifications/delivery.ts',
   'lib/merchant-notifications/enrollment.ts',
+  'lib/merchant-notifications/alert-notices.ts',
   'lib/messaging/low-balance-alerts.ts',
   'lib/messaging/spend-cap-alerts.ts',
   'app/api/admin/onboarding/[id]/route.ts',
