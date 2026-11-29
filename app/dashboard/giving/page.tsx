@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/dashboard/PageHeader';
 import { PAGE_TOOLTIPS } from '@/lib/tooltips';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { buildGivingCategoryLink } from '@/lib/giving-category-link';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 
 interface GivingCategory {
@@ -175,8 +176,9 @@ export default function GivingPage() {
         <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5 space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category Name *</label>
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g., Tithe, Offering, Building Fund"
+            <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g., Tithe, Offering, Building Fund" aria-describedby="giving-name-hint"
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100" />
+            <WhatsAppTitleHint id="giving-name-hint" value={name} />
           </div>
 
           <div>

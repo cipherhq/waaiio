@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { WEEKDAY_SHORT } from '@/lib/products/availability';
 import { CLIENT_IMAGE_ACCEPT, ImagePrepError, prepareImageForUpload } from '@/lib/ai-setup/client-image';
 import type { ViewMode } from './types';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 /**
  * "Upload this week's menu" (Owner decisions 2026-11-23, M556). Ace reads the
@@ -263,7 +264,7 @@ export default function WeeklyMenuUpload({ businessId, curr, setView, onSaved }:
                     <div key={d.key} className="space-y-2 border-t border-gray-100 pt-3 first:border-0 first:pt-0 dark:border-gray-700">
                       <div className="flex items-center gap-2">
                         <input value={d.name} onChange={e => update(d.key, { name: e.target.value })} maxLength={200}
-                          placeholder="Dish name" aria-label="Dish name" aria-invalid={!d.name.trim()}
+                          placeholder="Dish name" aria-label="Dish name" aria-invalid={!d.name.trim()} aria-describedby={`dish-name-hint-${d.key}`}
                           className="flex-1 rounded border border-gray-200 px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100" />
                         <span className="text-sm text-gray-500" aria-hidden="true">{curr}</span>
                         <input type="number" min={0} value={d.price ?? ''} onChange={e => update(d.key, { price: e.target.value === '' || Number(e.target.value) < 0 ? null : Number(e.target.value) })}
@@ -273,6 +274,7 @@ export default function WeeklyMenuUpload({ businessId, curr, setView, onSaved }:
                           <svg aria-hidden="true" className="mx-auto h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                         </button>
                       </div>
+                      <WhatsAppTitleHint id={`dish-name-hint-${d.key}`} value={d.name} />
                       <div role="group" aria-label={`Days for ${d.name || 'dish'}`} className="flex flex-wrap gap-1">
                         <button type="button" aria-pressed={d.days.length === 0} data-chip={`${d.key}-0`} onClick={() => update(d.key, { days: [] })} className={chip(d.days.length === 0)}>Always available</button>
                         {WEEKDAY_SHORT.map((day, i) => (
