@@ -49,7 +49,8 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [number, setNumber] = useState('');
-  const [agreed, setAgreed] = useState(false);
+  // The tick is stored with the price shown when it was ticked (S9) and only counts while it is live.
+  const [agreedAt, setAgreedAt] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [link, setLink] = useState<string | null>(null);
 
@@ -68,8 +69,9 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   }, [businessId]);
 
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, [load]);
-  // A tick agrees to the price shown when it was ticked: a new live price clears it (S9).
-  useEffect(() => { setAgreed(false); }, [status?.price?.cost_minor, status?.price?.currency]);
+  const priceKey = status?.price ? `${status.price.currency}:${status.price.cost_minor}` : '';
+  const agreed = !!priceKey && agreedAt === priceKey;
+  const setAgreed = (value: boolean) => setAgreedAt(value ? priceKey : null);
 
   async function act(operation: () => Promise<void>) {
     if (busyRef.current) return; // a double click makes one request (one agreement)

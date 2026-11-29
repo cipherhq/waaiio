@@ -72,11 +72,15 @@ function RecipientManager({ businessId }: { businessId: string }) {
   const [events, setEvents] = useState<Event[]>(eventTypes);
   const [invitations, setInvitations] = useState<Record<string, Invitation>>({});
   const [price, setPrice] = useState<{ cost_minor: number; currency: string } | null>(null);
-  const [agreed, setAgreed] = useState(false);
+  // A tick agrees to the price shown when it was ticked (S9): it is stored with that price and only
+  // counts (and renders checked) while that price is still the live price.
+  const [agreedAt, setAgreedAt] = useState<string | null>(null);
   const [agreements, setAgreements] = useState<Record<string, { price_minor: number; currency: string }>>({});
-  const [reconfirmTicks, setReconfirmTicks] = useState<Record<string, boolean>>({});
-  // A tick agrees to the price shown when it was ticked: a new live price clears every tick (S9).
-  useEffect(() => { setAgreed(false); setReconfirmTicks({}); }, [price?.cost_minor, price?.currency]);
+  const [reconfirmTicks, setReconfirmTicks] = useState<Record<string, string>>({});
+  const priceKey = price ? `${price.currency}:${price.cost_minor}` : '';
+  const agreed = !!priceKey && agreedAt === priceKey;
+  const setAgreed = (value: boolean) => setAgreedAt(value ? priceKey : null);
+  const reconfirmTicked = (id: string) => !!priceKey && reconfirmTicks[id] === priceKey;
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;
@@ -138,10 +142,10 @@ function RecipientManager({ businessId }: { businessId: string }) {
   async function reconfirm(recipient: Recipient) {
     if (!price) return;
     await act(async () => {
-      await request(endpoint, 'PATCH', { business_id: businessId, id: recipient.id, reconfirm: true, agreed: reconfirmTicks[recipient.id] === true,
+      await request(endpoint, 'PATCH', { business_id: businessId, id: recipient.id, reconfirm: true, agreed: reconfirmTicked(recipient.id),
         price_minor: price.cost_minor, currency: price.currency });
       if (!alive.current) return;
-      setReconfirmTicks(current => ({ ...current, [recipient.id]: false }));
+      setReconfirmTicks(current => { const next = { ...current }; delete next[recipient.id]; return next; });
       await load();
       if (alive.current) setNotice('New price confirmed. Alerts to this number continue.');
     });
@@ -197,9 +201,9 @@ function RecipientManager({ businessId }: { businessId: string }) {
                   </fieldset>
                   {priceRose && price && agreedPrice && <div role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
                     <p>The price of a WhatsApp alert has gone up from {formatAlertPrice(agreedPrice.price_minor, agreedPrice.currency)} to {formatAlertPrice(price.cost_minor, price.currency)}. Alerts to this number are paused until you confirm the new price.</p>
-                    <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={reconfirmTicks[recipient.id] === true} onChange={event => setReconfirmTicks(current => ({ ...current, [recipient.id]: event.target.checked }))} className="mt-1" />
+                    <label className="mt-2 flex items-start gap-2"><input type="checkbox" checked={reconfirmTicked(recipient.id)} onChange={event => { const checked = event.target.checked; setReconfirmTicks(current => ({ ...current, [recipient.id]: checked ? priceKey : '' })); }} className="mt-1" />
                       <span>I agree to pay {formatAlertPrice(price.cost_minor, price.currency)} from my messaging balance for each WhatsApp alert sent to {recipient.address}. Each number is charged for every alert it receives.</span></label>
-                    <button type="button" className={`${buttonClass} mt-2`} disabled={busy || reconfirmTicks[recipient.id] !== true} onClick={() => void reconfirm(recipient)}>Confirm new price</button>
+                    <button type="button" className={`${buttonClass} mt-2`} disabled={busy || !reconfirmTicked(recipient.id)} onClick={() => void reconfirm(recipient)}>Confirm new price</button>
                   </div>}
                   <div className="mt-4 flex flex-wrap gap-2">
                     {!recipient.verified_at && recipient.enabled && <button type="button" className={buttonClass} disabled={busy || !enabled || readiness?.[recipient.channel] === false} onClick={() => void enroll(recipient)}>{recipient.channel === 'whatsapp' ? invitation ? 'Renew confirmation link' : 'Create confirmation link' : invitation ? 'Resend confirmation email' : 'Send confirmation email'}</button>}
