@@ -10,7 +10,7 @@ interface Props {
 }
 
 /**
- * M555: which days customers can order this item. No day picked = every day.
+ * M555: which days customers can order this item. No day picked = always available.
  * Optional from/to dates limit it to a period (e.g. this week's menu).
  */
 export default function AvailabilityFields({ availableDays, availableFrom, availableUntil, onChange }: Props) {
@@ -19,7 +19,7 @@ export default function AvailabilityFields({ availableDays, availableFrom, avail
   const current = { available_days: days.length ? days : null, available_from: availableFrom || null, available_until: availableUntil || null };
 
   function toggleDay(day: number) {
-    // All seven days is shown as "Every day": tapping a day then starts a fresh pick.
+    // All seven days is shown as "Always available": tapping a day then starts a fresh pick.
     const picked = everyDay ? [] : days;
     const next = picked.includes(day) ? picked.filter(d => d !== day) : [...picked, day].sort((a, b) => a - b);
     onChange({ ...current, available_days: next.length ? next : null });
@@ -35,11 +35,11 @@ export default function AvailabilityFields({ availableDays, availableFrom, avail
     <div>
       <span id="available-days-label" className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Days available</span>
       <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-        {everyDay ? 'Customers can order this every day. Pick days to limit it.' : 'Customers can only order this on the days picked.'}
+        {everyDay ? 'Customers can order this any day. Pick days to limit it.' : 'Customers can only order this on the days picked.'}
       </p>
       <div role="group" aria-labelledby="available-days-label" className="flex flex-wrap gap-2">
         <button type="button" aria-pressed={everyDay} onClick={() => onChange({ ...current, available_days: null })} className={chip(everyDay)}>
-          Every day
+          Always available
         </button>
         {WEEKDAY_SHORT.map((label, i) => {
           const day = i + 1;

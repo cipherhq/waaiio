@@ -314,3 +314,30 @@ describe('meta-cloud sendList backstop', () => {
     err.mockRestore();
   });
 });
+
+describe('category item list heading', () => {
+  const longCat = 'Signature Oils and Diffuser Sets';
+  const items = [product(1, 'Signature Oils'), product(2, longCat)];
+
+  it('shows the category name once: in the heading, not again in the message', async () => {
+    const list = await show(makeCtx(items, {}, { _selected_category: 'Signature Oils' }), 'browse_category_items');
+    expect(list.title).toBe('Signature Oils');
+    expect(list.body).not.toContain('Signature Oils');
+    expect(list.body).toBe('Select an item:');
+  });
+
+  it('keeps the cart line, without a leading gap', async () => {
+    const cart = [{ product_id: 'p9', name: 'Other', price: 500, quantity: 1 }];
+    const list = await show(makeCtx(items, {}, { _selected_category: 'Signature Oils', cart }), 'browse_category_items');
+    expect(list.body.startsWith('🛒 Cart: 1 item')).toBe(true);
+    expect(list.body.endsWith('\n\nSelect an item:')).toBe(true);
+    expect(list.body).not.toContain('Signature Oils');
+  });
+
+  it('a name too long for the heading is shortened there and shown in full in the message', async () => {
+    const list = await show(makeCtx(items, {}, { _selected_category: longCat }), 'browse_category_items');
+    expect(list.title.length).toBeLessThanOrEqual(24);
+    expect(list.title).not.toBe(longCat);
+    expect(list.body.startsWith(`*${longCat}*`)).toBe(true);
+  });
+});

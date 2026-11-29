@@ -20,6 +20,7 @@ import {
 } from './types';
 import ToggleRow from './ToggleRow';
 import AvailabilityFields from './AvailabilityFields';
+import CategoryField from './CategoryField';
 import OptionValueInput from './OptionValueInput';
 import { ItemTaxFields } from '@/components/dashboard/ItemTaxFields';
 
@@ -323,22 +324,11 @@ export default function ProductForm({
           </div>
 
           {/* Category */}
-          <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Category</label>
-            <input
-              type="text"
-              value={form.category || ''}
-              onChange={(e) => setForm({ ...form, category: e.target.value })}
-              placeholder="e.g. Food, Drinks, Tickets, Accessories"
-              className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100"
-              list="product-categories"
-            />
-            {categories.length > 0 && (
-              <datalist id="product-categories">
-                {categories.map(c => <option key={c} value={c!} />)}
-              </datalist>
-            )}
-          </div>
+          <CategoryField
+            value={form.category}
+            categories={categories}
+            onChange={(category) => setForm({ ...form, category })}
+          />
 
           {/* Days available (M555) */}
           <AvailabilityFields
