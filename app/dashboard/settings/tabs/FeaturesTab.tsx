@@ -4,6 +4,7 @@ import { MerchantNotificationRecipients } from '@/components/dashboard/MerchantN
 import { WhatsAppAlertsCard } from '@/components/dashboard/WhatsAppAlertsCard';
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
@@ -224,18 +225,13 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
             <button
               onClick={async () => {
                 setSaving(true);
-                const supabase = createClient();
-                const { error } = await supabase
-                  .from('businesses')
-                  .update({
-                    metadata: {
-                      ...meta,
-                      queue_avg_service_minutes: queueAvgMinutes,
-                      queue_notify_staff: queueNotifyStaff,
-                      queue_paused: queuePaused,
-                    },
-                  })
-                  .eq('id', business.id);
+                const { error } = await saveBusinessMetadata(business.id, {
+                  set: {
+                    queue_avg_service_minutes: queueAvgMinutes,
+                    queue_notify_staff: queueNotifyStaff,
+                    queue_paused: queuePaused,
+                  },
+                });
                 setSaving(false);
                 if (error) return;
                 setSaved(true);
@@ -383,30 +379,25 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
               <button
                 onClick={async () => {
                   setSaving(true);
-                  const supabase = createClient();
                   const measurementFields = customMeasurementFields
                     .split('\n')
                     .map(f => f.trim())
                     .filter(f => f.length > 0);
-                  const { error } = await supabase
-                    .from('businesses')
-                    .update({
-                      metadata: {
-                        ...meta,
-                        ordering_quick_add: orderingQuickAdd,
-                        ordering_browse_by_category: orderingBrowseByCategory,
-                        logistics_mode: logisticsMode,
-                        custom_order_mode: customOrderMode,
-                        custom_order_config: {
-                          deposit_percentage: customDepositPct,
-                          measurement_fields: measurementFields,
-                          require_style_photo: customRequirePhoto,
-                          require_measurements: customRequireMeasurements,
-                          require_deadline: customRequireDeadline,
-                        },
+                  const { error } = await saveBusinessMetadata(business.id, {
+                    set: {
+                      ordering_quick_add: orderingQuickAdd,
+                      ordering_browse_by_category: orderingBrowseByCategory,
+                      logistics_mode: logisticsMode,
+                      custom_order_mode: customOrderMode,
+                      custom_order_config: {
+                        deposit_percentage: customDepositPct,
+                        measurement_fields: measurementFields,
+                        require_style_photo: customRequirePhoto,
+                        require_measurements: customRequireMeasurements,
+                        require_deadline: customRequireDeadline,
                       },
-                    })
-                    .eq('id', business.id);
+                    },
+                  });
                   setSaving(false);
                   if (error) return;
                   setSaved(true);
@@ -729,11 +720,9 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                         return;
                       }
                       setProtectionSaving(true);
-                      const supabase = createClient();
-                      const nextMeta: Record<string, unknown> = { ...meta };
-                      if (parsed === null) delete nextMeta.customer_daily_reply_limit;
-                      else nextMeta.customer_daily_reply_limit = parsed;
-                      const { error } = await supabase.from('businesses').update({ metadata: nextMeta }).eq('id', business.id);
+                      const { error } = await saveBusinessMetadata(business.id, parsed === null
+                        ? { unset: ['customer_daily_reply_limit'] }
+                        : { set: { customer_daily_reply_limit: parsed } });
                       setProtectionSaving(false);
                       if (error) { setProtectionError('Could not save. Please try again.'); return; }
                       setProtectionSaved(true);

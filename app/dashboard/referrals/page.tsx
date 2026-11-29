@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { getLocale, type CountryCode } from '@/lib/constants';
 import { useBusiness, useRequireCapability } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 
@@ -73,18 +74,13 @@ export default function ReferralsPage() {
 
   async function handleSaveConfig() {
     setSaving(true);
-    const supabase = createClient();
-    await supabase
-      .from('businesses')
-      .update({
-        metadata: {
-          ...meta,
-          referral_reward_type: rewardType,
-          referral_reward_amount: rewardAmount,
-          referral_reward_description: rewardDescription,
-        },
-      })
-      .eq('id', business.id);
+    await saveBusinessMetadata(business.id, {
+      set: {
+        referral_reward_type: rewardType,
+        referral_reward_amount: rewardAmount,
+        referral_reward_description: rewardDescription,
+      },
+    });
     setSaving(false);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);

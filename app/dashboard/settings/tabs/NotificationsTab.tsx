@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 
 interface NotificationPref {
@@ -88,16 +88,7 @@ export function NotificationsTab({ business, saving, setSaving, saved, setSaved,
 
   async function handleSave() {
     setSaving(true);
-    const supabase = createClient();
-    const { error } = await supabase
-      .from('businesses')
-      .update({
-        metadata: {
-          ...meta,
-          notification_preferences: preferences,
-        },
-      })
-      .eq('id', business.id);
+    const { error } = await saveBusinessMetadata(business.id, { set: { notification_preferences: preferences } });
     setSaving(false);
     if (error) return;
     setSaved(true);

@@ -4,6 +4,7 @@ import { getLocale, type CountryCode } from '@/lib/constants';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness, useRequireCapability } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 
@@ -114,13 +115,8 @@ export default function WaitlistPage() {
   async function handleToggleAutoNotify() {
     setAutoNotifySaving(true);
     try {
-      const supabase = createClient();
       const newValue = !autoNotify;
-      const meta = { ...(business.metadata || {}), waitlist_auto_notify: newValue } as Record<string, unknown>;
-      await supabase
-        .from('businesses')
-        .update({ metadata: meta })
-        .eq('id', business.id);
+      await saveBusinessMetadata(business.id, { set: { waitlist_auto_notify: newValue } });
       setAutoNotify(newValue);
     } finally {
       setAutoNotifySaving(false);
