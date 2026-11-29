@@ -75,6 +75,12 @@ describe('#1193 WhatsApp alerts card', () => {
     expect(screen.queryByRole('button', { name: 'Turn WhatsApp alerts back on for your team' })).toBeNull();
   });
 
+  it('F13: the monthly alerts, charges and balance also show for a staff-only or switched-off business', async () => {
+    serve({ active_whatsapp_numbers: 1, paused: true, stats: { sent_this_month: 3, charged_minor: 3900, balance_minor: 50000 } });
+    card();
+    expect(await screen.findByText(/3 WhatsApp alerts this month · ₦39.00 charged · Balance ₦500.00/)).toBeTruthy();
+  });
+
   it('F34/W13: no shared Waaiio number → email only, no switch', async () => {
     serve({ available: false });
     card();
@@ -214,6 +220,22 @@ describe('#1193 staff WhatsApp number tick (W2b, F8)', () => {
     await waitFor(() => expect(fetcher.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
     const patch = fetcher.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
     expect(JSON.parse(String(patch[1].body))).toEqual({ business_id: 'biz', id: 's', reconfirm: true, agreed: true, price_minor: 1500, currency: 'NGN' });
+  });
+
+  it('S9: a new live price on refresh clears a ticked staff agreement', async () => {
+    let cost = 1300;
+    fetcher.mockImplementation((url: string) => String(url).startsWith('/api/settings/whatsapp-alerts')
+      ? json({ ...base, price: { cost_minor: cost, currency: 'NGN', gate_on: true } })
+      : json({ recipients: [], enabled: true, readiness: { whatsapp: true, email: true } }));
+    render(<MerchantNotificationRecipients businessId="biz" />);
+    fireEvent.change(await screen.findByLabelText('Personal WhatsApp number'), { target: { value: '+2348099999999' } });
+    const tick = await screen.findByRole('checkbox', { name: /I agree to pay ₦13.00/ });
+    fireEvent.click(tick);
+    expect((tick as HTMLInputElement).checked).toBe(true);
+    cost = 1500;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+    const fresh = await screen.findByRole('checkbox', { name: /I agree to pay ₦15.00/ });
+    expect((fresh as HTMLInputElement).checked).toBe(false);
   });
 
   it('a staff number that replied STOP shows W10; the owner number is not listed here', async () => {

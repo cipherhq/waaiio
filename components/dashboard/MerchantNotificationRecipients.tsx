@@ -75,6 +75,8 @@ function RecipientManager({ businessId }: { businessId: string }) {
   const [agreed, setAgreed] = useState(false);
   const [agreements, setAgreements] = useState<Record<string, { price_minor: number; currency: string }>>({});
   const [reconfirmTicks, setReconfirmTicks] = useState<Record<string, boolean>>({});
+  // A tick agrees to the price shown when it was ticked: a new live price clears every tick (S9).
+  useEffect(() => { setAgreed(false); setReconfirmTicks({}); }, [price?.cost_minor, price?.currency]);
 
   const load = useCallback(async () => {
     const sequence = ++loadSequence.current;

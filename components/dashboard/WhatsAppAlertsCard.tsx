@@ -68,6 +68,8 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
   }, [businessId]);
 
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, [load]);
+  // A tick agrees to the price shown when it was ticked: a new live price clears it (S9).
+  useEffect(() => { setAgreed(false); }, [status?.price?.cost_minor, status?.price?.currency]);
 
   async function act(operation: () => Promise<void>) {
     if (busyRef.current) return; // a double click makes one request (one agreement)
@@ -150,9 +152,6 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
           {!link && !status.owner.confirmed && !status.owner.stopped && status.owner.id && (
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void newLink()}>Get a new confirmation link</button>
           )}
-          <p className="text-xs text-gray-500">
-            {status.stats.sent_this_month} WhatsApp alerts this month · {formatAlertPrice(status.stats.charged_minor, status.price!.currency)} charged · Balance {formatAlertPrice(status.stats.balance_minor, status.price!.currency)} · <a href="/dashboard/billing" className="font-medium text-brand underline">Top up</a>
-          </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={buttonClass} disabled={busy} onClick={() => { setNumber(status.owner!.address); setEditing(true); }}>Change number</button>
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void switchOff()}>Turn off WhatsApp alerts</button>
@@ -160,6 +159,12 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
         </div>
       )}
 
+      {/* F13 / W9: business-wide, also for staff-only or switched-off businesses. */}
+      {!unavailable && status?.price && (on || (status.active_whatsapp_numbers ?? 0) > 0 || status.stats.charged_minor > 0) && (
+        <p className="mt-2 text-xs text-gray-500">
+          {status.stats.sent_this_month} WhatsApp alerts this month · {formatAlertPrice(status.stats.charged_minor, status.price.currency)} charged · Balance {formatAlertPrice(status.stats.balance_minor, status.price.currency)} · <a href="/dashboard/billing" className="font-medium text-brand underline">Top up</a>
+        </p>
+      )}
       {(unavailable || (!on && !editing)) && (status?.active_whatsapp_numbers ?? 0) > 0 && !(unavailable && status?.paused) && (
         <div className="mt-3 flex flex-wrap gap-2">
           {/* Q18: one switch for everyone, also when only staff numbers are set up, and while alerts
