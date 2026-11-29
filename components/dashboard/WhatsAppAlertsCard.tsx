@@ -89,7 +89,7 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
     await call(endpoint, 'POST', { business_id: businessId, action: 'resume' });
     if (alive.current) await load();
   });
-  // F7: an unconfirmed (or STOPped) owner number can get a new WhatsApp confirmation link at any time.
+  // F7: an unconfirmed owner number can get a new WhatsApp confirmation link at any time.
   const newLink = () => act(async () => {
     if (!status?.owner?.id) return;
     const data = await call('/api/settings/merchant-notifications/enrollment', 'POST', { business_id: businessId, id: status.owner.id });
@@ -146,7 +146,8 @@ export function WhatsAppAlertsCard({ businessId, businessName }: { businessId: s
           {link && !status.owner.confirmed && (
             <a href={link} target="_blank" rel="noopener noreferrer" className="inline-block rounded-lg bg-whatsapp px-3 py-2 text-xs font-semibold text-white">Open WhatsApp to confirm</a>
           )}
-          {!link && (!status.owner.confirmed || status.owner.stopped) && status.owner.id && (
+          {/* A STOPped number is disabled until it is re-ticked ("Change number"), so no link here. */}
+          {!link && !status.owner.confirmed && !status.owner.stopped && status.owner.id && (
             <button type="button" className={buttonClass} disabled={busy} onClick={() => void newLink()}>Get a new confirmation link</button>
           )}
           <p className="text-xs text-gray-500">

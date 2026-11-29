@@ -146,6 +146,9 @@ describe('#1193 WhatsApp alerts card', () => {
     serve({ owner: { address: '+2348012345678', confirmed: false, stopped: true }, agreement: { price_minor: 1300, currency: 'NGN' } });
     card();
     expect(await screen.findByText('+2348012345678: Stopped — they replied STOP')).toBeTruthy();
+    // Re-enabling a STOPped number goes through "Change number" + the tick, not a bare link.
+    expect(screen.queryByRole('button', { name: 'Get a new confirmation link' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change number' })).toBeTruthy();
   });
 
   it('a typed number gets the WhatsApp confirmation link (F7); editing the number clears the tick', async () => {
