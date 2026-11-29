@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAcronymOf, matchScore, phoneticMatch, phoneToCountry, detectCategoryIntent } from '../fuzzy-match';
-import { sanitizeFilterValue } from '@/lib/utils/sanitize';import type { CapabilityId } from '@/lib/capabilities/types';
+import { sanitizeFilterValue } from '@/lib/utils/sanitize';
+import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseGivingCategoryPrefill } from '@/lib/giving-category-link';
 
 /** All valid capability IDs for deep-link validation */

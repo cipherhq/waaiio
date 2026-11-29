@@ -81,6 +81,26 @@ describe('switch/connect partial business names', () => {
     expect(res.suggestions ?? []).toEqual([]);
   });
 
+  it('a database error on the availability re-check suggests nothing (fails closed)', async () => {
+    const db = dbOf() as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
+    const failing = {
+      ...db,
+      from: (t: string) => {
+        const q = db.from(t);
+        const realIn = q.in;
+        // Only the re-check uses .in(): make it fail like a database error.
+        q.in = (...a: unknown[]) => {
+          realIn(...a);
+          return { then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) =>
+            Promise.resolve({ data: null, error: { message: 'db down' } }).then(ok, ko) };
+        };
+        return q;
+      },
+    } as unknown as SupabaseClient;
+    const res = await detectBotCodeWithSuggestions(failing, 'simi', '+2348000000000', null, { partialNameFallback: true });
+    expect(res.suggestions ?? []).toEqual([]);
+  });
+
   it('a hidden business keeps its exact code', async () => {
     const res = await detectBotCodeWithSuggestions(dbOf(withSimi({ discovery_enabled: false }), [SIMI]), 'simiscents', '+2348000000000', null, { partialNameFallback: true });
     expect(res).toMatchObject({ businessId: SIMI, authority: 'exact' });
