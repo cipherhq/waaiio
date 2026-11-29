@@ -1,5 +1,22 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
+import { availabilityTimezone } from '@/lib/products/availability-today';
+import { getLocalNow } from '@/lib/bot/flows/shared/table-same-day';
+
+/** One line of the customer's last order, read for the welcome-back greeting. */
+export interface LastOrderItem { name: string; quantity: number }
+
+export interface LastOrderSummary {
+  id: string;
+  reference_code: string;
+  created_at: string;
+  /** Items with a readable product name, in order. Absent when they could not be read. */
+  items?: LastOrderItem[];
+  /** How many item lines the order has in total (named or not). */
+  itemCount?: number;
+  /** created_at as YYYY-MM-DD in the business's timezone. */
+  localDate?: string;
+}
 
 export interface CustomerHistory {
   isReturning: boolean;
@@ -11,7 +28,9 @@ export interface CustomerHistory {
   lastFlowType: string | null;  // 'scheduling', 'payment', 'ticketing', etc.
   lastEntityType?: 'appointment' | 'service' | null;
   lastTransactionAt?: string | null;
-  lastOrder?: { id: string; reference_code: string; created_at: string } | null;
+  lastOrder?: LastOrderSummary | null;
+  /** party_size of the last booking (used to describe table reservations). */
+  lastPartySize?: number | null;
   lastVisitDate: string | null;
   daysSinceLastVisit: number | null;
   favoriteServiceName: string | null;
@@ -53,17 +72,20 @@ export async function getCustomerHistory(
     // Get past bookings for this customer at this business
     const { data: bookings } = await supabase
       .from('bookings')
-      .select('id, service_id, appointment_id, flow_type, date, created_at, total_amount, status, guest_phone')
+      .select('id, service_id, appointment_id, flow_type, date, created_at, total_amount, status, guest_phone, party_size')
       .eq('business_id', businessId)
       .in('guest_phone', phoneVariants)
       .in('status', ['completed', 'confirmed'])
       .order('created_at', { ascending: false })
       .limit(50);
 
-    const { data: lastOrder } = await supabase.from('orders')
+    const { data: lastOrderRow } = await supabase.from('orders')
       .select('id, reference_code, created_at').eq('business_id', businessId)
       .in('delivery_phone', phoneVariants).in('status', ['confirmed', 'delivered', 'ready'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
+    const lastOrder: LastOrderSummary | null = lastOrderRow
+      ? await describeLastOrder(supabase, businessId, lastOrderRow as LastOrderSummary)
+      : null;
     if (!bookings || bookings.length === 0) return { ...empty, isReturning: !!lastOrder, lastOrder };
 
     // Get service names for the bookings
@@ -137,6 +159,7 @@ export async function getCustomerHistory(
       lastOrder,
       lastServiceId: lastBooking.service_id || lastBooking.appointment_id || null,
       lastFlowType: lastBooking.flow_type || null,
+      lastPartySize: typeof lastBooking.party_size === 'number' && lastBooking.party_size > 0 ? lastBooking.party_size : null,
       lastVisitDate,
       daysSinceLastVisit: daysSince,
       favoriteServiceName: favoriteId ? serviceMap.get(favoriteId) || null : null,
@@ -147,6 +170,46 @@ export async function getCustomerHistory(
     logger.warn('[CUSTOMER-INTELLIGENCE] Failed to load customer profile:', err);
     return empty;
   }
+}
+
+/**
+ * Add the item names and the local date to the last order, for the greeting.
+ * The order row is already business-scoped; items are read by that order id
+ * and product names only from this business's products. Any failure leaves
+ * the order as it was, so the greeting falls back to the reference code.
+ */
+async function describeLastOrder(
+  supabase: SupabaseClient,
+  businessId: string,
+  order: LastOrderSummary,
+): Promise<LastOrderSummary> {
+  const described: LastOrderSummary = { id: order.id, reference_code: order.reference_code, created_at: order.created_at };
+  try {
+    const { data: biz } = await supabase.from('businesses')
+      .select('timezone, country_code').eq('id', businessId).maybeSingle();
+    const row = (biz || {}) as { timezone?: string | null; country_code?: string | null };
+    const localDate = getLocalNow(availabilityTimezone(row.timezone, row.country_code), new Date(order.created_at))?.date;
+    if (localDate) described.localDate = localDate;
+  } catch { /* date falls back to the stored day */ }
+  try {
+    const { data: lines } = await supabase.from('order_items')
+      .select('product_id, quantity, created_at').eq('order_id', order.id)
+      .order('created_at', { ascending: true });
+    const items = (lines || []) as { product_id: string | null; quantity: number | null }[];
+    if (items.length === 0) return described;
+    const productIds = [...new Set(items.map(i => i.product_id).filter((id): id is string => !!id))];
+    const { data: products } = productIds.length > 0
+      ? await supabase.from('products').select('id, name').eq('business_id', businessId).in('id', productIds)
+      : { data: [] };
+    const names = new Map(((products || []) as { id: string; name: string | null }[]).map(p => [p.id, p.name]));
+    described.itemCount = items.length;
+    described.items = items
+      .map(i => ({ name: (i.product_id && names.get(i.product_id)) || '', quantity: Number(i.quantity) || 1 }))
+      .filter(i => i.name.trim().length > 0);
+  } catch (err) {
+    logger.warn('[CUSTOMER-INTELLIGENCE] Could not read last order items:', err);
+  }
+  return described;
 }
 
 /**
