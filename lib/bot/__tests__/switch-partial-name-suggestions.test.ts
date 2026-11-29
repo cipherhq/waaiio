@@ -22,13 +22,20 @@ const rows = () => [
   biz(SIMI, 'Simi Scents', { bot_code: 'SIMISCENTS', country_code: 'NG', total_bookings: 0, rating_avg: 0 }),
   biz(OTHER, 'Bukka Hut', { bot_code: 'BUKKA-HUT', country_code: 'NG', total_bookings: 0, rating_avg: 0 }),
 ];
-const dbOf = (r = rows()) => directoryFakeDb(r).db as unknown as SupabaseClient;
+const dbOf = (r = rows(), hiddenIds: string[] = []) =>
+  directoryFakeDb(r, { hiddenIds }).db as unknown as SupabaseClient;
+const withSimi = (more: Record<string, unknown>) => { const r = rows(); r[0] = { ...r[0], ...more }; return r; };
 
 describe('switch/connect partial business names', () => {
   it('"simi" with the switch option suggests Simi Scents', async () => {
     const res = await detectBotCodeWithSuggestions(dbOf(), 'simi', '+2348000000000', null, { partialNameFallback: true });
     expect(res.authority).toBe('suggestion');
     expect(res.businessId).toBeNull();
+    expect(res.suggestions?.map((s) => s.id)).toEqual([SIMI]);
+  });
+
+  it('trailing punctuation ("simi,") still suggests Simi Scents', async () => {
+    const res = await detectBotCodeWithSuggestions(dbOf(), 'simi,', '+2348000000000', null, { partialNameFallback: true });
     expect(res.suggestions?.map((s) => s.id)).toEqual([SIMI]);
   });
 
@@ -57,6 +64,21 @@ describe('switch/connect partial business names', () => {
     r[0] = { ...r[0], status: 'suspended' };
     const res = await detectBotCodeWithSuggestions(dbOf(r), 'simi', '+2348000000000', null, { partialNameFallback: true });
     expect(res.suggestions ?? []).toEqual([]);
+  });
+
+  // #1083: partial-name suggestions are discovery, so hidden businesses stay out.
+  it.each([
+    ['merchant switched discovery off', withSimi({ discovery_enabled: false }), []],
+    ['admin directory_hidden list', rows(), [SIMI]],
+    ['messaging suspended', withSimi({ messaging_suspended: true }), []],
+  ])('a hidden business is not suggested by partial name (%s)', async (_label, r, hidden) => {
+    const res = await detectBotCodeWithSuggestions(dbOf(r, hidden), 'simi', '+2348000000000', null, { partialNameFallback: true });
+    expect(res.suggestions ?? []).toEqual([]);
+  });
+
+  it('a hidden business keeps its exact code', async () => {
+    const res = await detectBotCodeWithSuggestions(dbOf(withSimi({ discovery_enabled: false }), [SIMI]), 'simiscents', '+2348000000000', null, { partialNameFallback: true });
+    expect(res).toMatchObject({ businessId: SIMI, authority: 'exact' });
   });
 
   it('without the switch option (ordinary first message) behaviour is unchanged', async () => {

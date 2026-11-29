@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAcronymOf, matchScore, phoneticMatch, phoneToCountry, detectCategoryIntent } from '../fuzzy-match';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
+import { applyDirectoryEligibility, loadDirectoryHiddenIds } from '@/lib/marketplace/search';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseGivingCategoryPrefill } from '@/lib/giving-category-link';
 
@@ -242,16 +243,28 @@ export async function detectBotCodeWithSuggestions(
 
     // Switch/connect: the search found businesses containing a typed word, but none
     // was a near spelling. Offer them, using step 8's rule (words of 3+ letters).
+    // This is discovery by partial name, so only directory-eligible businesses are
+    // offered (#1083: hidden ones stay out of search for new customers; they keep
+    // their exact code and the recent-businesses list). Fails closed on a DB error.
     if (options?.partialNameFallback) {
-      const words = searchWords.filter(w => w.length >= 3);
+      const words = searchWords.map(w => w.replace(/[^a-z0-9-]/g, '')).filter(w => w.length >= 3);
       const partial = candidatePool.filter(b => b.bot_code && words.some(w =>
         b.name.toLowerCase().includes(w) || b.bot_code!.toLowerCase().includes(w)));
-      if (partial.length > 0) {
-        return {
-          businessId: null,
-          suggestions: rankSuggestions(partial, callerPhone).slice(0, 3),
-          authority: 'suggestion',
-        };
+      const hiddenIds = partial.length > 0 ? await loadDirectoryHiddenIds(supabase) : null;
+      if (hiddenIds) {
+        const { data: eligible } = await applyDirectoryEligibility(
+          supabase.from('businesses').select('id').in('id', partial.map(b => b.id)),
+        );
+        const visible = new Set(((eligible || []) as { id: string }[])
+          .map(r => r.id).filter(id => !hiddenIds.includes(id)));
+        const shown = partial.filter(b => visible.has(b.id));
+        if (shown.length > 0) {
+          return {
+            businessId: null,
+            suggestions: rankSuggestions(shown, callerPhone).slice(0, 3),
+            authority: 'suggestion',
+          };
+        }
       }
     }
   }
