@@ -21,3 +21,5 @@ export interface MerchantNotificationDelivery {
   source_table: string; source_id: string; claim_token: string;
   payload: { title: string; reference: string; detail: string };
 }
+/** #1193: version of the cost notice and agreement wording (W1/W2/W2b) a merchant ticked. */
+export const MERCHANT_ALERT_NOTICE_VERSION = 'merchant-alerts-paid-v1';

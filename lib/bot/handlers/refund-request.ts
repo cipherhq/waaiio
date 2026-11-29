@@ -336,6 +336,9 @@ async function handleRefundReason(
     subject: 'New Refund Request',
     emailHtml: `<p><strong>${customerName || phoneP}</strong> has requested a refund of ${requestedDisplay}.</p><p><strong>Reason:</strong> ${reason}</p><p>Review this request in your dashboard.</p>${getPoweredByHtml(null)}`,
     whatsappText: `💰 *New Refund Request*\n\nFrom: ${customerName || phoneP}\nAmount: ${requestedDisplay}\nReason: ${reason}\n\nReview in your dashboard.`,
+    // #1193 F12 item 10: paid template alert, sent only if the owner switched refund requests on.
+    whatsappAlert: { kind: 'refund_request', eventKey: `refund:${selected.id}`, title: 'New refund request',
+      reference: customerName || 'A customer', detail: `Refund of ${requestedDisplay} requested. Review it in your dashboard.` },
   }).catch(err => logger.error('[REFUND-REQUEST] Failed to notify owner:', err));
 
   // Confirm to customer
