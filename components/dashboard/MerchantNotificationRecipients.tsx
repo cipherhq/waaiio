@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { StyledQRCode } from '@/components/ui/StyledQRCode';
 import { formatAlertPrice } from '@/lib/merchant-notifications/types';
+import { parseAlertConfirmation } from '@/lib/whatsapp/prefill-messages';
 
 type Channel = 'whatsapp' | 'email';
 type Event = 'sale' | 'payment' | 'appointment' | 'booking';
@@ -35,7 +36,7 @@ function safeWhatsAppLink(value: unknown): string | null {
     const url = new URL(value);
     if (url.protocol !== 'https:' || url.hostname !== 'wa.me' || url.username || url.password || url.port || url.hash) return null;
     if (!/^\/\d{7,15}$/.test(url.pathname)) return null;
-    if (!/^WAAIIO ALERTS [A-Za-z0-9_-]{32,128}$/.test((url.searchParams.get('text') || '').split('\n')[0])) return null;
+    if (!parseAlertConfirmation(url.searchParams.get('text') || '')) return null;
     return value;
   } catch { return null; }
 }

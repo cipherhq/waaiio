@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { rsvpPrefillText } from '@/lib/whatsapp/prefill-messages';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { type CountryCode } from '@/lib/constants';
 import { isWhiteLabel } from '@/lib/whitelabel';
@@ -151,7 +152,7 @@ export default function PublicInvitePage() {
           {/* Click-to-WhatsApp RSVP — the key CTA */}
           {result.wa_number && result.invite_token && (
             <a
-              href={`https://wa.me/${result.wa_number}?text=${encodeURIComponent(`RSVP ${result.invite_token}`)}`}
+              href={`https://wa.me/${result.wa_number}?text=${encodeURIComponent(rsvpPrefillText(event.name, result.invite_token))}`}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-whatsapp py-3.5 text-sm font-bold text-white shadow-lg hover:bg-whatsapp/85"
