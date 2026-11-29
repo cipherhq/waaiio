@@ -11,6 +11,20 @@ export function merchantNotificationEmail(business: string, payload: MerchantNot
     html: `<h1>${escape(payload.title)}</h1><p>${escape(business)}</p><p>Reference: ${escape(payload.reference)}</p><p>${escape(payload.detail)}</p><p><a href="https://www.waaiio.com/dashboard">Open Waaiio</a></p><p>You receive these operational alerts because you opted in. The business owner can update your notification preferences.</p>`,
   };
 }
+/** Meta body parameters: no newlines or tabs, at most four spaces in a row, never empty (S5e). */
+export function templateParam(value: string): string {
+  const clean = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim().slice(0, 300);
+  return clean || '-';
+}
+/** The sender's financial refusal (thrown before any provider call) as a stored reason. */
+export function billingRefusalReason(error: unknown): string | null {
+  const match = error instanceof Error ? /^Financial authorization denied: (\S+)/.exec(error.message) : null;
+  if (!match) return null;
+  if (match[1] === 'insufficient_allowance_balance') return 'insufficient_balance';
+  if (match[1] === 'spend_cap_exceeded') return 'spend_cap_reached';
+  if (match[1] === 'config_version_mismatch' || match[1] === 'pricing_mismatch') return 'price_changed';
+  return 'billing_refused';
+}
 /** Safe retries stop at the durable dispatch fence. Provider acceptance is not delivery. */
 export async function deliverMerchantNotification(db: SupabaseClient, d: MerchantNotificationDelivery) {
   if (!isMerchantNotificationsEnabled()) return 'disabled';
@@ -48,24 +62,36 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
   } catch {
     return finish('pending','preflight_unavailable');
   }
-  const fence = await db.rpc('fence_merchant_notification',{p_id:d.id,p_claim_token:d.claim_token});
+  // #1193: paid-alert fence (agreement, live price ≤ agreed price, not a bot number,
+  // business-wide switch and recipient box). No monthly cap and no allowance use.
+  const fence = await db.rpc('svc_fence_merchant_alert',{p_id:d.id,p_claim_token:d.claim_token});
   if (fence.error) throw new Error('Merchant notification dispatch fence unavailable');
-  if (fence.data !== true) return 'suppressed';
+  if (!fence.data || fence.data.dispatched !== true) return 'suppressed';
+  const pin = {
+    configVersionId: typeof fence.data.config_version_id === 'string' ? fence.data.config_version_id : undefined,
+    estimatedCostMinor: Number.isSafeInteger(fence.data.cost_minor) ? fence.data.cost_minor as number : undefined,
+    currencyCode: typeof fence.data.currency === 'string' ? fence.data.currency : undefined,
+  };
   let providerId: string|null = null;
   try {
     if (d.channel === 'email') {
       const result = await sendEmail({to:d.address,...merchantNotificationEmail(businessName!,d.payload),noRetry:true});
       if (result.success === true && !('dev' in result && result.dev) && 'id' in result && result.id) providerId=result.id;
     } else {
-      const result = await resolved!.sender.sendTemplate!({to:d.address,templateName:MERCHANT_NOTIFICATION_TEMPLATE,languageCode:MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE,templateParams:[businessName!,d.payload.title,d.payload.reference,d.payload.detail],messageCategory:'utility',noRetry:true,reportSafePreEmissionFailure:true});
+      // The pin is the price the fence checked: if the config, rate, currency or business
+      // country changes before authorization, billing refuses the send uncharged (S12).
+      const result = await resolved!.sender.sendTemplate!({to:d.address,templateName:MERCHANT_NOTIFICATION_TEMPLATE,languageCode:MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE,templateParams:[businessName!,d.payload.title,d.payload.reference,d.payload.detail].map(templateParam),messageCategory:'utility',noRetry:true,reportSafePreEmissionFailure:true,...pin});
       if (result.success === true && result.messageId) providerId=result.messageId;
     }
   } catch (error) {
     if (d.channel === 'whatsapp' && error instanceof PreEmissionRecoveryError) {
-      const recovered = await db.rpc('recover_merchant_notification_pre_emission', {p_id:d.id,p_claim_token:d.claim_token});
+      const recovered = await db.rpc('svc_recover_merchant_alert_pre_emission', {p_id:d.id,p_claim_token:d.claim_token});
       if (recovered.error || recovered.data !== true) throw new Error('Pre-emission recovery could not be persisted');
       return 'recovered';
     }
+    // Billing refused before any provider call: not sent, not charged, never resent (F17, F19).
+    const refusal = d.channel === 'whatsapp' ? billingRefusalReason(error) : null;
+    if (refusal) return finish('failed', refusal);
     // Timeout/crash can occur after provider acceptance; never automatically replay.
     return finish('unknown','provider_outcome_unknown');
   }

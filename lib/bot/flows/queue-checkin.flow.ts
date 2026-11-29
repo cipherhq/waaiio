@@ -337,6 +337,7 @@ const queueConfirmCheckinStep: FlowStepConfig = {
       businessName: ctx.business.name,
       customerName,
       queueNumber,
+      entryId: entry.id,
     }).catch(err => logger.withContext({ op: 'queue.owner-notify', ...safeLogErrorContext(err) }).error('[QUEUE] Notify error'));
 
     // In-app notification

@@ -4,6 +4,7 @@ import { resolveProactiveLocalization } from '@/lib/payments/proactive-localizat
 import { fillFlowCopy, getFlowCopy } from '@/lib/bot/flows/flow-localization';
 import { logger } from '@/lib/logger';
 import { dispatchWebhook } from '@/lib/webhooks/dispatcher';
+import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
 
 interface EscalateParams {
   supabase: SupabaseClient;
@@ -36,11 +37,7 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
   const {
     supabase, sender, from, businessId, businessName,
     sessionId, sessionData, currentStep, customerName,
-    notificationSender,
   } = params;
-  // #267: Use notificationSender (raw/unwrapped) for owner/staff sends so they
-  // are excluded from instrumentation counting. Falls back to sender if not provided.
-  const ownerSender = notificationSender || sender;
 
   // Resolve customer language for localized messages
   const l10n = await resolveProactiveLocalization(supabase, from, businessId);
@@ -119,24 +116,16 @@ export async function escalateToHuman(params: EscalateParams): Promise<EscalateR
     });
   } catch (err) { logger.warn('[HANDOFF] Webhook dispatch failed (non-critical):', err); }
 
-  // Non-critical: send WhatsApp notification to business owner
+  // Non-critical: tell the business owner. #1193 Q17 = A (Owner 2026-11-29): a paid template
+  // alert as a new inquiry, to the owner's confirmed number only, sent only if the owner switched
+  // inquiries on for WhatsApp (default off). Never free text (F29).
   try {
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('phone, owner_id')
-      .eq('id', businessId)
-      .single();
-
-    if (biz?.phone) {
-      const ownerPhone = biz.phone.startsWith('+') ? biz.phone.slice(1) : biz.phone;
-      const displayName = customerName || from;
-      // #267: Use ownerSender (raw/unwrapped) so owner notifications are excluded from flow instrumentation
-      await ownerSender.sendText({
-        to: ownerPhone,
-        text: `🔔 *Live chat request*\n\n${displayName} wants to speak with someone at ${businessName}.\n\nCheck your dashboard → Chat to respond.`,
-      });
-    }
-  } catch (err) { logger.warn('[HANDOFF] Owner WhatsApp notification failed (non-critical):', err); }
+    await queueMerchantAlert(supabase, {
+      businessId, kind: 'new_inquiry', eventKey: `handoff:${sessionId}`,
+      title: 'Live chat request', reference: customerName || 'A customer',
+      detail: 'A customer wants to speak with someone. Check your dashboard, Chat, to respond.',
+    });
+  } catch (err) { logger.warn('[HANDOFF] Owner alert failed (non-critical):', err); }
 
   return { success: true };
 }

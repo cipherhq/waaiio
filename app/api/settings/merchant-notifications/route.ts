@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
+import { recordAlertAgreement } from '@/lib/merchant-notifications/agreements';
 import { EnrollmentError, failure, missingSchema, mutationBody, normalizeAddress, RECIPIENT_FIELDS, requireEnabled, sharedChannel, uuid, validateEvents, validateLabel } from '@/lib/merchant-notifications/enrollment';
 
 export async function GET(request: NextRequest) {
@@ -24,6 +25,11 @@ async function mutate(request: NextRequest, method: 'POST'|'PATCH'|'DELETE') {
     if (method === 'POST') {
       requireEnabled();
       const address = normalizeAddress(body.channel,body.address);
+      // #1193 F8 / W2b, S9: a WhatsApp recipient is billed per alert, so the owner's tick at the
+      // exact live price is recorded on the server first (bot numbers refused, F7).
+      if (body.channel === 'whatsapp') {
+        await recordAlertAgreement(auth.service,{businessId,userId:auth.user.id,address,kind:'other',agreed:body.agreed,priceMinor:body.price_minor,currency:body.currency});
+      }
       const {data,error} = await auth.service.rpc('create_merchant_notification_recipient',{p_business_id:businessId,p_label:validateLabel(body.label),p_channel:body.channel,p_address:address,p_events:validateEvents(body.events)});
       if (error) throw error;
       if (!data?.created) throw new EnrollmentError('Recipient already exists or the 20-recipient limit was reached.',409);
@@ -47,6 +53,12 @@ async function mutate(request: NextRequest, method: 'POST'|'PATCH'|'DELETE') {
     const {data,error} = await auth.service.from('merchant_notification_recipients').update(update).eq('id',id).eq('business_id',businessId).is('revoked_at',null).select(RECIPIENT_FIELDS).maybeSingle();
     if (error) throw error;
     if (!data) throw new EnrollmentError('Recipient not found.',404);
+    if (method === 'DELETE' && data.channel === 'whatsapp') {
+      // F33: a removed number is never charged again.
+      const revoked = await auth.service.from('merchant_alert_agreements').update({revoked_at:new Date().toISOString(),revoked_reason:'removed'})
+        .eq('business_id',businessId).eq('address',data.address).is('revoked_at',null);
+      if (revoked.error && !missingSchema(revoked.error)) throw revoked.error;
+    }
     return NextResponse.json(method === 'DELETE' ? {revoked:true} : {recipient:data});
   } catch(error) { return failure(error); }
 }

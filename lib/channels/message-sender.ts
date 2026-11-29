@@ -240,6 +240,10 @@ export interface MessageSender {
     quickReplyPayloads?: string[];
     noRetry?: boolean;
     messageCategory?: string;
+    /** Merchant alerts (#1193 S12): pin the config version, cost and currency that were checked. */
+    configVersionId?: string;
+    estimatedCostMinor?: number;
+    currencyCode?: string;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendFlow?(msg: {
     noRetry?: boolean;
@@ -725,6 +729,10 @@ export class MetaCloudSender implements MessageSender {
     /** Skip automatic retry for delivery-critical sends where ambiguous outcomes must not produce duplicate provider POSTs */
     noRetry?: boolean;
     messageCategory?: string;
+    /** Merchant alerts (#1193 S12): the config version, cost and currency that were checked; billing refuses if any changed. */
+    configVersionId?: string;
+    estimatedCostMinor?: number;
+    currencyCode?: string;
   }) {
     const components: Array<{ type: 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [{
       type: 'body' as const,
@@ -743,7 +751,7 @@ export class MetaCloudSender implements MessageSender {
     const templateCall = async () => {
       return this.withAttemptAndGuard(
         () => this.cloud.sendTemplate({ to: msg.to, templateName: msg.templateName, languageCode: msg.languageCode, components }),
-        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory },
+        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory, configVersionId: msg.configVersionId, estimatedCostMinor: msg.estimatedCostMinor, currencyCode: msg.currencyCode },
         {reportSafePreEmissionFailure: msg.reportSafePreEmissionFailure},
       );
     };
