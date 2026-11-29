@@ -20,7 +20,7 @@
 --     svc_record_merchant_alert_agreement  tick → agreement (+ owner's proven number, F7, Q2/Q3)
 --     svc_merchant_alerts_off       owner switches WhatsApp alerts off (F16)
 --     svc_enqueue_merchant_alert    alerts with no #511 trigger (F9, F12, Q9 = A)
---     svc_claim_merchant_alert      claim one queued row for inline delivery
+--     svc_claim_merchant_alert      claim one queued row for inline delivery (search_path also has extensions)
 --     svc_fence_merchant_alert      dispatch fence: agreement, live price ≤ agreed price, not a
 --                                   bot number, business-wide switch, recipient box; no monthly
 --                                   cap and no allowance use (F6, F14, F17, F32, S10, S12)
@@ -351,7 +351,7 @@ END $$;
 -- Claim one specific queued row (inline delivery right after enqueue). The every-minute
 -- dispatcher picks up anything an inline attempt leaves pending.
 CREATE OR REPLACE FUNCTION public.svc_claim_merchant_alert(p_id uuid) RETURNS jsonb
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, extensions, pg_temp AS $$
 DECLARE d public.merchant_notification_deliveries;
 BEGIN
   SELECT * INTO d FROM public.merchant_notification_deliveries
@@ -497,7 +497,8 @@ BEGIN
     IF fid IS NULL THEN RAISE EXCEPTION 'M562: missing %', sig; END IF;
     IF (SELECT prosecdef FROM pg_proc WHERE oid = fid) THEN RAISE EXCEPTION 'M562: % is SECURITY DEFINER', sig; END IF;
     SELECT proconfig INTO cfg FROM pg_proc WHERE oid = fid;
-    IF NOT COALESCE('search_path=public, pg_temp' = ANY(cfg), false) THEN
+    -- svc_claim_merchant_alert also has extensions (gen_random_uuid, release-gate lint).
+    IF NOT COALESCE((CASE WHEN sig = 'public.svc_claim_merchant_alert(uuid)' THEN 'search_path=public, extensions, pg_temp' ELSE 'search_path=public, pg_temp' END) = ANY(cfg), false) THEN
       RAISE EXCEPTION 'M562: search_path for %', sig;
     END IF;
     IF has_function_privilege('anon', fid, 'EXECUTE') OR has_function_privilege('authenticated', fid, 'EXECUTE')
