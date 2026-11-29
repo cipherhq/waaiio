@@ -66,7 +66,8 @@ export function useOnboardingPersistence(
       }
 
       // Don't restore if already on success step
-      if (draft.step === 'success' || draft.step === 'auth') return;
+      // #1193: 'alerts' comes after the business is registered and verified, like 'success'.
+      if (draft.step === 'success' || draft.step === 'auth' || draft.step === 'alerts') return;
 
       // #682: Validate draft category against current category config.
       // getAllCategoryKeys() reads from the in-memory cache synchronously.
@@ -89,7 +90,7 @@ export function useOnboardingPersistence(
   useEffect(() => {
     // Don't save if not authenticated or on auth/success step
     if (!user) return;
-    if (formState.step === 'auth' || formState.step === 'success') return;
+    if (formState.step === 'auth' || formState.step === 'success' || formState.step === 'alerts') return;
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
 

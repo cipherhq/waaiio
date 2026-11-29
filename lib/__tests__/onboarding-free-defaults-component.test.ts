@@ -323,22 +323,12 @@ describe('OnboardingWizard — registration payload contains only free-tier capa
       if (!(container.textContent || '').includes('Which country are you in')) throw new Error('Not on category step');
     }, { timeout: 3000 });
 
-    // Use the personal-event shortcut (simplest path to features with known category)
+    // Use the personal-event shortcut. #1193 F22/F27 (Q6 = A): category goes straight to details.
     const personalBtn = Array.from(container.querySelectorAll('button')).find(
       btn => (btn.textContent || '').includes('personal event'),
     );
     expect(personalBtn).toBeDefined();
     await act(async () => { personalBtn!.click(); });
-
-    // Wait for features step
-    await waitFor(() => {
-      if (!(container.textContent || '').includes('set up for you')) throw new Error('Not on features step');
-    }, { timeout: 3000 });
-
-    // Click "Start Free Trial" to advance to details
-    await act(async () => { findButton(container, /Continue to plans/).click(); });
-    await waitFor(() => expect(container.textContent).toContain('Choose your plan'));
-    await act(async () => { findButton(container, /Start free — upgrade later/).click(); });
 
     // Wait for details step
     await waitFor(() => {
@@ -356,9 +346,9 @@ describe('OnboardingWizard — registration payload contains only free-tier capa
     // Business/event name (triggers handleNameChange → check-name)
     await act(async () => { fireEvent.change(getInput('Name or Brand'), { target: { value: 'Test Event Biz' } }); });
 
-    // Address (mocked AddressAutocomplete — onSelect also fills city/state/zip)
-    const addrInput = container.querySelector('[data-testid="address-input"]') as HTMLInputElement;
-    await act(async () => { fireEvent.change(addrInput, { target: { value: '123 Test St' } }); });
+    // #1193 Q6 = A: no street address on the details step.
+    await act(async () => { fireEvent.change(getInput('City'), { target: { value: 'Lagos' } }); });
+    expect(container.querySelector('[data-testid="address-input"]')).toBeNull();
 
     // Phone (mocked PhoneInput)
     const phoneInput = container.querySelector('[data-testid="phone-input"]') as HTMLInputElement;
@@ -407,5 +397,6 @@ describe('OnboardingWizard — registration payload contains only free-tier capa
     // Verify the selected capabilities match the expected events free defaults
     const expectedEventsCaps = getOnboardingDefaultCapabilities('events');
     expect(payload.capabilities).toEqual(expectedEventsCaps);
+    expect(payload.address).toBe('');
   }, 15000);
 });

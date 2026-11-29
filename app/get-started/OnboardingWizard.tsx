@@ -34,6 +34,7 @@ import {
   StepPlan,
   StepDetails,
   StepSuccess,
+  StepAlerts,
 } from './steps';
 import type {
   WizardStep,
@@ -99,6 +100,13 @@ const STEP_PANELS: Record<WizardStep, { title: string; subtitle: string; bullets
     subtitle: 'Fill in your details and we\'ll generate your QR code \u2014 ready to print and stick anywhere.',
     bullets: ['Your unique WhatsApp link', 'Printable QR code sticker', 'Share online or stick on a wall'],
     visual: '\u{1F4CD}',
+  },
+  alerts: {
+    // #1193 W6 (approved wording).
+    title: 'Get told about new orders',
+    subtitle: 'We\'ll email you every new order, booking and payment \u2014 free.',
+    bullets: [],
+    visual: '\u{1F514}',
   },
   success: {
     title: 'Print it. Stick it. You\'re open.',
@@ -230,7 +238,6 @@ function getQueryParam(key: string): string | null {
 function OnboardingWizard() {
   const { isLoaded: isCategoryConfigLoaded } = useCategoryConfig(); // #682: track DB load state
   const router = useRouter();
-  const preselectedPlan = getQueryParam('plan') as SubscriptionTier | null;
   // #270: monthly-only — ignore legacy ?billing=annual query param
   const billingInterval = 'month' as const;
   const successBusinessId = getQueryParam('business_id');
@@ -380,9 +387,9 @@ function OnboardingWizard() {
   const [selectedPhoneId, setSelectedPhoneId] = useState('');
 
   // Plan & payment
-  const [selectedPlan, setSelectedPlan] = useState<SubscriptionTier>(
-    preselectedPlan && ['growth', 'business'].includes(preselectedPlan) ? preselectedPlan : 'free'
-  );
+  // #1193 F27 / Q6 = A: every web sign-up starts on the free plan with the 14-day trial; choosing a
+  // paid plan is a checklist item ("Choose your plan") that opens the existing upgrade flow.
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionTier>('free');
   const [businessId, setBusinessId] = useState('');
   const [pendingRetryId, setPendingRetryId] = useState('');
   const [botCode, setBotCode] = useState('');
@@ -395,14 +402,16 @@ function OnboardingWizard() {
 
   // ── Onboarding Persistence ──
   const restoreDraft = useCallback((draft: OnboardingDraft) => {
-    setStep(draft.step);
+    // Steps removed from web sign-up (#1193 Q6 = A) resume at details.
+    setStep(['features', 'plan'].includes(draft.step) ? 'details' : draft.step);
     setSelectedCountry(draft.selectedCountry);
     setCity(draft.city);
     setState(draft.state);
     setZipCode(draft.zipCode);
     setSelectedGroup(draft.selectedGroup);
     setCategory(draft.category as BusinessCategoryKey | '');
-    setSelectedCapabilities(draft.selectedCapabilities);
+    // #1193 F27: web sign-up is free (with the trial), so a draft keeps only free-tier features.
+    setSelectedCapabilities((draft.selectedCapabilities || []).filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
     setName(draft.businessName);
     setFirstName(draft.firstName);
     setLastName(draft.lastName);
@@ -410,7 +419,7 @@ function OnboardingWizard() {
     setBusinessPhone(draft.phone);
     setEmail(draft.email);
     setCustomBotCode(draft.customBotCode);
-    setSelectedPlan(draft.selectedPlan);
+    setSelectedPlan('free'); // #1193 F27: a draft saved with a paid plan before this change starts free too.
     setWaMethod(draft.waMethod);
     if (draft.pendingBusinessId) setPendingRetryId(draft.pendingBusinessId);
     setShowDraftRestored(true);
@@ -489,14 +498,15 @@ function OnboardingWizard() {
       features: 'onboarding_features',
       plan: 'onboarding_plan',
       details: 'onboarding_details',
+      alerts: 'onboarding_alerts',
       success: 'onboarding_success',
     };
     ph.capture(stepMap[step], { step, category: category || undefined, country: selectedCountry });
   }, [step]);
 
-  // Clear draft on successful completion
+  // Clear draft on successful completion (the alerts step comes after the business is verified, #1193)
   useEffect(() => {
-    if (step === 'success') {
+    if (step === 'alerts' || step === 'success') {
       clearOnboardingDraft();
     }
   }, [step]);
@@ -805,11 +815,22 @@ function OnboardingWizard() {
     else setError('Finish creating your business, then connect your number from the dashboard.');
   }
 
+  // #1193 F22 / Q6 = A: category goes straight to details. The plan is free (with the trial) and the
+  // category's default features are kept, limited to the free plan as the old free path did;
+  // "Fine-tune your features" and "Choose your plan" are checklist items.
+  function goFromCategory(next: WizardStep) {
+    if (next !== 'features') { setStep(next); return; }
+    setSelectedPlan('free');
+    setSelectedCapabilities(current => current.filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
+    setStep('details');
+  }
+
   // ── Registration Handler ──
 
   async function handleRegister(e: React.FormEvent | React.MouseEvent) {
     e.preventDefault();
-    if (!name || !city || !address || !businessPhone || !category) return;
+    // #1193 Q6 = A: street address, state and zip are "finish later" checklist items.
+    if (!name || !city || !businessPhone || !category) return;
     setLoading(true);
     setError('');
     try {
@@ -860,7 +881,8 @@ function OnboardingWizard() {
         if (verifyData.bot_code) {
           setSuccessData({ bot_code: verifyData.bot_code, business_id: verifyData.business_id });
           setBotCode(verifyData.bot_code);
-          setStep('success');
+          // #1193 F23: optional "Get told about new orders" step, then the success screen.
+          setStep('alerts');
         } else {
           setError(verifyData.message || 'Activation failed');
         }
@@ -956,6 +978,7 @@ function OnboardingWizard() {
     { key: 'auth', label: 'Sign Up' },
     { key: 'category', label: 'Needs' },
     { key: 'details', label: 'Details' },
+    { key: 'alerts', label: 'Alerts' },
     { key: 'success', label: 'Live!' },
   ];
 
@@ -1181,7 +1204,7 @@ function OnboardingWizard() {
                 setCategory={setCategory}
                 setSelectedCapabilities={setSelectedCapabilities}
                 setSelectedPlan={setSelectedPlan}
-                setStep={setStep}
+                setStep={goFromCategory}
                 isCategoryConfigLoaded={isCategoryConfigLoaded}
               />
             )}
@@ -1272,7 +1295,7 @@ function OnboardingWizard() {
                 setStep={setStep}
               />
             ) : step === 'details' ? (
-              <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('plan')} />
+              <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('category')} />
             ) : null}
 
             {/* Persona and Connect steps removed — persona is post-signup, connect is merged into details */}
@@ -1293,6 +1316,11 @@ function OnboardingWizard() {
                 setError={setError}
                 fbConnectionData={fbConnectionData}
               />
+            )}
+
+            {/* ── Optional alerts step (#1193 F23, W6) ── */}
+            {step === 'alerts' && successData && (
+              <StepAlerts businessId={successData.business_id} businessName={name} onDone={() => setStep('success')} />
             )}
           </div>
         </div>

@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useBusiness, useCapabilities } from './DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import type { BusinessCategoryKey } from '@/lib/constants';
+import { readChecklistState, type ChecklistSkippable } from '@/lib/onboarding/checklist';
 
 /** Food & drink categories that get the "Add your tables & sections" nudge. */
 const TABLE_NUDGE_CATEGORIES: readonly BusinessCategoryKey[] = ['restaurant', 'cafe', 'bar', 'lounge', 'bakery', 'catering', 'food_truck'];
@@ -16,6 +18,10 @@ interface ChecklistItem {
   description: string;
   href: string;
   check: () => Promise<boolean>;
+  /** #1193 F24/F25: a "finish later" item with its own Skip (stored on the server). */
+  skippable?: ChecklistSkippable;
+  /** Approved W7 label of the item's main link ("Set up"); default: the label is the link. */
+  action?: string;
 }
 
 export function OnboardingChecklist() {
@@ -30,6 +36,10 @@ function BusinessOnboardingChecklist() {
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [dismissed, setDismissed] = useState(false);
+  const [skipped, setSkipped] = useState<Partial<Record<ChecklistSkippable, string>>>(() => readChecklistState(business.metadata).skipped || {});
+  const [saving, setSaving] = useState(false);
+  const router = useRouter();
+  const checklistState = readChecklistState(business.metadata);
 
   // Determine setup step based on enabled capabilities
   const { hasCapability } = capabilities;
@@ -146,6 +156,36 @@ function BusinessOnboardingChecklist() {
     },
   };
 
+  // #1193 F22/F24/F25 (Q6 = A) + W7: what sign-up no longer asks, each with its own Skip.
+  const finishLaterSteps: ChecklistItem[] = [
+    {
+      key: 'alerts', skippable: 'alerts', action: 'Set up',
+      label: 'Set up your alerts',
+      description: 'Email is on. Add WhatsApp or more people.',
+      href: '/dashboard/settings?tab=features&section=notifications',
+      // Done when WhatsApp alerts are on (a server-recorded agreement, not switched off: Q18 keeps
+      // agreements while paused) or the merchant chose Email only.
+      check: async () => {
+        if (checklistState.alerts_email_only) return true;
+        const supabase = createClient();
+        const [agreements, settings] = await Promise.all([
+          supabase.from('merchant_alert_agreements').select('id', { count: 'exact', head: true })
+            .eq('business_id', business.id).is('revoked_at', null),
+          supabase.from('merchant_alert_settings').select('paused_at').eq('business_id', business.id).maybeSingle(),
+        ]);
+        return !agreements.error && !settings.error && (agreements.count || 0) > 0 && !settings.data?.paused_at;
+      },
+    },
+    { key: 'address', skippable: 'address', label: 'Add your business address', description: '',
+      href: '/dashboard/settings?tab=business', check: async () => !!business.address?.trim() },
+    { key: 'plan', skippable: 'plan', label: 'Choose your plan', description: '',
+      href: '/dashboard/settings?tab=account', check: async () => !!business.subscription_tier && business.subscription_tier !== 'free' },
+    { key: 'features', skippable: 'features', label: 'Fine-tune your features', description: '',
+      href: '/dashboard/capabilities', check: async () => false },
+    { key: 'greeting', skippable: 'greeting', label: 'Personalise your bot greeting', description: '',
+      href: '/dashboard/whatsapp', check: async () => false },
+  ];
+
   const items: ChecklistItem[] = [
     claimCreditStep,
     setupStep(),
@@ -197,7 +237,27 @@ function BusinessOnboardingChecklist() {
         return (count || 0) > 0;
       },
     },
+    ...finishLaterSteps,
   ];
+
+  async function saveChoice(item: ChecklistSkippable, action: 'skip' | 'email_only') {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch('/api/onboarding/checklist', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ business_id: business.id, item, action }),
+      });
+      if (!res.ok) return;
+      if (action === 'skip') setSkipped(current => ({ ...current, [item]: new Date().toISOString() }));
+      else setCompleted(current => ({ ...current, alerts: true }));
+      // Reload the layout's business so Settings screens that write the whole metadata object
+      // start from the saved checklist state instead of the copy loaded with the dashboard.
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -220,8 +280,8 @@ function BusinessOnboardingChecklist() {
       setCompleted(results);
       setLoading(false);
 
-      // Auto-dismiss if all complete
-      if (Object.values(results).every(Boolean)) {
+      // Auto-dismiss if all complete; a skipped item never blocks "all complete" (F25).
+      if (items.every(item => results[item.key] || (item.skippable && skipped[item.skippable]))) {
         localStorage.setItem(key, 'true');
         setDismissed(true);
       }
@@ -234,7 +294,8 @@ function BusinessOnboardingChecklist() {
   if (dismissed || loading) return null;
 
   // The tables nudge disappears (rather than showing as done) once a table exists.
-  const visibleItems = items.filter(item => !(item.key === 'tables' && completed[item.key]));
+  // Skipped "finish later" items stay hidden on every device (server-stored, Q9b = A).
+  const visibleItems = items.filter(item => !(item.key === 'tables' && completed[item.key]) && !(item.skippable && skipped[item.skippable]));
   const completedCount = visibleItems.filter(item => completed[item.key]).length;
   const progress = Math.round((completedCount / visibleItems.length) * 100);
 
@@ -267,9 +328,8 @@ function BusinessOnboardingChecklist() {
       {/* Checklist items */}
       <div className="mt-4 space-y-2">
         {visibleItems.map((item) => (
-          <Link
+          <div
             key={item.key}
-            href={item.href}
             className={`flex items-start gap-3 rounded-xl p-3 transition ${
               completed[item.key]
                 ? 'bg-green-50/50 dark:bg-green-900/10'
@@ -287,13 +347,24 @@ function BusinessOnboardingChecklist() {
                 </svg>
               )}
             </div>
-            <div>
-              <p className={`text-sm font-medium ${completed[item.key] ? 'text-green-700 line-through dark:text-green-400' : 'text-gray-900 dark:text-gray-100'}`}>
-                {item.label}
-              </p>
-              <p className="mt-0.5 text-xs text-gray-500">{item.description}</p>
+            <div className="min-w-0 flex-1">
+              <Link href={item.href} className="block">
+                <p className={`text-sm font-medium ${completed[item.key] ? 'text-green-700 line-through dark:text-green-400' : 'text-gray-900 dark:text-gray-100'}`}>
+                  {item.label}
+                </p>
+                {item.description && <p className="mt-0.5 text-xs text-gray-500">{item.description}</p>}
+              </Link>
+              {item.skippable && !completed[item.key] && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {item.action && <Link href={item.href} aria-label={`${item.action}: ${item.label}`} className="rounded-lg border border-brand-200 px-2.5 py-1 text-xs font-medium text-brand">{item.action}</Link>}
+                  {item.key === 'alerts' && (
+                    <button type="button" disabled={saving} aria-label={`Email only: ${item.label}`} onClick={() => void saveChoice('alerts', 'email_only')} className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50">Email only</button>
+                  )}
+                  <button type="button" disabled={saving} aria-label={`Skip: ${item.label}`} onClick={() => void saveChoice(item.skippable!, 'skip')} className="rounded-lg border border-gray-300 px-2.5 py-1 text-xs text-gray-700 disabled:opacity-50">Skip</button>
+                </div>
+              )}
             </div>
-          </Link>
+          </div>
         ))}
       </div>
     </div>

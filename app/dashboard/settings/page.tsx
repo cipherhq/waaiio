@@ -44,6 +44,7 @@ export default function SettingsPage() {
     const section = searchParams.get('section');
     if (initialTab === 'payments') return [section === 'recurring' ? 'recurring' : 'gateway'];
     if (initialTab === 'business' && section === 'hours') return ['profile', 'hours'];
+    if (initialTab === 'features' && section === 'notifications') return ['notifications']; // #1193 "Set up your alerts"
     return [initialTab === 'account' ? 'plan' : initialTab === 'features' ? 'queue' : 'profile'];
   });
   const toggleSection = (section: string) => {

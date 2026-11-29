@@ -20,7 +20,7 @@ Use existing guarded sender and approved utility templates, not unrestricted fre
 
 `/api/settings/merchant-notifications?business_id=UUID`: GET lists recipients and readiness; POST adds `{business_id,label,channel,address,events}`; PATCH updates `{business_id,id,enabled,events}`; DELETE revokes `{business_id,id}`. Owner-only. Recipient fields: `id`, `business_id`, `label`, `channel`, `address`, `events`, `enabled`, `verified_at`, `revoked_at`, `created_at`.
 
-`/api/settings/merchant-notifications/enrollment`: POST `{business_id,id}` issues invitation; WhatsApp returns `{url,expires_at}`, email queues/sends verification and returns `{sent:true,expires_at}` only on provider acceptance. Rate limited. `/notifications/confirm` presents email confirmation and explicit POST acceptance; GET never consumes tokens. WhatsApp command: `WAAIIO ALERTS <token>`.
+`/api/settings/merchant-notifications/enrollment`: POST `{business_id,id}` issues invitation; WhatsApp returns `{url,expires_at}`, email queues/sends verification and returns `{sent:true,expires_at}` only on provider acceptance. Rate limited. `/notifications/confirm` presents email confirmation and explicit POST acceptance; GET never consumes tokens. WhatsApp command (Owner decision 2026-11-29, #1200): `Hi Waaiio! Please send {Business}'s sale, payment, appointment and booking alerts to this number. Reply STOP to unsubscribe. (Code: XXXXXX)`, a 6-character code bound to the invited number and channel; the old `WAAIIO ALERTS <token>` text is still accepted.
 
 Migration M499 reserved locally for this lane after main/registry/open PR inventory; not applied. All worker changes remain in this worktree.
 

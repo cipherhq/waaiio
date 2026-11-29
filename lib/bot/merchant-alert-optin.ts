@@ -2,6 +2,7 @@ import type { MessageSender } from '@/lib/channels/message-sender';
 import { createServiceClient } from '@/lib/supabase/service';
 import { hashInvitation, missingSchema, normalizeAddress } from '@/lib/merchant-notifications/enrollment';
 import { formatAlertPrice, isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
+import { parseAlertConfirmation } from '@/lib/whatsapp/prefill-messages';
 
 /** Called only by the signature-verified Meta transport, never BotService recursion. */
 export async function handleMerchantAlertOptIn(input: {
@@ -26,10 +27,11 @@ export async function handleMerchantAlertOptIn(input: {
     }
     return false;
   }
-  const match = /^WAAIIO ALERTS ([A-Za-z0-9_-]{43})(?:\n[^\r\n]{1,300})?$/i.exec(text);
-  if (!match) return false;
+  // New friendly "Hi Waaiio! … (Code: K7P2QX)" and the old "WAAIIO ALERTS <token>" links.
+  const code = parseAlertConfirmation(text);
+  if (!code) return false;
   if (!isMerchantNotificationsEnabled()) return true;
-  const {data,error} = await db.rpc('consume_merchant_notification_invitation',{p_token_hash:hashInvitation(match[1]),p_channel:'whatsapp',p_address:address,p_channel_id:channel.id});
+  const {data,error} = await db.rpc('consume_merchant_notification_invitation',{p_token_hash:hashInvitation(code),p_channel:'whatsapp',p_address:address,p_channel_id:channel.id});
   const verified = !error && data?.verified;
   const ownerWelcome = verified && data?.recipient_id ? await ownerWelcomeText(db, data.recipient_id as string) : null;
   await input.sendReply(ownerWelcome ?? (verified

@@ -7,9 +7,12 @@ import type { NfmReplyMessage } from './submission-handler';
 import { nativeFormsEnabled } from './release-gate';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 import { logger } from '@/lib/logger';
+import { parseNativeFormEntry } from '@/lib/whatsapp/prefill-messages';
 import { installCustomerReplyGuard, pausedNotice, recordCustomerInbound } from '@/lib/messaging/customer-message-guard';
 
-export const NATIVE_FORM_ENTRY = /^waaiio_form:([A-Za-z0-9_-]{8,20})$/;
+/** Form token from a customer's form-entry text: the friendly "Hi! I'd like to fill in … (Ref: token)"
+ * link text, or the old "waaiio_form:token" links that were already shared. */
+export const nativeFormEntryToken = (message: NativeInbound) => parseNativeFormEntry(message.text?.body || '');
 export type NativeInbound = NfmReplyMessage & { text?: { body?: string }; timestamp?: string };
 /** #536 pause and repeat check for a native inbound message (Owner decision 2026-11-12:
  * native form messages get the same per-customer protections as bot replies). A paused
@@ -28,7 +31,7 @@ async function customerInboundAllowed(db: SupabaseClient, sender: MessageSender,
 }
 
 export function isNativeFormMessage(message: NativeInbound): boolean {
-  return message.interactive?.type === 'nfm_reply' || NATIVE_FORM_ENTRY.test(message.text?.body?.trim() || '');
+  return message.interactive?.type === 'nfm_reply' || nativeFormEntryToken(message) !== null;
 }
 
 /** Dedicated branch before the webhook's ordinary post-emission catch. Returns
@@ -41,10 +44,10 @@ export async function handleNativeFormWebhook(input: {
   const { db, message, phone, channelId, phoneNumberId, guardSender } = input;
   let emissionStarted = false;
   try {
-    const entry = NATIVE_FORM_ENTRY.exec(message.text?.body?.trim() || '');
-    if (entry) {
+    const entryToken = nativeFormEntryToken(message);
+    if (entryToken) {
       // The user explicitly named this public form in a signed inbound message.
-      const { data: form, error } = await db.from('forms').select('id,business_id,is_active').eq('token', entry[1]).maybeSingle();
+      const { data: form, error } = await db.from('forms').select('id,business_id,is_active').eq('token', entryToken).maybeSingle();
       if (error) throw new NativePersistenceError('Form lookup unavailable.');
       if (!form?.is_active) return { retry: false };
       const resolved = await resolveNativeChannel(db, form.business_id);
