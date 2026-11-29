@@ -1,8 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isAcronymOf, matchScore, phoneticMatch, phoneToCountry, detectCategoryIntent } from '../fuzzy-match';
-import { sanitizeFilterValue } from '@/lib/utils/sanitize';
-import { applyDirectoryEligibility, loadDirectoryHiddenIds } from '@/lib/marketplace/search';
-import type { CapabilityId } from '@/lib/capabilities/types';
+import { sanitizeFilterValue } from '@/lib/utils/sanitize';import type { CapabilityId } from '@/lib/capabilities/types';
 import { parseGivingCategoryPrefill } from '@/lib/giving-category-link';
 
 /** All valid capability IDs for deep-link validation */
@@ -243,21 +241,22 @@ export async function detectBotCodeWithSuggestions(
 
     // Switch/connect: the search found businesses containing a typed word, but none
     // was a near spelling. Offer them, using step 8's rule (words of 3+ letters).
-    // This is discovery by partial name, so only directory-eligible businesses are
-    // offered (#1083: hidden ones stay out of search for new customers; they keep
-    // their exact code and the recent-businesses list). Fails closed on a DB error.
+    // Owner decision 2026-11-29: hiding a business from the directory only keeps it
+    // off the /directory page, so switch/connect offers it to everyone by name.
+    // Messaging-suspended businesses are unavailable and never offered (#1083).
     if (options?.partialNameFallback) {
       const words = searchWords.map(w => w.replace(/[^a-z0-9-]/g, '')).filter(w => w.length >= 3);
       const partial = candidatePool.filter(b => b.bot_code && words.some(w =>
         b.name.toLowerCase().includes(w) || b.bot_code!.toLowerCase().includes(w)));
-      const hiddenIds = partial.length > 0 ? await loadDirectoryHiddenIds(supabase) : null;
-      if (hiddenIds) {
-        const { data: eligible } = await applyDirectoryEligibility(
-          supabase.from('businesses').select('id').in('id', partial.map(b => b.id)),
-        );
-        const visible = new Set(((eligible || []) as { id: string }[])
-          .map(r => r.id).filter(id => !hiddenIds.includes(id)));
-        const shown = partial.filter(b => visible.has(b.id));
+      if (partial.length > 0) {
+        const { data: available } = await supabase
+          .from('businesses')
+          .select('id')
+          .eq('status', 'active')
+          .eq('messaging_suspended', false)
+          .in('id', partial.map(b => b.id));
+        const ok = new Set(((available || []) as { id: string }[]).map(r => r.id));
+        const shown = partial.filter(b => ok.has(b.id));
         if (shown.length > 0) {
           return {
             businessId: null,

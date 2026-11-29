@@ -66,13 +66,18 @@ describe('switch/connect partial business names', () => {
     expect(res.suggestions ?? []).toEqual([]);
   });
 
-  // #1083: partial-name suggestions are discovery, so hidden businesses stay out.
+  // Owner decision 2026-11-29: hidden from the directory = off the /directory page
+  // only, so switch/connect still offers it to everyone (Simi Scents on staging).
   it.each([
     ['merchant switched discovery off', withSimi({ discovery_enabled: false }), []],
     ['admin directory_hidden list', rows(), [SIMI]],
-    ['messaging suspended', withSimi({ messaging_suspended: true }), []],
-  ])('a hidden business is not suggested by partial name (%s)', async (_label, r, hidden) => {
+  ])('a directory-hidden business is still suggested by partial name (%s)', async (_label, r, hidden) => {
     const res = await detectBotCodeWithSuggestions(dbOf(r, hidden), 'simi', '+2348000000000', null, { partialNameFallback: true });
+    expect(res.suggestions?.map((s) => s.id)).toEqual([SIMI]);
+  });
+
+  it('a messaging-suspended business is never suggested (#1083)', async () => {
+    const res = await detectBotCodeWithSuggestions(dbOf(withSimi({ messaging_suspended: true })), 'simi', '+2348000000000', null, { partialNameFallback: true });
     expect(res.suggestions ?? []).toEqual([]);
   });
 
