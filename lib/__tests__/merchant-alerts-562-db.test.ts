@@ -245,8 +245,14 @@ describe('M562 paid WhatsApp merchant alerts (real PostgreSQL)', () => {
   it('S12: billing refuses (uncharged) a send whose pinned price version changed; F17: zero balance refused before any charge', () => {
     const [id] = enqueue('renewal_failed', `renewal_failed:${randomUUID()}:1`);
     const fence = claimAndFence(id);
-    const attempt = psql(`INSERT INTO message_send_attempts (business_id, recipient_phone, attempt_scope, recipient_country_code, message_category, config_version_id)
-      VALUES ('${BIZ}', '${OWNER_PHONE}', 'business', 'NG', 'utility', '${fence.config_version_id}') RETURNING id;`);
+    const pinned = (cost: number) => psql(`INSERT INTO message_send_attempts (business_id, recipient_phone, attempt_scope, recipient_country_code, message_category, config_version_id, estimated_cost_minor, currency_code)
+      VALUES ('${BIZ}', '${OWNER_PHONE}', 'business', 'NG', 'utility', '${fence.config_version_id}', ${cost}, '${fence.currency}') RETURNING id;`);
+    // The exact pin the delivery sends is authorized and reserves exactly the checked price.
+    const ok = pinned(fence.cost_minor);
+    expect(JSON.parse(psql(`SELECT public.check_or_authorize_send('${ok}');`))).toMatchObject({ authorized: true, cost_minor: 1300 });
+    // A different resolved cost under the same config (e.g. business country changed) is refused.
+    expect(JSON.parse(psql(`SELECT public.check_or_authorize_send('${pinned(fence.cost_minor - 1)}');`))).toMatchObject({ authorized: false, reason: 'pricing_mismatch' });
+    const attempt = pinned(fence.cost_minor);
     setConfig(1300); // a new price version is published before authorization
     expect(JSON.parse(psql(`SELECT public.check_or_authorize_send('${attempt}');`))).toMatchObject({ authorized: false, reason: 'config_version_mismatch' });
     const poor = psql(`INSERT INTO message_send_attempts (business_id, recipient_phone, attempt_scope, recipient_country_code, message_category)

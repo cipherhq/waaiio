@@ -29,7 +29,7 @@ describe('merchant notification guarded dispatch',()=>{
   expect(MERCHANT_NOTIFICATION_TEMPLATE).toBe('name_waaiio_merchant_alert_v1');
   expect(MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE).toBe('en');
   const {db,d}=fixture('whatsapp');expect(await deliverMerchantNotification(db,d)).toBe('accepted');expect(mocks.resolve).toHaveBeenCalledWith('c','b');
-  expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({templateName:'name_waaiio_merchant_alert_v1',languageCode:'en',noRetry:true,messageCategory:'utility',templateParams:['Shop','Order received','ORDER-1','Review payment status'],configVersionId:'cfg-1'}));
+  expect(mocks.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({templateName:'name_waaiio_merchant_alert_v1',languageCode:'en',noRetry:true,messageCategory:'utility',templateParams:['Shop','Order received','ORDER-1','Review payment status'],configVersionId:'cfg-1',estimatedCostMinor:1300,currencyCode:'NGN'}));
  });
  it.each([
   ['wrong name', {name:'waaiio_merchant_alert_v1'}],

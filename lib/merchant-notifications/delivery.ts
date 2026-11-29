@@ -67,16 +67,20 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
   const fence = await db.rpc('svc_fence_merchant_alert',{p_id:d.id,p_claim_token:d.claim_token});
   if (fence.error) throw new Error('Merchant notification dispatch fence unavailable');
   if (!fence.data || fence.data.dispatched !== true) return 'suppressed';
-  const configVersionId = typeof fence.data.config_version_id === 'string' ? fence.data.config_version_id : undefined;
+  const pin = {
+    configVersionId: typeof fence.data.config_version_id === 'string' ? fence.data.config_version_id : undefined,
+    estimatedCostMinor: Number.isSafeInteger(fence.data.cost_minor) ? fence.data.cost_minor as number : undefined,
+    currencyCode: typeof fence.data.currency === 'string' ? fence.data.currency : undefined,
+  };
   let providerId: string|null = null;
   try {
     if (d.channel === 'email') {
       const result = await sendEmail({to:d.address,...merchantNotificationEmail(businessName!,d.payload),noRetry:true});
       if (result.success === true && !('dev' in result && result.dev) && 'id' in result && result.id) providerId=result.id;
     } else {
-      // configVersionId pins the price the fence checked: if the admin publishes new prices
-      // before authorization, billing refuses the send uncharged (S12).
-      const result = await resolved!.sender.sendTemplate!({to:d.address,templateName:MERCHANT_NOTIFICATION_TEMPLATE,languageCode:MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE,templateParams:[businessName!,d.payload.title,d.payload.reference,d.payload.detail].map(templateParam),messageCategory:'utility',noRetry:true,reportSafePreEmissionFailure:true,configVersionId});
+      // The pin is the price the fence checked: if the config, rate, currency or business
+      // country changes before authorization, billing refuses the send uncharged (S12).
+      const result = await resolved!.sender.sendTemplate!({to:d.address,templateName:MERCHANT_NOTIFICATION_TEMPLATE,languageCode:MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE,templateParams:[businessName!,d.payload.title,d.payload.reference,d.payload.detail].map(templateParam),messageCategory:'utility',noRetry:true,reportSafePreEmissionFailure:true,...pin});
       if (result.success === true && result.messageId) providerId=result.messageId;
     }
   } catch (error) {

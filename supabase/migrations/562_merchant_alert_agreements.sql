@@ -369,8 +369,8 @@ END $$;
 
 -- The dispatch fence for paid alerts. Same recipient and source checks as M513's fence, plus
 -- the paid-alert rules; no monthly cap and no allowance reservation (F14, F17). Returns the
--- config version whose price was checked, so the send pins it on the attempt and billing
--- refuses (uncharged) if the price changes before authorization (S12).
+-- config version, cost and currency it checked, so the send pins them on the attempt and billing
+-- refuses (uncharged) if any of them changes before authorization (S12).
 CREATE OR REPLACE FUNCTION public.svc_fence_merchant_alert(p_id uuid, p_claim_token uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
 DECLARE d public.merchant_notification_deliveries; r public.merchant_notification_recipients; src jsonb; v_meta jsonb;
@@ -380,8 +380,10 @@ BEGIN
   IF NOT FOUND OR d.state <> 'claimed' OR d.claim_token IS DISTINCT FROM p_claim_token OR d.lease_until < now() THEN
     RETURN jsonb_build_object('dispatched', false, 'reason', 'not_claimed');
   END IF;
-  -- Businesses before recipients (M513 lock order).
-  SELECT metadata INTO v_meta FROM public.businesses WHERE id = d.business_id FOR NO KEY UPDATE;
+  -- Businesses before recipients (M513 lock order). FOR SHARE serializes with agreement changes
+  -- (svc_record / svc_alerts_off take FOR NO KEY UPDATE) without blocking merchant order and
+  -- booking writes, which also take FOR SHARE on the business.
+  SELECT metadata INTO v_meta FROM public.businesses WHERE id = d.business_id FOR SHARE;
   SELECT * INTO r FROM public.merchant_notification_recipients WHERE id = d.recipient_id FOR SHARE;
   IF NOT FOUND OR NOT r.enabled OR r.revoked_at IS NOT NULL OR r.stopped_at IS NOT NULL
      OR r.verified_at IS DISTINCT FROM d.consent_verified_at OR r.consent_version IS DISTINCT FROM 'merchant-alerts-v1'
