@@ -516,10 +516,15 @@ export const orderingFlow: FlowDefinition = {
           ? `\n\n🛒 Cart: ${cart.length} item${cart.length !== 1 ? 's' : ''} — ${formatCurrency(calculateCartTotal(cart), cc)}`
           : '';
 
+        // The list heading already shows the category name, so the message
+        // repeats it only when the heading had to shorten it.
+        const listTitle = truncTitle(selectedCat, 24);
+        const fullName = listTitle === selectedCat ? '' : `*${selectedCat}*`;
+        const bodyLead = [fullName, cartInfo.trim()].filter(Boolean).join('\n\n');
         return [{
           type: 'list',
-          title: truncTitle(selectedCat, 24),
-          body: `*${selectedCat}*${cartInfo}\n\n${getFlowCopy(ctx.copyLang, 'ordering.select_an_item')}`,
+          title: listTitle,
+          body: `${bodyLead ? `${bodyLead}\n\n` : ''}${getFlowCopy(ctx.copyLang, 'ordering.select_an_item')}`,
           buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.view_items'),
           items: paged.rows,
         }];

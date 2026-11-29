@@ -274,7 +274,7 @@ export default function WeeklyMenuUpload({ businessId, curr, setView, onSaved }:
                         </button>
                       </div>
                       <div role="group" aria-label={`Days for ${d.name || 'dish'}`} className="flex flex-wrap gap-1">
-                        <button type="button" aria-pressed={d.days.length === 0} data-chip={`${d.key}-0`} onClick={() => update(d.key, { days: [] })} className={chip(d.days.length === 0)}>Every day</button>
+                        <button type="button" aria-pressed={d.days.length === 0} data-chip={`${d.key}-0`} onClick={() => update(d.key, { days: [] })} className={chip(d.days.length === 0)}>Always available</button>
                         {WEEKDAY_SHORT.map((day, i) => (
                           <button key={day} type="button" data-chip={`${d.key}-${i + 1}`} aria-pressed={d.days.includes(i + 1)} onClick={() => toggleDay(d, i + 1)} className={chip(d.days.includes(i + 1))}>{day}</button>
                         ))}
