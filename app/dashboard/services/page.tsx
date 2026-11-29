@@ -18,6 +18,7 @@ import { getLimitTier } from '@/lib/capabilities/policy';
 import { ServiceIntakeSettings } from '@/components/dashboard/ServiceIntakeSettings';
 import { ItemTaxFields, type ItemTaxFieldsValue } from '@/components/dashboard/ItemTaxFields';
 import { parseItemTax } from '@/lib/tax/settings';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface Service extends ItemTaxFieldsValue {
   id: string;
@@ -516,9 +517,11 @@ export default function ServicesPage() {
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 placeholder={labels.namePlaceholder}
+                aria-describedby="service-name-hint"
                 className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100"
                 autoFocus
               />
+              <WhatsAppTitleHint id="service-name-hint" value={form.name} cut="hard" />
             </div>
 
             <div>

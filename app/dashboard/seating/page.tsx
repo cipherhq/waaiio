@@ -8,6 +8,7 @@ import { formatCurrency, type CountryCode } from '@/lib/constants';
 import EmptyState from '@/components/dashboard/EmptyState';
 import InternalHolds from '@/components/dashboard/seating/InternalHolds';
 import { PageHelp } from '@/components/dashboard/PageHelp';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface SeatingResource {
   id: string;
@@ -311,7 +312,8 @@ export default function SeatingPage() {
           <div>
             <label className="block text-sm font-medium mb-1">Name *</label>
             <input type="text" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-              placeholder="e.g. Table 1, VIP Booth A, Patio Section" className="w-full px-3 py-2 border rounded-lg dark:bg-gray-800 dark:border-gray-700" maxLength={100} />
+              placeholder="e.g. Table 1, VIP Booth A, Patio Section" aria-describedby="seating-name-hint" className="w-full px-3 py-2 border rounded-lg dark:bg-gray-800 dark:border-gray-700" maxLength={100} />
+            <WhatsAppTitleHint id="seating-name-hint" value={form.name} cut="hard" />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
