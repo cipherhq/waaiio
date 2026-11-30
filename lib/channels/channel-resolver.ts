@@ -98,7 +98,7 @@ export class ChannelResolver {
         phoneNumberId: channel.phone_number_id,
         wabaId: channel.waba_id || undefined,
       });
-      const sender = new MetaCloudSender(cloud, this.supabase);
+      const sender = new MetaCloudSender(cloud, this.supabase, { id: channel.id, phoneNumberId: channel.phone_number_id });
       if (channel.channel_type === 'dedicated' && channel.business_id) {
         sender.bindBusiness(channel.business_id);
       }
@@ -125,7 +125,7 @@ export class ChannelResolver {
       phoneNumberId: channel.phone_number_id,
       wabaId: channel.waba_id || undefined,
     });
-    const sender = new MetaCloudSender(cloud, this.supabase);
+    const sender = new MetaCloudSender(cloud, this.supabase, { id: channel.id, phoneNumberId: channel.phone_number_id });
     if (channel.channel_type === 'dedicated' && channel.business_id) {
       sender.bindBusiness(channel.business_id);
     }

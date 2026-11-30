@@ -1,0 +1,9 @@
+## 2026-11-30 — Own number, slice S1: the database decides who pays for a WhatsApp message
+
+- **What changed:** M564 (`564_message_attempt_payer.sql`) adds `message_send_attempts.payer`, a guard on it, and one block in `check_or_authorize_send`. A message sent on a shop's own Meta account (dedicated `embedded_signup` row, own key, same shop, same phone id) is not charged to the shop's Waaiio credit. A dedicated row of another shop, or a different phone id, is refused (`channel_mismatch`). Everything else is decided as before.
+- **App:** `lib/channels/channel-resolver.ts` gives each sender the channel it was built from and `lib/channels/message-sender.ts` records `channel_id` and `phone_number_id` on every attempt. Callers cannot choose them.
+- **Payer is NULL** for shared numbers, `waaiio_hosted`, SMS, merchant alerts, gate off, no config and all older rows: Waaiio pays Meta and charging is as today. A `merchant` row can never be reserved or charged (CHECK) and its payer and channel cannot change.
+- **Not changed:** prices, `authorize_message_send`, settlement, webhook, payments, fees, payouts, both custody routes, screens, bot flows, `chat-timeout` (still charged until S5 stamps its channel id), `direct-route` platform sends (Waaiio pays).
+- **Apply order:** staging, then production, straight after merge (a merged but unapplied migration stops every release). The old app works unchanged with it. Rollback: `docs/ops/564-message-attempt-payer-rollback.sql` (read its header).
+- **Tests:** `lib/__tests__/own-number-payer-564-db.test.ts` (real PostgreSQL, 58 tests, new step in the PostgreSQL 17 catalog-oracle CI job), `lib/channels/__tests__/own-number-payer-stamp.test.ts`.
+- **What could break:** with the messaging gate on and the new app, a send for one shop on another shop's dedicated number, or with a different phone id, is now refused (`channel_mismatch`).

@@ -313,7 +313,12 @@ export class MetaCloudSender implements MessageSender {
   /** #257: Supabase client for attempt recording. Null = recording disabled. */
   private _supabase: SupabaseClient | null;
 
-  constructor(private readonly cloud: MetaCloudService, supabase?: SupabaseClient | null) {
+  /** @param channel The channel row this sender was built from, recorded on every attempt (M564 payer). Never taken from callers. */
+  constructor(
+    private readonly cloud: MetaCloudService,
+    supabase?: SupabaseClient | null,
+    private readonly channel?: { id: string; phoneNumberId: string },
+  ) {
     this._businessId = '';
     this._supabase = supabase || null;
   }
@@ -327,7 +332,7 @@ export class MetaCloudSender implements MessageSender {
    */
   private async withAttemptAndGuard<T extends { messageId?: string }>(
     providerCall: () => Promise<T>,
-    params: Omit<AttemptParams, 'businessId' | 'attemptScope'> & { recipientPhone: string; messageCategory?: string },
+    params: Omit<AttemptParams, 'businessId' | 'attemptScope' | 'channelId' | 'phoneNumberId'> & { recipientPhone: string; messageCategory?: string },
     /** Platform-scoped sends skip the guard when no business is bound */
     options?: { platformScopeAllowed?: boolean; reportSafePreEmissionFailure?: boolean; payingCustomer?: boolean },
   ): Promise<T> {
@@ -361,6 +366,8 @@ export class MetaCloudSender implements MessageSender {
           messageCategory: messageCategory || undefined,
           businessId: this._businessId || null,
           attemptScope: scope,
+          channelId: this.channel?.id,
+          phoneNumberId: this.channel?.phoneNumberId,
         })
       : null;
 
