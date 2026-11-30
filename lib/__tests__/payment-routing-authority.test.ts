@@ -272,9 +272,8 @@ describe('(3) Successful no-BYO platform path', () => {
     // Exact returned reference from the shared boundary
     expect(result!.reference).toBe(KNOWN_REFERENCE);
 
-    // URL is the shortened form: {APP_URL}/api/pay?ref={last8chars}
-    const expectedShortRef = KNOWN_REFERENCE.slice(-8);
-    expect(result!.url).toContain(`/api/pay?ref=${expectedShortRef}`);
+    // URL is the shortened form: {APP_URL}/api/pay?ref={payments.id}
+    expect(result!.url).toMatch(/\/api\/pay\?ref=pay-v0-001$/);
 
     // Provider was called with correct args
     const providerArgs = mockGatewayInitialize.mock.calls[0][0];

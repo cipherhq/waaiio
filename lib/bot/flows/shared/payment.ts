@@ -208,8 +208,7 @@ export async function initializePayment(
               }
             }
             const appUrl = canonicalPublicOrigin();
-            const shortRef = existingPayment.gateway_reference.slice(-8);
-            return { url: `${appUrl}/api/pay?ref=${shortRef}`, reference: existingPayment.gateway_reference };
+            return { url: `${appUrl}/api/pay?ref=${existingPayment.id}`, reference: existingPayment.gateway_reference };
           }
           // Matching pending payment exists but has no usable checkout URL — provider may have
           // accepted a transaction whose identity persistence failed. Do NOT create another charge.
@@ -688,8 +687,7 @@ export async function initializePayment(
       }
 
       const appUrl = canonicalPublicOrigin();
-      const shortRef = result.reference.slice(-8);
-      result.url = `${appUrl}/api/pay?ref=${shortRef}`;
+      result.url = `${appUrl}/api/pay?ref=${paymentRecord.id}`;
     }
 
     return result;
