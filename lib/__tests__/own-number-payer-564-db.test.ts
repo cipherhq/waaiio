@@ -11,7 +11,7 @@
  *   TEST_DATABASE_URL=postgresql://localhost:5432/waaiio_m564_test \
  *     npx vitest run lib/__tests__/own-number-payer-564-db.test.ts
  */
-import { execSync } from 'child_process';
+import { exec, execSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { describe, it, expect, beforeAll } from 'vitest';
@@ -147,6 +147,43 @@ describe('M564: a send on the shop\'s own Meta account is not charged', () => {
     expect(state(id)).toBe('merchant/pending_authorization/null');
     expect(moneyRows(id)).toBe(0);
   });
+});
+
+describe('M564: the check locks the attempt row (two sessions)', () => {
+  const session = (sql: string) => new Promise<string>((resolve, reject) => {
+    const child = exec(`psql "${dbUrl}" -tAXq -v ON_ERROR_STOP=1`, (error, stdout, stderr) => (error ? reject(new Error(stderr)) : resolve(stdout.trim())));
+    child.stdin!.end(sql);
+  });
+  async function until(condition: string) {
+    for (let i = 0; i < 100; i++) {
+      if (psql(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND ${condition};`) !== '0') return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error(`Never reached: ${condition}`);
+  }
+
+  it('waits for a change in progress and decides on the committed channel', async () => {
+    const id = attempt();
+    const writer = session(`BEGIN; UPDATE message_send_attempts SET channel_id = '${CH.hosted}' WHERE id = '${id}'; SELECT pg_sleep(2); COMMIT;`);
+    await until(`state = 'active' AND query LIKE '%pg_sleep%'`);
+    const checker = session(`SELECT public.check_or_authorize_send('${id}');`);
+    await until(`wait_event_type = 'Lock' AND query LIKE '%check_or_authorize_send%'`);
+    await writer;
+    // Read without the lock, the old own-number channel would make this 'merchant'.
+    expect(JSON.parse(await checker)).toMatchObject({ authorized: true, cost_minor: 300 });
+    expect(state(id)).toBe('null/reserved/300');
+  }, 20000);
+
+  it('a channel change waits for an open check, then is refused', async () => {
+    const id = attempt();
+    const checker = session(`BEGIN; SELECT public.check_or_authorize_send('${id}')->>'reason'; SELECT pg_sleep(2); COMMIT;`);
+    await until(`state = 'active' AND query LIKE '%pg_sleep%'`);
+    const writer = session(`SET ROLE service_role; UPDATE message_send_attempts SET channel_id = '${CH.hosted}' WHERE id = '${id}';`).catch(e => String(e));
+    await until(`wait_event_type = 'Lock' AND query LIKE '%UPDATE message_send_attempts%'`);
+    expect(await checker).toBe('merchant_account');
+    expect(await writer).toContain('cannot change once the payer is set');
+    expect(state(id)).toBe('merchant/pending_authorization/null');
+  }, 20000);
 });
 
 describe('M564: delivery never settles a merchant-paid send', () => {

@@ -74,6 +74,16 @@ describe('attempts carry the channel they were sent on', () => {
     expect(inserts[0]).toMatchObject({ channel_id: 'ch-own', phone_number_id: 'pnid-own' });
   });
 
+  it('ids supplied by a caller lose to the sender\'s own channel', async () => {
+    const sender = (await resolver().resolveByBusinessId(SHOP))!.sender as any;
+    const forged = { channelId: 'ch-other', phoneNumberId: 'pnid-other', channel_id: 'ch-other', phone_number_id: 'pnid-other' };
+    await sender.sendText({ to: '+2348012345678', text: 'hi', ...forged });
+    // The inner call takes recording parameters; force ids past its type, too.
+    await sender.withAttemptAndGuard(async () => ({ messageId: 'wamid.2' }), { recipientPhone: '+2348012345678', ...forged });
+    expect(inserts).toHaveLength(2);
+    for (const row of inserts) expect(row).toMatchObject({ channel_id: 'ch-own', phone_number_id: 'pnid-own' });
+  });
+
   it('a channel mismatch refusal sends nothing', async () => {
     rpc.mockResolvedValue({ data: { authorized: false, reason: 'channel_mismatch' }, error: null });
     const resolved = await resolver().resolveByBusinessId(SHOP);

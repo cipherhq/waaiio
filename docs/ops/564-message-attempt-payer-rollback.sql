@@ -2,13 +2,16 @@
 -- own number, catalog delta and Owner approval. Tested by lib/__tests__/own-number-payer-564-db.test.ts.
 --
 -- READ FIRST (r5 review B, BC2):
---   * Safe as written only while no shop has connected its own number (no dedicated embedded_signup
---     row with its own key). After that it makes those shops pay Waaiio for messages Meta already
---     bills to them. Then either forward-fix, or first move those shops to the shared number with the
---     support way out, and only then roll back.
---   * The payer column and its CHECK stay: they keep the record, and a row already marked 'merchant'
---     can still never be reserved or charged (a repeated check on one fails closed).
---   * App release that stamps channel_id may stay: M371 ignores it.
+--   * Safe only before any shop connects its own number (no dedicated embedded_signup row with its
+--     own key). After that it makes those shops pay Waaiio for messages Meta already bills to them.
+--     Then either forward-fix, or first move those shops to the shared number with the support way
+--     out, and only then roll back.
+--   * The payer column and its CHECK stay, but the guard triggers go. A row marked 'merchant' cannot
+--     be reserved while it stays marked; after the rollback service_role can clear payer, and such a
+--     row can then be reserved and charged.
+--   * Reverting only the app (so it stops stamping channel_id) while M564 stays also charges
+--     own-number shops again once any has connected: a missing channel id means Waaiio charges.
+--   * Before any shop connects, the app release that stamps channel_id may stay: M371 ignores it.
 BEGIN;
 
 DROP TRIGGER IF EXISTS trg_message_attempt_payer_insert ON public.message_send_attempts;
