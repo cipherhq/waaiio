@@ -50,7 +50,7 @@ const RECEIPT = [
 
 const STEPS = [
   { title: 'Sign up', text: 'Create your account with your email. No card needed.' },
-  { title: 'Add what you sell', text: 'Add your services or products, and your bank details so you can be paid.' },
+  { title: 'Add what you sell', text: 'Add your menu, products, services, or tables and sections. Then add your bank details so you can be paid.' },
   { title: 'Share your link', text: 'Put it in your Instagram bio, your WhatsApp Status, or print the QR code.' },
 ];
 
@@ -76,6 +76,42 @@ const NUMBERS = [
       'They see your shop’s name once Meta approves it. Until then, they see the number.',
       'Use a brand-new number that has never had WhatsApp, such as a new SIM. Connect it on any plan. WhatsApp message charges still apply.',
     ],
+  },
+];
+
+// Dashboard pages behind these: products, services, seating (tables, sections,
+// minimum spend, bottle packages), classes, packages, properties and estimates.
+// Plans: shared/capabilities.ts. Tickets are left out on purpose.
+const OFFERS = [
+  {
+    icon: '🍛',
+    title: 'Food and drinks',
+    text: 'Your menu with photos and prices, add-ons, and dishes for certain days. Customers choose pickup or delivery.',
+  },
+  {
+    icon: '🛍️',
+    title: 'Shops',
+    text: 'Products with photos, sizes and colours. Keep track of stock.',
+  },
+  {
+    icon: '💇🏾',
+    title: 'Services',
+    text: 'Hair, makeup, nails, photography and more. Set the price, how long it takes and a deposit.',
+  },
+  {
+    icon: '🍽️',
+    title: 'Restaurants and lounges',
+    text: 'Tables, booths and private rooms, in sections like Indoor, Outdoor or Rooftop. Set how many people each one seats and a deposit.',
+  },
+  {
+    icon: '🍾',
+    title: 'Clubs',
+    text: 'VIP areas and tables with a minimum spend and bottle packages. Customers pay a deposit or the full amount.',
+  },
+  {
+    icon: '📅',
+    title: 'And more',
+    text: 'Quotes for custom jobs, group classes, session packages and shortlet stays.',
   },
 ];
 
@@ -339,6 +375,22 @@ export default function DettyPage() {
           <p className="mx-auto mt-6 max-w-2xl text-center leading-relaxed text-gray-600">
             Using both? Your shop link opens your own number, and your shop code still works on Waaiio&apos;s number.
           </p>
+        </div>
+      </section>
+
+      <section className="bg-white px-4 pt-16">
+        <div className="mx-auto max-w-5xl">
+          <h2 className="text-center text-3xl font-extrabold text-gray-900">What you can sell and book</h2>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {OFFERS.map((offer) => (
+              <div key={offer.title} className="rounded-2xl border border-gray-200 p-5">
+                <p aria-hidden="true" className="text-3xl">{offer.icon}</p>
+                <h3 className="mt-3 text-lg font-bold text-gray-900">{offer.title}</h3>
+                <p className="mt-2 leading-relaxed text-gray-600">{offer.text}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-6 text-center text-sm text-gray-600">Classes, session packages and stays need a paid plan.</p>
         </div>
       </section>
 

@@ -5,6 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import DettyPage, { metadata } from '@/app/(marketing)/detty/page';
 import sitemap from '@/app/sitemap';
 import { WORDMARK_ALT, WORDMARK_PATH } from '@/lib/brand';
+import { CAPABILITY_TIER_REQUIREMENTS } from '@/shared/capabilities';
 import { getFlowCopy, fillFlowCopy } from '@/lib/bot/flows/flow-localization';
 
 afterEach(cleanup);
@@ -100,6 +101,21 @@ describe('Detty December landing page', () => {
     expect(own).toContain(flat('brand-new number that has never had WhatsApp'));
     expect(own).toContain(flat('WhatsApp message charges still apply.'));
     expect(screen.getByText(/Using both\? Your shop link opens your own number/)).toBeTruthy();
+  });
+
+  it('covers shops, services, restaurants and clubs, and names what needs a paid plan', () => {
+    render(<DettyPage />);
+    const card = (title: string) => screen.getByRole('heading', { level: 3, name: title }).parentElement!.textContent || '';
+    expect(card('Food and drinks')).toContain('Your menu');
+    expect(card('Shops')).toContain('sizes and colours');
+    expect(card('Services')).toContain('a deposit');
+    for (const word of ['Tables', 'booths', 'private rooms', 'sections']) expect(card('Restaurants and lounges')).toContain(word);
+    for (const word of ['VIP', 'minimum spend', 'bottle packages']) expect(card('Clubs')).toContain(word);
+    expect(screen.getByText('Classes, session packages and stays need a paid plan.')).toBeTruthy();
+    // Fails if a plan rule changes, so the line above is corrected with it.
+    const paid = (['ordering', 'appointment', 'table_reservation', 'estimates', 'class_booking', 'packages', 'reservation'] as const)
+      .filter((id) => CAPABILITY_TIER_REQUIREMENTS[id] !== 'free');
+    expect(paid).toEqual(['class_booking', 'packages', 'reservation']);
   });
 
   it('has a share image and its own canonical address', () => {
