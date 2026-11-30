@@ -62,7 +62,7 @@ const NUMBERS = [
     initials: 'W',
     chatName: 'Waaiio',
     points: [
-      'Ready when you sign up. Nothing to set up.',
+      'No number to set up.',
       'Customers see Waaiio at the top of the chat. Your shop link or shop code opens your shop.',
       'Your own WhatsApp stays as it is.',
     ],
@@ -106,7 +106,7 @@ const OFFERS = [
   {
     icon: '🍾',
     title: 'Clubs',
-    text: 'VIP areas and tables with a minimum spend and bottle packages. Customers pay a deposit or the full amount.',
+    text: 'VIP areas and tables with a minimum spend and bottle packages. You choose: a deposit, or pay in full.',
   },
   {
     icon: '📅',
@@ -130,7 +130,7 @@ const FAQ = [
   },
   {
     q: 'What does it cost?',
-    a: 'Starter has no monthly fee. You pay a Waaiio fee on each paid transaction, plus payment gateway fees.',
+    a: 'Starter has no monthly fee. You pay a Waaiio fee on each paid transaction, plus payment gateway fees. After your free trial, Starter includes up to 50 orders and 100 bookings a month.',
   },
 ];
 
@@ -255,12 +255,14 @@ export default function DettyPage() {
               <div className={CHAT_AREA}>
                 <Bubble option="Jollof Rice">Welcome to Example Kitchen! Choose something from our menu.</Bubble>
                 <Bubble mine>Jollof Rice</Bubble>
-                <Bubble option="Confirm Order ✅">
+                <Bubble option="I Accept &amp; Confirm">
                   🛒 <b>Order Summary</b>
                   <br />• Jollof Rice x2 — ₦5,000
                   <br />💰 <b>Total: ₦5,000</b>
+                  <br />
+                  <br />📎 Terms: <span className="text-blue-700 underline">Shop terms</span>
                 </Bubble>
-                <Bubble mine>Confirm Order ✅</Bubble>
+                <Bubble mine>I Accept &amp; Confirm</Bubble>
                 <Bubble option="I've Paid">
                   💳 Pay here 👇
                   <br /><span className="text-blue-700 underline">Secure payment link</span>

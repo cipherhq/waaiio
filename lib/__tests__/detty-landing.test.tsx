@@ -2,11 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import DettyPage, { metadata } from '@/app/(marketing)/detty/page';
+import * as page from '@/app/(marketing)/detty/page';
 import sitemap from '@/app/sitemap';
 import { WORDMARK_ALT, WORDMARK_PATH } from '@/lib/brand';
+import { TIER_TRANSACTION_LIMITS } from '@/lib/constants';
 import { CAPABILITY_TIER_REQUIREMENTS } from '@/shared/capabilities';
 import { getFlowCopy, fillFlowCopy } from '@/lib/bot/flows/flow-localization';
+
+const { default: DettyPage, metadata } = page;
 
 afterEach(cleanup);
 
@@ -29,8 +32,10 @@ describe('Detty December landing page', () => {
     const text = container.textContent || '';
     expect(text).toContain('You pay a Waaiio fee on each paid transaction, plus payment gateway fees.');
     expect(text).toContain('not endorsed by it');
+    expect(text).toContain(`Starter includes up to ${TIER_TRANSACTION_LIMITS.free.orders} orders and ${TIER_TRANSACTION_LIMITS.free.bookings} bookings a month.`);
     // Waaiio does not answer Instagram DMs; fees vary, so no rate is hardcoded.
-    expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|\d\s*%/i);
+    expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|unlimited|guarantee|\d\s*%/i);
+    expect(container.innerHTML).not.toContain('wa.me');
     expect(text.match(/meta\b[^.]*\./gi)).toEqual(['Meta approves it.']);
     expect(text.match(/endors/gi)).toHaveLength(1);
   });
@@ -58,7 +63,8 @@ describe('Detty December landing page', () => {
     };
     const summary = bubble('Order Summary');
     expect(summary).toContain(flat(getFlowCopy('en', 'ordering.order_summary')));
-    expect(summary).toContain(flat(getFlowCopy('en', 'ordering.confirm_order_check')));
+    expect(summary).toContain(flat(getFlowCopy('en', 'payment.accept_confirm')));
+    expect(summary).toContain('📎Terms:');
     expect(summary).not.toMatch(/Payhere|paymentlink|I'vePaid/);
     const pay = bubble('Pay here');
     expect(pay).toContain(flat(fillFlowCopy('en', 'ordering.pay_here', {
@@ -100,7 +106,8 @@ describe('Detty December landing page', () => {
     expect(own).toContain(flat('once Meta approves it'));
     expect(own).toContain(flat('brand-new number that has never had WhatsApp'));
     expect(own).toContain(flat('WhatsApp message charges still apply.'));
-    expect(screen.getByText(/Using both\? Your shop link opens your own number/)).toBeTruthy();
+    expect(own).toContain(flat('Connect it on any plan.'));
+    expect(screen.getByText("Using both? Your shop link opens your own number, and your shop code still works on Waaiio's number.")).toBeTruthy();
   });
 
   it('covers shops, services, restaurants and clubs, and names what needs a paid plan', () => {
@@ -126,9 +133,20 @@ describe('Detty December landing page', () => {
 
   it('runs no ad tracking', () => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
+    const image = vi.spyOn(window, 'Image');
+    const created = vi.spyOn(document, 'createElement');
+    const beacon = vi.fn();
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
     const { container } = render(<DettyPage />);
     expect(request).not.toHaveBeenCalled();
-    request.mockRestore();
+    expect(image).not.toHaveBeenCalled();
+    expect(beacon).not.toHaveBeenCalled();
+    // Only the receipt logo is created; no script and no hidden image.
+    expect(created.mock.calls.map(([tag]) => tag).filter((tag) => /^(script|img|iframe)$/i.test(tag))).toEqual(['img']);
+    [request, image, created].forEach((spy) => spy.mockRestore());
+    Reflect.deleteProperty(navigator, 'sendBeacon');
+    // Static page: built once, nothing runs per visitor.
+    expect(Object.keys(page).sort()).toEqual(['default', 'metadata']);
     expect(container.querySelectorAll('script, iframe, object, embed')).toHaveLength(0);
     // Nothing points outside Waaiio: no preconnect, background pixel or outside address.
     expect(document.documentElement.outerHTML).not.toMatch(/https?:|url\(|(?:src|href)="\/\//i);
