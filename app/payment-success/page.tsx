@@ -150,7 +150,9 @@ export default async function PaymentSuccessPage({
             isTicketing = bookingInfo?.flow_type === 'ticketing';
             hasPhone = !!bookingInfo?.guest_phone;
 
-            if (isTicketing) {
+            // Ticket links only for a return by the provider's own checkout session id.
+            // Web tickets are always emailed too.
+            if (isTicketing && path === 'gateway_reference' && params.ref.startsWith('cs_')) {
               const { data: tickets } = await supabase
                 .from('event_tickets')
                 .select('ticket_code')
