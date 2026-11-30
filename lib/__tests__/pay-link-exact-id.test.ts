@@ -60,7 +60,8 @@ function matches(row: Row, column: string, filter: string): boolean {
 
 async function postgrest(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input));
-  requests.push(url);
+  // The pay_link_states setting is missing here: the gate works as without link states
+  if (url.pathname !== '/rest/v1/platform_settings') requests.push(url);
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   if (url.origin !== SUPABASE_URL) throw new Error(`unexpected request to ${url.origin}`);
