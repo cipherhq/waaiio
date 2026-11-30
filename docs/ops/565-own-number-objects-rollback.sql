@@ -9,6 +9,8 @@
 --   * Roll back any later migration and app release that uses these objects first (M3 reads the audit).
 --   * The filled notice addresses are deleted. Filling them again later takes the account email of that
 --     day, so do not roll back after the fill unless the Owner accepts that.
+--   * Dropping the tables takes ACCESS EXCLUSIVE on auth.users and whatsapp_channel_candidates (their
+--     foreign keys): sign-ins wait. Run it at a quiet time.
 --   * To stop new connects, the mode is enough: SELECT private.own_number_set_mode('off', '<operator>', '<reason>');
 BEGIN;
 
@@ -39,6 +41,7 @@ DROP FUNCTION private.own_number_notice_backfill();
 DROP FUNCTION private.own_number_set_mode(text, text, text, uuid, timestamptz);
 DROP FUNCTION private.own_number_number_refusal(uuid, text, text);
 DROP FUNCTION private.own_number_shop_refusal(uuid, uuid);
+DROP FUNCTION private.own_number_usable_email(uuid);
 DROP FUNCTION private.own_number_mode_allows(uuid);
 DROP TABLE public.own_number_counters, public.own_number_notice_addresses, public.own_number_health,
   public.own_number_audit, public.own_number_retirements, public.own_number_attempts, public.own_number_connect_mode;

@@ -11,7 +11,8 @@
 --       own_number_retirements       number block and receipt window of a retired own number (no app grant)
 --       own_number_audit             what happened (no app grant; written by functions only)
 --       own_number_health            working state of a connected number; a row is absent until first judged
---       own_number_notice_addresses  the email own-number notices go to; changed only by the functions here
+--       own_number_notice_addresses  the confirmed email own-number notices go to; changed only by the
+--                                    functions here. No row = the owner cannot connect (Owner, 2026-11-30)
 --       own_number_counters          rolling-window limits
 -- §2. private helpers, and two functions only the database owner can run: set the mode, fill the notice
 --     addresses once.
@@ -30,7 +31,11 @@
 -- charges. Does not need M430 or M496. Connecting again, changing and leaving a number are refused here;
 -- they come with their own migration.
 --
+-- Apply at a quiet time: the two foreign keys briefly take SHARE ROW EXCLUSIVE on auth.users and
+-- whatsapp_channel_candidates, so sign-ins that write wait for that moment.
+--
 -- Set the mode (database owner only, writes audit):
+--   SELECT private.own_number_notice_backfill();  -- first; again just after the sign-up code is live
 --   SELECT private.own_number_set_mode('off', '<operator>', '<reason>');
 --   SELECT private.own_number_set_mode('one_shop', '<operator>', '<reason>', '<shop id>', clock_timestamp() + interval '2 hours');
 -- ROLLBACK: docs/ops/565-own-number-objects-rollback.sql, as a reviewed migration. Read its header first.
@@ -95,7 +100,7 @@ CREATE TABLE public.own_number_health (
 
 CREATE TABLE public.own_number_notice_addresses (
   owner_id      uuid        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  email         text        NOT NULL CHECK (btrim(email) <> ''),
+  email         text        NOT NULL CHECK (btrim(email) <> '' AND lower(btrim(email)) NOT LIKE '%@phone.waaiio.com'),
   pending_email text,
   old_told_at   timestamptz,
   created_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -137,6 +142,22 @@ LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
       FROM public.own_number_connect_mode m WHERE m.id), false);
 $$;
 
+-- The account email if notices can really reach it: confirmed, and not the placeholder that phone-code
+-- sign-in puts on an account without an email (same rule as lib/auth/signin-pause-notice.ts). Else NULL.
+CREATE FUNCTION private.own_number_usable_email(p_owner_id uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_email text;
+BEGIN
+  SELECT pg_catalog.btrim(u.email) INTO v_email FROM auth.users u
+   WHERE u.id = p_owner_id AND u.email_confirmed_at IS NOT NULL;
+  IF coalesce(v_email, '') = '' OR pg_catalog.lower(v_email) LIKE '%@phone.waaiio.com' THEN
+    RETURN NULL;
+  END IF;
+  RETURN v_email;
+END;
+$$;
+
 -- May this owner start a first connect for this shop? NULL = yes. A shop that left an own number
 -- before gets 'step_up_required': connecting again needs a code, which a later migration adds.
 CREATE FUNCTION private.own_number_shop_refusal(p_business_id uuid, p_owner_id uuid) RETURNS text
@@ -171,6 +192,10 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.own_number_retirements r WHERE r.business_id = p_business_id)
      OR EXISTS (SELECT 1 FROM public.whatsapp_channels c WHERE c.business_id = p_business_id AND c.channel_type = 'dedicated') THEN
     RETURN 'step_up_required';
+  END IF;
+  -- Rows hold confirmed addresses only. Refresh never asks for one, so a connected shop is not stranded.
+  IF NOT EXISTS (SELECT 1 FROM public.own_number_notice_addresses n WHERE n.owner_id = p_owner_id) THEN
+    RETURN 'notice_email_required';
   END IF;
   RETURN NULL;
 END;
@@ -214,6 +239,13 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM public.businesses WHERE id = p_business_id)) THEN
     RAISE EXCEPTION 'own_number:one_shop_needs_a_shop_and_a_future_end';
   END IF;
+  -- Opening needs the notice addresses; 'off' never does.
+  IF (p_mode = 'everyone' AND NOT EXISTS (SELECT 1 FROM public.own_number_audit WHERE action = 'notice_backfill'))
+     OR (p_mode = 'one_shop' AND NOT EXISTS (
+       SELECT 1 FROM public.businesses b JOIN public.own_number_notice_addresses n ON n.owner_id = b.owner_id
+        WHERE b.id = p_business_id)) THEN
+    RAISE EXCEPTION 'own_number:notice_addresses_missing';
+  END IF;
   INSERT INTO public.own_number_connect_mode (id, mode, business_id, ends_at, updated_at, updated_by)
     VALUES (true, p_mode, p_business_id, p_ends_at, pg_catalog.clock_timestamp(), p_operator)
     ON CONFLICT (id) DO UPDATE SET mode = EXCLUDED.mode, business_id = EXCLUDED.business_id,
@@ -224,16 +256,17 @@ BEGIN
 END;
 $$;
 
--- Database owner only. Run once, with Owner approval, before the mode opens. Never overwrites.
+-- Database owner only, with Owner approval, before the mode opens and again just after the sign-up code
+-- is live (owners who signed up in between). Never overwrites.
 CREATE FUNCTION private.own_number_notice_backfill() RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_count integer;
 BEGIN
   INSERT INTO public.own_number_notice_addresses (owner_id, email)
-    SELECT u.id, pg_catalog.btrim(u.email) FROM auth.users u
-     WHERE pg_catalog.btrim(coalesce(u.email, '')) <> ''
-       AND EXISTS (SELECT 1 FROM public.businesses b WHERE b.owner_id = u.id)
+    SELECT o.owner_id, e
+      FROM (SELECT DISTINCT b.owner_id FROM public.businesses b) o, LATERAL private.own_number_usable_email(o.owner_id) e
+     WHERE e IS NOT NULL
     ON CONFLICT (owner_id) DO NOTHING;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   INSERT INTO public.own_number_audit (action, actor, details)
@@ -388,12 +421,18 @@ BEGIN
   IF (v_result -> 'ok') IS DISTINCT FROM 'true'::jsonb OR v_result ->> 'channel_id' IS NULL THEN
     RAISE EXCEPTION 'own_number:promote_refused:%', coalesce(v_result ->> 'reason', 'unknown');
   END IF;
+  -- Promote can wait on the unique phone index, so both clocks are read again. Raising undoes it all.
+  IF a.expires_at <= pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION 'own_number:attempt_expired';
+  END IF;
+  IF NOT private.own_number_mode_allows(p_business_id) THEN
+    RAISE EXCEPTION 'own_number:mode_off';
+  END IF;
 
   INSERT INTO public.own_number_audit (action, business_id, channel_id, actor, details)
     VALUES ('connect', p_business_id, (v_result ->> 'channel_id')::uuid, p_owner_id::text,
             pg_catalog.jsonb_build_object('case', 'first', 'attempt_id', p_attempt_id, 'from_channel_id', b.assigned_channel_id));
-  RETURN pg_catalog.jsonb_build_object('ok', true, 'case', 'first', 'channel_id', v_result ->> 'channel_id',
-    'notice_address_missing', NOT EXISTS (SELECT 1 FROM public.own_number_notice_addresses WHERE owner_id = p_owner_id));
+  RETURN pg_catalog.jsonb_build_object('ok', true, 'case', 'first', 'channel_id', v_result ->> 'channel_id');
 END;
 $$;
 
@@ -472,21 +511,22 @@ BEGIN
 END;
 $$;
 
--- At sign-up only: an account older than a day is filled by the one-off backfill, never here, so an
+-- At sign-up, once the email is confirmed: an account older than a day is filled by the one-off backfill, never here, so an
 -- email changed later cannot become the notice address without the 7 days below.
 CREATE FUNCTION public.own_number_notice_seed(p_owner_id uuid) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   INSERT INTO public.own_number_notice_addresses (owner_id, email)
-    SELECT u.id, pg_catalog.btrim(u.email) FROM auth.users u
-     WHERE u.id = p_owner_id AND pg_catalog.btrim(coalesce(u.email, '')) <> ''
+    SELECT u.id, e FROM auth.users u, LATERAL private.own_number_usable_email(u.id) e
+     WHERE u.id = p_owner_id AND e IS NOT NULL
        AND u.created_at > pg_catalog.clock_timestamp() - interval '1 day'
     ON CONFLICT (owner_id) DO NOTHING;
   RETURN FOUND;
 END;
 $$;
 
--- Compares the stored address with the account email. A different account email waits: the old
+-- Compares the stored address with the account email. No usable account email: the stored one is kept
+-- and a waiting change is dropped. A different account email waits: the old
 -- address must be told, and 7 days pass after that, before it is used.
 CREATE FUNCTION public.own_number_notice_sync(p_owner_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
@@ -500,9 +540,9 @@ BEGIN
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('status', 'missing');
   END IF;
-  SELECT pg_catalog.btrim(email) INTO v_account FROM auth.users WHERE id = p_owner_id;
-  IF coalesce(v_account, '') = '' OR pg_catalog.lower(v_account) = pg_catalog.lower(n.email) THEN
-    v_status := 'same';
+  v_account := private.own_number_usable_email(p_owner_id);
+  IF v_account IS NULL OR pg_catalog.lower(v_account) = pg_catalog.lower(n.email) THEN
+    v_status := CASE WHEN v_account IS NULL THEN 'kept' ELSE 'same' END;
     UPDATE public.own_number_notice_addresses
        SET pending_email = NULL, old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
      WHERE owner_id = p_owner_id AND pending_email IS NOT NULL;
@@ -539,7 +579,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION private.own_number_mode_allows(uuid),
+REVOKE ALL ON FUNCTION private.own_number_mode_allows(uuid), private.own_number_usable_email(uuid),
   private.own_number_shop_refusal(uuid, uuid), private.own_number_number_refusal(uuid, text, text),
   private.own_number_set_mode(text, text, text, uuid, timestamptz), private.own_number_notice_backfill(),
   public.own_number_precheck(uuid, uuid),
@@ -595,7 +635,7 @@ BEGIN
       RAISE EXCEPTION 'M565: EXECUTE on % is wrong', r.proname;
     END IF;
   END LOOP;
-  IF v_functions <> 13 THEN RAISE EXCEPTION 'M565: expected 13 functions, found %', v_functions; END IF;
+  IF v_functions <> 14 THEN RAISE EXCEPTION 'M565: expected 14 functions, found %', v_functions; END IF;
 
   IF (SELECT mode FROM public.own_number_connect_mode) IS DISTINCT FROM 'off' THEN
     RAISE EXCEPTION 'M565: the mode must start off';

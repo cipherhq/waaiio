@@ -42,7 +42,7 @@ const APP_FUNCTIONS = [
   'public.own_number_notice_seed(uuid)', 'public.own_number_notice_sync(uuid)', 'public.own_number_notice_old_told(uuid,text)',
 ];
 const OWNER_FUNCTIONS = [
-  'private.own_number_mode_allows(uuid)', 'private.own_number_shop_refusal(uuid,uuid)',
+  'private.own_number_mode_allows(uuid)', 'private.own_number_usable_email(uuid)', 'private.own_number_shop_refusal(uuid,uuid)',
   'private.own_number_number_refusal(uuid,text,text)',
   'private.own_number_set_mode(text,text,text,uuid,timestamptz)', 'private.own_number_notice_backfill()',
 ];
@@ -77,13 +77,14 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
 
   let SHARED = '';
   type Shop = { id: string; owner: string };
-  async function makeShop(over: Record<string, unknown> = {}): Promise<Shop> {
+  async function makeShop(over: Record<string, unknown> = {}, notice = true): Promise<Shop> {
     const owner = randomUUID(), id = randomUUID();
-    await q(`INSERT INTO auth.users (id, email, created_at) VALUES ($1, $2, now())`, [owner, `${owner}@test.example`]);
+    await q(`INSERT INTO auth.users (id, email, created_at, email_confirmed_at) VALUES ($1, $2, now(), now())`, [owner, `${owner}@test.example`]);
     const row: Record<string, unknown> = { id, name: 'm565', slug: `m565-${id}`, owner_id: owner, country_code: 'NG', address: '1 Test',
       city: 'T', neighborhood: 'T', phone: '+1', status: 'active', wa_method: 'shared', assigned_channel_id: SHARED, ...over };
     const keys = Object.keys(row);
     await q(`INSERT INTO businesses (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row));
+    if (notice) await q('INSERT INTO own_number_notice_addresses (owner_id, email) VALUES ($1, $2)', [owner, `${owner}@test.example`]);
     return { id, owner };
   }
   async function makeChannel(over: Record<string, unknown> = {}): Promise<string> {
@@ -107,7 +108,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
   async function readyAttempt(shop: Shop, n: Num = number()) { const a = await start(shop, n); await ready(a); return a; }
   const CONNECT = 'SELECT own_number_connect($1,$2,$3)';
   const connect = (attempt: string, shop: Shop, owner = shop.owner) =>
-    app<{ ok: boolean; case: string; channel_id: string; notice_address_missing: boolean }>(CONNECT, [attempt, shop.id, owner]);
+    app<{ ok: boolean; case: string; channel_id: string }>(CONNECT, [attempt, shop.id, owner]);
   async function connected() {
     const shop = await makeShop(), n = number();
     const channel = (await connect(await readyAttempt(shop, n), shop)).channel_id;
@@ -154,8 +155,9 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
   }
 
   beforeAll(async () => {
-    // Supabase Auth has created_at; the disposable auth.users does not.
-    await q('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS created_at timestamptz');
+    // Supabase Auth has these; the disposable auth.users does not.
+    await q('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS created_at timestamptz, ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
+    await q('SELECT private.own_number_notice_backfill()'); // needed to open the mode
     if (env === 'staging') await q(BODY.staging);
     SHARED = await makeChannel({ channel_type: 'shared', connection_method: 'shared', business_id: null });
   });
@@ -269,6 +271,20 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       }, 'service_role'));
       expect(why).toBe('own_number:mode_off');
       expect((await allowed(shop)).reason).toBe('mode_off');
+    });
+    it('everyone needs the notice fill; one_shop needs that owner\'s address; off needs nothing', async () => {
+      const shop = await makeShop({}, false);
+      expect(await refusal(setMode('one_shop', shop.id))).toBe('own_number:notice_addresses_missing');
+      await tx(async c => {
+        await c.query(`DELETE FROM own_number_audit WHERE action = 'notice_backfill'; DELETE FROM own_number_notice_addresses`);
+        await c.query('SAVEPOINT s');
+        expect(await refusal(c.query(`SELECT private.own_number_set_mode('everyone', 'op', 'why')`))).toBe('own_number:notice_addresses_missing');
+        await c.query('ROLLBACK TO s');
+        await c.query(`SELECT private.own_number_set_mode('off', 'op', 'why')`);
+        await c.query('SELECT private.own_number_notice_backfill()');
+        await c.query(`SELECT private.own_number_set_mode('everyone', 'op', 'why')`);
+        expect((await c.query('SELECT mode FROM own_number_connect_mode')).rows).toEqual([{ mode: 'everyone' }]);
+      }, undefined, false);
     });
     it('a missing row is off', async () => {
       const shop = await makeShop();
@@ -415,6 +431,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       ['the two pointers differ', 'support_required', async (s: Shop) => q(`UPDATE businesses SET whatsapp_channel_id = $2 WHERE id = $1`, [s.id, await makeChannel({ channel_type: 'shared', connection_method: 'shared' })])],
       ['suspended', 'shop_not_active', (s: Shop) => q(`UPDATE businesses SET status = 'suspended' WHERE id = $1`, [s.id])],
       ['messaging suspended', 'shop_suspended', (s: Shop) => q(`UPDATE businesses SET messaging_suspended = true WHERE id = $1`, [s.id])],
+      ['owner without a notice address', 'notice_email_required', (s: Shop) => q('DELETE FROM own_number_notice_addresses WHERE owner_id = $1', [s.owner])],
       ['mode off', 'mode_off', () => setMode('off')],
     ])('shop: %s: %s', async (_n, why, block) => {
       const shop = await makeShop();
@@ -428,7 +445,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       const shop = await makeShop(), n = number();
       const attempt = await readyAttempt(shop, n);
       const r = await connect(attempt, shop);
-      expect(r).toEqual({ ok: true, case: 'first', channel_id: expect.any(String), notice_address_missing: true });
+      expect(r).toEqual({ ok: true, case: 'first', channel_id: expect.any(String) });
       expect((await q('SELECT wa_method, assigned_channel_id, whatsapp_channel_id FROM businesses WHERE id = $1', [shop.id]))[0])
         .toEqual({ wa_method: 'transfer', assigned_channel_id: r.channel_id, whatsapp_channel_id: r.channel_id });
       expect((await q(`SELECT business_id, channel_type, connection_method, connection_status, is_active, phone_number, phone_number_id, waba_id, meta_access_token, display_name, country_code
@@ -440,11 +457,10 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       expect(await one<number>('SELECT count(*)::int FROM whatsapp_channel_candidates WHERE id = $1', [attempt])).toBe(0);
       expect(await one('SELECT is_active FROM whatsapp_channels WHERE id = $1', [SHARED])).toBe(true);
     });
-    it('works in one_shop for that shop and says when the notice address is there', async () => {
+    it('works in one_shop for that shop', async () => {
       const shop = await makeShop();
-      await app('SELECT own_number_notice_seed($1)', [shop.owner]);
       await setMode('one_shop', shop.id);
-      expect(await connect(await readyAttempt(shop), shop)).toMatchObject({ ok: true, notice_address_missing: false });
+      expect(await connect(await readyAttempt(shop), shop)).toMatchObject({ ok: true });
     });
     it('keeps the audit when the shop is deleted', async () => {
       const { shop } = await connected();
@@ -577,6 +593,30 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       expect(await one('SELECT wa_method FROM businesses WHERE id = $1', [shop.id])).toBe('transfer');
       expect(await one('SELECT mode FROM own_number_connect_mode')).toBe('off');
     });
+    it.each([
+      ['one_shop ended', 'mode_off', (s: Shop) => setMode('one_shop', s.id, '2 seconds')],
+      ['the attempt expired', 'attempt_expired', (s: Shop) => q(`UPDATE own_number_attempts SET expires_at = clock_timestamp() + interval '2 seconds'
+        WHERE attempt_id = (SELECT id FROM whatsapp_channel_candidates WHERE business_id = $1)`, [s.id])],
+    ])('%s while promote waited on the phone index: everything rolled back', async (_n, why, clock) => {
+      const shop = await makeShop(), n = number();
+      const attempt = await readyAttempt(shop, n);
+      const before = await state(shop, attempt).then(x => JSON.parse(x)[0]);
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        // Not committed, so the checks do not see it; promote's own insert has to wait for it.
+        await c.query(`INSERT INTO whatsapp_channels (country_code, channel_type, phone_number, is_active) VALUES ('NG','dedicated',$1,false)`, [n.digits]);
+        await clock(shop);
+        const result = refusal(connect(attempt, shop));
+        await waiting(c);
+        await c.query('SELECT pg_sleep(2.2)');
+        await c.query('ROLLBACK'); // the number is free after all, so promote succeeds
+        expect(await result).toBe(`own_number:${why}`);
+      } finally { await c.query('ROLLBACK'); c.release(); }
+      const after = JSON.parse(await state(shop, attempt))[0];
+      delete before.side.expires_at; delete after.side.expires_at;
+      expect(after).toEqual(before);
+    });
     it('a start for a number that is being connected waits, then is refused', async () => {
       const a = await makeShop(), b = await makeShop(), n = number();
       const attempt = await readyAttempt(a, n);
@@ -592,13 +632,18 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       const cols = `to_jsonb(c) - 'meta_access_token' - 'meta_token_expires_at' - 'updated_at'`;
       const before = await one(`SELECT ${cols} FROM whatsapp_channels c WHERE id = $1`, [s.channel]);
       const shopBefore = await one('SELECT to_jsonb(b) FROM businesses b WHERE id = $1', [s.shop.id]);
-      expect(await refresh(s)).toEqual({ ok: true, channel_id: s.channel, notice_address_missing: true });
+      expect(await refresh(s)).toEqual({ ok: true, channel_id: s.channel, notice_address_missing: false });
       expect(await key(s.channel)).toBe('enc:newer');
       expect(await one(`SELECT meta_token_expires_at > now() + interval '80 days' FROM whatsapp_channels WHERE id = $1`, [s.channel])).toBe(true);
       expect(await one(`SELECT ${cols} FROM whatsapp_channels c WHERE id = $1`, [s.channel])).toEqual(before);
       expect(await one('SELECT to_jsonb(b) FROM businesses b WHERE id = $1', [s.shop.id])).toEqual(shopBefore);
       expect(await one<number>('SELECT count(*)::int FROM whatsapp_channel_candidates WHERE business_id = $1', [s.shop.id])).toBe(0);
       expect((await q(`SELECT channel_id, actor FROM own_number_audit WHERE business_id = $1 AND action = 'refresh'`, [s.shop.id]))).toEqual([{ channel_id: s.channel, actor: s.shop.owner }]);
+    });
+    it('never asks for a notice address, only reports that it is missing', async () => {
+      const s = await connected();
+      await q('DELETE FROM own_number_notice_addresses WHERE owner_id = $1', [s.shop.owner]);
+      expect(await refresh(s)).toEqual({ ok: true, channel_id: s.channel, notice_address_missing: true });
     });
     it('works with no mode row and when the stored key is empty', async () => {
       const s = await connected();
@@ -697,31 +742,33 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
     const told = (o: string, e: string) => app<boolean>('SELECT own_number_notice_old_told($1,$2)', [o, e]);
     const moveAccount = (o: string, e: string) => q('UPDATE auth.users SET email = $2 WHERE id = $1', [o, e]);
     it('is taken at sign-up and never overwritten', async () => {
-      const { owner } = await makeShop();
+      const { owner } = await makeShop({}, false);
       expect(await seed(owner)).toBe(true);
       await moveAccount(owner, 'thief@test.example');
       expect(await seed(owner)).toBe(false);
       expect(await email(owner)).toBe(`${owner}@test.example`);
     });
     it('an older account cannot be seeded by the app, nor one without an email', async () => {
-      const a = await makeShop(), b = await makeShop(), c = await makeShop();
+      const a = await makeShop({}, false), b = await makeShop({}, false), c = await makeShop({}, false);
       await q(`UPDATE auth.users SET created_at = now() - interval '25 hours' WHERE id = $1`, [a.owner]);
       await q(`UPDATE auth.users SET created_at = NULL WHERE id = $1`, [b.owner]);
       await q(`UPDATE auth.users SET email = NULL WHERE id = $1`, [c.owner]);
       expect([await seed(a.owner), await seed(b.owner), await seed(c.owner), await seed(randomUUID())]).toEqual([false, false, false, false]);
     });
     it('the one-off fill adds every owner with an email, once, and changes none', async () => {
-      const a = await makeShop(), b = await makeShop(), none = await makeShop();
+      const a = await makeShop({}, false), b = await makeShop({}, false), none = await makeShop({}, false);
       await q(`UPDATE auth.users SET created_at = now() - interval '1 year' WHERE id = ANY($1)`, [[a.owner, none.owner]]);
       await q(`UPDATE auth.users SET email = '  ' WHERE id = $1`, [none.owner]);
       await seed(b.owner); await moveAccount(b.owner, 'later@test.example');
+      const customer = randomUUID();
+      await q(`INSERT INTO auth.users (id, email, created_at, email_confirmed_at) VALUES ($1, 'customer@test.example', now(), now())`, [customer]);
       expect(await one<number>('SELECT private.own_number_notice_backfill()')).toBeGreaterThan(0);
       expect([await email(a.owner), await email(b.owner), await email(none.owner)]).toEqual([`${a.owner}@test.example`, `${b.owner}@test.example`, undefined]);
       expect(await one<number>('SELECT private.own_number_notice_backfill()')).toBe(0);
-      expect(await one<number>(`SELECT count(*)::int FROM own_number_notice_addresses n WHERE NOT EXISTS (SELECT 1 FROM businesses b WHERE b.owner_id = n.owner_id)`)).toBe(0);
+      expect(await email(customer)).toBeUndefined();
     });
     it('changes only 7 days after the old address was told', async () => {
-      const { owner } = await makeShop();
+      const { owner } = await makeShop({}, false);
       await seed(owner); await moveAccount(owner, 'new@test.example');
       expect(await sync(owner)).toEqual({ status: 'tell_old', old_email: `${owner}@test.example`, account_email: 'new@test.example' });
       await q(`UPDATE own_number_notice_addresses SET updated_at = now() - interval '30 days' WHERE owner_id = $1`, [owner]);
@@ -739,7 +786,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       expect((await sync(owner)).status).toBe('same');
     });
     it('a second change starts the wait again; going back cancels it', async () => {
-      const { owner } = await makeShop();
+      const { owner } = await makeShop({}, false);
       await seed(owner); await moveAccount(owner, 'a@test.example'); await sync(owner); await told(owner, 'a@test.example');
       await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '8 days' WHERE owner_id = $1`, [owner]);
       await moveAccount(owner, 'b@test.example');
@@ -748,12 +795,48 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       expect((await sync(owner)).status).toBe('same');
       expect((await q('SELECT pending_email, old_told_at FROM own_number_notice_addresses WHERE owner_id = $1', [owner]))[0]).toEqual({ pending_email: null, old_told_at: null });
     });
-    it('missing stays missing, and an account with no email keeps the stored address', async () => {
-      const a = await makeShop(), b = await makeShop();
-      expect(await sync(a.owner)).toEqual({ status: 'missing' });
-      await seed(b.owner); await moveAccount(b.owner, '');
-      expect((await sync(b.owner)).status).toBe('same');
-      expect(await email(b.owner)).toBe(`${b.owner}@test.example`);
+    it('a second, different change waits its own 7 days', async () => {
+      const { owner } = await makeShop({}, false);
+      await seed(owner); await moveAccount(owner, 'a@test.example'); await sync(owner); await told(owner, 'a@test.example');
+      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '8 days' WHERE owner_id = $1`, [owner]);
+      await moveAccount(owner, 'b@test.example');
+      expect((await sync(owner)).status).toBe('tell_old');
+      expect((await sync(owner)).status).toBe('tell_old');
+      expect(await email(owner)).toBe(`${owner}@test.example`);
+      await told(owner, 'b@test.example');
+      expect((await sync(owner)).status).toBe('waiting');
+      expect(await email(owner)).toBe(`${owner}@test.example`);
+    });
+    const UNUSABLE: [string, string][] = [
+      ['phone placeholder', `email = '2348012345678@phone.waaiio.com'`], ['placeholder in capitals and spaces', `email = ' 2348012345678@Phone.WAAIIO.com '`],
+      ['unconfirmed', 'email_confirmed_at = NULL'], ['blank', `email = ' '`], ['none', 'email = NULL'],
+    ];
+    it.each(UNUSABLE)('%s: not taken at sign-up, not by the fill, and the owner cannot connect', async (_n, set) => {
+      const shop = await makeShop({}, false);
+      await q(`UPDATE auth.users SET ${set} WHERE id = $1`, [shop.owner]);
+      expect(await seed(shop.owner)).toBe(false);
+      await q('SELECT private.own_number_notice_backfill()');
+      expect(await email(shop.owner)).toBeUndefined();
+      expect(await sync(shop.owner)).toEqual({ status: 'missing' });
+      expect(await refusal(start(shop))).toBe('own_number:notice_email_required');
+    });
+    it.each(UNUSABLE)('%s: never replaces the stored address and drops a waiting change', async (_n, set) => {
+      const { owner } = await makeShop({}, false);
+      await seed(owner); await moveAccount(owner, 'new@test.example'); await sync(owner); await told(owner, 'new@test.example');
+      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '8 days' WHERE owner_id = $1`, [owner]);
+      await q(`UPDATE auth.users SET ${set} WHERE id = $1`, [owner]);
+      expect(await sync(owner)).toEqual({ status: 'kept', old_email: `${owner}@test.example`, account_email: null });
+      expect((await q('SELECT email, pending_email, old_told_at FROM own_number_notice_addresses WHERE owner_id = $1', [owner]))[0])
+        .toEqual({ email: `${owner}@test.example`, pending_email: null, old_told_at: null });
+    });
+    it('the table itself refuses a placeholder', async () => {
+      const { owner } = await makeShop({}, false);
+      expect(await refusal(q(`INSERT INTO own_number_notice_addresses (owner_id, email) VALUES ($1, '1@PHONE.waaiio.com ')`, [owner]))).toMatch(/email_check/);
+    });
+    it('a look-alike domain is a normal address', async () => {
+      const { owner } = await makeShop({}, false);
+      await moveAccount(owner, 'me@myphone.waaiio.com');
+      expect(await seed(owner)).toBe(true);
     });
     it('no email address is written to the audit', async () => {
       expect(await one<number>(`SELECT count(*)::int FROM own_number_audit WHERE details::text LIKE '%@%' OR actor LIKE '%@%'`)).toBe(0);

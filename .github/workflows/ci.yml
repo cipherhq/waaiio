@@ -4759,7 +4759,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m565_m430_test
           psql -q -v ON_ERROR_STOP=1 -d waaiio_m565_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
           npx vitest run lib/__tests__/own-number-objects-565-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-objects.json
-          node -e "const r=require('./own-number-objects.json');if(r.numTotalTests!==376||r.numPassedTests!==376||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 376 passed, 0 skipped');process.exit(1)}console.log('M565 own-number objects proof: 376 passed, 0 skipped')"
+          node -e "const r=require('./own-number-objects.json');if(r.numTotalTests!==412||r.numPassedTests!==412||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 412 passed, 0 skipped');process.exit(1)}console.log('M565 own-number objects proof: 412 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
