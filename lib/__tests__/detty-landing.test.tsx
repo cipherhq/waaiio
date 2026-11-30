@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import DettyPage, { metadata } from '@/app/(marketing)/detty/page';
 import sitemap from '@/app/sitemap';
-import { WORDMARK_ALT } from '@/lib/brand';
+import { WORDMARK_ALT, WORDMARK_PATH } from '@/lib/brand';
+import { getFlowCopy, fillFlowCopy } from '@/lib/bot/flows/flow-localization';
 
 afterEach(cleanup);
+
+// One phone or receipt, with the gaps between lines removed (the chat's *bold* too).
+const flat = (s: string) => s.replace(/[*\s]+/g, '');
+const phone = (label: string) => flat(screen.getByText(label).closest('figure')!.textContent || '');
 
 describe('Detty December landing page', () => {
   it('sends every sign-up button to the existing sign-up form', () => {
@@ -23,7 +29,8 @@ describe('Detty December landing page', () => {
     expect(text).toContain('You pay a Waaiio fee on each paid transaction, plus payment gateway fees.');
     expect(text).toContain('not endorsed by it');
     // Waaiio does not answer Instagram DMs; fees vary, so no rate is hardcoded.
-    expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|\d\s*%/i);
+    expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|\d\s*%|meta\b/i);
+    expect(text.match(/endors/gi)).toHaveLength(1);
   });
 
   it('shows labelled example phones and no Instagram inbox', () => {
@@ -32,7 +39,7 @@ describe('Detty December landing page', () => {
       expect(screen.getByText(text)).toBeTruthy();
     }
     expect(container.querySelectorAll('div[class*="self-end"]')).toHaveLength(2);
-    expect(container.textContent).toContain('Example conversations and receipt.');
+    expect(container.textContent).toContain('Shortened examples; real messages and payment page vary.');
     // The payment page is a picture: nothing on it can be filled in or tapped.
     expect(container.querySelectorAll('input, button, form, select, textarea')).toHaveLength(0);
     // Instagram appears once: as a place to put the link.
@@ -40,9 +47,58 @@ describe('Detty December landing page', () => {
     expect(container.innerHTML).not.toMatch(/whatsapp-|25D366/);
   });
 
-  it('runs no ad tracking', () => {
+  it('keeps the pay link out of the order summary, with the real wording', () => {
     const { container } = render(<DettyPage />);
-    expect(container.querySelectorAll('script, iframe')).toHaveLength(0);
+    const bubble = (has: string) => {
+      const found = [...container.querySelectorAll('div[class*="max-w-[92%]"]')].filter((b) => b.textContent!.includes(has));
+      expect(found).toHaveLength(1);
+      return flat(found[0].textContent!);
+    };
+    const summary = bubble('Order Summary');
+    expect(summary).toContain(flat(getFlowCopy('en', 'ordering.order_summary')));
+    expect(summary).toContain(flat(getFlowCopy('en', 'ordering.confirm_order_check')));
+    expect(summary).not.toMatch(/Payhere|paymentlink|I'vePaid/);
+    const pay = bubble('Pay here');
+    expect(pay).toContain(flat(fillFlowCopy('en', 'ordering.pay_here', {
+      paymentUrl: 'Secure payment link', autoConfirm: getFlowCopy('en', 'ordering.auto_confirm'),
+    })));
+    expect(phone('1. They order')).not.toContain('OrderConfirmed');
+  });
+
+  it('shows the after-payment message, not the one sent before payment', () => {
+    const { container } = render(<DettyPage />);
+    const confirmation = phone('4. They get confirmation');
+    // Pinned to the message send-confirmation.ts builds once payment succeeds.
+    const source = readFileSync('lib/payments/send-confirmation.ts', 'utf8');
+    for (const line of ['✅ *${confirmationTitle} Confirmed!*', '🏢 ${businessName}', '📋 ${serviceName}', '💰 Amount: ${formatCurrency(payment.amount, countryCode)}', '🔑 Ref: *${referenceCode}*', 'Thank you for your payment! 🙏']) {
+      expect(source).toContain(line);
+    }
+    expect(confirmation).toContain(flat('✅ Order Confirmed! 🏢 Example Kitchen 📋 Order WA-OR-0000 💰 Amount: ₦5,000 🔑 Ref: WA-OR-0000 Thank you for your payment! 🙏'));
+    expect(confirmation).not.toMatch(/Thankyouforyourorder|Items:|PoweredbyWaaiio/);
+    expect(container.textContent!.match(/Order Confirmed!/g)).toHaveLength(1);
+  });
+
+  it('heads Waaiio chats with the shared number, not the merchant name', () => {
+    render(<DettyPage />);
+    for (const label of ['1. They order', '4. They get confirmation']) {
+      expect(phone(label)).toContain(`${flat(label)}WWaaiioBusinessaccount`);
+    }
+  });
+
+  it('has a share image and its own canonical address', () => {
+    expect(metadata.openGraph?.images).toEqual([expect.objectContaining({ url: WORDMARK_PATH })]);
+    expect(metadata.twitter?.images).toEqual([WORDMARK_PATH]);
+    expect(metadata.alternates?.canonical).toBe('/detty');
+  });
+
+  it('runs no ad tracking', () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
+    const { container } = render(<DettyPage />);
+    expect(request).not.toHaveBeenCalled();
+    request.mockRestore();
+    expect(container.querySelectorAll('script, iframe, object, embed')).toHaveLength(0);
+    // Nothing points outside Waaiio: no preconnect, background pixel or outside address.
+    expect(document.documentElement.outerHTML).not.toMatch(/https?:|url\(|(?:src|href)="\/\//i);
     // The only image is the Waaiio logo on the receipt.
     expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('alt'))).toEqual([WORDMARK_ALT]);
   });

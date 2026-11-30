@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { WaaiioMark } from '@/components/marketing/WaaiioLogo';
+import { WORDMARK_PATH, WORDMARK_WIDTH, WORDMARK_HEIGHT, WORDMARK_ALT } from '@/lib/brand';
 
 const TITLE = 'Waaiio for Detty December';
 const DESCRIPTION = 'Share one link. Customers book, order and pay through WhatsApp chat while you work.';
@@ -15,12 +16,15 @@ export const metadata: Metadata = {
     description: DESCRIPTION,
     siteName: 'Waaiio',
     type: 'website',
+    images: [{ url: WORDMARK_PATH, width: WORDMARK_WIDTH, height: WORDMARK_HEIGHT, alt: WORDMARK_ALT }],
   },
   twitter: {
     card: 'summary_large_image',
     title: TITLE,
     description: DESCRIPTION,
+    images: [WORDMARK_PATH],
   },
+  alternates: { canonical: '/detty' },
   robots: { index: false, follow: true },
 };
 
@@ -32,8 +36,10 @@ const CART = [
   { item: 'Fried Rice', detail: '1 × ₦2,800' },
 ];
 
-// Wording and layout follow the real ones: lib/bot/flows/flow-localization.ts,
-// app/payment-success/page.tsx and lib/pdf/receipt-generator.ts.
+// Shortened from the real messages: lib/bot/flows/ordering.flow.ts (summary and
+// payment link), lib/payments/send-confirmation.ts (after payment only),
+// app/payment-success/page.tsx and lib/pdf/receipt-generator.ts. Chats are headed
+// "Waaiio" because new merchants start on Waaiio's shared number.
 const RECEIPT = [
   ['Reference', 'WA-OR-0000'],
   ['Date', 'Dec 12, 2026'],
@@ -80,12 +86,12 @@ function SignUpButton() {
 
 function Phone({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-[560px] w-full max-w-[300px] flex-col sm:mx-0">
-      <p className="mb-3 text-center font-bold text-gray-900">{label}</p>
+    <figure className="mx-auto flex min-h-[560px] w-full max-w-[300px] flex-col sm:mx-0">
+      <figcaption className="mb-3 text-center font-bold text-gray-900">{label}</figcaption>
       <div className="flex flex-1 flex-col overflow-hidden rounded-[2.25rem] border-8 border-gray-900 bg-white shadow-xl">
         {children}
       </div>
-    </div>
+    </figure>
   );
 }
 
@@ -169,6 +175,7 @@ export default function DettyPage() {
                   { text: 'Hello???', time: '10:51 pm' },
                 ].map((m) => (
                   <p key={m.text} className="w-fit max-w-[92%] rounded-2xl rounded-tl-sm bg-white px-3 py-2 text-gray-900 shadow-sm">
+                    <span className="sr-only">Customer: </span>
                     {m.text} <span className="ml-1 text-xs text-gray-600">{m.time}</span>
                   </p>
                 ))}
@@ -183,22 +190,18 @@ export default function DettyPage() {
           <h2 className="mt-16 text-center text-3xl font-extrabold text-gray-900">With your Waaiio link</h2>
           <div className="mx-auto mt-8 flex max-w-5xl flex-wrap justify-center gap-x-8 gap-y-12">
             <Phone label="1. They order">
-              <ChatHeader initials="EK" name="Example Kitchen" status="Replies by Waaiio" />
+              <ChatHeader initials="W" name="Waaiio" status="Business account" />
               <div className={CHAT_AREA}>
                 <Bubble option="Jollof Rice">Welcome to Example Kitchen! Choose something from our menu.</Bubble>
                 <Bubble mine>Jollof Rice</Bubble>
-                <Bubble option="Checkout ✅">
-                  <b>Your Cart</b>
-                  <br />2 × Jollof Rice
-                  <br />Total: ₦5,000
-                </Bubble>
-                <Bubble mine>Checkout ✅</Bubble>
-                <Bubble option="I've Paid">
+                <Bubble option="Confirm Order ✅">
                   🛒 <b>Order Summary</b>
                   <br />• Jollof Rice x2 — ₦5,000
                   <br />💰 <b>Total: ₦5,000</b>
-                  <br />
-                  <br />💳 Pay here 👇
+                </Bubble>
+                <Bubble mine>Confirm Order ✅</Bubble>
+                <Bubble option="I've Paid">
+                  💳 Pay here 👇
                   <br /><span className="text-blue-700 underline">Secure payment link</span>
                   <br />
                   <br />⚠️ Confirmation arrives automatically after payment.
@@ -233,22 +236,15 @@ export default function DettyPage() {
             </Phone>
 
             <Phone label="4. They get confirmation">
-              <ChatHeader initials="EK" name="Example Kitchen" status="Replies by Waaiio" />
+              <ChatHeader initials="W" name="Waaiio" status="Business account" />
               <div className={CHAT_AREA}>
                 <Bubble>
                   ✅ <b>Order Confirmed!</b>
-                  <br />
-                  <br />🛒 Example Kitchen
+                  <br />🏢 Example Kitchen
+                  <br />📋 Order WA-OR-0000
+                  <br />💰 Amount: ₦5,000
                   <br />🔑 Ref: <b>WA-OR-0000</b>
-                  <br />
-                  <br />📦 <b>Items:</b>
-                  <br />• Jollof Rice x2 — ₦5,000
-                  <br />
-                  <br />💰 <b>Total: ₦5,000</b>
-                  <br />
-                  <br />Thank you for your order! 🙏
-                  <br />
-                  <br /><i>Powered by Waaiio</i>
+                  <br />Thank you for your payment! 🙏
                 </Bubble>
                 <div className="w-full max-w-[92%] rounded-2xl rounded-tl-sm bg-white p-1.5 shadow-sm">
                   <div className="flex items-center gap-3 rounded-xl bg-gray-100 p-3">
@@ -263,8 +259,8 @@ export default function DettyPage() {
               </div>
             </Phone>
 
-            <div className="flex w-full max-w-[300px] flex-col">
-              <p className="mb-3 text-center font-bold text-gray-900">5. Their PDF receipt</p>
+            <figure className="flex w-full max-w-[300px] flex-col">
+              <figcaption className="mb-3 text-center font-bold text-gray-900">5. Their PDF receipt</figcaption>
               <div className="border border-t-4 border-gray-200 border-t-brand bg-[#FAF8FF] px-5 py-6 text-gray-900 shadow-xl">
                 <div className="flex justify-center"><WaaiioMark className="h-6 w-auto" /></div>
                 <p className="mt-3 text-center text-lg font-bold">RECEIPT</p>
@@ -278,23 +274,25 @@ export default function DettyPage() {
                     </div>
                   ))}
                 </dl>
-                <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 border-b border-gray-200 py-4 text-sm">
-                  <span className="text-[11px] font-bold uppercase text-gray-600">Description</span>
-                  <span className="text-[11px] font-bold uppercase text-gray-600">Qty</span>
-                  <span className="text-right text-[11px] font-bold uppercase text-gray-600">Amount</span>
-                  <span>Jollof Rice</span>
-                  <span className="text-right">2</span>
-                  <span className="text-right">₦5,000</span>
+                <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-2 gap-y-1 border-b border-gray-200 py-4 text-right text-xs">
+                  <span className="text-left text-[10px] font-bold uppercase text-gray-600">Description</span>
+                  <span className="text-[10px] font-bold uppercase text-gray-600">Qty</span>
+                  <span className="text-[10px] font-bold uppercase text-gray-600">Unit price</span>
+                  <span className="text-[10px] font-bold uppercase text-gray-600">Amount</span>
+                  <span className="text-left">Jollof Rice</span>
+                  <span>2</span>
+                  <span>NGN 2,500</span>
+                  <span>NGN 5,000</span>
                 </div>
                 <p className="flex justify-between pt-4 font-bold">
                   <span>Total</span>
-                  <span className="text-lg text-brand">₦5,000</span>
+                  <span className="text-lg text-brand">NGN 5,000</span>
                 </p>
                 <p className="mt-10 border-t border-gray-200 pt-3 text-center text-xs text-gray-600">Powered by Waaiio · waaiio.com</p>
               </div>
-            </div>
+            </figure>
           </div>
-          <p className="mt-5 text-center text-xs text-gray-600">Example conversations and receipt. Delivery choices are left out, and the payment page varies.</p>
+          <p className="mt-5 text-center text-xs text-gray-600">Shortened examples; real messages and payment page vary.</p>
         </div>
       </section>
 
