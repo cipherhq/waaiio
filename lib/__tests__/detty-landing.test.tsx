@@ -27,7 +27,7 @@ describe('Detty December landing page', () => {
 
   it('shows labelled example phones and no Instagram inbox', () => {
     const { container } = render(<DettyPage />);
-    for (const text of ['Without Waaiio', 'With your Waaiio link', 'Example conversations', 'Example Salon', '✓ Payment received. Appointment confirmed.', '3 unread']) {
+    for (const text of ['Without Waaiio', 'With your Waaiio link', 'Example conversations', 'Example Kitchen', '🛒 Request to buy', '2 items · ₦7,800 (estimated)', '4 unread messages', '✓ Payment received. Order confirmed.']) {
       expect(screen.getByText(text)).toBeTruthy();
     }
     expect(container.querySelectorAll('li[class*="self-end"]')).toHaveLength(3);

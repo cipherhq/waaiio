@@ -23,23 +23,22 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-// Made-up people and a made-up business. The phones are deliberately not a copy
-// of WhatsApp's screens, logo or colours (its brand rules), and show no
-// Instagram inbox, because Waaiio does not answer Instagram messages.
-const MISSED = [
-  { initials: 'TA', name: 'Tola A.', text: 'Is it still available?', time: '9:12 pm', unread: 2 },
-  { initials: 'CE', name: 'Chidi E.', text: 'How much to Lekki?', time: '9:40 pm', unread: 1 },
-  { initials: 'ZM', name: 'Zainab M.', text: 'Hello???', time: '10:51 pm', unread: 3 },
+// Made-up people and a made-up business. The request-to-buy card is only on the
+// "without" phone: Waaiio's own order chat uses menu choices, not catalog carts.
+// No WhatsApp logo, and no Instagram inbox (Waaiio does not answer those).
+const CART = [
+  { item: 'Jollof Rice', detail: '2 × ₦2,500' },
+  { item: 'Fried Rice', detail: '1 × ₦2,800' },
 ];
 
 const CHAT = [
-  { from: 'customer', text: "Hi, I'd like to book" },
-  { from: 'waaiio', text: 'What would you like to book?', option: 'Braids' },
-  { from: 'customer', text: 'Braids' },
-  { from: 'waaiio', text: 'Choose a date and time.', option: '26 Dec, 2:00 pm' },
-  { from: 'customer', text: '26 Dec, 2:00 pm' },
-  { from: 'waaiio', text: 'Total: ₦25,000. Pay with your secure link.' },
-  { from: 'waaiio', text: '✓ Payment received. Appointment confirmed.', confirmed: true },
+  { from: 'customer', text: 'Hi' },
+  { from: 'waaiio', text: 'Welcome to Example Kitchen! Choose something from our menu.', option: 'Jollof Rice' },
+  { from: 'customer', text: 'Jollof Rice' },
+  { from: 'waaiio', text: 'Your cart: 2 × Jollof Rice. Total: ₦5,000', option: 'Checkout' },
+  { from: 'customer', text: 'Checkout' },
+  { from: 'waaiio', text: 'Pay with your secure link.' },
+  { from: 'waaiio', text: '✓ Payment received. Order confirmed.', confirmed: true },
 ];
 
 const STEPS = [
@@ -89,6 +88,20 @@ function Phone({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+function ChatHeader({ initials, name, status }: { initials: string; name: string; status: string }) {
+  return (
+    <div className="flex items-center gap-3 border-b border-gray-200 bg-white px-4 pb-3 pt-4">
+      <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">
+        {initials}
+      </span>
+      <div>
+        <p className="font-bold leading-tight text-gray-900">{name}</p>
+        <p className="text-xs text-gray-600">{status}</p>
+      </div>
+    </div>
+  );
+}
+
 export default function DettyPage() {
   return (
     <>
@@ -110,51 +123,61 @@ export default function DettyPage() {
 
           <div className="mx-auto mt-12 grid max-w-2xl gap-10 sm:grid-cols-2 sm:gap-6">
             <Phone label="Without Waaiio">
-              <p className="px-4 pt-3 text-xs text-gray-600">11:07 pm</p>
-              <p className="px-4 pt-3 text-xl font-bold text-gray-900">Business messages</p>
-              <ul className="mt-2 divide-y divide-gray-100">
-                {MISSED.map((m) => (
-                  <li key={m.name} className="flex items-center gap-3 px-4 py-3">
-                    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-700">
-                      {m.initials}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="flex justify-between gap-2 text-sm">
-                        <span className="font-semibold text-gray-900">{m.name}</span>
-                        <span className="text-xs text-red-700">{m.time}</span>
-                      </p>
-                      <p className="flex justify-between gap-2 text-sm text-gray-700">
-                        <span>{m.text}</span>
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-700 text-xs font-bold text-white">
-                          <span aria-hidden="true">{m.unread}</span>
-                          <span className="sr-only">{m.unread} unread</span>
-                        </span>
-                      </p>
+              <ChatHeader initials="TA" name="Tola A." status="11:07 pm" />
+              <div className="flex flex-1 flex-col items-start gap-2 bg-[#EFEAE2] p-3 text-sm leading-snug">
+                <div className="w-full max-w-[92%] overflow-hidden rounded-2xl rounded-tl-sm bg-white shadow-sm">
+                  <div className="flex items-center gap-3 bg-gray-50 p-3">
+                    <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-2xl">🍛</span>
+                    <div>
+                      <p className="font-semibold text-gray-900">🛒 Request to buy</p>
+                      <p className="text-gray-600">2 items · ₦7,800 (estimated)</p>
                     </div>
-                  </li>
+                  </div>
+                  <ul className="px-3 pt-2 text-gray-800">
+                    {CART.map((c) => (
+                      <li key={c.item} className="flex justify-between gap-2 py-0.5">
+                        <span>{c.item}</span>
+                        <span className="text-gray-600">{c.detail}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="px-3 pb-2 pt-1 text-right text-xs text-gray-600">9:12 pm</p>
+                  <p className="border-t border-gray-200 py-2 text-center font-semibold text-brand">View order</p>
+                </div>
+                {[
+                  { text: 'Good evening, can I get this delivered to Lekki?', time: '9:12 pm' },
+                  { text: 'Hello?', time: '9:40 pm' },
+                  { text: 'Hello???', time: '10:51 pm' },
+                ].map((m) => (
+                  <p key={m.text} className="w-fit max-w-[92%] rounded-2xl rounded-tl-sm bg-white px-3 py-2 text-gray-900 shadow-sm">
+                    {m.text} <span className="ml-1 text-xs text-gray-600">{m.time}</span>
+                  </p>
                 ))}
-              </ul>
-              <p className="my-auto px-4 py-8 text-center font-semibold text-gray-900">You&apos;re not slow. You&apos;re outnumbered.</p>
+                <p className="mx-auto mt-2 rounded-full bg-red-700 px-3 py-1 text-xs font-bold text-white">
+                  4 unread messages
+                </p>
+                <p className="m-auto py-3 text-center font-semibold text-gray-900">You&apos;re not slow. You&apos;re outnumbered.</p>
+              </div>
             </Phone>
 
             <Phone label="With your Waaiio link">
-              <p className="bg-brand px-4 pb-3 pt-4 font-bold text-white">Example Salon</p>
-              <ol className="flex flex-col gap-2 p-3 pb-6 text-sm leading-snug">
+              <ChatHeader initials="EK" name="Example Kitchen" status="Replies by Waaiio" />
+              <ol className="flex flex-1 flex-col gap-2 bg-[#EFEAE2] p-3 pb-6 text-sm leading-snug">
                 {CHAT.map((c) => (
                   <li
                     key={c.text}
                     className={`w-fit max-w-[88%] rounded-2xl px-3 py-2 ${
                       c.from === 'customer'
-                        ? 'self-end rounded-br-sm bg-brand-100 text-brand-900'
+                        ? 'self-end rounded-tr-sm bg-[#D9FDD3] text-gray-900 shadow-sm'
                         : c.confirmed
-                          ? 'rounded-bl-sm bg-green-100 font-semibold text-green-900'
-                          : 'rounded-bl-sm bg-gray-100 text-gray-900'
+                          ? 'rounded-tl-sm bg-white font-semibold text-green-800 shadow-sm'
+                          : 'rounded-tl-sm bg-white text-gray-900 shadow-sm'
                     }`}
                   >
                     <span className="sr-only">{c.from === 'customer' ? 'Customer: ' : 'Waaiio: '}</span>
                     {c.text}
                     {c.option && (
-                      <span className="mt-1.5 block rounded-lg border border-brand-200 bg-white px-3 py-1 text-center font-semibold text-brand">
+                      <span className="mt-2 block border-t border-gray-200 pt-1.5 text-center font-semibold text-brand">
                         {c.option}
                       </span>
                     )}
