@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz-1', name: 'Merchant', country_code: 'US' }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
-vi.mock('@/components/auth/PhoneInput', () => ({ PhoneInput: () => <input aria-label="Direct phone" /> }));
 import ConnectWhatsAppPage from '@/app/dashboard/whatsapp/connect/page';
 const fetchMock = vi.fn();
 let loginResponse: object;
@@ -19,7 +18,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID', 'config-1');
   vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
-    if (url.includes('connection-status')) return Response.json({ active_channel: null, candidate: null });
+    if (url.includes('connection-status')) return Response.json({ available: true, active_channel: null, candidate: null });
     if (url.includes('readiness')) return Response.json({ message: 'Not enabled' });
     if (url.endsWith('/discover')) return Response.json({ connection_id: 'handle-1', wabas: accounts });
     if (url.endsWith('/callback')) return Response.json(callbackStatus === 200
@@ -68,8 +67,7 @@ it('provider rejection stays recoverable and does not display success', async ()
   await waitFor(() => expect((screen.getByRole('button', { name: 'Connect with Facebook' }) as HTMLButtonElement).disabled).toBe(false));
 });
 
-it('hides direct OTP when disabled but retains Embedded Signup', async () => {
-  vi.stubEnv('NEXT_PUBLIC_WHATSAPP_DIRECT_ONBOARDING_ENABLED', 'false');
+it('offers no typed-number path', async () => {
   await openMeta();
   expect(screen.queryByRole('button', { name: /Enter Phone Number/ })).toBeNull();
   await screen.findByLabelText('WhatsApp account');

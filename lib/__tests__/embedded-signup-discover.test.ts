@@ -5,6 +5,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { g
 vi.mock('@/lib/whatsapp/embedded-signup-session', () => ({ assertSignupSessionConfigured: () => {}, createSignupSession: save }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => '' }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
+vi.mock('@/lib/channels/own-number-connect', async original => ({ ...(await original<object>()), ownNumberConnectEnabled: () => true }));
 import { POST } from '@/app/api/auth/facebook/discover/route';
 const req = (body: object, origin = 'https://waaiio.test') => new NextRequest('https://waaiio.test/api/auth/facebook/discover', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 let tokenApp = 'app-1';

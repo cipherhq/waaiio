@@ -1,3 +1,4 @@
+import { ownNumberConnectEnabled } from '@/lib/channels/own-number-connect';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -7,7 +8,8 @@ import { createServiceClient } from '@/lib/supabase/service';
  *
  * Safe projection of candidate + active channel status (R9 §7).
  * Returns only: candidate_id, connection_source, status, masked phone,
- * updated_at, and a user-safe failure message. No secrets.
+ * updated_at, a user-safe failure message, and whether connecting an own number
+ * is available. No secrets.
  */
 export async function GET(request: NextRequest) {
   const supabase = await createClient();
@@ -63,6 +65,7 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({
+    available: ownNumberConnectEnabled(),
     active_channel: activeChannel ? {
       id: activeChannel.id,
       phone_number: activeChannel.phone_number,

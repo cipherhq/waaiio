@@ -7,7 +7,6 @@ import { createClient } from '@/lib/supabase/client';
 import { buildEmbeddedSignupLoginOptions, extractAuthCode, buildDiscoverRequestBody } from '@/lib/whatsapp/embedded-signup-config';
 import { EmbeddedSignupSelection } from '@/components/whatsapp/EmbeddedSignupSelection';
 import type { SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
-import { PhoneInput } from '@/components/auth/PhoneInput';
 
 declare global {
   interface Window {
@@ -16,7 +15,7 @@ declare global {
   }
 }
 
-type Step = 'loading' | 'existing' | 'choose' | 'enter-phone' | 'verify-otp' | 'mfa-verify' | 'pending-approval' | 'success';
+type Step = 'loading' | 'existing' | 'choose' | 'mfa-verify' | 'pending-approval' | 'success';
 
 interface ExistingChannel {
   id: string;
@@ -33,9 +32,8 @@ export default function ConnectWhatsAppPage() {
 
   const [step, setStep] = useState<Step>('loading');
   const [existingChannel, setExistingChannel] = useState<ExistingChannel | null>(null);
-  const [phone, setPhone] = useState('');
-  const [displayName, setDisplayName] = useState(business.name || '');
-  const [otp, setOtp] = useState('');
+  // Only a successful status call can make this true; a failed call leaves it unavailable.
+  const [available, setAvailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connectedNumber, setConnectedNumber] = useState('');
@@ -56,7 +54,6 @@ export default function ConnectWhatsAppPage() {
   const [fbConnecting, setFbConnecting] = useState(false);
   const [fbDiscovery, setFbDiscovery] = useState<{ connection_id: string; accounts: SignupAccount[] } | null>(null);
 
-  const directOnboardingEnabled = process.env.NEXT_PUBLIC_WHATSAPP_DIRECT_ONBOARDING_ENABLED !== 'false';
   const appId = (process.env.NEXT_PUBLIC_META_APP_ID || '').trim();
   const configId = (process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID || '').trim();
 
@@ -67,6 +64,7 @@ export default function ConnectWhatsAppPage() {
         const res = await fetch(`/api/whatsapp/connection-status?business_id=${business.id}`);
         if (!res.ok) { setStep('choose'); return; }
         const data = await res.json();
+        setAvailable(data.available === true);
 
         // Store candidate attempt for display in all views
         if (data.candidate) {
@@ -83,10 +81,7 @@ export default function ConnectWhatsAppPage() {
           setStep('existing');
         } else if (data.candidate) {
           const cand = data.candidate;
-          if (directOnboardingEnabled && cand.connection_source === 'waaiio_hosted' && cand.status === 'validating') {
-            // OTP validating → show OTP verification screen with masked phone
-            setStep('verify-otp');
-          } else if (cand.connection_source === 'embedded_signup' && (cand.status === 'pending' || cand.status === 'validating')) {
+          if (cand.connection_source === 'embedded_signup' && (cand.status === 'pending' || cand.status === 'validating')) {
             // Facebook in-progress → show in-progress card, NOT the method chooser
             setStep('pending-approval');
           } else if (cand.status === 'failed') {
@@ -103,7 +98,7 @@ export default function ConnectWhatsAppPage() {
       }
     }
     checkExisting();
-  }, [business.id, directOnboardingEnabled]);
+  }, [business.id]);
 
   // Load FB SDK (only when advanced flow is selected)
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -123,7 +118,7 @@ export default function ConnectWhatsAppPage() {
     return () => { alive = false; };
   }, [business.id]);
   useEffect(() => {
-    if (!showAdvanced || !appId || fbSdkLoaded.current) return;
+    if (!available || !showAdvanced || !appId || fbSdkLoaded.current) return;
     window.fbAsyncInit = function () {
       if (fbSdkLoaded.current) return;
       window.FB.init({ appId, cookie: true, xfbml: true, version: 'v22.0' });
@@ -139,71 +134,7 @@ export default function ConnectWhatsAppPage() {
     script.crossOrigin = 'anonymous';
     script.onerror = () => setError('Meta could not load. Check your browser connection or continue with the shared number.');
     document.body.appendChild(script);
-  }, [showAdvanced, appId]);
-
-  // ── Simple flow: Enter phone → Send OTP (R9 §4: store candidate_id) ──
-  const handleSendOTP = async () => {
-    if (!phone.trim()) { setError('Please enter a phone number'); return; }
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch('/api/whatsapp/add-number', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, phone_number: phone.trim(), display_name: displayName.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || 'Failed to send code'); setLoading(false); return; }
-      setCandidateId(data.candidate_id);
-      setStep('verify-otp');
-    } catch { setError('Something went wrong. Try again.'); }
-    setLoading(false);
-  };
-
-  // ── Resend OTP (R9 §4: reuse same candidate) ──
-  const handleResendOTP = async () => {
-    if (!candidateId) { setError('No pending verification. Please start over.'); return; }
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch('/api/whatsapp/add-number?action=resend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, candidate_id: candidateId }),
-      });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error || 'Failed to resend code'); }
-    } catch { setError('Something went wrong. Try again.'); }
-    setLoading(false);
-  };
-
-  // ── Verify OTP (R9 §4: send candidate_id) ──
-  const handleVerifyOTP = async () => {
-    if (!otp.trim() || otp.length < 6) { setError('Enter the 6-digit code'); return; }
-    if (!candidateId) { setError('No pending verification. Please start over.'); return; }
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await fetch('/api/whatsapp/add-number?action=verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, otp: otp.trim(), candidate_id: candidateId }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.code === 'STEP_UP_REQUIRED') {
-          // Candidate is ready but needs MFA — initiate step-up flow
-          await initiateMfaStepUp();
-          setLoading(false);
-          return;
-        }
-        setError(data.error || 'Verification failed'); setLoading(false); return;
-      }
-      setConnectedNumber(data.phone_number);
-      setStep('success');
-    } catch { setError('Something went wrong. Try again.'); }
-    setLoading(false);
-  };
+  }, [available, showAdvanced, appId]);
 
   // ── MFA step-up for number replacement ──
   const initiateMfaStepUp = async (selectedCandidateId: string | null = candidateId) => {
@@ -270,7 +201,7 @@ export default function ConnectWhatsAppPage() {
       const finishData = await finishRes.json();
       if (!finishRes.ok) { setMfaError(finishData.error || 'Activation failed'); setMfaStepUpId(null); setMfaCode(''); setLoading(false); return; }
 
-      setConnectedNumber(phone || 'Connected');
+      setConnectedNumber('Connected');
       setStep('success');
     } catch { setMfaError('Something went wrong. Try again.'); }
     setLoading(false);
@@ -407,17 +338,17 @@ export default function ConnectWhatsAppPage() {
             <p className="text-xs text-red-700 dark:text-red-400">
               {candidateAttempt.failure_message || 'Previous connection attempt failed.'}
             </p>
-            <button onClick={() => { setCandidateAttempt(null); setStep('choose'); }} className="text-xs font-medium text-red-600 hover:underline ml-3 shrink-0">Try again</button>
+            {available && <button onClick={() => { setCandidateAttempt(null); setStep('choose'); }} className="text-xs font-medium text-red-600 hover:underline ml-3 shrink-0">Try again</button>}
           </div>
         )}
 
         <div className="flex gap-3">
-          <button
+          {available && <button
             onClick={() => { setExistingChannel(null); setCandidateAttempt(null); setStep('choose'); }}
             className="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
           >
             Connect a Different Number
-          </button>
+          </button>}
           <button
             onClick={() => router.push('/dashboard')}
             className="flex-1 rounded-lg bg-black px-4 py-2.5 text-sm font-medium text-white hover:bg-gray-800"
@@ -441,7 +372,7 @@ export default function ConnectWhatsAppPage() {
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5 space-y-4">
-          <p className="text-sm">Selected number: {candidateAttempt?.phone_number_display || phone || 'Provider-verified number'}</p>
+          <p className="text-sm">Selected number: {candidateAttempt?.phone_number_display || 'Provider-verified number'}</p>
           {!mfaStepUpId && <button onClick={() => initiateMfaStepUp()} className="rounded-lg bg-purple-600 px-4 py-2 text-white">Start verification</button>}
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Authenticator Code</label>
@@ -534,6 +465,24 @@ export default function ConnectWhatsAppPage() {
     );
   }
 
+  // ── Connecting is off, or its status could not be read ──
+  if (!available) {
+    return (
+      <div className="max-w-lg mx-auto mt-8 space-y-5">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Your own number</h1>
+          <span className="mt-2 inline-block rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-800">Coming soon</span>
+        </div>
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          You can’t connect one yet, so there’s no need to buy a new SIM. Nothing has changed for your shop.
+        </p>
+        <button onClick={() => router.push('/dashboard')} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
+          Back to Dashboard
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-lg mx-auto mt-8 space-y-5">
       <div>
@@ -546,7 +495,7 @@ export default function ConnectWhatsAppPage() {
         <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">How it works</h3>
         <div className="space-y-3">
           {[
-            { num: '1', text: 'Enter your business phone number and verify with a code' },
+            { num: '1', text: 'Connect your number through Facebook' },
             { num: '2', text: 'Your number gets connected to Waaiio\'s WhatsApp platform' },
             { num: '3', text: 'Customers message your number directly — your bot handles everything' },
           ].map(s => (
@@ -584,20 +533,6 @@ export default function ConnectWhatsAppPage() {
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="own-number-warning">
             Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.
           </p>
-          {directOnboardingEnabled && <button
-            onClick={() => setStep('enter-phone')}
-            className="w-full rounded-lg border-2 border-brand bg-brand/5 p-4 text-left transition hover:bg-brand/10"
-          >
-            <div className="flex items-center gap-3">
-              <span className="text-2xl">📱</span>
-              <div>
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Enter Phone Number</p>
-                <p className="text-xs text-gray-500 mt-0.5">Recommended — just enter your number and verify with OTP. Your number joins Waaiio&apos;s platform.</p>
-              </div>
-            </div>
-          </button>}
-          {!directOnboardingEnabled && <p className="text-sm text-gray-600 dark:text-gray-300">Direct number setup is temporarily unavailable. Connect your dedicated number through Meta below, or continue using your shared number.</p>}
-
           <button
             onClick={() => { setShowAdvanced(true); }}
             className="w-full rounded-lg border border-gray-200 dark:border-gray-700 p-4 text-left transition hover:bg-gray-50 dark:hover:bg-gray-700/50"
@@ -647,79 +582,6 @@ export default function ConnectWhatsAppPage() {
               {appId && configId && !fbSdkReady && !fbConnecting && <p className="text-xs text-gray-400 mt-2">Loading Facebook SDK...</p>}
             </div>
           )}
-        </div>
-      )}
-
-      {/* ── Enter Phone ── */}
-      {step === 'enter-phone' && (
-        <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Enter your business phone number</h3>
-
-          <div>
-            <label className="text-xs text-gray-500 mb-1 block">Phone Number</label>
-            <PhoneInput
-              value={phone}
-              onChange={setPhone}
-              countryCode={business.country_code || 'US'}
-            />
-          </div>
-
-          <div>
-            <label className="text-xs text-gray-500 mb-1 block">Display Name (shown to customers on WhatsApp)</label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={e => setDisplayName(e.target.value)}
-              placeholder="Your Business Name"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-            />
-            <p className="text-xs text-gray-400 mt-1">Must match your real business name. Meta will review this.</p>
-          </div>
-
-          <p className="text-xs text-gray-400">We&apos;ll send a 6-digit verification code via SMS. Voice call available as fallback.</p>
-
-          <div className="flex gap-3">
-            <button onClick={() => setStep('choose')} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700">Back</button>
-            <button
-              onClick={handleSendOTP}
-              disabled={loading || !phone.trim()}
-              className="flex-1 py-2.5 bg-black text-white rounded-lg text-sm font-medium hover:bg-gray-800 disabled:opacity-50"
-            >
-              {loading ? 'Sending code...' : 'Send Verification Code'}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── Verify OTP ── */}
-      {step === 'verify-otp' && (
-        <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">Enter verification code</h3>
-          <p className="text-xs text-gray-500">We sent a 6-digit code to <strong>{phone || candidateAttempt?.phone_number_display || 'your number'}</strong></p>
-
-          <input
-            type="text"
-            value={otp}
-            onChange={e => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="000000"
-            maxLength={6}
-            className="w-full rounded-lg border border-gray-300 px-3 py-3 text-center text-lg font-mono tracking-widest dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
-          />
-
-          <div className="flex gap-3">
-            <button onClick={() => { setStep('enter-phone'); setOtp(''); }} className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700">Back</button>
-            <button
-              onClick={handleVerifyOTP}
-              disabled={loading || otp.length < 6}
-              className="flex-1 py-2.5 bg-black text-white rounded-lg text-sm font-medium hover:bg-gray-800 disabled:opacity-50"
-            >
-              {loading ? 'Verifying...' : 'Verify & Connect'}
-            </button>
-          </div>
-
-          <button onClick={handleResendOTP} disabled={loading} className="w-full text-xs text-brand hover:underline disabled:opacity-50">
-            Didn&apos;t receive the code? Resend
-          </button>
         </div>
       )}
 

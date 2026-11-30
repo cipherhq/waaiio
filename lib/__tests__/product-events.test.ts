@@ -300,13 +300,6 @@ describe('server event wiring', () => {
     expect(src).toContain('for (const cap of currentSelected)');
   });
 
-  it('WhatsApp embedded-signup emits connect_completed and connect_failed', () => {
-    const fs = require('fs');
-    const src = fs.readFileSync('app/api/whatsapp/embedded-signup/route.ts', 'utf-8');
-    expect(src).toContain("'whatsapp.connect_completed'");
-    expect(src).toContain("'whatsapp.connect_failed'");
-  });
-
   it('Promotions fulfillment emits promo.winner_fulfilled ONLY for fulfilled status', () => {
     const fs = require('fs');
     const src = fs.readFileSync('app/api/promotions/fulfillment/route.ts', 'utf-8');

@@ -2,7 +2,6 @@
  * Channel candidate system tests (#346 R9).
  *
  * Part A: Migration structure + RPC invariants
- * Part B: Route execution tests (OTP + Facebook)
  * Part C: Security, concurrency, onboarding integration
  */
 import { describe, it, expect } from 'vitest';
@@ -10,13 +9,11 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 const migrationSource = readFileSync(join(process.cwd(), 'supabase/migrations/391_channel_candidate_system.sql'), 'utf-8');
-const addNumberSource = readFileSync(join(process.cwd(), 'app/api/whatsapp/add-number/route.ts'), 'utf-8');
 const fbCallbackSource = readFileSync(join(process.cwd(), 'app/api/auth/facebook/callback/route.ts'), 'utf-8');
 const metaCloudSource = readFileSync(join(process.cwd(), 'lib/channels/meta-cloud.ts'), 'utf-8');
 const dashboardPageSource = readFileSync(join(process.cwd(), 'app/dashboard/page.tsx'), 'utf-8');
 const connectPageSource = readFileSync(join(process.cwd(), 'app/dashboard/whatsapp/connect/page.tsx'), 'utf-8');
 const connectionStatusSource = readFileSync(join(process.cwd(), 'app/api/whatsapp/connection-status/route.ts'), 'utf-8');
-const stepSuccessSource = readFileSync(join(process.cwd(), 'app/get-started/steps/StepSuccess.tsx'), 'utf-8');
 
 // ═══ Part A: Migration structure ═══
 
@@ -95,107 +92,12 @@ describe('M391 — promote RPC invariants', () => {
   });
 });
 
-// ═══ Part B: Route control-flow tests ═══
-
-describe('OTP route — R9 §3 ordering: candidate BEFORE provider mutation', () => {
-  it('request phase: candidate INSERT appears before Meta fetch calls in source', () => {
-    const requestBlock = addNumberSource.slice(
-      addNumberSource.indexOf("action === 'request'") || 0,
-      addNumberSource.indexOf("action === 'resend'") || addNumberSource.length,
-    );
-    const candidateInsertPos = requestBlock.indexOf("from('whatsapp_channel_candidates')");
-    const metaFetchPos = requestBlock.indexOf('graph.facebook.com');
-    expect(candidateInsertPos).toBeLessThan(metaFetchPos);
-  });
-
-  it('request phase: conflict check RPC before candidate creation', () => {
-    const requestBlock = addNumberSource.slice(
-      addNumberSource.indexOf("action === 'request'") || 0,
-      addNumberSource.indexOf("action === 'resend'") || addNumberSource.length,
-    );
-    const conflictPos = requestBlock.indexOf('check_phone_conflict');
-    const candidatePos = requestBlock.indexOf("from('whatsapp_channel_candidates')");
-    expect(conflictPos).toBeLessThan(candidatePos);
-  });
-
-  it('request phase: candidate status starts as pending', () => {
-    expect(addNumberSource).toContain("status: 'pending'");
-  });
-
-  it('request phase: uses connection_source waaiio_hosted', () => {
-    expect(addNumberSource).toContain("connection_source: 'waaiio_hosted'");
-  });
-
-  it('request phase: stores phone_number_normalized', () => {
-    expect(addNumberSource).toContain('phone_number_normalized: normalized');
-  });
-
-  it('request phase: does not store platform token (H6a)', () => {
-    // The OTP candidate insert must set meta_access_token: null
-    const requestBlock = addNumberSource.slice(
-      addNumberSource.indexOf("action === 'request'") || 0,
-      addNumberSource.indexOf("action === 'resend'") || addNumberSource.length,
-    );
-    expect(requestBlock).toContain('meta_access_token: null');
-  });
-});
-
-describe('OTP route — R9 §4 UI contract', () => {
-  it('verify action requires candidate_id', () => {
-    expect(addNumberSource).toContain("!business_id || !otp || !candidate_id");
-  });
-
-  it('verify looks up candidate by id + business_id + status=validating', () => {
-    const verifyBlock = addNumberSource.slice(addNumberSource.indexOf("action === 'verify'"));
-    expect(verifyBlock).toContain(".eq('id', candidate_id)");
-    expect(verifyBlock).toContain(".eq('business_id', business_id)");
-    expect(verifyBlock).toContain(".eq('status', 'validating')");
-  });
-
-  it('verify calls promote_candidate_with_merchant_auth on all-READY', () => {
-    const verifyBlock = addNumberSource.slice(addNumberSource.indexOf("action === 'verify'"));
-    expect(verifyBlock).toContain("'promote_candidate_with_merchant_auth'");
-  });
-
-  it('verify marks candidate failed on registration failure', () => {
-    const verifyBlock = addNumberSource.slice(addNumberSource.indexOf("action === 'verify'"));
-    expect(verifyBlock).toContain("status: 'failed'");
-    expect(verifyBlock).toContain('Phone registration FAILED');
-    expect(verifyBlock).toContain('status: 422');
-  });
-
-  it('verify marks candidate failed on webhook failure', () => {
-    const verifyBlock = addNumberSource.slice(addNumberSource.indexOf("action === 'verify'"));
-    expect(verifyBlock).toContain('Webhook subscription FAILED');
-  });
-
-  it('resend action exists and reuses candidate', () => {
-    expect(addNumberSource).toContain("action === 'resend'");
-    const resendBlock = addNumberSource.slice(
-      addNumberSource.indexOf("action === 'resend'"),
-      addNumberSource.indexOf("action === 'verify'"),
-    );
-    // Does NOT create a new candidate
-    expect(resendBlock).not.toContain('.insert(');
-    // Requires candidate_id + business_id
-    expect(resendBlock).toContain('candidate_id');
-    // Checks source = waaiio_hosted and status = validating
-    expect(resendBlock).toContain("'waaiio_hosted'");
-    expect(resendBlock).toContain("'validating'");
-  });
-});
-
 // ═══ Part C: Security, structural, integration ═══
 
 describe('Secure PIN (H7)', () => {
   it('MetaCloudService.registerPhoneNumber requires explicit PIN', () => {
     expect(metaCloudSource).toContain('registerPhoneNumber(pin: string)');
     expect(metaCloudSource).not.toContain("= '000000'");
-  });
-
-  it('OTP route uses randomInt, never 000000', () => {
-    expect(addNumberSource).toContain('randomInt(100000, 1000000)');
-    expect(addNumberSource).not.toContain("pin: '000000'");
   });
 
   it('Facebook route uses randomInt', () => {
@@ -231,36 +133,21 @@ describe('Dashboard safety', () => {
     expect(dashboardPageSource).not.toContain('queryChannelsPublic');
   });
 
-  it('connect page stores candidate_id from OTP request (R9 §4)', () => {
-    expect(connectPageSource).toContain('setCandidateId(data.candidate_id)');
-  });
-
-  it('connect page sends candidate_id in verify (R9 §4)', () => {
-    expect(connectPageSource).toContain('candidate_id: candidateId');
-  });
-
-  it('resend button uses handleResendOTP, not handleSendOTP', () => {
-    expect(connectPageSource).toContain('onClick={handleResendOTP}');
-    expect(connectPageSource).toContain('handleResendOTP');
-  });
-
-  it('"Do this later" is a real link', () => {
-    expect(stepSuccessSource).toContain('href="/dashboard"');
-    expect(stepSuccessSource).toContain('Do this later');
-  });
 });
 
 describe('Cross-source protection (R9 §2)', () => {
-  it('OTP route calls check_phone_conflict with waaiio_hosted', () => {
-    expect(addNumberSource).toContain("p_connection_source: 'waaiio_hosted'");
-  });
-
   it('Facebook route calls check_phone_conflict with embedded_signup', () => {
     expect(fbCallbackSource).toContain("p_connection_source: 'embedded_signup'");
   });
 });
 
 describe('Onboarding integration', () => {
+  it('"Do this later" is a real link', () => {
+    const stepSuccessSource = readFileSync(join(process.cwd(), 'app/get-started/steps/StepSuccess.tsx'), 'utf-8');
+    expect(stepSuccessSource).toContain('href="/dashboard"');
+    expect(stepSuccessSource).toContain('Do this later');
+  });
+
   it('registration route server-enforces wa_method=shared', () => {
     const registerSource = readFileSync(join(process.cwd(), 'lib/onboarding/provision-business.ts'), 'utf-8');
     const insertBlock = registerSource.slice(
