@@ -6,6 +6,7 @@ import { fillFlowCopy } from '@/lib/bot/flows/flow-localization';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { mergeBusinessMetadata } from '@/lib/business-metadata/merge';
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,10 +24,10 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServiceClient();
 
-    // Get current metadata
+    // Business name for the reopen message (metadata is re-read inside the merge)
     const { data: biz, error: bizError } = await supabase
       .from('businesses')
-      .select('metadata, name')
+      .select('name')
       .eq('id', businessId)
       .single();
 
@@ -34,17 +35,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Business not found' }, { status: 404 });
     }
 
-    const meta = (biz.metadata || {}) as Record<string, unknown>;
-    const wasPaused = Boolean(meta.queue_paused);
-    const newPaused = !wasPaused;
-
-    // Toggle the pause state
-    const { error: updateError } = await supabase
-      .from('businesses')
-      .update({ metadata: { ...meta, queue_paused: newPaused } })
-      .eq('id', businessId);
-
-    if (updateError) {
+    // Toggle the pause state, changing only queue_paused: the flip is decided on
+    // the metadata as re-read inside the merge, so a concurrent write is kept.
+    let wasPaused = false;
+    let newPaused = true;
+    try {
+      const written = await mergeBusinessMetadata(supabase, businessId, (current) => {
+        wasPaused = Boolean(current.queue_paused);
+        newPaused = !wasPaused;
+        return { set: { queue_paused: newPaused } };
+      });
+      if (!written) return NextResponse.json({ error: 'Business not found' }, { status: 404 });
+    } catch (updateError) {
       logger.error('[QUEUE] Toggle pause error:', updateError);
       return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }

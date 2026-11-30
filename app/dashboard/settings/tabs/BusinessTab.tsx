@@ -6,6 +6,7 @@ import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { getCategoryByKey } from '@/lib/categoryConfig';
 import { PRICING_TIERS, formatCurrency } from '@/lib/constants';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import PlacesAutocomplete from '@/components/ui/PlacesAutocomplete';
 import type { SettingsTabProps } from './types';
@@ -592,9 +593,7 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
                     <button
                       key={opt.value}
                       onClick={async () => {
-                        const supabase = (await import('@/lib/supabase/client')).createClient();
-                        const m = (business as unknown as Record<string, unknown>).metadata as Record<string, unknown> || {};
-                        const { error: tfErr } = await supabase.from('businesses').update({ metadata: { ...m, time_format: opt.value } }).eq('id', business.id);
+                        const { error: tfErr } = await saveBusinessMetadata(business.id, { set: { time_format: opt.value } });
                         if (tfErr) { setSaveError('Failed to save time format.'); return; }
                         window.location.reload();
                       }}
@@ -921,26 +920,21 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
                     title: title.trim().slice(0, 24),
                   }))
                 : [];
-              const supabase = createClient();
               setSaveError('');
-              const { error: bookErr } = await supabase
-                .from('businesses')
-                .update({
-                  metadata: {
-                    ...meta,
-                    slot_interval_minutes: slotInterval,
-                    max_advance_days: maxAdvanceDays,
-                    max_party_size: maxPartySize,
-                    date_range_days: dateRangeDays,
-                    prepay_mode: prepayMode,
-                    reminder_hours: parsedReminders.length > 0 ? parsedReminders : [24, 2],
-                    max_ticket_quantity: maxTicketQuantity,
-                    special_requests_enabled: specialRequestsEnabled,
-                    special_request_options: parsedOptions.length > 0 ? parsedOptions : null,
-                    pre_booking_questions: savedQuestions.length > 0 ? savedQuestions : null,
-                  },
-                })
-                .eq('id', business.id);
+              const { error: bookErr } = await saveBusinessMetadata(business.id, {
+                set: {
+                  slot_interval_minutes: slotInterval,
+                  max_advance_days: maxAdvanceDays,
+                  max_party_size: maxPartySize,
+                  date_range_days: dateRangeDays,
+                  prepay_mode: prepayMode,
+                  reminder_hours: parsedReminders.length > 0 ? parsedReminders : [24, 2],
+                  max_ticket_quantity: maxTicketQuantity,
+                  special_requests_enabled: specialRequestsEnabled,
+                  special_request_options: parsedOptions.length > 0 ? parsedOptions : null,
+                  pre_booking_questions: savedQuestions.length > 0 ? savedQuestions : null,
+                },
+              });
               setSaving(false);
               if (bookErr) { setSaveError('Failed to save booking settings.'); return; }
               setSaved(true);

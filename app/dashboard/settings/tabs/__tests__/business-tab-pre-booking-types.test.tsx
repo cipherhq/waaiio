@@ -28,8 +28,15 @@ vi.mock('next/image', () => ({ default: () => null }));
 
 import { BusinessTab, PRE_BOOKING_NO_TYPE_ERROR } from '@/app/dashboard/settings/tabs/BusinessTab';
 
-beforeEach(() => { writes.length = 0; capRows.rows = []; });
-afterEach(cleanup);
+// Booking settings are saved through /api/business/metadata (only their own keys).
+function recordMetadataSaves() {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
+    if (url === '/api/business/metadata') writes.push({ table: 'businesses', payload: { metadata: JSON.parse(init.body).set } });
+    return { ok: true, json: async () => ({ saved: true }) };
+  }));
+}
+beforeEach(() => { writes.length = 0; capRows.rows = []; recordMetadataSaves(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 function renderTab(metadata: Record<string, unknown>, capabilities: string[]) {
   const props = {

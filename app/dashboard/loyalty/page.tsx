@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { getLocale, type CountryCode } from '@/lib/constants';
 import { useBusiness, useRequireCapability } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
@@ -131,9 +132,7 @@ export default function LoyaltyPage() {
     setSaving(true);
     setSaveSuccess(false);
 
-    const supabase = createClient();
     const updatedMetadata = {
-      ...(business.metadata || {}),
       loyalty_earning_enabled: config.loyalty_earning_enabled,
       loyalty_points_mode: config.loyalty_points_mode,
       loyalty_points_per_visit: config.loyalty_points_per_visit,
@@ -142,10 +141,7 @@ export default function LoyaltyPage() {
       loyalty_reward_description: config.loyalty_reward_description,
     };
 
-    const { error } = await supabase
-      .from('businesses')
-      .update({ metadata: updatedMetadata })
-      .eq('id', business.id);
+    const { error } = await saveBusinessMetadata(business.id, { set: updatedMetadata });
 
     setSaving(false);
     if (!error) {
