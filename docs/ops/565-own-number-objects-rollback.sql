@@ -7,8 +7,8 @@
 --     30-day number block and the notice addresses. Then fix forward, or first move those shops to the
 --     shared number with the support way out.
 --   * Roll back any later migration and app release that uses these objects first (M3 reads the audit).
---   * The filled notice addresses are deleted. Filling them again later takes the account email of that
---     day, so do not roll back after the fill unless the Owner accepts that.
+--   * The proved notice addresses are deleted: every owner must prove an email again. The first one then
+--     needs no wait, so do not roll back once owners have proved theirs unless the Owner accepts that.
 --   * Dropping the tables takes ACCESS EXCLUSIVE on auth.users and whatsapp_channel_candidates (their
 --     foreign keys): sign-ins wait. Run it at a quiet time.
 --   * To stop new connects, the mode is enough: SELECT private.own_number_set_mode('off', '<operator>', '<reason>');
@@ -31,19 +31,18 @@ END $$;
 
 DROP FUNCTION public.own_number_notice_old_told(uuid, text);
 DROP FUNCTION public.own_number_notice_sync(uuid);
-DROP FUNCTION public.own_number_notice_seed(uuid);
+DROP FUNCTION public.own_number_notice_prove(uuid, text, text, uuid);
 DROP FUNCTION public.own_number_take(text, integer, interval);
 DROP FUNCTION public.own_number_refresh(uuid, uuid, uuid, text, text, text, text, text, timestamptz);
 DROP FUNCTION public.own_number_connect(uuid, uuid, uuid, uuid);
 DROP FUNCTION public.own_number_start_attempt(uuid, uuid, text, text, text, text, timestamptz, text, text);
 DROP FUNCTION public.own_number_precheck(uuid, uuid);
-DROP FUNCTION private.own_number_notice_backfill();
 DROP FUNCTION private.own_number_set_mode(text, text, text, uuid, timestamptz);
 DROP FUNCTION private.own_number_number_refusal(uuid, text, text);
 DROP FUNCTION private.own_number_shop_refusal(uuid, uuid);
 DROP FUNCTION private.own_number_usable_email(uuid);
 DROP FUNCTION private.own_number_mode_allows(uuid);
-DROP TABLE public.own_number_counters, public.own_number_notice_addresses, public.own_number_health,
+DROP TABLE public.own_number_counters, public.own_number_notice_addresses, public.own_number_notice_proofs, public.own_number_health,
   public.own_number_audit, public.own_number_retirements, public.own_number_attempts, public.own_number_connect_mode;
 
 COMMIT;

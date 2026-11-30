@@ -31,7 +31,7 @@ const PROMOTE = 'function:public.promote_channel_candidate(p_candidate_id uuid, 
 const TABLES: Record<string, string[]> = {
   own_number_connect_mode: ['SELECT'], own_number_attempts: ['SELECT'], own_number_notice_addresses: ['SELECT'],
   own_number_health: ['INSERT', 'SELECT', 'UPDATE'],
-  own_number_retirements: [], own_number_audit: [], own_number_counters: [],
+  own_number_retirements: [], own_number_audit: [], own_number_counters: [], own_number_notice_proofs: [],
 };
 const APP_FUNCTIONS = [
   'public.own_number_precheck(uuid,uuid)',
@@ -39,12 +39,12 @@ const APP_FUNCTIONS = [
   'public.own_number_connect(uuid,uuid,uuid,uuid)',
   'public.own_number_refresh(uuid,uuid,uuid,text,text,text,text,text,timestamptz)',
   'public.own_number_take(text,integer,interval)',
-  'public.own_number_notice_seed(uuid)', 'public.own_number_notice_sync(uuid)', 'public.own_number_notice_old_told(uuid,text)',
+  'public.own_number_notice_prove(uuid,text,text,uuid)', 'public.own_number_notice_sync(uuid)', 'public.own_number_notice_old_told(uuid,text)',
 ];
 const OWNER_FUNCTIONS = [
   'private.own_number_mode_allows(uuid)', 'private.own_number_usable_email(uuid)', 'private.own_number_shop_refusal(uuid,uuid)',
   'private.own_number_number_refusal(uuid,text,text)',
-  'private.own_number_set_mode(text,text,text,uuid,timestamptz)', 'private.own_number_notice_backfill()',
+  'private.own_number_set_mode(text,text,text,uuid,timestamptz)',
 ];
 
 let serial = 0;
@@ -79,14 +79,17 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
   type Shop = { id: string; owner: string };
   async function makeShop(over: Record<string, unknown> = {}, notice = true): Promise<Shop> {
     const owner = randomUUID(), id = randomUUID();
-    await q(`INSERT INTO auth.users (id, email, created_at, email_confirmed_at) VALUES ($1, $2, now(), now())`, [owner, `${owner}@test.example`]);
+    await q(`INSERT INTO auth.users (id, email) VALUES ($1, $2)`, [owner, `${owner}@test.example`]);
     const row: Record<string, unknown> = { id, name: 'm565', slug: `m565-${id}`, owner_id: owner, country_code: 'NG', address: '1 Test',
       city: 'T', neighborhood: 'T', phone: '+1', status: 'active', wa_method: 'shared', assigned_channel_id: SHARED, ...over };
     const keys = Object.keys(row);
     await q(`INSERT INTO businesses (${keys.join(',')}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row));
-    if (notice) await q('INSERT INTO own_number_notice_addresses (owner_id, email) VALUES ($1, $2)', [owner, `${owner}@test.example`]);
+    if (notice) await prove(owner);
     return { id, owner };
   }
+  /** The app's call after the owner entered a code or opened a link sent to that email. */
+  const prove = (owner: string, email = `${owner}@test.example`, proof: string | null = randomUUID(), method: string | null = 'code') =>
+    app<string>('SELECT own_number_notice_prove($1,$2,$3,$4)', [owner, email, method, proof]);
   async function makeChannel(over: Record<string, unknown> = {}): Promise<string> {
     const digits = digitsOf();
     const row: Record<string, unknown> = { country_code: 'NG', channel_type: 'dedicated', provider: 'meta_cloud', phone_number: digits,
@@ -155,9 +158,6 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
   }
 
   beforeAll(async () => {
-    // Supabase Auth has these; the disposable auth.users does not.
-    await q('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS created_at timestamptz, ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
-    await q('SELECT private.own_number_notice_backfill()'); // needed to open the mode
     if (env === 'staging') await q(BODY.staging);
     SHARED = await makeChannel({ channel_type: 'shared', connection_method: 'shared', business_id: null });
   });
@@ -225,7 +225,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
     });
     it.each([
       `UPDATE own_number_connect_mode SET mode = 'everyone'`, 'DELETE FROM own_number_connect_mode', `SELECT private.own_number_set_mode('everyone','x','y')`,
-      'SELECT private.own_number_notice_backfill()', 'SELECT * FROM own_number_retirements', 'DELETE FROM own_number_retirements', 'SELECT * FROM own_number_audit',
+      'SELECT * FROM own_number_notice_proofs', `INSERT INTO own_number_notice_proofs (proof_id, owner_id, method) VALUES (gen_random_uuid(), gen_random_uuid(), 'code')`, 'DELETE FROM own_number_notice_addresses', 'SELECT * FROM own_number_retirements', 'DELETE FROM own_number_retirements', 'SELECT * FROM own_number_audit',
       `INSERT INTO own_number_audit (action, actor) VALUES ('x','x')`, 'DELETE FROM own_number_audit', `UPDATE own_number_notice_addresses SET email = 'x'`,
       `UPDATE own_number_attempts SET initiated_by = gen_random_uuid()`, 'SELECT * FROM own_number_counters', 'DELETE FROM own_number_health',
     ])('service_role cannot: %s', async sql => {
@@ -272,18 +272,14 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
       expect(why).toBe('own_number:mode_off');
       expect((await allowed(shop)).reason).toBe('mode_off');
     });
-    it('everyone needs the notice fill; one_shop needs that owner\'s address; off needs nothing', async () => {
+    it('one_shop needs that owner\'s proved address; everyone and off need none', async () => {
       const shop = await makeShop({}, false);
-      expect(await refusal(setMode('one_shop', shop.id))).toBe('own_number:notice_addresses_missing');
+      expect(await refusal(setMode('one_shop', shop.id))).toBe('own_number:notice_address_missing');
+      await prove(shop.owner);
+      expect(await refusal(setMode('one_shop', shop.id))).toBe('accepted');
       await tx(async c => {
-        await c.query(`DELETE FROM own_number_audit WHERE action = 'notice_backfill'; DELETE FROM own_number_notice_addresses`);
-        await c.query('SAVEPOINT s');
-        expect(await refusal(c.query(`SELECT private.own_number_set_mode('everyone', 'op', 'why')`))).toBe('own_number:notice_addresses_missing');
-        await c.query('ROLLBACK TO s');
-        await c.query(`SELECT private.own_number_set_mode('off', 'op', 'why')`);
-        await c.query('SELECT private.own_number_notice_backfill()');
-        await c.query(`SELECT private.own_number_set_mode('everyone', 'op', 'why')`);
-        expect((await c.query('SELECT mode FROM own_number_connect_mode')).rows).toEqual([{ mode: 'everyone' }]);
+        await c.query('DELETE FROM own_number_notice_addresses');
+        for (const m of ['everyone', 'off']) await c.query('SELECT private.own_number_set_mode($1, $2, $2)', [m, 'op']);
       }, undefined, false);
     });
     it('a missing row is off', async () => {
@@ -736,110 +732,192 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
   });
 
   describe('notice address', () => {
-    const email = (o: string) => one<string | undefined>('SELECT email FROM own_number_notice_addresses WHERE owner_id = $1', [o]);
-    const seed = (o: string) => app<boolean>('SELECT own_number_notice_seed($1)', [o]);
-    const sync = (o: string) => app<{ status: string; old_email: string; account_email: string }>('SELECT own_number_notice_sync($1)', [o]);
+    const row = async (o: string) => (await q<{ email: string; proof_id: string; pending_email: string | null; pending_proof_id: string | null; old_told_at: Date | null }>(
+      'SELECT email, proof_id, pending_email, pending_proof_id, old_told_at FROM own_number_notice_addresses WHERE owner_id = $1', [o]))[0];
+    const email = async (o: string) => (await row(o))?.email;
+    const sync = (o: string) => app<{ status: string; old_email: string | null; account_email: string | null }>('SELECT own_number_notice_sync($1)', [o]);
+    const status = async (o: string) => (await sync(o)).status;
     const told = (o: string, e: string) => app<boolean>('SELECT own_number_notice_old_told($1,$2)', [o, e]);
-    const moveAccount = (o: string, e: string) => q('UPDATE auth.users SET email = $2 WHERE id = $1', [o, e]);
-    it('is taken at sign-up and never overwritten', async () => {
-      const { owner } = await makeShop({}, false);
-      expect(await seed(owner)).toBe(true);
-      await moveAccount(owner, 'thief@test.example');
-      expect(await seed(owner)).toBe(false);
-      expect(await email(owner)).toBe(`${owner}@test.example`);
+    const moveAccount = (o: string, e: string | null) => q('UPDATE auth.users SET email = $2 WHERE id = $1', [o, e]);
+    const age = (o: string, by: string) => q('UPDATE own_number_notice_addresses SET old_told_at = old_told_at - $2::interval WHERE owner_id = $1', [o, by]);
+    const proofs = (o: string) => one<number>('SELECT count(*)::int FROM own_number_notice_proofs WHERE owner_id = $1', [o]);
+    const fresh = async (notice = false) => (await makeShop({}, notice)).owner;
+
+    it('the first proved email is stored at once, with its proof and an audit row that holds no email', async () => {
+      const owner = await fresh(), proof = randomUUID();
+      expect(await prove(owner, undefined, proof, 'link')).toBe('stored');
+      expect(await row(owner)).toEqual({ email: `${owner}@test.example`, proof_id: proof, pending_email: null, pending_proof_id: null, old_told_at: null });
+      expect((await q('SELECT proof_id, method FROM own_number_notice_proofs WHERE owner_id = $1', [owner]))).toEqual([{ proof_id: proof, method: 'link' }]);
+      expect((await q('SELECT action, business_id, details FROM own_number_audit WHERE actor = $1', [owner]))).toEqual([{ action: 'notice_proved', business_id: null, details: { method: 'link', proof_id: proof } }]);
+      expect(await status(owner)).toBe('same');
     });
-    it('an older account cannot be seeded by the app, nor one without an email', async () => {
-      const a = await makeShop({}, false), b = await makeShop({}, false), c = await makeShop({}, false);
-      await q(`UPDATE auth.users SET created_at = now() - interval '25 hours' WHERE id = $1`, [a.owner]);
-      await q(`UPDATE auth.users SET created_at = NULL WHERE id = $1`, [b.owner]);
-      await q(`UPDATE auth.users SET email = NULL WHERE id = $1`, [c.owner]);
-      expect([await seed(a.owner), await seed(b.owner), await seed(c.owner), await seed(randomUUID())]).toEqual([false, false, false, false]);
+    it('a shop can connect only after the proof', async () => {
+      const shop = await makeShop({}, false);
+      expect(await refusal(start(shop))).toBe('own_number:notice_email_required');
+      await prove(shop.owner);
+      expect(await connect(await readyAttempt(shop), shop)).toMatchObject({ ok: true });
     });
-    it('the one-off fill adds every owner with an email, once, and changes none', async () => {
-      const a = await makeShop({}, false), b = await makeShop({}, false), none = await makeShop({}, false);
-      await q(`UPDATE auth.users SET created_at = now() - interval '1 year' WHERE id = ANY($1)`, [[a.owner, none.owner]]);
-      await q(`UPDATE auth.users SET email = '  ' WHERE id = $1`, [none.owner]);
-      await seed(b.owner); await moveAccount(b.owner, 'later@test.example');
-      const customer = randomUUID();
-      await q(`INSERT INTO auth.users (id, email, created_at, email_confirmed_at) VALUES ($1, 'customer@test.example', now(), now())`, [customer]);
-      expect(await one<number>('SELECT private.own_number_notice_backfill()')).toBeGreaterThan(0);
-      expect([await email(a.owner), await email(b.owner), await email(none.owner)]).toEqual([`${a.owner}@test.example`, `${b.owner}@test.example`, undefined]);
-      expect(await one<number>('SELECT private.own_number_notice_backfill()')).toBe(0);
-      expect(await email(customer)).toBeUndefined();
+    it('Supabase\'s confirmed mark alone counts for nothing: nothing but a proof creates a row', async () => {
+      const shop = await makeShop({}, false);
+      expect(await status(shop.owner)).toBe('missing');
+      expect(await refusal(start(shop))).toBe('own_number:notice_email_required');
+      expect(await one<string[]>(`SELECT array_agg(proname::text ORDER BY 1) FROM pg_proc WHERE proname LIKE 'own\_number\_%' AND prosrc ~ 'INSERT INTO public.own_number_notice_addresses'`)).toEqual(['own_number_notice_prove']);
+      expect(await one<boolean>(`SELECT bool_or(prosrc ~ 'confirmed_at') FROM pg_proc WHERE proname LIKE 'own\_number\_%'`)).toBe(false);
     });
-    it('changes only 7 days after the old address was told', async () => {
-      const { owner } = await makeShop({}, false);
-      await seed(owner); await moveAccount(owner, 'new@test.example');
+    it('a new owner must prove their own email', async () => {
+      const shop = await makeShop(), next = await fresh();
+      await q('UPDATE businesses SET owner_id = $2 WHERE id = $1', [shop.id, next]);
+      expect(await refusal(start({ id: shop.id, owner: next }))).toBe('own_number:notice_email_required');
+    });
+    it('matches the account email by case and outer spaces, and stores the account form', async () => {
+      const owner = await fresh();
+      await moveAccount(owner, ' Me@Test.Example ');
+      expect(await prove(owner, 'ME@test.example  ')).toBe('stored');
+      expect(await email(owner)).toBe('Me@Test.Example');
+    });
+    it.each<[string, string | null, string | null]>([
+      ['another email than the account has', 'a@test.example', 'b@test.example'], ['no email given', 'a@test.example', null], ['blank', ' ', ' '], ['account has none', null, 'a@test.example'],
+      ['placeholder', '234801@phone.waaiio.com', '234801@phone.waaiio.com'], ['placeholder in capitals', '234801@Phone.WAAIIO.com ', '234801@phone.waaiio.com'],
+    ])('refuses and does not use up the proof: %s', async (_n, account, given) => {
+      const owner = await fresh(), proof = randomUUID();
+      await moveAccount(owner, account);
+      expect(await refusal(app('SELECT own_number_notice_prove($1,$2,$3,$4)', [owner, given, 'code', proof]))).toBe('own_number:email_not_current');
+      expect([await email(owner), await proofs(owner)]).toEqual([undefined, 0]);
+      await moveAccount(owner, `${owner}@test.example`);
+      expect(await prove(owner, undefined, proof)).toBe('stored');
+    });
+    it('refuses an unknown owner, no proof reference and an unknown method', async () => {
+      const owner = await fresh();
+      expect(await refusal(prove(randomUUID()))).toBe('own_number:email_not_current');
+      expect(await refusal(prove(owner, undefined, null))).toMatch(/null value/);
+      expect(await refusal(prove(owner, undefined, randomUUID(), 'admin'))).toMatch(/method_check/);
+      expect(await refusal(prove(owner, undefined, randomUUID(), null))).toMatch(/null value/);
+      expect(await email(owner)).toBeUndefined();
+    });
+    it('the same proof again gives the same answer and changes nothing', async () => {
+      const owner = await fresh(), proof = randomUUID();
+      await prove(owner, undefined, proof);
+      const before = await row(owner), audits = await one<number>('SELECT count(*)::int FROM own_number_audit WHERE actor = $1', [owner]);
+      expect(await prove(owner, undefined, proof)).toBe('stored');
+      expect(await prove(owner)).toBe('stored'); // a second proof of the same email is harmless
+      expect(await row(owner)).toEqual(before);
+      expect(await one<number>('SELECT count(*)::int FROM own_number_audit WHERE actor = $1', [owner])).toBe(audits);
+    });
+    it('a proof counts once: not for another owner, not for another email', async () => {
+      const a = await fresh(), b = await fresh(), proof = randomUUID();
+      await prove(a, undefined, proof);
+      expect(await refusal(prove(b, undefined, proof))).toBe('own_number:proof_used');
+      expect(await email(b)).toBeUndefined();
+      await prove(b);
+      expect(await refusal(prove(b, undefined, proof))).toBe('own_number:proof_used'); // also when b's email is already stored
+      await moveAccount(a, 'thief@test.example');
+      expect(await refusal(prove(a, 'thief@test.example', proof))).toBe('own_number:proof_used');
+      expect((await row(a)).pending_email).toBeNull();
+    });
+    it('one proof used by several requests and two owners at once: one winner', async () => {
+      const a = await fresh(), b = await fresh(), proof = randomUUID();
+      const out = await Promise.all([a, b, a, b, a, b].map(o => refusal(prove(o, undefined, proof))));
+      expect(out.filter(o => o === 'accepted')).toHaveLength(3); // the same owner may repeat
+      expect(out.filter(o => o === 'own_number:proof_used')).toHaveLength(3);
+      expect([await email(a), await email(b)].filter(Boolean)).toHaveLength(1);
+    });
+    it('several proofs of one owner at once: one row, one first-address audit', async () => {
+      const owner = await fresh();
+      expect(await Promise.all([1, 2, 3, 4].map(() => prove(owner)))).toEqual(['stored', 'stored', 'stored', 'stored']);
+      expect(await one<number>(`SELECT count(*)::int FROM own_number_audit WHERE actor = $1 AND action = 'notice_proved'`, [owner])).toBe(1);
+    });
+    it('a new account email changes nothing until it is proved', async () => {
+      const owner = await fresh(true);
+      await moveAccount(owner, 'new@test.example');
+      expect(await sync(owner)).toEqual({ status: 'prove_new', old_email: `${owner}@test.example`, account_email: 'new@test.example' });
+      expect(await told(owner, 'new@test.example')).toBe(false); // nothing waiting yet, so no clock starts
+      expect(await status(owner)).toBe('prove_new');
+      expect((await row(owner)).pending_email).toBeNull();
+    });
+    it('a proved change waits 7 days after the old address was told', async () => {
+      const owner = await fresh(true), proof = randomUUID();
+      await moveAccount(owner, 'new@test.example');
+      expect(await prove(owner, 'new@test.example', proof)).toBe('pending');
       expect(await sync(owner)).toEqual({ status: 'tell_old', old_email: `${owner}@test.example`, account_email: 'new@test.example' });
-      await q(`UPDATE own_number_notice_addresses SET updated_at = now() - interval '30 days' WHERE owner_id = $1`, [owner]);
-      expect((await sync(owner)).status).toBe('tell_old'); // not told: never changes
       expect(await told(owner, 'someone-else@test.example')).toBe(false);
       expect(await told(owner, 'NEW@test.example')).toBe(true);
       expect(await told(owner, 'new@test.example')).toBe(false); // cannot restart or shorten the wait
-      expect((await sync(owner)).status).toBe('waiting');
-      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '6 days 23 hours' WHERE owner_id = $1`, [owner]);
-      expect((await sync(owner)).status).toBe('waiting');
+      expect(await status(owner)).toBe('waiting');
+      expect(await prove(owner, 'new@test.example')).toBe('pending'); // proving again changes nothing
+      await age(owner, '6 days 23 hours 59 minutes');
+      expect(await status(owner)).toBe('waiting');
       expect(await email(owner)).toBe(`${owner}@test.example`);
-      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '1 hour' WHERE owner_id = $1`, [owner]);
-      expect((await sync(owner)).status).toBe('changed');
-      expect(await email(owner)).toBe('new@test.example');
-      expect((await sync(owner)).status).toBe('same');
+      await age(owner, '1 minute');
+      expect(await status(owner)).toBe('changed');
+      expect(await row(owner)).toEqual({ email: 'new@test.example', proof_id: proof, pending_email: null, pending_proof_id: null, old_told_at: null });
+      expect(await status(owner)).toBe('same');
     });
-    it('a second change starts the wait again; going back cancels it', async () => {
-      const { owner } = await makeShop({}, false);
-      await seed(owner); await moveAccount(owner, 'a@test.example'); await sync(owner); await told(owner, 'a@test.example');
-      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '8 days' WHERE owner_id = $1`, [owner]);
-      await moveAccount(owner, 'b@test.example');
-      expect((await sync(owner)).status).toBe('tell_old');
-      await moveAccount(owner, `${owner}@TEST.example`);
-      expect((await sync(owner)).status).toBe('same');
-      expect((await q('SELECT pending_email, old_told_at FROM own_number_notice_addresses WHERE owner_id = $1', [owner]))[0]).toEqual({ pending_email: null, old_told_at: null });
-    });
-    it('a second, different change waits its own 7 days', async () => {
-      const { owner } = await makeShop({}, false);
-      await seed(owner); await moveAccount(owner, 'a@test.example'); await sync(owner); await told(owner, 'a@test.example');
-      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '8 days' WHERE owner_id = $1`, [owner]);
-      await moveAccount(owner, 'b@test.example');
-      expect((await sync(owner)).status).toBe('tell_old');
-      expect((await sync(owner)).status).toBe('tell_old');
+    it('not told: never changes', async () => {
+      const owner = await fresh(true);
+      await moveAccount(owner, 'new@test.example'); await prove(owner, 'new@test.example');
+      await q(`UPDATE own_number_notice_addresses SET updated_at = now() - interval '30 days', created_at = now() - interval '30 days' WHERE owner_id = $1`, [owner]);
+      await q(`UPDATE own_number_notice_proofs SET proved_at = now() - interval '30 days' WHERE owner_id = $1`, [owner]);
+      expect(await status(owner)).toBe('tell_old');
       expect(await email(owner)).toBe(`${owner}@test.example`);
+    });
+    it('a second, different change needs its own proof and its own 7 days', async () => {
+      const owner = await fresh(true);
+      await moveAccount(owner, 'a@test.example'); await prove(owner, 'a@test.example'); await told(owner, 'a@test.example');
+      await age(owner, '8 days');
+      await moveAccount(owner, 'b@test.example');
+      expect(await prove(owner, 'b@test.example')).toBe('pending'); // proved before any sync saw it
+      expect((await row(owner)).old_told_at).toBeNull();
+      expect(await status(owner)).toBe('tell_old');
+      expect(await status(owner)).toBe('tell_old');
       await told(owner, 'b@test.example');
-      expect((await sync(owner)).status).toBe('waiting');
+      expect(await status(owner)).toBe('waiting');
       expect(await email(owner)).toBe(`${owner}@test.example`);
     });
-    const UNUSABLE: [string, string][] = [
-      ['phone placeholder', `email = '2348012345678@phone.waaiio.com'`], ['placeholder in capitals and spaces', `email = ' 2348012345678@Phone.WAAIIO.com '`],
-      ['unconfirmed', 'email_confirmed_at = NULL'], ['blank', `email = ' '`], ['none', 'email = NULL'],
-    ];
-    it.each(UNUSABLE)('%s: not taken at sign-up, not by the fill, and the owner cannot connect', async (_n, set) => {
-      const shop = await makeShop({}, false);
-      await q(`UPDATE auth.users SET ${set} WHERE id = $1`, [shop.owner]);
-      expect(await seed(shop.owner)).toBe(false);
-      await q('SELECT private.own_number_notice_backfill()');
-      expect(await email(shop.owner)).toBeUndefined();
-      expect(await sync(shop.owner)).toEqual({ status: 'missing' });
-      expect(await refusal(start(shop))).toBe('own_number:notice_email_required');
+    it.each<[string, string | null, string]>([
+      ['another email, unproved', 'b@test.example', 'prove_new'], ['the stored email again', 'STORED', 'same'], ['placeholder', '1@phone.waaiio.com', 'kept'],
+      ['placeholder in capitals and spaces', ' 1@Phone.WAAIIO.com ', 'kept'], ['blank', ' ', 'kept'], ['none', null, 'kept'],
+    ])('a waiting change is dropped when the account email becomes: %s', async (_n, account, expected) => {
+      const owner = await fresh(true);
+      await moveAccount(owner, 'a@test.example'); await prove(owner, 'a@test.example'); await told(owner, 'a@test.example');
+      await age(owner, '8 days');
+      await moveAccount(owner, account === 'STORED' ? `${owner}@TEST.example` : account);
+      expect(await status(owner)).toBe(expected);
+      expect(await row(owner)).toMatchObject({ email: `${owner}@test.example`, pending_email: null, pending_proof_id: null, old_told_at: null });
+      await moveAccount(owner, 'a@test.example'); // coming back starts from the proof again
+      expect(await status(owner)).toBe('prove_new');
     });
-    it.each(UNUSABLE)('%s: never replaces the stored address and drops a waiting change', async (_n, set) => {
-      const { owner } = await makeShop({}, false);
-      await seed(owner); await moveAccount(owner, 'new@test.example'); await sync(owner); await told(owner, 'new@test.example');
-      await q(`UPDATE own_number_notice_addresses SET old_told_at = old_told_at - interval '8 days' WHERE owner_id = $1`, [owner]);
-      await q(`UPDATE auth.users SET ${set} WHERE id = $1`, [owner]);
-      expect(await sync(owner)).toEqual({ status: 'kept', old_email: `${owner}@test.example`, account_email: null });
-      expect((await q('SELECT email, pending_email, old_told_at FROM own_number_notice_addresses WHERE owner_id = $1', [owner]))[0])
-        .toEqual({ email: `${owner}@test.example`, pending_email: null, old_told_at: null });
+    it('the old proof of an earlier address cannot bring it back', async () => {
+      const owner = await fresh(), first = randomUUID();
+      await prove(owner, undefined, first);
+      await moveAccount(owner, 'new@test.example'); await prove(owner, 'new@test.example'); await told(owner, 'new@test.example'); await age(owner, '8 days');
+      expect(await status(owner)).toBe('changed');
+      await moveAccount(owner, `${owner}@test.example`);
+      expect(await refusal(prove(owner, undefined, first))).toBe('own_number:proof_used');
+      expect(await email(owner)).toBe('new@test.example');
     });
-    it('the table itself refuses a placeholder', async () => {
-      const { owner } = await makeShop({}, false);
-      expect(await refusal(q(`INSERT INTO own_number_notice_addresses (owner_id, email) VALUES ($1, '1@PHONE.waaiio.com ')`, [owner]))).toMatch(/email_check/);
+    it('the table refuses a row without a proof, a placeholder, and a waiting change without a proof', async () => {
+      const owner = await fresh(), proof = randomUUID();
+      expect(await refusal(q(`INSERT INTO own_number_notice_addresses (owner_id, email) VALUES ($1, 'a@test.example')`, [owner]))).toMatch(/null value/);
+      expect(await refusal(q(`INSERT INTO own_number_notice_addresses (owner_id, email, proof_id) VALUES ($1, 'a@test.example', $2)`, [owner, proof]))).toMatch(/foreign key/);
+      await q(`INSERT INTO own_number_notice_proofs (proof_id, owner_id, method) VALUES ($1, $2, 'code')`, [proof, owner]);
+      expect(await refusal(q(`INSERT INTO own_number_notice_addresses (owner_id, email, proof_id) VALUES ($1, '1@PHONE.waaiio.com ', $2)`, [owner, proof]))).toMatch(/email_check/);
+      expect(await refusal(q(`INSERT INTO own_number_notice_addresses (owner_id, email, proof_id, pending_email) VALUES ($1, 'a@test.example', $2, 'b@test.example')`, [owner, proof]))).toMatch(/pending_proved/);
     });
     it('a look-alike domain is a normal address', async () => {
-      const { owner } = await makeShop({}, false);
+      const owner = await fresh();
       await moveAccount(owner, 'me@myphone.waaiio.com');
-      expect(await seed(owner)).toBe(true);
+      expect(await prove(owner, 'me@myphone.waaiio.com')).toBe('stored');
     });
-    it('no email address is written to the audit', async () => {
-      expect(await one<number>(`SELECT count(*)::int FROM own_number_audit WHERE details::text LIKE '%@%' OR actor LIKE '%@%'`)).toBe(0);
+    it('deleting the account deletes its address', async () => {
+      const owner = randomUUID();
+      await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@test.example`]);
+      await prove(owner);
+      await q('DELETE FROM auth.users WHERE id = $1', [owner]);
+      expect(await email(owner)).toBeUndefined();
+    });
+    it('no email address is written to the audit or the proofs', async () => {
+      expect(await one<number>(`SELECT count(*)::int FROM own_number_audit a WHERE to_jsonb(a)::text LIKE '%@%'`)).toBe(0);
+      expect(await one<number>(`SELECT count(*)::int FROM own_number_notice_proofs p WHERE to_jsonb(p)::text LIKE '%@%'`)).toBe(0);
     });
   });
 

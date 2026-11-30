@@ -11,18 +11,20 @@
 --       own_number_retirements       number block and receipt window of a retired own number (no app grant)
 --       own_number_audit             what happened (no app grant; written by functions only)
 --       own_number_health            working state of a connected number; a row is absent until first judged
---       own_number_notice_addresses  the confirmed email own-number notices go to; changed only by the
---                                    functions here. No row = the owner cannot connect (Owner, 2026-11-30)
+--       own_number_notice_addresses  the email own-number notices go to, only after the owner proved it to
+--                                    Waaiio (a code entered or a link opened that Waaiio sent to exactly
+--                                    that email; Supabase's "confirmed" mark is not proof). No row = the
+--                                    owner cannot connect. Owner decisions, 2026-11-30
+--       own_number_notice_proofs     each proof, once, by its reference id; no code, no email
 --       own_number_counters          rolling-window limits
--- §2. private helpers, and two functions only the database owner can run: set the mode, fill the notice
---     addresses once.
+-- §2. private helpers, and one function only the database owner can run: set the mode.
 -- §3. service_role functions (SECURITY DEFINER, search_path ''; nothing for anon or authenticated):
 --       own_number_precheck       may this owner start connecting this shop (before any Meta call)
 --       own_number_start_attempt  stores the attempt and its side row before Meta registration
 --       own_number_connect        the last step: locks, re-checks everything, calls promote_channel_candidate
 --       own_number_refresh        new Meta key for the same connected number; not stopped by the mode
 --       own_number_take           rolling-window limit
---       own_number_notice_seed / _sync / _old_told   notice address: at sign-up, and 7-day change
+--       own_number_notice_prove / _sync / _old_told   notice address: proof, and 7-day change
 --
 -- promote_channel_candidate is called, never restated: its body differs between production (M391) and
 -- staging. It returns ok:false without raising, so own_number_connect raises and everything rolls back.
@@ -31,11 +33,10 @@
 -- charges. Does not need M430 or M496. Connecting again, changing and leaving a number are refused here;
 -- they come with their own migration.
 --
--- Apply at a quiet time: the two foreign keys briefly take SHARE ROW EXCLUSIVE on auth.users and
+-- Apply at a quiet time: the foreign keys briefly take SHARE ROW EXCLUSIVE on auth.users and
 -- whatsapp_channel_candidates, so sign-ins that write wait for that moment.
 --
 -- Set the mode (database owner only, writes audit):
---   SELECT private.own_number_notice_backfill();  -- first; again just after the sign-up code is live
 --   SELECT private.own_number_set_mode('off', '<operator>', '<reason>');
 --   SELECT private.own_number_set_mode('one_shop', '<operator>', '<reason>', '<shop id>', clock_timestamp() + interval '2 hours');
 -- ROLLBACK: docs/ops/565-own-number-objects-rollback.sql, as a reviewed migration. Read its header first.
@@ -98,13 +99,23 @@ CREATE TABLE public.own_number_health (
   updated_at  timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
+CREATE TABLE public.own_number_notice_proofs (
+  proof_id  uuid        PRIMARY KEY,
+  owner_id  uuid        NOT NULL,
+  method    text        NOT NULL CHECK (method IN ('code', 'link')),
+  proved_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
 CREATE TABLE public.own_number_notice_addresses (
-  owner_id      uuid        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  email         text        NOT NULL CHECK (btrim(email) <> '' AND lower(btrim(email)) NOT LIKE '%@phone.waaiio.com'),
-  pending_email text,
-  old_told_at   timestamptz,
-  created_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
-  updated_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
+  owner_id         uuid        PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email            text        NOT NULL CHECK (btrim(email) <> '' AND lower(btrim(email)) NOT LIKE '%@phone.waaiio.com'),
+  proof_id         uuid        NOT NULL REFERENCES public.own_number_notice_proofs(proof_id),
+  pending_email    text,
+  pending_proof_id uuid        REFERENCES public.own_number_notice_proofs(proof_id),
+  old_told_at      timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT clock_timestamp(),
+  updated_at       timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT own_number_notice_pending_proved CHECK ((pending_email IS NULL) = (pending_proof_id IS NULL)),
   CONSTRAINT own_number_notice_told_needs_pending CHECK (old_told_at IS NULL OR pending_email IS NOT NULL)
 );
 
@@ -119,11 +130,13 @@ ALTER TABLE public.own_number_attempts         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.own_number_retirements      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.own_number_audit            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.own_number_health           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.own_number_notice_proofs    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.own_number_notice_addresses ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.own_number_counters         ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE public.own_number_connect_mode, public.own_number_attempts, public.own_number_retirements,
-  public.own_number_audit, public.own_number_health, public.own_number_notice_addresses, public.own_number_counters
+  public.own_number_audit, public.own_number_health, public.own_number_notice_proofs,
+  public.own_number_notice_addresses, public.own_number_counters
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.own_number_connect_mode, public.own_number_attempts, public.own_number_notice_addresses TO service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.own_number_health TO service_role;
@@ -142,15 +155,14 @@ LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
       FROM public.own_number_connect_mode m WHERE m.id), false);
 $$;
 
--- The account email if notices can really reach it: confirmed, and not the placeholder that phone-code
--- sign-in puts on an account without an email (same rule as lib/auth/signin-pause-notice.ts). Else NULL.
+-- The account email, unless it is empty or the placeholder that phone-code sign-in puts on an account
+-- without one (same rule as lib/auth/signin-pause-notice.ts). Not proof of anything by itself.
 CREATE FUNCTION private.own_number_usable_email(p_owner_id uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_email text;
 BEGIN
-  SELECT pg_catalog.btrim(u.email) INTO v_email FROM auth.users u
-   WHERE u.id = p_owner_id AND u.email_confirmed_at IS NOT NULL;
+  SELECT pg_catalog.btrim(u.email) INTO v_email FROM auth.users u WHERE u.id = p_owner_id;
   IF coalesce(v_email, '') = '' OR pg_catalog.lower(v_email) LIKE '%@phone.waaiio.com' THEN
     RETURN NULL;
   END IF;
@@ -193,7 +205,7 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.whatsapp_channels c WHERE c.business_id = p_business_id AND c.channel_type = 'dedicated') THEN
     RETURN 'step_up_required';
   END IF;
-  -- Rows hold confirmed addresses only. Refresh never asks for one, so a connected shop is not stranded.
+  -- A row is a proved address. Refresh never asks for one, so a connected shop is not stranded.
   IF NOT EXISTS (SELECT 1 FROM public.own_number_notice_addresses n WHERE n.owner_id = p_owner_id) THEN
     RETURN 'notice_email_required';
   END IF;
@@ -239,12 +251,10 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM public.businesses WHERE id = p_business_id)) THEN
     RAISE EXCEPTION 'own_number:one_shop_needs_a_shop_and_a_future_end';
   END IF;
-  -- Opening needs the notice addresses; 'off' never does.
-  IF (p_mode = 'everyone' AND NOT EXISTS (SELECT 1 FROM public.own_number_audit WHERE action = 'notice_backfill'))
-     OR (p_mode = 'one_shop' AND NOT EXISTS (
+  IF p_mode = 'one_shop' AND NOT EXISTS (
        SELECT 1 FROM public.businesses b JOIN public.own_number_notice_addresses n ON n.owner_id = b.owner_id
-        WHERE b.id = p_business_id)) THEN
-    RAISE EXCEPTION 'own_number:notice_addresses_missing';
+        WHERE b.id = p_business_id) THEN
+    RAISE EXCEPTION 'own_number:notice_address_missing';
   END IF;
   INSERT INTO public.own_number_connect_mode (id, mode, business_id, ends_at, updated_at, updated_by)
     VALUES (true, p_mode, p_business_id, p_ends_at, pg_catalog.clock_timestamp(), p_operator)
@@ -253,25 +263,6 @@ BEGIN
   INSERT INTO public.own_number_audit (action, business_id, actor, details)
     VALUES ('mode_set', p_business_id, p_operator,
             pg_catalog.jsonb_build_object('from', v_old, 'to', p_mode, 'ends_at', p_ends_at, 'reason', p_reason));
-END;
-$$;
-
--- Database owner only, with Owner approval, before the mode opens and again just after the sign-up code
--- is live (owners who signed up in between). Never overwrites.
-CREATE FUNCTION private.own_number_notice_backfill() RETURNS integer
-LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
-DECLARE
-  v_count integer;
-BEGIN
-  INSERT INTO public.own_number_notice_addresses (owner_id, email)
-    SELECT o.owner_id, e
-      FROM (SELECT DISTINCT b.owner_id FROM public.businesses b) o, LATERAL private.own_number_usable_email(o.owner_id) e
-     WHERE e IS NOT NULL
-    ON CONFLICT (owner_id) DO NOTHING;
-  GET DIAGNOSTICS v_count = ROW_COUNT;
-  INSERT INTO public.own_number_audit (action, actor, details)
-    VALUES ('notice_backfill', 'database_owner', pg_catalog.jsonb_build_object('added', v_count));
-  RETURN v_count;
 END;
 $$;
 
@@ -511,55 +502,81 @@ BEGIN
 END;
 $$;
 
--- At sign-up, once the email is confirmed: an account older than a day is filled by the one-off backfill, never here, so an
--- email changed later cannot become the notice address without the 7 days below.
-CREATE FUNCTION public.own_number_notice_seed(p_owner_id uuid) RETURNS boolean
+-- The owner entered a code or opened a link that Waaiio sent to p_email. p_proof_id is the app's record of
+-- that sending (never the code); it counts once. The email must be the account email now. The first
+-- address is stored at once (no wait, Owner decision); a different one waits (see sync).
+-- Returns 'stored' or 'pending'. The same call again gives the same answer and changes nothing.
+CREATE FUNCTION public.own_number_notice_prove(p_owner_id uuid, p_email text, p_method text, p_proof_id uuid) RETURNS text
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  n record;
+  v_email text := private.own_number_usable_email(p_owner_id);
+  v_new boolean;
 BEGIN
-  INSERT INTO public.own_number_notice_addresses (owner_id, email)
-    SELECT u.id, e FROM auth.users u, LATERAL private.own_number_usable_email(u.id) e
-     WHERE u.id = p_owner_id AND e IS NOT NULL
-       AND u.created_at > pg_catalog.clock_timestamp() - interval '1 day'
-    ON CONFLICT (owner_id) DO NOTHING;
-  RETURN FOUND;
+  IF (pg_catalog.lower(v_email) = pg_catalog.lower(pg_catalog.btrim(p_email))) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'own_number:email_not_current';
+  END IF;
+  INSERT INTO public.own_number_notice_proofs (proof_id, owner_id, method) VALUES (p_proof_id, p_owner_id, p_method)
+    ON CONFLICT (proof_id) DO NOTHING;
+  v_new := FOUND;
+  IF NOT v_new AND NOT EXISTS (
+       SELECT 1 FROM public.own_number_notice_proofs WHERE proof_id = p_proof_id AND owner_id = p_owner_id) THEN
+    RAISE EXCEPTION 'own_number:proof_used';
+  END IF;
+  IF v_new THEN
+    INSERT INTO public.own_number_notice_addresses (owner_id, email, proof_id) VALUES (p_owner_id, v_email, p_proof_id)
+      ON CONFLICT (owner_id) DO NOTHING;
+    IF FOUND THEN
+      INSERT INTO public.own_number_audit (action, actor, details) VALUES ('notice_proved', p_owner_id::text,
+        pg_catalog.jsonb_build_object('method', p_method, 'proof_id', p_proof_id));
+      RETURN 'stored';
+    END IF;
+  END IF;
+
+  SELECT email, pending_email INTO n FROM public.own_number_notice_addresses WHERE owner_id = p_owner_id FOR UPDATE;
+  IF pg_catalog.lower(v_email) = pg_catalog.lower(n.email) THEN RETURN 'stored'; END IF;
+  IF pg_catalog.lower(v_email) = pg_catalog.lower(n.pending_email) THEN RETURN 'pending'; END IF;
+  IF NOT v_new THEN
+    RAISE EXCEPTION 'own_number:proof_used';
+  END IF;
+  UPDATE public.own_number_notice_addresses
+     SET pending_email = v_email, pending_proof_id = p_proof_id, old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
+   WHERE owner_id = p_owner_id;
+  INSERT INTO public.own_number_audit (action, actor, details) VALUES ('notice_change_started', p_owner_id::text,
+    pg_catalog.jsonb_build_object('method', p_method, 'proof_id', p_proof_id));
+  RETURN 'pending';
 END;
 $$;
 
--- Compares the stored address with the account email. No usable account email: the stored one is kept
--- and a waiting change is dropped. A different account email waits: the old
--- address must be told, and 7 days pass after that, before it is used.
+-- Compares the stored address with the account email. A different account email must be proved first
+-- ('prove_new'); then the old address must be told, and 7 days pass after that, before it is used.
+-- If the account email is something else by then, the waiting change is dropped.
 CREATE FUNCTION public.own_number_notice_sync(p_owner_id uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   n record;
-  v_account text;
+  v_account text := private.own_number_usable_email(p_owner_id);
   v_status text;
 BEGIN
   SELECT email, pending_email, old_told_at INTO n
     FROM public.own_number_notice_addresses WHERE owner_id = p_owner_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('status', 'missing');
-  END IF;
-  v_account := private.own_number_usable_email(p_owner_id);
-  IF v_account IS NULL OR pg_catalog.lower(v_account) = pg_catalog.lower(n.email) THEN
-    v_status := CASE WHEN v_account IS NULL THEN 'kept' ELSE 'same' END;
+  v_status := CASE
+    WHEN NOT FOUND THEN 'missing'
+    WHEN v_account IS NULL THEN 'kept'
+    WHEN pg_catalog.lower(v_account) = pg_catalog.lower(n.email) THEN 'same'
+    WHEN pg_catalog.lower(v_account) IS DISTINCT FROM pg_catalog.lower(n.pending_email) THEN 'prove_new'
+    WHEN n.old_told_at IS NULL THEN 'tell_old'
+    WHEN n.old_told_at + interval '7 days' > pg_catalog.clock_timestamp() THEN 'waiting'
+    ELSE 'changed'
+  END;
+  IF v_status IN ('kept', 'same', 'prove_new') AND n.pending_email IS NOT NULL THEN
     UPDATE public.own_number_notice_addresses
-       SET pending_email = NULL, old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
-     WHERE owner_id = p_owner_id AND pending_email IS NOT NULL;
-  ELSIF pg_catalog.lower(v_account) IS DISTINCT FROM pg_catalog.lower(n.pending_email) THEN
-    v_status := 'tell_old';
-    UPDATE public.own_number_notice_addresses
-       SET pending_email = v_account, old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
+       SET pending_email = NULL, pending_proof_id = NULL, old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
      WHERE owner_id = p_owner_id;
-    INSERT INTO public.own_number_audit (action, actor) VALUES ('notice_change_started', p_owner_id::text);
-  ELSIF n.old_told_at IS NULL THEN
-    v_status := 'tell_old';
-  ELSIF n.old_told_at + interval '7 days' > pg_catalog.clock_timestamp() THEN
-    v_status := 'waiting';
-  ELSE
-    v_status := 'changed';
+  ELSIF v_status = 'changed' THEN
     UPDATE public.own_number_notice_addresses
-       SET email = v_account, pending_email = NULL, old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
+       SET email = pending_email, proof_id = pending_proof_id, pending_email = NULL, pending_proof_id = NULL,
+           old_told_at = NULL, updated_at = pg_catalog.clock_timestamp()
      WHERE owner_id = p_owner_id;
     INSERT INTO public.own_number_audit (action, actor) VALUES ('notice_changed', p_owner_id::text);
   END IF;
@@ -581,13 +598,13 @@ $$;
 
 REVOKE ALL ON FUNCTION private.own_number_mode_allows(uuid), private.own_number_usable_email(uuid),
   private.own_number_shop_refusal(uuid, uuid), private.own_number_number_refusal(uuid, text, text),
-  private.own_number_set_mode(text, text, text, uuid, timestamptz), private.own_number_notice_backfill(),
+  private.own_number_set_mode(text, text, text, uuid, timestamptz),
   public.own_number_precheck(uuid, uuid),
   public.own_number_start_attempt(uuid, uuid, text, text, text, text, timestamptz, text, text),
   public.own_number_connect(uuid, uuid, uuid, uuid),
   public.own_number_refresh(uuid, uuid, uuid, text, text, text, text, text, timestamptz),
   public.own_number_take(text, integer, interval),
-  public.own_number_notice_seed(uuid), public.own_number_notice_sync(uuid), public.own_number_notice_old_told(uuid, text)
+  public.own_number_notice_prove(uuid, text, text, uuid), public.own_number_notice_sync(uuid), public.own_number_notice_old_told(uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   public.own_number_precheck(uuid, uuid),
@@ -595,7 +612,7 @@ GRANT EXECUTE ON FUNCTION
   public.own_number_connect(uuid, uuid, uuid, uuid),
   public.own_number_refresh(uuid, uuid, uuid, text, text, text, text, text, timestamptz),
   public.own_number_take(text, integer, interval),
-  public.own_number_notice_seed(uuid), public.own_number_notice_sync(uuid), public.own_number_notice_old_told(uuid, text)
+  public.own_number_notice_prove(uuid, text, text, uuid), public.own_number_notice_sync(uuid), public.own_number_notice_old_told(uuid, text)
   TO service_role;
 
 -- ── Verification ──
@@ -622,7 +639,7 @@ BEGIN
       RAISE EXCEPTION 'M565: service_role rights are wrong on %', r.relname;
     END IF;
   END LOOP;
-  IF v_tables <> 7 THEN RAISE EXCEPTION 'M565: expected 7 tables, found %', v_tables; END IF;
+  IF v_tables <> 8 THEN RAISE EXCEPTION 'M565: expected 8 tables, found %', v_tables; END IF;
 
   FOR r IN SELECT p.oid, p.proname, p.prosecdef, p.proconfig, n.nspname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'own\_number\_%' LOOP
@@ -635,7 +652,7 @@ BEGIN
       RAISE EXCEPTION 'M565: EXECUTE on % is wrong', r.proname;
     END IF;
   END LOOP;
-  IF v_functions <> 14 THEN RAISE EXCEPTION 'M565: expected 14 functions, found %', v_functions; END IF;
+  IF v_functions <> 13 THEN RAISE EXCEPTION 'M565: expected 13 functions, found %', v_functions; END IF;
 
   IF (SELECT mode FROM public.own_number_connect_mode) IS DISTINCT FROM 'off' THEN
     RAISE EXCEPTION 'M565: the mode must start off';

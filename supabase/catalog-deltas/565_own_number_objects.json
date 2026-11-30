@@ -433,6 +433,32 @@
   {
    "after": {
     "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.own_number_notice_addresses.pending_proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.own_number_notice_addresses.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": "clock_timestamp()",
     "generated": "",
     "identity": "",
@@ -441,6 +467,58 @@
    },
    "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
    "identity": "column:public.own_number_notice_addresses.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.own_number_notice_proofs.method",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.own_number_notice_proofs.owner_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.own_number_notice_proofs.proof_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:public.own_number_notice_proofs.proved_at",
    "operation": "add"
   },
   {
@@ -729,6 +807,17 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "FOREIGN KEY (pending_proof_id) REFERENCES own_number_notice_proofs(proof_id)",
+    "validated": true
+   },
+   "after_sha256": "ce336d06bac57662f07fbf5602bfb95a62d1a4f85e66a40fc95eafff3d6ebb3f",
+   "identity": "constraint:public.own_number_notice_addresses.own_number_notice_addresses_pending_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "PRIMARY KEY (owner_id)",
     "validated": true
    },
@@ -740,11 +829,55 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "FOREIGN KEY (proof_id) REFERENCES own_number_notice_proofs(proof_id)",
+    "validated": true
+   },
+   "after_sha256": "75d36fb3679a670379febfe2a342ecaa196bd9db0427948eeec998c1348439f5",
+   "identity": "constraint:public.own_number_notice_addresses.own_number_notice_addresses_proof_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((pending_email IS NULL) = (pending_proof_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "74163a2146fb63752db20a7d2691a226d5bd42d4bff89b1b7b4345d9359d161f",
+   "identity": "constraint:public.own_number_notice_addresses.own_number_notice_pending_proved",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "CHECK (old_told_at IS NULL OR pending_email IS NOT NULL)",
     "validated": true
    },
    "after_sha256": "393b5b58f540310028478b095919d9825961f1d7f2e04cd13df694dcf4b2fef6",
    "identity": "constraint:public.own_number_notice_addresses.own_number_notice_told_needs_pending",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (method = ANY (ARRAY['code'::text, 'link'::text]))",
+    "validated": true
+   },
+   "after_sha256": "9a6ef3e72e3fe4cfb3b87bb4cce7a90a5357fcd8bdec97e1d70a5b4908701a2b",
+   "identity": "constraint:public.own_number_notice_proofs.own_number_notice_proofs_method_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (proof_id)",
+    "validated": true
+   },
+   "after_sha256": "e306a9461f81a67c6bd9c6479afbbb1646440077c56b2db710472ef94e187f39",
+   "identity": "constraint:public.own_number_notice_proofs.own_number_notice_proofs_pkey",
    "operation": "add"
   },
   {
@@ -819,35 +952,6 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "",
-    "body_sha256": "aead6edb070c108917cea05eb4b380d097339ddf9d14d2cac257c8159d5eb655",
-    "config": [
-     "search_path=\"\""
-    ],
-    "definer": false,
-    "kind": "f",
-    "language": "plpgsql",
-    "leakproof": false,
-    "owner": "postgres",
-    "parallel": "u",
-    "returns": "integer",
-    "strict": false,
-    "volatility": "v"
-   },
-   "after_sha256": "55d17a1d4cc57eb952c52fdd8287afcf4d926a438c7556f63061d94009f60181",
-   "identity": "function:private.own_number_notice_backfill()",
-   "operation": "add"
-  },
-  {
-   "after": {
-    "acl": [
-     {
-      "grantable": false,
-      "grantee": "postgres",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
-     }
-    ],
     "arguments": "p_business_id uuid, p_digits text, p_phone_number_id text",
     "body_sha256": "be60711294267ba6c9b3d235a2f9c6b853b057106bbe67fa3d9acdf18eb73297",
     "config": [
@@ -878,7 +982,7 @@
      }
     ],
     "arguments": "p_mode text, p_operator text, p_reason text, p_business_id uuid DEFAULT NULL::uuid, p_ends_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
-    "body_sha256": "dba1f96dd92a9e6f347216380ab41d331219b8d65f7e1bfe546bf7368d2c20f6",
+    "body_sha256": "e7b7d17cd728da78d6af0bea49e21a24c202401d927801b7ffa086c6941a8094",
     "config": [
      "search_path=\"\""
     ],
@@ -892,7 +996,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "46b9974d0ef89809491f0bc910aa486f77401b6e3bbd5fd4adb3adbbf9347186",
+   "after_sha256": "79430efb8376195692eae8baa2fa3bd74f1188c7ea00862b9a22904a0e0ccda2",
    "identity": "function:private.own_number_set_mode(p_mode text, p_operator text, p_reason text, p_business_id uuid, p_ends_at timestamp with time zone)",
    "operation": "add"
   },
@@ -907,7 +1011,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_owner_id uuid",
-    "body_sha256": "03ed51e4a8c29a5e36a94bdf28ac370165cf1630cd102558ab773e53d3128d15",
+    "body_sha256": "7706e0111207180366c0e272c5a4fa4c0ee6e1259a50a64d035c821d55e3806a",
     "config": [
      "search_path=\"\""
     ],
@@ -921,7 +1025,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "006cf873c9d268c5d98f6ec2c8cd244fb8e1ead8d9f21ab5bcbc2ee6177b5144",
+   "after_sha256": "27724c9718995b0a399340f2b3a3d9da609c23e2e910d4dcaf9480a281d97ace",
    "identity": "function:private.own_number_shop_refusal(p_business_id uuid, p_owner_id uuid)",
    "operation": "add"
   },
@@ -936,7 +1040,7 @@
      }
     ],
     "arguments": "p_owner_id uuid",
-    "body_sha256": "d2bdc54aa596f5139805e298ba283383eebbbdf1621aaa9afbdfd0b03f12ae63",
+    "body_sha256": "f87dcf3af9342ece0723baab3cf4ba8b1eede3eaf117641a0f46207a1283518d",
     "config": [
      "search_path=\"\""
     ],
@@ -950,7 +1054,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3cf340ba744050ea03b02406ecc4cc3741b06ab275367ffda5f3281c5b25436c",
+   "after_sha256": "a971de0030548a29808d1ba28807991082f94d8cb22ca0fad36373936bf24509",
    "identity": "function:private.own_number_usable_email(p_owner_id uuid)",
    "operation": "add"
   },
@@ -1040,8 +1144,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_owner_id uuid",
-    "body_sha256": "483aff9be48b2481815d6cdf3325c0eaa46df38d572952486204bd537f21c88b",
+    "arguments": "p_owner_id uuid, p_email text, p_method text, p_proof_id uuid",
+    "body_sha256": "bbcf0883b397f39a29eb57957257cc0ca73369e0e33a95d727b82cfb550d95f0",
     "config": [
      "search_path=\"\""
     ],
@@ -1051,12 +1155,12 @@
     "leakproof": false,
     "owner": "postgres",
     "parallel": "u",
-    "returns": "boolean",
+    "returns": "text",
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "c169c054a49985f309f51e99c2f32b752b41af1b6f0b87d8b6e91635beb9daa0",
-   "identity": "function:public.own_number_notice_seed(p_owner_id uuid)",
+   "after_sha256": "72193d3e1eb416e23345e9bbbc5629b2659852ee5b04280588bbaa1af681ba0b",
+   "identity": "function:public.own_number_notice_prove(p_owner_id uuid, p_email text, p_method text, p_proof_id uuid)",
    "operation": "add"
   },
   {
@@ -1076,7 +1180,7 @@
      }
     ],
     "arguments": "p_owner_id uuid",
-    "body_sha256": "4b2716cb01d12c11adcf82b6d5844c1dfab47b060905284d8795879a5062ff1b",
+    "body_sha256": "0bf4faabb8903912721df6b1076afa074d265ff9baf949b403ba1aa234eb8a68",
     "config": [
      "search_path=\"\""
     ],
@@ -1090,7 +1194,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "1655ba74e044855316cc8119c3112eb028b45525650b6c08a6e79d8f796f9618",
+   "after_sha256": "4035fe6861a14f6f2873adc14ed5f5b4758c67bf7b68c4c841c52ae27d99f28f",
    "identity": "function:public.own_number_notice_sync(p_owner_id uuid)",
    "operation": "add"
   },
@@ -1323,6 +1427,19 @@
    },
    "after_sha256": "c150bb412fd0986d58035f70fdf2e570dfbb9fd332776b71ca9a3f8a5aef9805",
    "identity": "index:public.own_number_notice_addresses.own_number_notice_addresses_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX own_number_notice_proofs_pkey ON public.own_number_notice_proofs USING btree (proof_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "cdf78c7de52fab1bbb3e96ac44a92d4dc7ce6c77a9b94de53fbca76d5a022b15",
+   "identity": "index:public.own_number_notice_proofs.own_number_notice_proofs_pkey",
    "operation": "add"
   },
   {
@@ -1818,12 +1935,74 @@
     "view": null
    },
    "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
+   "identity": "table:public.own_number_notice_proofs",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "6c3311e74432f322c967ccbd41eb56c959b738f833e7c83d4d1a31afd9d5ae3c",
    "identity": "table:public.own_number_retirements",
    "operation": "add"
   }
  ],
  "migration": "565_own_number_objects.sql",
- "migration_sha256": "ce952751d08cf4f80c1b0375e21266d0398febcd9471c76b102881a7c0f5fe72",
+ "migration_sha256": "9087f21f73fd5808d2f27a4ecf63fe532a0e4283b0c16b5501a067a845ef6bae",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
