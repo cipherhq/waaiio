@@ -4718,7 +4718,7 @@ jobs:
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('purchase-lifecycle.json', 'utf8'));
           const tests = report.testResults.flatMap(suite => suite.assertionResults || []);
-          if (!report.success || tests.length !== 11 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numFailedTests) throw new Error('Expected all eleven full-schema custody lifecycle tests to pass without skips');
+          if (!report.success || tests.length !== 12 || tests.some(test => test.status !== 'passed') || report.numPendingTests || report.numFailedTests) throw new Error('Expected all twelve full-schema custody lifecycle tests to pass without skips');
           const receipt = { sha: process.env.TESTED_COMMIT_SHA, file: 'lib/tax/__tests__/purchase-lifecycle.pg.test.ts', passed: tests.length, skipped: 0, database: 'full migration-replayed disposable PostgreSQL17', provider: 'synthetic verified-evidence boundary; no network calls' };
           fs.writeFileSync('purchase-lifecycle.receipt.json', JSON.stringify(receipt, null, 2));
           console.log(JSON.stringify(receipt));

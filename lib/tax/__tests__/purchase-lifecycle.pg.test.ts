@@ -61,6 +61,7 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
  it.each([
   {name:'platform partial before settlement',routing:'platform',mode:'partial',settled:false,waived:false},
   {name:'BYO partial refund excludes held custody',routing:'byo',mode:'partial',settled:false,waived:false},
+  {name:'Paystack split to the merchant excludes held custody',routing:'platform',mode:'partial',settled:false,waived:false,split:true},
   {name:'platform full before settlement',routing:'platform',mode:'full',settled:false,waived:false},
   {name:'platform partial after settlement',routing:'platform',mode:'partial',settled:true,waived:false},
   {name:'platform full after settlement',routing:'platform',mode:'full',settled:true,waived:false},
@@ -72,6 +73,8 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
  ] as const)('$name',async scenario=>{
   const {routing,mode,settled,waived}=scenario;
   const concurrent='concurrent' in scenario && scenario.concurrent;
+  const split='split' in scenario && scenario.split;
+  const merchantHeld=routing==='byo'||split;
   await db.query('BEGIN');
   try{
    const owner=randomUUID(),business=randomUUID(),product=randomUUID(),session=randomUUID(),config=randomUUID();
@@ -89,7 +92,7 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    const order=await value('SELECT create_order_atomic(p_bot_session_id:=$1,p_business_id:=$2,p_user_id:=$3,p_items:=$4,p_validate_products:=true,p_expected_total:=215,p_total_amount:=215,p_expected_tax_snapshot:=$5) result',[session,business,owner,JSON.stringify(items),JSON.stringify(quote.tax_snapshot)]);
    expect(order.created).toBe(true);expect(Number((await one('SELECT stock_quantity FROM products WHERE id=$1',[product])).stock_quantity)).toBe(8);
    const basis={payment_routing:routing,tier:'free',is_in_trial:false,custom_fee_percentage:null,custom_fee_flat:null};
-   const intent={business_id:business,user_id:owner,order_id:order.order_id,amount:215,currency:'NGN',gateway:'paystack',gateway_reference:'tax-lifecycle-'+randomUUID(),fee_policy_version:1,config_version_id:config,transaction_category:'ordering',fee_basis:basis,metadata:{payment_origin:routing}};
+   const intent={business_id:business,user_id:owner,order_id:order.order_id,amount:215,currency:'NGN',gateway:'paystack',gateway_reference:'tax-lifecycle-'+randomUUID(),fee_policy_version:1,config_version_id:config,transaction_category:'ordering',fee_basis:basis,metadata:{payment_origin:routing,...(split&&{provider_split:'paystack_subaccount'})}};
    await denied('SELECT reserve_merchant_tax_payment_980($1)',[JSON.stringify({...intent,business_id:randomUUID()})],/tax_source_business_mismatch/);
    const reserved=await value('SELECT reserve_merchant_tax_payment_980($1) result',[JSON.stringify(intent)]);const payment=reserved.payment;
    expect(payment.tax_allocation).toMatchObject({netAmount:20000,taxAmount:1500,grossAmount:21500});
@@ -101,9 +104,28 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    const claimed=await value("SELECT claim_payment_finalization_with_verified_fee($1,'paystack',$2,215,'NGN',true,3) result",[payment.id,intent.gateway_reference]);
    expect(claimed.claimed).toBe(true);
    const {recordPlatformFee}=await import('@/lib/payments/process-success');
-   await recordPlatformFee(feeClient(),{paymentId:payment.id,orderId:order.order_id,businessId:business,paymentAmount:215,gatewayFee:3,paymentRouting:routing,feePolicyVersion:1,configVersionId:config,transactionCategory:'ordering',feeBasis:basis});
+   // The custody proof must survive the SQL reservation and finalization claim.
+   const {isPaystackProviderSplit}=await import('@/lib/payments/provider-split');
+   const providerSplit=isPaystackProviderSplit(await one('SELECT gateway,metadata FROM payments WHERE id=$1',[payment.id]));
+   expect(providerSplit).toBe(Boolean(split));
+   await recordPlatformFee(feeClient(),{paymentId:payment.id,orderId:order.order_id,businessId:business,paymentAmount:215,gatewayFee:3,paymentRouting:routing,providerSplit,feePolicyVersion:1,configVersionId:config,transactionCategory:'ordering',feeBasis:basis});
    const row=await one('SELECT transaction_amount,fee_total,gateway_fee,is_direct_transfer,waived FROM platform_fees WHERE payment_id=$1',[payment.id]);
-   expect(row).toMatchObject({transaction_amount:'215.00',fee_total:'20.00',gateway_fee:'3.00',is_direct_transfer:routing==='byo',waived:false});
+   expect(row).toMatchObject({transaction_amount:'215.00',fee_total:'20.00',gateway_fee:'3.00',is_direct_transfer:merchantHeld,waived:false});
+   if(split){
+    // The merchant's own browser session can read exactly the fields the
+    // Financials page uses, and no other business's. Supabase's default table
+    // grants are restored for this check only (rolled back); RLS is the migrated one.
+    const readAs=async(user:string)=>{
+     await db.query('SAVEPOINT merchant_read; RESET ROLE; GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated');
+     await db.query("SELECT set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true)",[JSON.stringify({sub:user,role:'authenticated'}),user]);
+     await db.query('SET LOCAL ROLE authenticated');
+     const rows=(await db.query("SELECT f.fee_total,f.is_direct_transfer,p.gateway,p.metadata->>'provider_split' provider_split FROM platform_fees f JOIN payments p ON p.id=f.payment_id WHERE f.business_id=$1",[business])).rows;
+     await db.query('ROLLBACK TO SAVEPOINT merchant_read; RELEASE SAVEPOINT merchant_read');
+     return rows;
+    };
+    expect(await readAs(owner)).toEqual([{fee_total:'20.00',is_direct_transfer:true,gateway:'paystack',provider_split:'paystack_subaccount'}]);
+    expect(await readAs(randomUUID())).toEqual([]);
+   }
    const completed=await value('SELECT complete_payment_finalization($1,$2) result',[payment.id,claimed.claim_token]);expect(completed.completed).toBe(true);
    if(waived){
     // Explicit approved-fee-waiver fixture, not a test of automatic trial policy.
@@ -133,8 +155,8 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    }
    const after=await one('SELECT transaction_amount,fee_total,gateway_fee FROM platform_fees WHERE payment_id=$1',[payment.id]);
    const projection=await value("SELECT tax_refund_payout_projection_980($1,'NGN') result",[business]);
-   let expectedAvailable=routing==='byo'||settled||mode!=='partial'?0:waived?104.5:94.5;
-   if(routing==='byo'){
+   let expectedAvailable=merchantHeld||settled||mode!=='partial'?0:waived?104.5:94.5;
+   if(merchantHeld){
     expect(projection).toEqual({affected:false});
     expect(Number((await one('SELECT count(*) FROM payout_adjustments WHERE business_id=$1 AND tax_refund_id IS NOT NULL',[business])).count)).toBe(0);
    }else{

@@ -21,6 +21,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { canonicalPublicOrigin } from '@/lib/url';
 import { encodePaymentId } from '@/lib/payments/pay-link-code';
+import { paystackSplitMarker } from '@/lib/payments/provider-split';
 
 export async function initializePayment(
   supabase: SupabaseClient,
@@ -300,6 +301,9 @@ export async function initializePayment(
       payoutAccountId = routing.payoutAccountId || undefined;
     }
 
+    // Custody proof, stored before the provider call so crash recovery keeps it.
+    const splitMarker = paystackSplitMarker({ gateway: gateway.name, subaccountCode, isByo, connectAccountId });
+
     // Fetch business payment channel preferences
     // Successful absence → use gateway defaults. Read failure → fail closed.
     let channels: string[] | undefined;
@@ -435,6 +439,7 @@ export async function initializePayment(
               ...(opts.orderId && { order_id: opts.orderId }),
               ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
               ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+              ...splitMarker,
             },
           };
           const taxReservation = await reserveTaxPayment(supabase, taxPayload);
@@ -489,6 +494,7 @@ export async function initializePayment(
           ...(opts.orderId && { order_id: opts.orderId }),
           ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
           ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+          ...splitMarker,
         },
       });
       // Retry while the earlier checkout is still open: same link, no new charge.
@@ -519,6 +525,7 @@ export async function initializePayment(
           ...(payoutAccountId && !providerConnectionId && { provider_connection_id: payoutAccountId }),
           ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
           ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+          ...splitMarker,
         },
       }).select('id').single();
       // A concurrent insert owns the attempt. It alone may dispatch to the provider.
@@ -600,6 +607,7 @@ export async function initializePayment(
             ...(opts.orderId && { order_id: opts.orderId }),
             ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
             ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+            ...splitMarker,
           },
         })
         .eq('id', v1PaymentId)
@@ -670,6 +678,7 @@ export async function initializePayment(
         if (providerConnectionId) existingMeta.provider_connection_id = providerConnectionId;
         if (connectAccountId) existingMeta.provider_account_id = connectAccountId;
         if (subaccountCode) existingMeta.provider_account_id = subaccountCode;
+        Object.assign(existingMeta, splitMarker);
         if (stripeAccountId) existingMeta.provider_account_id = stripeAccountId;
         // Square/Stripe payout: persist exact payout_accounts.id for rotation-safe verification
         if (payoutAccountId && !providerConnectionId) existingMeta.provider_connection_id = payoutAccountId;
