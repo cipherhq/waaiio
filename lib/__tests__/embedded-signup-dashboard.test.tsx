@@ -20,6 +20,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url: string) => {
     if (url.includes('connection-status')) return Response.json({ available: true, active_channel: null, candidate: null });
     if (url.includes('readiness')) return Response.json({ message: 'Not enabled' });
+    if (url.endsWith('/notice-email')) return Response.json({ state: 'confirmed', email: 'owner@test.example' });
     if (url.endsWith('/discover')) return Response.json({ connection_id: 'handle-1', wabas: accounts });
     if (url.endsWith('/callback')) return Response.json(callbackStatus === 200
       ? { connection_status: 'active', phone_number: '+15550000001' }
