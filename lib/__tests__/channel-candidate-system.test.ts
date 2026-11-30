@@ -142,6 +142,12 @@ describe('Cross-source protection (R9 §2)', () => {
 });
 
 describe('Onboarding integration', () => {
+  it('"Do this later" is a real link', () => {
+    const stepSuccessSource = readFileSync(join(process.cwd(), 'app/get-started/steps/StepSuccess.tsx'), 'utf-8');
+    expect(stepSuccessSource).toContain('href="/dashboard"');
+    expect(stepSuccessSource).toContain('Do this later');
+  });
+
   it('registration route server-enforces wa_method=shared', () => {
     const registerSource = readFileSync(join(process.cwd(), 'lib/onboarding/provision-business.ts'), 'utf-8');
     const insertBlock = registerSource.slice(
