@@ -24,6 +24,7 @@ import { parseTaxRefundSelection, parseTaxRefundRequestId, type TaxRefundSelecti
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { decryptToken } from '@/lib/encryption';
+import { isPaystackProviderSplit } from './provider-split';
 
 // Valid durable refund states stored in the database
 const VALID_REFUND_STATES = new Set<RefundState>([
@@ -115,6 +116,13 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   if (payment.status !== 'success' && payment.status !== 'refunded')
     return { success: false, errorMessage: `Payment status "${payment.status}" is not refundable`, state: 'failed' };
 
+  // Owner decision 2026-11-30: no new refund of a payment Paystack split to the merchant may
+  // leave Waaiio's account. Amount 0 (a return with no money) and bad amounts fall through.
+  if (amount > 0 && isPaystackProviderSplit(payment) && (!payment.business_id || payment.business_id === businessId)) {
+    const blocked = await guardSplitRefund(service, opts);
+    if (blocked) return blocked;
+  }
+
   if (payment.tax_allocation) {
     if (payment.business_id !== businessId || !Number.isFinite(amount) || amount < 0) {
       return { success: false, errorMessage: 'Invalid tax refund request', state: 'failed' };
@@ -183,6 +191,44 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
 
   // ── 3. Dispatch ──
   return dispatchAndFinalize(service, refundRecord.id, null, payment, isDirectSplit);
+}
+
+function splitRefundMessage(role: unknown): string {
+  return role === 'admin'
+    ? 'Refund blocked: Paystack split this payment to the merchant. The merchant must refund the customer directly.'
+    : "Waaiio can't send refunds for this payment yet, because Paystack split it to your account. Please refund the customer directly.";
+}
+
+/**
+ * Returns a refusal, or null when today's path applies: finishing a refund already sent to
+ * Paystack, or the record-only direct_split refund. Nothing new is sent either way.
+ */
+async function guardSplitRefund(
+  service: ReturnType<typeof createServiceClient>,
+  opts: ProcessRefundOpts,
+): Promise<ProcessRefundResult | null> {
+  const unverified: ProcessRefundResult = { success: false, errorMessage: 'Refund status could not be checked. Please try again.', state: 'provider_ambiguous' };
+
+  const { data: open, error: openErr } = await service
+    .from('refunds')
+    .select('id, status, dispatched_at, amount, is_direct_split')
+    .eq('payment_id', opts.paymentId)
+    .in('status', ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized'])
+    .limit(1).maybeSingle();
+  if (openErr) return unverified;
+
+  if (open) {
+    const sent = !!open.dispatched_at || open.status !== 'pending';
+    // Today's path finishes it with all its own checks (the open row blocks a second refund,
+    // and the taxed reservation still compares request and items). Sending anew is stopped below.
+    if (sent || open.is_direct_split === true) return null;
+    return { success: false, refundId: open.id, errorMessage: splitRefundMessage(opts.initiatedByRole), state: 'failed' };
+  }
+
+  const { data: business, error: bizErr } = await service.from('businesses').select('payout_mode').eq('id', opts.businessId).single();
+  if (bizErr || !business) return unverified;
+  if (business.payout_mode === 'direct_split') return null; // record-only, no provider call
+  return { success: false, errorMessage: splitRefundMessage(opts.initiatedByRole), state: 'failed' };
 }
 
 /** Resume an existing non-terminal refund. */
@@ -322,6 +368,16 @@ async function dispatchAndFinalize(
   if (payment.gateway === 'direct') {
     logger.error('[REFUND] Blocked provider dispatch for direct/bank-transfer payment:', refundId);
     return { success: false, refundId, errorMessage: 'Direct transfers cannot be provider-refunded', state: 'failed' as RefundState };
+  }
+
+  // Second guard: whatever led here, a split payment is never newly sent to Paystack.
+  if (isPaystackProviderSplit(payment)) {
+    const { data: row, error: rowErr } = await service
+      .from('refunds').select('is_direct_split, initiated_by_role').eq('id', refundId).single();
+    if (rowErr || !row) return { success: false, refundId, errorMessage: 'Refund status could not be checked. Please try again.', state: 'provider_ambiguous' };
+    if (row.is_direct_split !== true) {
+      return { success: false, refundId, errorMessage: splitRefundMessage(row.initiated_by_role), state: 'failed' };
+    }
   }
 
   // Atomic dispatch claim (token-bound if recovering)
