@@ -6,15 +6,28 @@ import { isWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
 import { reconcileAndConfirm, getConfirmationMessage } from '@/lib/payments/payment-success-helpers';
 
-export const metadata = {
-  title: 'Payment Successful — Waaiio',
-  robots: 'noindex',
-};
+type ReturnParams = { ref?: string; type?: string; error?: string };
+
+const UNAVAILABLE_HEADING = 'This payment link is no longer available';
+// Owner-approved wording (2026-11-29). A link also stops opening once it has been paid.
+const UNAVAILABLE_TEXT = "If you've already paid, please don't pay again. Check your WhatsApp chat, or ask there for help or a new link.";
+
+/** A pay link that did not open. Anything with a reference is a payment return, never this. */
+function isUnavailableLink(params: ReturnParams): boolean {
+  return !params.ref && params.error === 'link-expired';
+}
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<ReturnParams> }) {
+  return {
+    title: isUnavailableLink(await searchParams) ? UNAVAILABLE_HEADING : 'Payment Successful — Waaiio',
+    robots: 'noindex',
+  };
+}
 
 export default async function PaymentSuccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ref?: string; type?: string }>;
+  searchParams: Promise<ReturnParams>;
 }) {
   const params = await searchParams;
   let businessPhone: string | undefined;
@@ -137,7 +150,9 @@ export default async function PaymentSuccessPage({
             isTicketing = bookingInfo?.flow_type === 'ticketing';
             hasPhone = !!bookingInfo?.guest_phone;
 
-            if (isTicketing) {
+            // Ticket links only for a return by the provider's own checkout session id.
+            // Web tickets are always emailed too.
+            if (isTicketing && path === 'gateway_reference' && params.ref.startsWith('cs_')) {
               const { data: tickets } = await supabase
                 .from('event_tickets')
                 .select('ticket_code')
@@ -152,6 +167,20 @@ export default async function PaymentSuccessPage({
     } catch (err) {
       logger.error('[PAYMENT-SUCCESS] Error:', err);
     }
+  }
+
+  if (isUnavailableLink(params)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 px-4 text-center">
+        <div className="mx-auto max-w-sm">
+          <h1 className="text-2xl font-bold text-gray-900">{UNAVAILABLE_HEADING}</h1>
+          <p className="mt-3 text-sm text-gray-600 leading-relaxed">{UNAVAILABLE_TEXT}</p>
+          {!isWhiteLabel(subscriptionTier) && (
+            <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
+          )}
+        </div>
+      </div>
+    );
   }
 
   const isWebChannel = bookingChannel === 'web';
