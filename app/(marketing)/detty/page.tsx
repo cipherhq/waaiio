@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { WaaiioMark } from '@/components/marketing/WaaiioLogo';
 
 const TITLE = 'Waaiio for Detty December';
 const DESCRIPTION = 'Share one link. Customers book, order and pay through WhatsApp chat while you work.';
@@ -31,14 +32,14 @@ const CART = [
   { item: 'Fried Rice', detail: '1 × ₦2,800' },
 ];
 
-const CHAT = [
-  { from: 'customer', text: 'Hi' },
-  { from: 'waaiio', text: 'Welcome to Example Kitchen! Choose something from our menu.', option: 'Jollof Rice' },
-  { from: 'customer', text: 'Jollof Rice' },
-  { from: 'waaiio', text: 'Your cart: 2 × Jollof Rice. Total: ₦5,000', option: 'Checkout' },
-  { from: 'customer', text: 'Checkout' },
-  { from: 'waaiio', text: 'Pay with your secure link.' },
-  { from: 'waaiio', text: '✓ Payment received. Order confirmed.', confirmed: true },
+// Wording and layout follow the real ones: lib/bot/flows/flow-localization.ts,
+// app/payment-success/page.tsx and lib/pdf/receipt-generator.ts.
+const RECEIPT = [
+  ['Reference', 'WA-OR-0000'],
+  ['Date', 'Dec 12, 2026'],
+  ['Service', 'Order WA-OR-0000'],
+  ['Customer', 'Tola A.'],
+  ['Phone', '234****000'],
 ];
 
 const STEPS = [
@@ -79,11 +80,29 @@ function SignUpButton() {
 
 function Phone({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex w-full max-w-[300px] flex-col">
+    <div className="mx-auto flex min-h-[560px] w-full max-w-[300px] flex-col sm:mx-0">
       <p className="mb-3 text-center font-bold text-gray-900">{label}</p>
       <div className="flex flex-1 flex-col overflow-hidden rounded-[2.25rem] border-8 border-gray-900 bg-white shadow-xl">
         {children}
       </div>
+    </div>
+  );
+}
+
+const CHAT_AREA = 'flex flex-1 flex-col gap-2 bg-[#EFEAE2] p-3 pb-6 text-sm leading-snug';
+
+function Bubble({ mine, option, children }: { mine?: boolean; option?: string; children: React.ReactNode }) {
+  return (
+    <div
+      className={`w-fit max-w-[92%] rounded-2xl px-3 py-2 text-gray-900 shadow-sm ${
+        mine ? 'self-end rounded-tr-sm bg-[#D9FDD3]' : 'rounded-tl-sm bg-white'
+      }`}
+    >
+      <span className="sr-only">{mine ? 'Customer: ' : 'Waaiio: '}</span>
+      {children}
+      {option && (
+        <span className="mt-2 block border-t border-gray-200 pt-1.5 text-center font-semibold text-brand">{option}</span>
+      )}
     </div>
   );
 }
@@ -106,7 +125,7 @@ export default function DettyPage() {
   return (
     <>
       <section className="bg-gradient-to-b from-brand-50 to-white px-4 pb-16 pt-28 lg:pt-32">
-        <div className="mx-auto max-w-5xl">
+        <div className="mx-auto max-w-7xl">
           <div className="text-center">
             <p className="text-sm font-bold text-brand">Detty December</p>
             <h1 className="mt-3 text-balance text-4xl font-extrabold leading-tight tracking-tight text-gray-900 sm:text-5xl">
@@ -121,7 +140,7 @@ export default function DettyPage() {
             </div>
           </div>
 
-          <div className="mx-auto mt-12 grid max-w-2xl gap-10 sm:grid-cols-2 sm:gap-6">
+          <div className="mt-12 flex justify-center">
             <Phone label="Without Waaiio">
               <ChatHeader initials="TA" name="Tola A." status="11:07 pm" />
               <div className="flex flex-1 flex-col items-start gap-2 bg-[#EFEAE2] p-3 text-sm leading-snug">
@@ -159,34 +178,123 @@ export default function DettyPage() {
                 <p className="m-auto py-3 text-center font-semibold text-gray-900">You&apos;re not slow. You&apos;re outnumbered.</p>
               </div>
             </Phone>
-
-            <Phone label="With your Waaiio link">
-              <ChatHeader initials="EK" name="Example Kitchen" status="Replies by Waaiio" />
-              <ol className="flex flex-1 flex-col gap-2 bg-[#EFEAE2] p-3 pb-6 text-sm leading-snug">
-                {CHAT.map((c) => (
-                  <li
-                    key={c.text}
-                    className={`w-fit max-w-[88%] rounded-2xl px-3 py-2 ${
-                      c.from === 'customer'
-                        ? 'self-end rounded-tr-sm bg-[#D9FDD3] text-gray-900 shadow-sm'
-                        : c.confirmed
-                          ? 'rounded-tl-sm bg-white font-semibold text-green-800 shadow-sm'
-                          : 'rounded-tl-sm bg-white text-gray-900 shadow-sm'
-                    }`}
-                  >
-                    <span className="sr-only">{c.from === 'customer' ? 'Customer: ' : 'Waaiio: '}</span>
-                    {c.text}
-                    {c.option && (
-                      <span className="mt-2 block border-t border-gray-200 pt-1.5 text-center font-semibold text-brand">
-                        {c.option}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </Phone>
           </div>
-          <p className="mt-5 text-center text-xs text-gray-600">Example conversations</p>
+
+          <h2 className="mt-16 text-center text-3xl font-extrabold text-gray-900">With your Waaiio link</h2>
+          <div className="mx-auto mt-8 flex max-w-5xl flex-wrap justify-center gap-x-8 gap-y-12">
+            <Phone label="1. They order">
+              <ChatHeader initials="EK" name="Example Kitchen" status="Replies by Waaiio" />
+              <div className={CHAT_AREA}>
+                <Bubble option="Jollof Rice">Welcome to Example Kitchen! Choose something from our menu.</Bubble>
+                <Bubble mine>Jollof Rice</Bubble>
+                <Bubble option="Checkout ✅">
+                  <b>Your Cart</b>
+                  <br />2 × Jollof Rice
+                  <br />Total: ₦5,000
+                </Bubble>
+                <Bubble mine>Checkout ✅</Bubble>
+                <Bubble option="I've Paid">
+                  🛒 <b>Order Summary</b>
+                  <br />• Jollof Rice x2 — ₦5,000
+                  <br />💰 <b>Total: ₦5,000</b>
+                  <br />
+                  <br />💳 Pay here 👇
+                  <br /><span className="text-blue-700 underline">Secure payment link</span>
+                  <br />
+                  <br />⚠️ Confirmation arrives automatically after payment.
+                </Bubble>
+              </div>
+            </Phone>
+
+            <Phone label="2. They pay">
+              <div className="border-b border-gray-200 bg-gray-100 px-4 pb-3 pt-4 text-center text-xs text-gray-700">🔒 Secure checkout</div>
+              <div className="flex flex-1 flex-col p-4 text-sm">
+                <p className="text-center text-gray-600">Example Kitchen</p>
+                <p className="mt-1 text-center text-3xl font-extrabold text-gray-900">₦5,000</p>
+                <ul className="mt-6 divide-y divide-gray-200 rounded-xl border border-gray-200 text-gray-900">
+                  <li className="px-4 py-3">💳 Card</li>
+                  <li className="px-4 py-3">🏦 Bank transfer</li>
+                </ul>
+                <p className="mt-6 rounded-xl bg-gray-900 px-4 py-3 text-center font-semibold text-white">Pay ₦5,000</p>
+                <p className="mt-auto pt-6 text-center text-xs text-gray-600">🔒 Paid through a payment provider</p>
+              </div>
+            </Phone>
+
+            <Phone label="3. Payment received">
+              <div className="flex flex-1 flex-col items-center justify-center bg-gray-50 p-5 text-center text-sm">
+                <p aria-hidden="true" className="text-5xl">✅</p>
+                <p className="mt-3 text-xl font-bold text-gray-900">Payment Received!</p>
+                <p className="mt-2 leading-relaxed text-gray-600">
+                  Your payment is confirmed. Check WhatsApp for your confirmation details.
+                </p>
+                <p className="mt-5 rounded-xl bg-brand px-4 py-3 font-semibold text-white">Return to WhatsApp</p>
+                <p className="mt-4 text-xs text-gray-600">Powered by Waaiio</p>
+              </div>
+            </Phone>
+
+            <Phone label="4. They get confirmation">
+              <ChatHeader initials="EK" name="Example Kitchen" status="Replies by Waaiio" />
+              <div className={CHAT_AREA}>
+                <Bubble>
+                  ✅ <b>Order Confirmed!</b>
+                  <br />
+                  <br />🛒 Example Kitchen
+                  <br />🔑 Ref: <b>WA-OR-0000</b>
+                  <br />
+                  <br />📦 <b>Items:</b>
+                  <br />• Jollof Rice x2 — ₦5,000
+                  <br />
+                  <br />💰 <b>Total: ₦5,000</b>
+                  <br />
+                  <br />Thank you for your order! 🙏
+                  <br />
+                  <br /><i>Powered by Waaiio</i>
+                </Bubble>
+                <div className="w-full max-w-[92%] rounded-2xl rounded-tl-sm bg-white p-1.5 shadow-sm">
+                  <div className="flex items-center gap-3 rounded-xl bg-gray-100 p-3">
+                    <span aria-hidden="true" className="flex h-11 w-9 shrink-0 items-center justify-center rounded bg-red-700 text-xs font-bold text-white">PDF</span>
+                    <div className="min-w-0">
+                      <p className="break-all font-semibold text-gray-900">receipt-WA-OR-0000.pdf</p>
+                      <p className="text-xs text-gray-600">1 page · PDF</p>
+                    </div>
+                  </div>
+                  <p className="px-2 py-1.5 text-gray-900">Your payment receipt</p>
+                </div>
+              </div>
+            </Phone>
+
+            <div className="flex w-full max-w-[300px] flex-col">
+              <p className="mb-3 text-center font-bold text-gray-900">5. Their PDF receipt</p>
+              <div className="border border-t-4 border-gray-200 border-t-brand bg-[#FAF8FF] px-5 py-6 text-gray-900 shadow-xl">
+                <div className="flex justify-center"><WaaiioMark className="h-6 w-auto" /></div>
+                <p className="mt-3 text-center text-lg font-bold">RECEIPT</p>
+                <p className="text-center text-sm text-gray-600">Example Kitchen</p>
+                <p className="mx-auto mt-2 w-fit rounded-full bg-green-100 px-3 py-0.5 text-xs font-bold text-green-800">Paid</p>
+                <dl className="mt-4 space-y-2 border-y border-gray-200 py-4">
+                  {RECEIPT.map(([label, value]) => (
+                    <div key={label} className="flex gap-2">
+                      <dt className="w-24 shrink-0 text-[11px] font-bold uppercase leading-5 text-gray-600">{label}</dt>
+                      <dd className="text-sm">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 border-b border-gray-200 py-4 text-sm">
+                  <span className="text-[11px] font-bold uppercase text-gray-600">Description</span>
+                  <span className="text-[11px] font-bold uppercase text-gray-600">Qty</span>
+                  <span className="text-right text-[11px] font-bold uppercase text-gray-600">Amount</span>
+                  <span>Jollof Rice</span>
+                  <span className="text-right">2</span>
+                  <span className="text-right">₦5,000</span>
+                </div>
+                <p className="flex justify-between pt-4 font-bold">
+                  <span>Total</span>
+                  <span className="text-lg text-brand">₦5,000</span>
+                </p>
+                <p className="mt-10 border-t border-gray-200 pt-3 text-center text-xs text-gray-600">Powered by Waaiio · waaiio.com</p>
+              </div>
+            </div>
+          </div>
+          <p className="mt-5 text-center text-xs text-gray-600">Example conversations and receipt. Delivery choices are left out, and the payment page varies.</p>
         </div>
       </section>
 
