@@ -20,6 +20,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { canonicalPublicOrigin } from '@/lib/url';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
 
 export async function initializePayment(
   supabase: SupabaseClient,
@@ -208,7 +209,7 @@ export async function initializePayment(
               }
             }
             const appUrl = canonicalPublicOrigin();
-            return { url: `${appUrl}/api/pay?ref=${existingPayment.id}`, reference: existingPayment.gateway_reference };
+            return { url: `${appUrl}/api/pay?ref=${encodePaymentId(existingPayment.id)}`, reference: existingPayment.gateway_reference };
           }
           // Matching pending payment exists but has no usable checkout URL — provider may have
           // accepted a transaction whose identity persistence failed. Do NOT create another charge.
@@ -687,7 +688,7 @@ export async function initializePayment(
       }
 
       const appUrl = canonicalPublicOrigin();
-      result.url = `${appUrl}/api/pay?ref=${paymentRecord.id}`;
+      result.url = `${appUrl}/api/pay?ref=${encodePaymentId(paymentRecord.id)}`;
     }
 
     return result;

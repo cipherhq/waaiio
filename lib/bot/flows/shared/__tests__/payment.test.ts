@@ -70,7 +70,7 @@ function createMockSupabase(overrides: Record<string, unknown> = {}) {
         }
         // C. Identity lookup: has eq:gateway_reference → return mock payment record
         if (predicates.has('eq:gateway_reference')) {
-          return Promise.resolve({ data: { id: 'pay-mock', metadata: {} }, error: null });
+          return Promise.resolve({ data: { id: '11111111-1111-4111-8111-111111111111', metadata: {} }, error: null });
         }
       }
       return Promise.resolve({ data: null, error: null });
@@ -222,7 +222,7 @@ describe('initializePayment', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(result!.url).toBe('https://www.waaiio.com/api/pay?ref=pay-mock');
+    expect(result!.url).toBe('https://www.waaiio.com/api/pay?ref=0WCfTognyye34UJm92NqYz');
   });
 
   it('links payment to campaign for donations', async () => {

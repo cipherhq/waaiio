@@ -15,6 +15,7 @@
  * 11. Payment-success callback generation unchanged by this PR
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
 
 // ── 1. canonicalPublicOrigin tests ──
 
@@ -231,8 +232,8 @@ describe('#467 short-link generation — canonical origin', () => {
     const { canonicalPublicOrigin } = await import('@/lib/url');
     const appUrl = canonicalPublicOrigin();
     const paymentId = '11111111-1111-4111-8111-111111111111';
-    const url = `${appUrl}/api/pay?ref=${paymentId}`;
-    expect(url).toBe('https://www.waaiio.com/api/pay?ref=11111111-1111-4111-8111-111111111111');
+    const url = `${appUrl}/api/pay?ref=${encodePaymentId(paymentId)}`;
+    expect(url).toBe('https://www.waaiio.com/api/pay?ref=0WCfTognyye34UJm92NqYz');
     expect(url).not.toContain('https://waaiio.com/api');
   });
 });
