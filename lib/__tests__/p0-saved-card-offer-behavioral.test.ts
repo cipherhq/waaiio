@@ -178,6 +178,8 @@ describe('K10: Saved-card offer behavioral tests', () => {
     expect(call.buttons).toHaveLength(2);
     expect(call.buttons[0].id).toContain('save_card_accept');
     expect(call.buttons[1].id).toContain('save_card_decline');
+    // #1075: plain button reply to the customer's own payment, not a campaign
+    expect(call.messageCategory).toBe('service');
 
     // RPC: create_or_claim was called
     expect(supabase.rpc).toHaveBeenCalledWith('create_or_claim_saved_card_offer', expect.objectContaining({
@@ -231,6 +233,8 @@ describe('K10: Saved-card offer behavioral tests', () => {
     expect(call.body).toContain('Replace');
     expect(call.buttons[0].id).toContain('replace_card_accept');
     expect(call.buttons[1].id).toContain('replace_card_decline');
+    // #1075: plain button reply to the customer's own payment, not a campaign
+    expect(call.messageCategory).toBe('service');
   });
 
   // ═══════════════════════════════════════════════════════════════
