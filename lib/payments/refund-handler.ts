@@ -119,7 +119,7 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   // Owner decision 2026-11-30: no new refund of a payment Paystack split to the merchant may
   // leave Waaiio's account. Amount 0 (a return with no money) and bad amounts fall through.
   if (amount > 0 && isPaystackProviderSplit(payment) && (!payment.business_id || payment.business_id === businessId)) {
-    const blocked = await guardSplitRefund(service, opts, payment);
+    const blocked = await guardSplitRefund(service, opts);
     if (blocked) return blocked;
   }
 
@@ -200,12 +200,12 @@ function splitRefundMessage(role: unknown): string {
 }
 
 /**
- * Returns the outcome for a refund of a split payment, or null when today's record-only
- * direct_split path applies. A refund already sent to Paystack still finishes; nothing new is sent.
+ * Returns a refusal, or null when today's path applies: finishing a refund already sent to
+ * Paystack, or the record-only direct_split refund. Nothing new is sent either way.
  */
 async function guardSplitRefund(
   service: ReturnType<typeof createServiceClient>,
-  opts: ProcessRefundOpts, payment: Record<string, unknown>,
+  opts: ProcessRefundOpts,
 ): Promise<ProcessRefundResult | null> {
   const unverified: ProcessRefundResult = { success: false, errorMessage: 'Refund status could not be checked. Please try again.', state: 'provider_ambiguous' };
 
@@ -219,9 +219,9 @@ async function guardSplitRefund(
 
   if (open) {
     const sent = !!open.dispatched_at || open.status !== 'pending';
-    if ((sent || open.is_direct_split === true) && Number(open.amount) === opts.amount) {
-      return resumeExistingRefund(service, opts.paymentId, payment, open.is_direct_split === true);
-    }
+    // Today's path finishes it with all its own checks (the open row blocks a second refund,
+    // and the taxed reservation still compares request and items). Sending anew is stopped below.
+    if (sent || open.is_direct_split === true) return null;
     return { success: false, refundId: open.id, errorMessage: splitRefundMessage(opts.initiatedByRole), state: 'failed' };
   }
 

@@ -73,8 +73,8 @@ describe('financials page platform fees', () => {
     ];
     render(<FinancialsPage />);
     await screen.findByText('Platform Fees');
-    await vi.waitFor(() => expect(feeCard()).toContain('397'));
-    // Only the needed keys reach the browser, never whole payment metadata.
-    expect(f.feeSelect).not.toMatch(/metadata\s*[,)]/);
+    await vi.waitFor(() => expect(feeCard().replace(/[^\d]/g, '')).toBe('397'));
+    // Exactly these fields reach the browser, never whole payment metadata.
+    expect(f.feeSelect).toBe('fee_total, is_direct_transfer, payments(gateway, provider_split:metadata->>provider_split, payment_origin:metadata->>payment_origin, provider_account_id:metadata->>provider_account_id)');
   });
 });

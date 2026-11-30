@@ -7,7 +7,10 @@
  * formula. Only the database, provider HTTP and gateway/platform settings are faked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
 
+// The first test imports the checkout code cold; under parallel load that can pass 5 s.
+vi.setConfig({ testTimeout: 30_000 });
 type Row = Record<string, any>;
 const quiet = { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn(), withContext: () => quiet } as any;
 
@@ -250,6 +253,41 @@ describe('direct_split merchants are unchanged', () => {
     await checkout();
     w.business = { ...w.business, payout_mode: 'platform_managed' };
     expect(await settle(w.payments[0])).toBe(0);
+  });
+});
+
+describe('direct_split with a reseller', () => {
+  it('no fee row and no commission', async () => {
+    w.credential = null;
+    w.business = { ...w.business, payout_mode: 'direct_split', reseller_id: 'r1' };
+    w.payout = { id: 'pa', subaccount_code: 'ACCT_shop', gateway: 'paystack' };
+    for (const feePolicy of [false, true]) {
+      w.feePolicy = feePolicy; w.payments = [];
+      await checkout();
+      await settle(w.payments[0]);
+    }
+    expect(w.fees).toEqual([]);
+  });
+});
+
+describe('nothing replaces payment metadata without the mark', () => {
+  it('every in-place write of a literal metadata object on a payment spreads the old one, or is listed here', () => {
+    // Source check only. Behaviour of the checkout writes is tested above.
+    const listed = ['lib/bot/flows/shared/payment.ts']; // rebuilds the object and re-adds the mark
+    const root = process.cwd();
+    const files = ['lib', 'app'].flatMap(dir => (readdirSync(`${root}/${dir}`, { recursive: true }) as string[])
+      .filter(f => /\.tsx?$/.test(f) && !/__tests__|\.test\./.test(f)).map(f => `${dir}/${f}`));
+    const found = new Set<string>();
+    for (const file of files) {
+      const text = readFileSync(`${root}/${file}`, 'utf8');
+      for (const m of text.matchAll(/from\('payments'\)\s*\.update\(\{/g)) {
+        const statement = text.slice(m.index!, text.indexOf(';', m.index!));
+        const literal = statement.match(/metadata:\s*\{(?!\s*\.\.\.)/);
+        if (literal) found.add(file);
+      }
+    }
+    expect(files.length).toBeGreaterThan(500);
+    expect([...found].sort()).toEqual(listed);
   });
 });
 

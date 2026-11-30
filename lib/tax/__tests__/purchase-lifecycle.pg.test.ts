@@ -20,13 +20,13 @@ async function denied(sql:string,args:unknown[]=[],pattern?:RegExp){
  expect(error).toBeTruthy();if(pattern)expect(String(error)).toMatch(pattern);
 }
 /** SQL transport adapter only: production fee calculation is not mocked. */
-function feeClient():SupabaseClient {
+function feeClient(conn:Client=db):SupabaseClient {
  const ident=(text:string)=>{if(!/^[a-z_][a-z_0-9]*$/.test(text))throw Error('Unexpected identifier');return '"'+text+'"';};
  return {from:(table:string)=>{
   let cols='*',insert:Record<string,unknown>|undefined;const filters:Array<[string,unknown]>=[];
   const execute=async()=>{try{
-   if(insert){const entries=Object.entries(insert);await db.query(`INSERT INTO public.${ident(table)} (${entries.map(([k])=>ident(k)).join(',')}) VALUES (${entries.map((_,i)=>'$'+(i+1)).join(',')})`,entries.map(([,v])=>v));return{data:null,error:null};}
-   const rows=(await db.query(`SELECT ${cols==='*'?'*':cols.split(',').map(c=>ident(c.trim())).join(',')} FROM public.${ident(table)} WHERE ${filters.map(([k],i)=>ident(k)+'=$'+(i+1)).join(' AND ')||'true'}`,filters.map(([,v])=>v))).rows;
+   if(insert){const entries=Object.entries(insert);await conn.query(`INSERT INTO public.${ident(table)} (${entries.map(([k])=>ident(k)).join(',')}) VALUES (${entries.map((_,i)=>'$'+(i+1)).join(',')})`,entries.map(([,v])=>v));return{data:null,error:null};}
+   const rows=(await conn.query(`SELECT ${cols==='*'?'*':cols.split(',').map(c=>ident(c.trim())).join(',')} FROM public.${ident(table)} WHERE ${filters.map(([k],i)=>ident(k)+'=$'+(i+1)).join(' AND ')||'true'}`,filters.map(([,v])=>v))).rows;
    return{data:rows[0]??null,error:null};
   }catch(error){return{data:null,error};}};
   const chain:any={select:(value:string)=>{cols=value;return chain;},eq:(key:string,value:unknown)=>{filters.push([key,value]);return chain;},single:execute,maybeSingle:execute,insert:(row:Record<string,unknown>)=>{insert=row;return chain;},then:(resolve:unknown,reject:unknown)=>execute().then(resolve as never,reject as never)};return chain;
@@ -235,5 +235,59 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
     expect(Number((await one("SELECT count(*) FROM admin_audit_logs WHERE entity_id=$1 AND action='confirm_payout_settlement'",[payout])).count)).toBe(1);
    }
   }finally{await db.query('ROLLBACK; RESET ROLE');}
+ },30000);
+ /** Committed fixture in the dedicated disposable database. */
+ async function merchant(){
+  const owner=randomUUID(),business=randomUUID(),invoice=randomUUID();
+  await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)",[owner,owner+'@example.test']);
+  await db.query("INSERT INTO businesses(id,owner_id,name,slug,address,city,phone,country_code,status,category,payout_mode) VALUES($1,$2,'Split custody',($1::uuid)::text,'Test address','Test city','15550000001','NG','active','salon','platform_managed')",[business,owner]);
+  await db.query("INSERT INTO invoices(id,business_id,customer_name,total_amount) VALUES($1,$2,'Customer',200)",[invoice,business]);
+  const pay=async(split:boolean)=>{
+   const id=randomUUID();
+   await db.query("INSERT INTO payments(id,business_id,user_id,invoice_id,amount,currency,gateway,gateway_reference,status,metadata) VALUES($1,$2,$3,$4,100,'NGN','paystack',$5,'success',$6)",[id,business,owner,invoice,'split-'+id,JSON.stringify({payment_origin:'platform',...(split&&{provider_split:'paystack_subaccount'})})]);
+   return id;
+  };
+  const record=async(id:string,conn:Client=db)=>{
+   const {recordPlatformFee}=await import('@/lib/payments/process-success');
+   const {isPaystackProviderSplit}=await import('@/lib/payments/provider-split');
+   const row=(await conn.query('SELECT gateway,metadata FROM payments WHERE id=$1',[id])).rows[0];
+   await recordPlatformFee(feeClient(conn),{paymentId:id,invoiceId:invoice,businessId:business,paymentAmount:100,gatewayFee:3,paymentRouting:'platform',providerSplit:isPaystackProviderSplit(row)});
+  };
+  return{owner,business,pay,record};
+ }
+ it('webhook and I\'ve Paid racing record one merchant-held row, owed nothing; another business is unaffected',async()=>{
+  const a=await merchant(),b=await merchant();
+  const split=await a.pay(true),held=await b.pay(false);
+  const peers=[new Client({connectionString:url}),new Client({connectionString:url})];
+  try{
+   await Promise.all(peers.map(peer=>peer.connect()));
+   await Promise.all(peers.map(peer=>a.record(split,peer)));
+  }finally{await Promise.all(peers.map(peer=>peer.end()));}
+  await b.record(held);
+  const rows=async(business:string)=>(await db.query('SELECT payment_id,is_direct_transfer FROM platform_fees WHERE business_id=$1',[business])).rows;
+  expect(await rows(a.business)).toEqual([{payment_id:split,is_direct_transfer:true}]);
+  expect(await rows(b.business)).toEqual([{payment_id:held,is_direct_transfer:false}]);
+  // The settlement authority itself refuses to pay the split merchant anything.
+  const settle=async(m:{business:string;owner:string})=>{
+   const payout=randomUUID();
+   await db.query("INSERT INTO business_payouts(id,business_id,period_start,period_end,gross_amount,platform_fee,gateway_fee,net_amount,currency,status,transfer_method) VALUES($1,$2,current_date,current_date,1,0,0,1,'NGN','approved','manual_bank')",[payout,m.business]);
+   return db.query("SELECT confirm_manual_settlement($1,'fixture',true,$2)",[payout,m.owner]);
+  };
+  await expect(settle(a)).rejects.toThrow(/insufficient_balance/);
+  await settle(b);
+ },30000);
+ it('known limit: on an accounting hold, a held refund on an invoice that also has a split part needs manual finalization',async()=>{
+  const finalize=async(withSplit:boolean,withHold:boolean)=>{
+   const m=await merchant();const held=await m.pay(false);await m.record(held);
+   if(withSplit)await m.record(await m.pay(true));
+   const refund=randomUUID();
+   await db.query("INSERT INTO refunds(id,payment_id,business_id,amount,status,gateway,refund_type,is_direct_split,initiated_by,initiated_by_role) VALUES($1,$2,$3,100,'provider_success_unfinalized','paystack','full',false,$4,'business')",[refund,held,m.business,m.owner]);
+   if(withHold)await db.query('INSERT INTO merchant_accounting_holds(business_id,evidence_sha256) VALUES($1,$2)',[m.business,'1'.repeat(64)]);
+   return(await db.query('SELECT finalize_refund_execution($1) result',[refund])).rows[0].result.finalized;
+  };
+  expect(await finalize(true,false)).toBe(true);
+  expect(await finalize(false,true)).toBe(true);
+  // Fails closed and stays provider_success_unfinalized. The hold itself stops payouts meanwhile.
+  await expect(finalize(true,true)).rejects.toThrow(/refund_strict_linked_proof_required/);
  },30000);
 });
