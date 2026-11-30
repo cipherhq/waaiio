@@ -29,7 +29,8 @@ describe('Detty December landing page', () => {
     expect(text).toContain('You pay a Waaiio fee on each paid transaction, plus payment gateway fees.');
     expect(text).toContain('not endorsed by it');
     // Waaiio does not answer Instagram DMs; fees vary, so no rate is hardcoded.
-    expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|\d\s*%|meta\b/i);
+    expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|\d\s*%/i);
+    expect(text.match(/meta\b[^.]*\./gi)).toEqual(['Meta approves it.']);
     expect(text.match(/endors/gi)).toHaveLength(1);
   });
 
@@ -39,7 +40,7 @@ describe('Detty December landing page', () => {
       expect(screen.getByText(text)).toBeTruthy();
     }
     expect(container.querySelectorAll('div[class*="self-end"]')).toHaveLength(2);
-    expect(container.textContent).toContain('Shortened examples; real messages and payment page vary.');
+    expect(container.textContent).toContain("Shortened examples on Waaiio's shared number; real messages and payment page vary.");
     // The payment page is a picture: nothing on it can be filled in or tapped.
     expect(container.querySelectorAll('input, button, form, select, textarea')).toHaveLength(0);
     // Instagram appears once: as a place to put the link.
@@ -83,6 +84,22 @@ describe('Detty December landing page', () => {
     for (const label of ['1. They order', '4. They get confirmation']) {
       expect(phone(label)).toContain(`${flat(label)}WWaaiioBusinessaccount`);
     }
+  });
+
+  it('tells the shared number and the merchant number apart', () => {
+    render(<DettyPage />);
+    const card = (title: string) => flat(screen.getByRole('heading', { level: 3, name: title }).parentElement!.textContent || '');
+    const shared = card('Waaiio’s shared number');
+    const own = card('Your own number');
+    expect(shared).toContain('WWaaiioBusinessaccount');
+    expect(shared).toContain(flat('Your shop link or shop code opens your shop.'));
+    expect(shared).not.toContain('ExampleKitchen');
+    expect(own).toContain('EKExampleKitchenBusinessaccount');
+    expect(own).toContain(flat('No shop code needed.'));
+    expect(own).toContain(flat('once Meta approves it'));
+    expect(own).toContain(flat('brand-new number that has never had WhatsApp'));
+    expect(own).toContain(flat('WhatsApp message charges still apply.'));
+    expect(screen.getByText(/Using both\? Your shop link opens your own number/)).toBeTruthy();
   });
 
   it('has a share image and its own canonical address', () => {
