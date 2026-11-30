@@ -25,6 +25,17 @@ describe('Detty December landing page', () => {
     expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|\d\s*%/i);
   });
 
+  it('shows labelled example phones and no Instagram inbox', () => {
+    const { container } = render(<DettyPage />);
+    for (const text of ['Without Waaiio', 'With your Waaiio link', 'Example conversations', 'Example Salon', '✓ Payment received. Appointment confirmed.', '3 unread']) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+    expect(container.querySelectorAll('li[class*="self-end"]')).toHaveLength(3);
+    // Instagram appears once: as a place to put the link.
+    expect((container.textContent || '').match(/Instagram/g)).toHaveLength(1);
+    expect(container.innerHTML).not.toMatch(/whatsapp-|25D366/);
+  });
+
   it('runs no ad tracking', () => {
     const { container } = render(<DettyPage />);
     expect(container.querySelectorAll('script, iframe, img')).toHaveLength(0);
