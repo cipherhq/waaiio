@@ -1,0 +1,116 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.message_send_attempts.payer",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (payer IS NULL OR payer = 'merchant'::text AND financial_disposition = 'pending_authorization'::text)",
+    "validated": true
+   },
+   "after_sha256": "e2a262b12b9a906ae1cbcd1f6d48a64fe4d4a08e4f5cbf80868206e73604f4b3",
+   "identity": "constraint:public.message_send_attempts.message_send_attempts_payer_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "4987f6056ec7c24edf114a76bdfd542fd2c7fe963f3927b21d46f4855c879d8a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "248398b5b0edd0603a6a44e0c05f836591721609bc513d666f4370b9ad180226",
+   "identity": "function:private.message_attempt_payer_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid",
+    "body_sha256": "bfb34049622f791ae9c292904d8a8f3d5deb2c14a3dd073fb39a68a64ef6addc",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c0b300e8eaa1067b27ca6b0067a6a3796b58373cf8b7d5b048ad5466ce8e1463",
+   "identity": "function:public.check_or_authorize_send(p_attempt_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER trg_message_attempt_payer_insert BEFORE INSERT ON message_send_attempts FOR EACH ROW WHEN (new.payer IS NOT NULL) EXECUTE FUNCTION private.message_attempt_payer_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "4129255ac371a190816980af8b5ac6d23e78f1ec146c8f5daf8d25193fcdce43",
+   "identity": "trigger:public.message_send_attempts.trg_message_attempt_payer_insert",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER trg_message_attempt_payer_update BEFORE UPDATE ON message_send_attempts FOR EACH ROW WHEN (old.payer IS NOT NULL OR new.payer IS NOT NULL) EXECUTE FUNCTION private.message_attempt_payer_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "ae0b100053abdaf17bd4b37c8a90cdd0b2e759e4b28d2eae101c42e1f821be3b",
+   "identity": "trigger:public.message_send_attempts.trg_message_attempt_payer_update",
+   "operation": "add"
+  }
+ ],
+ "migration": "564_message_attempt_payer.sql",
+ "migration_sha256": "29a9b315f64e78ed69dc139950424f0745e241b8c60d8405ce28b411bb4d063e",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
