@@ -9,6 +9,7 @@ import { notifyOwnerNewPayment } from './shared/notify-owner';
 import { createNotification } from './shared/notifications';
 import { getAuthorization, createPlan as createPaystackPlan, createSubscription as createPaystackSubscription } from '@/lib/payments/paystack-recurring';
 import { createRecurringCheckout } from '@/lib/payments/stripe-recurring';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
 import { getCardToken } from '@/lib/payments/flutterwave-recurring';
 import { checkBankTransferEligibility, createPendingTransfer, formatBankTransferBlock, submitTransferProof, BANK_ONLY_BUTTONS } from './shared/bank-transfer';
 import { awaitTransferProof, bankTransferPaymentPrompt } from './shared/bank-transfer-proof';
@@ -1290,7 +1291,7 @@ export const paymentFlow: FlowDefinition = {
 
           // For Stripe, send shortened checkout link
           const appUrl = canonicalPublicOrigin();
-          const shortUrl = `${appUrl}/api/pay?ref=${setupPayment.id}`;
+          const shortUrl = `${appUrl}/api/pay?ref=${encodePaymentId(setupPayment.id)}`;
 
           await ctx.sender.sendText({
             to: ctx.from,

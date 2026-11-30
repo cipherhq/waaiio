@@ -77,7 +77,7 @@ function createTestSupabase() {
         maybeSingle: vi.fn()
           .mockResolvedValueOnce({ data: null, error: null })
           .mockResolvedValueOnce({ data: null, error: null })
-          .mockResolvedValue({ data: { id: 'pay-mock', metadata: {} }, error: null }),
+          .mockResolvedValue({ data: { id: '11111111-1111-4111-8111-111111111111', metadata: {} }, error: null }),
         update: vi.fn((row: Record<string, unknown>) => {
           updates.push({ table, row });
           return {
@@ -490,7 +490,7 @@ describe('Shared payment wrapper forwarding', () => {
       q.maybeSingle = vi.fn(() => {
         if (table === 'payments' && preds.has('like:gateway_status')) return Promise.resolve({ data: null, error: null });
         if (table === 'payments' && preds.get('eq:status') === 'pending') return Promise.resolve({ data: null, error: null });
-        if (table === 'payments' && preds.has('eq:gateway_reference')) return Promise.resolve({ data: { id: 'pay-mock', metadata: {} }, error: null });
+        if (table === 'payments' && preds.has('eq:gateway_reference')) return Promise.resolve({ data: { id: '11111111-1111-4111-8111-111111111111', metadata: {} }, error: null });
         return Promise.resolve({ data: null, error: null });
       });
       q.update = vi.fn(() => ({ eq: vi.fn(() => ({ is: vi.fn().mockResolvedValue({ data: null, error: null }), neq: vi.fn().mockResolvedValue({ data: null, error: null }) })) }));
@@ -578,7 +578,7 @@ describe('Shared payment wrapper forwarding', () => {
       q.maybeSingle = vi.fn(() => {
         if (table === 'payments' && preds.has('like:gateway_status')) return Promise.resolve({ data: null, error: null });
         if (table === 'payments' && preds.get('eq:status') === 'pending') return Promise.resolve({ data: null, error: null });
-        if (table === 'payments' && preds.has('eq:gateway_reference')) return Promise.resolve({ data: { id: 'pay-mock', metadata: {} }, error: null });
+        if (table === 'payments' && preds.has('eq:gateway_reference')) return Promise.resolve({ data: { id: '11111111-1111-4111-8111-111111111111', metadata: {} }, error: null });
         return Promise.resolve({ data: null, error: null });
       });
       q.update = vi.fn(() => ({ eq: vi.fn(() => ({ is: vi.fn().mockResolvedValue({ data: null, error: null }), neq: vi.fn().mockResolvedValue({ data: null, error: null }) })) }));

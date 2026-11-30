@@ -3,13 +3,13 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-
-const PAYMENT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+import { paymentIdFromRef } from '@/lib/payments/pay-link-code';
 
 /**
- * GET /api/pay?ref=<payments.id>
+ * GET /api/pay?ref=<code>
  *
- * Short payment URL redirect. Looks up the payment by its id,
+ * Short payment URL redirect. The code is payments.id in 22 characters; links that carry the
+ * 36-character id also open. Looks up the payment by its id,
  * finds the gateway checkout URL, and redirects the customer.
  * Used to shorten long Stripe/Paystack checkout URLs in WhatsApp messages.
  *
@@ -28,11 +28,12 @@ export async function GET(request: NextRequest) {
 
   // A link opens exactly one payment, by its id, while it is pending
   let payment: { gateway: string; metadata: unknown } | null = null;
-  if (PAYMENT_ID.test(ref)) {
+  const paymentId = paymentIdFromRef(ref);
+  if (paymentId) {
     const { data, error } = await createServiceClient()
       .from('payments')
       .select('gateway, metadata')
-      .eq('id', ref)
+      .eq('id', paymentId)
       .eq('status', 'pending')
       .maybeSingle();
     if (error) {

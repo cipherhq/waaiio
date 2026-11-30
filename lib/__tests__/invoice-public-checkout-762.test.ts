@@ -108,7 +108,7 @@ class Fixture {
   seedPending(gateway: 'paystack' | 'stripe' = 'paystack') {
     if (gateway === 'stripe') this.stripe();
     this.payments.push({
-      id: 'payment-existing', invoice_id: INVOICE, business_id: BUSINESS, user_id: null,
+      id: '22222222-2222-4222-8222-222222222222', invoice_id: INVOICE, business_id: BUSINESS, user_id: null,
       amount: 100, currency: this.country.currency_code, gateway, status: 'pending',
       gateway_reference: gateway === 'paystack' ? PAYSTACK_REFERENCE : STRIPE_REFERENCE,
       metadata: { checkout_url: gateway === 'paystack' ? PAYSTACK_URL : STRIPE_URL },
@@ -172,7 +172,7 @@ class Query implements PromiseLike<DbResult> {
       if (this.payload.user_id !== null && !f.profiles.has(String(this.payload.user_id))) return error('23503');
       if (this.payload.invoice_id !== INVOICE || this.payload.business_id !== BUSINESS) return error('23503');
       if (f.payments.some(row => row.gateway_reference === this.payload.gateway_reference)) return error('23505');
-      const row = { ...this.payload, id: 'payment-created' };
+      const row = { ...this.payload, id: '11111111-1111-4111-8111-111111111111' };
       f.payments.push(row);
       return { data: structuredClone(row), error: null };
     }
@@ -245,7 +245,7 @@ describe('public invoice checkout through real initializer and adapters (#762 W2
       gateway: 'paystack', payment_authority_version: 1,
       metadata: { access_code: PAYSTACK_ACCESS, checkout_url: PAYSTACK_URL, payment_origin: 'platform' },
     });
-    expect(fixture.invoice.payment_id).toBe('payment-created');
+    expect(fixture.invoice.payment_id).toBe('11111111-1111-4111-8111-111111111111');
     expect(fixture.events).toEqual(['provider-initialize', 'payment-insert', 'post-provider-lookup', 'identity-update']);
     expect(fixture.requests).toHaveLength(1);
     expect(JSON.parse(String(fixture.requests[0].init?.body))).toMatchObject({
@@ -360,7 +360,7 @@ describe('public invoice checkout through real initializer and adapters (#762 W2
     const response = await post();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      url: 'https://invoice.example.invalid/api/pay?ref=payment-created', reference: STRIPE_REFERENCE,
+      url: 'https://invoice.example.invalid/api/pay?ref=0WCfTognyye34UJm92NqYz', reference: STRIPE_REFERENCE,
     });
   });
 
@@ -369,7 +369,7 @@ describe('public invoice checkout through real initializer and adapters (#762 W2
     const response = await post();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      url: 'https://invoice.example.invalid/api/pay?ref=payment-created', reference: PAYSTACK_REFERENCE,
+      url: 'https://invoice.example.invalid/api/pay?ref=0WCfTognyye34UJm92NqYz', reference: PAYSTACK_REFERENCE,
     });
     expect(fixture.requests).toHaveLength(1);
   });

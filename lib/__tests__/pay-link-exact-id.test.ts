@@ -36,6 +36,9 @@ const SUPABASE_URL = 'http://supabase.test';
 const OWN_ID = '11111111-1111-4111-8111-111111111111';
 const OTHER_ID = '22222222-2222-4222-8222-222222222222';
 const UNKNOWN_ID = '33333333-3333-4333-8333-333333333333';
+// The 22-character codes of OWN_ID and OTHER_ID
+const OWN_CODE = '0WCfTognyye34UJm92NqYz';
+const OTHER_CODE = '12PKxdNbwRbrRramk9I9Ni';
 
 let tables: Record<string, Row[]>;
 let requests: URL[];
@@ -154,7 +157,60 @@ describe('payment id links', () => {
   });
 });
 
+describe('short code links', () => {
+  it('opens exactly the payment whose code it is', async () => {
+    tables.payments = [otherPayment(), payment()];
+    expect(await open(OWN_CODE)).toEqual({ status: 302, location: checkout('own') });
+    expect(await open(OTHER_CODE)).toEqual({ status: 302, location: checkout('other') });
+    expect(requests.map(r => r.searchParams.get('id'))).toEqual([`eq.${OWN_ID}`, `eq.${OTHER_ID}`]);
+    expect(requests.map(r => r.searchParams.get('status'))).toEqual(['eq.pending', 'eq.pending']);
+  });
+
+  it('opens the same payment as its 36-character link', async () => {
+    tables.payments = [otherPayment(), payment()];
+    expect(await open(OWN_CODE)).toEqual(await open(OWN_ID));
+    expect(requests[0].search).toBe(requests[1].search);
+  });
+
+  it('does not open for a code of no payment, including one that is not a v4 UUID', async () => {
+    tables.payments = [payment()];
+    expect((await open('0000000000000000000001')).location).toContain('error=link-expired');
+    expect(requests.map(r => r.searchParams.get('id'))).toEqual(['eq.00000000-0000-0000-0000-000000000001']);
+  });
+
+  it.each([['lower', OWN_CODE.toLowerCase()], ['upper', OWN_CODE.toUpperCase()]])('is case-sensitive: %s case does not open', async (_name, code) => {
+    tables.payments = [payment()];
+    expect((await open(code)).location).toContain('error=link-expired');
+    expect(requests.some(r => r.searchParams.get('id') === `eq.${OWN_ID}`)).toBe(false);
+  });
+
+  it.each(['success', 'failed', 'refunded'])('does not open a %s payment', async status => {
+    tables.payments = [payment({ status })];
+    expect((await open(OWN_CODE)).location).toContain('error=link-expired');
+  });
+
+  it('keeps the checkout host allow-list', async () => {
+    tables.payments = [payment({ metadata: { checkout_url: 'https://example.org/checkout' } })];
+    expect((await open(OWN_CODE)).status).toBe(400);
+  });
+});
+
+describe('36-character links', () => {
+  it('open in lower and upper case, as before', async () => {
+    const id = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+    tables.payments = [payment({ id })];
+    expect((await open(id)).location).toBe(checkout('own'));
+    await open(id.toUpperCase());
+    expect(requests.map(r => r.searchParams.get('id'))).toEqual([`eq.${id}`, `eq.${id.toUpperCase()}`]);
+  });
+});
+
 describe('references that are not a payment id', () => {
+  it('redirects an empty reference home', async () => {
+    expect(await open('')).toEqual({ status: 302, location: 'https://www.waaiio.com/' });
+    expect(requests).toEqual([]);
+  });
+
   it.each([
     ['plain text', 'not-a-payment'],
     ['letters', 'abcdefgh'],
@@ -162,6 +218,22 @@ describe('references that are not a payment id', () => {
     ['part of an id', OWN_ID.slice(0, 30)],
     ['extra leading character', `1${OWN_ID}`],
     ['extra trailing character', `${OWN_ID}1`],
+    ['id without hyphens', OWN_ID.replace(/-/g, '')],
+    ['21 characters', OWN_CODE.slice(0, 21)],
+    ['21 characters, first removed', OWN_CODE.slice(1)],
+    ['23 characters', `${OWN_CODE}0`],
+    ['23 characters, zero in front', `0${OWN_CODE}`],
+    ['code above the largest id', '7n42DGM5Tflk9n8mt7Fhc8'],
+    ['largest 22 characters', 'z'.repeat(22)],
+    ['code with -', `${OWN_CODE.slice(0, 21)}-`],
+    ['code with _', `${OWN_CODE.slice(0, 21)}_`],
+    ['code with =', `${OWN_CODE.slice(0, 20)}%3D%3D`],
+    ['code with a space', `${OWN_CODE.slice(0, 21)}%20`],
+    ['code with a trailing line break', `${OWN_CODE}%0A`],
+    ['id with a trailing line break', `${OWN_ID}%0A`],
+    ['code with a full-width digit', `${OWN_CODE.slice(0, 21)}%EF%BC%91`],
+    ['code with a dot after it', `${OWN_CODE}.`],
+    ['very long', 'a'.repeat(10_000)],
   ])('sends no request: %s', async (_name, ref) => {
     tables.payments = [payment()];
     const res = await open(ref);
@@ -187,7 +259,7 @@ describe('lookup error', () => {
   });
 });
 
-describe('new links carry the payment id', () => {
+describe('new links carry the 22-character code', () => {
   const client = () => createClient(SUPABASE_URL, 'service-key', { auth: { persistSession: false, autoRefreshToken: false } });
   const opts = {
     bookingId: 'booking-1', userId: 'user-1', amount: 5000, referenceCode: 'WA-PY-2828',
@@ -204,7 +276,7 @@ describe('new links carry the payment id', () => {
       return { url: checkout('own'), reference: 'WA-PY-2828' };
     });
     const result = await initializePayment(client() as never, opts as never);
-    expect(result).toEqual({ url: `https://www.waaiio.com/api/pay?ref=${OWN_ID}`, reference: 'WA-PY-2828' });
+    expect(result).toEqual({ url: `https://www.waaiio.com/api/pay?ref=${OWN_CODE}`, reference: 'WA-PY-2828' });
     tables.payments.push(otherPayment());
     expect((await open(result!.url)).location).toBe(checkout('own'));
   });
@@ -213,7 +285,7 @@ describe('new links carry the payment id', () => {
     tables.payments = [payment({ booking_id: 'booking-1' }), otherPayment()];
     const result = await initializePayment(client() as never, opts as never);
     expect(m.gateway).not.toHaveBeenCalled();
-    expect(result).toEqual({ url: `https://www.waaiio.com/api/pay?ref=${OWN_ID}`, reference: 'WA-PY-2828' });
+    expect(result).toEqual({ url: `https://www.waaiio.com/api/pay?ref=${OWN_CODE}`, reference: 'WA-PY-2828' });
     expect((await open(result!.url)).location).toBe(checkout('own'));
   });
 
@@ -232,7 +304,7 @@ describe('new links carry the payment id', () => {
   it('recurring setup', async () => {
     const { sendText } = await setupRecurring();
     const text = sendText.mock.calls[0][0].text as string;
-    expect(text).toContain(`https://www.waaiio.com/api/pay?ref=${OWN_ID}\n`);
+    expect(text).toContain(`https://www.waaiio.com/api/pay?ref=${OWN_CODE}\n`);
     expect(tables.payments).toEqual([expect.objectContaining({ id: OWN_ID, gateway_reference: 'cs_live_a1B2c3D4e5F6' })]);
     expect(tables.customer_subscriptions).toHaveLength(1);
   });
