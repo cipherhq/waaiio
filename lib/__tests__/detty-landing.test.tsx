@@ -36,7 +36,7 @@ describe('Detty December landing page', () => {
     // Waaiio does not answer Instagram DMs; fees vary, so no rate is hardcoded.
     expect(text).not.toMatch(/\bDMs?\b|partner|tickets?|no fees|unlimited|guarantee|\d\s*%/i);
     expect(container.innerHTML).not.toContain('wa.me');
-    expect(text.match(/meta\b[^.]*\./gi)).toEqual(['Meta approves it.']);
+    expect(text).not.toMatch(/\bmeta\b/i);
     expect(text.match(/endors/gi)).toHaveLength(1);
   });
 
@@ -93,21 +93,23 @@ describe('Detty December landing page', () => {
     }
   });
 
-  it('tells the shared number and the merchant number apart', () => {
-    render(<DettyPage />);
-    const card = (title: string) => flat(screen.getByRole('heading', { level: 3, name: title }).parentElement!.textContent || '');
-    const shared = card('Waaiio’s shared number');
-    const own = card('Your own number');
-    expect(shared).toContain('WWaaiioBusinessaccount');
-    expect(shared).toContain(flat('Your shop link or shop code opens your shop.'));
-    expect(shared).not.toContain('ExampleKitchen');
-    expect(own).toContain('EKExampleKitchenBusinessaccount');
-    expect(own).toContain(flat('No shop code needed.'));
-    expect(own).toContain(flat('once Meta approves it'));
-    expect(own).toContain(flat('brand-new number that has never had WhatsApp'));
-    expect(own).toContain(flat('WhatsApp message charges still apply.'));
-    expect(own).toContain(flat('Connect it on any plan.'));
-    expect(screen.getByText("Using both? Your shop link opens your own number, and your shop code still works on Waaiio's number.")).toBeTruthy();
+  it('offers only the shared number and marks own numbers as coming soon', () => {
+    const { container } = render(<DettyPage />);
+    const card = (title: string) => screen.getByRole('heading', { level: 3, name: title }).closest('.overflow-hidden')!;
+    const shared = card('Waaiio’s shared number').textContent!;
+    const own = card('Your own number').textContent!;
+    expect(shared).toContain('Works today');
+    expect(flat(shared)).toContain('WWaaiioBusinessaccount');
+    expect(shared).toContain('Your shop link or shop code opens your shop.');
+    expect(shared).not.toContain('Example Kitchen');
+    expect(flat(own)).toBe(flat(`Your own number Coming soon Top of the chat, when it’s ready: EK Example Kitchen Business account
+      Customers will message your shop’s own number. You can’t connect one yet, so there’s no need to buy a new SIM.`));
+    // Nothing anywhere else offers, dates or prices an own number.
+    const rest = (container.textContent || '').replace(own, '');
+    expect(rest).not.toMatch(/own number|own, or both|using both|dedicated|new SIM|brand-new|any plan|Example Kitchen\s*Business account/i);
+    expect(container.textContent!.match(/coming soon/gi)).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/\b(next|this|by|in) (week|month|january|february)\b|mid-?december|late december|2027/i);
+    expect(screen.getByText('No. Your shop uses Waaiio’s shared number, so your own WhatsApp stays as it is.')).toBeTruthy();
   });
 
   it('covers shops, services, restaurants and clubs, and names what needs a paid plan', () => {

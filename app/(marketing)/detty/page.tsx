@@ -54,11 +54,14 @@ const STEPS = [
   { title: 'Share your link', text: 'Put it in your Instagram bio, your WhatsApp Status, or print the QR code.' },
 ];
 
-// Facts: app/get-started/steps/StepDetails.tsx and StepSuccess.tsx, and
-// app/dashboard/whatsapp/connect/page.tsx (Meta reviews the name shown).
+// Owner decision 2026-11-30: only the shared number is offered; own numbers are
+// "coming soon" with no date, because connecting one is held off in production.
 const NUMBERS = [
   {
     title: 'Waaiio’s shared number',
+    badge: 'Works today',
+    badgeClass: 'bg-green-100 text-green-800',
+    headerLabel: 'Top of the chat:',
     initials: 'W',
     chatName: 'Waaiio',
     points: [
@@ -69,12 +72,14 @@ const NUMBERS = [
   },
   {
     title: 'Your own number',
+    badge: 'Coming soon',
+    badgeClass: 'bg-gray-200 text-gray-800',
+    headerLabel: 'Top of the chat, when it’s ready:',
     initials: 'EK',
     chatName: 'Example Kitchen',
     points: [
-      'Customers message your shop’s number. No shop code needed.',
-      'They see your shop’s name once Meta approves it. Until then, they see the number.',
-      'Use a brand-new number that has never had WhatsApp, such as a new SIM. Connect it on any plan. WhatsApp message charges still apply.',
+      'Customers will message your shop’s own number.',
+      'You can’t connect one yet, so there’s no need to buy a new SIM.',
     ],
   },
 ];
@@ -118,7 +123,7 @@ const OFFERS = [
 const FAQ = [
   {
     q: 'Does my own WhatsApp change?',
-    a: 'No. Your own WhatsApp stays as it is. If you connect your own number to Waaiio, it must be a new one.',
+    a: 'No. Your shop uses Waaiio’s shared number, so your own WhatsApp stays as it is.',
   },
   {
     q: 'Do my customers need an app?',
@@ -361,12 +366,15 @@ export default function DettyPage() {
 
       <section className="bg-gray-50 px-4 py-16">
         <div className="mx-auto max-w-5xl">
-          <h2 className="text-center text-3xl font-extrabold text-gray-900">Use our number, your own, or both</h2>
+          <h2 className="text-center text-3xl font-extrabold text-gray-900">Start on Waaiio&apos;s number</h2>
           <div className="mt-10 grid gap-6 sm:grid-cols-2">
             {NUMBERS.map((n) => (
               <div key={n.title} className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
-                <h3 className="px-5 pt-5 text-lg font-bold text-gray-900">{n.title}</h3>
-                <p className="px-5 pb-3 text-sm text-gray-600">Top of the chat:</p>
+                <div className="flex flex-wrap items-center gap-2 px-5 pt-5">
+                  <h3 className="text-lg font-bold text-gray-900">{n.title}</h3>
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${n.badgeClass}`}>{n.badge}</span>
+                </div>
+                <p className="px-5 pb-3 text-sm text-gray-600">{n.headerLabel}</p>
                 <ChatHeader initials={n.initials} name={n.chatName} status="Business account" />
                 <ul className="list-disc space-y-2 p-5 pl-9 leading-relaxed text-gray-600">
                   {n.points.map((point) => <li key={point}>{point}</li>)}
@@ -374,9 +382,6 @@ export default function DettyPage() {
               </div>
             ))}
           </div>
-          <p className="mx-auto mt-6 max-w-2xl text-center leading-relaxed text-gray-600">
-            Using both? Your shop link opens your own number, and your shop code still works on Waaiio&apos;s number.
-          </p>
         </div>
       </section>
 
