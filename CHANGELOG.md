@@ -1,3 +1,55 @@
+## 2026-11-29 — Payment return page: ticket button rules
+
+- **What changed (`app/payment-success/page.tsx`):** the "View Your Tickets" button is shown only when the buyer returns with the Stripe checkout session id. For other payment returns it is hidden for now (Owner decision 2026-11-29). Tickets still go out by email as before.
+- **Not changed:** how the payment is found, confirmation on return, Return to WhatsApp, ticket links already sent, QR scanning, both custody routes, webhooks. No migration.
+- **Tests:** `lib/__tests__/payment-return-page.test.tsx` (real page and resolver).
+- **What could break:** web ticket buyers on Paystack, Flutterwave, PayPal and Square do not see the button and use the emailed tickets.
+
+## 2026-11-29 — Clear page when a payment link does not open
+
+- **What changed (`app/payment-success/page.tsx`):** `/payment-success?error=link-expired` now says "This payment link is no longer available" with "If you've already paid, please don't pay again. Check your WhatsApp chat, or ask there for help or a new link." (Owner-approved wording, 2026-11-29). It has no tick, no WhatsApp link, and its title no longer says the payment succeeded.
+- A return that carries a reference is always handled as a payment return, even if `error` is also present.
+- **Not changed:** every other visit to the page, the white-label footer rule, confirmation on return, webhooks. No migration.
+- **Tests:** `lib/__tests__/payment-link-unavailable-page.test.tsx`.
+- **What could break:** nothing known.
+
+## 2026-11-29 — Payment links resolve by payment id
+
+- **What changed:** `/api/pay?ref=` links now carry the payment's own id and open exactly that payment while it is pending. All three places that create these links use it: new checkouts and reused pending checkouts (`lib/bot/flows/shared/payment.ts`) and Stripe recurring setup (`lib/bot/flows/payment.flow.ts`). Unused code removed. A link that does not open redirects to `/payment-success?error=link-expired`; what that page says is a separate change.
+- **Recurring setup:** the link is sent, and the subscription recorded, only after its payment row is saved. Otherwise the customer gets the existing "try again or cancel" message.
+- **Owner decision (2026-11-29):** links sent before this release stop opening. The customer asks in the WhatsApp chat for a new one. A reference that is not a payment id sends no lookup. A failed lookup is logged by error code only and the link does not open.
+- **Not changed:** 302 redirects, checkout host allow-list, Paystack access-code and Stripe fallbacks, the request limit, `result.reference` ("I've paid"), channel persistence, both custody routes, webhooks. No migration.
+- **Tests:** `lib/__tests__/pay-link-exact-id.test.ts` (real route, producers and Supabase client; asserts the requests sent; recurring setup whose payment row is not saved). Four existing suites updated for the new link format.
+- **What could break:** links sent before the release do not open. After a revert, links already sent with an id do not open, so keep the id lookup when reverting.
+
+## 2026-11-29 — Settings saves no longer undo alert switches or checklist skips (businesses.metadata merge)
+
+**What changed:**
+- **The bug** (reviewer-b on PR #1198): dashboard screens saved the whole `businesses.metadata` object from the copy loaded with the page. A stale copy (another tab, another device, or a server write after page load such as the first WhatsApp alert agreement setting `notification_preferences`, or a checklist Skip writing `onboarding_checklist`) overwrote every newer key.
+- **New owner-only route** `app/api/business/metadata/route.ts` (POST `{ business_id, set?, unset? }`): it checks ownership with `authenticateRequest`, rejects cross-origin and non-JSON requests, and allows only the listed top-level keys the owner's screens already saved. Server-managed keys such as `onboarding_checklist` are refused. It merges with a compare-and-swap on `businesses.updated_at`, up to 3 attempts. A concurrent write is re-read and kept, never overwritten.
+- **New helper** `lib/business-metadata/merge.ts` (`mergeBusinessMetadata`, `OWNER_EDITABLE_METADATA_KEYS`). It uses the same pattern as the onboarding checklist route and `mergeBookingMetadata`.
+- **New browser helper** `lib/business-metadata/save.ts` (`saveBusinessMetadata`). It returns `{ error }`, so each screen keeps its existing success and failure handling and wording.
+- **Screens switched to send only their own keys:**
+  - Settings → Notifications (`notification_preferences`)
+  - Settings → Features: queue, ordering, and daily reply limit (blank removes `customer_daily_reply_limit`)
+  - Settings → Business: time format and booking settings
+  - Settings → Payments: bank transfer switch, checkout settings and shipping
+  - Waitlist auto-notify, Referrals settings and Loyalty settings (`app/dashboard/{waitlist,referrals,loyalty}/page.tsx`)
+- **Server:** `app/api/queue/toggle-pause/route.ts` now flips `queue_paused` through `mergeBusinessMetadata`, decided on the re-read metadata. Its notifications and response are unchanged.
+- **Not changed:** `app/api/onboarding/checklist/route.ts` already had compare-and-swap. The SQL alert functions (M562/M563) use an atomic `jsonb_set`. No migration, RLS, trigger or grant change. Owners keep exactly the access they had (RLS `owner_id = auth.uid()`). No wording or UI change.
+- **Tests:**
+  - `lib/__tests__/business-metadata-merge-route.test.ts`: real handler, real ownership check, real compare-and-swap. Covers 401, 403 not-owner, 400 unknown or server-managed key, cross-origin, concurrent write preserved, persistent conflict leaves data unchanged, and toggle-pause preserving a concurrent write.
+  - `lib/__tests__/business-metadata-tab-saves.test.tsx`: each screen rendered and saved; the body holds only its keys and there is no direct `businesses` write.
+  - `business-tab-pre-booking-types`, `business-tab-special-requests-table-only` and `p1-queue-toggle-pause-route` now read the save from the new route. Their assertions are unchanged.
+
+**What it affects:** every merchant dashboard save listed above, and pausing or resuming the queue.
+
+**What could break:**
+- A save now fails, with the screen's existing error handling, if three concurrent writes in a row race it.
+- An admin impersonating a business now gets a failed save instead of a silent no-op, because RLS never let admins write `businesses`.
+- `notification_preferences` is still saved as one whole value from the screen's state. An alert default set by the first WhatsApp agreement after the Notifications screen loaded is replaced when that screen is saved. This matches the switches the merchant saw.
+- A new dashboard screen that saves a metadata key must add the key to `OWNER_EDITABLE_METADATA_KEYS`.
+
 ## 2026-11-29 — Welcome-back message names the last order by its items and date
 
 - **What changed (Owner decision 2026-11-29, "Items + date"):** a returning customer whose last purchase was an order now sees "Welcome back to Simi Scents! Order again? Last time: Oud Royale ×2 and Vanilla Musk (29 Nov). You'll confirm current items and prices before ordering." instead of the order reference code. Up to two product names are shown (×qty only when more than one), then "+ N more"; names longer than 40 characters are shortened with "…"; the date is day + short month in the business timezone. If no item names can be read, the old reference-code text is sent unchanged. A rebook of a table reservation (flow_type `table_reservation`) that reaches the quick-rebook message shows "📋 Table for 7 (29 Nov)" instead of the service name; appointments, services and stays (flow_type `reservation`) keep their name.
