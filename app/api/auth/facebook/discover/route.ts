@@ -1,3 +1,4 @@
+import { ownNumberConnectEnabled, OWN_NUMBER_CONNECT_UNAVAILABLE } from '@/lib/channels/own-number-connect';
 import { listSignupPhones } from '@/lib/whatsapp/embedded-signup-assets';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+    if (!ownNumberConnectEnabled()) return NextResponse.json(OWN_NUMBER_CONNECT_UNAVAILABLE, { status: 503 });
 
     const { code, business_id, access_token } = await request.json();
     if (typeof code !== 'string' || !code || typeof business_id !== 'string' || !business_id || access_token) {
