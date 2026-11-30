@@ -360,7 +360,7 @@ describe('public invoice checkout through real initializer and adapters (#762 W2
     const response = await post();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      url: 'https://invoice.example.invalid/api/pay?ref=' + STRIPE_REFERENCE.slice(-8), reference: STRIPE_REFERENCE,
+      url: 'https://invoice.example.invalid/api/pay?ref=payment-created', reference: STRIPE_REFERENCE,
     });
   });
 
@@ -369,7 +369,7 @@ describe('public invoice checkout through real initializer and adapters (#762 W2
     const response = await post();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      url: 'https://invoice.example.invalid/api/pay?ref=' + PAYSTACK_REFERENCE.slice(-8), reference: PAYSTACK_REFERENCE,
+      url: 'https://invoice.example.invalid/api/pay?ref=payment-created', reference: PAYSTACK_REFERENCE,
     });
     expect(fixture.requests).toHaveLength(1);
   });

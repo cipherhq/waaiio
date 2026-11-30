@@ -98,6 +98,8 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
     vi.restoreAllMocks();
   });
 
+  const PAYMENT_ID = '11111111-1111-4111-8111-111111111111';
+
   function makeRequest(ref: string): import('next/server').NextRequest {
     const { NextRequest } = require('next/server');
     return new NextRequest(new URL(`https://www.waaiio.com/api/pay?ref=${ref}`));
@@ -113,7 +115,7 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
       },
     });
 
-    const res = await routeModule.GET(makeRequest('-PY-1234'));
+    const res = await routeModule.GET(makeRequest(PAYMENT_ID));
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(storedUrl);
   });
@@ -128,8 +130,7 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
       },
     });
 
-    const res = await routeModule.GET(makeRequest('7890ab'));
-    // Ref too short (6 chars is min), should still work
+    const res = await routeModule.GET(makeRequest(PAYMENT_ID));
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe(storedUrl);
   });
@@ -143,7 +144,7 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
       },
     });
 
-    const res = await routeModule.GET(makeRequest('-PY-5678'));
+    const res = await routeModule.GET(makeRequest(PAYMENT_ID));
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://checkout.paystack.com/ac_live_xyz789');
   });
@@ -157,7 +158,7 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
       },
     });
 
-    const res = await routeModule.GET(makeRequest('-PY-9999'));
+    const res = await routeModule.GET(makeRequest(PAYMENT_ID));
     expect(res.status).toBe(302);
     const location = res.headers.get('location')!;
     // Must NOT contain the gateway_reference fabricated as a checkout URL
@@ -170,11 +171,9 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
 
   it('all redirects use explicit 302 status (no default 307)', async () => {
     // No payment found → fallback redirect
-    mockMaybeSingle
-      .mockResolvedValueOnce({ data: null })  // payment lookup
-      .mockResolvedValueOnce({ data: null }); // booking lookup
+    mockMaybeSingle.mockResolvedValueOnce({ data: null });
 
-    const res = await routeModule.GET(makeRequest('NOSUCH'));
+    const res = await routeModule.GET(makeRequest(PAYMENT_ID));
     expect(res.status).toBe(302);
     expect(res.status).not.toBe(307);
   });
@@ -231,9 +230,9 @@ describe('#467 short-link generation — canonical origin', () => {
     vi.resetModules();
     const { canonicalPublicOrigin } = await import('@/lib/url');
     const appUrl = canonicalPublicOrigin();
-    const shortRef = 'WA-PY-2828'.slice(-8);
-    const url = `${appUrl}/api/pay?ref=${shortRef}`;
-    expect(url).toBe('https://www.waaiio.com/api/pay?ref=-PY-2828');
+    const paymentId = '11111111-1111-4111-8111-111111111111';
+    const url = `${appUrl}/api/pay?ref=${paymentId}`;
+    expect(url).toBe('https://www.waaiio.com/api/pay?ref=11111111-1111-4111-8111-111111111111');
     expect(url).not.toContain('https://waaiio.com/api');
   });
 });
