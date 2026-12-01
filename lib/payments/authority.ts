@@ -378,6 +378,20 @@ async function executeStage2Through3(
     return mapConfirmationResult(supabase, payment.id, confirmResult, { ...stagesPaid, businessFinalized: true });
   }
 
+  // The verified-fee claim is Paystack-only. Stripe's fee is stored first, so that the
+  // claim below seals it. Once any claim has started, the database ignores this write.
+  if (verified?.provider === 'stripe' && verified.gatewayFee !== undefined) {
+    const { error } = await supabase.from('payments')
+      .update({ gateway_fee: verified.gatewayFee })
+      .eq('id', payment.id)
+      .is('gateway_fee_claim_sealed_at', null);
+    if (error) {
+      logger.withContext({ op: 'authority.stripe-fee', ...safeLogErrorContext(error) })
+        .error(`${logPrefix} Stripe fee could not be stored`);
+      return retryable('gateway_fee_store_error', stagesPaid);
+    }
+  }
+
   // Claim finalization
   const observation = verified?.verifiedGatewayFee;
   let claim: { claimed?: boolean; already_completed?: boolean; reason?: string; claim_token?: string; gateway_fee?: number; booking_id?: string; invoice_id?: string; campaign_id?: string; reservation_id?: string; order_id?: string } | null = null;
