@@ -1,9 +1,0 @@
-## 2026-11-30 — Own WhatsApp number is off until it works: connect refused, old routes removed
-
-- **Owner decision, 2026-11-30:** approved own-number plan (r5), slice S0 only. No migration, payment or bot flow change.
-- **Switch.** New `lib/channels/own-number-connect.ts`: `ENABLE_OWN_NUMBER_CONNECT` must be exactly `true` and the connect mode must be open. The mode is `off` in code until its database row exists, so the env var alone turns nothing on. It does not read `ENABLE_CHANNEL_ALLOCATION_OPERATIONS`; `HOLD_FLAGS` is unchanged.
-- **Gates.** `POST /api/auth/facebook/discover` answers 503 after the sign-in check and before any lookup or Meta call. `GET /api/whatsapp/connection-status` adds `available`. The connect page shows "Coming soon" unless that is `true`; a failed status call counts as unavailable. The Facebook button is hidden and its script is not loaded. `callback` is unchanged.
-- **Removed (410):** `POST /api/whatsapp/add-number`, `POST /api/whatsapp/embedded-signup`, `POST /api/channels/request`, and the typed-number screens that called the first. `add-number/finish` and step-up stay behind the old switch.
-- **Words not changed here.** Page, sign-up, help and admin wording moves to the later slice that ties it to the switch (Owner, 2026-11-30: trim S0). Until then some pages still say an own number can be connected.
-- **Tests.** New `lib/__tests__/own-number-connect-gate.test.ts` and `own-number-connect-page.test.tsx`. Tests that covered only the removed route code were removed or updated.
-- **What could break:** `whatsapp.connect_completed` / `connect_failed` events were sent only by the removed sign-up route, so nothing sends them now. `NEXT_PUBLIC_WHATSAPP_DIRECT_ONBOARDING_ENABLED` is no longer read. Links elsewhere (sign-up, checklist, Account settings, admin email) still open the connect page, which says "Coming soon".
