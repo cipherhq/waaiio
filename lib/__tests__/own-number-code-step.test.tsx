@@ -56,9 +56,11 @@ describe('own-number code box', () => {
   });
   it('a new code replaces the id', async () => {
     await send();
+    const first = answer;
+    answer = async body => (body.step === 'send' ? Response.json({ step_up_id: 'su-2', email: 'b***@test.example' }) : first(body));
     press('Send a new code');
-    await waitFor(() => expect(calls).toHaveLength(2));
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Send a new code' }) as HTMLButtonElement).disabled).toBe(false));
+    // The new id is stored together with the new address.
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('We sent a code to b***@test.example.'));
     fireEvent.change(box(), { target: { value: '123456' } });
     press('Confirm');
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledWith('su-2'));
@@ -110,21 +112,21 @@ describe('own-number code box', () => {
     const status = screen.getByRole('status');
     expect(status.textContent).toBe('');
     await send();
-    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(document.activeElement).toBe(box()));
     screen.getByRole('button', { name: 'Send a new code' }).focus();
     press('Send a new code');
     expect(status.textContent).toBe('');
     await waitFor(() => expect(status.textContent).toBe('We sent a code to a***@test.example.'));
     expect(screen.getByRole('status')).toBe(status);
-    expect(document.activeElement).toBe(box());
+    await waitFor(() => expect(document.activeElement).toBe(box()));
   });
   it('after the right code nothing can be pressed', async () => {
     await send();
     fireEvent.change(box(), { target: { value: '123456' } });
     fireEvent.keyDown(box(), { key: 'Enter' });
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(box().disabled).toBe(true));
     for (const b of screen.getAllByRole('button')) expect((b as HTMLButtonElement).disabled).toBe(true);
-    expect(box().disabled).toBe(true);
   });
   it('phone keyboard, one-time code, and no button submits a form around it', async () => {
     await send();

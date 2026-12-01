@@ -720,6 +720,17 @@ describe('entering the code', () => {
     expect(await call(null, SALT)).toBe(false);
     expect(await rowOf(s.id)).toMatchObject({ tries: 0, verified_at: null });
   });
+  it('every try is sent with its own fresh comparison salt', async () => {
+    const { shop, target } = await ready('leave');
+    const s = await sent(shop, 'leave', target);
+    const rpc = vi.spyOn(m.service as { rpc: (name: string, args: Row) => Promise<unknown> }, 'rpc');
+    try {
+      for (let i = 0; i < 3; i++) await enter(shop, s.id, wrong(s.code));
+      const salts = rpc.mock.calls.filter(([name]) => name === 'own_number_step_up_confirm').map(([, a]) => a.p_salt);
+      expect(salts).toEqual(Array(3).fill(expect.stringMatching(/^[0-9a-f]{32}$/)));
+      expect(new Set(salts).size).toBe(3);
+    } finally { rpc.mockRestore(); }
+  });
   it('a newer code replaces the older one, waiting or confirmed; a failed new send does not', async () => {
     const c = await confirmed('leave');
     const second = await sent(c.shop, 'leave', c.target);
@@ -808,7 +819,7 @@ describe('using it', () => {
     const s = await sent(shop, 'leave', target);
     expect(await use({ shop, target, action: 'leave', ...s })).toBe('own_number:step_up_invalid');
   });
-  it('the 5 minutes run from the send, read now and not at transaction start', async () => {
+  it('the 5 minutes run from when the code is stored, read now and not at transaction start', async () => {
     const c = await confirmed('leave');
     await q(`UPDATE own_number_step_ups SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = $1`, [c.id]);
     expect(await refusal(tx(async t => {
