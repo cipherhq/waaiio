@@ -103,15 +103,16 @@ async function record(db: SupabaseClient, channel: Channel, verdict: Verdict, kn
 // ── Emails (approved by the Owner, 2026-12-01) ──
 
 const p = (text: string) => `<p>${text}</p>`;
-const blockedEmail = (shop: string, last4: string) => ({
+const SUPPORT_ONLY = 'Please contact Waaiio support.';
+const blockedEmail = (shop: string, last4: string, canReconnect: boolean) => ({
   subject: 'Your WhatsApp number isn’t working',
   html: p(`Meta isn’t letting Waaiio use the WhatsApp number of ${esc(shop)}, ending in ${last4}. Your shop’s link tells customers to try again later.`)
-    + p('Sign in to Waaiio, open WhatsApp Setup and choose Reconnect. If it still doesn’t work, contact Waaiio support.'),
+    + p(canReconnect ? 'Sign in to Waaiio, open WhatsApp Setup and choose Reconnect. If it still doesn’t work, contact Waaiio support.' : SUPPORT_ONLY),
 });
-const expiringEmail = (shop: string, last4: string, days: number) => ({
+const expiringEmail = (shop: string, last4: string, days: number, canReconnect: boolean) => ({
   subject: 'Reconnect your WhatsApp number',
   html: p(`Waaiio’s access to the WhatsApp number of ${esc(shop)}, ending in ${last4}, ends in ${days === 1 ? '1 day' : `${days} days`}. After that, customers won’t get replies.`)
-    + p('Sign in to Waaiio, open WhatsApp Setup and choose Reconnect.'),
+    + p(canReconnect ? 'Sign in to Waaiio, open WhatsApp Setup and choose Reconnect.' : SUPPORT_ONLY),
 });
 const waaiioEmail = (shop: string, last4: string, channel: Channel, reason: string) => ({
   subject: 'A shop’s own WhatsApp number isn’t working',
@@ -137,8 +138,10 @@ async function notify(db: SupabaseClient, channel: Channel, health: HealthRow | 
   const open = wanted.filter(notice => !done.has(notice));
   if (!open.length) return;
 
-  const shop = await db.from('businesses').select('name, owner_id').eq('id', channel.business_id).maybeSingle();
+  const shop = await db.from('businesses').select('name, owner_id, status, messaging_suspended').eq('id', channel.business_id).maybeSingle();
   if (shop.error || !shop.data) throw shop.error ?? new Error('shop not found');
+  // What own_number_refresh refuses on: not active, or messaging paused.
+  const canReconnect = shop.data.status === 'active' && shop.data.messaging_suspended === false;
   const last4 = (channel.phone_number ?? '').replace(/\D/g, '').slice(-4);
   let failed = false;
   for (const notice of open) {
@@ -147,7 +150,7 @@ async function notify(db: SupabaseClient, channel: Channel, health: HealthRow | 
       const mail = waaiioEmail(shop.data.name, last4, channel, health?.reason_code ?? '');
       accepted = await noticeEmailAccepted(WAAIIO_ALERT_EMAIL, mail.subject, mail.html);
     } else {
-      const mail = blocked ? blockedEmail(shop.data.name, last4) : expiringEmail(shop.data.name, last4, days!);
+      const mail = blocked ? blockedEmail(shop.data.name, last4, canReconnect) : expiringEmail(shop.data.name, last4, days!, canReconnect);
       const [notify, account] = await Promise.all([
         db.from('own_number_notice_addresses').select('email').eq('owner_id', shop.data.owner_id).maybeSingle(),
         db.auth.admin.getUserById(shop.data.owner_id),

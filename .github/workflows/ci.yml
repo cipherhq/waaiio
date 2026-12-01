@@ -4760,7 +4760,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_own_health_before_test
           psql -q -v ON_ERROR_STOP=1 -d waaiio_own_health_before_test -f docs/ops/565-own-number-objects-rollback.sql
           npx vitest run lib/__tests__/own-number-health-db.test.ts lib/__tests__/own-number-keys.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-health.json
-          node -e "const r=require('./own-number-health.json');if(r.numTotalTests!==231||r.numPassedTests!==231||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 231 passed, 0 skipped');process.exit(1)}console.log('Own-number health proof: 231 passed, 0 skipped')"
+          node -e "const r=require('./own-number-health.json');if(r.numTotalTests!==237||r.numPassedTests!==237||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 237 passed, 0 skipped');process.exit(1)}console.log('Own-number health proof: 237 passed, 0 skipped')"
       - name: "Migration 565 own-number objects tests (full replay, with and without M430, real PostgreSQL 17)"
         env:
           PGHOST: localhost

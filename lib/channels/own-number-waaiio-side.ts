@@ -24,6 +24,8 @@ export async function alertWaaiioSide(where: 'daily_check' | 'live_sends', check
   const counts = [...new Set(reasons)].sort().map(code => `${code}: ${reasons.filter(r => r === code).length}`).join(', ');
   reportFailure(Object.assign(new Error('own numbers failing together'), { code: 'waaiio_side' }), { area: 'cron', op: `own_number_${where}` });
   return noticeEmailAccepted(WAAIIO_ALERT_EMAIL, 'Several shops’ own WhatsApp numbers are failing',
-    `<p>This may be on Waaiio’s side, so no shop was marked and no owner was emailed. Check our Meta app and encryption key.</p><p>${
+    `<p>This may be on Waaiio’s side, so ${checked === null
+      ? 'shops marked in the last 24 hours were unmarked. An owner may already have been emailed.'
+      : 'no shop was marked and no owner was emailed.'} Check our Meta app and encryption key.</p><p>${
       checked === null ? 'Found while sending' : `Checked today: ${checked}`}. ${counts}.</p>`);
 }

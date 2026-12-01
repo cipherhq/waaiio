@@ -520,6 +520,7 @@ describe('with M565', () => {
       expect(m.mail.map(x => [x.to, x.subject])).toEqual([['support@waaiio.com', 'Several shops’ own WhatsApp numbers are failing']]);
       expect(m.mail[0].html).toContain(`Checked today: ${checked}. ${counts}.`);
       expect(m.mail[0].html).not.toMatch(/Ada|[0-9a-f]{8}-|\d{6}/);
+      expect(m.mail[0].html).toContain('<p>This may be on Waaiio’s side, so no shop was marked and no owner was emailed. Check our Meta app and encryption key.</p>');
       expect(m.reports.filter(r => r.ctx.op === 'own_number_daily_check')).toHaveLength(1);
       expect(m.reports.filter(r => r.ctx.op === 'own_number_blocked')).toEqual([]);
     };
@@ -615,13 +616,24 @@ describe('with M565', () => {
       await failSends(list.slice(3));
       expect((await rows()).filter(r => r.status === 'blocked')).toEqual([]);
       expect(m.mail.map(x => x.to)).toEqual(['support@waaiio.com']);
-      expect(m.mail[0].html).toContain('Found while sending. sends_failing: 4.');
+      expect(m.mail[0].html).toBe('<p>This may be on Waaiio’s side, so shops marked in the last 24 hours were unmarked. An owner may already have been emailed. Check our Meta app and encryption key.</p><p>Found while sending. sends_failing: 4.</p>');
       expect(m.mail[0].html).not.toMatch(/Ada|[0-9a-f]{8}-|\d{6}/);
       for (const s of list) expect((await open(s.shop.code)).status).toBe(302);
       m.mail = [];
       meta.send = () => Response.json({ messages: [{ id: 'x' }] });
       await runJob();
       expect(m.mail).toEqual([]);
+    });
+    it('an owner emailed by a daily run before the fourth shop fails: the marks go, as the alert says', async () => {
+      const list = await shops(8);
+      await failSends(list.slice(0, 3));
+      meta.phone = () => metaError(4); // unclear, so the daily run neither clears nor holds
+      await runJob();
+      expect(m.mail.filter(x => x.to !== 'support@waaiio.com').map(x => x.to).sort()).toEqual(list.slice(0, 3).map(s => s.shop.email).sort());
+      m.mail = [];
+      await failSends(list.slice(3, 4));
+      expect((await rows()).filter(r => r.status === 'blocked')).toEqual([]);
+      expect(m.mail.map(x => x.to)).toEqual(['support@waaiio.com']);
     });
     it('taking marks back leaves other and older blocks alone', async () => {
       const list = await shops(6);
@@ -682,6 +694,33 @@ describe('with M565', () => {
       const text = JSON.stringify([m.mail, m.logs, m.reports, await q(`SELECT details FROM admin_audit_logs WHERE entity_id::text = $1`, [channel.id])]);
       expect(text).not.toMatch(/EAAown|SECRET PROVIDER|meta-app-secret/);
       expect(JSON.stringify(await q(`SELECT details FROM admin_audit_logs WHERE entity_id::text = $1`, [channel.id]))).not.toContain('@');
+    });
+
+    const REFRESH_TEXT = 'Sign in to Waaiio, open WhatsApp Setup and choose Reconnect.';
+    const ownerMail = (shop: { email: string }) => m.mail.find(x => x.to === shop.email)!.html;
+    const refresh = (shop: Row, c: Row) => q(`SELECT own_number_refresh($1,$2,$3,$4,$5,$6,$7,$8, now() + interval '60 days')`,
+      [shop.id, shop.owner, c.id, c.phone_number, c.phone_number_id, c.waba_id, c.meta_access_token, encryptToken('EAAfresh')]);
+    it.each<[string, Row, string | null]>([
+      ['active', { status: 'active' }, null],
+      ['pending', { status: 'pending' }, 'shop_not_active'],
+      ['suspended', { status: 'suspended' }, 'shop_not_active'],
+      ['messaging paused', { messaging_suspended: true }, 'shop_suspended'],
+      ['suspended and messaging paused', { status: 'suspended', messaging_suspended: true }, 'shop_not_active'],
+    ])('%s shop: the last sentence says what Reconnect would answer', async (_n, over, refusal) => {
+      for (const kind of ['blocked', 'expiring']) {
+        m.mail = [];
+        const { shop, channel } = await ownShop({ meta_token_expires_at: new Date(Date.now() + 5 * DAY).toISOString() }, over);
+        meta.phone = c => kind === 'blocked' && c.path.includes(channel.phone_number_id) ? metaError(190) : Response.json({ id: 'x', status: 'CONNECTED' });
+        await runJob();
+        const name = `Ada&#39;s &lt;b&gt;Shop&lt;/b&gt;, ending in ${channel.phone_number.slice(-4)}`;
+        const [first, last] = ownerMail(shop).split('</p><p>');
+        expect(first.replace(/&#0?39;/g, '&#39;')).toContain(name);
+        expect(first).toMatch(kind === 'blocked' ? /^<p>Meta isn’t letting .* Your shop’s link tells customers to try again later\.$/ : /^<p>Waaiio’s access .* ends in 5 days\. After that, customers won’t get replies\.$/);
+        expect(last).toBe(`${refusal ? 'Please contact Waaiio support.' : kind === 'blocked' ? `${REFRESH_TEXT} If it still doesn’t work, contact Waaiio support.` : REFRESH_TEXT}</p>`);
+        if (refusal) await expect(refresh(shop, channel)).rejects.toThrow(`own_number:${refusal}`);
+        else await refresh(shop, channel);
+        await q('UPDATE whatsapp_channels SET is_active = false WHERE id = $1', [channel.id]);
+      }
     });
 
     it('a refused email is tried again the next day; an accepted one is not repeated', async () => {
