@@ -11,10 +11,13 @@ vi.mock('@/lib/logger', () => ({ logger: { warn: m.log, error: m.log, info: m.lo
 vi.mock('@/lib/email/client', () => ({ sendEmail: m.send }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
   const chain: Record<string, unknown> = {};
-  for (const k of ['select', 'eq', 'neq', 'lt', 'gt', 'lte', 'order', 'update', 'delete']) chain[k] = () => chain;
+  for (const k of ['select', 'eq', 'neq', 'lt', 'gt', 'lte', 'gte', 'in', 'not', 'order', 'update', 'delete']) chain[k] = () => chain;
   chain.limit = () => m.owners();
   chain.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
-  return { rpc: m.rpc, from: () => chain };
+  // The clean-up and the retried emails (own-number-connect-routes-db.test.ts) find nothing here.
+  const empty: Record<string, unknown> = { ...chain, limit: () => empty };
+  for (const k of ['select', 'eq', 'lt', 'lte', 'gte', 'in', 'not', 'order', 'update', 'delete']) empty[k] = () => empty;
+  return { rpc: m.rpc, from: (table: string) => (/^(whatsapp_|admin_audit_logs)/.test(table) ? empty : chain) };
 } }));
 import { GET as callback } from '@/app/auth/callback/route';
 import { GET as cleanupJob } from '@/app/api/cron/cleanup/route';

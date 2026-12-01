@@ -7,16 +7,12 @@ beforeChannelAdmissionFixture(() => channelAdmissionFixture.stubEnv('ENABLE_CHAN
  * Executes actual POST() handlers with mocked Supabase + provider deps.
  * M1: Free register->verify with activate_trial_if_eligible
  * M2: Paid register->subscribe with Paystack checkout
- * M3: FB callback ordering + cross-business conflict
+ * The Facebook callback is tested on a real database in own-number-connect-routes-db.test.ts.
  * M4: Decrypt-failure PIN
  * OTP request/verify/resend lifecycle
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
-
-const { mockConsumeSignup, mockListSignupPhones } = vi.hoisted(() => ({ mockConsumeSignup: vi.fn(), mockListSignupPhones: vi.fn() }));
-vi.mock('@/lib/whatsapp/embedded-signup-session', () => ({ consumeSignupSession: mockConsumeSignup }));
-vi.mock('@/lib/whatsapp/embedded-signup-assets', () => ({ listSignupPhones: mockListSignupPhones }));
 
 // --- Mock infrastructure ---
 
@@ -167,9 +163,6 @@ function makeReq(url: string, body: Record<string, unknown>) {
 
 function resetAll() {
   vi.resetAllMocks();
-  mockConsumeSignup.mockResolvedValue({ accessToken: 'test-token', tokenExpiresAt: null,
-    accounts: [{ waba_id: 'waba-1', phones: [{ id: 'pn-1' }] }] });
-  mockListSignupPhones.mockResolvedValue([{ id: 'pn-1' }]);
   candidateInserts = []; candidateUpdates = []; rpcCalls = []; lastBusinessInsert = null; eventLog = [];
   mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1', email: 't@t.com' } } });
   mockResolveBusinessGw.mockResolvedValue({ gateway: 'paystack', currency: 'NGN', source: 'country_default' });
@@ -190,124 +183,6 @@ function resetAll() {
     return { ok: true, json: async () => ({}), text: async () => '' };
   });
 }
-
-// --- M3: Facebook callback ---
-
-describe('Facebook callback handler', () => {
-  beforeEach(resetAll);
-
-  it('rejects client-supplied tokens before session or provider access', async () => {
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', {
-      business_id: 'biz-1', access_token: 'untrusted', waba_id: 'waba-1', phone_number_id: 'pn-1',
-    }));
-    expect(res.status).toBe(400);
-    expect(mockConsumeSignup).not.toHaveBeenCalled();
-    expect(candidateInserts).toHaveLength(0);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('rejects another business owner before consuming the session', async () => {
-    mockAuthClientFrom.mockImplementation(() => ({ select: () => dc({ ...defaultBiz, owner_id: 'other' }) }));
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', {
-      business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1', phone_number_id: 'pn-1',
-    }));
-    expect(res.status).toBe(403);
-    expect(mockConsumeSignup).not.toHaveBeenCalled();
-    expect(candidateInserts).toHaveLength(0);
-  });
-
-  it.each(['expired', 'wrong-selection', 'removed-from-account'])('rejects %s before provider mutation', async mode => {
-    if (mode === 'expired') mockConsumeSignup.mockResolvedValue(null);
-    if (mode === 'removed-from-account') mockListSignupPhones.mockResolvedValue([]);
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', {
-      business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1',
-      phone_number_id: mode === 'wrong-selection' ? 'other-phone' : 'pn-1',
-    }));
-    expect(res.status).toBe(mode === 'expired' ? 409 : 403);
-    expect(candidateInserts).toHaveLength(0);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('M3: candidate INSERT before provider_register (ordering proof)', async () => {
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', {
-      business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1', phone_number_id: 'pn-1',
-    }));
-    expect(candidateInserts.length).toBeGreaterThanOrEqual(1);
-    expect(candidateInserts[0].connection_source).toBe('embedded_signup');
-    // Ordering: candidate_insert must appear before provider_register in eventLog
-    const insertIdx = eventLog.indexOf('candidate_insert');
-    const registerIdx = eventLog.indexOf('provider_register');
-    expect(insertIdx).toBeGreaterThanOrEqual(0);
-    expect(registerIdx).toBeGreaterThan(insertIdx);
-    // Promotion called
-    expect(rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth')).toBeDefined();
-  });
-
-  it('registration failure: candidate failed, no promotion', async () => {
-    mockFetch.mockImplementation(async (url: string) => {
-      if (String(url).includes('oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
-      if (String(url).includes('debug_token')) return { ok: true, json: async () => ({ data: { granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['waba-1'] }] } }) };
-      if (String(url).includes('phone_numbers')) return { ok: true, json: async () => ({ data: [{ id: 'pn-1', display_phone_number: '+234900' }] }) };
-      if (String(url).includes('pn-1') && !String(url).includes('register')) return { ok: true, json: async () => ({ display_phone_number: '+234900' }) };
-      if (String(url).includes('/register')) throw new Error('registration failed');
-      return { ok: true, json: async () => ({ success: true }), text: async () => '' };
-    });
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', { business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1', phone_number_id: 'pn-1' }));
-    expect(res.status).toBe(422);
-    expect(candidateUpdates.some(u => u.status === 'failed')).toBe(true);
-    expect(rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth')).toBeUndefined();
-  });
-
-  it('webhook failure: candidate failed, no promotion', async () => {
-    mockFetch.mockImplementation(async (url: string) => {
-      if (String(url).includes('oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'tok', expires_in: 3600 }) };
-      if (String(url).includes('debug_token')) return { ok: true, json: async () => ({ data: { granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['waba-1'] }] } }) };
-      if (String(url).includes('phone_numbers')) return { ok: true, json: async () => ({ data: [{ id: 'pn-1', display_phone_number: '+234900' }] }) };
-      if (String(url).includes('pn-1') && !String(url).includes('register')) return { ok: true, json: async () => ({ display_phone_number: '+234900' }) };
-      if (String(url).includes('/register')) { eventLog.push('provider_register'); return { ok: true, json: async () => ({ success: true }) }; }
-      if (String(url).includes('subscribed_apps')) throw new Error('webhook failed');
-      return { ok: true, json: async () => ({}), text: async () => '' };
-    });
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', { business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1', phone_number_id: 'pn-1' }));
-    expect(res.status).toBe(422);
-    expect(candidateUpdates.some(u => u.status === 'failed')).toBe(true);
-    expect(rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth')).toBeUndefined();
-  });
-
-  it('cross-source conflict: 409 before provider mutation', async () => {
-    mockServiceRpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ fn, args });
-      if (fn === 'check_phone_conflict') return { data: { conflict: true, reason: 'cross_source_migration_unsupported' }, error: null };
-      return { data: null, error: null };
-    });
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', { business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1', phone_number_id: 'pn-1' }));
-    expect(res.status).toBe(409);
-    expect(candidateInserts.length).toBe(0);
-    expect(rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth')).toBeUndefined();
-  });
-
-  it('M3: cross-business same-phone: 409 before provider mutation', async () => {
-    mockServiceRpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ fn, args });
-      if (fn === 'check_phone_conflict') return { data: { conflict: true, reason: 'phone_owned_by_other_business' }, error: null };
-      return { data: null, error: null };
-    });
-    const { POST } = await import('@/app/api/auth/facebook/callback/route');
-    const res = await POST(makeReq('/api/auth/facebook/callback', { business_id: 'biz-1', connection_id: 'session-test', waba_id: 'waba-1', phone_number_id: 'pn-1' }));
-    expect(res.status).toBe(409);
-    expect(candidateInserts.length).toBe(0);
-    // No /register or /subscribed_apps calls
-    expect(mockFetch.mock.calls.filter((c: unknown[]) => String(c[0]).includes('/register')).length).toBe(0);
-    expect(mockFetch.mock.calls.filter((c: unknown[]) => String(c[0]).includes('subscribed_apps')).length).toBe(0);
-  });
-});
 
 // --- M1: Free register -> verify ---
 

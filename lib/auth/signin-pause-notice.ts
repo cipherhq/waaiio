@@ -30,7 +30,7 @@ export const W5_BODY =
 
 export type PauseNoticeResult = 'email' | 'whatsapp' | 'no_account' | 'no_channel' | 'failed';
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 

@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { syncAllNoticeAddresses } from '@/lib/channels/own-number-notice';
+import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
+import { retryOwnerNotices } from '@/lib/channels/own-number-notify';
 import { reportFailure } from '@/lib/observability/report-failure';
 
 export const runtime = 'nodejs';
@@ -105,12 +107,17 @@ export async function GET(request: NextRequest) {
   const { error: codesError } = await supabase.rpc('cleanup_expired_otp_challenges');
   if (codesError) reportFailure(codesError, { area: 'cron', op: 'cleanup_expired_codes', job: 'cleanup' });
 
-  // ── 5. Own number: compare every confirmed notice email with the account email (M565) ──
-  const noticeAddresses = await syncAllNoticeAddresses();
+  // ── 5. Own number (M565): compare every confirmed notice email with the account email, erase the keys of
+  // ended attempts and old PINs, and send owner emails that failed. Together, so the job keeps its time. ──
+  const [noticeAddresses, ownNumberAttempts, ownNumberNotices] = await Promise.all([
+    syncAllNoticeAddresses(), cleanUpOwnNumberAttempts(), retryOwnerNotices(),
+  ]);
 
   return NextResponse.json({
     ok: true,
     noticeAddresses,
+    ownNumberAttempts,
+    ownNumberNotices,
     expiredBookings: expiredBookings?.length || 0,
     ticketsRestored,
     ordersCancelled,
