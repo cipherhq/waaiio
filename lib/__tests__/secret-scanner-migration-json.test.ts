@@ -366,9 +366,10 @@ describe('Secret scanner migration JSON exemption', () => {
   });
 
   describe('Release lock predicted_sha256 exemption', () => {
-    // The hook's own pattern list, so a value caught by any of them is tested as the hook sees it.
+    // The hook's own pattern list, so a value caught by any of them is tested as the hook sees it, and
+    // a wide one that also matches a bare fingerprint, so the exemption is what decides.
     const hook = readFileSync('.husky/pre-commit', 'utf-8');
-    const ALL_PATTERNS = [...hook.split('SECRET_PATTERNS=(')[1].split('\n)')[0].matchAll(/^\s*'(.*)'$/gm)].map(m => m[1]).join('|');
+    const ALL_PATTERNS = [...hook.split('SECRET_PATTERNS=(')[1].split('\n)')[0].matchAll(/^\s*'(.*)'$/gm)].map(m => m[1]).concat('AC[0-9a-f]{32}').join('|');
     const LOCK = 'scripts/release-v3/lock.json';
     const filter = (file: string, line: string) =>
       execFileSync('node', [SCRIPT_PATH, ALL_PATTERNS], { input: buildDiff(file, [line]), encoding: 'utf-8' }).trim();
