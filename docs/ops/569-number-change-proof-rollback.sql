@@ -6,6 +6,7 @@
 -- lost. Run it before the rollback of M565.
 BEGIN;
 
+DROP FUNCTION public.number_change_returns(uuid, uuid, uuid);
 DROP FUNCTION public.number_change_ready(uuid, uuid, uuid);
 DROP FUNCTION public.number_change_message_seen(text, text, timestamptz);
 DROP FUNCTION private.number_change_open(uuid);

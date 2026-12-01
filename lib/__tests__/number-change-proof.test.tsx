@@ -9,7 +9,7 @@ import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
 const props = { onReady: vi.fn(), onGone: vi.fn(), onStartAgain: vi.fn(), onCancel: vi.fn(async () => true) };
 let answer: () => Promise<Response>;
 let asked: unknown[];
-const state = (s: string, over: object = {}) => async () => Response.json({ state: s, attemptId: 'att', number: '2348012345678', endsAt: '2026-12-02T10:00:00Z', ...over });
+const state = (s: string, over: object = {}) => async () => Response.json({ state: s, attemptId: 'att', number: '2348012345678', endsAt: '2026-12-02T10:00:00Z', returning: false, ...over });
 const none = (connected: string | null) => async () => Response.json({ state: 'none', connected });
 const tick = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const open = async () => { render(<NumberChangeProof businessId="biz" {...props} />); await tick(); };
@@ -34,6 +34,12 @@ describe('waiting for the message', () => {
     expect(text()).toContain('The person who sent it won’t get a reply.');
     expect(text()).toContain(`You have until ${new Date('2026-12-02T10:00:00Z').toLocaleString()}.`);
     expect(props.onReady).not.toHaveBeenCalled();
+  });
+  it.each([['the server says so', true], ['the server does not say', undefined]])('going back to a number the shop left (%s): no promise that nobody is answered', async (_n, returning) => {
+    answer = state('waiting', { returning });
+    await open();
+    expect(text()).toContain('Message +2348012345678 from another phone.');
+    expect(text()).not.toContain('reply');
   });
   it('looks again every 10 seconds, and goes on once when the message arrived', async () => {
     await open();

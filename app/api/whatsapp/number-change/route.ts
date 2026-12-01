@@ -8,7 +8,7 @@ import { logger } from '@/lib/logger';
 /**
  * POST { business_id } → where the owner's change of number stands (M569):
  *   { state: 'none', connected }   no open change; the own number the shop has now
- *   { state: 'preparing' | 'waiting' | 'ready' | 'ended', attemptId, number, endsAt }
+ *   { state: 'preparing' | 'waiting' | 'ready' | 'ended', attemptId, number, endsAt, returning }
  *
  * Owner only. A change whose message arrived becomes ready here; nothing is connected, changed or sent.
  */

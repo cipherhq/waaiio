@@ -83,7 +83,7 @@ export function NumberChangeProof({ businessId, onReady, onGone, onStartAgain, o
           : change?.state === 'waiting' ? (
             <>
               <p className="text-sm font-medium text-gray-900 dark:text-white">Message +{change.number} from another phone.</p>
-              <p className={small}>The person who sent it won’t get a reply.</p>
+              {change.returning === false && <p className={small}>The person who sent it won’t get a reply.</p>}
               <p className={small}>Waiting for the message. You have until {new Date(change.endsAt).toLocaleString()}.</p>
             </>
           )

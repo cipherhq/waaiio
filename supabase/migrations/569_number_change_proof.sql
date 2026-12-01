@@ -6,6 +6,7 @@
 --   private.number_change_open            is this a change that is still waiting; no app role
 --   public.number_change_message_seen     a message reached this Meta phone id; records the time only
 --   public.number_change_ready            validating -> ready, only after that time was recorded
+--   public.number_change_returns          did this shop leave that number before; the sender then gets a reply
 --
 -- service_role only (SECURITY DEFINER, search_path ''; nothing for anon or authenticated). No table, column,
 -- policy or grant is changed, and no existing function. No phone, message id or text is stored: the only write
@@ -92,10 +93,22 @@ BEGIN
 END;
 $$;
 
+-- A shop may go back to a number it left (r5 6.2). Writes nothing; the retirements are not readable by the app.
+CREATE FUNCTION public.number_change_returns(p_attempt_id uuid, p_business_id uuid, p_owner_id uuid) RETURNS boolean
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.whatsapp_channel_candidates c
+      JOIN public.own_number_attempts a ON a.attempt_id = c.id AND a.kind = 'change' AND a.initiated_by = p_owner_id
+      JOIN public.businesses b ON b.id = c.business_id AND b.owner_id = p_owner_id
+      JOIN public.own_number_retirements r ON r.business_id = c.business_id
+       AND (r.digits = c.phone_number_normalized OR r.phone_number_id = c.phone_number_id)
+     WHERE c.id = p_attempt_id AND c.business_id = p_business_id);
+$$;
+
 REVOKE ALL ON FUNCTION private.number_change_open(uuid), public.number_change_message_seen(text, text, timestamptz),
-  public.number_change_ready(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+  public.number_change_ready(uuid, uuid, uuid), public.number_change_returns(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.number_change_message_seen(text, text, timestamptz),
-  public.number_change_ready(uuid, uuid, uuid) TO service_role;
+  public.number_change_ready(uuid, uuid, uuid), public.number_change_returns(uuid, uuid, uuid) TO service_role;
 
 -- ── Verification ──
 DO $$
@@ -114,7 +127,7 @@ BEGIN
       RAISE EXCEPTION 'M569: EXECUTE on % is wrong', r.proname;
     END IF;
   END LOOP;
-  IF v_functions <> 3 THEN RAISE EXCEPTION 'M569: expected 3 functions, found %', v_functions; END IF;
+  IF v_functions <> 4 THEN RAISE EXCEPTION 'M569: expected 4 functions, found %', v_functions; END IF;
 END $$;
 
 COMMIT;

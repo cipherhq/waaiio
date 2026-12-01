@@ -99,10 +99,45 @@
    "after_sha256": "d094823eab758cbd00c73debc4536e615ceb097c6b4fffcaf525fd58edcb9f79",
    "identity": "function:public.number_change_ready(p_attempt_id uuid, p_business_id uuid, p_owner_id uuid)",
    "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_business_id uuid, p_owner_id uuid",
+    "body_sha256": "87451d9f0976c3f5e0bb8a43e58c523c919a0da8369cecedb7d01494dba44c63",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f25a5bd4398e2580782d0e72cba1399558523d9453c6657166ced5c9a10d67c2",
+   "identity": "function:public.number_change_returns(p_attempt_id uuid, p_business_id uuid, p_owner_id uuid)",
+   "operation": "add"
   }
  ],
  "migration": "569_number_change_proof.sql",
- "migration_sha256": "f897c11580739b5980c9f57d7ffe92a4ea04eea246678e72b0c8fea54fdc9f43",
+ "migration_sha256": "bc26b59b06d8248598d8501ad9db0ea14a888a288396f97f98c9cbb3d180c33d",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

@@ -31,7 +31,8 @@ export async function recordNumberChangeMessage(db: Db, { wabaId, phoneNumberId,
 
 export type NumberChange =
   | { state: 'none'; /** The own number the shop has now, digits. */ connected: string | null }
-  | { state: 'preparing' | 'waiting' | 'ready' | 'ended'; attemptId: string; number: string; endsAt: string };
+  | { state: 'preparing' | 'waiting' | 'ready' | 'ended'; attemptId: string; number: string; endsAt: string;
+    /** The shop left this number before, so the person who messages it is answered. */ returning: boolean };
 
 /** The owner's open change, and where it stands. Throws when unreadable. */
 export async function numberChange(db: Db, businessId: string, ownerId: string): Promise<NumberChange> {
@@ -48,7 +49,9 @@ export async function numberChange(db: Db, businessId: string, ownerId: string):
 
   const ends = Math.min(Date.parse(side.data.expires_at), Date.parse(side.data.created_at) + LIFE_MS);
   const { id, phone_number_normalized: number, status } = attempt.data;
-  const change = { attemptId: id, number, endsAt: new Date(ends).toISOString() };
+  const returns = await db.rpc('number_change_returns', { p_attempt_id: id, p_business_id: businessId, p_owner_id: ownerId });
+  if (returns.error || typeof returns.data !== 'boolean') throw new Error('attempt could not be read');
+  const change = { attemptId: id, number, endsAt: new Date(ends).toISOString(), returning: returns.data };
   if (ends <= Date.now()) return { state: 'ended', ...change };
   if (status === 'pending') return { state: 'preparing', ...change };
   return { state: side.data.inbound_seen_at ? 'ready' : 'waiting', ...change };

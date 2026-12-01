@@ -44,7 +44,7 @@ import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
 const FILE = 'supabase/migrations/569_number_change_proof.sql';
 const ROLLBACK = readFileSync('docs/ops/569-number-change-proof-rollback.sql', 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
 const DELTA = JSON.parse(readFileSync('supabase/catalog-deltas/569_number_change_proof.json', 'utf8'));
-const APP_FUNCTIONS = ['public.number_change_message_seen(text,text,timestamptz)', 'public.number_change_ready(uuid,uuid,uuid)'];
+const APP_FUNCTIONS = ['public.number_change_message_seen(text,text,timestamptz)', 'public.number_change_ready(uuid,uuid,uuid)', 'public.number_change_returns(uuid,uuid,uuid)'];
 const OWNER_FUNCTION = 'private.number_change_open(uuid)';
 
 const pool = new pg.Pool({ connectionString: URL, max: 30 });
@@ -169,6 +169,8 @@ const seen = (c: Change, over: Row = {}) => app<boolean>(SEEN, ['pid' in over ? 
 const READY = 'SELECT number_change_ready($1,$2,$3)';
 const ready = (c: Change, over: Row = {}) => app<boolean>(READY, ['id' in over ? over.id : c.id, over.shop ?? c.shop.id, over.owner ?? c.shop.owner]);
 const proved = async (over: Row = {}) => { const c = await waitingChange(over); expect(await seen(c)).toBe(true); return c; };
+const retired = (c: { digits: string; pid: string }, business: string | null, age: string, reason = 'own_number_leave') => q(`INSERT INTO own_number_retirements (channel_id, business_id, reason, digits, phone_number_id, retired_at, quarantined_until)
+  VALUES (gen_random_uuid(),$1,$5,$2,$3, now() - $4::interval, now() - $4::interval + interval '30 days')`, [business, c.digits, c.pid, age, reason]);
 /** Everything of this attempt and the shop that could change, except the time. */
 const picture = async (c: Change) => JSON.stringify([
   await q('SELECT * FROM whatsapp_channel_candidates WHERE id = $1', [c.id]),
@@ -217,6 +219,7 @@ describe('migration and rights', () => {
     expect(DELTA.migration_sha256).toBe(createHash('sha256').update(readFileSync(FILE)).digest('hex'));
     expect(DELTA.changes.map((c: Row) => [c.operation, c.identity.replace(/\(.*/, '')]).sort()).toEqual([
       ['add', 'function:private.number_change_open'], ['add', 'function:public.number_change_message_seen'], ['add', 'function:public.number_change_ready'],
+      ['add', 'function:public.number_change_returns'],
     ]);
   });
   it.each(APP_FUNCTIONS)('%s: definer, empty search_path, postgres, service_role only', async fn => {
@@ -239,13 +242,14 @@ describe('migration and rights', () => {
   });
   it.each(['anon', 'authenticated'])('%s is really refused', async role => {
     for (const sql of [`SELECT number_change_message_seen('p','w',now())`, `SELECT number_change_ready(gen_random_uuid(),gen_random_uuid(),gen_random_uuid())`,
+      `SELECT number_change_returns(gen_random_uuid(),gen_random_uuid(),gen_random_uuid())`, 'SELECT * FROM own_number_retirements',
       'SELECT private.number_change_open(gen_random_uuid())', 'SELECT inbound_seen_at FROM own_number_attempts', 'UPDATE own_number_attempts SET inbound_seen_at = now()']) {
       expect(await refusal(tx(c => c.query(sql), role))).toMatch(/permission denied/);
     }
   });
   it.each(['UPDATE own_number_attempts SET inbound_seen_at = now()', 'UPDATE own_number_attempts SET expires_at = now()', 'DELETE FROM own_number_attempts',
     'INSERT INTO own_number_attempts (attempt_id, initiated_by, kind, expires_at) VALUES (gen_random_uuid(), gen_random_uuid(), \'change\', now())',
-    'SELECT private.number_change_open(gen_random_uuid())'])('service_role cannot: %s', async sql => {
+    'SELECT * FROM own_number_retirements', 'SELECT private.number_change_open(gen_random_uuid())'])('service_role cannot: %s', async sql => {
     expect(await refusal(tx(c => c.query(sql), 'service_role'))).toMatch(/permission denied/);
   });
   it('RLS is on and without a policy on the table that holds the time', async () => {
@@ -367,8 +371,6 @@ describe('a message reaches the new number', () => {
       await waitingChange({ pid: a.pid, life: '-1 second' });
       expect(await seen(a)).toBe(true);
     });
-    const retired = (c: Change, business: string, age: string) => q(`INSERT INTO own_number_retirements (channel_id, business_id, reason, digits, phone_number_id, retired_at, quarantined_until)
-      VALUES (gen_random_uuid(),$1,'own_number_leave',$2,$3, now() - $4::interval, now() - $4::interval + interval '30 days')`, [business, c.digits, c.pid, age]);
     it('left by another shop: not for 30 days', async () => {
       const c = await waitingChange(), other = await connected();
       await retired(c, other.id, '29 days');
@@ -609,7 +611,7 @@ describe('the status route', () => {
     const res = await statusRoute(new NextRequest('https://waaiio.test/api/whatsapp/number-change', { method: 'POST', body: JSON.stringify({ business_id: businessId }), headers: origin ? { origin } : {} }));
     return { status: res.status, body: await res.json() as Row, cache: res.headers.get('cache-control') };
   };
-  const was = (c: Change, state: string) => ({ status: 200, cache: 'no-store', body: { state, attemptId: c.id, number: c.digits, endsAt: expect.any(String) } });
+  const was = (c: Change, state: string) => ({ status: 200, cache: 'no-store', body: { state, attemptId: c.id, number: c.digits, endsAt: expect.any(String), returning: false } });
   it('preparing, waiting, ready: by the attempt, and the message moves it', async () => {
     const c = await waitingChange({ status: 'pending' });
     expect(await ask(c.shop.id)).toEqual(was(c, 'preparing'));
@@ -623,7 +625,38 @@ describe('the status route', () => {
   });
   it('no key, PIN or account id in the answer', async () => {
     const c = await proved();
-    expect(Object.keys((await ask(c.shop.id)).body).sort()).toEqual(['attemptId', 'endsAt', 'number', 'state']);
+    expect(Object.keys((await ask(c.shop.id)).body).sort()).toEqual(['attemptId', 'endsAt', 'number', 'returning', 'state']);
+  });
+  it('going back to a number this shop left: said by the server, for the same digits or the same phone id, whatever way it left', async () => {
+    for (const [left, reason] of [[{}, 'own_number_leave'], [{ pid: 'other' }, 'own_number_change'], [{ digits: '99' }, 'own_number_way_out']] as [Row, string][]) {
+      const c = await waitingChange();
+      await retired({ digits: c.digits, pid: c.pid, ...left }, c.shop.id, '40 days', reason);
+      expect(await ask(c.shop.id)).toEqual({ ...was(c, 'waiting'), body: { ...was(c, 'waiting').body, returning: true } });
+      expect(await seen(c)).toBe(true);
+      expect((await ask(c.shop.id)).body).toMatchObject({ state: 'ready', returning: true });
+    }
+  });
+  it('not for another number of this shop, or the number left by another shop or by none', async () => {
+    const c = await waitingChange(), other = await connected();
+    m.user = { id: c.shop.owner };
+    await retired({ digits: newDigits(), pid: 'x' }, c.shop.id, '1 day');
+    await retired(c, other.id, '40 days');
+    await retired(c, null, '40 days');
+    expect((await ask(c.shop.id)).body).toMatchObject({ state: 'waiting', returning: false });
+  });
+  it('the database tells only the owner who started that change', async () => {
+    const c = await waitingChange(), other = await connected(), RETURNS = 'SELECT number_change_returns($1,$2,$3)';
+    await retired(c, c.shop.id, '1 day');
+    expect(await app(RETURNS, [c.id, c.shop.id, c.shop.owner])).toBe(true);
+    expect(await app(RETURNS, [c.id, c.shop.id, other.owner])).toBe(false);
+    expect(await app(RETURNS, [c.id, other.id, other.owner])).toBe(false);
+    expect(await app(RETURNS, [c.id, null, c.shop.owner])).toBe(false);
+    const moved = await waitingChange(), to = await makeOwner();
+    await retired(moved, moved.shop.id, '1 day');
+    await q('UPDATE businesses SET owner_id = $2 WHERE id = $1', [moved.shop.id, to]);
+    for (const owner of [moved.shop.owner, to]) expect(await app(RETURNS, [moved.id, moved.shop.id, owner])).toBe(false);
+    await q(`UPDATE own_number_attempts SET kind = 'again' WHERE attempt_id = $1`, [c.id]);
+    expect(await app(RETURNS, [c.id, c.shop.id, c.shop.owner])).toBe(false);
   });
   it('a ready status without the message waits', async () => {
     const c = await waitingChange({ status: 'ready' });
@@ -692,7 +725,7 @@ describe('the status route', () => {
     for (const bad of [undefined, 'x', 5, `${c.shop.id}'`]) expect((await ask(bad)).status).toBe(400);
     expect(await statusOf(c.id)).toBe('validating');
   });
-  it.each(['businesses', 'whatsapp_channel_candidates', 'own_number_attempts', 'number_change_ready'])('%s cannot be read: an error, never "none"', async name => {
+  it.each(['businesses', 'whatsapp_channel_candidates', 'own_number_attempts', 'number_change_ready', 'number_change_returns'])('%s cannot be read: an error, never "none"', async name => {
     const c = await proved();
     onCall = n => n === name;
     expect(await ask(c.shop.id)).toMatchObject({ status: 503, body: { code: 'failed', error: 'Something went wrong. Please try again.' } });
