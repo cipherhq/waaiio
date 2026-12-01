@@ -48,12 +48,14 @@ const DELTA = JSON.parse(readFileSync('supabase/catalog-deltas/568_own_number_st
 const APP_FUNCTIONS = [
   'public.own_number_step_up_start(uuid,uuid,uuid,uuid,text,uuid,text)',
   'public.own_number_step_up_sent(uuid,uuid)',
-  'public.own_number_step_up_confirm(uuid,uuid,uuid,uuid,text)',
+  'public.own_number_step_up_confirm(uuid,uuid,uuid,uuid,text,text)',
 ];
 const OWNER_FUNCTIONS = [
   'private.own_number_step_up_state(uuid,uuid,uuid,text,uuid)',
   'private.own_number_step_up_consume(uuid,uuid,uuid,uuid,text,uuid)',
 ];
+const STATUSES = ['pending', 'suspended'] as const;
+const SALT = 'ab'.repeat(16);
 const ACTIONS = ['connect_again', 'change', 'leave'] as const;
 type Action = (typeof ACTIONS)[number];
 
@@ -136,7 +138,7 @@ async function left(shop: Shop, reason = 'own_number_leave') {
   return shop;
 }
 async function attemptOf(shop: Shop, kind: 'again' | 'change', over: Row = {}) {
-  const digits = newDigits();
+  const digits = over.digits ?? newDigits();
   const id = await one(`INSERT INTO whatsapp_channel_candidates (business_id, connection_source, business_wa_method, phone_number, phone_number_normalized, phone_number_id,
     waba_id, country_code, status, meta_access_token) VALUES ($1,$4,'transfer',$2,$2,$3,'waba','NG',$5,'enc:k') RETURNING id`,
   [over.business ?? shop.id, digits, `pid-${digits}`, over.source ?? 'embedded_signup', over.status ?? 'ready']);
@@ -258,7 +260,7 @@ describe('migration and rights', () => {
   it.each(['anon', 'authenticated'])('%s is really refused', async role => {
     const id = randomUUID();
     for (const sql of ['SELECT * FROM own_number_step_ups', `SELECT own_number_step_up_sent('${id}','${id}')`,
-      `SELECT own_number_step_up_confirm('${id}','${id}','${id}','${id}','x')`, `SELECT own_number_step_up_start('${id}','${id}','${id}','${id}','leave','${id}','x')`]) {
+      `SELECT own_number_step_up_confirm('${id}','${id}','${id}','${id}','x','x')`, `SELECT own_number_step_up_start('${id}','${id}','${id}','${id}','leave','${id}','x')`]) {
       expect(await refusal(tx(c => c.query(sql), role))).toMatch(/permission denied/);
     }
   });
@@ -285,8 +287,11 @@ describe('sending the code', () => {
     m.user = { id: shop.owner, email: 'other@test.example' };
     const s = await sent(shop, action, target);
     expect(m.mail.map(x => x.to)).toEqual([shop.email]);
-    expect(m.mail[0].subject).not.toContain(s.code);
-    expect(m.mail[0].html).toContain('Ada &lt;b&gt;Shop&lt;/b&gt;');
+    expect(m.mail[0].subject).toBe('Your Waaiio code');
+    const does = { leave: 'stop using your own WhatsApp number', change: 'change your own WhatsApp number', connect_again: 'connect your own WhatsApp number again' }[action];
+    expect(m.mail[0].html).toBe(`<p>Enter this code in Waaiio to ${does} for Ada &lt;b&gt;Shop&lt;/b&gt;:</p>`
+      + `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${s.code}</p>`
+      + '<p>It works for 5 minutes. Waaiio will never ask you for it. If you did not ask for it, do not share it and change your Waaiio password.</p>');
     const row = await rowOf(s.id);
     expect(row).toMatchObject({ owner_id: shop.owner, session_id: shop.session, business_id: shop.id, action, target_id: target, tries: 0, verified_at: null, consumed_at: null });
     expect(row.expires_at - row.created_at).toBeLessThanOrEqual(301_000);
@@ -332,7 +337,7 @@ describe('sending the code', () => {
   ])('%s is refused', async (_n, change, status) => {
     const { shop, target } = await ready('leave');
     change();
-    expect((await ask(shop, 'leave', target)).status).toBe(status);
+    expect(await ask(shop, 'leave', target)).toEqual({ status, body: { code: 'session_ended', error: 'Something went wrong. Please try again.', message: 'Something went wrong. Please try again.' } });
     expect(m.mail).toEqual([]);
   });
   it('a session of another user is refused', async () => {
@@ -418,6 +423,14 @@ describe('sending the code', () => {
     await q(`INSERT INTO own_number_counters (key, hits) VALUES ($1, (SELECT array_agg(clock_timestamp() - interval '1 hour') FROM generate_series(1,10)))`, [`own_number:step_up:send:1d:${shop.owner}`]);
     expect(await ask(shop, 'leave', target)).toMatchObject({ status: 429, body: { code: 'too_many_tries' } });
     expect(m.mail).toEqual([]);
+  });
+  it('two sends at once: the one accepted first does not stop the other from being accepted', async () => {
+    const { shop, target } = await ready('leave');
+    const ids = [randomUUID(), randomUUID()];
+    for (const id of ids) await app('SELECT own_number_step_up_start($1,$2,$3,$4,$5,$6,$7)', [id, shop.owner, shop.session, shop.id, 'leave', target, 'a'.repeat(64)]);
+    for (const id of ids) expect(await app('SELECT own_number_step_up_sent($1,$2)', [id, shop.owner])).toBe(true);
+    const confirm = (id: string) => app('SELECT own_number_step_up_confirm($1,$2,$3,$4,$5,$6)', [id, shop.owner, shop.session, shop.id, 'a'.repeat(64), SALT]);
+    expect([await confirm(ids[0]), await confirm(ids[1])]).toEqual([false, true]);
   });
   it('old rows of the owner are removed by the next one', async () => {
     const { shop, target } = await ready('leave');
@@ -558,13 +571,55 @@ describe('who may ask', () => {
     expect((await ask(leave.shop, 'leave', leave.target)).status).toBe(200);
     expect(await use({ ...leave, ...await (async () => { const s = { id: (await q(`SELECT id FROM own_number_step_ups WHERE business_id = $1 ORDER BY created_at DESC LIMIT 1`, [leave.shop.id]))[0].id as string, code: codeIn(m.mail.at(-1)!.html) }; await enter(leave.shop, s.id, s.code); return s; })() })).toBe('accepted');
   });
-  it.each([['status', `status = 'suspended'`, 'shop_not_active'], ['messaging', 'messaging_suspended = true', 'shop_suspended']])(
-    'a paused shop (%s) cannot connect again or change, but may leave', async (_n, set, code) => {
-      const change = await ready('change');
-      await q(`UPDATE businesses SET ${set} WHERE id = $1`, [change.shop.id]);
-      expect((await ask(change.shop, 'change', change.target)).body.code).toBe(code);
-      expect((await ask(change.shop, 'leave', change.shop.channel)).status).toBe(200);
+  it('covers every shop status there is', async () => {
+    expect(await one<string[]>(`SELECT array_agg(e::text ORDER BY e::text) FROM unnest(enum_range(NULL::restaurant_status)) e`)).toEqual(['active', ...STATUSES]);
+  });
+  it.each(ACTIONS.flatMap(a => [...STATUSES.map(st => [a, `status = '${st}'`, 'shop_not_active'] as const), [a, 'messaging_suspended = true', 'shop_suspended'] as const]))(
+    '%s while the shop has %s: at use and at send', async (action, set, code) => {
+      const c = await confirmed(action);
+      await q(`UPDATE businesses SET ${set} WHERE id = $1`, [c.shop.id]);
+      expect(await use(c)).toBe(action === 'leave' ? 'accepted' : `own_number:${code}`);
+      const out = await ask(c.shop, action, c.target);
+      if (action === 'leave') expect(out.status).toBe(200);
+      else expect(out).toMatchObject({ status: 409, body: { code } });
+      expect(m.mail).toHaveLength(action === 'leave' ? 2 : 1);
     });
+  it.each([
+    ['another live number', { }], ['a live hosted number', { connection_method: 'waaiio_hosted' }],
+    ['an old number with no leave record', { is_active: false }],
+  ])('connect again next to %s is support only, at use and at send', async (_n, over) => {
+    const c = await confirmed('connect_again');
+    await makeChannel({ business_id: c.shop.id, ...over });
+    expect(await use(c)).toBe('own_number:support_only');
+    expect(await ask(c.shop, 'connect_again', c.target)).toEqual(SUPPORT);
+  });
+  it('a number from before the records, left with support: connecting again is support only', async () => {
+    const shop = await makeShop();
+    shop.channel = await makeChannel({ business_id: shop.id, phone_number: shop.digits, phone_number_id: shop.pid });
+    await left(shop, 'own_number_way_out');
+    expect(await ask(shop, 'connect_again', await attemptOf(shop, 'again'))).toEqual(SUPPORT);
+  });
+  it('a live number that also has a leave record is support only', async () => {
+    const c = await confirmed('leave');
+    await q(`INSERT INTO own_number_retirements (channel_id, business_id, reason, digits, phone_number_id) VALUES ($1,$2,'own_number_leave','1','x')`, [c.shop.channel, c.shop.id]);
+    expect(await use(c)).toBe('own_number:support_only');
+    expect(await ask(c.shop, 'leave', c.target)).toEqual(SUPPORT);
+  });
+  it('a connected number that is no longer marked as the owner\'s own is support only', async () => {
+    const c = await confirmed('leave');
+    await q(`UPDATE whatsapp_channels SET connection_method = 'waaiio_hosted' WHERE id = $1`, [c.shop.channel]);
+    expect(await use(c)).toBe('own_number:support_only');
+  });
+  it('a connect record of another shop does not count', async () => {
+    const c = await confirmed('leave'), other = await makeShop();
+    await q(`UPDATE own_number_audit SET business_id = $2 WHERE channel_id = $1 AND action = 'connect'`, [c.shop.channel, other.id]);
+    expect(await use(c)).toBe('own_number:support_only');
+  });
+  it('the latest connect of the number counts', async () => {
+    const shop = await connected();
+    await q(`INSERT INTO own_number_audit (action, business_id, channel_id, actor, created_at) VALUES ('connect',$1,$2,'test', clock_timestamp() - interval '1 year')`, [shop.id, shop.channel]);
+    expect((await ask(shop, 'leave', shop.channel)).status).toBe(200);
+  });
 });
 
 describe('entering the code', () => {
@@ -589,7 +644,7 @@ describe('entering the code', () => {
   it('tries made at once cannot pass the limit (in the database, without the owner limit)', async () => {
     const { shop, target } = await ready('leave');
     const s = await sent(shop, 'leave', target);
-    const guess = (hash: string) => app<boolean>('SELECT own_number_step_up_confirm($1,$2,$3,$4,$5)', [s.id, shop.owner, shop.session, shop.id, hash]);
+    const guess = (hash: string) => app<boolean>('SELECT own_number_step_up_confirm($1,$2,$3,$4,$5,$6)', [s.id, shop.owner, shop.session, shop.id, hash, SALT]);
     const out = await Promise.all(Array.from({ length: 30 }, (_, i) => guess(createHash('sha256').update(String(i)).digest('hex'))));
     expect(out).not.toContain(true);
     expect((await rowOf(s.id)).tries).toBe(5);
@@ -626,7 +681,7 @@ describe('entering the code', () => {
     expect(await enter(shop, s.id, s.code)).toMatchObject({ status: 403 });
     signIn({ ...shop, session: await newSession(shop.owner) });
     expect(await enter(shop, s.id, s.code)).toEqual(WRONG);
-    expect(await app('SELECT own_number_step_up_confirm($1,$2,$3,$4,$5)', [s.id, shop.owner, shop.session, other.id, otpCodeHash('own-number-step-up', s.id, s.code)])).toBe(false);
+    expect(await app('SELECT own_number_step_up_confirm($1,$2,$3,$4,$5,$6)', [s.id, shop.owner, shop.session, other.id, otpCodeHash('own-number-step-up', s.id, s.code), SALT])).toBe(false);
     expect((await rowOf(s.id)).tries).toBe(0);
     signIn(shop);
     expect((await enter(shop, s.id, s.code)).status).toBe(200);
@@ -636,11 +691,34 @@ describe('entering the code', () => {
     const s = await sent(shop, 'leave', target);
     await q(`UPDATE own_number_step_ups SET created_at = created_at - interval '5 minutes', expires_at = expires_at - interval '5 minutes' WHERE id = $1`, [s.id]);
     expect(await enter(shop, s.id, s.code)).toEqual(WRONG);
+    expect((await rowOf(s.id)).tries).toBe(0);
   });
   it('a try that waited past the end is wrong', async () => {
     const { shop, target } = await ready('leave');
     const s = await sent(shop, 'leave', target);
     expect(await racing(c => c.query(`UPDATE own_number_step_ups SET expires_at = clock_timestamp() WHERE id = $1`, [s.id]), () => enter(shop, s.id, s.code))).toEqual(WRONG);
+  });
+  it('a code does not end one for another action or another shop of the owner', async () => {
+    const a = await confirmed('leave'), b = await connected();
+    await q('UPDATE businesses SET owner_id = $2 WHERE id = $1', [b.id, a.shop.owner]);
+    signIn(a.shop);
+    await sent(a.shop, 'change', await attemptOf(a.shop, 'change'));
+    expect((await ask({ ...b, owner: a.shop.owner }, 'leave', b.channel)).status).toBe(200);
+    expect(await use(a)).toBe('accepted');
+  });
+  it('a send removes old rows of this owner only', async () => {
+    const a = await ready('leave'), old = await sent(a.shop, 'leave', a.target), b = await ready('leave');
+    await q(`UPDATE own_number_step_ups SET created_at = created_at - interval '2 days', expires_at = expires_at - interval '2 days' WHERE id = $1`, [old.id]);
+    await sent(b.shop, 'leave', b.target);
+    expect(await rowOf(old.id)).toBeDefined();
+  });
+  it.each([null, '', 'x'.repeat(31)])('without a real comparison salt (%j) the right code is refused and no try is used', async salt => {
+    const { shop, target } = await ready('leave');
+    const s = await sent(shop, 'leave', target);
+    const call = (hash: string | null, v: string | null) => app<boolean>('SELECT own_number_step_up_confirm($1,$2,$3,$4,$5,$6)', [s.id, shop.owner, shop.session, shop.id, hash, v]);
+    expect(await call(otpCodeHash('own-number-step-up', s.id, s.code), salt)).toBe(false);
+    expect(await call(null, SALT)).toBe(false);
+    expect(await rowOf(s.id)).toMatchObject({ tries: 0, verified_at: null });
   });
   it('a newer code replaces the older one, waiting or confirmed; a failed new send does not', async () => {
     const c = await confirmed('leave');
@@ -673,6 +751,14 @@ describe('a code for one purpose never works for another', () => {
     expect(await use(c, { id: other.id })).toBe('own_number:step_up_invalid');
     expect(await use(c, { id: randomUUID() })).toBe('own_number:step_up_invalid');
     expect(await use(c)).toBe('accepted');
+  });
+  it('not for another attempt with the same number', async () => {
+    const c = await confirmed('change');
+    const digits = await one('SELECT phone_number_normalized FROM whatsapp_channel_candidates WHERE id = $1', [c.target]);
+    await q(`UPDATE whatsapp_channel_candidates SET status = 'failed' WHERE id = $1`, [c.target]);
+    const second = await attemptOf(c.shop, 'change', { digits });
+    expect(await use(c, { target: second })).toBe('own_number:step_up_invalid');
+    expect(await use(c)).toBe('own_number:attempt_not_found');
   });
   it('the hash of the same code differs by purpose and by id', () => {
     const code = newOtpCode(), id = randomUUID();
@@ -724,10 +810,10 @@ describe('using it', () => {
   });
   it('the 5 minutes run from the send, read now and not at transaction start', async () => {
     const c = await confirmed('leave');
-    await q(`UPDATE own_number_step_ups SET expires_at = clock_timestamp() + interval '600 milliseconds' WHERE id = $1`, [c.id]);
+    await q(`UPDATE own_number_step_ups SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = $1`, [c.id]);
     expect(await refusal(tx(async t => {
       expect((await t.query('SELECT now() < expires_at AS open FROM own_number_step_ups WHERE id = $1', [c.id])).rows[0].open).toBe(true);
-      await t.query('SELECT pg_sleep(0.8)');
+      await t.query('SELECT pg_sleep(2.2)');
       return t.query(CONSUME, args(c));
     }))).toBe('own_number:step_up_invalid');
   });
@@ -765,6 +851,8 @@ describe('using it', () => {
     expect(await racing(t => t.query('UPDATE businesses SET owner_id = $2 WHERE id = $1', [b.shop.id, other.owner]), () => use(b))).toBe('own_number:not_owner');
   });
   it.each([
+    ['leave', 'the Meta account', (c: { shop: Shop; target: string }) => q(`UPDATE whatsapp_channels SET waba_id = 'another' WHERE id = $1`, [c.shop.channel])],
+    ['change', 'the Meta account', (c: { shop: Shop; target: string }) => q(`UPDATE whatsapp_channel_candidates SET waba_id = 'another' WHERE id = $1`, [c.target])],
     ['leave', 'the number', (c: { shop: Shop; target: string }) => q(`UPDATE whatsapp_channels SET phone_number_id = 'another' WHERE id = $1`, [c.shop.channel])],
     ['change', 'the attempt', (c: { shop: Shop; target: string }) => q(`UPDATE whatsapp_channel_candidates SET phone_number_id = 'another' WHERE id = $1`, [c.target])],
     ['connect_again', 'the attempt', (c: { shop: Shop; target: string }) => q(`UPDATE whatsapp_channel_candidates SET phone_number_normalized = '2348000000000' WHERE id = $1`, [c.target])],

@@ -22,7 +22,12 @@
 -- address. The address time is the row's created_at, set by the first proof and never changed after it.
 -- The S7 functions must write action 'connect' for a number they connect.
 --
--- Lock order: shop, stored address, step-up. Depends on M565. Reads auth.sessions as M439 and M538 do.
+-- For the S7 functions: lock shop, attempt, number, channel and mode row first (the M565 order) and check them
+-- again, then use the code, and only then retire or promote anything, all in one transaction. The helper
+-- here locks the shop and the stored address only; what it reads of the attempt, channel and mode is safe
+-- to act on only under the caller's locks. A number must never be connected again on its retired row.
+--
+-- Lock order here: shop, stored address, step-up. Depends on M565. Reads auth.sessions as M439 and M538 do.
 -- Nothing existing is changed. ROLLBACK: docs/ops/568-own-number-step-up-rollback.sql, as a reviewed migration.
 BEGIN;
 
@@ -208,23 +213,24 @@ END;
 $$;
 
 -- The try is counted in the same locked step as the comparison, so tries made at once cannot pass the limit.
--- Both sides are hashed with a fresh random value first, so the comparison time says nothing about the hash.
+-- Both sides are hashed with a fresh random value from the app (p_salt) first, so the comparison time says
+-- nothing about the stored hash. Without a real one the answer is no.
 CREATE FUNCTION public.own_number_step_up_confirm(
-  p_id uuid, p_owner_id uuid, p_session_id uuid, p_business_id uuid, p_code_hash text
+  p_id uuid, p_owner_id uuid, p_session_id uuid, p_business_id uuid, p_code_hash text, p_salt text
 ) RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   s record;
-  v_salt text := pg_catalog.gen_random_uuid()::text;
 BEGIN
+  IF p_code_hash IS NULL OR coalesce(pg_catalog.length(p_salt), 0) < 32 THEN RETURN false; END IF;
   SELECT action, code_hash INTO s FROM public.own_number_step_ups
    WHERE id = p_id AND owner_id = p_owner_id AND session_id = p_session_id AND business_id = p_business_id
      AND sent_at IS NOT NULL AND verified_at IS NULL AND tries < 5 AND expires_at > pg_catalog.clock_timestamp()
      FOR UPDATE;
-  IF NOT FOUND OR p_code_hash IS NULL THEN RETURN false; END IF;
+  IF NOT FOUND THEN RETURN false; END IF;
   UPDATE public.own_number_step_ups SET tries = tries + 1 WHERE id = p_id;
-  IF pg_catalog.sha256(pg_catalog.convert_to(v_salt || s.code_hash, 'UTF8'))
-     IS DISTINCT FROM pg_catalog.sha256(pg_catalog.convert_to(v_salt || p_code_hash, 'UTF8')) THEN
+  IF pg_catalog.sha256(pg_catalog.convert_to(p_salt || s.code_hash, 'UTF8'))
+     IS DISTINCT FROM pg_catalog.sha256(pg_catalog.convert_to(p_salt || p_code_hash, 'UTF8')) THEN
     RETURN false;
   END IF;
   -- The lock may have been waited for, so the clock is read again.
@@ -242,12 +248,12 @@ REVOKE ALL ON FUNCTION
   private.own_number_step_up_consume(uuid, uuid, uuid, uuid, text, uuid),
   public.own_number_step_up_start(uuid, uuid, uuid, uuid, text, uuid, text),
   public.own_number_step_up_sent(uuid, uuid),
-  public.own_number_step_up_confirm(uuid, uuid, uuid, uuid, text)
+  public.own_number_step_up_confirm(uuid, uuid, uuid, uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   public.own_number_step_up_start(uuid, uuid, uuid, uuid, text, uuid, text),
   public.own_number_step_up_sent(uuid, uuid),
-  public.own_number_step_up_confirm(uuid, uuid, uuid, uuid, text)
+  public.own_number_step_up_confirm(uuid, uuid, uuid, uuid, text, text)
   TO service_role;
 
 -- ── Verification ──

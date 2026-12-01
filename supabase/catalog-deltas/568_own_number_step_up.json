@@ -336,8 +336,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_id uuid, p_owner_id uuid, p_session_id uuid, p_business_id uuid, p_code_hash text",
-    "body_sha256": "892cc5b2b1836ac73cc31881caa9263c987b112190b81b44c1f154b42aa60882",
+    "arguments": "p_id uuid, p_owner_id uuid, p_session_id uuid, p_business_id uuid, p_code_hash text, p_salt text",
+    "body_sha256": "751a4aa5e044388adb3e1c15d240379fd10c828c22072306027af81e3140ad2b",
     "config": [
      "search_path=\"\""
     ],
@@ -351,8 +351,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d227b3e99751aaa20c2cfc323ed278dd43931763ea0df048545ff5617ac15b36",
-   "identity": "function:public.own_number_step_up_confirm(p_id uuid, p_owner_id uuid, p_session_id uuid, p_business_id uuid, p_code_hash text)",
+   "after_sha256": "4124643438cbcae37aa7ed3f5e6024930a2d4d5e7287c2e7c97b6f766cab31c4",
+   "identity": "function:public.own_number_step_up_confirm(p_id uuid, p_owner_id uuid, p_session_id uuid, p_business_id uuid, p_code_hash text, p_salt text)",
    "operation": "add"
   },
   {
@@ -515,7 +515,7 @@
   }
  ],
  "migration": "568_own_number_step_up.sql",
- "migration_sha256": "d0bb61516785863e359a283132b8330efeba113af2bb32e2ec4e1269cb714bd7",
+ "migration_sha256": "058c78967b2e93bc0f707d889bfd27d684e09533b583606be06c4bc2c701082f",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

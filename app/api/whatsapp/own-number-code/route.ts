@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const supabase = await createClient();
     const db = createServiceClient();
     const session = await stepUpSession(supabase, db);
-    if (!session) return reply({ error: 'Unauthorized' }, 401);
+    if (!session) return ownNumberReply('session_ended');
     if (!isUuid(businessId)) return reply({ error: 'Invalid request' }, 400);
 
     // The database checks the owner again, under lock.

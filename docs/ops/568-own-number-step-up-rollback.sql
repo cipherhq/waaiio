@@ -6,7 +6,7 @@
 -- for a new one. The audit records stay. Run it before the rollback of M565.
 BEGIN;
 
-DROP FUNCTION public.own_number_step_up_confirm(uuid, uuid, uuid, uuid, text);
+DROP FUNCTION public.own_number_step_up_confirm(uuid, uuid, uuid, uuid, text, text);
 DROP FUNCTION public.own_number_step_up_sent(uuid, uuid);
 DROP FUNCTION public.own_number_step_up_start(uuid, uuid, uuid, uuid, text, uuid, text);
 DROP FUNCTION private.own_number_step_up_consume(uuid, uuid, uuid, uuid, text, uuid);

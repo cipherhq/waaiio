@@ -4,7 +4,7 @@
  * stored proved one) and counts the tries. A confirmed code is used by the action itself, in its own
  * transaction (private.own_number_step_up_consume); this file never uses one up.
  */
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import type { createClient } from '@/lib/supabase/server';
 import type { createServiceClient } from '@/lib/supabase/service';
 import { escapeHtml } from '@/lib/auth/signin-pause-notice';
@@ -80,6 +80,7 @@ export async function confirmStepUpCode(db: Db, who: Who, id: string, code: stri
   if (!await withinLimits(db, 'confirm', who.ownerId)) return 'too_many_tries';
   const { data, error } = await db.rpc('own_number_step_up_confirm', {
     p_id: id, p_owner_id: who.ownerId, p_session_id: who.sessionId, p_business_id: who.businessId, p_code_hash: codeHash(id, code),
+    p_salt: randomBytes(16).toString('hex'),
   });
   if (error) return 'failed';
   return data === true || 'step_up_invalid';

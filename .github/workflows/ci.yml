@@ -4785,7 +4785,7 @@ jobs:
           test -f lib/__tests__/own-number-step-up-568-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_m568_test
           npx vitest run lib/__tests__/own-number-step-up-568-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-step-up.json
-          node -e "const r=require('./own-number-step-up.json');if(r.numTotalTests!==119||r.numPassedTests!==119||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 119 passed, 0 skipped');process.exit(1)}console.log('M568 own-number emailed code proof: 119 passed, 0 skipped')"
+          node -e "const r=require('./own-number-step-up.json');if(r.numTotalTests!==144||r.numPassedTests!==144||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 144 passed, 0 skipped');process.exit(1)}console.log('M568 own-number emailed code proof: 144 passed, 0 skipped')"
       - name: "Own-number notice email route on a real database (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
