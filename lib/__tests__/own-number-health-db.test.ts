@@ -100,6 +100,8 @@ function database(url: string) {
       update: (row: Row) => { kind = 'update'; set = Object.entries(row).map(([k, v]) => `${k} = ${val(v)}`).join(', '); return b; },
       insert: (row: Row) => { kind = 'insert'; set = `(${Object.keys(row).join(',')}) VALUES (${Object.values(row).map(val).join(',')})`; return b; },
       eq: (c: string, v: unknown) => { where.push(`${c} = ${p(v)}`); return b; },
+      gt: (c: string, v: unknown) => { where.push(`${c} > ${p(v)}`); return b; },
+      gte: (c: string, v: unknown) => { where.push(`${c} >= ${p(v)}`); return b; },
       lte: (c: string, v: unknown) => { where.push(`${c} <= ${p(v)}`); return b; },
       in: (c: string, v: unknown[]) => { where.push(`${c} = ANY (${p(v)})`); return b; },
       not: (c: string) => { where.push(`${c} IS NOT NULL`); return b; },
@@ -198,6 +200,7 @@ describe('with M565', () => {
     m.service = db.service;
     await q(`UPDATE whatsapp_channels SET is_active = false`);
     await q('DELETE FROM own_number_health');
+    await q('DELETE FROM own_number_counters');
   });
   const health = async (id: string) => (await q('SELECT * FROM own_number_health WHERE channel_id = $1', [id]))[0];
   const channelRow = async (id: string) => (await q('SELECT * FROM whatsapp_channels WHERE id = $1', [id]))[0];
@@ -271,7 +274,7 @@ describe('with M565', () => {
       const shop = await makeShop();
       await makeChannel({ business_id: shop.id, connection_method: 'waaiio_hosted' });
       const out = await runJob();
-      expect(out.body.own_numbers).toEqual({ numbers: 0, checked: 0, blocked: 0, cleared: 0, unknown: 0, failed: 0, complete: true });
+      expect(out.body.own_numbers).toEqual({ numbers: 0, checked: 0, blocked: 0, cleared: 0, unknown: 0, failed: 0, complete: true, waaiio_side: false });
       expect(m.sql).toHaveLength(2);
       expect(calls).toEqual([]);
     });
@@ -354,6 +357,8 @@ describe('with M565', () => {
       vi.stubEnv('TOKEN_ENCRYPTION_KEY', '');
       try { await runJob(); } finally { vi.stubEnv('TOKEN_ENCRYPTION_KEY', 'ab'.repeat(32)); }
       expect(await health(channel.id)).toBeUndefined();
+      expect(m.mail.map(x => x.to)).toEqual(['support@waaiio.com']);
+      expect(m.mail[0].html).toContain('encryption_setting: 1');
     });
 
     it('works again: cleared by the next check, page open again', async () => {
@@ -435,6 +440,61 @@ describe('with M565', () => {
       expect(m.reports.filter(r => r.ctx.op === 'own_number_blocked')).toHaveLength(2);
     });
 
+    it('more than one page: every number is checked once', async () => {
+      const list = await Promise.all(Array.from({ length: 205 }, () => ownShop()));
+      const broken = list[7].channel;
+      meta.phone = c => c.path.includes(broken.phone_number_id) ? metaError(190) : Response.json({ id: 'x', status: 'CONNECTED' });
+      expect((await runJob()).body.own_numbers).toMatchObject({ numbers: 205, checked: 205, blocked: 1, failed: 0, complete: true });
+      expect(new Set(did('phone').map(c => c.path)).size).toBe(205);
+      expect(did('phone')).toHaveLength(205);
+      expect((await health(broken.id)).status).toBe('blocked');
+      expect(await q('SELECT count(*)::int AS n FROM own_number_health')).toEqual([{ n: 205 }]);
+      // The records of every page are read too.
+      await q(`UPDATE own_number_health SET status = 'blocked', reason_code = 'key_ended'`);
+      meta.phone = () => Response.json({ id: 'x', status: 'CONNECTED' });
+      expect((await runJob()).body.own_numbers).toMatchObject({ cleared: 205 });
+    });
+
+    it('exactly one page', async () => {
+      await Promise.all(Array.from({ length: 100 }, () => ownShop()));
+      expect((await runJob()).body.own_numbers).toMatchObject({ numbers: 100, checked: 100, complete: true });
+    });
+
+    it('slow key renewals stop in time: the rest is reported and left for tomorrow, own numbers are checked', async () => {
+      const { channel } = await ownShop();
+      const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+      const list: Row[] = [];
+      for (const days of [3, 1, 2]) list.push(await makeChannel({ channel_type: 'shared', connection_method: 'shared', meta_token_expires_at: at(days) }));
+      const real = Date.now;
+      let moved = 0;
+      Date.now = () => real() + moved;
+      try {
+        meta.exchange = () => { moved += 70_000; return Response.json({ access_token: 'EAAnew', expires_in: 5184000 }); };
+        const out = await runJob();
+        expect(out.body).toMatchObject({ ok: true, processed: 2, refreshed: 2, errors: 0, skipped: 1, own_numbers: { checked: 1, complete: true } });
+      } finally { Date.now = real; }
+      // The ones that end first went first.
+      expect(await Promise.all(list.map(async c => decryptToken((await channelRow(c.id)).meta_access_token) === 'EAAnew'))).toEqual([false, true, true]);
+      expect(m.reports.map(r => r.message)).toEqual(['meta keys not renewed in time']);
+      expect((await health(channel.id)).status).toBe('ok');
+    });
+
+    it('slow answers from Meta: what was not reached is reported, what was is written', async () => {
+      await Promise.all(Array.from({ length: 12 }, () => ownShop()));
+      const real = Date.now;
+      let moved = 0;
+      Date.now = () => real() + moved;
+      try {
+        meta.apps = () => { moved += 13_000; return APPS_OK(); };
+        const { own_numbers } = (await runJob()).body;
+        expect(own_numbers).toMatchObject({ numbers: 12, complete: false, waaiio_side: false });
+        expect(own_numbers.checked).toBeGreaterThanOrEqual(5);
+        expect(own_numbers.checked).toBeLessThan(12);
+        expect(await q('SELECT count(*)::int AS n FROM own_number_health')).toEqual([{ n: own_numbers.checked }]);
+      } finally { Date.now = real; }
+      expect(m.reports.map(r => r.message)).toEqual(['own number check did not finish']);
+    });
+
     it('a row without a shop is not checked', async () => {
       await makeChannel({ business_id: null });
       expect((await runJob()).body.own_numbers).toMatchObject({ numbers: 0 });
@@ -443,8 +503,166 @@ describe('with M565', () => {
     it('one broken number does not stop the others', async () => {
       const a = await ownShop(), b = await ownShop();
       m.before = async sql => { if (sql.startsWith('INSERT INTO own_number_health')) { m.before = null; throw new Error('database away'); } };
-      expect((await runJob()).body.own_numbers).toMatchObject({ numbers: 2, checked: 1, failed: 1 });
+      expect((await runJob()).body.own_numbers).toMatchObject({ numbers: 2, checked: 2, failed: 1 });
       expect([await health(a.channel.id), await health(b.channel.id)].filter(Boolean)).toHaveLength(1);
+    });
+  });
+
+  describe('many at once: Waaiio\'s side', () => {
+    const shops = (n: number) => Promise.all(Array.from({ length: n }, () => ownShop()));
+    /** The first `n` fail for the given reason, the others work. */
+    const break_ = (list: { channel: Row }[], n: number, answer: () => Response = () => metaError(190)) => {
+      const bad = new Set(list.slice(0, n).map(s => s.channel.phone_number_id));
+      meta.phone = c => bad.has(c.path.split('/').pop()) ? answer() : Response.json({ id: 'x', status: 'CONNECTED' });
+    };
+    const rows = () => q('SELECT * FROM own_number_health ORDER BY channel_id');
+    const onlyWaaiio = (checked: number, counts: string) => {
+      expect(m.mail.map(x => [x.to, x.subject])).toEqual([['support@waaiio.com', 'Several shops’ own WhatsApp numbers are failing']]);
+      expect(m.mail[0].html).toContain(`Checked today: ${checked}. ${counts}.`);
+      expect(m.mail[0].html).not.toMatch(/Ada|[0-9a-f]{8}-|\d{6}/);
+      expect(m.reports.filter(r => r.ctx.op === 'own_number_daily_check')).toHaveLength(1);
+      expect(m.reports.filter(r => r.ctx.op === 'own_number_blocked')).toEqual([]);
+    };
+
+    it.each([[2, 2], [3, 2], [4, 2], [5, 3], [6, 3], [7, 4], [8, 4], [12, 4], [16, 5]])('%s shops, %s fail: only Waaiio is told, nothing is written, all were checked', async (n, bad) => {
+      const list = await shops(n);
+      break_(list, bad);
+      expect((await runJob()).body.own_numbers).toMatchObject({ numbers: n, checked: n, waaiio_side: true, blocked: 0, complete: true, failed: 0 });
+      expect(await rows()).toEqual([]);
+      onlyWaaiio(n, `key_ended: ${bad}`);
+      for (const s of list) expect((await open(s.shop.code)).status).toBe(302);
+    });
+    it.each([[1, 1], [5, 2], [7, 3], [12, 3], [16, 4]])('%s shops, %s fail: marked and emailed as before', async (n, bad) => {
+      const list = await shops(n);
+      break_(list, bad);
+      expect((await runJob()).body.own_numbers).toMatchObject({ checked: n, waaiio_side: false, blocked: bad });
+      expect((await rows()).filter(r => r.status === 'blocked')).toHaveLength(bad);
+      expect(m.mail).toHaveLength(2 * bad);
+    });
+    it('two unreadable keys among many, or our app refused for two: Waaiio', async () => {
+      const list = await shops(12);
+      for (const s of list.slice(0, 2)) await q('UPDATE whatsapp_channels SET meta_access_token = $2 WHERE id = $1', [s.channel.id, `${'aa'.repeat(12)}:${'bb'.repeat(16)}:cc`]);
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: true });
+      onlyWaaiio(12, 'key_unreadable: 2');
+      for (const s of list.slice(0, 2)) await q('UPDATE whatsapp_channels SET meta_access_token = $2 WHERE id = $1', [s.channel.id, s.channel.meta_access_token]);
+      for (const code of [3, 101]) {
+        Object.assign(m, { mail: [], reports: [] });
+        break_(list, 2, () => metaError(code));
+        expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: true });
+        onlyWaaiio(12, 'app_refused: 2');
+      }
+      expect(await rows()).toEqual([]);
+    });
+    it('one unreadable key, or our app refused once: not enough', async () => {
+      const list = await shops(8);
+      await q('UPDATE whatsapp_channels SET meta_access_token = $2 WHERE id = $1', [list[0].channel.id, 'EAAplain']);
+      meta.phone = c => c.path.includes(list[1].channel.phone_number_id) ? metaError(101) : Response.json({ id: 'x', status: 'CONNECTED' });
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: false, blocked: 1, unknown: 1 });
+      expect(await health(list[1].channel.id)).toBeUndefined();
+    });
+    it('that day nothing is cleared and no expiry or older block is emailed', async () => {
+      const list = await shops(4);
+      await block(list[3].channel);
+      await q(`UPDATE whatsapp_channels SET meta_token_expires_at = now() + interval '5 days' WHERE id = $1`, [list[2].channel.id]);
+      const before = await rows();
+      break_(list, 2);
+      await runJob();
+      expect(await rows()).toEqual(before);
+      onlyWaaiio(4, 'key_ended: 2');
+      // Mended at Waaiio: the next day everything is done.
+      m.mail = [];
+      break_(list, 0);
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: false, cleared: 1 });
+      expect(m.mail.map(x => x.to)).toEqual([list[2].shop.email]);
+    });
+    it('shops already blocked count on neither side', async () => {
+      const list = await shops(3);
+      await block(list[0].channel); await block(list[1].channel);
+      break_(list, 3);
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: false });
+      expect((await health(list[2].channel.id)).status).toBe('blocked');
+    });
+    it('unclear answers do not hide that all clear ones failed', async () => {
+      const list = await shops(5);
+      const bad = list.slice(0, 2).map(s => s.channel.phone_number_id);
+      meta.phone = c => bad.some(id => c.path.includes(id)) ? metaError(190) : metaError(4);
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: true });
+    });
+    it('unclear answers count on neither side', async () => {
+      const list = await shops(6);
+      meta.phone = c => c.path.includes(list[0].channel.phone_number_id) ? metaError(190) : metaError(4);
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: false, blocked: 1, unknown: 5 });
+    });
+    it('the alert refused by the mail provider is reported; still no owner email', async () => {
+      const list = await shops(2);
+      break_(list, 2);
+      m.mailOk = () => false;
+      expect((await runJob()).body.own_numbers).toMatchObject({ waaiio_side: true, failed: 1 });
+      expect(new Set(m.mail.map(x => x.to))).toEqual(new Set(['support@waaiio.com']));
+      expect(m.reports.some(r => r.message === 'own number alert not sent')).toBe(true);
+      expect(await rows()).toEqual([]);
+    });
+
+    const failSends = async (list: { shop: { id: string } }[]) => {
+      meta.send = () => metaError(131031);
+      for (const s of list) for (let i = 1; i <= 3; i++) await send(s.shop.id, `+23480200000${i}`).catch(() => {});
+    };
+    it('live sends: three shops in 24 hours are marked; a fourth takes those marks back and tells Waaiio once', async () => {
+      const list = await shops(6);
+      await failSends(list.slice(0, 3));
+      expect((await rows()).map(r => r.status)).toEqual(['blocked', 'blocked', 'blocked']);
+      expect(m.mail).toEqual([]);
+      await failSends(list.slice(3));
+      expect((await rows()).filter(r => r.status === 'blocked')).toEqual([]);
+      expect(m.mail.map(x => x.to)).toEqual(['support@waaiio.com']);
+      expect(m.mail[0].html).toContain('Found while sending. sends_failing: 4.');
+      expect(m.mail[0].html).not.toMatch(/Ada|[0-9a-f]{8}-|\d{6}/);
+      for (const s of list) expect((await open(s.shop.code)).status).toBe(302);
+      m.mail = [];
+      meta.send = () => Response.json({ messages: [{ id: 'x' }] });
+      await runJob();
+      expect(m.mail).toEqual([]);
+    });
+    it('taking marks back leaves other and older blocks alone', async () => {
+      const list = await shops(6);
+      await block(list[4].channel, 'key_ended', '1 hour');
+      await block(list[5].channel, 'sends_failing', '2 days');
+      await failSends(list.slice(0, 4));
+      expect((await rows()).filter(r => r.status === 'blocked').map(r => r.channel_id).sort()).toEqual([list[4].channel.id, list[5].channel.id].sort());
+    });
+    it('many customers of one shop at the same moment use one place only', async () => {
+      const list = await shops(3);
+      meta.send = () => metaError(131031);
+      await Promise.all(Array.from({ length: 12 }, (_, i) => send(list[0].shop.id, `+2348030000${100 + i}`).catch(() => {})));
+      expect((await health(list[0].channel.id)).status).toBe('blocked');
+      await failSends(list.slice(1));
+      expect((await rows()).filter(r => r.status === 'blocked')).toHaveLength(3);
+      expect(m.mail).toEqual([]);
+    });
+  });
+
+  describe('missing app settings', () => {
+    const without = async (name: string) => {
+      const value = process.env[name]!;
+      vi.stubEnv(name, '');
+      try { return await runJob(); } finally { vi.stubEnv(name, value); }
+    };
+    it('no secret: still 500 and reported, no key exchanged, own numbers checked', async () => {
+      const { channel } = await ownShop();
+      await makeChannel({ channel_type: 'shared', connection_method: 'shared', meta_token_expires_at: new Date(Date.now() + DAY).toISOString() });
+      const out = await without('META_APP_SECRET');
+      expect(out.status).toBe(500);
+      expect(out.body).toMatchObject({ ok: false, error: 'Meta app credentials not configured', own_numbers: { checked: 1, complete: true } });
+      expect(did('exchange')).toEqual([]);
+      expect((await health(channel.id)).status).toBe('ok');
+      expect(m.reports.map(r => r.message)).toEqual(['meta app credentials missing']);
+    });
+    it('no app id: 500 and reported, nothing else', async () => {
+      await ownShop();
+      const out = await without('NEXT_PUBLIC_META_APP_ID');
+      expect([out.status, out.body]).toEqual([500, { ok: false, error: 'Meta app credentials not configured' }]);
+      expect([calls, m.sql]).toEqual([[], []]);
+      expect(m.reports.map(r => r.message)).toEqual(['meta app credentials missing']);
     });
   });
 

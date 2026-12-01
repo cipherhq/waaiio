@@ -9,7 +9,7 @@ import { reportFailure } from '@/lib/observability/report-failure';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 /**
  * GET /api/cron/refresh-meta-tokens
@@ -21,16 +21,17 @@ export const maxDuration = 60;
  * long-lived tokens using the fb_exchange_token grant type.
  *
  * Own numbers (Embedded Signup) are never exchanged here: only their owner's Reconnect replaces that key.
- * They get the daily check instead (own-number-health-check.ts), in whatever time is left.
+ * They get the daily check instead (own-number-health-check.ts).
  */
 /** The opposite of isOwnNumber(). `neq` alone would drop rows without a method. */
 const NOT_OWN_NUMBER = 'connection_method.is.null,connection_method.neq.embedded_signup,channel_type.eq.shared';
-const CHECK_STOPS_AFTER_MS = 25_000;
+/** Key renewal starts nothing new after this, so the own-number check always gets its time. */
+const RENEW_FOR_MS = 120_000;
+const NOT_CONFIGURED = { ok: false, error: 'Meta app credentials not configured' };
 
 export async function GET(request: NextRequest) {
   const authError = verifyCronAuth(request);
   if (authError) return authError;
-  const startedAt = Date.now();
 
   const appId = process.env.NEXT_PUBLIC_META_APP_ID;
   const appSecret = process.env.META_APP_SECRET;
@@ -38,15 +39,13 @@ export async function GET(request: NextRequest) {
   if (!appId || !appSecret) {
     logger.error('[refresh-meta-tokens] META_APP_ID or META_APP_SECRET not configured');
     reportFailure(new Error('meta app credentials missing'), { area: 'cron', op: 'config', job: 'refresh-meta-tokens' });
-    return NextResponse.json(
-      { ok: false, error: 'Meta app credentials not configured' },
-      { status: 500 }
-    );
+    if (!appId) return NextResponse.json(NOT_CONFIGURED, { status: 500 });
   }
 
   const supabase = createServiceClient();
-  const { status, body } = await refreshKeys(supabase, appId, appSecret);
-  const own_numbers = await checkOwnNumbers(supabase, appId, startedAt + CHECK_STOPS_AFTER_MS);
+  // The own-number check needs the app id only.
+  const { status, body } = appSecret ? await refreshKeys(supabase, appId, appSecret) : { status: 500, body: NOT_CONFIGURED };
+  const own_numbers = await checkOwnNumbers(supabase, appId);
   return NextResponse.json({ ...body, own_numbers }, { status });
 }
 
@@ -63,7 +62,8 @@ async function refreshKeys(supabase: ReturnType<typeof createServiceClient>, app
     .eq('is_active', true)
     .or(NOT_OWN_NUMBER)
     .not('meta_access_token', 'is', null)
-    .lte('meta_token_expires_at', cutoff.toISOString());
+    .lte('meta_token_expires_at', cutoff.toISOString())
+    .order('meta_token_expires_at');
 
   if (queryError) {
     logger.error('[refresh-meta-tokens] Failed to query channels', { error: queryError.message });
@@ -73,14 +73,21 @@ async function refreshKeys(supabase: ReturnType<typeof createServiceClient>, app
 
   if (!channels || channels.length === 0) {
     logger.info('[refresh-meta-tokens] No tokens need refreshing');
-    return { status: 200, body: { ok: true, processed: 0, refreshed: 0, errors: 0 } };
+    return { status: 200, body: { ok: true, processed: 0, refreshed: 0, errors: 0, skipped: 0 } };
   }
 
   let refreshed = 0;
   let errors = 0;
+  let skipped = 0;
+  const stopAt = Date.now() + RENEW_FOR_MS;
 
   // Process sequentially to respect Meta's rate limits (~200 calls/hour)
-  for (const channel of channels) {
+  for (const [i, channel] of channels.entries()) {
+    if (Date.now() >= stopAt) {
+      skipped = channels.length - i;
+      reportFailure(new Error('meta keys not renewed in time'), { area: 'cron', op: 'renewal_out_of_time', job: 'refresh-meta-tokens' });
+      break;
+    }
     try {
       // Decrypt the existing token
       const currentToken = decryptToken(channel.meta_access_token);
@@ -178,10 +185,11 @@ async function refreshKeys(supabase: ReturnType<typeof createServiceClient>, app
   }
 
   logger.info('[refresh-meta-tokens] Completed', {
-    processed: channels.length,
+    processed: channels.length - skipped,
     refreshed,
     errors,
+    skipped,
   });
 
-  return { status: 200, body: { ok: true, processed: channels.length, refreshed, errors } };
+  return { status: 200, body: { ok: true, processed: channels.length - skipped, refreshed, errors, skipped } };
 }

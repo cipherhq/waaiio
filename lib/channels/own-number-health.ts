@@ -12,6 +12,8 @@ import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 
 export const SENDS_FAILING = 'sends_failing';
+/** More shops than this in 24 hours is not their doing (see own-number-waaiio-side.ts). */
+const SHOPS_PER_DAY = 3;
 
 /** Meta codes that mean Waaiio may no longer act for the account or number, whoever the customer is:
  * permission (10, 200-299, 131005), key ended (190), policy block or locked account (368, 131031),
@@ -83,9 +85,20 @@ export async function markBlocked(db: SupabaseClient, found: Found, known: Healt
   return true;
 }
 
+/** One shop too many: the last day's marks from failing sends are taken back and only Waaiio is told, once a day. */
+async function holdSendBlocks(db: SupabaseClient, take: (key: string, limit: number) => Promise<boolean>): Promise<void> {
+  const now = new Date();
+  const { data, error } = await db.from('own_number_health').update({ status: 'ok', reason_code: null, since: now.toISOString(), updated_at: now.toISOString() })
+    .eq('status', 'blocked').eq('reason_code', SENDS_FAILING).gte('since', new Date(now.getTime() - 86_400_000).toISOString()).select('channel_id');
+  if (error) throw error;
+  if (!await take('own_number:send_blocks_alert', 1)) return;
+  const { alertWaaiioSide } = await import('@/lib/channels/own-number-waaiio-side');
+  await alertWaaiioSide('live_sends', null, Array(data.length + 1).fill(SENDS_FAILING));
+}
+
 /**
  * A send on an own number failed. Three different customers in 24 hours, on the same key, with a permanent
- * code: blocked. Counted in own_number_take, so every server shares the count; its keys hold no phone.
+ * code: blocked, for at most SHOPS_PER_DAY shops. Counted in own_number_take, so every server shares the count; its keys hold no phone.
  * Nothing is read unless the code is permanent. Never throws; without M565 it does nothing.
  */
 export async function noteOwnNumberSendFailure(db: SupabaseClient, f: { channelId: string; storedKey: string; phone: string; error: unknown }): Promise<void> {
@@ -113,6 +126,8 @@ export async function noteOwnNumberSendFailure(db: SupabaseClient, f: { channelI
     const customer = createHmac('sha256', f.storedKey).update(f.phone.replace(/\D/g, '')).digest('hex').slice(0, 32);
     if (!await take(`${total}:${customer}`, 1)) return; // this customer is counted already
     if (await take(total, 2)) return; // first or second customer
+    if (!await take(`${total}:block`, 1)) return; // another customer of this shop is marking it
+    if (!await take('own_number:send_blocks', SHOPS_PER_DAY)) { await holdSendBlocks(db, take); return; }
     await markBlocked(db, { channelId: f.channelId, businessId: channel.data.business_id, storedKey: f.storedKey, reason: SENDS_FAILING }, known);
   } catch (err) {
     logger.warn('[OWN-NUMBER] send failure could not be counted', { channelId: f.channelId, code: (err as { code?: string })?.code });

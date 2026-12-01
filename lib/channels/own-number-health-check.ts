@@ -2,24 +2,29 @@
  * Own number: the daily check (plan r5, section 7). Server only. Never throws.
  * Asks Meta with the shop's own key whether the number can be read and Waaiio is still subscribed, writes
  * own_number_health, and emails the owner and Waaiio. Only a clear "no" from Meta blocks; a timeout, a limit
- * or anything unclear changes nothing. No own number: one read. No M565: nothing.
+ * or anything unclear changes nothing. Meta is asked about every number first; if it looks like Waaiio's
+ * fault, nothing is written and only Waaiio is told (own-number-waaiio-side.ts). No own number: one read. No M565: nothing.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/auth/signin-pause-notice';
-import { channelAccessToken, isOwnNumber } from '@/lib/channels/channel-key';
+import { channelAccessToken } from '@/lib/channels/channel-key';
 import { isPermanentMetaCode, markBlocked, readHealth, SENDS_FAILING, type HealthRow } from '@/lib/channels/own-number-health';
 import { noticeEmailAccepted } from '@/lib/channels/own-number-notice';
+import { alertWaaiioSide, looksWaaiioSide, WAAIIO_ALERT_EMAIL } from '@/lib/channels/own-number-waaiio-side';
 import { esc } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 
-const MOST = 500;
+const PAGE = 100;
+const NO_ID = '00000000-0000-0000-0000-000000000000';
 const TOGETHER = 5;
 const DAY_MS = 86_400_000;
 /** Sends must have been quiet this long before the daily check clears a block that failing sends raised. */
 const QUIET_MS = 20 * 3_600_000;
-const WAAIIO_ALERT_EMAIL = 'support@waaiio.com';
+/** From the start of the check, asking Meta and then writing and emailing start nothing new after this. */
+const ASK_UNTIL_MS = 60_000;
+const WRITE_UNTIL_MS = 100_000;
 const SENT = 'own_number_health_notice_sent';
 /** Meta's phone status: the number can no longer send. Others (flagged, restricted, rate limited) still can. */
 const DEAD_STATUS = new Set(['BANNED', 'DELETED', 'DISCONNECTED', 'MIGRATED']);
@@ -28,8 +33,8 @@ interface Channel {
   id: string; business_id: string; phone_number: string | null; phone_number_id: string | null; waba_id: string | null;
   channel_type: string; connection_method: string; meta_access_token: string | null; meta_token_expires_at: string | null;
 }
-type Verdict = { is: 'ok'; connected: boolean } | { is: 'blocked'; reason: string } | { is: 'unknown' };
-export interface OwnNumberCheck { numbers: number; checked: number; blocked: number; cleared: number; unknown: number; failed: number; complete: boolean }
+type Verdict = { is: 'ok'; connected: boolean } | { is: 'blocked'; reason: string } | { is: 'unknown'; ours?: 'app_refused' | 'encryption_setting' };
+export interface OwnNumberCheck { numbers: number; checked: number; blocked: number; cleared: number; unknown: number; failed: number; complete: boolean; waaiio_side: boolean }
 
 const UNKNOWN: Verdict = { is: 'unknown' };
 
@@ -41,6 +46,8 @@ async function askMeta(path: string, key: string): Promise<{ body?: Record<strin
     const body = await res.json();
     if (res.ok && !body?.error) return { body };
     const code = body?.error?.code as number | undefined;
+    // Meta's answer is about our app (no capability, cannot validate it), so about no shop.
+    if (code === 3 || code === 101) return { verdict: { is: 'unknown', ours: 'app_refused' } };
     if (code === 190) return { verdict: { is: 'blocked', reason: 'key_ended' } };
     // 100/33: Meta says the object does not exist for this key. Another 100 is a bad request of ours.
     if (isPermanentMetaCode(code) || (code === 100 && body.error.error_subcode === 33)) return { verdict: { is: 'blocked', reason: 'access_lost' } };
@@ -52,7 +59,7 @@ async function judge(channel: Channel, appId: string): Promise<Verdict> {
   const key = channelAccessToken(channel);
   if (!key) {
     // With a broken encryption setting on our side every key is unreadable: not the shop's fault.
-    if (channel.meta_access_token && !/^[0-9a-f]{64}$/i.test(process.env.TOKEN_ENCRYPTION_KEY ?? '')) return UNKNOWN;
+    if (channel.meta_access_token && !/^[0-9a-f]{64}$/i.test(process.env.TOKEN_ENCRYPTION_KEY ?? '')) return { is: 'unknown', ours: 'encryption_setting' };
     return { is: 'blocked', reason: channel.meta_access_token ? 'key_unreadable' : 'key_missing' };
   }
   if (!channel.phone_number_id || !channel.waba_id) return UNKNOWN;
@@ -93,7 +100,7 @@ async function record(db: SupabaseClient, channel: Channel, verdict: Verdict, kn
   return (await readHealth(db, [channel.id])).get(channel.id);
 }
 
-// ── Emails (drafts: own-number-s3-words.md) ──
+// ── Emails (approved by the Owner, 2026-12-01) ──
 
 const p = (text: string) => `<p>${text}</p>`;
 const blockedEmail = (shop: string, last4: string) => ({
@@ -160,37 +167,61 @@ async function notify(db: SupabaseClient, channel: Channel, health: HealthRow | 
   if (failed) throw new Error('own number notice not sent');
 }
 
+/** A few at a time; what is not started in time stays in the list. */
+async function together<T>(list: T[], stopAt: number, work: (item: T) => Promise<void>) {
+  await Promise.all(Array.from({ length: TOGETHER }, async () => {
+    while (list.length && Date.now() < stopAt) await work(list.pop()!);
+  }));
+}
+
 const isMissingTable = (err: unknown) => ['42P01', 'PGRST205'].includes((err as { code?: string })?.code ?? '');
 
-export async function checkOwnNumbers(db: SupabaseClient, appId: string, stopAt: number): Promise<OwnNumberCheck> {
-  const out: OwnNumberCheck = { numbers: 0, checked: 0, blocked: 0, cleared: 0, unknown: 0, failed: 0, complete: false };
+export async function checkOwnNumbers(db: SupabaseClient, appId: string): Promise<OwnNumberCheck> {
+  const startedAt = Date.now();
+  const out: OwnNumberCheck = { numbers: 0, checked: 0, blocked: 0, cleared: 0, unknown: 0, failed: 0, complete: false, waaiio_side: false };
   try {
-    const { data, error } = await db.from('whatsapp_channels')
-      .select('id, business_id, phone_number, phone_number_id, waba_id, channel_type, connection_method, meta_access_token, meta_token_expires_at')
-      .eq('provider', 'meta_cloud').eq('channel_type', 'dedicated').eq('connection_method', 'embedded_signup').eq('is_active', true)
-      .not('business_id', 'is', null).limit(MOST);
-    if (error) throw error;
-    const channels = (data as Channel[]).filter(isOwnNumber);
+    const channels: Channel[] = [];
+    const health = new Map<string, HealthRow>();
+    for (let more = true, after = NO_ID; more;) {
+      const { data, error } = await db.from('whatsapp_channels')
+        .select('id, business_id, phone_number, phone_number_id, waba_id, channel_type, connection_method, meta_access_token, meta_token_expires_at')
+        .eq('provider', 'meta_cloud').eq('channel_type', 'dedicated').eq('connection_method', 'embedded_signup').eq('is_active', true)
+        .not('business_id', 'is', null).gt('id', after).order('id').limit(PAGE);
+      if (error) throw error;
+      const page = data as Channel[];
+      if (page.length) for (const [id, row] of await readHealth(db, page.map(c => c.id))) health.set(id, row);
+      channels.push(...page);
+      more = page.length === PAGE;
+      if (more) after = page[PAGE - 1].id;
+    }
     out.numbers = channels.length;
     if (!channels.length) { out.complete = true; return out; }
-    const health = await readHealth(db, channels.map(c => c.id));
-    // A different order each day, so when a run is cut short it is not always the same numbers.
+    // A different order each day, so when a run is cut short every number still gets its turn.
     const queue = channels.map(c => [Math.random(), c] as const).sort((a, b) => a[0] - b[0]).map(([, c]) => c);
-    const worker = async () => {
-      while (queue.length && Date.now() < stopAt) {
-        const channel = queue.pop()!;
-        try {
-          const now = await record(db, channel, await judge(channel, appId), health.get(channel.id), out);
-          out.checked++;
-          await notify(db, channel, now);
-        } catch (err) {
-          out.failed++;
-          reportFailure(err, { area: 'cron', op: 'own_number_check', job: 'refresh-meta-tokens', businessId: channel.business_id });
-        }
-      }
+    const failure = (err: unknown, channel?: Channel) => {
+      out.failed++;
+      reportFailure(err, { area: 'cron', op: 'own_number_check', job: 'refresh-meta-tokens', businessId: channel?.business_id });
     };
-    await Promise.all(Array.from({ length: TOGETHER }, worker));
-    out.complete = !queue.length && channels.length < MOST;
+    const judged: { channel: Channel; verdict: Verdict }[] = [];
+    await together(queue, startedAt + ASK_UNTIL_MS, async channel => { judged.push({ channel, verdict: await judge(channel, appId) }); });
+    out.checked = judged.length;
+
+    const before = judged.filter(({ channel, verdict }) => verdict.is !== 'unknown' && health.get(channel.id)?.status !== 'blocked');
+    const failing = before.flatMap(({ verdict }) => verdict.is === 'blocked' ? [verdict.reason] : []);
+    const ours = judged.flatMap(({ verdict }) => verdict.is === 'unknown' && verdict.ours ? [verdict.ours] : []);
+    out.waaiio_side = looksWaaiioSide(before.length, failing, ours);
+    if (out.waaiio_side) {
+      if (!await alertWaaiioSide('daily_check', judged.length, [...failing, ...ours])) failure(new Error('own number alert not sent'));
+      judged.length = 0;
+    }
+    await together(judged, startedAt + WRITE_UNTIL_MS, async ({ channel, verdict }) => {
+      try {
+        await notify(db, channel, await record(db, channel, verdict, health.get(channel.id), out));
+      } catch (err) {
+        failure(err, channel);
+      }
+    });
+    out.complete = !queue.length && !judged.length;
     if (!out.complete) throw new Error('own number check did not finish');
   } catch (err) {
     // Before M565 is applied there is nothing to record in.
