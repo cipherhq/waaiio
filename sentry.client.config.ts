@@ -13,6 +13,8 @@ Sentry.init({
   replaysSessionSampleRate: 0,
   replaysOnErrorSampleRate: 0.1,
   environment,
+  // Script that Instagram's iPhone in-app browser adds to the page; our code never uses this bridge.
+  ignoreErrors: [/window\.webkit\.messageHandlers/],
   // Sentry 11 collects more by default. Keep the v10 default (sendDefaultPii off):
   // https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md ("keep the v10 default behavior").
   dataCollection: {
