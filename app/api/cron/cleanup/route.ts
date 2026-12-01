@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/cron-auth';
+import { syncAllNoticeAddresses } from '@/lib/channels/own-number-notice';
+import { reportFailure } from '@/lib/observability/report-failure';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -99,8 +101,16 @@ export async function GET(request: NextRequest) {
     .lt('updated_at', sevenDaysAgo.toISOString())
     .select('id');
 
+  // ── 4. Remove one-time codes that expired over an hour ago (M246) ──
+  const { error: codesError } = await supabase.rpc('cleanup_expired_otp_challenges');
+  if (codesError) reportFailure(codesError, { area: 'cron', op: 'cleanup_expired_codes', job: 'cleanup' });
+
+  // ── 5. Own number: compare every confirmed notice email with the account email (M565) ──
+  const noticeAddresses = await syncAllNoticeAddresses();
+
   return NextResponse.json({
     ok: true,
+    noticeAddresses,
     expiredBookings: expiredBookings?.length || 0,
     ticketsRestored,
     ordersCancelled,

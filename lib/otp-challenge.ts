@@ -8,6 +8,7 @@
  * The `phone_hash` column stores an HMAC of the channel identifier:
  * - channel='email': HMAC of the email address
  * - channel='recurring': HMAC of the phone number
+ * - channel='own_notice': HMAC of the owner id and their account email
  *
  * OTP codes are stored as HMAC hashes, not plaintext.
  *
@@ -20,7 +21,7 @@
 import { createHmac, timingSafeEqual, randomBytes, randomInt } from 'crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 
-export type OtpChannel = 'email' | 'recurring';
+export type OtpChannel = 'email' | 'recurring' | 'own_notice';
 
 const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const MAX_FAILED_ATTEMPTS = 5;
@@ -70,6 +71,8 @@ export { hmacHash as _hmacHash, safeCompare as _safeCompare, MAX_FAILED_ATTEMPTS
 
 export interface OtpVerifyResult {
   valid: boolean;
+  /** The consumed row's id (never the code); only when valid. */
+  id?: string;
   reason?: 'invalid_challenge' | 'expired' | 'consumed' | 'wrong_identifier' | 'wrong_otp' | 'max_attempts' | 'concurrent';
 }
 
@@ -190,7 +193,7 @@ export async function verifyOtpChallenge(
     return { valid: false, reason: 'concurrent' };
   }
 
-  return { valid: true };
+  return { valid: true, id: challenge.id };
 }
 
 /**

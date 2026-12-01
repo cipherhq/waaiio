@@ -1,4 +1,4 @@
-import { ownNumberConnectEnabled } from '@/lib/channels/own-number-connect';
+import { ownNumberConnectEnabled, ownNumberEnvOn } from '@/lib/channels/own-number-connect';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -66,6 +66,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     available: ownNumberConnectEnabled(),
+    email_step: ownNumberEnvOn(),
     active_channel: activeChannel ? {
       id: activeChannel.id,
       phone_number: activeChannel.phone_number,

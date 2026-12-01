@@ -87,7 +87,7 @@ it.each(ENVS)('connection-status reports available:false (own=%s broad=%s)', asy
   stub(own, broad);
   const res = await status(new NextRequest('https://waaiio.test/api/whatsapp/connection-status?business_id=biz-1'));
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ available: false, active_channel: null, candidate: null });
+  expect(await res.json()).toEqual({ available: false, email_step: own === 'true', active_channel: null, candidate: null });
 });
 
 describe('removed routes answer 410 and do nothing', () => {

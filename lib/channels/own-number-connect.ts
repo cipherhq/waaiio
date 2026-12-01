@@ -9,8 +9,14 @@ function ownNumberConnectMode(): OwnNumberConnectMode {
   return 'off';
 }
 
+/** The env half only. Confirming an email needs just this: the mode cannot open for a shop before its
+ * owner has a confirmed email. */
+export function ownNumberEnvOn(): boolean {
+  return process.env.ENABLE_OWN_NUMBER_CONNECT === 'true';
+}
+
 export function ownNumberConnectEnabled(): boolean {
-  return process.env.ENABLE_OWN_NUMBER_CONNECT === 'true' && ownNumberConnectMode() === 'everyone';
+  return ownNumberEnvOn() && ownNumberConnectMode() === 'everyone';
 }
 
 export const OWN_NUMBER_CONNECT_UNAVAILABLE = {

@@ -5,6 +5,7 @@ import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { buildEmbeddedSignupLoginOptions, extractAuthCode, buildDiscoverRequestBody } from '@/lib/whatsapp/embedded-signup-config';
+import { NoticeEmailStep } from '@/components/whatsapp/NoticeEmailStep';
 import { EmbeddedSignupSelection } from '@/components/whatsapp/EmbeddedSignupSelection';
 import type { SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
 
@@ -34,6 +35,10 @@ export default function ConnectWhatsAppPage() {
   const [existingChannel, setExistingChannel] = useState<ExistingChannel | null>(null);
   // Only a successful status call can make this true; a failed call leaves it unavailable.
   const [available, setAvailable] = useState(false);
+  // Shown under "Coming soon" too, so an owner can confirm before connecting opens (Owner, 2026-11-30).
+  const [emailStep, setEmailStep] = useState(false);
+  // The shop owner's email is confirmed first (M565 refuses a first connect without it).
+  const [emailConfirmed, setEmailConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connectedNumber, setConnectedNumber] = useState('');
@@ -65,6 +70,7 @@ export default function ConnectWhatsAppPage() {
         if (!res.ok) { setStep('choose'); return; }
         const data = await res.json();
         setAvailable(data.available === true);
+        setEmailStep(data.email_step === true);
 
         // Store candidate attempt for display in all views
         if (data.candidate) {
@@ -476,6 +482,7 @@ export default function ConnectWhatsAppPage() {
         <p className="text-sm text-gray-600 dark:text-gray-300">
           You can’t connect one yet, so there’s no need to buy a new SIM. Nothing has changed for your shop.
         </p>
+        {emailStep && <NoticeEmailStep onConfirmed={setEmailConfirmed} />}
         <button onClick={() => router.push('/dashboard')} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
           Back to Dashboard
         </button>
@@ -527,8 +534,10 @@ export default function ConnectWhatsAppPage() {
         </div>
       )}
 
+      {step === 'choose' && <NoticeEmailStep onConfirmed={setEmailConfirmed} />}
+
       {/* ── Choose method ── */}
-      {step === 'choose' && (
+      {step === 'choose' && emailConfirmed && (
         <div className="space-y-3">
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="own-number-warning">
             Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.
