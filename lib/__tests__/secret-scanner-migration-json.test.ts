@@ -4,18 +4,12 @@ import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 /**
- * Tests the path-scoped SHA-256 checksum exemption used in secret scanning.
- *
- * The pre-commit hook pipes git diff through scripts/filter-secret-scan-false-positives.mjs
- * which exempts only lines where:
- * 1. The current file is docs/migrations/*.json or docs/migrations/evidence/*.json (path-scoped)
- * 2. The line is a JSON property with key "checksum", "local_checksum", "evidence_digest", "production_evidence_digest", or "repair_evidence_digest"
- * 3. The value is exactly a 64-character lowercase hex string
- *
- * All other files are fully scanned with no exemptions.
+ * Tests the fingerprint (SHA-256) exemptions of scripts/filter-secret-scan-false-positives.mjs,
+ * which the pre-commit hook runs on the staged diff. The list of exemptions is in that script's
+ * header. The hook itself is tested in secret-scan-hook.test.ts.
  */
 
-// The exact regex used in the filter script for exemptions
+// A shorter form of the filter script's checksum exemption (the script allows more keys)
 const EXEMPTION_KEY_REGEX = /^\+\s*"(checksum|local_checksum|evidence_digest|production_evidence_digest|repair_evidence_digest)"\s*:\s*"[0-9a-f]{64}"\s*,?\s*$/;
 const MIGRATION_JSON_PATH = /^docs\/migrations\/(evidence\/)?[^/]+\.json$/;
 
@@ -390,7 +384,7 @@ describe('Secret scanner migration JSON exemption', () => {
 
     it.each([
       'scripts/release-v3/other.json', 'scripts/release-v3/sub/lock.json', 'scripts/release-v3/lock.json.ts',
-      'x/scripts/release-v3/lock.json', 'scripts/release-v3/lockXjson', 'lock.json', 'package.json', 'lib/a.ts',
+      'x/scripts/release-v3/lock.json', 'scripts/release-v3/LOCK.json', 'scripts/release-v3/lockXjson', 'lock.json', 'package.json', 'lib/a.ts',
       'docs/migrations/manifest.json', 'CHANGELOG.md',
     ])('still reports it in %s', file => {
       expect(filter(file, `    "predicted_sha256": "${EXEMPT_CHECKSUM}",`)).toContain(file);
@@ -405,6 +399,8 @@ describe('Secret scanner migration JSON exemption', () => {
 
     it.each([
       ['a Twilio ID alone', `"predicted_sha256": "${FAKE_TWILIO_SID}",`],
+      ['letters that are not hex', `"predicted_sha256": "${EXEMPT_CHECKSUM.slice(0, 63)}g",`],
+      ['a value and a + before it', `"${FAKE_TWILIO_SID}" + "predicted_sha256": "${EXEMPT_CHECKSUM}",`],
       ['63 characters', `"predicted_sha256": "${EXEMPT_CHECKSUM.slice(0, 63)}",`],
       ['65 characters', `"predicted_sha256": "${EXEMPT_CHECKSUM}0",`],
       ['upper case', `"predicted_sha256": "${EXEMPT_CHECKSUM.toUpperCase()}",`],
