@@ -1,0 +1,383 @@
+import { execFileSync, spawnSync } from 'child_process';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join, resolve } from 'path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+/**
+ * Runs the real pre-commit hook and filter script on real `git commit`s in a temporary repository.
+ * Every secret-like value is fake and put together at runtime, so this file passes the scan itself.
+ */
+
+const HOOK = '.husky/pre-commit';
+const FILTER = 'scripts/filter-secret-scan-false-positives.mjs';
+const LOCK = 'scripts/release-v3/lock.json';
+const FAKE = `${'sk'}_${'live'}_abcdef1234567890`;
+const FINGERPRINT = `${'a'}c${'001122334455667788aabbccddeeff00'}112233445566778899aabbccddeeff`;
+const LOCK_LINE = `    "predicted_sha256": "${FINGERPRINT}",\n`;
+
+// No git settings, hooks or repository of the machine that runs the tests.
+const ENV: NodeJS.ProcessEnv = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
+  NODE_ENV: 'test',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+  GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+};
+
+let template: string;
+let repo: string;
+const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, env: ENV, encoding: 'utf-8', stdio: 'pipe' });
+
+function put(path: string, content: string | Buffer) {
+  mkdirSync(dirname(join(repo, path)), { recursive: true });
+  writeFileSync(join(repo, path), content);
+}
+
+/** Stages everything and commits with the hook on. */
+function commit(files: Record<string, string | Buffer> = {}) {
+  for (const [path, content] of Object.entries(files)) put(path, content);
+  git('add', '-A');
+  const r = spawnSync('git', ['commit', '-q', '--allow-empty', '-m', 'x'], { cwd: repo, env: ENV, encoding: 'utf-8' });
+  return { ok: r.status === 0, out: r.stdout + r.stderr };
+}
+
+function expectFound(r: { ok: boolean; out: string }, where: string) {
+  expect(r.out).toContain('Potential secrets detected');
+  expect(r.out).toContain(where);
+  expect(r.ok).toBe(false);
+}
+
+function expectClean(r: { ok: boolean; out: string }) {
+  expect(r.out).toBe('');
+  expect(r.ok).toBe(true);
+}
+
+const tempDir = () => realpathSync(mkdtempSync(join(tmpdir(), 'secret-scan-')));
+
+beforeAll(() => {
+  repo = template = tempDir();
+  git('init', '-q');
+  for (const file of [HOOK, FILTER]) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    copyFileSync(resolve(file), join(repo, file));
+  }
+  put('.gitignore', '.hooks/\n');
+  put('old.txt', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  // the way husky starts the hook
+  mkdirSync(join(repo, '.hooks'));
+  writeFileSync(join(repo, '.hooks/pre-commit'), '#!/usr/bin/env sh\nsh -e .husky/pre-commit "$@"\n', { mode: 0o755 });
+  git('config', 'core.hooksPath', '.hooks');
+});
+
+beforeEach(() => {
+  repo = tempDir();
+  cpSync(template, repo, { recursive: true });
+});
+
+afterAll(() => rmSync(template, { recursive: true, force: true }));
+afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+describe('pre-commit hook: patterns', { timeout: 60_000 }, () => {
+  const a = (n: number) => 'a1B2c3D4e5'.repeat(9).slice(0, n);
+  const hex = 'a1b2c3d4e5f6'.repeat(6);
+  const key = (kind: string, end = '') => `-----${'BEGIN'} ${kind}${'PRIVATE'} KEY${end}-----`;
+  const q = (name: string, rest: string) => name.replace('.', '') + rest;
+  const samples: [string, string][] = [
+    ['live payment key', FAKE],
+    ['test payment key', `${'sk'}_${'test'}_${a(20)}`],
+    ['signed token', `${'eyJ'}hbGci${a(20)}`],
+    ['private key', key('')],
+    ['RSA private key', key('RSA ')],
+    ['EC private key', key('EC ')],
+    ['DSA private key', key('DSA ')],
+    ['OpenSSH private key', key('OPENSSH ')],
+    ['PGP private key block', key('PGP ', ' BLOCK')],
+    ['password, double quotes', q('pass.word', ` = "${a(9)}"`)],
+    ['password, single quotes, no spaces', q('PASS.WORD', `='${a(9)}'`)],
+    ['password, tab', q('pass.word', `\t=\t'${a(9)}'`)],
+    ['passwd', q('pass.wd', ` = '${a(9)}'`)],
+    ['pwd', q('p.wd', ` = '${a(9)}'`)],
+    ['secret_key', q('secret.', `_key = '${a(9)}'`)],
+    ['api_key', q('api.', `_key = '${a(9)}'`)],
+    ['auth_token', q('auth.', `_token = '${a(9)}'`)],
+    ['Bearer', q('Bear.er', ` ${a(24)}`)],
+    ['service role key', `SUPABASE_SERVICE_ROLE_${'KEY'}=${a(9)}`],
+    ['Resend', `${'r'}e_${a(24)}`],
+    ['Twilio', `${'A'}C${hex.slice(0, 32)}`],
+    ['SendGrid', `${'S'}G.${a(22)}.${a(43)}`],
+    ['Google', `${'AIza'}Sy${a(33)}`],
+    ['GitHub ghp', `${'gh'}p_${a(36)}`],
+    ['GitHub gho', `${'gh'}o_${a(36)}`],
+    ['GitHub fine-grained', `${'github'}_pat_${a(24)}`],
+    ['Supabase', `${'sb'}p_${a(40)}`],
+  ];
+
+  it.each([samples.slice(0, 14), samples.slice(14)])('blocks every sample, each in its own file', (...chunk) => {
+    const r = commit(Object.fromEntries(chunk.map(([name, text]) => [`${name}.txt`, `first\nx ${text}\n`])));
+    expect(chunk.filter(([name]) => !r.out.includes(`${name}.txt`)).map(([name]) => name)).toEqual([]);
+    expectFound(r, 'Potential');
+  });
+
+  it('has a sample for each pattern', () => {
+    const list = readFileSync(HOOK, 'utf-8').split('SECRET_PATTERNS=(')[1].split('\n)')[0];
+    const patterns = [...list.matchAll(/^\s*'(.*)'$/gm)].map(m => new RegExp(m[1], 'i'));
+    expect(patterns).toHaveLength(20);
+    for (const p of patterns) expect(samples.filter(([, text]) => p.test(text)).length, p.source).toBeGreaterThan(0);
+    expect(list).not.toContain('[[:');
+  });
+
+  it('lets ordinary code and the hook\'s own pattern list through', () => {
+    expectClean(commit({
+      'a.ts': [
+        'const password = form.get(name);', `const pass${'word'} = '';`, 'if (pwd === other) return;', 'api_key: string;',
+        'headers: { Authorization: `Bearer ${token}` }', 'msg.body.slice(0, 1024)', '# heading', '// TODO later', '++count;', '',
+      ].join('\n'),
+      'copy-of-hook.txt': readFileSync(HOOK),
+    }));
+  });
+
+  it('lets a commit through that only removes a matching line', () => {
+    put('old.txt', `${FAKE}\n`);
+    git('add', '-A');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
+    expectClean(commit({ 'old.txt': 'gone\n' }));
+  });
+});
+
+describe('pre-commit hook: every added line is read', { timeout: 60_000 }, () => {
+  it.each([
+    ['starts with ++', `++ ${FAKE}\n`],
+    ['starts with ++ and a path', `++ b/${FAKE}\n`],
+    ['starts with --', `-- ${FAKE}\n`],
+    ['starts with #', `# ${FAKE}\n`],
+    ['is a TODO comment', `// TODO ${FAKE}\n`],
+    ['is a FIXME comment', `// FIXME ${FAKE}\n`],
+    ['starts with @@', `@@ -1 +1 @@ ${FAKE}\n`],
+    ['follows a line like a hunk header', `@@ -0,0 +1,0 @@\n${FAKE}\n`],
+    ['follows a line like a file start', `diff --git a/x b/x\n${FAKE}\n`],
+    ['starts with a backslash', `\\ No newline at end of file ${FAKE}\n`],
+    ['has a carriage return before it', `x\r${FAKE}\n`],
+    ['ends with CRLF', `x\r\n${FAKE}\r\n`],
+    ['has U+2028 before it', `x\u2028${FAKE}\n`],
+    ['has U+2029 before it', `x\u2029${FAKE}\n`],
+    ['has U+0085 before it', `x\u0085${FAKE}\n`],
+    ['has the text \\c before it', `x \\c ${FAKE}\n`],
+    ['has the text \\n before it', `x \\n${FAKE}\n`],
+    ['comes after a line with the text \\c', `x \\c\n${FAKE}\n`],
+    ['has no newline at the end', `x\n${FAKE}`],
+    ['comes after an empty line', `\n\n${FAKE}\n`],
+    ['comes after many lines', `${'x\n'.repeat(20_000)}${FAKE}\n`],
+    ['has a NUL in the file', Buffer.from(`x\0\n${FAKE}\n`)],
+    ['has NULs inside', Buffer.from(`${FAKE.split('').join('\0')}\n`)],
+    ['is UTF-16 LE', Buffer.from(`\ufeffx\n${FAKE}\n`, 'utf16le')],
+    ['is UTF-16 BE', Buffer.from(`\ufeffx\n${FAKE}\n`, 'utf16le').swap16()],
+    ['has bytes that are not UTF-8', Buffer.concat([Buffer.from([0xff, 0xfe, 0x80]), Buffer.from(`${FAKE}\n`)])],
+  ])('blocks a line that %s', (_, content) => {
+    expectFound(commit({ 'a.txt': content }), 'a.txt');
+  });
+
+  it('shows the whole line, also after a carriage return', () => {
+    const r = commit({ 'a.txt': `x\r${FAKE}\n` });
+    expect(r.out).toContain(`a.txt: +x?${FAKE}`);
+  });
+
+  it('blocks a line added to a renamed file', () => {
+    renameSync(join(repo, 'old.txt'), join(repo, 'new.txt'));
+    expectFound(commit({ 'new.txt': `one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n${FAKE}\n` }), 'new.txt');
+  });
+
+  it('blocks a line in a file that replaces a link', () => {
+    git('rm', '-q', 'old.txt');
+    symlinkSync('x', join(repo, 'old.txt'));
+    expectClean(commit());
+    unlinkSync(join(repo, 'old.txt'));
+    expectFound(commit({ 'old.txt': `${FAKE}\n` }), 'old.txt');
+  });
+
+  it('lets a rename without new lines through', () => {
+    put('old.txt', `one\n${FAKE}\n`);
+    git('add', '-A');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
+    renameSync(join(repo, 'old.txt'), join(repo, 'new.txt'));
+    expectClean(commit());
+  });
+
+  it.each(['-diff', 'binary', '-text', 'diff=hide'])('blocks a line in a file marked "%s"', mark => {
+    git('config', 'diff.hide.textconv', 'true');
+    git('config', 'diff.hide.binary', 'true');
+    git('config', 'diff.hide.command', 'true');
+    expectFound(commit({ '.gitattributes': `*.dat ${mark}\n`, 'a.dat': `${FAKE}\n` }), 'a.dat');
+  });
+
+  it.each([
+    ['color.ui', 'always'], ['diff.noprefix', 'true'], ['diff.mnemonicPrefix', 'true'], ['diff.external', 'true'],
+    ['diff.renames', 'copies'], ['diff.renames', 'false'], ['diff.interHunkContext', '9'], ['diff.relative', 'true'],
+    ['diff.suppressBlankEmpty', 'true'], ['core.quotePath', 'false'], ['diff.dstPrefix', '+++ '],
+  ])('blocks a line with the git setting %s=%s', (name, value) => {
+    put('old.txt', `one\n\n${FAKE}\ntwo\n\nthree\nfour\nfive\nsix\n\nseven\neight ${FAKE}\n`);
+    git('config', name, value);
+    expectFound(commit({ [LOCK]: LOCK_LINE }), 'old.txt');
+  });
+
+  it('reads a diff with blank unchanged lines between changes', () => {
+    expectClean(commit({ 'b.txt': 'a\n\nb\n' }));
+    git('config', 'diff.interHunkContext', '9');
+    git('config', 'diff.suppressBlankEmpty', 'true');
+    expectClean(commit({ 'b.txt': 'c\n\nd\n' }));
+    expectFound(commit({ 'b.txt': `e\n\n${FAKE}\n` }), 'b.txt');
+  });
+
+  it.each(['.husky/other', 'x.husky/a.txt'])('blocks a line in %s alone', path => {
+    expectFound(commit({ [path]: `${FAKE}\n` }), path);
+  });
+
+  it('counts every match and shows twenty', () => {
+    const r = commit({ 'a.txt': `${FAKE}\n`.repeat(3000) });
+    expectFound(r, 'a.txt');
+    expect(r.out).toContain('... and 2980 more matches');
+    expect(r.out.split(FAKE)).toHaveLength(21);
+  });
+});
+
+describe('pre-commit hook: a fingerprint exemption belongs to its own file', { timeout: 60_000 }, () => {
+  const prose = `SHA-256: \`${FINGERPRINT}\`\n`;
+
+  it('still exempts the release lock, migration evidence and labelled fingerprints', () => {
+    expectClean(commit({
+      [LOCK]: `{\n${LOCK_LINE}}\n`,
+      'docs/migrations/manifest.json': `    "checksum": "${FINGERPRINT}",\n`,
+      'docs/migrations/evidence/batch-01.json': `    "154": "${FINGERPRINT}"\r\n`,
+      'changelog/unreleased/2026-12-01-x.md': prose,
+      'CHANGELOG.md': `\n${prose}`,
+    }));
+  });
+
+  it('still exempts it with another change in the same file', () => {
+    commit({ [LOCK]: '{\n  "a": 1,\n  "b": 2,\n  "c": 3\n}\n' });
+    expectClean(commit({ [LOCK]: `{\n${LOCK_LINE}  "a": 1,\n  "b": 4,\n${LOCK_LINE}  "c": 3\n}\n` }));
+  });
+
+  it.each([
+    ['file header', `++ b/${LOCK}`], ['file start', `diff --git a/${LOCK} b/${LOCK}`], ['hunk header', '@@ -0,0 +1,0 @@'],
+  ])('does not read a line like a %s as one', (_, line) => {
+    expectFound(commit({ 'a.txt': `${line}\n++ b/${LOCK}\n${LOCK_LINE}` }), 'a.txt: +');
+  });
+
+  it.each(['\r', '\u2028'])('does not read text after %j as a file header', mark => {
+    expectFound(commit({ 'a.txt': `x${mark}+++ b/${LOCK}${mark}\n${LOCK_LINE}` }), 'a.txt: +');
+  });
+
+  it.each(['scripts/release-v3/lock\u00e9.json', 'scripts/release-v3/lock"x.json', 'scripts/release-v3/lock\t.json', 'z.txt', 'z z.txt'])(
+    'does not carry over to the next file %j', path => {
+      expectFound(commit({ [LOCK]: LOCK_LINE, [path]: LOCK_LINE }), 'Potential');
+    });
+
+  it.each([
+    ['docs/migrations/a b.json', 'checksum'], ['docs/migrations/\u00e9.json', 'checksum'], [`${LOCK}\n`, 'predicted_sha256'],
+  ])('does not cover the file name %j', (path, key) => {
+    expectFound(commit({ [path]: `    "${key}": "${FINGERPRINT}",\n` }), 'Potential');
+  });
+
+  it.each(['diff.noprefix', 'diff.mnemonicPrefix'])('with the git setting %s, covers only its own file', name => {
+    git('config', name, 'true');
+    expectClean(commit({ [LOCK]: LOCK_LINE }));
+    expectFound(commit({ [`b/${LOCK}`]: LOCK_LINE }), `b/${LOCK}`);
+  });
+
+  it('does not follow a file renamed away from an exempt name', () => {
+    expectClean(commit({ [LOCK]: `{\n  "a": 1,\n  "b": 2,\n  "c": 3\n}\n` }));
+    renameSync(join(repo, LOCK), join(repo, 'scripts/release-v3/other.json'));
+    expectFound(commit({ 'scripts/release-v3/other.json': `{\n${LOCK_LINE}  "a": 1,\n  "b": 2,\n  "c": 3\n}\n` }), 'other.json');
+  });
+
+  it.each([
+    ['a carriage return', `    "predicted_sha256": "${FINGERPRINT}",\r${FAKE}\n`],
+    ['U+2028', `    "predicted_sha256": "${FINGERPRINT}",\u2028${FAKE}\n`],
+    ['a NUL', Buffer.from(`    "predicted_sha256": "${FINGERPRINT}"\0,\n`)],
+  ])('does not cover a line with %s', (_, content) => {
+    expectFound(commit({ [LOCK]: content }), LOCK);
+  });
+});
+
+describe('pre-commit hook: .env files', { timeout: 60_000 }, () => {
+  it.each(['.env', 'admin/.env.local', '\u00e9/.env', 'a"b/.env'])('blocks %s', path => {
+    const r = commit({ [path]: 'A=1\n' });
+    expect(r.out).toContain('Attempted to commit .env file(s)');
+    expect(r.ok).toBe(false);
+  });
+
+  it('blocks a file renamed to .env', () => {
+    renameSync(join(repo, 'old.txt'), join(repo, '.env'));
+    const r = commit();
+    expect(r.out).toContain('Attempted to commit .env file(s)');
+    expect(r.ok).toBe(false);
+  });
+
+  it('blocks a .env file that replaces a link', () => {
+    symlinkSync('x', join(repo, '.env'));
+    git('add', '-A');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
+    unlinkSync(join(repo, '.env'));
+    const r = commit({ '.env': 'A=1\n' });
+    expect(r.out).toContain('Attempted to commit .env file(s)');
+    expect(r.ok).toBe(false);
+  });
+
+  it('allows .env.example, and deleting a .env file', () => {
+    expectClean(commit({ '.env.example': 'A=\n' }));
+    put('.env', 'A=1\n');
+    git('add', '-A');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
+    rmSync(join(repo, '.env'));
+    expectClean(commit());
+  });
+});
+
+describe('pre-commit hook: a scan that does not finish blocks the commit', { timeout: 60_000 }, () => {
+  it.each([
+    ['is missing', null], ['throws', 'throw new Error("x")\n'], ['does not parse', '<<<<<<< HEAD\n'],
+    ['stops with an error code', 'process.exit(3)\n'], ['is killed', 'process.kill(process.pid, "SIGKILL")\n'],
+  ])('when the filter %s', (_, script) => {
+    if (script === null) rmSync(join(repo, FILTER));
+    else put(FILTER, script);
+    const r = commit({ 'a.txt': 'x\n' });
+    expect(r.out).toContain('secret scan did not finish');
+    expect(r.ok).toBe(false);
+  });
+
+  it('when git cannot show the changes', () => {
+    const realGit = join(git('--exec-path').trim(), 'git');
+    const shim = `#!/bin/sh\ncase "$*" in *--text*) exit 1;; esac\nexec "${realGit}" "$@"\n`;
+    writeFileSync(join(repo, '.hooks/git'), shim, { mode: 0o755 });
+    writeFileSync(join(repo, '.hooks/pre-commit'), '#!/bin/sh\nPATH="$PWD/.hooks:$PATH" sh -e .husky/pre-commit\n');
+    const r = commit({ 'a.txt': 'x\n' });
+    expect(r.out).toContain('secret scan did not finish');
+    expect(r.ok).toBe(false);
+  });
+
+  it('when a pattern is not valid', () => {
+    put(HOOK, readFileSync(HOOK, 'utf-8').replace("'AC[0-9a-f]{32}'", "'AC([0-9a-f]{32}'"));
+    const r = commit({ 'a.txt': 'x\n' });
+    expect(r.out).toContain('secret scan did not finish');
+    expect(r.ok).toBe(false);
+  });
+
+  it.each([
+    ['ends inside a hunk', '+++ b/a\n@@ -0,0 +1,2 @@\n+x\n'],
+    ['has an unknown line inside a hunk', '+++ b/a\n@@ -0,0 +1 @@\nx\n+x\n'],
+    ['has more removed lines than its header says', '+++ b/a\n@@ -0,0 +1,2 @@\n-x\n+x\n+x\n'],
+    ['is a combined diff', '+++ b/a\n@@@ -1 -1 +1 @@@\n++x\n'],
+    ['shows a file as binary', 'diff --git a/a b/a\nBinary files a/a and b/a differ\n'],
+  ])('filter: error code when the diff %s', (_, diff) => {
+    expect(spawnSync('node', [FILTER, 'zzz'], { input: diff }).status).not.toBe(0);
+  });
+
+  it('gives no advice to skip the hook', () => {
+    expect(commit({ 'a.txt': FAKE }).out).not.toContain('verify');
+    expect(readFileSync(HOOK, 'utf-8')).not.toContain('no-verify');
+  });
+});

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * Filters secret-scanning matches from git diff, applying narrow exemptions
- * for SHA-256 checksum fields in docs/migrations/*.json and docs/migrations/evidence/*.json only.
+ * Finds secret-pattern matches in the added lines of a git diff, with the narrow exemptions below.
  *
  * Usage: git diff --cached -U0 | node scripts/filter-secret-scan-false-positives.mjs <PATTERN>
+ * (.husky/pre-commit holds the patterns and the exact git options.) PATTERN is a JavaScript
+ * regular expression, used without regard to letter case.
  *
- * Reads unified diff from stdin, applies the secret pattern, then exempts
- * only lines where:
+ * Reads unified diff from stdin and applies the secret pattern to every added line. A checksum
+ * line is exempt only where:
  * - The current file is docs/migrations/*.json or docs/migrations/evidence/*.json
  * - The line is a JSON property with key "checksum", "local_checksum", "evidence_digest", "production_evidence_digest", "migration_checksum", "expected_object_digest", or "previous_evidence_sha256"
  * - The value is exactly a 64-character lowercase hexadecimal string
@@ -22,9 +23,9 @@
  * secret embedded alongside a SHA from being silently ignored.
  *
  * Outputs only genuine (non-exempt) matches, one per line, prefixed with filename.
+ * Exit code 0 means the whole diff was read; the caller checks if output is non-empty. Any other
+ * exit code means the scan did not finish, and the caller must treat that as a failure.
  */
-import { createInterface } from 'readline';
-
 const combinedPattern = process.argv[2];
 if (!combinedPattern) {
   process.exit(0);
@@ -41,21 +42,11 @@ const shaProseFileRegex = /^(docs\/(migrations\/(evidence\/)?[^/]+\.(json|md)|MI
 // A line containing a 64-char hex string that looks like a SHA-256 hash (not a key=value secret pattern)
 const sha256InlineRegex = /\b[0-9a-f]{64}\b/;
 
-let currentFile = '';
-const rl = createInterface({ input: process.stdin });
-
-rl.on('line', (line) => {
-  // Track current file from +++ lines
-  if (line.startsWith('+++ b/')) {
-    currentFile = line.slice(6);
-    return;
-  }
-
-  // Only process added lines
-  if (!line.startsWith('+') || line.startsWith('+++')) return;
-
-  // Skip comment lines (same filters as pre-commit)
-  if (/^\+#|^\+\/\/.*TODO|^\+\/\/.*FIXME/.test(line)) return;
+/** Reports one added line (with its leading "+") unless an exemption for this file covers it. */
+function scanLine(raw, file) {
+  // NUL bytes are dropped for matching, so text with NULs between the letters (UTF-16) is read too.
+  const line = raw.replaceAll('\0', '');
+  const currentFile = line === raw ? file : ''; // the file exemptions look at: none for a line with NULs
 
   // Check if line matches a secret pattern
   if (!secretRegex.test(line)) return;
@@ -97,10 +88,56 @@ rl.on('line', (line) => {
     // Otherwise fall through to report as genuine finding
   }
 
-  // Genuine match — output it
-  console.log(`${currentFile}: ${line}`);
-});
+  // Genuine match — output it, with control characters shown as "?" so the whole line is visible
+  console.log(`${file}: ${line.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '?')}`);
+}
 
-rl.on('close', () => {
-  // Exit code 0 — caller checks if output is non-empty
-});
+/**
+ * Reads the diff by its hunk line counts, so what a line is (file header, removed text, added
+ * text) never depends on what the text itself looks like. Lines end at "\n" only, as in git.
+ */
+let currentFile = '';
+let oldLeft = 0;
+let newLeft = 0;
+
+function readLine(line) {
+  if (oldLeft > 0 || newLeft > 0) {
+    if (line.startsWith('+')) {
+      newLeft--;
+      scanLine(line, currentFile);
+    } else if (line.startsWith('-')) {
+      oldLeft--;
+    } else if (line.startsWith(' ') || line === '') {
+      oldLeft--;
+      newLeft--;
+    } else if (!line.startsWith('\\')) {
+      throw new Error('Unexpected line inside a diff hunk');
+    }
+    if (oldLeft < 0 || newLeft < 0) throw new Error('Diff hunk does not match its line counts');
+    return;
+  }
+  const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+  if (hunk) {
+    oldLeft = Number(hunk[1] ?? 1);
+    newLeft = Number(hunk[2] ?? 1);
+  } else if (line.startsWith('+++ ')) {
+    // A name git quotes (special characters) keeps its quotes, so it never equals an exempt path.
+    currentFile = line.startsWith('+++ b/') ? line.slice(6) : line.slice(4);
+  } else if (line.startsWith('+')) {
+    scanLine(line, ''); // not inside a hunk: scanned, no exemption
+  } else if (line.startsWith('@@') || line.startsWith('Binary files ')) {
+    throw new Error('Diff form that cannot be scanned');
+  }
+}
+
+// Any error here ends with a non-zero exit code, which the pre-commit hook treats as a failed scan.
+const chunks = [];
+for await (const chunk of process.stdin) chunks.push(chunk);
+const diff = Buffer.concat(chunks);
+for (let start = 0; start < diff.length; ) {
+  const newline = diff.indexOf(10, start);
+  const end = newline === -1 ? diff.length : newline;
+  readLine(diff.toString('utf8', start, end));
+  start = end + 1;
+}
+if (oldLeft > 0 || newLeft > 0) throw new Error('Diff ends in the middle of a hunk');
