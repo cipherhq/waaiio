@@ -123,6 +123,8 @@ export class BotService {
   private suspensionGated = false;
   /** ai_conversation_config read at most once per business for this inbound message. */
   private readonly aiConfig: AiConfigReader;
+  /** wa_method of a shop this message already read, so a re-entry about a shared shop reads nothing more. */
+  private readonly waMethods = new Map<string, string>();
   private readonly ctx: BotContext;
 
   constructor(
@@ -731,12 +733,13 @@ export class BotService {
               .eq('id', notifiedEntry.id),
             this.supabase
               .from('businesses')
-              .select('name')
+              .select('name, wa_method')
               .eq('id', notifiedEntry.business_id)
               .single(),
             this.getActiveSession(from),
           ]);
 
+          if (biz?.wa_method) this.waMethods.set(notifiedEntry.business_id, biz.wa_method);
           await this.sendText(from, `Great! Let's get you booked at *${biz?.name || 'the business'}*.`);
 
           // Deactivate any existing session and start a new booking flow
@@ -1134,6 +1137,7 @@ export class BotService {
     // chat loaded is checked below, where the shop is read.
     if (preResolvedBusinessId && session && session.id !== sharedConversation?.session?.id
       && (sharedConversation || this.inboundChannel?.channel_type === 'shared')
+      && this.waMethods.get(preResolvedBusinessId) !== 'shared'
       && await this.answerIfShopMoved(from, preResolvedBusinessId)) return;
 
     // ── Location pin (#1072 step 2) ──
@@ -1488,6 +1492,8 @@ export class BotService {
       destinationPhone,
       getProfile,
       handleMessage: this.handleMessage.bind(this),
+      shopMoved: async shop => !!shop.wa_method && shop.wa_method !== 'shared'
+        && (!!sharedConversation || this.inboundChannel?.channel_type === 'shared') && this.answerIfShopMoved(from, shop.id),
     });
     if (globalResult.handled) {
       return;
@@ -1496,8 +1502,12 @@ export class BotService {
     session = globalResult.session;
 
     // Own number: a button or list row from an old message of the shop this customer last chose here.
-    if (sharedConversation?.moved && sharedConversation.businessId && !preResolvedBusinessId && !session?.business_id && (messageType === 'button' || messageType === 'list')
-      && !isNextStepsNavigation(text) && !PLATFORM_TAP.test(text) && await this.answerIfShopMoved(from, sharedConversation.businessId)) return;
+    // A card button names a payment, so its shop is known: another shop's is handled as always, below.
+    const lastChosen = sharedConversation?.moved && !preResolvedBusinessId && !session?.business_id ? sharedConversation.businessId : null;
+    if (lastChosen && (messageType === 'button' || messageType === 'list')
+      && (!_scVerifiedBizId || _scVerifiedBizId === lastChosen)
+      && !isNextStepsNavigation(text) && !PLATFORM_TAP.test(text) && !text.startsWith(STRIPE_PIN_NOT_NOW_PREFIX)
+      && await this.answerIfShopMoved(from, lastChosen)) return;
 
     // Customer updates confirmation taps (typed "updates" / My Account, #591 Q6).
     // Recorded only for the business of the chat the customer is in now; the
@@ -1838,9 +1848,10 @@ export class BotService {
           this.messageSender.bindBusiness?.(bizId);
         }
         const { data: biz } = await this.supabase.from('businesses')
-          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, country_code, is_whitelabel, payment_gateway')
+          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, country_code, is_whitelabel, payment_gateway, wa_method')
           .eq('id', bizId).single();
         if (!biz) return; // Business not found — silently consume
+        if (biz.wa_method) this.waMethods.set(bizId, biz.wa_method);
 
         // FIX #3: Only execute if session exists AND CAS succeeds. No null→BotSession cast.
         if (!session) {
@@ -2826,7 +2837,7 @@ export class BotService {
         });
         if (error || !selected) {
           // The shop connected its own number while this message was being handled.
-          if (!error && await this.answerIfShopMoved(from, businessId)) {
+          if (await this.answerIfShopMoved(from, businessId)) {
             if (newSession) await this.deactivateSession(newSession.id);
             return;
           }

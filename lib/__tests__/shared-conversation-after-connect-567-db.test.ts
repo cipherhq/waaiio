@@ -183,6 +183,13 @@ describe.each(['production', 'staging'] as const)('M567 on a %s-like database', 
     });
   });
 
+  it('a shop with no method recorded does not read as moved', async () => {
+    const shop = await makeShop(), phone = digitsOf(), session = await makeSession(phone, shop.id);
+    await select(phone, session);
+    await q('UPDATE businesses SET wa_method = NULL, assigned_channel_id = NULL WHERE id = $1', [shop.id]);
+    expect(await read(phone)).toMatchObject({ session: null, moved: false });
+  });
+
   describe('after a connect', () => {
     it('the chat that was going on can finish', async () => {
       const { shop, phone, session } = await moved();

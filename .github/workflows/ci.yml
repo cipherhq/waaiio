@@ -4817,7 +4817,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m567_m430_test
           psql -q -v ON_ERROR_STOP=1 -d waaiio_m567_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
           npx vitest run lib/__tests__/shared-conversation-after-connect-567-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=m567.json
-          node -e "const r=require('./m567.json');if(r.numTotalTests!==102||r.numPassedTests!==102||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 102 passed, 0 skipped');process.exit(1)}console.log('M567 chats after a connect: 102 passed, 0 skipped')"
+          node -e "const r=require('./m567.json');if(r.numTotalTests!==104||r.numPassedTests!==104||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 104 passed, 0 skipped');process.exit(1)}console.log('M567 chats after a connect: 104 passed, 0 skipped')"
       - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -4830,7 +4830,7 @@ jobs:
           test -f lib/__tests__/own-number-shared-bot-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_own_number_bot_test
           npx vitest run lib/__tests__/own-number-shared-bot-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-shared-bot.json
-          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==65||r.numPassedTests!==65||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 65 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 65 passed, 0 skipped')"
+          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==112||r.numPassedTests!==112||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 112 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 112 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

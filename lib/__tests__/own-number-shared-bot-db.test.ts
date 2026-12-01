@@ -23,7 +23,8 @@ const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = [])
 const one = async <T>(sql: string, args: unknown[] = []) => Object.values((await q(sql, args))[0] ?? {})[0] as T;
 const log: string[] = [];
 let beforeRpc: (name: string) => Promise<void> = async () => undefined;
-const service = createPgSupabase(pool, log, name => beforeRpc(name));
+let failRead: (table: string, cols: string) => boolean = () => false;
+const service = createPgSupabase(pool, log, name => beforeRpc(name), (table, cols) => failRead(table, cols));
 m.service = service;
 const rpc = async <T>(name: string, args: Record<string, unknown>) => {
   const { data, error } = await service.rpc(name, args);
@@ -118,6 +119,23 @@ async function expectPlatform(phone: string, n = 1) {
   expect(rows).toHaveLength(n);
   for (const row of rows) expect(row).toMatchObject({ business_id: null, attempt_scope: 'platform', channel_id: SHARED.id, financial_disposition: 'pending_authorization', payer: null });
 }
+/** A payment this customer made at this shop. */
+async function paidAt(shop: Shop, from: string): Promise<string> {
+  const booking = randomUUID(), payment = randomUUID(), c = await pool.connect();
+  try {
+    await c.query('SET session_replication_role = replica'); // only these two fixture rows
+    await c.query(`INSERT INTO bookings (id, business_id, user_id, guest_phone, reference_code, date, time, party_size) VALUES ($1, $2, $5, $3, $4, current_date, '10:00', 1)`, [booking, shop.id, `+${from}`, `R${booking.slice(0, 8)}`, randomUUID()]);
+    await c.query(`INSERT INTO payments (id, business_id, booking_id, amount, gateway, status, gateway_reference) VALUES ($1, $2, $3, 100, 'paystack', 'success', $4)`, [payment, shop.id, booking, payment]);
+  } finally { await c.query('SET session_replication_role = origin'); c.release(); }
+  return payment;
+}
+/** Owner's older kind: a dedicated number from before own-number connecting, no connect record. */
+async function olderMoved(shop: Shop): Promise<Channel> {
+  const own = await makeChannel({ channel_type: 'dedicated', business_id: shop.id, connection_method: 'waaiio_hosted' });
+  await q(`UPDATE businesses SET wa_method = 'transfer', assigned_channel_id = $2 WHERE id = $1`, [shop.id, own.id]);
+  return own;
+}
+const setMode = (mode: string) => q(`SELECT private.own_number_set_mode($1, 'test', 'test')`, [mode]);
 const ageReplies = (by: string) => q(`UPDATE own_number_counters SET hits = ARRAY(SELECT h - $1::interval FROM unnest(hits) h) WHERE key LIKE 'moved_reply:%'`, [by]);
 const ageConnect = (shop: Shop, by: string) => q(`UPDATE own_number_audit SET created_at = created_at - $2::interval WHERE business_id = $1 AND action = 'connect'`, [shop.id, by]);
 /** The next reply in this chat: the first choice of the message before. */
@@ -145,7 +163,7 @@ beforeAll(async () => {
   await q(`SELECT private.own_number_set_mode('everyone', 'test', 'test')`);
   [SHARED, SHARED2] = [await makeChannel(), await makeChannel({ country_code: 'US' })];
 });
-beforeEach(() => { sent = []; log.length = 0; beforeRpc = async () => undefined; });
+beforeEach(() => { sent = []; log.length = 0; beforeRpc = async () => undefined; failRead = () => false; });
 afterAll(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); await pool.end(); });
 
 describe('a shop that never moved is served as before', () => {
@@ -160,7 +178,8 @@ describe('a shop that never moved is served as before', () => {
     expect(await replies()).toBe(before);
   });
   it('gains no read: every step makes as many calls as before this change, and none to own-number records', async () => {
-    const shop = await makeShop(), from = customer();
+    const shop = await makeShop();
+    let from = customer();
     const calls: Record<string, number> = {};
     let last: Sent[] = [];
     const settled = () => new Promise(r => setTimeout(r, 100)); // fire-and-forget counters
@@ -180,14 +199,56 @@ describe('a shop that never moved is served as before', () => {
     await step('go back', () => tap(SHARED, from, 'go_back_biz'));
     await step('directory', () => text(SHARED, from, 'directory'));
     await step('name', () => text(SHARED, from, shop.name));
+    // Two open chats, "yes" to a waitlist notice, and a card button while the other shop's chat is the bound one.
+    const other = await makeShop();
+    from = customer();
+    await text(SHARED, from, shop.code);
+    await text(SHARED, from, other.code);
+    await q(`INSERT INTO waitlist_entries (business_id, customer_phone, customer_name, status, notified_at) VALUES ($1, $2, 'Ada', 'notified', now())`, [shop.id, `+${from}`]);
+    await step('waitlist yes', () => text(SHARED, from, 'yes'));
+    await text(SHARED, from, other.code);
+    await q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1 AND business_id = $2`, [from, other.id]);
+    const payment = await paidAt(shop, from);
+    await step('card menu', () => tap(SHARED, from, `savedcard_menu:${payment}`));
     await step('unknown words', () => text(SHARED, customer(), 'NOSUCHSHOPCODE77'));
-    // Counted on origin/main 6a4ce0a7a with this test (the changed app files taken from there).
+    // Counted on main afb7f51df with this test (the changed app files taken from there).
     expect(calls).toEqual({ code: 61, 'next reply': 43, 'mid-flow Hi': 82, 'start over': 51, 'old View Options': 69, 'old My bookings': 27,
-      'go back': 65, directory: 23, name: 66, 'unknown words': 29 });
+      'go back': 65, directory: 23, name: 66, 'waitlist yes': 74, 'card menu': 72, 'unknown words': 29 });
   });
-  it('a shop without an own number, off the shared number, is as before: no reply, no own-number claim', async () => {
-    const shop = await makeShop({ wa_method: 'transfer' }), from = customer();
-    expect(texts(await text(SHARED, from, shop.code)).join()).not.toContain('own WhatsApp number');
+  it.each<[string, (shop: Shop) => Promise<unknown>]>([
+    ['its pointer is the shared number', async shop => q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [shop.id])],
+    ['it has no pointer', async shop => q(`UPDATE businesses SET wa_method = 'own_phone', assigned_channel_id = NULL WHERE id = $1`, [shop.id])],
+    ['its pointer is another shop\'s number', async shop => {
+      const other = await movedShop();
+      await q(`UPDATE businesses SET wa_method = 'transfer', assigned_channel_id = $2 WHERE id = $1`, [shop.id, other.own.id]);
+    }],
+    ['its pointer is nobody\'s dedicated number', async shop => {
+      const loose = await makeChannel({ channel_type: 'dedicated' });
+      await q(`UPDATE businesses SET wa_method = 'transfer', assigned_channel_id = $2 WHERE id = $1`, [shop.id, loose.id]);
+    }],
+  ])('a shop without an own number, off the shared number, keeps today\'s answer: %s', async (_n, change) => {
+    const shop = await makeShop(), from = customer();
+    await change(shop);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([LOOP]);
+  });
+  it('a shop with no method recorded is served as before, whatever its pointer', async () => {
+    const shop = await makeShop(), from = customer();
+    await olderMoved(shop);
+    await q('UPDATE businesses SET wa_method = NULL WHERE id = $1', [shop.id]);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([LOOP]);
+  });
+  it('with both pointers, the first one counts, as in the /m link', async () => {
+    const shop = await makeShop(), from = customer();
+    const dead = await makeChannel({ channel_type: 'dedicated', business_id: shop.id, connection_method: 'waaiio_hosted', is_active: false });
+    await olderMoved(shop);
+    await q('UPDATE businesses SET whatsapp_channel_id = $2 WHERE id = $1', [shop.id, dead.id]);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([movedText(shop)]);
+  });
+  it('an older shop whose working number is in the second pointer gets the reply', async () => {
+    const shop = await makeShop(), from = customer();
+    const own = await olderMoved(shop);
+    await q('UPDATE businesses SET assigned_channel_id = NULL, whatsapp_channel_id = $2 WHERE id = $1', [shop.id, own.id]);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([movedText(shop)]);
   });
 });
 
@@ -279,6 +340,12 @@ describe('a new message about a shop that moved', () => {
     await expectPlatform(from);
     expect(await sessions(from)).toEqual([]);
   });
+  it('the shop\'s channel cannot be read: the same', async () => {
+    const { shop } = await movedShop(), from = customer();
+    failRead = (table, cols) => table === 'whatsapp_channels' && cols.startsWith('channel_type, business_id, is_active');
+    expect(texts(await text(SHARED, from, shop.code))).toEqual(['Business selection is temporarily unavailable. Please try again shortly.']);
+    expect(await sessions(from)).toEqual([]);
+  });
   it('a customer who already chats on the own number keeps that chat', async () => {
     const { shop, own } = await movedShop(), from = customer();
     await text(own, from, 'Hi');
@@ -293,6 +360,32 @@ describe('a new message about a shop that moved', () => {
     const out = texts(await text(SHARED, from, shop.code));
     expect(out).toEqual([movedText(shop)]);
     expect(await shopSessions(from, shop)).toEqual([]);
+  });
+  it('the same race, when the message had picked up the customer\'s own-number chat: that chat stays', async () => {
+    const shop = await makeShop(), from = customer();
+    await text(SHARED2, from, shop.code); // an open chat row of this customer and shop, not bound on SHARED
+    await q(`UPDATE bot_sessions SET is_active = true WHERE whatsapp_number = $1`, [from]);
+    const [chat] = await shopSessions(from, shop);
+    beforeRpc = async name => {
+      if (name !== 'select_shared_conversation') return;
+      beforeRpc = async () => undefined;
+      const own = await connect(shop);
+      await q(`UPDATE bot_sessions SET session_data = jsonb_build_object('_inbound_channel_id', $2::text) WHERE id = $1`, [chat.id, own.id]);
+    };
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([movedText(shop)]);
+    expect((await shopSessions(from, shop)).map(x => x.id)).toEqual([chat.id]);
+  });
+  it('an ordinary shop whose selection really changed meanwhile: today\'s text, and no further checks', async () => {
+    const shop = await makeShop(), from = customer();
+    await text(SHARED, from, (await makeShop()).code);
+    beforeRpc = async name => {
+      if (name !== 'select_shared_conversation') return;
+      beforeRpc = async () => undefined;
+      await q('UPDATE bot_conversation_bindings SET version = version + 1 WHERE whatsapp_number = $1', [from]);
+    };
+    log.length = 0;
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([LOOP]);
+    expect(log.filter(x => x === 'select:blocked_phones')).toHaveLength(1);
   });
   it('a customer unknown to Waaiio learns only the name and the public link', async () => {
     const { shop } = await movedShop(), from = customer();
@@ -383,6 +476,25 @@ describe('a chat that was going on when the shop connected', () => {
     expect(texts(out).join()).not.toMatch(/own WhatsApp number|selection changed/);
     expect(await shopSessions(from, shop)).toHaveLength(1);
   });
+  it('a message held while the language was picked is answered by the shop', async () => {
+    const shop = await makeShop(), from = await chatting(shop);
+    await q(`UPDATE bot_sessions SET session_data = session_data || '{"_pending_first_message":"what do you offer"}' WHERE whatsapp_number = $1`, [from]);
+    const [chat] = await shopSessions(from, shop);
+    await connect(shop);
+    const before = (await attempts(from)).length;
+    const out = await tap(SHARED, from, 'lang_pick_en', 'list');
+    expect(out.length).toBeGreaterThan(1); // the confirmation, and the answer
+    expect(texts(out).join()).not.toMatch(/own WhatsApp number|selection changed/);
+    expect((await attempts(from)).slice(before).every(a => a.business_id === shop.id)).toBe(true);
+    expect((await shopSessions(from, shop)).map(s => s.id)).toEqual([chat.id]);
+  });
+  it.each(['end chat', 'menu'])('in a staff chat, "%s" ends it and gets the reply', async words => {
+    const shop = await makeShop(), from = await chatting(shop);
+    await q(`UPDATE bot_sessions SET current_step = 'chat_handoff' WHERE whatsapp_number = $1`, [from]);
+    await connect(shop);
+    expect(texts(await text(SHARED, from, words)).join()).not.toContain(LOOP);
+    expect(await shopSessions(from, shop)).toEqual([]);
+  });
   it('ends after 24 hours; the code then gets the reply, and the old session is not used', async () => {
     const shop = await makeShop(), from = await chatting(shop);
     await connect(shop);
@@ -460,7 +572,7 @@ describe('buttons and lists on old messages', () => {
     await text(SHARED, from, 'directory');
     expect(texts(await tap(SHARED, from, 'i_paid'))).toEqual([movedText(shop)]);
   });
-  it.each(['dir_find', 'dir_categories', 'stop_merchant'])('Waaiio\'s own button %s is not taken for the shop\'s', async id => {
+  it.each(['dir_find', 'dir_categories', 'stop_merchant', 'biz_0', 'pc_again'])('Waaiio\'s own button %s is not taken for the shop\'s', async id => {
     const { from } = await old();
     expect(texts(await tap(SHARED, from, id)).join()).not.toContain('own WhatsApp number');
   });
@@ -475,6 +587,17 @@ describe('buttons and lists on old messages', () => {
     const b = await old();
     await q('UPDATE businesses SET messaging_suspended = true WHERE id = $1', [b.shop.id]);
     expect(texts(await tap(SHARED, b.from, 'i_paid'))).toEqual([UNAVAILABLE]);
+    const c = await old();
+    await q(`UPDATE businesses SET status = 'suspended' WHERE id = $1`, [c.shop.id]);
+    expect(texts(await tap(SHARED, c.from, 'i_paid'))).toEqual([UNAVAILABLE]);
+  });
+  it('the shop cannot be read: "try again shortly", as Waaiio, nothing started', async () => {
+    const { shop, from } = await old();
+    const before = (await attempts(from)).length;
+    failRead = (table, cols) => table === 'businesses' && cols.startsWith('id, name, bot_code, wa_method');
+    expect(texts(await tap(SHARED, from, 'i_paid'))).toEqual(['Business selection is temporarily unavailable. Please try again shortly.']);
+    expect((await attempts(from)).slice(before)).toMatchObject([{ business_id: null, attempt_scope: 'platform' }]);
+    expect(await shopSessions(from, shop)).toEqual([]);
   });
   it('"Go back" to the shop', async () => {
     const { shop, from } = await old();
@@ -495,15 +618,116 @@ describe('buttons and lists on old messages', () => {
     }
     await text(own, from, 'Hi');
     const [chat] = await shopSessions(from, shop);
-    const booking = randomUUID(), payment = randomUUID();
-    const c = await pool.connect();
-    try {
-      await c.query('SET session_replication_role = replica'); // only these two fixture rows
-      await c.query(`INSERT INTO bookings (id, business_id, user_id, guest_phone, reference_code, date, time, party_size) VALUES ($1, $2, $5, $3, $4, current_date, '10:00', 1)`, [booking, shop.id, `+${from}`, `R${booking.slice(0, 8)}`, randomUUID()]);
-      await c.query(`INSERT INTO payments (id, business_id, booking_id, amount, gateway, status, gateway_reference) VALUES ($1, $2, $3, 100, 'paystack', 'success', $4)`, [payment, shop.id, booking, payment]);
-    } finally { await c.query('SET session_replication_role = origin'); c.release(); }
+    const payment = await paidAt(shop, from);
     expect(texts(await tap(SHARED, from, `savedcard_menu:${payment}`))).toEqual([movedText(shop)]);
     expect(await shopSessions(from, shop)).toEqual([chat]);
+  });
+});
+
+describe.each(['on', 'off'] as const)('card buttons of an ordinary shop, customer last chose a moved shop (mode %s)', mode => {
+  beforeAll(() => setMode(mode === 'on' ? 'everyone' : 'off'));
+  afterAll(() => setMode('everyone'));
+  async function lastChoseMoved() {
+    const ordinary = await makeShop(), shop = await makeShop(), from = await chatting(ordinary);
+    await text(SHARED, from, shop.code);
+    await q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1`, [from]);
+    if (mode === 'on') await connect(shop); else await olderMoved(shop);
+    await ageConnect(shop, '25 hours');
+    return { ordinary, shop, from, payment: await paidAt(ordinary, from) };
+  }
+  /** Still owed: a wrong answer would have used it up. */
+  const stillOwed = async (shop: Shop, from: string) => expect(texts(await text(SHARED, from, shop.code))).toEqual([movedText(shop)]);
+  it('the card menu opens that shop, again and again', async () => {
+    const { ordinary, shop, from, payment } = await lastChoseMoved();
+    for (let i = 0; i < 2; i++) {
+      const before = (await attempts(from)).length;
+      const out = await tap(SHARED, from, `savedcard_menu:${payment}`);
+      expect(out.length).toBeGreaterThan(0);
+      expect(texts(out).join()).not.toMatch(/own WhatsApp number|selection changed/);
+      expect((await attempts(from)).slice(before).every(a => a.business_id === ordinary.id)).toBe(true);
+      await q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1`, [from]);
+    }
+    await stillOwed(shop, from);
+  });
+  it('"Done" says goodbye as that shop', async () => {
+    const { ordinary, shop, from, payment } = await lastChoseMoved();
+    const before = (await attempts(from)).length;
+    expect(texts(await tap(SHARED, from, `savedcard_done:${payment}`))).toEqual([expect.stringMatching(/^Thanks/)]);
+    expect((await attempts(from)).slice(before)).toMatchObject([{ business_id: ordinary.id, attempt_scope: 'business' }]);
+    await stillOwed(shop, from);
+  });
+  it('Stripe "Not now" stays a no-op, also for the moved shop\'s own payment', async () => {
+    const { shop, from, payment } = await lastChoseMoved();
+    expect(await tap(SHARED, from, `stripe_pin_not_now:${payment}`)).toEqual([]);
+    expect(await tap(SHARED, from, `stripe_pin_not_now:${await paidAt(shop, from)}`)).toEqual([]);
+    await stillOwed(shop, from);
+  });
+  it.each(['save_card_accept', 'save_card_decline', 'replace_card_accept', 'replace_card_decline'])('%s is that shop\'s', async id => {
+    const { shop, from, payment } = await lastChoseMoved();
+    expect(texts(await tap(SHARED, from, `${id}:${payment}`)).join()).not.toContain('own WhatsApp number');
+    await stillOwed(shop, from);
+  });
+  it('a card button of the moved shop\'s own payment gets its reply', async () => {
+    const { shop, from } = await lastChoseMoved();
+    expect(texts(await tap(SHARED, from, `save_card_accept:${await paidAt(shop, from)}`))).toEqual([movedText(shop)]);
+    expect(await shopSessions(from, shop)).toEqual([]);
+  });
+  it('somebody else\'s payment in the button: nothing', async () => {
+    const { ordinary, shop, from } = await lastChoseMoved();
+    expect(await tap(SHARED, from, `savedcard_menu:${await paidAt(ordinary, customer())}`)).toEqual([]);
+    await stillOwed(shop, from);
+  });
+});
+
+describe('"loyalty", "my subscriptions" and "invoices" typed with no chat open', () => {
+  async function used(query: string, shop: Shop, from: string) {
+    const user = await one<string>('SELECT id FROM profiles WHERE phone = $1', [`+${from}`]) ?? randomUUID();
+    await q('INSERT INTO auth.users (id, email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [user, `${user}@test.example`]);
+    await q('INSERT INTO profiles (id, phone) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET phone = $2', [user, `+${from}`]);
+    if (query === 'loyalty') {
+      await q('INSERT INTO loyalty_points (business_id, customer_phone) VALUES ($1, $2)', [shop.id, `+${from}`]);
+      await q(`INSERT INTO business_capabilities (business_id, capability, is_enabled) VALUES ($1, 'loyalty', true)`, [shop.id]);
+    } else if (query === 'invoices') {
+      await q(`INSERT INTO invoices (business_id, customer_name, customer_phone, status) VALUES ($1, 'Ada', $2, 'sent')`, [shop.id, `+${from}`]);
+    } else {
+      await q(`INSERT INTO customer_subscriptions (business_id, user_id, customer_phone, amount, frequency) VALUES ($1, $2, $3, 10, 'monthly')`, [shop.id, user, `+${from}`]);
+    }
+  }
+  describe.each(['loyalty', 'my subscriptions', 'invoices'])('%s', query => {
+    it('the shop has moved: the reply, once, as Waaiio; no chat with it on the shared number', async () => {
+      const { shop, own } = await movedShop(), from = customer();
+      await used(query, shop, from);
+      await text(own, from, 'Hi');
+      await q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1`, [from]);
+      const before = (await attempts(from)).length;
+      expect(texts(await text(SHARED, from, query))).toEqual([movedText(shop)]);
+      expect((await attempts(from)).slice(before)).toMatchObject([{ business_id: null, attempt_scope: 'platform', channel_id: SHARED.id }]);
+      expect(await text(SHARED, from, query)).toEqual([]);
+      expect(await shopSessions(from, shop)).toEqual([]);
+    });
+    it('an open chat on the own number is not touched', async () => {
+      const { shop, own } = await movedShop(), from = customer();
+      await used(query, shop, from);
+      await text(own, from, 'Hi');
+      const [chat] = await shopSessions(from, shop);
+      expect(texts(await text(SHARED, from, query))).toEqual([movedText(shop)]);
+      expect(await shopSessions(from, shop)).toEqual([chat]);
+    });
+    it('on the own number it is the shop\'s, as before', async () => {
+      const { shop, own } = await movedShop(), from = customer();
+      await used(query, shop, from);
+      const out = await text(own, from, query);
+      expect(texts(out).join()).not.toContain('own WhatsApp number');
+    });
+    it('an ordinary shop: started as before, with as many calls', async () => {
+      const shop = await makeShop(), from = customer();
+      await used(query, shop, from);
+      await new Promise(r => setTimeout(r, 100)); log.length = 0;
+      const out = await text(SHARED, from, query);
+      expect(texts(out).join()).not.toContain('own WhatsApp number');
+      expect((await shopSessions(from, shop)).map(x => x.current_step)).toHaveLength(1);
+      expect(log.length).toBe({ loyalty: 27, 'my subscriptions': 24, invoices: 24 }[query]); // counted on main afb7f51df
+    });
   });
 });
 
@@ -570,8 +794,33 @@ describe('one chat per customer and shop, two numbers', () => {
     const { shop, own } = await movedShop(), from = customer();
     const first = await text(own, from, 'Hi');
     const [chat] = await shopSessions(from, shop);
-    await next(own, from, first);
+    const out = [...await next(own, from, first), ...await text(own, from, 'something else'), ...await next(own, from, first)];
     expect((await shopSessions(from, shop)).map(s => s.id)).toEqual([chat.id]);
+    // every answer is the shop's own, from its own number; never "now has its own WhatsApp number"
+    expect(out.length).toBeGreaterThan(0);
+    expect(out.every(o => o.number === own.pid)).toBe(true);
+    expect(texts(out).join()).not.toMatch(/own WhatsApp number|isn't working right now/);
+    expect((await attempts(from)).every(a => a.business_id === shop.id && a.channel_id === own.id)).toBe(true);
+  });
+  it('old buttons on the own number are the shop\'s: never the reply', async () => {
+    const { shop, own } = await movedShop(), from = customer();
+    await text(own, from, 'Hi');
+    await q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1`, [from]);
+    for (const id of ['i_paid', `menu:${shop.id}`, 'go_back_biz']) {
+      const out = await tap(own, from, id);
+      expect([id, out.length > 0]).toEqual([id, true]);
+      expect(texts(out).join()).not.toContain('own WhatsApp number');
+    }
+  });
+  it('a waitlist "yes" on one shop\'s own number does not end the customer\'s chat with the other shop', async () => {
+    const { own } = await movedShop(), other = await makeShop(), from = await chatting(other);
+    await q(`UPDATE bot_sessions SET current_step = 'select_date' WHERE whatsapp_number = $1`, [from]);
+    const [theirs] = await shopSessions(from, other);
+    await text(own, from, 'Hi'); // the newest chat, which the waitlist answer ends as before
+    await q(`UPDATE bot_sessions SET current_step = 'select_capability' WHERE whatsapp_number = $1 AND business_id <> $2`, [from, other.id]);
+    await q(`INSERT INTO waitlist_entries (business_id, customer_phone, customer_name, status, notified_at) VALUES ($1, $2, 'Ada', 'notified', now())`, [other.id, `+${from}`]);
+    expect(texts(await text(own, from, 'yes'))[0]).toBe(`Great! Let's get you booked at *${other.name}*.`);
+    expect((await shopSessions(from, other)).map(s => s.id)).toEqual([theirs.id]);
   });
   it('a chat with no recorded number goes on', async () => {
     const { shop, own } = await movedShop(), from = customer();

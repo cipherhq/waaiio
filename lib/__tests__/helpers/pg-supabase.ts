@@ -21,7 +21,8 @@ const column = (c: string) => {
 };
 const OPS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=', like: 'LIKE', ilike: 'ILIKE' };
 
-export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: (name: string) => Promise<void>) {
+export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: (name: string) => Promise<void>,
+  failRead: (table: string, cols: string) => boolean = () => false) {
   const columnTypes = new Map<string, Promise<Map<string, string>>>();
   const typesOf = (table: string) => {
     if (!columnTypes.has(table)) columnTypes.set(table, pool.query(
@@ -71,7 +72,8 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
       } else throw new Error(`pg-supabase: operator ${op}`);
       return not ? `NOT (${sql})` : sql;
     }
-    eq(c: string, v: unknown) { return this.test(c, 'eq', v); }
+    /** PostgREST sends eq.null, which a uuid column refuses. */
+    eq(c: string, v: unknown) { return this.test(c, 'eq', v ?? 'null'); }
     neq(c: string, v: unknown) { return this.test(c, 'neq', v); }
     gt(c: string, v: unknown) { return this.test(c, 'gt', v); }
     gte(c: string, v: unknown) { return this.test(c, 'gte', v); }
@@ -99,6 +101,7 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
     abortSignal() { return this; }
     private async exec(): Promise<Result> {
       log.push(`${this.op}:${this.table}`);
+      if (this.op === 'select' && failRead(this.table, this.cols)) return { data: null, error: { message: 'read failed' } };
       if (this.cols.includes('(')) return { data: null, error: { message: `embedded select on ${this.table}`, code: 'PGRST200' } };
       const args: unknown[] = [];
       const add = (v: unknown) => `$${args.push(v)}`;
