@@ -89,6 +89,9 @@ describe('pre-commit hook: patterns', { timeout: 60_000 }, () => {
   const samples: [string, string][] = [
     ['live payment key', FAKE],
     ['test payment key', `${'sk'}_${'test'}_${a(20)}`],
+    ['restricted live key', `${'rk'}_${'live'}_${a(20)}`],
+    ['restricted test key', `${'rk'}_${'test'}_${a(20)}`],
+    ['organisation key', `${'sk'}_${'org'}_live_${a(20)}`],
     ['signed token', `${'eyJ'}hbGci${a(20)}`],
     ['private key', key('')],
     ['RSA private key', key('RSA ')],
@@ -125,7 +128,7 @@ describe('pre-commit hook: patterns', { timeout: 60_000 }, () => {
   it('has a sample for each pattern', () => {
     const list = readFileSync(HOOK, 'utf-8').split('SECRET_PATTERNS=(')[1].split('\n)')[0];
     const patterns = [...list.matchAll(/^\s*'(.*)'$/gm)].map(m => new RegExp(m[1], 'i'));
-    expect(patterns).toHaveLength(20);
+    expect(patterns).toHaveLength(23);
     for (const p of patterns) expect(samples.filter(([, text]) => p.test(text)).length, p.source).toBeGreaterThan(0);
     expect(list).not.toContain('[[:');
   });
@@ -145,6 +148,100 @@ describe('pre-commit hook: patterns', { timeout: 60_000 }, () => {
     git('add', '-A');
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'x');
     expectClean(commit({ 'old.txt': 'gone\n' }));
+  });
+});
+
+describe('pre-commit hook: Twilio account ID', { timeout: 30_000 }, () => {
+  const hex = '0123456789abcdef'.repeat(2);
+  const id = `${'A'}C${hex}`;
+  const places: [string, string][] = [
+    ['alone', id], ['single quotes', `'${id}'`], ['double quotes', `"${id}"`], ['back quotes', `\`${id}\``],
+    ['after =', `SID=${id}`], ['after = with spaces', `sid = ${id};`], ['after :', `sid: ${id}`], ['after : without space', `sid:${id},`],
+    ['JSON', `{"accountSid":"${id}","x":1}`], ['YAML list', `  - ${id} # note`], ['shell', `export SID=${id} && run`],
+    ['URL path', `https://api.example.com/2010-04-01/Accounts/${id}/Messages.json`], ['URL query', `?AccountSid=${id}&x=1`],
+    ['URL end', `https://example.com/${id}`], ['user part of a URL', `https://${id}:x@example.com`],
+    ['URL-encoded =', `AccountSid%3D${id}%26x`], ['URL-encoded /', `Accounts%2F${id}%2FMessages`], ['URL-encoded quote', `%22${id}%22`],
+    ['JSON-escaped =', `"a\\u003d${id}\\u0026b"`], ['after \\n', `"line\\n${id}\\n"`], ['after \\t', `"\\t${id}"`], ['after \\b', `/\\b${id}\\b/`],
+    ['after \\x3d', `'\\x3d${id}'`], ['after \\0', `'\\0${id}\\0'`],
+    ['brackets', `(${id})[${id}]{${id}}<${id}>`], ['full stop', `The account is ${id}.`], ['comma and semicolon', `x,${id};y`],
+    ['underscores', `sid_${id}_old`], ['hyphens', `sid-${id}-old`], ['after another letter', `x${id}`], ['before another letter', `${id}x`],
+    ['tab', `a\t${id}\tb`], ['carriage return', `a\r${id}\r`], ['non-breaking space', `a\u00a0${id}\u00a0b`], ['accented letters', `\u00e9${id}\u00e9`],
+    ['lower case', `"ac${hex}"`], ['upper case', `"AC${hex.toUpperCase()}"`], ['mixed case', `"Ac${hex.slice(0, 16)}${hex.slice(16).toUpperCase()}"`],
+    ['next to a fingerprint', `${FINGERPRINT} ${id}`], ['two on a line, the first longer', `${id}0 ${id}`],
+  ];
+
+  it.each([places.slice(0, 14), places.slice(14, 27), places.slice(27)])('blocks an ID that stands alone, each place in its own file', (...chunk) => {
+    const r = commit(Object.fromEntries(chunk.map(([, text], i) => [`f${i}.txt`, `first\n${text}\n`])));
+    expect(chunk.filter((_, i) => !r.out.includes(`f${i}.txt: +`)).map(([name]) => name)).toEqual([]);
+    expectFound(r, 'f0.txt');
+  });
+
+  it.each([
+    ['no newline at the end', Buffer.from(`x\n${id}`)], ['NULs inside', Buffer.from(`x ${id.split('').join('\0')} y\n`)],
+    ['UTF-16 LE', Buffer.from(`\ufeffx "${id}"\n`, 'utf16le')], ['UTF-16 BE', Buffer.from(`\ufeffx "${id}"\n`, 'utf16le').swap16()],
+    ['Windows line ends', Buffer.from(`x\r\n${id}\r\n`)],
+  ])('blocks it in a file with %s', (_, content) => {
+    expectFound(commit({ 'a.txt': content }), 'a.txt');
+  });
+
+  it('lets a longer or shorter hexadecimal text through', () => {
+    expectClean(commit({
+      'a.txt': [
+        FINGERPRINT, `"${FINGERPRINT}",`, FINGERPRINT.toUpperCase(), FINGERPRINT.slice(0, 40), `${FINGERPRINT.slice(30)}${FINGERPRINT}`,
+        `${id}0`, `${id}f`, `${id}F`, `0${id}`, `9${id}`, `a${id}`, `F${id}`, `f${id}f`, id.slice(0, -1), `${id.slice(0, -1)}g`, `sha256:${FINGERPRINT}`,
+        `%3D${FINGERPRINT}`, `\\x3d${FINGERPRINT}`, `\\n${FINGERPRINT}`, '',
+      ].join('\n'),
+    }));
+  });
+});
+
+describe('pre-commit hook: payment test keys', { timeout: 30_000 }, () => {
+  const a = (n: number) => 'q7W2z9K4x1'.repeat(30).slice(0, n);
+  const key = (kind: string, rest: string) => `const k = '${kind}_${'test'}_${rest}';`;
+
+  it('blocks every real form', () => {
+    const forms: [string, string][] = [
+      ['20 characters', key('sk', a(20))], ['21 characters', key('sk', a(21))],
+      ['Stripe, 24 characters', key('sk', a(24))], ['Stripe, 99 characters', key('sk', `51${a(97)}`)], ['Stripe, 247 characters', key('sk', a(247))],
+      ['Paystack, 40 hexadecimal characters', key('sk', '0123456789abcdef0123'.repeat(2))],
+      ['Stripe restricted', key('rk', `51${a(97)}`)], ['restricted, 20 characters', key('rk', a(20))],
+      ['underscores inside', key('sk', `51Ab_${a(8)}_${a(12)}`)], ['underscores inside, restricted', key('rk', `51Ab_${a(8)}_${a(12)}`)],
+      ['upper case', key('SK', a(24)).toUpperCase()], ['after a letter', key('xsk', a(24))], ['end of line', `K=${'sk'}_${'test'}_${a(24)}`],
+    ];
+    const r = commit(Object.fromEntries(forms.map(([, text], i) => [`f${i}.txt`, `${text}\n`])));
+    expect(forms.filter((_, i) => !r.out.includes(`f${i}.txt: +`)).map(([name]) => name)).toEqual([]);
+    expectFound(r, 'f0.txt');
+  });
+
+  it('lets a shorter sample through', () => {
+    expectClean(commit({
+      'a.txt': [key('sk', a(19)), key('sk', 'a'), key('sk', ''), key('sk', 'abc_def'), key('sk', `${a(19)}-${a(19)}`), key('rk', a(19)), ''].join('\n'),
+    }));
+  });
+
+  // Live keys have no minimum length; an organisation key has 20 characters after sk_org, its type
+  // (if it shows one) included.
+  it.each([['sk', 'live', 1], ['rk', 'live', 1], ['sk', 'org', 20], ['sk', 'org_live', 15], ['sk', 'org_test', 15]])('blocks a %s %s key in every place and from its shortest length', (prefix, type, shortest) => {
+    const k = (n: number) => `${prefix}_${type}_${a(n)}`;
+    const places = [
+      k(shortest), k(24), k(99), k(247), `'${k(24)}'`, `"${k(24)}"`, `KEY=${k(24)}`, `key: ${k(24)}`, `{"key":"${k(24)}","x":1}`,
+      `curl https://api.example.com -u ${k(24)}:`, `?key=${k(24)}&x=1`, `key%3D${k(24)}`, `(${k(24)}).`, `x${k(24)}`,
+      k(24).toUpperCase(), `a\r${k(24)}`, Buffer.from(k(24).split('').join('\0')), Buffer.from(`\ufeff${k(24)}\n`, 'utf16le'),
+    ];
+    const r = commit(Object.fromEntries(places.map((text, i) => [`f${i}.txt`, text])));
+    expect(places.map((_, i) => i).filter(i => !r.out.includes(`f${i}.txt: +`))).toEqual([]);
+    expectFound(r, 'f0.txt');
+  });
+
+  it('lets a prefix without a key, and names that only look alike, through', () => {
+    const join = (...parts: string[]) => parts.join('_');
+    expectClean(commit({
+      'a.txt': [
+        join('rk', 'live', ''), join('sk', 'org', ''), join('sk', 'org', a(19)), join('sk', 'org', 'live', a(14)), join('sk', 'org', 'test', a(14)),
+        join('sk', 'org', `${a(19)}-${a(19)}`), join('sk', 'org', 'id', 'abc'),
+        join('rk', 'prod', a(24)), join('rk', 'liv', a(24)), join('pk', 'live', a(24)), 'const rk = 1;', '',
+      ].join('\n'),
+    }));
   });
 });
 
@@ -245,6 +342,13 @@ describe('pre-commit hook: every added line is read', { timeout: 60_000 }, () =>
 
 describe('pre-commit hook: a fingerprint exemption belongs to its own file', { timeout: 60_000 }, () => {
   const prose = `SHA-256: \`${FINGERPRINT}\`\n`;
+
+  // No pattern of the hook matches a bare fingerprint; a wide one here shows what the exemptions do.
+  beforeEach(() => {
+    put(HOOK, readFileSync(HOOK, 'utf-8').replace('SECRET_PATTERNS=(\n', "SECRET_PATTERNS=(\n  'AC[0-9a-f]{32}'\n"));
+    git('add', '-A');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'wide pattern');
+  });
 
   it('still exempts the release lock, migration evidence and labelled fingerprints', () => {
     expectClean(commit({
@@ -360,7 +464,7 @@ describe('pre-commit hook: a scan that does not finish blocks the commit', { tim
   });
 
   it('when a pattern is not valid', () => {
-    put(HOOK, readFileSync(HOOK, 'utf-8').replace("'AC[0-9a-f]{32}'", "'AC([0-9a-f]{32}'"));
+    put(HOOK, readFileSync(HOOK, 'utf-8').replace("'re_[a-zA-Z0-9]{20,}'", "'re_([a-zA-Z0-9]{20,}'"));
     const r = commit({ 'a.txt': 'x\n' });
     expect(r.out).toContain('secret scan did not finish');
     expect(r.ok).toBe(false);
