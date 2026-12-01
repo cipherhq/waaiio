@@ -852,7 +852,7 @@ export async function POST(request: NextRequest) {
               }
 
               const standalone = new StandaloneService(supabase);
-              const bot = new BotService(supabase, guardedSender, standalone, intelligenceSvc, sender => createDeadlineGuardedSender(sender, t0));
+              const bot = new BotService(supabase, guardedSender, standalone, intelligenceSvc, sender => createDeadlineGuardedSender(sender, t0), resolved.channel);
               if (locationPin) bot.setInboundLocation(locationPin);
               // gateSuspendedCustomer already ran for this message above (#1103)
               bot.markSuspensionGated();

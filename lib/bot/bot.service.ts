@@ -77,6 +77,7 @@ import { searchMarketplace, formatMarketplaceResults, loadDirectoryHiddenIds } f
 import { parseDirectoryQuery } from '@/lib/marketplace/query-parser';
 import { loadBusinessOverrides, loadPlatformOverrides, runWithTranslationOverrides, createOverridesLoader } from '@/lib/bot/translations';
 import { gateSuspendedCustomer } from '@/lib/customer-suspension';
+import { movedShopReply, takeMovedShopReply, type MovedShop } from '@/lib/channels/own-number-moved';
 import { parseRsvpPrefill } from '@/lib/whatsapp/prefill-messages';
 import {
   sendDirectoryGreeting,
@@ -101,6 +102,9 @@ import {
   UNSUPPORTED_MEDIA_TEXT,
   type DirectorySessionData,
 } from './handlers/directory-search';
+
+/** Buttons of Waaiio's own directory, business pickers and STOP menu: never a shop's. */
+const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$)/i;
 
 export class BotService {
   private readonly flowExecutor: FlowExecutor;
@@ -127,6 +131,8 @@ export class BotService {
     private readonly standaloneService: StandaloneService,
     private readonly intelligence: BotIntelligenceService,
     private readonly guardNativeSender: (sender: MessageSender) => MessageSender = sender => sender,
+    /** The number this message arrived on, from the webhook's own channel lookup (own number, r5 section 4). */
+    private readonly inboundChannel: { id: string; channel_type: string; business_id: string | null } | null = null,
   ) {
     this.aiConfig = createAiConfigReader(supabase);
     this.flowExecutor = new FlowExecutor(supabase, messageSender, standaloneService, intelligence, this.aiConfig);
@@ -1019,7 +1025,7 @@ export class BotService {
 
     // Shared-channel continuity comes only from a persisted explicit selection.
     // Keep this after STOP handling and before the phone-wide ambiguity lookup.
-    let sharedConversation: { channelId: string; version: number; businessId: string | null; session: BotSession | null } | null = null;
+    let sharedConversation: { channelId: string; version: number; businessId: string | null; session: BotSession | null; moved: boolean } | null = null;
     if ((!preResolvedBusinessId || _internalProvenance) && destinationPhone) {
       const { data: channel } = await this.supabase.from('whatsapp_channels')
         .select('id, channel_type').eq('phone_number_id', destinationPhone)
@@ -1033,7 +1039,7 @@ export class BotService {
           return;
         }
         sharedConversation = { channelId: channel.id, version: conversation?.version ?? 0, businessId: conversation?.business_id || null,
-          session: conversation?.session || null };
+          session: conversation?.session || null, moved: conversation?.moved === true };
       }
     }
 
@@ -1090,6 +1096,16 @@ export class BotService {
         _rpcOverrides = Array.isArray(ctx.capability_overrides) ? ctx.capability_overrides : null;
       }
       // If no session found for this business, session remains null — normal new-session flow
+
+      // Own number: a chat that started on another number is not continued on the shop's own number.
+      // There is one session per customer and shop, so end it; this message starts a new one here.
+      const own = this.inboundChannel;
+      const startedOn = session?.session_data._inbound_channel_id;
+      if (session && own?.channel_type === 'dedicated' && own.business_id === preResolvedBusinessId
+        && typeof startedOn === 'string' && startedOn && startedOn !== own.id) {
+        await this.deactivateSession(session.id);
+        session = null; _cachedBusiness = null; _rpcCapabilities = null; _rpcOverrides = null;
+      }
     } else {
       // #266 R3: Use get_bot_context(phone, NULL) for ambiguity detection
       // instead of the legacy phone-only getActiveSession which newest-wins.
@@ -1112,6 +1128,13 @@ export class BotService {
       }
       _bmark('unresolved_get_bot_context');
     }
+
+    // Own number: a re-entry that names a shop, on a shared number, may have loaded the customer's chat on
+    // the shop's own number. Only the chat the database allows here may go on. A shop that is named with no
+    // chat loaded is checked below, where the shop is read.
+    if (preResolvedBusinessId && session && session.id !== sharedConversation?.session?.id
+      && (sharedConversation || this.inboundChannel?.channel_type === 'shared')
+      && await this.answerIfShopMoved(from, preResolvedBusinessId)) return;
 
     // ── Location pin (#1072 step 2) ──
     // On the shared directory number, outside any business, a pin lists the
@@ -1471,6 +1494,10 @@ export class BotService {
     }
     // Update session in case handleGlobalQuery modified it (e.g. reference code fall-through)
     session = globalResult.session;
+
+    // Own number: a button or list row from an old message of the shop this customer last chose here.
+    if (sharedConversation?.moved && sharedConversation.businessId && !preResolvedBusinessId && !session?.business_id && (messageType === 'button' || messageType === 'list')
+      && !isNextStepsNavigation(text) && !PLATFORM_TAP.test(text) && await this.answerIfShopMoved(from, sharedConversation.businessId)) return;
 
     // Customer updates confirmation taps (typed "updates" / My Account, #591 Q6).
     // Recorded only for the business of the chat the customer is in now; the
@@ -1931,6 +1958,7 @@ export class BotService {
       // originating channel instead of falling back to business-country resolution.
       let sharedNumberCountry: string | null = null;
       let inboundChannelId: string | null = null;
+      let onSharedNumber = false;
       if (destinationPhone) {
         const { data: inboundChannel } = await this.supabase
           .from('whatsapp_channels')
@@ -1941,6 +1969,7 @@ export class BotService {
         if (inboundChannel) {
           inboundChannelId = inboundChannel.id;
           if (inboundChannel.channel_type === 'shared') {
+            onSharedNumber = true;
             sharedNumberCountry = inboundChannel.country_code;
             logger.debug('[BOT] Shared number country:', sharedNumberCountry, 'channel:', inboundChannelId);
           } else if (inboundChannel.channel_type === 'dedicated' && inboundChannel.business_id) {
@@ -2103,7 +2132,7 @@ export class BotService {
       if (businessId) {
         const { data: biz } = await this.supabase
           .from('businesses')
-          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, is_whitelabel, status, messaging_suspended, bot_code')
+          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, is_whitelabel, status, messaging_suspended, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id')
           .eq('id', businessId)
           .single();
         // Reject suspended/deactivated businesses
@@ -2112,23 +2141,8 @@ export class BotService {
           return;
         }
         // Check if phone is blocked by admin (table-based + legacy metadata fallback)
-        if (biz) {
-          const bizId = (biz as Record<string, unknown>).id as string;
-          const safeFrom = sanitizeFilterValue(from);
-          const { count: blockedCount } = await this.supabase
-            .from('blocked_phones')
-            .select('id', { count: 'exact', head: true })
-            .eq('business_id', bizId)
-            .or(`phone.eq.${safeFrom},phone.eq.+${safeFrom}`);
-          if ((blockedCount || 0) > 0) {
-            return; // Silently drop — blocked users get no response
-          }
-          // Legacy fallback: check metadata.blocked_phones for businesses not yet migrated
-          const meta = ((biz as Record<string, unknown>).metadata || {}) as Record<string, unknown>;
-          const legacyBlocked = Array.isArray(meta.blocked_phones) ? meta.blocked_phones as string[] : [];
-          if (legacyBlocked.includes(from) || legacyBlocked.includes('+' + from)) {
-            return; // Silently drop — blocked users get no response
-          }
+        if (biz && await this.isBlockedByShop(from, biz)) {
+          return; // Silently drop — blocked users get no response
         }
         // #1083: a messaging-suspended business gets the same plain reply (blocked
         // phones above stay silent), but only from a tenantless shared Waaiio sender.
@@ -2140,6 +2154,8 @@ export class BotService {
           }
           return;
         }
+        // Own number: before any session exists and before the shop is bound to the sender.
+        if (biz && onSharedNumber && await this.answerMovedShop(from, biz as unknown as MovedShop)) return;
         business = biz as BusinessRecord | null;
       }
 
@@ -2809,6 +2825,11 @@ export class BotService {
           p_picker_id: _pickerSelection?.id ?? null, p_picker_version: _pickerSelection?.version ?? null,
         });
         if (error || !selected) {
+          // The shop connected its own number while this message was being handled.
+          if (!error && await this.answerIfShopMoved(from, businessId)) {
+            if (newSession) await this.deactivateSession(newSession.id);
+            return;
+          }
           await this.sendPlatformText(from, 'Your business selection changed. Please send the business code again.');
           return;
         }
@@ -5124,7 +5145,7 @@ export class BotService {
     return _rankSuggestions(businesses, callerPhone);
   }
 
-  private async findReturningCustomerBusinesses(phone: string, userId: string | null, countryFilter?: string | null): Promise<{ id: string; name: string; bot_code: string }[]> {
+  private async findReturningCustomerBusinesses(phone: string, userId: string | null, countryFilter?: string | null): Promise<{ id: string; name: string; bot_code: string; wa_method?: string | null }[]> {
     return _findReturningCustomerBusinesses(this.supabase, phone, userId, countryFilter);
   }
 
@@ -5236,6 +5257,66 @@ export class BotService {
 
   private async deactivateSession(sessionId: string): Promise<void> {
     return _deactivateSession(this.supabase, sessionId);
+  }
+
+  /** A phone this shop blocked (table, plus the legacy metadata list). Blocked customers get no reply. */
+  private async isBlockedByShop(from: string, shop: { id: string; metadata?: unknown }): Promise<boolean> {
+    const safeFrom = sanitizeFilterValue(from);
+    const { count } = await this.supabase
+      .from('blocked_phones')
+      .select('id', { count: 'exact', head: true })
+      .eq('business_id', shop.id)
+      .or(`phone.eq.${safeFrom},phone.eq.+${safeFrom}`);
+    if ((count || 0) > 0) return true;
+    // Legacy fallback: check metadata.blocked_phones for businesses not yet migrated
+    const meta = (shop.metadata || {}) as Record<string, unknown>;
+    const legacyBlocked = Array.isArray(meta.blocked_phones) ? meta.blocked_phones as string[] : [];
+    return legacyBlocked.includes(from) || legacyBlocked.includes('+' + from);
+  }
+
+  /**
+   * Own number (r5 section 4): on a shared number, a shop that has its own number gets one fixed reply,
+   * always sent as Waaiio and at most once per customer and shop in 24 hours. True = answered, or silent
+   * on purpose. Only after the status, blocked-phone and messaging-suspended checks.
+   */
+  private async answerMovedShop(from: string, shop: MovedShop): Promise<boolean> {
+    let reply: string | null;
+    try {
+      reply = await movedShopReply(this.supabase, shop);
+    } catch (err) {
+      return this.movedShopCheckFailed(from, (err as Error).message);
+    }
+    if (!reply) return false;
+    if (await takeMovedShopReply(this.supabase, from, shop.id)) await this.sendAsWaaiio(from, reply);
+    return true;
+  }
+
+  /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
+  private async answerIfShopMoved(from: string, businessId: string): Promise<boolean> {
+    const { data, error } = await this.supabase.from('businesses')
+      .select('id, name, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id, status, messaging_suspended, metadata')
+      .eq('id', businessId).maybeSingle();
+    if (error) return this.movedShopCheckFailed(from, error.message);
+    if (!data?.wa_method || data.wa_method === 'shared') return false;
+    if (await this.isBlockedByShop(from, data)) return true;
+    if (data.status !== 'active' || data.messaging_suspended === true) {
+      await this.sendAsWaaiio(from, 'This business is currently unavailable. Please try again later.');
+      return true;
+    }
+    return this.answerMovedShop(from, data);
+  }
+
+  /** Closed: nothing starts with a shop that may have moved. */
+  private async movedShopCheckFailed(from: string, why: string): Promise<true> {
+    logger.error('[OWN-NUMBER] moved-shop check failed:', why);
+    await this.sendAsWaaiio(from, 'Business selection is temporarily unavailable. Please try again shortly.');
+    return true;
+  }
+
+  /** Waaiio's own message on a shared number, even if a shop was bound earlier in this message: never billed to a shop. */
+  private async sendAsWaaiio(from: string, text: string): Promise<void> {
+    this.messageSender.enterPlatformDiscovery?.();
+    await this.sendPlatformText(from, text);
   }
 
   /**
@@ -5430,6 +5511,7 @@ export class BotService {
       const owner = namedBusinessId && historyKind
         ? (await this.findReturningCustomerBusinesses(from, userId, null)).find(b => b.id === namedBusinessId)
         : undefined;
+      if (owner && sharedConversation && owner.wa_method !== 'shared' && await this.answerIfShopMoved(from, owner.id)) return;
       if (owner) {
         // The reply is sent as the business the button came from; the history itself is
         // looked up from this number's own profile, exactly as when the customer types it.
