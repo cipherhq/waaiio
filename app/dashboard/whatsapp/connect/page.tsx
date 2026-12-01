@@ -35,6 +35,8 @@ export default function ConnectWhatsAppPage() {
   const [existingChannel, setExistingChannel] = useState<ExistingChannel | null>(null);
   // Only a successful status call can make this true; a failed call leaves it unavailable.
   const [available, setAvailable] = useState(false);
+  // Shown under "Coming soon" too, so an owner can confirm before connecting opens (Owner, 2026-11-30).
+  const [emailStep, setEmailStep] = useState(false);
   // The shop owner's email is confirmed first (M565 refuses a first connect without it).
   const [emailConfirmed, setEmailConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -68,6 +70,7 @@ export default function ConnectWhatsAppPage() {
         if (!res.ok) { setStep('choose'); return; }
         const data = await res.json();
         setAvailable(data.available === true);
+        setEmailStep(data.email_step === true);
 
         // Store candidate attempt for display in all views
         if (data.candidate) {
@@ -479,6 +482,7 @@ export default function ConnectWhatsAppPage() {
         <p className="text-sm text-gray-600 dark:text-gray-300">
           You can’t connect one yet, so there’s no need to buy a new SIM. Nothing has changed for your shop.
         </p>
+        {emailStep && <NoticeEmailStep onConfirmed={setEmailConfirmed} />}
         <button onClick={() => router.push('/dashboard')} className="text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
           Back to Dashboard
         </button>

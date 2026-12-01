@@ -7,6 +7,7 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
+import { ownNumberEnvOn } from '@/lib/channels/own-number-connect';
 import { reportFailure } from '@/lib/observability/report-failure';
 
 export const NOTICE_CODE_SUBJECT = 'Your Waaiio code';
@@ -22,10 +23,27 @@ export const NOTICE_TELL_OLD_HTML =
 type SyncResult = { status: string; old_email: string | null; account_email: string | null };
 export type NoticeState = 'confirmed' | 'needed' | 'no_email' | 'confirm_new' | 'waiting';
 
-/** Sends one email. True only when the provider gave it an id; a local run that sends nothing is false. */
+const SEND_LIMIT_MS = 8_000;
+const SIGN_IN_LIMIT_MS = 1_000;
+const OWNER_LIMIT_MS = 10_000;
+const RUN_LIMIT_MS = 25_000;
+
+/** Stops waiting after `ms`; the work itself may still finish later. */
+async function within<T>(ms: number, work: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timed out')), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Sends one email. True only when the provider gave it an id in time; a local run that sends nothing is false. */
 export async function noticeEmailAccepted(to: string, subject: string, html: string): Promise<boolean> {
   try {
-    const sent = await sendEmail({ to, subject, html });
+    const sent = await within(SEND_LIMIT_MS, sendEmail({ to, subject, html }));
     return sent.success === true && 'id' in sent && !!sent.id;
   } catch {
     return false;
@@ -63,8 +81,9 @@ export async function syncNoticeAddress(ownerId: string): Promise<NoticeState> {
 /** After a link that may have changed the account email: drops a waiting change that no longer matches.
  * Sends nothing, so a slow email provider cannot hold up a sign-in. The daily run repeats it. */
 export async function syncNoticeAddressAfterEmailChange(ownerId: string): Promise<void> {
+  if (!ownNumberEnvOn()) return;
   try {
-    await readNoticeSync(ownerId);
+    await within(SIGN_IN_LIMIT_MS, readNoticeSync(ownerId));
   } catch {
     logger.warn('[OWN-NUMBER] notice email check failed');
   }
@@ -72,27 +91,32 @@ export async function syncNoticeAddressAfterEmailChange(ownerId: string): Promis
 
 const PAGE = 500;
 const TOGETHER = 10;
-const TIME_LIMIT_MS = 30_000;
 
-/** Daily. Never throws: anything left over is reported and tried again the next day. */
+/** Daily. Never throws: anything left over is reported once and tried again the next day. Starts at a
+ * random owner and wraps around, so the same owners are not always last. */
 export async function syncAllNoticeAddresses(): Promise<{ checked: number; failed: number; complete: boolean }> {
-  const stopAt = Date.now() + TIME_LIMIT_MS;
+  const stopAt = Date.now() + RUN_LIMIT_MS;
   const out = { checked: 0, failed: 0, complete: false };
   try {
     const service = createServiceClient();
-    let after = '00000000-0000-0000-0000-000000000000';
+    const start = globalThis.crypto.randomUUID();
+    let after = start;
+    let wrapped = false;
     while (!out.complete) {
-      const { data, error } = await service.from('own_number_notice_addresses')
-        .select('owner_id').gt('owner_id', after).order('owner_id').limit(PAGE);
+      let query = service.from('own_number_notice_addresses').select('owner_id').gt('owner_id', after);
+      if (wrapped) query = query.lte('owner_id', start);
+      const { data, error } = await within(OWNER_LIMIT_MS, query.order('owner_id').limit(PAGE));
       if (error) throw error;
       for (let i = 0; i < data.length; i += TOGETHER) {
         if (Date.now() >= stopAt) throw new Error('notice email check ran out of time');
-        const results = await Promise.allSettled(data.slice(i, i + TOGETHER).map(row => syncNoticeAddress(row.owner_id)));
+        const results = await Promise.allSettled(data.slice(i, i + TOGETHER)
+          .map(row => within(OWNER_LIMIT_MS, syncNoticeAddress(row.owner_id))));
         out.checked += results.length;
         out.failed += results.filter(r => r.status === 'rejected').length;
       }
-      if (data.length < PAGE) out.complete = true;
-      else after = data[data.length - 1].owner_id;
+      if (data.length === PAGE) after = data[PAGE - 1].owner_id;
+      else if (wrapped) out.complete = true;
+      else { wrapped = true; after = '00000000-0000-0000-0000-000000000000'; }
     }
     if (out.failed) throw new Error('some notice emails could not be checked');
   } catch (err) {

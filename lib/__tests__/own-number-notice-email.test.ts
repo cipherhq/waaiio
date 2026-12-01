@@ -4,14 +4,15 @@ import { join } from 'node:path';
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ auth: vi.fn(), rpc: vi.fn(), report: vi.fn(), send: vi.fn() }));
+const m = vi.hoisted(() => ({ auth: vi.fn(), rpc: vi.fn(), report: vi.fn(), send: vi.fn(), log: vi.fn(), owners: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { exchangeCodeForSession: m.auth, verifyOtp: m.auth } }) }));
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: m.report }));
+vi.mock('@/lib/logger', () => ({ logger: { warn: m.log, error: m.log, info: m.log, debug: m.log } }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: m.send }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
   const chain: Record<string, unknown> = {};
-  for (const k of ['select', 'eq', 'neq', 'lt', 'gt', 'order', 'update', 'delete']) chain[k] = () => chain;
-  chain.limit = async () => ({ data: [], error: null });
+  for (const k of ['select', 'eq', 'neq', 'lt', 'gt', 'lte', 'order', 'update', 'delete']) chain[k] = () => chain;
+  chain.limit = () => m.owners();
   chain.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
   return { rpc: m.rpc, from: () => chain };
 } }));
@@ -21,9 +22,12 @@ import { GET as cleanupJob } from '@/app/api/cron/cleanup/route';
 beforeEach(() => {
   vi.resetAllMocks();
   m.rpc.mockResolvedValue({ data: null, error: null });
+  m.owners.mockResolvedValue({ data: [], error: null });
+  vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true');
   vi.stubEnv('CRON_SECRET', 'fixture');
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+const never = () => new Promise<never>(() => {});
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(e => {
@@ -55,10 +59,12 @@ describe('callers', () => {
 describe('the sign-in link', () => {
   const open = (query: string) => callback(new NextRequest(`https://waaiio.test/auth/callback?next=/dashboard&${query}`));
   it.each(['code=abc', 'token_hash=h&type=email_change'])('%s compares the notice email of the account it signed in', async query => {
+    vi.useFakeTimers();
     m.auth.mockResolvedValue({ data: { user: { id: 'owner-1' } }, error: null });
     m.rpc.mockResolvedValue({ data: { status: 'tell_old', old_email: 'old@x.example', account_email: 'new@x.example' }, error: null });
     expect((await open(query)).headers.get('location')).toBe('https://waaiio.test/dashboard');
     expect(m.rpc.mock.calls).toEqual([['own_number_notice_sync', { p_owner_id: 'owner-1' }]]);
+    expect(vi.getTimerCount()).toBe(0); // no timer is left behind
     expect(m.send).not.toHaveBeenCalled(); // a slow email provider cannot hold up a sign-in
   });
   it.each([
@@ -68,6 +74,27 @@ describe('the sign-in link', () => {
     m.auth.mockResolvedValue({ data: { user: { id: 'owner-1' } }, error: null });
     arrange();
     expect((await open('code=abc')).headers.get('location')).toBe('https://waaiio.test/dashboard');
+  });
+  it('a call that never answers holds the sign-in for one second at most, and the log names nobody', async () => {
+    vi.useFakeTimers();
+    m.auth.mockResolvedValue({ data: { user: { id: 'owner-1', email: 'owner@x.example' } }, error: null });
+    m.rpc.mockImplementation(never);
+    let to: string | null = null;
+    const done = open('code=abc').then(res => { to = res.headers.get('location'); });
+    await vi.advanceTimersByTimeAsync(999);
+    expect(to).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(to).toBe('https://waaiio.test/dashboard');
+    expect(m.log).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(m.log.mock.calls)).not.toMatch(/owner-1|@/);
+  });
+  it.each([undefined, '', 'false', 'TRUE', '1'])('switch %j: no database call at all', async off => {
+    vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', off);
+    vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true');
+    m.auth.mockResolvedValue({ data: { user: { id: 'owner-1' } }, error: null });
+    expect((await open('code=abc')).headers.get('location')).toBe('https://waaiio.test/dashboard');
+    expect(m.rpc).not.toHaveBeenCalled();
   });
   it('a refused link compares nothing', async () => {
     m.auth.mockResolvedValue({ data: { user: null }, error: { message: 'expired' } });
@@ -89,6 +116,60 @@ describe('the daily job', () => {
     m.rpc.mockResolvedValue({ data: null, error: { message: 'down' } });
     expect((await run()).status).toBe(200);
     expect(m.report).toHaveBeenCalledWith(expect.anything(), { area: 'cron', op: 'cleanup_expired_codes', job: 'cleanup' });
+  });
+  const REPORT = { area: 'cron', op: 'own_number_notice_sync', job: 'cleanup' };
+  const dueOwners = (n: number) => m.owners.mockResolvedValueOnce({ data: Array.from({ length: n }, (_, i) => ({ owner_id: `owner-${i}` })), error: null });
+  const syncSaysTellOld = () => m.rpc.mockImplementation(async (name: string) => (name === 'own_number_notice_sync'
+    ? { data: { status: 'tell_old', old_email: 'old@x.example', account_email: 'new@x.example' }, error: null } : { data: null, error: null }));
+  /** Runs the job on a fake clock; gives its answer and how long it took. */
+  async function timed() {
+    vi.useFakeTimers();
+    const from = Date.now();
+    let out: { noticeAddresses: unknown } | undefined;
+    const done = run().then(async res => { out = await res.json(); });
+    while (!out && Date.now() - from < 120_000) await vi.advanceTimersByTimeAsync(500);
+    await done;
+    return { notice: out!.noticeAddresses, ms: Date.now() - from };
+  }
+  it('an email that never finishes is given up on, not recorded as told, and reported once', async () => {
+    dueOwners(3);
+    syncSaysTellOld();
+    m.send.mockImplementation(never);
+    const { notice, ms } = await timed();
+    expect(notice).toEqual({ checked: 3, failed: 3, complete: true });
+    expect(ms).toBeLessThanOrEqual(8_500);
+    expect(m.rpc.mock.calls.map(c => c[0])).not.toContain('own_number_notice_old_told');
+    expect(m.report.mock.calls).toEqual([[expect.any(Error), REPORT]]);
+  });
+  it.each([['emails', () => { syncSaysTellOld(); m.send.mockImplementation(never); }], ['database calls', () => {
+    m.rpc.mockImplementation((name: string) => (name === 'own_number_notice_sync' ? never() : Promise.resolve({ data: null, error: null })));
+  }]])('many %s that never finish: the whole run stops inside 40 seconds and reports once', async (_n, arrange) => {
+    dueOwners(400);
+    arrange();
+    const { notice, ms } = await timed();
+    expect(notice).toMatchObject({ complete: false });
+    expect(ms).toBeLessThanOrEqual(40_000);
+    expect(m.report.mock.calls).toEqual([[expect.any(Error), REPORT]]);
+  });
+  it('a list that never loads is given up on and reported once', async () => {
+    m.owners.mockImplementation(never);
+    const { notice, ms } = await timed();
+    expect(notice).toEqual({ checked: 0, failed: 0, complete: false });
+    expect(ms).toBeLessThanOrEqual(10_500);
+    expect(m.report.mock.calls).toEqual([[expect.any(Error), REPORT]]);
+  });
+  it('an old address that was told but could not be recorded is a failure', async () => {
+    dueOwners(1);
+    m.send.mockResolvedValue({ success: true, id: 'mail-1' });
+    m.rpc.mockImplementation(async (name: string) => (name === 'own_number_notice_old_told' ? { data: null, error: { message: 'down' } }
+      : name === 'own_number_notice_sync' ? { data: { status: 'tell_old', old_email: 'old@x.example', account_email: 'new@x.example' }, error: null } : { data: null, error: null }));
+    expect((await (await run()).json()).noticeAddresses).toEqual({ checked: 1, failed: 1, complete: true });
+    expect(m.report.mock.calls).toEqual([[expect.any(Error), REPORT]]);
+  });
+  it('a list that cannot be read is reported once and the job still answers ok', async () => {
+    m.owners.mockResolvedValue({ data: null, error: { message: 'down' } });
+    expect(await (await run()).json()).toMatchObject({ ok: true, noticeAddresses: { checked: 0, failed: 0, complete: false } });
+    expect(m.report.mock.calls).toEqual([[{ message: 'down' }, REPORT]]);
   });
   it('needs the cron secret', async () => {
     expect((await run('wrong')).status).toBe(401);

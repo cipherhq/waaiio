@@ -50,7 +50,8 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // This link may have changed the account email. Never blocks the sign-in.
+  // Own number: this link may have changed the account email. Waits a second at most, and never fails
+  // the sign-in.
   if (userId) await syncNoticeAddressAfterEmailChange(userId);
 
   // Success — session is established, redirect to allowed destination

@@ -26,6 +26,8 @@ describe('connect page: nothing but "Coming soon" unless the server says availab
   it.each([
     ['off', async () => Response.json({ available: false, active_channel: null, candidate: null })],
     ['older server without the field', async () => Response.json({ active_channel: null, candidate: null })],
+    ['email step off', async () => Response.json({ available: false, email_step: false, active_channel: null, candidate: null })],
+    ['email step not a boolean', async () => Response.json({ available: false, email_step: 'true', active_channel: null, candidate: null })],
     ['not a boolean', async () => Response.json({ available: 'true', active_channel: null, candidate: null })],
     ['500', async () => Response.json({ available: true }, { status: 500 })],
     ['401', async () => Response.json({ available: true }, { status: 401 })],
@@ -112,7 +114,7 @@ describe('connect page, available: the owner confirms an email first', () => {
     emailReply = async () => Response.json({ state: 'no_email', email: null });
     render(<ConnectWhatsAppPage />);
     expect(await screen.findByText(APPROVED)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Add an email in Settings' }).getAttribute('href')).toBe('/dashboard/settings');
+    expect(screen.getByRole('link', { name: 'Add an email in Settings' }).getAttribute('href')).toBe('/dashboard/settings?tab=account');
     expect(facebook()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Send code' })).toBeNull();
   });
@@ -145,5 +147,56 @@ describe('connect page, available: the owner confirms an email first', () => {
     render(<ConnectWhatsAppPage />);
     await waitFor(() => expect(facebook()).toBeTruthy());
     expect(!!screen.queryByRole('button', { name: 'Send code' })).toBe(button !== null);
+  });
+});
+
+describe('connect page, coming soon with the env switch on: the owner can confirm early, and nothing else opens', () => {
+  const OFF = { available: false, email_step: true, active_channel: null, candidate: null };
+  const closed = () => {
+    expect(screen.getByText('Coming soon')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Facebook/ })).toBeNull();
+    expect(document.getElementById('facebook-jssdk')).toBeNull();
+  };
+  beforeEach(() => { statusReply = async () => Response.json(OFF); });
+
+  it('code sent, entered and confirmed, with no way to connect before or after', async () => {
+    emailReply = async init => {
+      if (!init?.method) return Response.json({ state: 'needed', email: 'owner@test.example' });
+      return JSON.parse(String(init.body)).action === 'send'
+        ? Response.json({ challengeId: 'id-1', email: 'owner@test.example' }) : Response.json({ state: 'confirmed' });
+    };
+    render(<ConnectWhatsAppPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Send code' }));
+    closed();
+    fireEvent.change(await screen.findByLabelText('Code from the email'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm email' }));
+    await waitFor(() => expect(screen.queryByLabelText('Code from the email')).toBeNull());
+    closed();
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Back to Dashboard']);
+  });
+
+  it('an email already confirmed shows nothing more, and a failed read opens nothing', async () => {
+    const view = render(<ConnectWhatsAppPage />);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.map(c => c[0])).toContain('/api/account/notice-email'));
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Back to Dashboard']);
+    view.unmount();
+    emailReply = async () => { throw new Error('offline'); };
+    render(<ConnectWhatsAppPage />);
+    await screen.findByRole('button', { name: 'Try again' });
+    closed();
+  });
+
+  it('a status call that fails shows no email step', async () => {
+    statusReply = async () => Response.json(OFF, { status: 500 });
+    render(<ConnectWhatsAppPage />);
+    await screen.findByText('Coming soon');
+    expect(vi.mocked(fetch).mock.calls.map(c => c[0])).not.toContain('/api/account/notice-email');
+  });
+
+  it('a shop that already has its own number keeps its card and gets no email step', async () => {
+    statusReply = async () => Response.json({ ...OFF, active_channel: { id: 'a', phone_number: '+2348000000000', display_name: 'Shop', connection_status: 'active', connection_method: 'embedded_signup' } });
+    render(<ConnectWhatsAppPage />);
+    await screen.findByText('+2348000000000');
+    expect(vi.mocked(fetch).mock.calls.map(c => c[0])).not.toContain('/api/account/notice-email');
   });
 });

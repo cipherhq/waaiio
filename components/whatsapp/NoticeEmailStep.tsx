@@ -86,7 +86,7 @@ export function NoticeEmailStep({ onConfirmed }: { onConfirmed: (confirmed: bool
     return (
       <div className={box}>
         <p className={text}>{EMAIL_FIRST}</p>
-        <Link href="/dashboard/settings" className="text-sm font-medium text-purple-600 hover:underline">Add an email in Settings</Link>
+        <Link href="/dashboard/settings?tab=account" className="text-sm font-medium text-purple-600 hover:underline">Add an email in Settings</Link>
       </div>
     );
   }

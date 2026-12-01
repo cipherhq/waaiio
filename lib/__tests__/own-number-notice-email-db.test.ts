@@ -16,14 +16,14 @@ const m = vi.hoisted(() => ({
   user: null as null | { id: string; email?: string },
   mail: [] as { to: string; subject: string; html: string }[],
   mailResult: (): Record<string, unknown> => ({ success: true, id: 'mail-1' }),
-  onRpc: (_name: string): { message: string } | null => null,
+  onRpc: (_name: string, _args?: Record<string, unknown>): { message: string } | null => null,
   service: null as unknown,
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
     auth: { getUser: async () => ({ data: { user: m.user } }) },
-    from: () => ({ select: () => ({ eq: (_c: string, owner: string) => ({
-      limit: async () => ({ data: (await q('SELECT id FROM businesses WHERE owner_id = $1 LIMIT 1', [owner])), error: null }) }) }) }),
+    from: () => ({ select: () => ({ eq: (column: string, owner: string) => ({
+      limit: async () => ({ data: (await q(`SELECT id FROM businesses WHERE ${column} = $1 LIMIT 1`, [owner])), error: null }) }) }) }),
   }),
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
@@ -57,7 +57,7 @@ async function asApp(sql: string, args: unknown[]) {
 const TABLES = /^(phone_otp_challenges|own_number_notice_addresses)$/;
 m.service = {
   rpc: async (name: string, args: Record<string, unknown> = {}) => {
-    const refused = m.onRpc(name);
+    const refused = m.onRpc(name, args);
     if (refused) return { data: null, error: refused };
     const keys = Object.keys(args);
     const out = await asApp(`SELECT public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(',')}) AS r`, Object.values(args));
@@ -66,15 +66,16 @@ m.service = {
   from: (table: string) => {
     if (!TABLES.test(table)) throw new Error(`unexpected table ${table}`);
     const where: string[] = [], args: unknown[] = [];
-    let columns = '*', limit = 1000;
-    const run = () => asApp(`SELECT ${columns} FROM ${table} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY 1 LIMIT ${limit}`, args);
+    let columns = '*', limit = 1000, order = '';
+    const run = () => asApp(`SELECT ${columns} FROM ${table} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ${order} LIMIT ${limit}`, args);
     const b = {
       insert: (row: Record<string, unknown>) =>
         asApp(`INSERT INTO ${table} (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row)),
       select: (c: string) => { columns = c; return b; },
       eq: (c: string, v: unknown) => { args.push(v); where.push(`${c} = $${args.length}`); return b; },
       gt: (c: string, v: unknown) => { args.push(v); where.push(`${c} > $${args.length}`); return b; },
-      order: () => b,
+      lte: (c: string, v: unknown) => { args.push(v); where.push(`${c} <= $${args.length}`); return b; },
+    order: (c: string) => { order = `ORDER BY ${c}`; return b; },
       limit: (n: number) => { limit = n; return run(); },
       maybeSingle: async () => { const out = await run(); return { data: out.data?.[0] ?? null, error: out.error }; },
     };
@@ -104,7 +105,8 @@ async function changeEmail(owner: { id: string; email: string }, email: string) 
 const codeIn = (html: string) => /\b(\d{6})\b/.exec(html)![1];
 async function send() {
   const out = await post({ action: 'send' });
-  expect(out.status).toBe(200);
+  // Exactly these two: the code itself never leaves by this door.
+  expect(out).toEqual({ status: 200, body: { challengeId: expect.stringMatching(/^[0-9a-f]{64}$/), email: m.user!.email!.trim().toLowerCase() } });
   return { challengeId: out.body.challengeId, code: codeIn(m.mail.at(-1)!.html) };
 }
 const verify = (s: { code: string; challengeId: string }) => post({ action: 'verify', ...s });
@@ -310,6 +312,19 @@ describe('limits and failures', () => {
     expect((await post({ action: 'send' })).status).toBe(429);
   });
 
+  it('thirty tries a day, also over several codes', async () => {
+    const owner = await makeOwner();
+    const reset = () => q('DELETE FROM own_number_counters WHERE key = $1', [`notice_email:verify:10m:${owner.id}`]);
+    for (let i = 0; i < 30; i++) {
+      if (i % 10 === 0) await reset();
+      expect((await verify({ code: '111111', challengeId: 'a'.repeat(64) })).status).toBe(400);
+    }
+    await reset();
+    const s = await send();
+    expect((await verify(s)).status).toBe(429);
+    expect(await stored(owner)).toBeUndefined();
+  });
+
   it.each([
     ['provider refuses', { success: false, error: 'provider secret' }], ['nothing was really sent', { success: true, dev: true }], ['no id', { success: true, id: undefined }],
   ])('%s: the owner is told it was not sent', async (_n, result) => {
@@ -420,6 +435,28 @@ describe('changing a confirmed email', () => {
     let calls = 0;
     m.onRpc = n => (n === 'own_number_notice_sync' && ++calls === 3 ? { message: 'x' } : null);
     expect(await syncAllNoticeAddresses()).toEqual({ checked: 505, failed: 1, complete: true });
+  });
+
+  it('the daily run starts at a random owner, wraps around, and looks at everyone once', async () => {
+    const proof = randomUUID();
+    await q(`INSERT INTO own_number_notice_proofs (proof_id, owner_id, method) VALUES ($1, gen_random_uuid(), 'code')`, [proof]);
+    const ids = ['1', '5', '9', 'd'].map(c => `${c.repeat(8)}${randomUUID().slice(8)}`);
+    for (const id of [ids[3], ids[0], ids[2], ids[1]]) {
+      await q(`INSERT INTO auth.users (id, email) VALUES ($1, $2)`, [id, `${id}@test.example`]);
+      await q('INSERT INTO own_number_notice_addresses (owner_id, email, proof_id) VALUES ($1, $2, $3)', [id, `${id}@test.example`, proof]);
+    }
+    const order = async (start: string) => {
+      const spy = vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValueOnce(start as ReturnType<typeof randomUUID>);
+      const seen: unknown[] = [];
+      m.onRpc = (n, args) => { if (n === 'own_number_notice_sync') seen.push(args!.p_owner_id); return null; };
+      expect(await syncAllNoticeAddresses()).toEqual({ checked: 4, failed: 0, complete: true });
+      spy.mockRestore();
+      return seen.map(id => ids.indexOf(id as string));
+    };
+    expect(await order('77777777-0000-4000-8000-000000000000')).toEqual([2, 3, 0, 1]);
+    expect(await order('ffffffff-ffff-4fff-8fff-ffffffffffff')).toEqual([0, 1, 2, 3]);
+    expect(await order('00000000-0000-4000-8000-000000000000')).toEqual([0, 1, 2, 3]);
+    expect(await order(ids[1])).toEqual([2, 3, 0, 1]); // the starting owner itself is the last, once
   });
 
   it('expired codes are removed an hour later, and others stay', async () => {

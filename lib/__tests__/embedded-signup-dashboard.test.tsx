@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz-1', name: 'Merchant', country_code: 'US' }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
 import ConnectWhatsAppPage from '@/app/dashboard/whatsapp/connect/page';
+// An upper bound, not a sleep: every wait ends as soon as its element is there.
+configure({ asyncUtilTimeout: 4000 });
 const fetchMock = vi.fn();
 let loginResponse: object;
 let callbackStatus: number;
@@ -30,8 +32,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); document.getElementById('facebook-jssdk')?.remove(); vi.unstubAllEnvs(); });
 async function openMeta() {
-  render(<ConnectWhatsAppPage />);
-  fireEvent.click(await screen.findByRole('button', { name: /Connect via Facebook/ }));
+  // The page's own reads (status, then the owner's email) finish one after the other.
+  await act(async () => { render(<ConnectWhatsAppPage />); });
+  await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain('/api/account/notice-email'));
+  fireEvent.click(await screen.findByText('Connect via Facebook'));
   act(() => {
     window.FB = { init: vi.fn(), login: (callback: (response: object) => void) => callback(loginResponse) };
     window.fbAsyncInit();
