@@ -15,6 +15,7 @@ const types = { getTypeParser: (oid: number, format?: 'text' | 'binary') =>
 
 /** column, or session_data->>key / a->b->>c as PostgREST writes it */
 const column = (c: string) => {
+  if (c.trim() === 'category_text') return 'public.category_text(t)'; // computed column of businesses (migration 483)
   const [head, ...rest] = c.split(/(->>|->)/);
   let out = `"${head.trim()}"`;
   for (let i = 0; i < rest.length; i += 2) out += `${rest[i]}'${rest[i + 1].trim()}'`;

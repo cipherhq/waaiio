@@ -201,6 +201,8 @@ export async function POST(request: NextRequest) {
               }>;
             };
             context?: {
+              /** The message a button or list row was tapped in. */
+              id?: string;
               referred_product?: {
                 catalog_id: string;
                 product_retailer_id: string;
@@ -852,7 +854,7 @@ export async function POST(request: NextRequest) {
               }
 
               const standalone = new StandaloneService(supabase);
-              const bot = new BotService(supabase, guardedSender, standalone, intelligenceSvc, sender => createDeadlineGuardedSender(sender, t0), resolved.channel);
+              const bot = new BotService(supabase, guardedSender, standalone, intelligenceSvc, sender => createDeadlineGuardedSender(sender, t0), resolved.channel, msg.context?.id);
               if (locationPin) bot.setInboundLocation(locationPin);
               // gateSuspendedCustomer already ran for this message above (#1103)
               bot.markSuspensionGated();

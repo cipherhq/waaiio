@@ -103,8 +103,8 @@ import {
   type DirectorySessionData,
 } from './handlers/directory-search';
 
-/** Buttons of Waaiio's own directory, business pickers, STOP menu and account lists (rows of any shop): never one shop's. */
-const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$|back_to_account$)/i;
+/** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
+const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
 
 export class BotService {
   private readonly flowExecutor: FlowExecutor;
@@ -137,6 +137,8 @@ export class BotService {
     private readonly guardNativeSender: (sender: MessageSender) => MessageSender = sender => sender,
     /** The number this message arrived on, from the webhook's own channel lookup (own number, r5 section 4). */
     private readonly inboundChannel: { id: string; channel_type: string; business_id: string | null } | null = null,
+    /** The message whose button or list row was tapped, as Meta names it in the signed webhook. */
+    private readonly tappedMessageId: string | null = null,
   ) {
     this.aiConfig = createAiConfigReader(supabase);
     this.flowExecutor = new FlowExecutor(supabase, messageSender, standaloneService, intelligence, this.aiConfig);
@@ -1192,6 +1194,9 @@ export class BotService {
             if (paymentPhone === _scCanonPhone) {
               // (d) Authoritative business check: preResolvedBusinessId (dedicated channel)
               //     if present, else session.business_id. Must equal payment.business_id.
+              // Own number: in the moved shop's 24-hour chat, another shop's card button is that shop's.
+              if (sharedConversation?.moved && !preResolvedBusinessId && session?.business_id
+                && session.business_id !== _scPayment.business_id) session = null;
               const authBiz = preResolvedBusinessId || session?.business_id || null;
               if (!authBiz || authBiz === _scPayment.business_id) {
                 _scVerifiedBizId = _scPayment.business_id;
@@ -1506,16 +1511,6 @@ export class BotService {
     // Update session in case handleGlobalQuery modified it (e.g. reference code fall-through)
     session = globalResult.session;
 
-    // Own number: a button or list row from an old message of the shop this customer last chose here.
-    // Only the id the customer tapped: a pick of another shop comes back here as that shop's code, and is
-    // checked below for the shop it names.
-    // A card button names a payment, so its shop is known: another shop's is handled as always, below.
-    const lastChosen = sharedConversation?.moved && !preResolvedBusinessId && !session?.business_id ? sharedConversation.businessId : null;
-    if (lastChosen && (messageType === 'button' || messageType === 'list') && text === this.inboundText
-      && (!_scVerifiedBizId || _scVerifiedBizId === lastChosen)
-      && !isNextStepsNavigation(text) && !PLATFORM_TAP.test(text) && !text.startsWith(STRIPE_PIN_NOT_NOW_PREFIX)
-      && await this.answerIfShopMoved(from, lastChosen)) return;
-
     // Customer updates confirmation taps (typed "updates" / My Account, #591 Q6).
     // Recorded only for the business of the chat the customer is in now; the
     // #942 hook above never matches these ids. Leaves the chat session as it is.
@@ -1530,6 +1525,15 @@ export class BotService {
         return;
       }
     }
+
+    // Own number: a button or list row of a message the moved shop itself sent, when it is the shop this
+    // customer last chose here. Meta says which message was tapped (a card button names its payment instead).
+    // Without that proof nothing is assumed: the tap is handled as any other, below.
+    const lastChosen = sharedConversation?.moved && !preResolvedBusinessId && !session?.business_id ? sharedConversation.businessId : null;
+    if (lastChosen && (messageType === 'button' || messageType === 'list') && text === this.inboundText
+      && !isNextStepsNavigation(text) && !PLATFORM_TAP.test(text) && !text.startsWith(STRIPE_PIN_NOT_NOW_PREFIX)
+      && (_scVerifiedBizId ? _scVerifiedBizId === lastChosen : await this.tappedMessageIsFrom(lastChosen))
+      && await this.answerIfShopMoved(from, lastChosen)) return;
 
     // Check for "connect <name>" / "switch <keyword>" command — lets users swap between businesses.
     // Owner rule: message must START with the keyword; look up first; only deactivate
@@ -1855,12 +1859,17 @@ export class BotService {
           this.messageSender.bindBusiness?.(bizId);
         }
         const { data: biz } = await this.supabase.from('businesses')
-          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, country_code, is_whitelabel, payment_gateway, wa_method')
+          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, country_code, is_whitelabel, payment_gateway, wa_method, bot_code')
           .eq('id', bizId).single();
         if (!biz) return; // Business not found — silently consume
         if (biz.wa_method) this.waMethods.set(bizId, biz.wa_method);
 
         // FIX #3: Only execute if session exists AND CAS succeeds. No null→BotSession cast.
+        // Own number: opened like "View Options" of that shop, so a moved shop's 24-hour chat does not get its taps.
+        if (!session && sharedConversation?.moved && biz.bot_code) {
+          return this.enterExactDirectoryMatch(from, messageType, destinationPhone,
+            { businessId: bizId, botCode: biz.bot_code }, null, sharedConversation, 'returning_customer');
+        }
         if (!session) {
           // No session — redirect to normal session-creation path via handleMessage('Hi').
           // Pass 'returning_customer' provenance: the customer verified payment ownership for
@@ -5307,6 +5316,14 @@ export class BotService {
     if (!reply) return false;
     if (await takeMovedShopReply(this.supabase, from, shop.id)) await this.sendAsWaaiio(from, reply);
     return true;
+  }
+
+  /** True only when this shop sent the message that was tapped. Unknown or unreadable is no. */
+  private async tappedMessageIsFrom(businessId: string): Promise<boolean> {
+    if (!this.tappedMessageId) return false;
+    const { data, error } = await this.supabase.from('message_send_attempts').select('id')
+      .eq('meta_message_id', this.tappedMessageId).eq('business_id', businessId).limit(1).maybeSingle();
+    return !error && !!data;
   }
 
   /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
