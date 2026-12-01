@@ -4843,7 +4843,7 @@ jobs:
           test -f lib/__tests__/own-number-shared-bot-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_own_number_bot_test
           npx vitest run lib/__tests__/own-number-shared-bot-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-shared-bot.json
-          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==112||r.numPassedTests!==112||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 112 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 112 passed, 0 skipped')"
+          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==236||r.numPassedTests!==236||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 236 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 236 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

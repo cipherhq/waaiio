@@ -1,7 +1,8 @@
 /**
  * A small Supabase client on a real PostgreSQL, for handler tests: each call runs as service_role in its
- * own transaction, the way the app's service client does. Supports what the bot uses; an embedded select
- * answers with an error, as an unknown relation would. Disposable databases only.
+ * own transaction, the way the app's service client does. Supports what the bot uses, also one-to-one
+ * embedded selects (table (cols), alias:column(cols), alias:table!column(cols)); any other embedded select
+ * answers with an error. Disposable databases only.
  */
 import pg from 'pg';
 
@@ -43,6 +44,35 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
       await c.query('ROLLBACK');
       return { data: null, error: { message: (e as Error).message, code: (e as { code?: string }).code }, rows: [] };
     } finally { c.release(); }
+  }
+
+  /** Splits "a, b (c, d), e" at the outer commas. */
+  const parts = (cols: string) => {
+    const out = ['']; let depth = 0;
+    for (const ch of cols) {
+      if (ch === '(') depth++; else if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) out.push(''); else out[out.length - 1] += ch;
+    }
+    return out.map(x => x.trim()).filter(Boolean);
+  };
+  /** The select list of `table` (its alias is `t`), with one-to-one embeds through a foreign key. */
+  async function selectList(table: string, t: string, cols: string): Promise<string> {
+    const out: string[] = [];
+    for (const part of parts(cols)) {
+      const e = /^(?:(\w+):)?(\w+)(?:!(\w+))?\s*\(([\s\S]*)\)$/.exec(part);
+      if (!e) { out.push(part === '*' ? `${t}.*` : `${t}.${column(part)}`); continue; }
+      const [, alias, target, hint, inner] = e;
+      const { rows } = await pool.query(
+        `SELECT a.attname AS col, f.relname AS ref, fa.attname AS refcol FROM pg_constraint k
+           JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+           JOIN pg_class f ON f.oid = k.confrelid JOIN pg_attribute fa ON fa.attrelid = f.oid AND fa.attnum = k.confkey[1]
+          WHERE k.contype = 'f' AND k.conrelid = $1::regclass AND cardinality(k.conkey) = 1
+            AND (a.attname = $2 OR f.relname = $2) AND ($3::text IS NULL OR a.attname = $3)`, [`public.${table}`, target, hint ?? null]);
+      if (rows.length !== 1) throw new Error(`embedded select ${part} on ${table}`);
+      const sub = `${t}x`;
+      out.push(`(SELECT row_to_json(j) FROM (SELECT ${await selectList(rows[0].ref, sub, inner)} FROM public.${rows[0].ref} ${sub} WHERE ${sub}."${rows[0].refcol}" = ${t}."${rows[0].col}") j) AS "${alias ?? target}"`);
+    }
+    return out.join(', ');
   }
 
   class Query implements PromiseLike<Result> {
@@ -102,7 +132,11 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
     private async exec(): Promise<Result> {
       log.push(`${this.op}:${this.table}`);
       if (this.op === 'select' && failRead(this.table, this.cols)) return { data: null, error: { message: 'read failed' } };
-      if (this.cols.includes('(')) return { data: null, error: { message: `embedded select on ${this.table}`, code: 'PGRST200' } };
+      let embedded = '';
+      if (this.op === 'select' && this.cols.includes('(')) {
+        try { embedded = await selectList(this.table, 't', this.cols); }
+        catch (err) { return { data: null, error: { message: (err as Error).message, code: 'PGRST200' } }; }
+      }
       const args: unknown[] = [];
       const add = (v: unknown) => `$${args.push(v)}`;
       const t = await typesOf(this.table).catch(() => new Map<string, string>());
@@ -111,10 +145,10 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
         return `${add(v !== null && v !== undefined && /^jsonb?$/.test(type) ? JSON.stringify(v) : v ?? null)}::${type}`;
       };
       const set = this.rowsIn[0] ?? {};
-      const list = this.cols ? this.cols.split(',').map(c => (c.trim() === '*' ? '*' : column(c.trim()))).join(', ') : '';
+      const list = embedded || (this.cols ? this.cols.split(',').map(c => (c.trim() === '*' ? '*' : column(c.trim()))).join(', ') : '');
       let sql: string;
       if (this.op === 'select') {
-        sql = this.counted ? `SELECT count(*)::int AS n FROM public.${this.table}` : `SELECT ${list || '*'} FROM public.${this.table}`;
+        sql = this.counted ? `SELECT count(*)::int AS n FROM public.${this.table}` : `SELECT ${list || '*'} FROM public.${this.table} t`;
       } else if (this.op === 'update') sql = `UPDATE public.${this.table} SET ${Object.entries(set).filter(([, v]) => v !== undefined).map(([k, v]) => `"${k}" = ${value(k, v)}`).join(', ')}`;
       else if (this.op === 'delete') sql = `DELETE FROM public.${this.table}`;
       else {

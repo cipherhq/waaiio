@@ -103,8 +103,8 @@ import {
   type DirectorySessionData,
 } from './handlers/directory-search';
 
-/** Buttons of Waaiio's own directory, business pickers and STOP menu: never a shop's. */
-const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$)/i;
+/** Buttons of Waaiio's own directory, business pickers, STOP menu and account lists (rows of any shop): never one shop's. */
+const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$|back_to_account$)/i;
 
 export class BotService {
   private readonly flowExecutor: FlowExecutor;
@@ -123,6 +123,8 @@ export class BotService {
   private suspensionGated = false;
   /** ai_conversation_config read at most once per business for this inbound message. */
   private readonly aiConfig: AiConfigReader;
+  /** The customer's own words or tapped id. A re-entry passes the bot's words instead (a code, "Hi"). */
+  private inboundText: string | undefined;
   /** wa_method of a shop this message already read, so a re-entry about a shared shop reads nothing more. */
   private readonly waMethods = new Map<string, string>();
   private readonly ctx: BotContext;
@@ -178,6 +180,7 @@ export class BotService {
   ): Promise<void> {
     try {
     let text = messageText.trim();
+    this.inboundText ??= text;
     // "menu:<businessId>" / "pc_options:<businessId>" behave exactly like the bare ids;
     // the business is used only when no chat is open (see the stale next-steps branch).
     const viewOptionsTap = parseViewOptionsPostback(text);
@@ -1049,6 +1052,8 @@ export class BotService {
     if (sharedConversation && !preResolvedBusinessId) {
       // Internal picker re-entry must validate and consume the original choice atomically.
       session = _pickerSelection ? null : sharedConversation.session;
+      // Own number: in the moved shop's 24-hour chat, a next-steps button that names another shop is that shop's.
+      if (sharedConversation.moved && session?.business_id && viewOptionsTap && viewOptionsTap.businessId !== session.business_id) session = null;
     } else if (preResolvedBusinessId) {
       // BOT-PERF fast path: tenant-scoped single RPC
       const { data: ctx } = await this.supabase.rpc('get_bot_context', {
@@ -1502,9 +1507,11 @@ export class BotService {
     session = globalResult.session;
 
     // Own number: a button or list row from an old message of the shop this customer last chose here.
+    // Only the id the customer tapped: a pick of another shop comes back here as that shop's code, and is
+    // checked below for the shop it names.
     // A card button names a payment, so its shop is known: another shop's is handled as always, below.
     const lastChosen = sharedConversation?.moved && !preResolvedBusinessId && !session?.business_id ? sharedConversation.businessId : null;
-    if (lastChosen && (messageType === 'button' || messageType === 'list')
+    if (lastChosen && (messageType === 'button' || messageType === 'list') && text === this.inboundText
       && (!_scVerifiedBizId || _scVerifiedBizId === lastChosen)
       && !isNextStepsNavigation(text) && !PLATFORM_TAP.test(text) && !text.startsWith(STRIPE_PIN_NOT_NOW_PREFIX)
       && await this.answerIfShopMoved(from, lastChosen)) return;
@@ -5529,7 +5536,9 @@ export class BotService {
         if (directorySession) await this.deactivateSession(directorySession.id);
         if (this.messageSender.bindBusiness) this.messageSender.bindBusiness(owner.id);
         const typed = historyKind === 'orders' ? 'my orders' : historyKind === 'giving' ? 'my giving' : 'my bookings';
-        return this.handleMessage(from, typed, messageType, destinationPhone);
+        // Named like a pick, so a moved shop's 24-hour chat does not take the answer over.
+        return this.handleMessage(from, typed, messageType, destinationPhone, undefined, undefined, undefined, undefined,
+          sharedConversation ? { conversationVersion: sharedConversation.version, businessId: owner.id } : undefined);
       }
       if (directorySession) await this.deactivateSession(directorySession.id);
       return this.handleMessage(from, 'home', messageType, destinationPhone);
