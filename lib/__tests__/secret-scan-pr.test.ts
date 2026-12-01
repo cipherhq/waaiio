@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
@@ -297,6 +297,21 @@ describe('secret scan of a pull request: what is found', suite, () => {
     expectFound(scan(), `new.txt line 9: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
   });
 
+  it('finds a value in the target of a link that replaces a file', () => {
+    unlinkSync(join(repo, 'old.txt'));
+    symlinkSync(FAKE, join(repo, 'old.txt'));
+    const sha = commit();
+    expectFound(scan(), `old.txt line 1: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
+  });
+
+  it('finds a value in a file that replaces a link', () => {
+    onMain(() => { symlinkSync('x', join(repo, 'link')); commit(); });
+    git('merge', '-q', '--ff-only', 'main');
+    unlinkSync(join(repo, 'link'));
+    const sha = commit({ link: `x\n${FAKE}\n` });
+    expectFound(scan(), `link line 2: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
+  });
+
   it.each<[string, Record<string, string | Buffer>]>([
     ['a file with NUL bytes', { 'a.dat': Buffer.from(`x\0\n${FAKE}\n`) }],
     ['a UTF-16 file', { 'a.dat': Buffer.from(`\ufeffx\n${FAKE}\n`, 'utf16le') }],
@@ -568,6 +583,29 @@ describe('secret scan of a pull request: output', suite, () => {
       expect(r.out).toContain('adds: 2.');
     });
 
+    // password values; the name holds the value as a whole
+    it.each([
+      ['in another letter case', 'Tz5Mq8Lw2Xk9', 'n-tz5mq8lw2xk9.txt'],
+      ['with accented letters', 'p\u00e4\u00dfw\u00f6rt', 'n-p\u00e4\u00dfw\u00f6rt.txt'],
+      ['with accented letters in another case', 'P\u00c4SSW\u00d6RT', 'n-p\u00e4ssw\u00f6rt.txt'],
+      ['with a backslash', 'Tz5\\Mq8\\Lw2', 'n-Tz5\\Mq8\\Lw2.txt'],
+      ['in a name with a line break', 'Tz5Mq8Lw2Xk9', 'n\nTz5Mq8Lw2Xk9.txt'],
+      ['over a tab', 'Tz5\tMq8', 'n-Tz5\tMq8.txt'],
+      ['of five characters', 'Vq7Zk', 'n-Vq7Zk.txt'],
+      ['of five characters in another case', 'Vq7Zk', 'n-vQ7zK.txt'],
+      ['of one character', '~', 'n~.txt'],
+    ])('a value %s', (_, value, name) => {
+      commit({ [name]: `x\n${'pass'}word = "${value}"\n`, 'plain.md': `${FAKE}\n` });
+      const r = scan();
+      expectFound(r, `  (file name hidden) line 2: password, ${value.length} characters`);
+      expect(r.out).toContain('  plain.md line 1: live payment key');
+    });
+
+    it('and shows a name that holds only a part of a short value', () => {
+      commit({ 'n-Vq7Z.txt': `${'pass'}word = "Vq7Zk"\n` });
+      expectFound(scan(), '  n-Vq7Z.txt line 1: password, 5 characters');
+    });
+
     it('and shows a name that holds none', () => {
       commit({ 'plain-name.txt': `x\n${FAKE} ${second} ${assigned}\n`, [`n-${word}.txt`]: 'no value here\n' });
       const r = scan();
@@ -588,6 +626,18 @@ describe('secret scan of a pull request: output', suite, () => {
   it('shortens a very long file name', () => {
     commit({ [`${'d'.repeat(200)}/${'e'.repeat(200)}.txt`]: text });
     expectFound(scan(), `${'e'.repeat(99)}... line 2`);
+  });
+
+  it('shows a name with a space as it is', () => {
+    commit({ 'a b.txt': text });
+    expectFound(scan(), '  a b.txt line 2: live payment key');
+  });
+
+  it('counts a very large number of matches', () => {
+    commit({ 'a.txt': `${FAKE}\n`.repeat(200_000) });
+    const r = scan();
+    expectFound(r, 'adds: 200000.');
+    expect(r.out).toContain('... and 199900 more');
   });
 
   it('shows 100 matches and counts the rest', () => {

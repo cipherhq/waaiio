@@ -107,23 +107,37 @@ function scanLine(raw, file) {
 }
 
 // Masked mode prints at the end, when every value of the diff is known: a name is hidden if it
-// matches a pattern itself or has six or more characters in a row of any of the values.
+// matches a pattern itself, or has six or more characters in a row of any of the values (all of a
+// shorter value), in any letter case.
 const findings = [];
 const valueParts = new Set();
+const shortValues = new Set();
 
 function reportMasked(text, file) {
   patterns.forEach((pattern, index) => {
     const values = [...text.matchAll(new RegExp(pattern, 'gi'))]
       .map(match => match[0].replace(/^(\w+\s*=\s*["']|SUPABASE_SERVICE_ROLE_KEY=|Bearer\s+)/i, ''));
     if (values.length === 0) return;
-    for (const value of values) for (let i = 0; i + 6 <= value.length; i++) valueParts.add(value.slice(i, i + 6));
+    for (const value of values.map(v => v.toLowerCase())) {
+      if (value.length < 6) shortValues.add(value);
+      for (let i = 0; i + 6 <= value.length; i++) valueParts.add(value.slice(i, i + 6));
+    }
     findings.push({ file, line: lineNumber, pattern: index, length: values[0].length, id: createHash('sha256').update(file).digest('hex') });
   });
 }
 
+/** The real name of a name that git quotes (a name without quotes has no backslash or other byte). */
+function unquote(file) {
+  const letters = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' };
+  const bytes = file.replace(/\\([0-7]{3}|.)/g, (_, e) => (e.length === 3 ? String.fromCharCode(parseInt(e, 8)) : letters[e] ?? e));
+  return Buffer.from(bytes, 'latin1').toString('utf8');
+}
+
 function hideName(file) {
-  if (secretRegex.test(file)) return true;
-  for (let i = 0; i + 6 <= file.length; i++) if (valueParts.has(file.slice(i, i + 6))) return true;
+  const name = unquote(file).toLowerCase();
+  if (secretRegex.test(name)) return true;
+  for (const value of shortValues) if (name.includes(value)) return true;
+  for (let i = 0; i + 6 <= name.length; i++) if (valueParts.has(name.slice(i, i + 6))) return true;
   return false;
 }
 
@@ -181,6 +195,7 @@ for (let start = 0; start < diff.length; ) {
 }
 if (oldLeft > 0 || newLeft > 0) throw new Error('Diff ends in the middle of a hunk');
 if (masked) {
-  for (const f of findings) console.log(JSON.stringify({ ...f, file: hideName(f.file) ? null : f.file }));
+  // git adds a tab after a name with a space
+  for (const f of findings) console.log(JSON.stringify({ ...f, file: hideName(f.file) ? null : f.file.replace(/\t$/, '') }));
   console.log(JSON.stringify({ done: true }));
 }

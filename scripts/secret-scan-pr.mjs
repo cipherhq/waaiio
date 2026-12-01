@@ -120,7 +120,7 @@ async function main(dir) {
       const others = new Set((await scan([[parent, commit]], filterFile, patterns)).map(key));
       matches = matches.filter(f => others.has(key(f)));
     }
-    found.push(...matches.map(f => ({ ...f, pair })));
+    for (const f of matches) found.push({ ...f, pair });
   }
   // The pull request as a whole; a match that is listed with its own commit is not listed again
   const same = f => `${f.id}\0${f.pattern}\0${f.length}`;
