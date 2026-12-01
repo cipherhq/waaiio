@@ -15,7 +15,9 @@ const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the follow-up tests');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
-const m = vi.hoisted(() => ({ sent: [] as { channel: string; body: string; ids: string[] }[], onSend: null as null | (() => Promise<void>) }));
+const m = vi.hoisted(() => ({ sent: [] as { channel: string; body: string; ids: string[] }[], onSend: null as null | (() => Promise<void>),
+  failRead: null as null | ((table: string, kind: string, where: string) => boolean), onRpc: null as null | ((name: string) => Promise<void>),
+  onTouch: null as null | (() => Promise<void>) }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class {
   resolve(id: string) {
     const send = async (msg: { body: string; buttons?: { id: string }[]; items?: { postbackText: string }[] }) => {
@@ -34,6 +36,7 @@ vi.mock('@/lib/logger', () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: 
 import { dismissTransactionFollowups, handleTransactionFollowupTap, recoverTransactionFollowups, releaseTransactionFollowupAfterConfirmation,
   resumeTransactionFollowupForPayment, startTransactionFollowup } from '@/lib/bot/transaction-followups';
 import { resumePaidTransactionFollowup } from '@/lib/payments/transaction-followup';
+import { AmbiguousSendError } from '@/lib/channels/attempt-recording';
 import { handleSavedCardOfferAction } from '@/lib/payments/saved-card-offer';
 
 type Row = Record<string, any>;
@@ -49,6 +52,8 @@ function from(table: string): any {
   let kind = 'select', set = '', limit = '', conflict = '', counting = false;
   const p = (v: unknown) => { args.push(val(v)); return `$${args.length}`; };
   const run = async () => {
+    if (m.failRead?.(table, kind, where.join(' '))) return { data: null, error: { message: 'read failed', code: 'TEST' }, count: null };
+    if (table === 'transaction_followups' && kind === 'update' && !set.includes('state')) await m.onTouch?.();
     const w = where.length ? ` WHERE ${where.join(' AND ')}` : '';
     const sql = kind === 'update' ? `UPDATE ${table} SET ${set}${w} RETURNING *`
       : kind === 'upsert' ? `INSERT INTO ${table} ${set} ON CONFLICT (${conflict}) DO NOTHING`
@@ -90,6 +95,7 @@ function from(table: string): any {
 }
 const db = { from, rpc: async (name: string, args: Row) => {
   const keys = Object.keys(args);
+  await m.onRpc?.(name);
   try {
     const rows = await q(`SELECT public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(',')}) AS r`, Object.values(args).map(val));
     return { data: rows[0].r, error: null };
@@ -157,6 +163,38 @@ async function free(key = randomUUID(), business = shop): Promise<string> {
 const consents = async () => (await q('SELECT count(*)::int n FROM customer_consents WHERE phone = ANY($1)', [[phone, phone.slice(1)]]))[0].n;
 const pinSession = (business: string, step = 'save_card_pin') => q(`INSERT INTO bot_sessions (whatsapp_number, business_id, current_step, is_active, expires_at)
   VALUES ($1,$2,$3,true,now() + interval '10 minutes')`, [phone.slice(1), business, step]);
+const endPin = () => q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1`, [phone.slice(1)]);
+const cron = async () => { m.sent.length = 0; await recoverTransactionFollowups(db, 20); return m.sent.map(s => s.ids[0]); };
+const offerId = (payment: string) => `save_card_accept:${payment}`;
+const followupId = async (payment: string) => (await q('SELECT id FROM transaction_followups WHERE payment_id = $1', [payment]))[0].id as string;
+const optInId = async (payment: string) => `txupdates_yes:${await followupId(payment)}`;
+const eligibleForOptIn = () => q(`INSERT INTO customer_profiles (business_id, phone) VALUES ($1,$2)`, [shop, phone]);
+/** Meta refuses every send (proven not delivered) until lifted. */
+const metaRejects = () => { m.onSend = async () => { throw new Error('(#131047) rejected'); }; };
+/** A paid order that claimed its chat but whose Save Card offer Meta refused: never shown, retried by the cron. */
+async function refusedOffer(o: Parameters<typeof paid>[0] = {}): Promise<string> {
+  const id = await paid({ paidAgo: 2 * HOUR, ...o });
+  metaRejects();
+  await resume(id);
+  m.onSend = null;
+  expect([await state(id), (await offer(id)).state, m.sent.length]).toEqual(['card_active', 'pending', 0]);
+  await setState(id, 'card_active'); // Claimed when it was paid, so the cron reads it before anything newer.
+  return id;
+}
+/** The customer taps "Not now" and, when asked, "No" to updates. */
+async function answer(payment: string) {
+  await handleSavedCardOfferAction(db, async () => {}, phone, null, 'save_decline', payment);
+  if (await state(payment) === 'awaiting_optin') {
+    await handleTransactionFollowupTap(db, { from: phone, text: `txupdates_no:${await followupId(payment)}`, messageType: 'button', channelId: shared });
+  }
+  expect(await state(payment)).toBe('done');
+}
+async function newCustomer() {
+  phone = `+23480${String(Date.now()).slice(-6)}${String(serial++ % 100).padStart(2, '0')}`;
+  customer = randomUUID();
+  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [customer, `${customer}@test.example`]);
+  await q(`INSERT INTO profiles (id, phone) VALUES ($1,$2) ON CONFLICT (id) DO UPDATE SET phone = EXCLUDED.phone`, [customer, phone]);
+}
 
 beforeAll(async () => {
   for (const key of ['shared', 'other'] as const) {
@@ -169,13 +207,10 @@ beforeAll(async () => {
 });
 afterAll(async () => { await pool.end(); });
 beforeEach(async () => {
-  m.sent.length = 0; m.onSend = null;
+  m.sent.length = 0; m.onSend = null; m.failRead = null; m.onRpc = null; m.onTouch = null;
   // Nothing left by another test may enter this test's recovery batch.
   await q(`UPDATE transaction_followups SET state = 'done' WHERE state <> 'done'`);
-  phone = `+23480${String(Date.now()).slice(-6)}${String(serial++ % 100).padStart(2, '0')}`;
-  customer = randomUUID();
-  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [customer, `${customer}@test.example`]);
-  await q(`INSERT INTO profiles (id, phone) VALUES ($1,$2) ON CONFLICT (id) DO UPDATE SET phone = EXCLUDED.phone`, [customer, phone]);
+  await newCustomer();
 });
 
 describe('a newer transaction takes over from an older unanswered prompt', () => {
@@ -451,5 +486,272 @@ describe('what must not be interrupted still holds the chat', () => {
     await resumeTransactionFollowupForPayment(db, first, { cardResolved: true });
     expect(await state(first)).toBe('done');
     expect(menus()).toHaveLength(1);
+  });
+});
+
+describe('one recovery run never sends a prompt and retires it again', () => {
+  it('an older offer Meta refused goes out; the newer payment waits for the next run', async () => {
+    const first = await refusedOffer();
+    const second = await paid({ paidAgo: HOUR });
+    expect(await cron()).toEqual([offerId(first)]);
+    expect([await state(first), (await offer(first)).state, await state(second)]).toEqual(['card_active', 'sent', 'waiting_card']);
+    expect(await cron()).toEqual([offerId(second)]);
+    expect([await state(first), (await offer(first)).state, await state(second)]).toEqual(['done', 'declined', 'card_active']);
+    expect(await cron()).toEqual([]);
+  });
+
+  it('two payments made during a PIN step: the newest is offered, and the older one is not lost', async () => {
+    const first = await paid({ paidAgo: 2 * HOUR });
+    const second = await paid({ paidAgo: HOUR });
+    await pinSession(shop);
+    await resume(first); await resume(second);
+    expect(await cron()).toEqual([]);
+    await endPin();
+    expect(await cron()).toEqual([offerId(second)]);
+    expect([await state(first), await state(second)]).toEqual(['waiting_card', 'card_active']);
+    expect(await cron()).toEqual([]);
+    await answer(second);
+    expect(await cron()).toEqual([offerId(first)]);
+    await answer(first);
+  });
+
+  it('a card step whose lookup failed and now resolves to the opt-in: one opt-in', async () => {
+    await eligibleForOptIn();
+    const first = await paid({ paidAgo: 2 * HOUR, card: false });
+    await setState(first, 'card_active');
+    const second = await paid({ paidAgo: HOUR, card: false });
+    expect(await cron()).toEqual([await optInId(first)]);
+    expect([await state(first), await state(second)]).toEqual(['awaiting_optin', 'waiting_card']);
+    expect(await cron()).toEqual([await optInId(second)]);
+    expect([await state(first), await state(second), await consents()]).toEqual(['done', 'awaiting_optin', 0]);
+  });
+
+  it('a backlog of four behind an ignored offer: one offer per run, newest first, and every one reaches its menu', async () => {
+    const ignored = await ignoredOffer({ paidAgo: 9 * HOUR });
+    const backlog: string[] = [];
+    for (const hours of [8, 6, 4, 2]) backlog.push(await paid({ paidAgo: hours * HOUR }));
+    for (const next of [...backlog].reverse()) {
+      expect(await cron()).toEqual([offerId(next)]);
+      expect(await cron()).toEqual([]);
+      m.sent.length = 0;
+      await answer(next);
+      expect(menus()).toHaveLength(1);
+    }
+    expect(await state(ignored)).toBe('done');
+    expect(await cron()).toEqual([]);
+  });
+
+  it('after a window in which Meta refused the prompts, the next payment still brings one offer per run', async () => {
+    const first = await refusedOffer();
+    const second = await paid({ paidAgo: HOUR });
+    await resume(second);
+    metaRejects();
+    expect(await cron()).toEqual([]);
+    m.onSend = null;
+    const third = await paid();
+    await resume(third);
+    expect(m.sent).toHaveLength(0);
+    expect(await cron()).toEqual([offerId(first)]);
+    expect(await cron()).toEqual([offerId(third)]);
+    expect([await state(first), await state(second), await state(third)]).toEqual(['done', 'waiting_card', 'card_active']);
+  });
+
+  it('an older offer that may have arrived in this run (ambiguous) is not retired in this run', async () => {
+    const first = await refusedOffer();
+    const second = await paid({ paidAgo: HOUR });
+    m.onSend = async () => { throw new AmbiguousSendError('timeout', 'attempt'); };
+    expect(await cron()).toEqual([]);
+    expect([(await offer(first)).state, await state(second), await offer(second)]).toEqual(['ambiguous', 'waiting_card', undefined]);
+    m.onSend = null;
+    expect(await cron()).toEqual([offerId(second)]);
+  });
+
+  it('an older card step resolved earlier whose opt-in had not gone out: one opt-in', async () => {
+    await eligibleForOptIn();
+    const first = await older('card_resolved');
+    const second = await paid({ paidAgo: HOUR });
+    expect(await cron()).toEqual([await optInId(first)]);
+    expect(await cron()).toEqual([offerId(second)]);
+    expect([await state(first), await state(second)]).toEqual(['done', 'card_active']);
+  });
+
+  it('an abandoned accepted offer whose customer is asked for updates keeps that question for this run (#1070)', async () => {
+    await eligibleForOptIn();
+    const first = await ignoredOffer();
+    await setOffer(first, `state = 'accepted', resolved_at = now() - interval '1 hour'`);
+    const second = await paid({ paidAgo: HOUR });
+    expect(await cron()).toEqual([await optInId(first)]);
+    expect((await offer(first)).state).toBe('accepted');
+    expect(await cron()).toEqual([offerId(second)]);
+  });
+
+  it('an opt-in sent mid-run because the customer answered the older offer is not retired in that run', async () => {
+    await eligibleForOptIn();
+    const first = await ignoredOffer();
+    const second = await paid({ paidAgo: HOUR });
+    let touches = 0;
+    m.onTouch = async () => { // The second touch is the newer row's: the older one was already inspected.
+      if (++touches === 2) { m.onTouch = null; await handleSavedCardOfferAction(db, async () => {}, phone, null, 'save_decline', first); }
+    };
+    expect(await cron()).toEqual([await optInId(first)]);
+    expect([await state(first), await state(second)]).toEqual(['awaiting_optin', 'waiting_card']);
+  });
+
+  it.each(['menu_ready', 'card_resolved'])('a menu is not a prompt: an older %s row gets its menu and the newer payment its offer in the same run', async value => {
+    const first = await older(value);
+    const second = await paid({ paidAgo: HOUR });
+    const sent = await cron();
+    expect(sent).toHaveLength(2);
+    expect([menus().length, sent[1]]).toEqual([1, offerId(second)]);
+    expect([await state(first), await state(second)]).toEqual(['done', 'card_active']);
+  });
+
+  it('a free transaction waiting behind an offer sent in this run', async () => {
+    const first = await refusedOffer();
+    expect(await free()).toBe('ready');
+    expect(await cron()).toEqual([offerId(first)]);
+    await cron();
+    expect([await state(first), menus().length]).toEqual(['done', 1]);
+  });
+
+  it('two customers in one run are independent', async () => {
+    const first = await refusedOffer();
+    await newCustomer();
+    const stuck = await ignoredOffer();
+    const next = await paid({ paidAgo: HOUR });
+    const channelOther = await paid({ paidAgo: 3 * HOUR, channel: otherChannel });
+    expect((await cron()).sort()).toEqual([offerId(first), offerId(next), offerId(channelOther)].sort());
+    expect(await state(stuck)).toBe('done');
+  });
+
+  it('chats keep their turn: the customer waiting longest is served first', async () => {
+    const longest = await paid({ paidAgo: 3 * HOUR });
+    await newCustomer();
+    const recent = await paid({ paidAgo: HOUR });
+    expect(await cron()).toEqual([offerId(longest), offerId(recent)]);
+  });
+
+  it('a failed look at what this run sent holds the newer payment for a run', async () => {
+    const first = await refusedOffer();
+    const second = await paid({ paidAgo: HOUR });
+    m.failRead = (table, kind, where) => table === 'transaction_followups' && kind === 'select' && where.includes(' state::text') && where.startsWith('id::text');
+    expect(await cron()).toEqual([offerId(first)]);
+    m.failRead = null;
+    expect(await cron()).toEqual([offerId(second)]);
+  });
+
+  it('a payment paid earlier but confirmed later: still one prompt in the run', async () => {
+    const newer = await paid({ paidAgo: HOUR });
+    const late = await paid({ paidAgo: 3 * HOUR, enrolledAgo: 0 });
+    expect(await cron()).toHaveLength(1);
+    await cron();
+    expect([await state(newer), (await offer(newer)).state]).toEqual(['card_active', 'sent']);
+    expect(['waiting_card', 'done']).toContain(await state(late));
+  });
+
+  it('a suspended customer in the run gets nothing and both are retired (#1103)', async () => {
+    const first = await refusedOffer();
+    const second = await paid({ paidAgo: HOUR });
+    await q(`INSERT INTO customer_suspensions (phone, suspended_by, reason) VALUES ($1,$2,'abuse report')`, [phone.slice(1), customer]);
+    expect(await cron()).toEqual([]);
+    expect([await state(first), await state(second), (await offer(first)).state]).toEqual(['done', 'done', 'pending']);
+  });
+
+  it('unreadable offers hold the newer payment for a run instead of guessing', async () => {
+    const first = await ignoredOffer();
+    const second = await paid({ paidAgo: HOUR });
+    m.failRead = (table, kind) => table === 'payment_saved_card_offers' && kind === 'select';
+    expect(await cron()).toEqual([]);
+    m.failRead = null;
+    expect(await cron()).toEqual([offerId(second)]);
+    expect(await state(first)).toBe('done');
+  });
+});
+
+describe('a newer transaction that can never proceed does not hold the one before it', () => {
+  it.each(['payment time', 'recovery run'])('a refunded newest payment, at %s', async when => {
+    const first = await ignoredOffer({ paidAgo: 5 * HOUR });
+    const middle = await paid({ paidAgo: 3 * HOUR });
+    const refunded = await paid({ paidAgo: HOUR });
+    await q(`UPDATE payments SET status = 'refunded' WHERE id = $1`, [refunded]);
+    if (when === 'recovery run') await cron(); else await resume(middle);
+    expect([await state(first), await state(middle), await state(refunded)]).toEqual(['done', 'card_active', 'waiting_card']);
+    expect([offersFor(middle), offersFor(refunded)]).toEqual([1, 0]);
+  });
+
+  it('a newest payment refunded while queued in a free chat does not stop the older one', async () => {
+    const older = await paid({ paidAgo: 3 * HOUR });
+    const refunded = await paid({ paidAgo: HOUR });
+    await q(`UPDATE payments SET status = 'refunded' WHERE id = $1`, [refunded]);
+    expect(await cron()).toEqual([offerId(older)]);
+  });
+});
+
+describe('takeover reads: scope, ties and failures', () => {
+  it('a newer transaction waiting on another number, or for another customer, does not hold this one back', async () => {
+    const first = await ignoredOffer({ paidAgo: 5 * HOUR });
+    const middle = await paid({ paidAgo: 3 * HOUR });
+    await paid({ paidAgo: HOUR, channel: otherChannel });
+    const other = await paid({ paidAgo: HOUR });
+    await q(`UPDATE transaction_followups SET phone = '+2348000000099' WHERE payment_id = $1`, [other]);
+    await resume(middle);
+    expect([await state(first), await state(middle)]).toEqual(['done', 'card_active']);
+  });
+
+  it('a newer free transaction that is ready holds a middle payment back', async () => {
+    const first = await ignoredOffer({ paidAgo: 5 * HOUR });
+    const middle = await paid({ paidAgo: 3 * HOUR });
+    await q(`INSERT INTO transaction_followups (completion_key, business_id, phone, channel_id, kind, state) VALUES ($1,$2,$3,$4,'ticketing','ready')`,
+      [randomUUID(), shop, phone, shared]);
+    await resume(middle);
+    expect([await state(first), await state(middle), m.sent.length]).toEqual(['card_active', 'waiting_card', 0]);
+  });
+
+  it('a transaction paid at the same instant is not newer', async () => {
+    const first = await ignoredOffer();
+    const second = await paid({ paidAgo: 2 * HOUR });
+    await q('UPDATE payments SET paid_at = (SELECT paid_at FROM payments WHERE id = $1) WHERE id = $2', [first, second]);
+    await resume(second);
+    expect([await state(first), (await offer(first)).state, await state(second)]).toEqual(['card_active', 'sent', 'waiting_card']);
+  });
+
+  it('an older free transaction does not become the newer one because the cron touched it', async () => {
+    const owner = await ignoredOffer({ paidAgo: HOUR });
+    await q(`INSERT INTO transaction_followups (completion_key, business_id, phone, channel_id, kind, state, created_at) VALUES ($1,$2,$3,$4,'ticketing','ready',$5)`,
+      [randomUUID(), shop, phone, shared, ago(3 * HOUR)]);
+    expect(await cron()).toEqual([]);
+    expect(await cron()).toEqual([]);
+    expect([await state(owner), (await offer(owner)).state]).toEqual(['card_active', 'sent']);
+  });
+
+  it('a send started 100 seconds ago is still in progress', async () => {
+    const first = await older('optin_sending', ago(100_000));
+    const second = await paid();
+    await resume(second);
+    expect([await state(first), await state(second), m.sent.length]).toEqual(['optin_sending', 'waiting_card', 0]);
+  });
+
+  it.each(['transaction_followups', 'payments'])('a failed %s read during the takeover keeps the older prompt, does not throw, and is retried', async table => {
+    const first = await ignoredOffer();
+    const second = await paid({ card: true });
+    // The takeover's reads are the first ones after the PIN check that follows the refused claim.
+    let pinReads = 0;
+    m.failRead = (read, kind) => {
+      if (read === 'bot_sessions') pinReads++;
+      return pinReads >= 2 && read === table && kind === 'select';
+    };
+    await resume(second);
+    expect([await state(first), (await offer(first)).state, await state(second), m.sent.length]).toEqual(['card_active', 'sent', 'waiting_card', 0]);
+    m.failRead = null;
+    await cron();
+    expect([await state(first), await state(second)]).toEqual(['done', 'card_active']);
+  });
+
+  it('an offer the customer accepts between the read and the decline keeps the chat', async () => {
+    const first = await ignoredOffer();
+    const second = await paid();
+    m.onRpc = async name => { if (name === 'decline_saved_card_offer') await setOffer(first, `state = 'accepted', resolved_at = now()`); };
+    await resume(second);
+    expect([await state(first), (await offer(first)).state, await state(second), m.sent.length]).toEqual(['card_active', 'accepted', 'waiting_card', 0]);
   });
 });

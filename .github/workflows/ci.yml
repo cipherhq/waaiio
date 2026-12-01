@@ -4814,7 +4814,7 @@ jobs:
           test -f lib/__tests__/followup-superseded-prompt-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_followup_superseded_test
           npx vitest run lib/__tests__/followup-superseded-prompt-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=followup-superseded.json
-          node -e "const r=require('./followup-superseded.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('Follow-up takeover proof: 40 passed, 0 skipped')"
+          node -e "const r=require('./followup-superseded.json');if(r.numTotalTests!==69||r.numPassedTests!==69||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 69 passed, 0 skipped');process.exit(1)}console.log('Follow-up takeover proof: 69 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

@@ -15,6 +15,9 @@ import { recordUpdatesOptIn, transactionUpdatesOptInEligibility, updatesOptInInc
 
 const TABLE = 'transaction_followups';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/** Waiting for the chat, or owning it with a prompt that may be on the customer's screen. */
+const QUEUED = ['waiting_card', 'ready'];
+const PROMPTED = ['card_active', 'optin_sending', 'awaiting_optin', 'menu_sending'];
 const POSTBACK = new RegExp(`^txupdates_(yes|no):(${UUID})$`, 'i');
 type State = 'awaiting_confirmation' | 'waiting_card' | 'card_active' | 'card_resolved' | 'ready' | 'optin_sending' | 'awaiting_optin' | 'consent_pending'
   | 'consent_recording' | 'menu_ready' | 'menu_sending' | 'done';
@@ -81,19 +84,20 @@ async function retireOlderUnansweredPrompt(db: SupabaseClient, row: TransactionF
   try {
     if (await hasActivePin(db, row)) return false;
     const { data, error } = await db.from(TABLE).select('*').eq('phone', row.phone).eq('channel_id', row.channel_id)
-      .in('state', ['waiting_card', 'ready', 'card_active', 'optin_sending', 'awaiting_optin', 'menu_sending']);
+      .in('state', [...QUEUED, ...PROMPTED]);
     if (error) throw new Error(`transaction_followup_conversation:${error.code}`);
     const rows = (data || []) as TransactionFollowupRow[];
-    const { data: payments, error: paymentError } = await db.from('payments').select('id,paid_at')
+    const { data: payments, error: paymentError } = await db.from('payments').select('id,paid_at,status')
       .in('id', rows.flatMap(other => other.payment_id || []));
     if (paymentError) throw new Error(`transaction_followup_paid_at:${paymentError.code}`);
+    const paymentOf = (other: TransactionFollowupRow) => payments?.find(payment => payment.id === other.payment_id);
     // A payment confirmed late completed when it was paid, not when it was enrolled.
-    const completedAt = (other: TransactionFollowupRow) =>
-      Date.parse(payments?.find(payment => payment.id === other.payment_id)?.paid_at || other.created_at);
-    const queued = ['waiting_card', 'ready'];
-    const owner = rows.find(other => !queued.includes(other.state));
+    const completedAt = (other: TransactionFollowupRow) => Date.parse(paymentOf(other)?.paid_at || other.created_at);
+    const owner = rows.find(other => !QUEUED.includes(other.state));
     if (!owner || !(completedAt(owner) < completedAt(row))) return false;
-    if (rows.some(other => queued.includes(other.state) && completedAt(other) > completedAt(row))) return false;
+    // A refunded payment never gets a prompt, so it holds nothing back.
+    if (rows.some(other => QUEUED.includes(other.state) && completedAt(other) > completedAt(row)
+      && paymentOf(other)?.status !== 'refunded')) return false;
     // A send still in progress: one Meta call (8-second limit); two minutes matches the other send leases.
     if (owner.state.endsWith('_sending') && !(Date.now() - Date.parse(owner.updated_at) > 120_000)) return false;
     await dismissTransactionFollowups(db, { from: row.phone, channelId: row.channel_id, only: owner });
@@ -348,13 +352,32 @@ export async function recoverTransactionFollowups(db: SupabaseClient, limit = 50
     .in('state', ['waiting_card', 'card_active', 'card_resolved', 'ready', 'consent_pending', 'consent_recording', 'menu_ready'])
     .order('updated_at', { ascending: true }).limit(limit);
   if (error) throw new Error(`transaction_followup_recovery:${error.code}`);
-  for (const row of (data || []) as TransactionFollowupRow[]) {
+  const rows = (data || []) as TransactionFollowupRow[];
+  // Within a chat: its owner first, then the newest queued transaction.
+  const chat = (row: TransactionFollowupRow) => `${row.phone} ${row.channel_id}`;
+  const chats = rows.map(chat);
+  rows.sort((a, b) => chats.indexOf(chat(a)) - chats.indexOf(chat(b))
+    || Number(QUEUED.includes(a.state)) - Number(QUEUED.includes(b.state))
+    || (QUEUED.includes(a.state) ? Date.parse(b.created_at) - Date.parse(a.created_at) : 0));
+  // Unreadable offers count as not yet out, so a newer transaction waits one run.
+  const { data: outOffers } = await db.from('payment_saved_card_offers').select('payment_id')
+    .in('payment_id', rows.flatMap(row => row.payment_id || [])).in('state', ['sent', 'ambiguous']);
+  const offerWasOut = new Set((outOffers || []).map(offer => offer.payment_id));
+  for (const [index, row] of rows.entries()) {
     try {
       // Rotate inspected work to the back even when it is legitimately waiting
       // for a card answer/eligibility lookup, so it cannot monopolize the batch.
       const { error: touchError } = await db.from(TABLE).update({ updated_at: new Date().toISOString() })
         .eq('id', row.id).eq('state', row.state);
       if (touchError) throw new Error('transaction_followup_recovery_touch');
+      // A prompt that went out during this run is not retired by it: it would reach the customer dead.
+      const earlier = QUEUED.includes(row.state) ? rows.slice(0, index).filter(other => chat(other) === chat(row)) : [];
+      if (earlier.length) {
+        const { data: prompted, error: promptedError } = await db.from(TABLE).select('state,payment_id')
+          .in('id', earlier.map(other => other.id)).in('state', PROMPTED);
+        if (promptedError) throw new Error(`transaction_followup_recovery_prompted:${promptedError.code}`);
+        if (prompted?.some(other => other.state !== 'card_active' || !offerWasOut.has(other.payment_id))) continue;
+      }
       if (['waiting_card', 'card_active'].includes(row.state) && row.payment_id) {
         const { resumePaidTransactionFollowup } = await import('@/lib/payments/transaction-followup');
         await resumePaidTransactionFollowup(db, row.payment_id);
