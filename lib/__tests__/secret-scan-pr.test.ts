@@ -130,6 +130,11 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 afterAll(() => rmSync(template, { recursive: true, force: true }));
 
+/** Puts a pattern on main that matches a bare fingerprint (none of the hook does), so the exemptions decide. */
+function widePatternOnMain() {
+  onMain(() => commit({ [HOOK]: readFileSync(resolve(HOOK), 'utf-8').replace('SECRET_PATTERNS=(\n', "SECRET_PATTERNS=(\n  'AC[0-9a-f]{32}'\n") }));
+}
+
 const suite = { timeout: 60_000 };
 
 describe('secret scan of a pull request: the job', suite, () => {
@@ -158,6 +163,9 @@ describe('secret scan of a pull request: what is found', suite, () => {
   const samples: [string, string, number][] = [
     ['live payment key', FAKE, 24],
     ['test payment key', `${'sk'}_${'test'}_${a(20)}`, 28],
+    ['restricted live key', `${'rk'}_${'live'}_${a(24)}`, 32],
+    ['restricted test key', `${'rk'}_${'test'}_${a(24)}`, 32],
+    ['organisation key', `${'sk'}_${'org'}_${a(24)}`, 31],
     ['signed token (JWT)', `${'eyJ'}hbGci${a(20)}`, 28],
     ['private key', `-----${'BEGIN'} EC ${'PRIVATE'} KEY-----`, 30],
     ['password', q('pass.word', ` = "${a(9)} ${a(3)}"`), 13],
@@ -178,7 +186,7 @@ describe('secret scan of a pull request: what is found', suite, () => {
     ['Supabase access token', `${'sb'}p_${a(40)}`, 44],
   ];
 
-  it('reports each of the 20 kinds with file, line, kind, length and commit, and no value', () => {
+  it('reports each of the 23 kinds with file, line, kind, length and commit, and no value', () => {
     const sha = commit(Object.fromEntries(samples.map(([, text], i) => [`f${i}.txt`, `first\n\nx ${text}\n`])));
     const r = scan();
     samples.forEach(([kind, text, length], i) => {
@@ -186,14 +194,14 @@ describe('secret scan of a pull request: what is found', suite, () => {
       const value = text.replace(/^[a-z_]+ ?= ?["']|["']$/gi, '').replace(/^(Bearer |SUPABASE_SERVICE_ROLE_KEY=|-----)/, '');
       expectNoPart(r.out, value);
     });
-    expect(r.out).toContain('adds: 20.');
+    expect(r.out).toContain('adds: 23.');
     expect(r.ok).toBe(false);
   });
 
   it('reads the pattern list of the hook, a new pattern included', () => {
     onMain(() => commit({ [HOOK]: readFileSync(resolve(HOOK), 'utf-8').replace("  'github_pat", "  'zzz[0-9]{3}'\n  'github_pat") }));
     const sha = commit({ 'a.txt': 'zzz123\n' });
-    expectFound(scan(), `a.txt line 1: pattern 19, 6 characters, commit ${sha.slice(0, 9)}`, 'zzz123');
+    expectFound(scan(), `a.txt line 1: pattern 22, 6 characters, commit ${sha.slice(0, 9)}`, 'zzz123');
   });
 
   it('gives the line number in the new file', () => {
@@ -272,11 +280,18 @@ describe('secret scan of a pull request: what is found', suite, () => {
     ['a UTF-16 file', { 'a.dat': Buffer.from(`\ufeffx\n${FAKE}\n`, 'utf16le') }],
     ['a file marked as binary', { 'a.dat': `x\n${FAKE}\n`, '.gitattributes': '*.dat binary\n' }],
     ['a file without a last newline', { 'a.dat': `x\n${FAKE}` }],
+    ['a file with NULs inside the value', { 'a.dat': Buffer.from(`x\n${FAKE.split('').join('\0')}\n`) }],
     ['a comment', { 'a.dat': `x\n# TODO ${FAKE}\n` }],
     ['a large change', { 'a.dat': `x\n${FAKE}\n${'some text of a large file\n'.repeat(400_000)}` }],
   ])('finds a value in %s', (_, files) => {
     const sha = commit(files);
     expectFound(scan(), `a.dat line 2: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
+  });
+
+  it('finds a Twilio account ID between NULs and hexadecimal text', () => {
+    const id = `${'A'}C${hex.slice(0, 32)}`;
+    const sha = commit({ 'a.dat': Buffer.from(`x\nabc\0${id}\0def\n`) });
+    expectFound(scan(), `a.dat line 2: Twilio account ID, 34 characters, commit ${sha.slice(0, 9)}`, id);
   });
 
   it('works for a head that was rewritten after a force push', () => {
@@ -287,11 +302,13 @@ describe('secret scan of a pull request: what is found', suite, () => {
   });
 
   it('does not exempt a file name that git quotes', () => {
+    widePatternOnMain();
     commit({ 'docs/migrations/\u00e9.json': `    "checksum": "${FINGERPRINT}",\n` });
     expectFound(scan(), 'line 1: Twilio account ID', FINGERPRINT);
   });
 
   it('keeps the fingerprint exemptions of the filter, in their own file only', () => {
+    widePatternOnMain();
     commit({ [LOCK]: LOCK_LINE });
     expectClean(scan());
     git('checkout', '-q', 'pr');
@@ -386,7 +403,7 @@ describe('secret scan of a pull request: not finished is a failure', suite, () =
   });
 
   it('when a pattern is not valid', () => {
-    onMain(() => commit({ [HOOK]: hookText.replace("'AC[0-9a-f]{32}'", "'AC([0-9a-f]{32}'") }));
+    onMain(() => commit({ [HOOK]: hookText.replace("'re_[a-zA-Z0-9]{20,}'", "'re_([a-zA-Z0-9]{20,}'") }));
     commit({ 'a.txt': `${FAKE}\n` });
     expectNotFinished(scan(), NOT_READ);
   });
@@ -488,6 +505,7 @@ describe('secret scan of a pull request: output', suite, () => {
   });
 
   it('reports only what an exempt fingerprint on the line leaves', () => {
+    widePatternOnMain();
     commit({ 'CHANGELOG.md': `SHA-256: \`${FINGERPRINT}\` ${FAKE}\n` });
     const r = scan();
     expectFound(r, 'CHANGELOG.md line 1: live payment key');

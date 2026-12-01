@@ -31,7 +31,8 @@ const SHOWN = 100;
 // Names for the fixed text a pattern starts with (without a last "_" or "="). A pattern that is not
 // here is named by its number.
 const KINDS = {
-  sk_live: 'live payment key', sk_test: 'test payment key', eyJhbGci: 'signed token (JWT)', '-----BEGIN': 'private key',
+  sk_live: 'live payment key', sk_test: 'test payment key', rk_live: 'restricted live key', rk_test: 'restricted test key',
+  sk_org: 'organisation key', eyJhbGci: 'signed token (JWT)', '-----BEGIN': 'private key',
   password: 'password', passwd: 'passwd', pwd: 'pwd', secret_key: 'secret key', api_key: 'API key', auth_token: 'auth token',
   Bearer: 'bearer token', SUPABASE_SERVICE_ROLE_KEY: 'Supabase service role key', re: 'Resend key', AC: 'Twilio account ID',
   SG: 'SendGrid key', AIzaSy: 'Google key', ghp: 'GitHub token', gho: 'GitHub OAuth token',

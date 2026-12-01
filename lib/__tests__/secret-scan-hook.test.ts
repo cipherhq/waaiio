@@ -163,6 +163,8 @@ describe('pre-commit hook: Twilio account ID', { timeout: 30_000 }, () => {
     ['URL-encoded =', `AccountSid%3D${id}%26x`], ['URL-encoded /', `Accounts%2F${id}%2FMessages`], ['URL-encoded quote', `%22${id}%22`],
     ['JSON-escaped =', `"a\\u003d${id}\\u0026b"`], ['after \\n', `"line\\n${id}\\n"`], ['after \\t', `"\\t${id}"`], ['after \\b', `/\\b${id}\\b/`],
     ['after \\x3d', `'\\x3d${id}'`], ['after \\0', `'\\0${id}\\0'`],
+    ['after \\a', `'\\a${id}'`], ['after \\c', `'\\c${id}'`], ['after \\d', `/\\d${id}/`], ['after \\e', `'\\e${id}'`], ['after \\f', `'\\f${id}'`],
+    ['after \\33', `'\\33${id}'`], ['after \\075', `'\\075${id}'`],
     ['brackets', `(${id})[${id}]{${id}}<${id}>`], ['full stop', `The account is ${id}.`], ['comma and semicolon', `x,${id};y`],
     ['underscores', `sid_${id}_old`], ['hyphens', `sid-${id}-old`], ['after another letter', `x${id}`], ['before another letter', `${id}x`],
     ['tab', `a\t${id}\tb`], ['carriage return', `a\r${id}\r`], ['non-breaking space', `a\u00a0${id}\u00a0b`], ['accented letters', `\u00e9${id}\u00e9`],
@@ -170,7 +172,7 @@ describe('pre-commit hook: Twilio account ID', { timeout: 30_000 }, () => {
     ['next to a fingerprint', `${FINGERPRINT} ${id}`], ['two on a line, the first longer', `${id}0 ${id}`],
   ];
 
-  it.each([places.slice(0, 14), places.slice(14, 27), places.slice(27)])('blocks an ID that stands alone, each place in its own file', (...chunk) => {
+  it.each([places.slice(0, 14), places.slice(14, 30), places.slice(30)])('blocks an ID that stands alone, each place in its own file', (...chunk) => {
     const r = commit(Object.fromEntries(chunk.map(([, text], i) => [`f${i}.txt`, `first\n${text}\n`])));
     expect(chunk.filter((_, i) => !r.out.includes(`f${i}.txt: +`)).map(([name]) => name)).toEqual([]);
     expectFound(r, 'f0.txt');
@@ -178,6 +180,8 @@ describe('pre-commit hook: Twilio account ID', { timeout: 30_000 }, () => {
 
   it.each([
     ['no newline at the end', Buffer.from(`x\n${id}`)], ['NULs inside', Buffer.from(`x ${id.split('').join('\0')} y\n`)],
+    ['a NUL before it and hexadecimal text on both sides', Buffer.from(`abc\0${id}\0def\n`)], ['a NUL after it', Buffer.from(`SID=${id}\0AUTH=x\n`)],
+    ['two of them with a NUL between', Buffer.from(`${id}\0${id}\n`)],
     ['UTF-16 LE', Buffer.from(`\ufeffx "${id}"\n`, 'utf16le')], ['UTF-16 BE', Buffer.from(`\ufeffx "${id}"\n`, 'utf16le').swap16()],
     ['Windows line ends', Buffer.from(`x\r\n${id}\r\n`)],
   ])('blocks it in a file with %s', (_, content) => {
@@ -269,6 +273,7 @@ describe('pre-commit hook: every added line is read', { timeout: 60_000 }, () =>
     ['comes after an empty line', `\n\n${FAKE}\n`],
     ['comes after many lines', `${'x\n'.repeat(20_000)}${FAKE}\n`],
     ['has a NUL in the file', Buffer.from(`x\0\n${FAKE}\n`)],
+    ['has a NUL where the pattern has a space', Buffer.from(`${'Bear'}er\0${'q7W2z9K4x1'.repeat(3)}\n`)],
     ['has NULs inside', Buffer.from(`${FAKE.split('').join('\0')}\n`)],
     ['is UTF-16 LE', Buffer.from(`\ufeffx\n${FAKE}\n`, 'utf16le')],
     ['is UTF-16 BE', Buffer.from(`\ufeffx\n${FAKE}\n`, 'utf16le').swap16()],

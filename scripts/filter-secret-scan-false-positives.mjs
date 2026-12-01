@@ -50,7 +50,9 @@ const sha256InlineRegex = /\b[0-9a-f]{64}\b/;
 /** Reports one added line (with its leading "+") unless an exemption for this file covers it. */
 function scanLine(raw, file) {
   // NUL bytes are dropped for matching, so text with NULs between the letters (UTF-16) is read too.
-  const line = raw.replaceAll('\0', '');
+  // If that finds nothing, they count as spaces, so text on both sides of one is not joined.
+  const dropped = raw.replaceAll('\0', '');
+  const line = dropped === raw || secretRegex.test(dropped) ? dropped : raw.replaceAll('\0', ' ');
   const currentFile = line === raw ? file : ''; // the file exemptions look at: none for a line with NULs
 
   // Check if line matches a secret pattern
