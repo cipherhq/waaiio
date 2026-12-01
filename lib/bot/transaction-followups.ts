@@ -35,6 +35,8 @@ export interface TransactionFollowupRow {
   includes_waaiio: boolean | null;
   claim_token: string | null;
   claim_until: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StartTransactionFollowup {
@@ -51,11 +53,13 @@ export interface StartTransactionFollowup {
   awaitingConfirmation?: boolean;
 }
 
-async function transition(db: SupabaseClient, row: Pick<TransactionFollowupRow, 'id' | 'state'>, state: State,
+async function transition(db: SupabaseClient, row: TransactionFollowupRow, state: State,
   extra: Partial<TransactionFollowupRow> = {}): Promise<TransactionFollowupRow | null> {
-  const { data, error } = await db.from(TABLE)
+  const apply = async () => db.from(TABLE)
     .update({ ...extra, state, updated_at: new Date().toISOString() })
     .eq('id', row.id).eq('state', row.state).select('*').maybeSingle();
+  let { data, error } = await apply();
+  if (error?.code === '23505' && await retireOlderUnansweredPrompt(db, row)) ({ data, error } = await apply());
   // Another completion owns this conversation. Leave this one queued.
   if (error?.code === '23505') {
     logger.warn('[TRANSACTION-FOLLOWUP] Blocked by another follow-up on this conversation', {
@@ -68,14 +72,46 @@ async function transition(db: SupabaseClient, row: Pick<TransactionFollowupRow, 
 }
 
 /**
+ * The newest completed transaction does not wait behind an older one's
+ * unanswered prompt: the older one ends as it does when the customer types
+ * "hi". A live PIN step, a send in progress and any doubt keep it.
+ * Returns true when the claim is worth one more try.
+ */
+async function retireOlderUnansweredPrompt(db: SupabaseClient, row: TransactionFollowupRow): Promise<boolean> {
+  try {
+    if (await hasActivePin(db, row)) return false;
+    const { data, error } = await db.from(TABLE).select('*').eq('phone', row.phone).eq('channel_id', row.channel_id)
+      .in('state', ['waiting_card', 'ready', 'card_active', 'optin_sending', 'awaiting_optin', 'menu_sending']);
+    if (error) throw new Error(`transaction_followup_conversation:${error.code}`);
+    const rows = (data || []) as TransactionFollowupRow[];
+    const { data: payments, error: paymentError } = await db.from('payments').select('id,paid_at')
+      .in('id', rows.flatMap(other => other.payment_id || []));
+    if (paymentError) throw new Error(`transaction_followup_paid_at:${paymentError.code}`);
+    // A payment confirmed late completed when it was paid, not when it was enrolled.
+    const completedAt = (other: TransactionFollowupRow) =>
+      Date.parse(payments?.find(payment => payment.id === other.payment_id)?.paid_at || other.created_at);
+    const queued = ['waiting_card', 'ready'];
+    const owner = rows.find(other => !queued.includes(other.state));
+    if (!owner || !(completedAt(owner) < completedAt(row))) return false;
+    if (rows.some(other => queued.includes(other.state) && completedAt(other) > completedAt(row))) return false;
+    // A send still in progress: one Meta call (8-second limit); two minutes matches the other send leases.
+    if (owner.state.endsWith('_sending') && !(Date.now() - Date.parse(owner.updated_at) > 120_000)) return false;
+    await dismissTransactionFollowups(db, { from: row.phone, channelId: row.channel_id, only: owner });
+    return true;
+  } catch (err) {
+    logger.warn('[TRANSACTION-FOLLOWUP] Could not retire an older follow-up', { followupId: row.id, err: String(err) });
+    return false;
+  }
+}
+
+/**
  * #1103: a suspended customer gets no after-payment follow-up (saved-card or
  * recurring offer, updates opt-in, next-steps menu). The payment confirmation
  * is sent before any follow-up and is untouched. Returns true when the caller
  * must stop: a suspended customer's follow-up is retired; an unreadable status
  * leaves it for the recovery cron (fails closed).
  */
-async function stopFollowupForSuspendedCustomer(db: SupabaseClient,
-  row: Pick<TransactionFollowupRow, 'id' | 'state' | 'phone'>): Promise<boolean> {
+async function stopFollowupForSuspendedCustomer(db: SupabaseClient, row: TransactionFollowupRow): Promise<boolean> {
   const status = await proactiveSuspensionStatus(db, row.phone);
   if (status === 'clear') return false;
   if (status === 'suspended' && row.state !== 'done') await transition(db, row, 'done');
@@ -333,6 +369,8 @@ export async function recoverTransactionFollowups(db: SupabaseClient, limit = 50
 /** Explicit navigation abandons a prior unanswered prompt; it never grants consent or resends it. */
 export async function dismissTransactionFollowups(db: SupabaseClient, input: {
   from: string; destinationPhone?: string; channelId?: string;
+  /** Dismiss this follow-up alone, while it is still in this state. */
+  only?: Pick<TransactionFollowupRow, 'id' | 'state'>;
 }): Promise<void> {
   const phone = canonicalSavedCardPhone(input.from);
   if (!phone) return;
@@ -340,14 +378,17 @@ export async function dismissTransactionFollowups(db: SupabaseClient, input: {
     ? await new ChannelResolver(db).resolveByPhoneNumberId(input.destinationPhone) : null;
   const channelId = input.channelId || incoming?.channel.id;
   if (!channelId) return;
-  const { error } = await db.from(TABLE).update({ state: 'done', updated_at: new Date().toISOString() })
+  let dismissal = db.from(TABLE).update({ state: 'done', updated_at: new Date().toISOString() })
     .eq('phone', phone).eq('channel_id', channelId)
     .in('state', ['optin_sending', 'awaiting_optin', 'menu_sending']);
+  if (input.only) dismissal = dismissal.eq('id', input.only.id).eq('state', input.only.state);
+  const { error } = await dismissal;
   if (error) throw new Error(`transaction_followup_dismiss:${error.code}`);
   const { data: cards, error: cardError } = await db.from(TABLE).select('*').eq('phone', phone)
     .eq('channel_id', channelId).in('state', ['waiting_card', 'card_active']);
   if (cardError) throw new Error(`transaction_followup_dismiss_cards:${cardError.code}`);
   for (const row of (cards || []) as TransactionFollowupRow[]) {
+    if (input.only && row.id !== input.only.id) continue;
     if (row.state === 'waiting_card') {
       // No card send owns the conversation yet; CAS races its claim safely.
       await transition(db, row, 'done');
