@@ -84,7 +84,7 @@ async function retireOlderUnansweredPrompt(db: SupabaseClient, row: TransactionF
       .in('state', ['waiting_card', 'ready', 'card_active', 'optin_sending', 'awaiting_optin', 'menu_sending']);
     if (error) throw new Error(`transaction_followup_conversation:${error.code}`);
     const rows = (data || []) as TransactionFollowupRow[];
-    const { data: payments, error: paymentError } = await db.from('payments').select('id,paid_at')
+    const { data: payments, error: paymentError } = await db.from('payments').select('id,paid_at,status')
       .in('id', rows.flatMap(other => other.payment_id || []));
     if (paymentError) throw new Error(`transaction_followup_paid_at:${paymentError.code}`);
     // A payment confirmed late completed when it was paid, not when it was enrolled.
@@ -93,7 +93,9 @@ async function retireOlderUnansweredPrompt(db: SupabaseClient, row: TransactionF
     const queued = ['waiting_card', 'ready'];
     const owner = rows.find(other => !queued.includes(other.state));
     if (!owner || !(completedAt(owner) < completedAt(row))) return false;
-    if (rows.some(other => queued.includes(other.state) && completedAt(other) > completedAt(row))) return false;
+    // A refunded payment never gets a prompt, so it holds nothing back while queued.
+    if (rows.some(other => queued.includes(other.state) && completedAt(other) > completedAt(row)
+      && payments?.find(payment => payment.id === other.payment_id)?.status !== 'refunded')) return false;
     // A send still in progress: one Meta call (8-second limit); two minutes matches the other send leases.
     if (owner.state.endsWith('_sending') && !(Date.now() - Date.parse(owner.updated_at) > 120_000)) return false;
     await dismissTransactionFollowups(db, { from: row.phone, channelId: row.channel_id, only: owner });
@@ -342,19 +344,45 @@ export async function handleTransactionFollowupTap(db: SupabaseClient, input: {
   return true;
 }
 
+/**
+ * True when one of these rows, all read before this recovery run acted, now shows
+ * a prompt (or is sending one) that the run did not start with. The same run must
+ * not retire it: the customer would get it dead. The next run may.
+ */
+async function promptWentOut(db: SupabaseClient, rows: TransactionFollowupRow[], outBefore: Set<string>): Promise<boolean> {
+  const { data, error } = await db.from(TABLE).select('state,payment_id').in('id', rows.map(row => row.id))
+    .in('state', ['card_active', 'optin_sending', 'awaiting_optin', 'menu_sending']);
+  if (error) throw new Error(`transaction_followup_recovery_chat:${error.code}`);
+  // Recovery never reads a row already in one of the other states, so it got there during this run.
+  if (data?.some(row => row.state !== 'card_active')) return true;
+  const { data: offers, error: offerError } = await db.from('payment_saved_card_offers').select('payment_id')
+    .in('payment_id', (data || []).flatMap(row => row.payment_id || [])).in('state', ['sending', 'sent', 'ambiguous']);
+  if (offerError) throw new Error(`transaction_followup_recovery_offer:${offerError.code}`);
+  return !!offers?.some(offer => !outBefore.has(offer.payment_id));
+}
+
 /** Retry only proven non-emission stages. Sending states never expire into another send. */
 export async function recoverTransactionFollowups(db: SupabaseClient, limit = 50): Promise<void> {
   const { data, error } = await db.from(TABLE).select('*')
     .in('state', ['waiting_card', 'card_active', 'card_resolved', 'ready', 'consent_pending', 'consent_recording', 'menu_ready'])
     .order('updated_at', { ascending: true }).limit(limit);
   if (error) throw new Error(`transaction_followup_recovery:${error.code}`);
-  for (const row of (data || []) as TransactionFollowupRow[]) {
+  const rows = (data || []) as TransactionFollowupRow[];
+  const { data: outOffers, error: outError } = await db.from('payment_saved_card_offers').select('payment_id')
+    .in('payment_id', rows.flatMap(row => row.payment_id || [])).in('state', ['sent', 'ambiguous']);
+  // Unreadable: no older offer is retired by this run.
+  if (outError) logger.warn('[TRANSACTION-FOLLOWUP] Recovery could not read card offers', { code: outError.code });
+  const outBefore = new Set((outOffers || []).map(offer => offer.payment_id));
+  for (const row of rows) {
     try {
       // Rotate inspected work to the back even when it is legitimately waiting
       // for a card answer/eligibility lookup, so it cannot monopolize the batch.
       const { error: touchError } = await db.from(TABLE).update({ updated_at: new Date().toISOString() })
         .eq('id', row.id).eq('state', row.state);
       if (touchError) throw new Error('transaction_followup_recovery_touch');
+      const chat = ['waiting_card', 'ready'].includes(row.state)
+        ? rows.filter(other => other.id !== row.id && other.phone === row.phone && other.channel_id === row.channel_id) : [];
+      if (chat.length && await promptWentOut(db, chat, outBefore)) continue;
       if (['waiting_card', 'card_active'].includes(row.state) && row.payment_id) {
         const { resumePaidTransactionFollowup } = await import('@/lib/payments/transaction-followup');
         await resumePaidTransactionFollowup(db, row.payment_id);
