@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
   chain.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
   // The clean-up and the retried emails (own-number-connect-routes-db.test.ts) find nothing here.
   const empty: Record<string, unknown> = { ...chain, limit: () => empty };
-  for (const k of ['select', 'eq', 'lt', 'lte', 'gte', 'in', 'not', 'order', 'update', 'delete']) empty[k] = () => empty;
+  for (const k of ['select', 'eq', 'lt', 'lte', 'gt', 'gte', 'in', 'not', 'order', 'update', 'delete']) empty[k] = () => empty;
   return { rpc: m.rpc, from: (table: string) => (/^(whatsapp_|admin_audit_logs)/.test(table) ? empty : chain) };
 } }));
 import { GET as callback } from '@/app/auth/callback/route';
@@ -114,6 +114,13 @@ describe('the daily job', () => {
     expect(await res.json()).toMatchObject({ ok: true, noticeAddresses: { checked: 0, failed: 0, complete: true } });
     expect(m.rpc.mock.calls.filter(c => c[0] === 'cleanup_expired_otp_challenges')).toHaveLength(1);
     expect(m.report).not.toHaveBeenCalled();
+  });
+  it('an error in an older step still runs the own-number steps, and the job still fails', async () => {
+    m.rpc.mockImplementation((name: string) => (name === 'cleanup_expired_otp_challenges' ? Promise.reject(new Error('older step')) : Promise.resolve({ data: null, error: null })));
+    let finished = false;
+    m.owners.mockImplementation(async () => { await new Promise(r => setTimeout(r, 30)); finished = true; return { data: [], error: null }; });
+    await expect(run()).rejects.toThrow('older step');
+    expect(finished).toBe(true); // the job waits for them, so the host does not stop them
   });
   it('a failed code clean-up is reported and does not stop the job', async () => {
     m.rpc.mockResolvedValue({ data: null, error: { message: 'down' } });

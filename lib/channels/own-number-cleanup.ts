@@ -53,7 +53,7 @@ async function run(out: { expired: number; stuck: number }) {
   }
   ok(await attempts().update({ meta_access_token: null }).eq('status', 'failed').eq('connection_source', 'embedded_signup')
     .not('meta_access_token', 'is', null));
-  ok(await attempts().update({ encrypted_registration_pin: null }).eq('status', 'failed')
+  ok(await attempts().update({ encrypted_registration_pin: null }).eq('status', 'failed').eq('connection_source', 'embedded_signup')
     .not('encrypted_registration_pin', 'is', null).lt('updated_at', iso(now - PIN_MS)));
   ok(await db.from('whatsapp_signup_sessions').delete().lt('expires_at', iso(now)));
 }

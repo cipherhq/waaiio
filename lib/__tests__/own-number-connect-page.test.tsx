@@ -2,7 +2,8 @@
 /** Connect page: every state, off and open. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz-1', name: 'Merchant', country_code: 'US' }) }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: shop.id, name: 'Merchant', country_code: 'US' }) }));
+const shop = vi.hoisted(() => ({ id: 'biz-1' }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
 import ConnectWhatsAppPage from '@/app/dashboard/whatsapp/connect/page';
@@ -10,6 +11,7 @@ import ConnectWhatsAppPage from '@/app/dashboard/whatsapp/connect/page';
 let statusReply: () => Promise<Response>;
 let emailReply: (init?: RequestInit) => Promise<Response>;
 beforeEach(() => {
+  shop.id = 'biz-1';
   emailReply = async () => Response.json({ state: 'confirmed', email: 'owner@test.example' });
   vi.stubEnv('NEXT_PUBLIC_META_APP_ID', 'app-1');
   vi.stubEnv('NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID', 'config-1');
@@ -268,6 +270,33 @@ describe('connect page, the shop has its own number', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Unable to confirm the connection/));
     expect(screen.getByText(CHANNEL.phone_number)).toBeTruthy();
     expect(screen.queryByText('Your number was reconnected.')).toBeNull();
+  });
+
+  it('a shop that may not reconnect sees why, under its card', async () => {
+    statusReply = async () => Response.json({ ...CONNECTED, refresh: false, refusal: 'Messaging is paused for your shop. Please contact Waaiio support.' });
+    render(<ConnectWhatsAppPage />);
+    expect((await screen.findByText('Messaging is paused for your shop. Please contact Waaiio support.')).getAttribute('role')).toBe('status');
+    expect(screen.getByText(CHANNEL.phone_number)).toBeTruthy();
+    expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Back to Dashboard']);
+  });
+
+  it('switching shop in the middle of a reconnect shows only the second shop', async () => {
+    let answer!: (r: Response) => void;
+    callbackReply = () => new Promise(r => { answer = r; });
+    const view = render(<ConnectWhatsAppPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reconnect' }));
+    await facebook();
+    shop.id = 'biz-2';
+    statusReply = async () => Response.json({ ...CONNECTED, active_channel: { ...CHANNEL, phone_number: '2349999999999' } });
+    view.rerender(<ConnectWhatsAppPage />);
+    expect(await screen.findByText('2349999999999')).toBeTruthy();
+    statusReply = async () => Response.json(CONNECTED);
+    await act(async () => { answer(Response.json({ connection_status: 'active', refreshed: true })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 20)); });
+    expect(screen.getByText('2349999999999')).toBeTruthy();
+    expect(screen.queryByText(CHANNEL.phone_number)).toBeNull();
+    expect(screen.queryByText('Your number was reconnected.')).toBeNull();
+    expect(JSON.parse(String(sent('/callback')[0][1]!.body)).business_id).toBe('biz-1');
   });
 
   it.each([['refresh not allowed', { refresh: false }], ['refresh not a boolean', { refresh: 'true' }]])('%s: the card only', async (_n, over) => {

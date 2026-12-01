@@ -9,10 +9,11 @@ import {
 import {
   digitsOf, failAttempt, forgetPins, isMetaId, mayRegister, moveAttempt, pinForConnect, register, storedPin, subscribedAndListed,
 } from '@/lib/channels/own-number-attempt';
-import { notifyOwner } from '@/lib/channels/own-number-notify';
+import { closeNotice, keyMark, recordNoticeDue, sendNotice, type Notice } from '@/lib/channels/own-number-notify';
 import { listSignupPhones } from '@/lib/whatsapp/embedded-signup-assets';
 import { assertSignupSessionConfigured, consumeSignupSession } from '@/lib/whatsapp/embedded-signup-session';
 import { logger } from '@/lib/logger';
+import { reportFailure } from '@/lib/observability/report-failure';
 import { emitServerEvent } from '@/lib/observability/server-events';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logAdminAudit } from '@/lib/admin-audit';
@@ -22,6 +23,11 @@ interface Business { id: string; owner_id: string; name: string; address: string
 /** The number Meta returned for this one-use sign-in, checked against Meta again. */
 interface Selected { token: string; expiresAt: string | null; wabaId: string; phoneId: string; digits: string; phoneNumber: string; displayName: string; unregistered: boolean; cloud: MetaCloudService }
 type Failure = { code: OwnNumberCode };
+/** `notice` was recorded before the change, so the owner email is owed whatever happens next. */
+type Done = { channelId: string; notice: Notice };
+
+/** Eight Meta calls of up to 8 seconds each, the emails, then the templates. */
+export const maxDuration = 300;
 
 /**
  * POST /api/auth/facebook/callback
@@ -99,13 +105,10 @@ export async function POST(request: NextRequest) {
       if (!own) emitServerEvent(request, 'whatsapp.connect_failed', user.id, { business_id, error_code: done.code });
       return ownNumberReply(done.code);
     }
-    const { selected, channelId } = done;
+    const { selected, channelId, notice } = done;
     if (!own) emitServerEvent(request, 'whatsapp.connect_completed', user.id, { business_id, entity_id: channelId });
 
-    await notifyOwner(service, {
-      kind: own ? 'refresh' : 'connect', ownerId: user.id, accountEmail: user.email, businessId: business.id,
-      shopName: business.name, channelId, digits: selected.digits,
-    });
+    await sendNotice(service, notice, business.name, user.email);
     if (!own) await afterFirstConnect(service, business, selected, channelId).catch(() => {
       logger.error('[FB-CALLBACK] A step after connecting failed');
     });
@@ -129,17 +132,18 @@ export async function POST(request: NextRequest) {
 
 async function finish(
   db: Db, userId: string, business: Business, connectionId: string, wabaId: string, phoneId: string, own: OwnChannel | null,
-): Promise<{ selected: Selected; channelId: string } | Failure> {
+): Promise<(Done & { selected: Selected }) | Failure> {
   try {
     const selected = await selectNumber(userId, business, connectionId, wabaId, phoneId);
     if ('code' in selected) return selected;
     const result = own
       ? await refreshNumber(db, userId, business.id, own, selected)
       : await connectNumber(db, userId, business.id, selected);
-    return 'code' in result ? result : { selected, channelId: result.channelId };
+    return 'code' in result ? result : { selected, ...result };
   } catch {
     // Never log the error itself: it can carry provider or database text.
     logger.error('[OWN-NUMBER] callback failed');
+    reportFailure(new Error('own number callback failed'), { area: 'dashboard_api', op: 'own_number_callback', businessId: business.id });
     return { code: 'failed' };
   }
 }
@@ -166,8 +170,6 @@ async function selectNumber(userId: string, business: Business, connectionId: st
   }
 }
 
-type Done = { channelId: string };
-
 /** The attempt is stored (number free, key encrypted) before anything changes at Meta. Any failure after
  * that erases the key, and keeps the PIN only if Meta may hold it. */
 async function connectNumber(db: Db, ownerId: string, businessId: string, n: Selected): Promise<Done | Failure> {
@@ -181,11 +183,12 @@ async function connectNumber(db: Db, ownerId: string, businessId: string, n: Sel
   const attempt = started.data as string;
 
   let registered = reused;
+  let notice: Notice | null = null;
   const fail = async (code: OwnNumberCode): Promise<Done | Failure> => {
     if (await failAttempt(db, attempt, code, registered)) return { code };
     // The attempt is gone: its connect may have succeeded although the answer was lost.
-    const live = await ownChannel(db, businessId);
-    return live?.phone_number_id === n.phoneId ? { channelId: live.id } : { code };
+    const live = notice && await ownChannel(db, businessId);
+    return notice && live?.phone_number_id === n.phoneId ? { channelId: live.id, notice } : { code };
   };
   try {
     if (!await mayRegister(db, n.digits)) return await fail('too_many_tries');
@@ -202,8 +205,10 @@ async function connectNumber(db: Db, ownerId: string, businessId: string, n: Sel
     if (refused) return await fail(refused);
     if (!await moveAttempt(db, attempt, 'validating', 'ready')) return await fail('attempt_expired');
 
+    notice = await recordNoticeDue({ ownerId, businessId, digits: n.digits }, { kind: 'connect', attempt_id: attempt, phone_number_id: n.phoneId });
+    if (!notice) return await fail('failed');
     const connected = await db.rpc('own_number_connect', { p_attempt_id: attempt, p_business_id: businessId, p_owner_id: ownerId });
-    if (!connected.error && connected.data?.ok === true && connected.data.channel_id) return { channelId: connected.data.channel_id };
+    if (!connected.error && connected.data?.ok === true && connected.data.channel_id) return { channelId: connected.data.channel_id, notice };
     return await fail(ownNumberDbCode(connected.error) ?? 'failed');
   } catch {
     return fail('failed');
@@ -226,15 +231,18 @@ async function refreshNumber(db: Db, ownerId: string, businessId: string, own: O
   const refused = await subscribedAndListed(n.wabaId, n.phoneId, n.token);
   if (refused) return { code: refused };
   const key = encryptToken(n.token);
+  const notice = await recordNoticeDue({ ownerId, businessId, digits: n.digits },
+    { kind: 'refresh', channel_id: own.id, old_key: keyMark(own.meta_access_token), new_key: keyMark(key) });
+  if (!notice) return { code: 'failed' };
   const { data, error } = await db.rpc('own_number_refresh', {
     p_business_id: businessId, p_owner_id: ownerId, p_channel_id: own.id, p_phone_number: n.digits, p_phone_number_id: n.phoneId,
     p_waba_id: n.wabaId, p_old_key: own.meta_access_token, p_new_key: key, p_new_key_expires_at: n.expiresAt,
   });
-  if (!error && data?.ok === true) return { channelId: own.id };
+  if (!error && data?.ok === true) return { channelId: own.id, notice };
   const code = ownNumberDbCode(error);
-  if (code) return { code };
+  if (code) { await closeNotice(notice); return { code }; }
   // The answer was lost: our key in the row means it worked.
-  return (await ownChannel(db, businessId))?.meta_access_token === key ? { channelId: own.id } : { code: 'failed' };
+  return (await ownChannel(db, businessId))?.meta_access_token === key ? { channelId: own.id, notice } : { code: 'failed' };
 }
 
 /** First connect only (C12). Each step may fail without undoing the connect. */

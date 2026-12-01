@@ -20,7 +20,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockImplementation(async (url: string) => {
     if (url.includes('oauth/access_token')) return Response.json({ access_token: 'private-meta-token', expires_in: 3600 });
-    if (url.includes('debug_token')) return Response.json({ data: { is_valid: true, app_id: tokenApp, granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['7001'] }] } });
+    if (url.includes('debug_token')) return Response.json({ data: { is_valid: true, app_id: tokenApp, granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['7001'] }, { scope: 'whatsapp_business_messaging', target_ids: ['7001'] }] } });
     if (url.includes('phone_numbers')) return Response.json({ data: [{ id: '8001', display_phone_number: '+15551234567' }] });
     return Response.json({ id: '7001', name: 'Merchant account' });
   });
@@ -60,7 +60,7 @@ it('rejects cross-origin requests', async () => {
 });
 it('does not store a partial discovery after a provider failure', async () => {
   fetchMock.mockResolvedValueOnce(Response.json({ access_token: 'private-meta-token' }))
-    .mockResolvedValueOnce(Response.json({ data: { is_valid: true, app_id: 'app-1', granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['7001'] }] } }))
+    .mockResolvedValueOnce(Response.json({ data: { is_valid: true, app_id: 'app-1', granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: ['7001'] }, { scope: 'whatsapp_business_messaging', target_ids: ['7001'] }] } }))
     .mockResolvedValueOnce(Response.json({ name: 'Merchant' }))
     .mockResolvedValueOnce(Response.json({ error: 'denied' }, { status: 403 }));
   expect((await POST(req({ code: 'c', business_id: 'b' }))).status).toBe(500);

@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import pg from 'pg';
 import { NextRequest } from 'next/server';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const URLS = { production: process.env.TEST_DATABASE_URL || '', staging: process.env.TEST_DATABASE_URL_M430 || '' };
 if (!URLS.production || !URLS.staging) throw new Error('TEST_DATABASE_URL and TEST_DATABASE_URL_M430 are required for the own-number route tests');
@@ -500,6 +500,46 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       await q(`UPDATE whatsapp_signup_sessions SET expires_at = now() - interval '1 second'`);
       expect((await runCallback(shop, connection)).body).toMatchObject({ code: 'session_used' });
     });
+    const scoped = (n: Num, ...messaging: Row[]) => () => Response.json({ data: { app_id: APP, is_valid: true, granular_scopes: [
+      { scope: 'whatsapp_business_management', target_ids: [n.waba] }, ...messaging] } });
+    it.each([['no messaging right', []], ['messaging right for another account only', [{ scope: 'whatsapp_business_messaging', target_ids: ['77'] }]]])('%s: refused for a first connect and for a refresh, nothing stored', async (_n, messaging) => {
+      const first = await makeShop();
+      const { shop, channel } = await connected();
+      const before = await one('SELECT meta_access_token FROM whatsapp_channels WHERE id = $1', [channel]);
+      for (const s of [first, shop]) {
+        signIn(s);
+        stubMeta(s.n);
+        meta.debug = scoped(s.n, ...messaging);
+        const stored = await sessions();
+        const out = await runDiscover(s);
+        expect([out.status, out.body.code]).toEqual([422, 'meta_no_messaging']);
+        expect(await sessions()).toBe(stored);
+        expect(did('phones')).toEqual([]);
+      }
+      expect(await one('SELECT meta_access_token FROM whatsapp_channels WHERE id = $1', [channel])).toBe(before);
+    });
+    it('a messaging right without a list of accounts covers them all; an account without it is not offered, and not swapped in', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      meta.debug = scoped(shop.n, { scope: 'whatsapp_business_messaging' });
+      expect((await runDiscover(shop)).status).toBe(200);
+      const other = metaId();
+      meta.debug = () => Response.json({ data: { app_id: APP, is_valid: true, granular_scopes: [
+        { scope: 'whatsapp_business_management', target_ids: [other, shop.n.waba] }, { scope: 'whatsapp_business_messaging', target_ids: [shop.n.waba] }] } });
+      expect((await runDiscover(shop)).body.wabas.map((w: Row) => w.waba_id)).toEqual([shop.n.waba]);
+      const c = await connected();
+      stubMeta(c.shop.n);
+      meta.debug = () => Response.json({ data: { app_id: APP, is_valid: true, granular_scopes: [
+        { scope: 'whatsapp_business_management', target_ids: [other, c.shop.n.waba] }, { scope: 'whatsapp_business_messaging', target_ids: [other] }] } });
+      expect((await runDiscover(c.shop)).body.code).toBe('meta_no_messaging');
+    });
+    it('a number with an odd Meta id is dropped', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      const real = meta.phones;
+      meta.phones = async () => { const b = await real().json(); b.data.push({ id: '1/../me', display_phone_number: '+15550001111' }); return Response.json(b); };
+      expect((await runDiscover(shop)).body.wabas[0].phones.map((p: Row) => p.id)).toEqual([shop.n.pid]);
+    });
     it('a Meta account with odd ids gives nothing to choose', async () => {
       const shop = await makeShop();
       stubMeta({ ...shop.n, waba: '1/../me' });
@@ -638,6 +678,31 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(did('register')[0].body!.pin).toBe(first);
       expect((await attempts(shop)).every(a => a.encrypted_registration_pin === null)).toBe(true);
     });
+    it('the kept PIN of one number is never used for another number of the same shop', async () => {
+      const shop = await failing('meta_subscribe_failed', 422, true, () => { meta.subscribe = () => metaError(2, 500); });
+      const first = did('register')[0].body!.pin;
+      const next = { ...shop, n: { digits: newDigits(), pid: metaId(), waba: metaId() } };
+      stubMeta(next.n);
+      meta.register = () => metaError(133005);
+      expect((await connect(next)).body.code).toBe('meta_pin');
+      expect(did('register')[0].body!.pin).not.toBe(first);
+      // And the first number's PIN is still there.
+      expect(decryptToken((await attempts(shop))[0].encrypted_registration_pin)).toBe(first);
+      // A wrong PIN of the first number erases only its own.
+      await q(`UPDATE whatsapp_channel_candidates SET encrypted_registration_pin = 'kept' WHERE business_id = $1 AND phone_number_id = $2`, [shop.id, next.n.pid]);
+      stubMeta(shop.n);
+      meta.register = () => metaError(133005);
+      expect((await connect(shop)).body.code).toBe('meta_pin');
+      expect((await attempts(shop)).map(a => [a.phone_number_id === next.n.pid, a.encrypted_registration_pin]).sort()).toEqual([[false, null], [false, null], [true, 'kept']]);
+    });
+    it('the database text of a failed start is never logged or shown', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      m.onRpc = async (name, run) => (name === 'own_number_start_attempt' ? { data: null, error: { code: 'XX000', message: `SECRET ${shop.n.digits}` } } : run());
+      expect((await connect(shop)).body.code).toBe('failed');
+      expect(JSON.stringify([m.logs, m.reports, m.events])).not.toMatch(new RegExp(`SECRET|${shop.n.digits}`));
+      expect(changedMeta()).toBe(0);
+    });
     it("another shop's kept PIN is never used", async () => {
       const shop = await failing('meta_subscribe_failed', 422, true, () => { meta.subscribe = () => metaError(2, 500); });
       const first = did('register')[0].body!.pin;
@@ -710,7 +775,8 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       const gate = new Promise<void>(r => { open = r; });
       meta.register = async () => { await gate; return Response.json({ success: true }); };
       const running = runCallback(shop, first);
-      while (!did('register').length) await new Promise(r => setTimeout(r, 10));
+      for (let i = 0; i < 500 && !did('register').length; i++) await new Promise(r => setTimeout(r, 10));
+      expect(did('register')).toHaveLength(1);
       expect((await runCallback(shop, second)).body).toMatchObject({ code: 'attempt_in_progress' });
       const seen = (await getStatus(shop)).body.candidate;
       expect(seen).toMatchObject({ status: 'validating', own: true, attempt: 'open', failure_message: null });
@@ -864,6 +930,14 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(changedMeta()).toBe(0);
       expect(await key(channel)).toBe(before);
     });
+    it('two active own rows: support, never a guess', async () => {
+      const { shop } = await connected();
+      await q(`INSERT INTO whatsapp_channels (business_id, country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method)
+        VALUES ($1,'NG','dedicated','meta_cloud',$2,$3,'1','embedded_signup')`, [shop.id, newDigits(), metaId()]);
+      refreshMeta(shop.n);
+      expect((await runDiscover(shop)).body.code).toBe('support_required');
+      expect(calls).toEqual([]);
+    });
     it('an old inactive row of the shop does not count', async () => {
       const { shop, channel } = await connected();
       await q(`INSERT INTO whatsapp_channels (business_id, country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method, is_active)
@@ -936,20 +1010,75 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
   });
 
   describe('owner emails', () => {
-    const dueRows = (channel: string) => q(`SELECT action, details FROM admin_audit_logs WHERE entity_id = $1 AND action LIKE 'own_number_notice%' ORDER BY created_at`, [channel]);
+    const realFrom = service.from;
+    afterEach(() => { service.from = realFrom; });
+    const rowsOf = (shop: Shop) => q(`SELECT action, details FROM admin_audit_logs WHERE entity_id = $1 AND action LIKE 'own_number_notice%' ORDER BY created_at`, [shop.id]);
+    const actions = async (shop: Shop) => (await rowsOf(shop)).map(r => r.action.replace('own_number_notice_', ''));
+    const mails = (shop: Shop) => m.mail.filter(x => x.to === shop.email);
+    const settle = (shop: Shop, age = '1 hour') => q(`UPDATE admin_audit_logs SET created_at = now() - $2::interval WHERE entity_id = $1`, [shop.id, age]);
+    const ops = () => m.reports.map(r => r.ctx.op);
+    /** Every later run has only its own rows to look at. */
+    beforeEach(() => q(`UPDATE admin_audit_logs SET created_at = now() - interval '30 days' WHERE action LIKE 'own_number_notice%'`));
+    const daily = async (shop: Shop) => { await settle(shop); m.mail = []; m.reports = []; return retryOwnerNotices(); };
+    /** The audit table refuses these rows. */
+    const refuseAudit = (...names: string[]) => {
+      m.service = { ...service, from: (t: string) => {
+        const b = service.from(t);
+        if (t !== 'admin_audit_logs') return b;
+        const insert = b.insert;
+        b.insert = (row: Row) => (names.includes(row.action.replace('own_number_notice_', '')) ? Promise.resolve({ error: { message: 'down' } }) : insert(row));
+        return b;
+      } };
+    };
+    /** The database does it, then its answer is lost and every later read and write of the request fails. */
+    const loseEverythingAfter = (fn: string) => {
+      m.onRpc = async (name, run) => {
+        if (name !== fn) return run();
+        await run();
+        // The request already holds this client.
+        service.from = (t: string) => realFrom(/^whatsapp_channel/.test(t) ? 'no_such_table' : t);
+        return { data: null, error: { message: 'fetch failed', code: '' } };
+      };
+    };
+    const back = () => { m.service = service; service.from = realFrom; m.onRpc = null; };
+    const never = () => new Promise<never>(() => {});
+    /** The server stops at this call, before or after the database did it. */
+    async function stopAt(fn: string, when: 'before' | 'after', start: () => Promise<unknown>) {
+      let stopped!: () => void;
+      const at = new Promise<void>(r => { stopped = r; });
+      m.onRpc = async (name, run) => {
+        if (name !== fn) return run();
+        if (when === 'after') await run();
+        stopped();
+        return never();
+      };
+      void start();
+      await at;
+      m.onRpc = null;
+    }
+    async function refreshable() {
+      const { shop, channel } = await connected();
+      await q(`DELETE FROM admin_audit_logs WHERE entity_id = $1`, [shop.id]);
+      stubMeta(shop.n);
+      return { shop, channel, connection: await session(shop) };
+    }
+
     it('goes to the proved address, and to the account email if it is different', async () => {
       const shop = await makeShop();
       stubMeta(shop.n);
       m.user = { id: shop.owner, email: 'New.Account@Test.Example' };
-      const out = await connect(shop);
+      await connect(shop);
       expect(m.mail.map(x => x.to).sort()).toEqual([shop.email, 'New.Account@Test.Example'].sort());
       expect(m.mail[0].subject).toBe('Your shop now uses its own WhatsApp number');
       expect(m.mail[0].html).toContain('Ada &lt;b&gt;Shop&lt;/b&gt;');
       expect(m.mail[0].html).toContain(`ending in ${shop.n.digits.slice(-4)}`);
       expect(m.mail[0].html).not.toContain(shop.n.digits);
-      const rows = await dueRows(out.body.channel_id);
-      expect(rows.map(r => r.action)).toEqual(['own_number_notice_due', 'own_number_notice_sent']);
-      expect(JSON.stringify(rows)).not.toContain('@');
+      expect(await actions(shop)).toEqual(['due', 'accepted', 'accepted', 'closed']);
+      const kept = JSON.stringify(await rowsOf(shop));
+      expect(kept).not.toContain('@');
+      expect(kept).not.toContain(shop.n.digits);
+      await daily(shop);
+      expect(m.mail).toEqual([]);
     });
     it.each(['same address in other letters', 'phone placeholder'])('%s: one email', async how => {
       const shop = await makeShop();
@@ -959,36 +1088,193 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(m.mail).toHaveLength(1);
       expect(m.mail[0].to.toLowerCase()).toBe(shop.email);
     });
-    it('a failed email is on record, reported, and sent by the daily job once', async () => {
+    it('the record is there before the database is asked, and without it nothing changes', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      let seen: string[] = [];
+      m.onRpc = async (name, run) => { if (name === 'own_number_connect') seen = await actions(shop); return run(); };
+      refuseAudit('due');
+      expect((await connect(shop)).body.code).toBe('failed');
+      await onShared(shop);
+      await failedRow(shop, 'failed', true);
+      m.service = service;
+      stubMeta(shop.n);
+      expect((await connect(shop)).status).toBe(200);
+      expect(seen).toEqual(['due']);
+      const r = await refreshable();
+      const before = await one('SELECT meta_access_token FROM whatsapp_channels WHERE id = $1', [r.channel]);
+      refuseAudit('due');
+      expect((await runCallback(r.shop, r.connection)).body.code).toBe('failed');
+      expect(await one('SELECT meta_access_token FROM whatsapp_channels WHERE id = $1', [r.channel])).toBe(before);
+    });
+    it.each(['connect', 'refresh'] as const)('%s took effect, its answer was lost and every read after it failed: the daily job emails the owner once', async kind => {
+      const r = kind === 'refresh' ? await refreshable() : null;
+      const shop = r?.shop ?? await makeShop();
+      if (!r) stubMeta(shop.n);
+      const connection = r?.connection ?? await session(shop);
+      loseEverythingAfter(`own_number_${kind}`);
+      expect((await runCallback(shop, connection)).body.code).toBe('failed');
+      back();
+      expect(await audits(shop, kind)).toBe(1);
+      expect(mails(shop)).toEqual([]);
+      expect(ops()).toEqual(['own_number_callback']);
+      await daily(shop);
+      expect(mails(shop).map(x => x.subject)).toEqual([kind === 'connect' ? 'Your shop now uses its own WhatsApp number' : 'Your WhatsApp number was reconnected']);
+      expect(ops()).toEqual([]);
+      await daily(shop);
+      expect(mails(shop)).toEqual([]);
+    });
+    it.each(['connect', 'refresh'] as const)('the server stopped right after the %s: the daily job emails the owner', async kind => {
+      const r = kind === 'refresh' ? await refreshable() : null;
+      const shop = r?.shop ?? await makeShop();
+      if (!r) stubMeta(shop.n);
+      const connection = r?.connection ?? await session(shop);
+      await stopAt(`own_number_${kind}`, 'after', () => runCallback(shop, connection));
+      await daily(shop);
+      expect(mails(shop)).toHaveLength(1);
+      expect(await actions(shop)).toEqual(['due', 'accepted', 'closed']);
+    });
+    it('the server stopped before the connect: no email, not while the attempt is open and not after it ended', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      const connection = await session(shop);
+      await stopAt('own_number_connect', 'before', () => runCallback(shop, connection));
+      expect(await daily(shop)).toEqual({ open: 1, failed: 0 });
+      expect(await actions(shop)).toEqual(['due']);
+      await q(`UPDATE own_number_attempts SET expires_at = now() - interval '1 minute' WHERE attempt_id = (SELECT id FROM whatsapp_channel_candidates WHERE business_id = $1)`, [shop.id]);
+      await q(`UPDATE whatsapp_channel_candidates SET created_at = now() - interval '20 minutes' WHERE business_id = $1`, [shop.id]);
+      await cleanUpOwnNumberAttempts();
+      await daily(shop);
+      expect(m.mail).toEqual([]);
+      expect(await actions(shop)).toEqual(['due', 'closed']);
+    });
+    it('a refused connect never mails, also when the same number connects later', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      const connection = await session(shop);
+      m.onRpc = async (name, run) => { if (name === 'own_number_connect') await setMode('off'); return run(); };
+      expect((await runCallback(shop, connection)).status).toBe(503);
+      m.onRpc = null;
+      await setMode('everyone');
+      stubMeta(shop.n);
+      expect((await connect(shop)).status).toBe(200);
+      expect(mails(shop)).toHaveLength(1); // the one that took effect
+      await daily(shop);
+      expect(m.mail).toEqual([]);
+      expect((await actions(shop)).filter(x => x === 'closed')).toHaveLength(2);
+    });
+    it.each([['before the refresh', 'no'], ['after another key was stored', 'unclear']] as const)('the server stopped %s: no email', async (_n, what) => {
+      const { shop, channel, connection } = await refreshable();
+      await stopAt('own_number_refresh', 'before', () => runCallback(shop, connection));
+      if (what === 'unclear') await q(`UPDATE whatsapp_channels SET meta_access_token = 'other' WHERE id = $1`, [channel]);
+      expect(await daily(shop)).toEqual({ open: 1, failed: what === 'unclear' ? 1 : 0 });
+      expect(m.mail).toEqual([]);
+      expect(ops()).toEqual(what === 'unclear' ? ['own_number_notice_retry'] : []);
+      expect(await actions(shop)).toEqual(what === 'unclear' ? ['due'] : ['due', 'closed']);
+    });
+    it('a refresh the database refuses is closed at once', async () => {
+      const { shop, channel, connection } = await refreshable();
+      meta.subscribe = async () => { await q('UPDATE whatsapp_channels SET meta_access_token = NULL WHERE id = $1', [channel]); return Response.json({ success: true }); };
+      expect((await runCallback(shop, connection)).body.code).toBe('key_changed');
+      expect(await actions(shop)).toEqual(['due', 'closed']);
+      expect(m.mail).toEqual([]);
+    });
+    it('a connect whose number and attempt are both gone is reported, not mailed', async () => {
       const shop = await makeShop();
       stubMeta(shop.n);
       m.mailOk = () => false;
       const channel = (await connect(shop)).body.channel_id;
-      expect((await dueRows(channel)).map(r => r.action)).toEqual(['own_number_notice_due']);
-      expect(m.reports.map(r => r.ctx.op)).toEqual(['own_number_notice']);
-      m.mailOk = () => true; m.mail = []; m.reports = [];
-      await retryOwnerNotices();
-      expect(m.mail.filter(x => x.to === shop.email)).toEqual([]); // not while the request may still be running
-      await q(`UPDATE admin_audit_logs SET created_at = now() - interval '1 hour' WHERE entity_id = $1`, [channel]);
+      m.mailOk = () => true;
+      await q('UPDATE businesses SET whatsapp_channel_id = NULL, assigned_channel_id = $2, wa_method = $3 WHERE id = $1', [shop.id, SHARED, 'shared']);
+      await q('DELETE FROM whatsapp_channels WHERE id = $1', [channel]);
+      expect(await daily(shop)).toEqual({ open: 1, failed: 1 });
+      expect(m.mail).toEqual([]);
+      expect(ops()).toEqual(['own_number_notice_retry']);
+    });
+    it('a failed email is on record, reported, and sent by the daily job once', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
       m.mailOk = () => false;
-      expect((await retryOwnerNotices()).failed).toBeGreaterThanOrEqual(1);
-      expect(m.reports.map(r => r.ctx.op)).toEqual(['own_number_notice_retry']);
+      await connect(shop);
+      expect(await actions(shop)).toEqual(['due']);
+      expect(ops()).toEqual(['own_number_notice']);
       m.mailOk = () => true; m.mail = [];
       await retryOwnerNotices();
-      expect(m.mail.filter(x => x.to === shop.email)).toHaveLength(1);
+      expect(m.mail).toEqual([]); // not while the request may still be running
+      m.mailOk = () => false;
+      expect((await daily(shop)).failed).toBe(1);
+      expect(ops()).toEqual(['own_number_notice_retry']);
+      m.mailOk = () => true;
+      await daily(shop);
+      expect(mails(shop)).toHaveLength(1);
+      await daily(shop);
+      expect(m.mail).toEqual([]);
+    });
+    it('one address that is always refused does not repeat the email to the other', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      const other = `other-${shop.owner}@test.example`;
+      await q('UPDATE auth.users SET email = $2 WHERE id = $1', [shop.owner, other]);
+      m.user = { id: shop.owner, email: other };
+      m.mailOk = to => to !== other;
+      await connect(shop);
+      const sent = [...m.mail];
+      for (let i = 0; i < 5; i++) { await daily(shop); sent.push(...m.mail); expect(ops()).toEqual(['own_number_notice_retry']); }
+      expect(sent.filter(x => x.to === shop.email)).toHaveLength(1);
+      expect(sent.filter(x => x.to === other)).toHaveLength(4); // tries end, the reports do not
+    });
+    it.each([['accepted', 4], ['closed', 1]] as const)('the "%s" record cannot be written: reported every day, and the emails are bounded', async (row, most) => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      refuseAudit(row);
+      expect((await connect(shop)).status).toBe(200);
+      expect(ops()).toEqual(['own_number_notice']);
+      const sent = [...m.mail];
+      for (let i = 0; i < 6; i++) { await daily(shop); sent.push(...m.mail); expect(ops()).toEqual(['own_number_notice_retry']); }
+      expect(sent.filter(x => x.to === shop.email)).toHaveLength(most);
+    });
+    it.each(['own_number_notice_addresses', 'own_number_take', 'accepted list'])('%s unreadable: reported and tried again', async what => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      m.mailOk = () => false;
+      await connect(shop);
+      m.mailOk = () => true;
+      if (what === 'own_number_take') m.onRpc = async (name, run) => (name === what ? { data: null, error: { message: 'down' } } : run());
+      else m.service = { ...service, from: (t: string) => {
+        if (t === what) return service.from('no_such_table');
+        const b = service.from(t);
+        if (t === 'admin_audit_logs' && what === 'accepted list') { const eq = b.eq; b.eq = (c: string, v: unknown) => (v === 'own_number_notice_accepted' ? service.from('no_such_table').select() : eq(c, v)); }
+        return b;
+      } };
+      expect((await daily(shop)).failed).toBe(1);
+      back();
+      await daily(shop);
+      expect((await actions(shop)).at(-1)).toBe('closed');
+    });
+    it('an open one is found behind more than a thousand that are done', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      m.mailOk = () => false;
+      await connect(shop);
+      m.mailOk = () => true;
+      await settle(shop);
+      await q(`WITH n AS (SELECT gen_random_uuid() AS id FROM generate_series(1, 1200))
+        , due AS (INSERT INTO admin_audit_logs (action, entity_type, created_at, details) SELECT 'own_number_notice_due', 'business', now() - interval '6 days', jsonb_build_object('notice_id', id) FROM n)
+        INSERT INTO admin_audit_logs (action, entity_type, created_at, details) SELECT 'own_number_notice_closed', 'business', now() - interval '6 days', jsonb_build_object('notice_id', id) FROM n`);
       m.mail = [];
-      await retryOwnerNotices();
-      expect(m.mail.filter(x => x.to === shop.email)).toEqual([]);
+      expect(await retryOwnerNotices()).toEqual({ open: 1, failed: 0 });
+      expect(mails(shop)).toHaveLength(1);
+      await q(`DELETE FROM admin_audit_logs WHERE action LIKE 'own_number_notice%' AND entity_id IS NULL`);
     });
     it('after seven days it is not tried again', async () => {
       const shop = await makeShop();
       stubMeta(shop.n);
       m.mailOk = () => false;
-      const channel = (await connect(shop)).body.channel_id;
-      await q(`UPDATE admin_audit_logs SET created_at = now() - interval '8 days' WHERE entity_id = $1`, [channel]);
+      await connect(shop);
+      await settle(shop, '8 days');
       m.mailOk = () => true; m.mail = [];
-      await retryOwnerNotices();
-      expect(m.mail.filter(x => x.to === shop.email)).toEqual([]);
+      expect(await retryOwnerNotices()).toEqual({ open: 0, failed: 0 });
+      expect(m.mail).toEqual([]);
     });
   });
 
@@ -1013,8 +1299,45 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await connect(shop)).status).toBe(200);
       expect((await getStatus(shop)).body).toMatchObject({ candidate: null, refresh: true });
     });
-    it.each([['whatsapp_channels'], ['whatsapp_channel_candidates']])('%s cannot be read: 503, never "not connected"', async table => {
+    it('precheck cannot be read: 503 with the env on (mode on or off), "coming soon" with it off; never a way to connect', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      for (const answer of [{ data: null, error: { message: 'down' } }, { data: null, error: null }, { data: { allowed: 'true' }, error: null }, { data: { allowed: true, reason: null }, error: { message: 'down' } }]) {
+        m.onRpc = async (name, run) => (name === 'own_number_precheck' ? answer : run());
+        for (const mode of ['everyone', 'off']) {
+          await setMode(mode);
+          vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true');
+          expect(await getStatus(shop)).toEqual({ status: 503, body: { error: 'Something went wrong. Please try again.' } });
+          expect((await runDiscover(shop)).body.code).toBe('failed');
+          vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', undefined);
+          expect(await getStatus(shop)).toMatchObject({ status: 200, body: { available: false, refresh: false, refusal: null } });
+          expect((await runDiscover(shop)).body.code).toBe('OWN_NUMBER_CONNECT_UNAVAILABLE');
+        }
+      }
+      expect(calls).toEqual([]);
+    });
+    it('a connected shop that is paused or not active is told why, also with the switch off', async () => {
       const { shop } = await connected();
+      await setMode('off');
+      for (const [set, text] of [['messaging_suspended = true', 'Messaging is paused for your shop. Please contact Waaiio support.'], [`status = 'suspended'`, 'Your shop isn’t active yet, so a number can’t be connected.']]) {
+        await q(`UPDATE businesses SET ${set} WHERE id = $1`, [shop.id]);
+        expect((await getStatus(shop)).body).toMatchObject({ available: false, refresh: false, refusal: text });
+      }
+      const plain = await makeShop({ messaging_suspended: true });
+      expect((await getStatus(plain)).body).toMatchObject({ available: false, refusal: null });
+    });
+    it("another owner's shop is not found, even when its row can be read", async () => {
+      const { shop, channel } = await connected();
+      await makeShop();
+      const asService = client('service_role', () => null);
+      m.owner = { ...owner, from: asService.from };
+      const out = await getStatus(shop);
+      expect(out.status).toBe(404);
+      expect(JSON.stringify(out.body)).not.toContain(channel);
+    });
+    it.each([['whatsapp_channels'], ['whatsapp_channel_candidates'], ['own_number_attempts']])('%s cannot be read: 503, never "not connected"', async table => {
+      const { shop } = await connected();
+      await q(`INSERT INTO whatsapp_channel_candidates (business_id, connection_source, phone_number_id, status) VALUES ($1,'embedded_signup','1','pending')`, [shop.id]);
       const real = service.from;
       m.service = { ...service, from: (t: string) => (t === table ? real('no_such_table') : real(t)) };
       expect(await getStatus(shop)).toEqual({ status: 503, body: { error: 'Something went wrong. Please try again.' } });
@@ -1081,12 +1404,13 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       const shop = await makeShop();
       const add = (age: string, status = 'failed', source = 'embedded_signup') => one(`INSERT INTO whatsapp_channel_candidates (business_id, connection_source, phone_number_id, status, meta_access_token, encrypted_registration_pin, updated_at)
         VALUES ($1,$4,'1',$3,'enc-key','enc-pin', now() - $2::interval) RETURNING id`, [shop.id, age, status, source]);
-      const young = await add('29 days'), old = await add('31 days');
+      const young = await add('29 days'), old = await add('31 days'), typed = await add('31 days', 'failed', 'waaiio_hosted');
       await q(`INSERT INTO whatsapp_signup_sessions (session_key, payload, expires_at) VALUES ($1,'x', now() - interval '1 minute'), ($2,'x', now() + interval '5 minutes')`, ['a'.repeat(64), 'b'.repeat(64)]);
       expect(await cleanUpOwnNumberAttempts()).toMatchObject({ complete: true });
       const row = async (id: string) => (await q('SELECT meta_access_token AS key, encrypted_registration_pin AS pin FROM whatsapp_channel_candidates WHERE id = $1', [id]))[0];
       expect(await row(young)).toEqual({ key: null, pin: 'enc-pin' });
       expect(await row(old)).toEqual({ key: null, pin: null });
+      expect(await row(typed)).toEqual({ key: 'enc-key', pin: 'enc-pin' });
       expect((await q(`SELECT session_key FROM whatsapp_signup_sessions WHERE payload = 'x'`)).map(r => r.session_key)).toEqual(['b'.repeat(64)]);
       await q(`DELETE FROM whatsapp_signup_sessions WHERE payload = 'x'`);
     });
@@ -1240,8 +1564,11 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     await q(`UPDATE whatsapp_channel_candidates SET status = 'ready' WHERE id = $1`, [id]);
     const names: string[] = [];
     m.onRpc = async (name, run) => { names.push(name); return run(); };
-    const out = await post(finish, '/api/whatsapp/add-number/finish', { business_id: shop.id, candidate_id: id, step_up_id: randomUUID() });
-    expect(out.status).toBe(409);
+    const call = () => post(finish, '/api/whatsapp/add-number/finish', { business_id: shop.id, candidate_id: id, step_up_id: randomUUID() });
+    expect((await call()).status).toBe(409);
+    // Nor when the side table cannot be read.
+    m.service = { ...service, from: (t: string) => service.from(t === 'own_number_attempts' ? 'no_such_table' : t) };
+    expect((await call()).status).toBe(409);
     expect(names).toEqual([]);
     await onShared(shop);
   });

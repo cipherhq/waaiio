@@ -99,7 +99,16 @@ export async function POST(request: NextRequest) {
         (s: { scope?: string; permission?: string; target_ids?: string[] }) => (s.scope || s.permission) === 'whatsapp_business_management' && (s.target_ids?.length ?? 0) > 0
       );
       if (wabaScope) {
-        for (const wabaId of wabaScope.target_ids.filter(isMetaId)) {
+        // A key that cannot send must never reach a shop, above all not in place of one that can. No list of
+        // accounts means every account of the key.
+        const sending = scopes.find((s: { scope?: string; permission?: string }) => (s.scope || s.permission) === 'whatsapp_business_messaging');
+        const canSend = (id: string) => !!sending && (!sending.target_ids?.length || sending.target_ids.includes(id));
+        const shared = wabaScope.target_ids.filter(isMetaId);
+        const usable = shared.filter(canSend);
+        if (shared.length && (!usable.length || (own?.waba_id && shared.includes(own.waba_id) && !canSend(own.waba_id)))) {
+          return ownNumberReply('meta_no_messaging');
+        }
+        for (const wabaId of usable) {
           // Fetch WABA name
           let wabaName = wabaId;
           try {

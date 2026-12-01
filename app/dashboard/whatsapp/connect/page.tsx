@@ -36,8 +36,13 @@ interface ExistingChannel {
   connection_method: string;
 }
 
+/** Switching shop starts over, so nothing of the first shop is shown under the second. */
 export default function ConnectWhatsAppPage() {
   const business = useBusiness();
+  return <ConnectWhatsApp key={business.id} business={business} />;
+}
+
+function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness> }) {
   const router = useRouter();
 
   const [step, setStep] = useState<Step>('loading');
@@ -72,7 +77,7 @@ export default function ConnectWhatsAppPage() {
   const appId = (process.env.NEXT_PUBLIC_META_APP_ID || '').trim();
   const configId = (process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID || '').trim();
 
-  // The last call wins, so an answer for another shop is never shown.
+  // The last call wins.
   const loadId = useRef(0);
   const load = useCallback(async (): Promise<Step> => {
     const id = ++loadId.current;
@@ -391,6 +396,7 @@ export default function ConnectWhatsAppPage() {
           </div>
         )}
 
+        {refusal && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">{refusal}</p>}
         {notice && <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300">{notice}</p>}
         {canRefresh && showAdvanced && facebookPanel}
         {errorBox}

@@ -14,6 +14,16 @@ export async function GET(request: NextRequest) {
   const authError = verifyCronAuth(request);
   if (authError) return authError;
 
+  // Own number (M565): compare every confirmed notice email with the account email, erase the keys of ended
+  // attempts and old PINs, and settle owner emails. Beside the older steps, so an error there skips nothing here.
+  const ownNumber = Promise.all([syncAllNoticeAddresses(), cleanUpOwnNumberAttempts(), retryOwnerNotices()]);
+  const records = await cleanUpRecords().finally(() => ownNumber);
+  const [noticeAddresses, ownNumberAttempts, ownNumberNotices] = await ownNumber;
+
+  return NextResponse.json({ ok: true, noticeAddresses, ownNumberAttempts, ownNumberNotices, ...records });
+}
+
+async function cleanUpRecords() {
   const supabase = createServiceClient();
 
   // ── 1. Expire stale pending bookings older than 48 hours ──
@@ -107,22 +117,12 @@ export async function GET(request: NextRequest) {
   const { error: codesError } = await supabase.rpc('cleanup_expired_otp_challenges');
   if (codesError) reportFailure(codesError, { area: 'cron', op: 'cleanup_expired_codes', job: 'cleanup' });
 
-  // ── 5. Own number (M565): compare every confirmed notice email with the account email, erase the keys of
-  // ended attempts and old PINs, and send owner emails that failed. Together, so the job keeps its time. ──
-  const [noticeAddresses, ownNumberAttempts, ownNumberNotices] = await Promise.all([
-    syncAllNoticeAddresses(), cleanUpOwnNumberAttempts(), retryOwnerNotices(),
-  ]);
-
-  return NextResponse.json({
-    ok: true,
-    noticeAddresses,
-    ownNumberAttempts,
-    ownNumberNotices,
+  return {
     expiredBookings: expiredBookings?.length || 0,
     ticketsRestored,
     ordersCancelled,
     ordersStockRestored,
     deletedWebhookEvents: deletedEvents?.length || 0,
     deletedStaleSessions: deletedSessions?.length || 0,
-  });
+  };
 }

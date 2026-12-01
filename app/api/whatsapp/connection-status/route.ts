@@ -75,7 +75,11 @@ export async function GET(request: NextRequest) {
 
   const next = await ownNumberStep(service, businessId, user.id);
   const blocked: OwnNumberCode | null = next.step === 'refused' ? next.code : null;
-  const available = next.step === 'first' || (blocked !== null && blocked !== 'mode_off' && blocked !== 'failed');
+  if (blocked === 'failed') return unreadable();
+  const available = next.step === 'first' || (blocked !== null && blocked !== 'mode_off');
+  // A connected shop that may not reconnect is told why, whatever the switch says.
+  const shopStopped = activeChannel?.connection_method === 'embedded_signup' && next.step === 'refused'
+    && (next.shop === 'shop_suspended' || next.shop === 'shop_not_active') ? next.shop : null;
 
   // Mask phone for safe display
   function maskPhone(phone: string | null): string | null {
@@ -98,7 +102,8 @@ export async function GET(request: NextRequest) {
     available,
     refresh: next.step === 'refresh',
     // Confirming an email has its own step on the page.
-    refusal: available && blocked && blocked !== 'notice_email_required' ? ownNumberText(blocked)
+    refusal: shopStopped ? ownNumberText(shopStopped)
+      : available && blocked && blocked !== 'notice_email_required' ? ownNumberText(blocked)
       : available && attempt === 'stuck' ? ownNumberText('support_required') : null,
     email_step: ownNumberEnvOn(),
     active_channel: activeChannel ? {

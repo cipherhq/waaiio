@@ -67,6 +67,7 @@ const REFUSALS = {
   session_used: [409, 'This Meta connection expired or was already used. Please reconnect with Meta.'],
   meta_number_gone: [403, 'This number is no longer shared by the selected account. Please reconnect.'],
   meta_unreadable: [422, 'Unable to verify the selected number with Meta. Please reconnect.'],
+  meta_no_messaging: [422, 'Meta couldn’t link this number to Waaiio. Please try again.'],
   meta_pin: [422, 'Meta needs your number’s existing PIN. Reset it in WhatsApp Manager, then try again.'],
   meta_not_verified: [422, 'Finish verifying this number in Meta, then try again.'],
   meta_wait: [429, 'Meta is limiting tries for this number. Please try again later.'],
@@ -96,17 +97,18 @@ export function ownNumberDbCode(error: { code?: string; message?: string } | nul
   return code && isCode(code) ? code : null;
 }
 
-export type OwnNumberStep = { step: 'first' | 'refresh' } | { step: 'refused'; code: OwnNumberCode };
+export type OwnNumberStep = { step: 'first' | 'refresh' } | { step: 'refused'; code: OwnNumberCode; /** Why the shop itself is refused, also while the switch is off. */ shop?: OwnNumberCode };
 
 /** Needs no Meta call, so it runs before the one-use Meta sign-in is consumed (C1). */
 export async function ownNumberStep(db: Db, businessId: string, ownerId: string): Promise<OwnNumberStep> {
   const { data, error } = await db.rpc('own_number_precheck', { p_business_id: businessId, p_owner_id: ownerId });
   const known = !error && typeof data?.allowed === 'boolean';
   if (known && data.reason === 'already_connected') return { step: 'refresh' };
-  if (!await ownNumberOpenFor(db, businessId)) return { step: 'refused', code: 'mode_off' };
-  if (!known) return { step: 'refused', code: 'failed' };
-  if (data.allowed) return { step: 'first' };
-  return { step: 'refused', code: isCode(String(data.reason)) ? data.reason : 'failed' };
+  // Unreadable is an error, not "coming soon"; with the env switch off nothing is offered anyway.
+  if (!known) return { step: 'refused', code: ownNumberEnvOn() ? 'failed' : 'mode_off' };
+  const shop: OwnNumberCode = isCode(String(data.reason)) ? data.reason : 'failed';
+  if (!await ownNumberOpenFor(db, businessId)) return { step: 'refused', code: 'mode_off', shop };
+  return data.allowed ? { step: 'first' } : { step: 'refused', code: shop, shop };
 }
 
 /** One limit for every server (own_number_take). Throws when it cannot be read. Keys hold no phone or email. */
