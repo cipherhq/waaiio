@@ -23,10 +23,15 @@
  * secret embedded alongside a SHA from being silently ignored.
  *
  * Outputs only genuine (non-exempt) matches, one per line, prefixed with filename.
+ * With --masked PATTERN... (one argument per pattern) it outputs one JSON object per match instead:
+ * file, line number, pattern number and value length, never the value. "file" is null if the name
+ * holds a match or a part of the value. The last line is {"done":true}: without it the scan did not finish.
  * Exit code 0 means the whole diff was read; the caller checks if output is non-empty. Any other
  * exit code means the scan did not finish, and the caller must treat that as a failure.
  */
-const combinedPattern = process.argv[2];
+const masked = process.argv[2] === '--masked';
+const patterns = masked ? process.argv.slice(3) : [process.argv[2]];
+const combinedPattern = patterns.join('|');
 if (!combinedPattern) {
   process.exit(0);
 }
@@ -62,12 +67,12 @@ function scanLine(raw, file) {
 
   if (currentFile === releaseLockPath && releaseLockLineRegex.test(line)) return;
 
+  let remainder = line;
+
   // Context-aware SHA exemption for prose/evidence files: redact only recognized SHA
   // values, then re-test the remainder. A line is exempt only if no secret pattern
   // remains after all recognized SHAs are removed.
   if (shaProseFileRegex.test(currentFile) && sha256InlineRegex.test(line)) {
-    let remainder = line;
-
     // Redact JS constant SHA assignments (e.g. const FOO_SHA256 = '...')
     remainder = remainder.replace(/(?:const|let|var)\s+\w+(?:_SHA|_SHA256)\s*=\s*'[0-9a-f]{64}'/g, '');
 
@@ -88,8 +93,29 @@ function scanLine(raw, file) {
     // Otherwise fall through to report as genuine finding
   }
 
+  if (masked) {
+    reportMasked(remainder, file);
+    return;
+  }
+
   // Genuine match — output it, with control characters shown as "?" so the whole line is visible
   console.log(`${file}: ${line.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '?')}`);
+}
+
+/** Whether a file name matches a pattern itself or has six or more characters of the value in a row. */
+function holdsPart(file, value) {
+  if (secretRegex.test(file)) return true;
+  for (let i = 0; i + 6 <= value.length; i++) if (file.includes(value.slice(i, i + 6))) return true;
+  return false;
+}
+
+function reportMasked(text, file) {
+  patterns.forEach((pattern, index) => {
+    const match = new RegExp(pattern, 'i').exec(text);
+    if (!match) return;
+    const value = match[0].replace(/^(\w+\s*=\s*["']|SUPABASE_SERVICE_ROLE_KEY=|Bearer\s+)/i, '');
+    console.log(JSON.stringify({ file: holdsPart(file, value) ? null : file, line: lineNumber, pattern: index, length: value.length }));
+  });
 }
 
 /**
@@ -99,27 +125,31 @@ function scanLine(raw, file) {
 let currentFile = '';
 let oldLeft = 0;
 let newLeft = 0;
+let lineNumber = 0; // of the added line, in the new version of the file
 
 function readLine(line) {
   if (oldLeft > 0 || newLeft > 0) {
     if (line.startsWith('+')) {
       newLeft--;
       scanLine(line, currentFile);
+      lineNumber++;
     } else if (line.startsWith('-')) {
       oldLeft--;
     } else if (line.startsWith(' ') || line === '') {
       oldLeft--;
       newLeft--;
+      lineNumber++;
     } else if (!line.startsWith('\\')) {
       throw new Error('Unexpected line inside a diff hunk');
     }
     if (oldLeft < 0 || newLeft < 0) throw new Error('Diff hunk does not match its line counts');
     return;
   }
-  const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line);
+  const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
   if (hunk) {
     oldLeft = Number(hunk[1] ?? 1);
-    newLeft = Number(hunk[2] ?? 1);
+    lineNumber = Number(hunk[2]);
+    newLeft = Number(hunk[3] ?? 1);
   } else if (line.startsWith('+++ ')) {
     // A name git quotes (special characters) keeps its quotes, so it never equals an exempt path.
     currentFile = line.startsWith('+++ b/') ? line.slice(6) : line.slice(4);
@@ -141,3 +171,4 @@ for (let start = 0; start < diff.length; ) {
   start = end + 1;
 }
 if (oldLeft > 0 || newLeft > 0) throw new Error('Diff ends in the middle of a hunk');
+if (masked) console.log(JSON.stringify({ done: true }));

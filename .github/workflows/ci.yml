@@ -5014,6 +5014,23 @@ jobs:
           fi
           echo "✅ No secrets detected."
 
+      # The same patterns and filter as the pre-commit hook, taken from the base branch (from this
+      # pull request only while the base branch does not run this scan yet). main is changed by pull
+      # requests only, so a push to main is not scanned again.
+      - name: Scan what the pull request adds
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          SCANNER=$(git rev-parse --verify 'HEAD^1')
+          git show "$SCANNER:.github/workflows/ci.yml" > "$RUNNER_TEMP/base-ci.yml"
+          if ! grep -q 'scripts/secret-scan-pr.mjs' "$RUNNER_TEMP/base-ci.yml"; then SCANNER=HEAD; fi
+          git show "$SCANNER:scripts/secret-scan-pr.mjs" > "$RUNNER_TEMP/secret-scan-pr.mjs"
+          node "$RUNNER_TEMP/secret-scan-pr.mjs" "$SCANNER" "$PR_HEAD_SHA" | tee "$RUNNER_TEMP/secret-scan.txt"
+          grep -q '^Secret scan finished: ' "$RUNNER_TEMP/secret-scan.txt"
+
   # ── Dependency Audit ──
   dependency-audit:
     name: Dependency audit
