@@ -191,6 +191,8 @@ To re-bootstrap the lock later (a reviewed gate change), dispatch prepare with `
 
 **Fourth case (2026-11-29):** after M562–M563 in both environments, `table:public.merchant_alert_agreements` (M562) and `table:public.merchant_alert_settings` (M563) differed on staging only, for the same reason as M547: each migration revokes only client roles and grants the server role SELECT, INSERT, UPDATE, and staging's default server-role grants differ from production's. With those two corrections staging read 7308 objects, `33cca217…`. Production equalled the lock + deltas through M563 exactly (7287, `da2f11ee…`), with no correction for M562–M563 (`lock.observed.measured_corrections_2026_11_29`).
 
+**Fifth case (2026-12-01):** after M564–M566 in both environments, `table:public.customer_subscriptions` (M566) differed in both, for the same reason as M549 and M558: M566 takes away browser writes and leaves the SELECT grants, which the replay does not model. Browser roles can only read it, under RLS, in both (production also keeps Supabase's default MAINTAIN). With that correction production read 7395 objects, `366da3d0…`, and staging 7416 objects, `dda447d0…` (`lock.observed.measured_corrections_2026_12_01`). Every other object equalled the lock + deltas through M566; M564 and M565 need no correction.
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
