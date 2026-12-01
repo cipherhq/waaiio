@@ -89,6 +89,9 @@ describe('pre-commit hook: patterns', { timeout: 60_000 }, () => {
   const samples: [string, string][] = [
     ['live payment key', FAKE],
     ['test payment key', `${'sk'}_${'test'}_${a(20)}`],
+    ['restricted live key', `${'rk'}_${'live'}_${a(20)}`],
+    ['restricted test key', `${'rk'}_${'test'}_${a(20)}`],
+    ['organisation key', `${'sk'}_${'org'}_live_${a(20)}`],
     ['signed token', `${'eyJ'}hbGci${a(20)}`],
     ['private key', key('')],
     ['RSA private key', key('RSA ')],
@@ -125,7 +128,7 @@ describe('pre-commit hook: patterns', { timeout: 60_000 }, () => {
   it('has a sample for each pattern', () => {
     const list = readFileSync(HOOK, 'utf-8').split('SECRET_PATTERNS=(')[1].split('\n)')[0];
     const patterns = [...list.matchAll(/^\s*'(.*)'$/gm)].map(m => new RegExp(m[1], 'i'));
-    expect(patterns).toHaveLength(20);
+    expect(patterns).toHaveLength(23);
     for (const p of patterns) expect(samples.filter(([, text]) => p.test(text)).length, p.source).toBeGreaterThan(0);
     expect(list).not.toContain('[[:');
   });
@@ -216,8 +219,27 @@ describe('pre-commit hook: payment test keys', { timeout: 30_000 }, () => {
     }));
   });
 
-  it('blocks a live key of any length', () => {
-    expectFound(commit({ 'a.txt': `${'sk'}_${'live'}_a\n` }), 'a.txt');
+  // Live and organisation keys have no minimum length.
+  it.each([['sk', 'live'], ['rk', 'live'], ['sk', 'org_live'], ['sk', 'org_test']])('blocks a %s %s key in every place and length', (prefix, type) => {
+    const k = (n: number) => `${prefix}_${type}_${a(n)}`;
+    const places = [
+      k(1), k(24), k(99), k(247), `'${k(24)}'`, `"${k(24)}"`, `KEY=${k(24)}`, `key: ${k(24)}`, `{"key":"${k(24)}","x":1}`,
+      `curl https://api.example.com -u ${k(24)}:`, `?key=${k(24)}&x=1`, `key%3D${k(24)}`, `(${k(24)}).`, `x${k(24)}`,
+      k(24).toUpperCase(), `a\r${k(24)}`, Buffer.from(k(24).split('').join('\0')), Buffer.from(`\ufeff${k(24)}\n`, 'utf16le'),
+    ];
+    const r = commit(Object.fromEntries(places.map((text, i) => [`f${i}.txt`, text])));
+    expect(places.map((_, i) => i).filter(i => !r.out.includes(`f${i}.txt: +`))).toEqual([]);
+    expectFound(r, 'f0.txt');
+  });
+
+  it('lets a prefix without a key, and names that only look alike, through', () => {
+    const join = (...parts: string[]) => parts.join('_');
+    expectClean(commit({
+      'a.txt': [
+        join('rk', 'live', ''), join('sk', 'org', ''), join('sk', 'org', 'live', ''), join('sk', 'org', 'test', '-x'), join('sk', 'org', 'id', 'abc'),
+        join('rk', 'prod', a(24)), join('rk', 'liv', a(24)), join('pk', 'live', a(24)), 'const rk = 1;', '',
+      ].join('\n'),
+    }));
   });
 });
 

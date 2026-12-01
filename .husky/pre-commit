@@ -35,7 +35,10 @@ fi
 # an escape before the ID (%3D, \u003d, \x3d, \0, \b) does not count as such text.
 SECRET_PATTERNS=(
   'sk_live_[a-zA-Z0-9]+'
-  'sk_test_[a-zA-Z0-9_]{20,}|rk_test_[a-zA-Z0-9_]{20,}'
+  'sk_test_[a-zA-Z0-9_]{20,}'
+  'rk_live_[a-zA-Z0-9]+'
+  'rk_test_[a-zA-Z0-9_]{20,}'
+  'sk_org_(live|test)_[a-zA-Z0-9]+'
   'eyJhbGci[a-zA-Z0-9_=-]+'
   '-----BEGIN\s+((RSA|EC|DSA|OPENSSH|PGP)\s+)?PRIVATE KEY( BLOCK)?-----'
   'password\s*=\s*["\x27][^"\x27]+'
