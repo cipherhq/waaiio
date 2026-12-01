@@ -98,7 +98,7 @@ function validateInput(v: VerifiedPaymentResult): PaymentLifecycleResult | null 
     if (v.provider !== 'paystack' || !fee || typeof fee !== 'object' ||
         fee.version !== 1 || typeof fee.supplied !== 'boolean' ||
         (fee.supplied
-          ? !('value' in fee) || !Number.isSafeInteger(fee.value) || fee.value < 0 || fee.value > 2147483647
+          ? !('value' in fee) || !Number.isFinite(fee.value) || Math.round(fee.value * 100) / 100 !== fee.value || fee.value < 0 || fee.value > 2147483647
           : 'value' in fee)) {
       return reject('Invalid verified gateway fee observation', 'invalid_gateway_fee');
     }
@@ -383,17 +383,32 @@ async function executeStage2Through3(
   let claim: { claimed?: boolean; already_completed?: boolean; reason?: string; claim_token?: string; gateway_fee?: number; booking_id?: string; invoice_id?: string; campaign_id?: string; reservation_id?: string; order_id?: string } | null = null;
   let claimError: unknown = null;
   try {
-    const result = observation && verified
-      ? await supabase.rpc('claim_payment_finalization_with_verified_fee', {
+    const claimWithFee = (provider: VerifiedPaymentResult, fee: number | null) =>
+      supabase.rpc('claim_payment_finalization_with_verified_fee', {
         p_payment_id: payment.id,
-        p_provider: verified.provider,
-        p_reference: verified.waaiioReference,
-        p_amount: verified.amount,
-        p_currency: verified.currency,
-        p_fee_supplied: observation.supplied,
-        p_gateway_fee: observation.supplied ? observation.value : null,
-      })
+        p_provider: provider.provider,
+        p_reference: provider.waaiioReference,
+        p_amount: provider.amount,
+        p_currency: provider.currency,
+        p_fee_supplied: fee !== null,
+        p_gateway_fee: fee,
+      });
+    let result = observation && verified
+      ? await claimWithFee(verified, observation.supplied ? observation.value : null)
       : await supabase.rpc('claim_payment_finalization', { p_payment_id: payment.id });
+    // Fees used to be sealed rounded to whole units. A payment sealed that way keeps
+    // its stored fee: claim once more with the rounded value, only when the stored
+    // (immutable) value is exactly that. Any other difference stays a conflict.
+    if (verified && observation?.supplied && !result.error
+        && ['fee_conflict', 'legacy_fee_reconciliation_required'].includes(result.data?.reason)) {
+      const roundedFee = Math.round(observation.value);
+      const { data: sealed, error } = await supabase.from('payments')
+        .select('gateway_fee, verified_gateway_fee, gateway_fee_contract_version')
+        .eq('id', payment.id).single();
+      if (error) throw error;
+      const storedFee = sealed.gateway_fee_contract_version === null ? sealed.gateway_fee : sealed.verified_gateway_fee;
+      if (storedFee === roundedFee) result = await claimWithFee(verified, roundedFee);
+    }
     claim = result.data;
     claimError = result.error;
   } catch (error) {
