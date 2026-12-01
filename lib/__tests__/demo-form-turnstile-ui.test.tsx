@@ -111,7 +111,8 @@ describe('DemoForm — bot check widget', () => {
     act(() => widget.opts!.callback('tok-1'));
     submit();
     await screen.findByText('Request received!');
-    expect(widget.remove).toHaveBeenCalledWith('widget-1');
+    // React runs the form's effect cleanup after the new text is on the page.
+    await waitFor(() => expect(widget.remove).toHaveBeenCalledWith('widget-1'));
 
     widget.opts = null;
     fireEvent.click(screen.getByRole('button', { name: 'Submit another request' }));
