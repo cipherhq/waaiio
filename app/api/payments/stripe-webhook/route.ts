@@ -4,7 +4,6 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
-import { safeLogErrorContext } from '@/lib/errors';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { sendEmail } from '@/lib/email/client';
@@ -145,42 +144,6 @@ export async function POST(request: NextRequest) {
             .update({ payment_method: 'card' })
             .eq('id', payment.id);
 
-          // Fetch actual Stripe fee from PaymentIntent → Charge → BalanceTransaction
-          let stripeGatewayFee = 0;
-          try {
-            const piId = data.payment_intent as string;
-            if (piId && process.env.STRIPE_SECRET_KEY) {
-              const piRes = await fetch(
-                `https://api.stripe.com/v1/payment_intents/${piId}?expand[]=latest_charge.balance_transaction`,
-                {
-                  headers: { Authorization: `Bearer ${process.env.STRIPE_SECRET_KEY}` },
-                  signal: AbortSignal.timeout(10000),
-                },
-              );
-              if (piRes.ok) {
-                const pi = await piRes.json();
-                const bt = pi.latest_charge?.balance_transaction;
-                if (bt && typeof bt === 'object' && bt.fee) {
-                  // bt.fee is in cents — convert to major unit (dollars)
-                  stripeGatewayFee = Math.round(bt.fee) / 100;
-                }
-              }
-            }
-          } catch (err) {
-            logger.withContext({ op: 'stripe-webhook.gateway-fee', ...safeLogErrorContext(err) }).warn('[STRIPE WEBHOOK] Failed to fetch gateway fee');
-          }
-
-          const paymentForShared = {
-            id: payment.id,
-            amount: payment.amount,
-            booking_id: payment.booking_id,
-            invoice_id: payment.invoice_id || null,
-            campaign_id: payment.campaign_id || null,
-            reservation_id: payment.reservation_id || null,
-            order_id: payment.order_id || null,
-            gateway_fee: stripeGatewayFee,
-          };
-
           // ── Canonical Payment Authority ──
           const { reconcilePayment } = await import('@/lib/payments/reconcile');
           await reconcilePayment(supabase, payment.id, 'webhook', {
@@ -190,7 +153,7 @@ export async function POST(request: NextRequest) {
               providerTransactionId: (data.payment_intent as string) || sessionId,
               amount: ((data.amount_total as number) || 0) / 100,
               currency: ((data.currency as string) || '').toUpperCase(),
-              paymentMethod: 'card', gatewayFee: stripeGatewayFee,
+              paymentMethod: 'card',
               providerStatus: 'success', verifiedAt: new Date().toISOString(),
             },
           });

@@ -15,6 +15,7 @@ import { authorizeAndFinalize, type PaymentLifecycleResult, type FinalizationRes
 import { processSuccessfulPayment } from './process-success';
 import { sendProactiveConfirmation, type ConfirmationResult } from './send-confirmation';
 import { persistPaystackCardAuthorization } from './paystack-card-authorization';
+import { fetchHeldStripeFee } from './stripe-held-fee';
 
 export type ReconciliationSource = 'webhook' | 'payment_success' | 'ive_paid' | 'saved_card' | 'cron';
 
@@ -107,6 +108,10 @@ export async function reconcilePayment(
       verified.currency,
       verified.cardAuthorization,
     );
+  }
+
+  if (verified.provider === 'stripe' && !payment.finalization_completed_at) {
+    verified.gatewayFee = await fetchHeldStripeFee(payment, verified.providerTransactionId);
   }
 
   const processPayment = async (
