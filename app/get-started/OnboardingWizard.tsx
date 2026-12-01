@@ -23,6 +23,7 @@ import { loadCountries, getCountryList, getCountry, type CountryRow } from '@/li
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
 import { useOnboardingPersistence, clearOnboardingDraft, type OnboardingDraft } from '@/hooks/useOnboardingPersistence';
 import { buildMerchantLink, buildShortMerchantLink } from '@/lib/url';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
@@ -92,7 +93,7 @@ const STEP_PANELS: Record<WizardStep, { title: string; subtitle: string; bullets
   plan: {
     title: 'Choose your plan',
     subtitle: 'Start free. Your QR code works on every plan.',
-    bullets: ['Free trial included', 'Pay-as-you-go transaction fees', 'Upgrade or downgrade anytime', 'Connect your own WhatsApp number on any plan'],
+    bullets: ['Free trial included', 'Pay-as-you-go transaction fees', 'Upgrade or downgrade anytime'],
     visual: '\u{1F4B3}',
   },
   details: {
@@ -115,119 +116,6 @@ const STEP_PANELS: Record<WizardStep, { title: string; subtitle: string; bullets
     visual: '\u{1F680}',
   },
 };
-
-/* ─── WhatsApp Connection Options ─── */
-
-const WA_OPTIONS: {
-  key: WhatsAppMethod;
-  title: string;
-  badge?: string;
-  badgeColor?: string;
-  description: string;
-  pros: string[];
-  cons: string[];
-}[] = [
-  {
-    key: 'shared',
-    title: 'Start with our number (free)',
-    badge: 'Start Here',
-    badgeColor: 'bg-green-100 text-green-700',
-    description: 'Your bot runs on Waaiio\'s WhatsApp number. You keep your personal WhatsApp — nothing changes on your phone.',
-    pros: [
-      'Ready in 30 seconds — nothing to set up',
-      'Your personal WhatsApp stays exactly as it is',
-      'Completely free — no extra costs',
-      'You can switch to your own number anytime later',
-    ],
-    cons: [
-      'Customers message our number, not yours',
-      'They need your business code to find you',
-    ],
-  },
-  {
-    key: 'transfer',
-    title: 'Use your own number',
-    badge: 'Pro / Premium',
-    badgeColor: 'bg-brand-100 text-brand-700',
-    description: 'Customers message your business number directly — fully branded. We recommend getting a separate SIM for this (keep your personal number for yourself).',
-    pros: [
-      'Customers message YOUR number — looks professional',
-      'No bot code needed — they just message and it works',
-      'Best for businesses that already share their number with customers',
-    ],
-    cons: [
-      'WhatsApp app stops working on this number (it becomes bot-only)',
-      'Tip: buy a cheap SIM (as low as ₦200) and use THAT number',
-      'Your personal WhatsApp is safe — just use a different number for the bot',
-      'Takes about 15 minutes to set up via Facebook',
-    ],
-  },
-  {
-    key: 'coexist',
-    title: 'Keep WhatsApp Business + add bot',
-    badge: 'Advanced',
-    badgeColor: 'bg-amber-100 text-amber-700',
-    description: 'Business App Connect is a Meta-controlled pilot. Your existing WhatsApp Business app must not be transferred until Meta confirms coexistence eligibility.',
-    pros: [
-      'Designed to keep your eligible WhatsApp Business app connected',
-      'Waaiio automation can be added after approved onboarding',
-      'You still reply to customers manually when needed',
-    ],
-    cons: [
-      'Only works with WhatsApp Business app (not regular WhatsApp)',
-      'Needs a Facebook Business Manager account',
-      'Not available until Waaiio and Meta complete coexistence verification for your number and market',
-    ],
-  },
-];
-
-/* ─── Warnings for connecting own number ─── */
-
-const OWN_NUMBER_WARNINGS = [
-  {
-    number: 1,
-    title: 'Use a separate SIM for the bot',
-    text: 'The number you connect becomes bot-only — WhatsApp app stops working on it. We recommend buying a cheap SIM (₦200-500) and using that number for the bot. Your personal number stays untouched.',
-  },
-  {
-    number: 2,
-    title: 'WhatsApp app stops on this number',
-    text: 'Once connected, you manage everything from your Waaiio dashboard (not the WhatsApp app). The bot handles customer messages 24/7 automatically.',
-  },
-  {
-    number: 3,
-    title: 'Old chats don\'t transfer',
-    text: 'Your previous WhatsApp conversations won\'t move to Waaiio. But new customers who message will be handled by the bot right away.',
-  },
-  {
-    number: 4,
-    title: 'You can always switch back',
-    text: 'If you change your mind, you can disconnect the number and go back to using the WhatsApp app normally. You can also switch to using our shared number at any time.',
-  },
-];
-
-const COEXIST_WARNINGS = [
-  {
-    number: 1,
-    title: 'WhatsApp Business app required',
-    text: 'Coexistence only works with the WhatsApp Business app, not the regular WhatsApp app. Download WhatsApp Business from your app store if you haven\'t already.',
-  },
-  {
-    number: 2,
-    title: '24-hour messaging window',
-    text: 'By Meta\'s policy, you can reply to customers within 24 hours of their last message. After that, you\'ll need to use pre-approved message templates.',
-  },
-  {
-    number: 3,
-    title: 'Dual message handling',
-    text: 'The Waaiio bot handles automated flows (bookings, payments, etc). You can still chat personally in the WhatsApp Business app, but avoid conflicting with bot conversations.',
-  },
-  {
-    number: 4,
-    title: 'Meta Business verification',
-    text: 'You\'ll need a verified Facebook Business Manager account. This can take a few days if not already set up.',
-  },
-];
 
 function getQueryParam(key: string): string | null {
   if (typeof window === 'undefined') return null;
@@ -369,6 +257,7 @@ function OnboardingWizard() {
   const [botGreeting, setBotGreeting] = useState('');
 
   // WhatsApp connection
+  const ownNumberOpen = useOwnNumberOpen(step);
   const [waMethod, setWaMethod] = useState<WhatsAppMethod>('shared');
   const [connectSubStep, setConnectSubStep] = useState<ConnectSubStep>('choose');
   const [ownPhone, setOwnPhone] = useState('');
@@ -420,7 +309,7 @@ function OnboardingWizard() {
     setEmail(draft.email);
     setCustomBotCode(draft.customBotCode);
     setSelectedPlan('free'); // #1193 F27: a draft saved with a paid plan before this change starts free too.
-    setWaMethod(draft.waMethod);
+    // An old draft may hold the own-number choice: sign-up always starts on the shared number.
     if (draft.pendingBusinessId) setPendingRetryId(draft.pendingBusinessId);
     setShowDraftRestored(true);
     // Auto-dismiss the indicator after 4 seconds
@@ -1030,6 +919,9 @@ function OnboardingWizard() {
   }, [selectedCapabilities]);
 
   const panel = STEP_PANELS[step];
+  const panelBullets = step === 'plan'
+    ? [...panel.bullets, ownNumberOpen ? 'Connect your own WhatsApp number on any plan' : 'Your own WhatsApp number: coming soon']
+    : panel.bullets;
 
   // Loading state — MUST be after all hooks (React rules of hooks)
   if (loading && step === 'auth') {
@@ -1068,7 +960,7 @@ function OnboardingWizard() {
             <h2 className="text-2xl font-bold text-white">{panel.title}</h2>
             <p className="mt-2 text-sm leading-relaxed text-brand-200">{panel.subtitle}</p>
             <ul className="mt-8 space-y-3">
-              {panel.bullets.map((b) => (
+              {panelBullets.map((b) => (
                 <li key={b} className="flex items-center gap-3 text-sm text-brand-100">
                   <div className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-accent/20">
                     <svg className="h-3 w-3 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1270,6 +1162,7 @@ function OnboardingWizard() {
                 selectedPlan={selectedPlan}
                 waMethod={waMethod}
                 setWaMethod={setWaMethod}
+                ownNumberOpen={ownNumberOpen}
                 ownPhone={ownPhone}
                 setOwnPhone={setOwnPhone}
                 fbConnecting={fbConnecting}
@@ -1307,6 +1200,7 @@ function OnboardingWizard() {
                 loading={loading}
                 successData={successData}
                 waMethod={waMethod}
+                ownNumberOpen={ownNumberOpen}
                 waLink={waLink}
                 qrLink={qrLink}
                 selectedCapabilities={selectedCapabilities}

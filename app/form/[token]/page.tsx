@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
+import { ReturnToShop } from '@/components/ReturnToShop';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { createClient } from '@/lib/supabase/client';
 import { TurnstileWidget, turnstileSiteKey } from './TurnstileWidget';
@@ -22,7 +22,7 @@ interface FormData {
   description: string | null;
   fields: FormField[];
   business_name: string;
-  business_phone: string | null;
+  return_link?: string | null;
   business_logo: string | null;
   marketing_opt_in?: boolean;
 }
@@ -199,7 +199,7 @@ export default function PublicFormPage() {
           </div>
           <h1 className="mt-4 text-xl font-bold text-gray-900">Thank You!</h1>
           <p className="mt-2 text-sm text-gray-500">Your response has been submitted successfully.</p>
-          <ReturnToWhatsApp phone={form?.business_phone || undefined} />
+          <ReturnToShop link={form?.return_link} />
           <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
         </div>
       </div>

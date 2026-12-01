@@ -54,10 +54,6 @@ describe('#346 Part A — Structural assertions', () => {
       expect(stepDetailsSource).not.toContain("selectedPlan !== 'free'");
     });
 
-    it('shows "available on every plan" copy', () => {
-      expect(stepDetailsSource).toContain('available on every plan');
-    });
-
     it('no Pro/Premium-only wording', () => {
       expect(stepDetailsSource).not.toMatch(/As a .* user, you can connect/);
     });
@@ -69,8 +65,7 @@ describe('#346 Part A — Structural assertions', () => {
       expect(templateBody).not.toContain('Connect with Facebook');
       expect(templateBody).not.toContain('launchWhatsAppSignup');
       expect(templateBody).not.toContain('Facebook Connected');
-      // Instead shows deferred-connection notice
-      expect(templateBody).toContain('connect your number after signup');
+      expect(templateBody).toContain('Connect it from your dashboard after sign-up.');
     });
 
     it('does not mutate selectedPlan', () => {
@@ -79,8 +74,8 @@ describe('#346 Part A — Structural assertions', () => {
   });
 
   describe('StepSuccess', () => {
-    it('always shows connect CTA (no conditional on waMethod or fbConnectionData)', () => {
-      expect(stepSuccessSource).toContain('Connect Your Own WhatsApp Number');
+    it('the own-number box does not depend on waMethod or fbConnectionData', () => {
+      expect(stepSuccessSource).toContain('Connect my own number');
       expect(stepSuccessSource).toContain('Do this later');
       expect(stepSuccessSource).not.toContain('WhatsApp Number Connected');
     });

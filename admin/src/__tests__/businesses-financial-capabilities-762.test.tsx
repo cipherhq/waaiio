@@ -56,6 +56,8 @@ vi.mock('@/lib/supabase', () => {
   };
 });
 vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => ({ role: f.role }) }));
+// A public words-only question (S4); this test scripts and counts the capability requests.
+vi.mock('@/hooks/useOwnNumberOpen', () => ({ useOwnNumberOpen: () => false }));
 vi.mock('@/lib/auditLog', () => ({ logAudit: vi.fn() }));
 // Keep the independent owner-email read out of the capability request queue.
 vi.mock('@/lib/adminApi', async importOriginal => ({

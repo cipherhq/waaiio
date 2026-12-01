@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { RETURN_LINK_COLUMNS, shopReturnLink } from '@/lib/merchants/return-link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
@@ -30,7 +31,7 @@ export async function GET(
   // Get business name + logo
   const { data: biz } = await supabase
     .from('businesses')
-    .select('name, phone, logo_url, assigned_channel_id, whatsapp_channel_id')
+    .select(`name, phone, logo_url, assigned_channel_id, whatsapp_channel_id, ${RETURN_LINK_COLUMNS}`)
     .eq('id', form.business_id)
     .single();
 
@@ -61,6 +62,7 @@ export async function GET(
     fields: form.fields,
     business_name: biz?.name || '',
     business_phone: whatsappPhone || biz?.phone || null,
+    return_link: shopReturnLink(biz),
     business_logo: biz?.logo_url || null,
     marketing_opt_in: (form.settings as Record<string, unknown> | null)?.marketing_opt_in === true,
   });

@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { ownNumberHelp } from '@/lib/own-number-words';
 
 interface HelpArticle {
   category: string;
@@ -10,15 +12,15 @@ interface HelpArticle {
   link?: string;
 }
 
-const HELP_ARTICLES: HelpArticle[] = [
+const helpArticles = (open: boolean): HelpArticle[] => [
   // Getting Started
   { category: 'Getting Started', question: 'How do I add my first service?', answer: 'Go to Services in the sidebar → Click "Add Service" → Enter the service name, price, and duration → Save. Your bot will immediately start offering this service to customers.' },
   { category: 'Getting Started', question: 'How do I set my operating hours?', answer: 'Go to Settings → Scroll to "Operating Hours" → Toggle the days you\'re open and set start/end times for each day → Save. The bot will only offer time slots during your operating hours.' },
   { category: 'Getting Started', question: 'How do I share my WhatsApp link?', answer: 'Go to QR Code & Link in the sidebar. You\'ll see your unique WhatsApp link and QR code. Copy the link to share on social media, or print the QR code for your shop.', link: '/dashboard/qr-code' },
-  { category: 'Getting Started', question: 'How do customers find my business?', answer: 'Customers can message your bot code (e.g. "KINGS-CUTS") to the Waaiio WhatsApp number. You can also share your direct WhatsApp link from the QR Code & Link page.' },
+  { category: 'Getting Started', question: 'How do customers find my business?', answer: 'Share your Waaiio link or QR code from the QR Code & Link page. On Waaiio\'s shared number, customers can also send your bot code (e.g. "KINGS-CUTS").' },
 
   // Bookings & Orders
-  { category: 'Bookings & Orders', question: 'How do bookings work?', answer: 'When a customer messages your WhatsApp number, the bot shows your services and available times. The customer selects a service, picks a time, and the booking is automatically confirmed. You\'ll see it in your Bookings dashboard.' },
+  { category: 'Bookings & Orders', question: 'How do bookings work?', answer: 'When a customer messages you on WhatsApp, the bot shows your services and available times. The customer selects a service, picks a time, and the booking is automatically confirmed. You\'ll see it in your Bookings dashboard.' },
   { category: 'Bookings & Orders', question: 'How do I handle cancellations?', answer: 'Go to Bookings → Find the booking → Click on it → Click "Cancel." The customer will be notified via WhatsApp. Customers can also type "cancel" in the WhatsApp chat to cancel their own bookings.' },
   { category: 'Bookings & Orders', question: 'Can customers reschedule?', answer: 'Yes! Customers can type "reschedule" in the WhatsApp chat to change their booking time. They\'ll see their upcoming bookings and can pick a new time slot.' },
   { category: 'Bookings & Orders', question: 'How do orders work for shops/restaurants?', answer: 'The bot shows your product catalog. Customers add items to their cart, confirm the order, and receive a payment link. Once paid, you\'ll see the order in your Orders dashboard.' },
@@ -38,17 +40,17 @@ const HELP_ARTICLES: HelpArticle[] = [
   // Account & Billing
   { category: 'Account & Billing', question: 'How do I upgrade my plan?', answer: 'Go to Settings → Account tab → Click "Upgrade" next to the plan you want. You\'ll be redirected to complete payment. New capabilities are unlocked immediately.' },
   { category: 'Account & Billing', question: 'Can I downgrade or cancel?', answer: 'Yes. Go to Settings → Account tab → Click "Downgrade." You\'ll keep your data but lose access to higher-tier capabilities. There are no contracts — cancel anytime.' },
-  { category: 'Account & Billing', question: 'How do I connect my own WhatsApp number?', answer: 'Available on every plan. Use a brand-new number that has never had WhatsApp (for example a new SIM); a number that already has WhatsApp will not connect. Go to the onboarding flow or Settings → Click "Connect with Facebook" → Authorize Waaiio → Enter your phone number. Your number will be connected automatically.' },
+  ...ownNumberHelp(open).map(article => ({ category: 'Account & Billing', ...article })),
 ];
 
-const CATEGORIES = [...new Set(HELP_ARTICLES.map(a => a.category))];
-
 export default function HelpPage() {
+  const articles = helpArticles(useOwnNumberOpen());
+  const categories = [...new Set(articles.map(a => a.category))];
   const [search, setSearch] = useState('');
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const [selectedCategory, setSelectedCategory] = useState('');
 
-  const filtered = HELP_ARTICLES.filter(a => {
+  const filtered = articles.filter(a => {
     const matchesSearch = !search || a.question.toLowerCase().includes(search.toLowerCase()) || a.answer.toLowerCase().includes(search.toLowerCase());
     const matchesCategory = !selectedCategory || a.category === selectedCategory;
     return matchesSearch && matchesCategory;
@@ -91,7 +93,7 @@ export default function HelpPage() {
           className="rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-brand dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
         >
           <option value="">All Categories</option>
-          {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+          {categories.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
       </div>
 

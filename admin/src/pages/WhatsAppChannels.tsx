@@ -8,7 +8,8 @@ import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { SummaryCard } from '@/components/SummaryCard';
-import { fmtDate, fmtDateTime, fmtRelative } from '@/lib/formatters';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { channelTypeLabel, fmtDate, fmtDateTime, fmtRelative } from '@/lib/formatters';
 import { Phone, Globe, Settings, Radio } from 'lucide-react';
 
 /* ─── Types ─── */
@@ -49,6 +50,7 @@ interface BusinessOption {
 
 export default function WhatsAppChannels() {
   const adminSession = useAdminSession();
+  const ownNumberOpen = useOwnNumberOpen();
   const [tab, setTab] = useState<'channels' | 'configs'>('channels');
 
   // Channels state
@@ -159,11 +161,13 @@ export default function WhatsAppChannels() {
           <p className="mt-1 text-sm text-gray-500">Manage WhatsApp channels and business configurations</p>
         </div>
         {adminSession?.role && hasAccess('customer-onboarding', adminSession.role) && <a href="/whatsapp-assistance" className="rounded-xl bg-brand px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-600">
-          Help Business Connect WhatsApp
+          WhatsApp Setup Assistance
         </a>}
       </div>
       <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">
-        Customer-owned WABA numbers must be connected through the owner's authenticated Meta flow.
+        {ownNumberOpen
+          ? "Only the owner can connect a business's own number, from their dashboard."
+          : "A business's own number is coming soon and can't be connected yet."}{' '}
         New shared platform channels must be provisioned using a verified platform process; copying access tokens
         or manually marking an unverified number active is not supported in the admin console.
       </p>
@@ -226,7 +230,7 @@ export default function WhatsAppChannels() {
                       <td className="px-4 py-3 text-gray-600">{ch.country_code || '—'}</td>
                       <td className="px-4 py-3">
                         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ch.channel_type === 'shared' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'}`}>
-                          {ch.channel_type || '—'}
+                          {channelTypeLabel(ch.channel_type)}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -294,7 +298,7 @@ export default function WhatsAppChannels() {
             <DetailRow label="Phone" value={selectedChannel.phone_number} />
             <DetailRow label="Display Name" value={selectedChannel.display_name} />
             <DetailRow label="Country" value={selectedChannel.country_code} />
-            <DetailRow label="Type" value={selectedChannel.channel_type} />
+            <DetailRow label="Type" value={channelTypeLabel(selectedChannel.channel_type)} />
             <DetailRow label="Provider" value={selectedChannel.provider} />
             <DetailRow label="Status" value={selectedChannel.connection_status} />
 

@@ -8,10 +8,11 @@
  */
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
+import { ReturnToShop } from '@/components/ReturnToShop';
 import { isWhiteLabel } from '@/lib/whitelabel';
 
 interface StayData {
+  return_link?: string | null;
   reference_code: string;
   business_name: string;
   property_name: string;
@@ -168,7 +169,7 @@ export default function StayConfirmationPage() {
         </div>
 
         <div className="mt-6 text-center">
-          <ReturnToWhatsApp />
+          <ReturnToShop link={stay.return_link} />
         </div>
 
         {!isWhiteLabel(stay.subscription_tier) && (

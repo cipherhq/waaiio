@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
   }
   const resolved = await new ChannelResolver(db).resolveByBusinessId(businessId);
   const channel = resolved?.channel;
-  if (!resolved?.cloud || !channel?.phone_number_id || !channel.waba_id) return nativeError('Connect an active WhatsApp number first.');
+  if (!resolved?.cloud || !channel?.phone_number_id || !channel.waba_id) return nativeError("WhatsApp isn't connected for this business yet. Please contact support.");
   // A unique database row claims this exact revision. An ambiguous provider attempt
   // cannot be automatically repeated by concurrent requests or a browser retry.
   const { data: publication, error } = await db.from('native_form_publications').insert({

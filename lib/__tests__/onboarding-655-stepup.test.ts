@@ -236,7 +236,7 @@ describe('PR #655 CTO R2: ensure_shared_channel hardening', () => {
     const res = await POST(makeRequest({ action: 'ensure_shared_channel', stepUpId: 'x' }), { params: Promise.resolve({ id: 'onb-1' }) });
     expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body.error).toContain('WABA candidate state');
+    expect(body.error).toContain('own number candidate state');
     expect(mocks.consumeStepUp).not.toHaveBeenCalled();
   });
 
@@ -267,7 +267,7 @@ describe('PR #655 CTO R2: ensure_shared_channel hardening', () => {
     const res = await POST(makeRequest({ action: 'ensure_shared_channel', stepUpId: 'valid' }), { params: Promise.resolve({ id: 'onb-1' }) });
     expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body.error).toContain('owner WABA setup started');
+    expect(body.error).toContain('own number setup started');
     expect(mocks.allocate).not.toHaveBeenCalled();
   });
 
@@ -298,7 +298,7 @@ describe('PR #655 CTO R2: ensure_shared_channel hardening', () => {
     const res = await POST(makeRequest({ action: 'ensure_shared_channel', stepUpId: 'x' }), { params: Promise.resolve({ id: 'onb-1' }) });
     expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body.error).toContain('owner-managed dedicated');
+    expect(body.error).toContain('owner-managed own number');
     expect(mocks.allocate).not.toHaveBeenCalled();
   });
 

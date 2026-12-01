@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { queryBusinessesPublic } from '@/lib/supabase/safe-view-query';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { type CountryCode } from '@/lib/constants';
 
@@ -149,7 +148,6 @@ export default function RecurringSetupPage() {
           <p className="mt-2 text-sm text-gray-500">
             Your {frequency} payment has been configured. You'll be charged automatically.
           </p>
-          <ReturnToWhatsApp />
         </div>
       </div>
     );

@@ -263,7 +263,7 @@ export default function WhatsAppTemplates() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">WhatsApp Templates</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Manage message templates on the shared WABA
+            Manage message templates on Waaiio&apos;s shared number
           </p>
         </div>
         <div className="flex gap-2">

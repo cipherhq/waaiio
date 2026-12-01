@@ -24,7 +24,7 @@ export const W16_BUTTON = 'Yes, remove it';
 
 /** W17 "Lost your phone?" page. */
 export const W17_TEXT =
-  "Lost the phone with your authenticator app? Send a request and a Waaiio admin will help. We will send a code to your business's WhatsApp number and a link to your email to confirm it's you. A replacement SIM on the same number still gets the code.";
+  "Lost the phone with your authenticator app? Send a request and a Waaiio admin will help. We will send a code to the phone number saved for your business and a link to your email to confirm it's you. A replacement SIM on the same number still gets the code.";
 export const W17_BUTTON = 'Send request';
 
 // ── NEW (not yet approved; listed in the PR for the Owner) ──
@@ -33,7 +33,7 @@ export const NEW_W13_SUBJECT = 'Two-step sign-in removed';
 export const NEW_W14_SUBJECT = 'Sign-in pause cleared';
 
 export const NEW_LOST_PHONE_TITLE = 'Lost your phone?';
-export const NEW_CODE_SENT = (last4: string) => `We sent a code to your business's WhatsApp number ending ${last4}. Enter it below.`;
+export const NEW_CODE_SENT = (last4: string) => `We sent a code on WhatsApp to your business phone ending ${last4}. Enter it below.`;
 export const NEW_EMAIL_SENT = 'We also sent a link to your email. Open it and tap "Yes, remove it".';
 export const NEW_NO_EMAIL = 'Your account has no email, so a Waaiio admin will call your business number to confirm it is you.';
 export const NEW_CODE_LABEL = 'WhatsApp code';

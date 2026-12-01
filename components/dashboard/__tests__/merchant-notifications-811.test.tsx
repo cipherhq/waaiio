@@ -100,7 +100,7 @@ describe('merchant recipient management', () => {
   });
   it('onboarding renders setup for the created business without blocking dashboard access', async () => {
     fetcher.mockImplementation(()=>response(payload([],false)));
-    render(<StepSuccess loading={false} successData={{business_id:'business-a',bot_code:'SHOP'}} waMethod="shared" waLink="https://www.waaiio.com/m/business-a" category="shop" selectedCapabilities={['ordering']} error="" setStep={vi.fn()} setError={vi.fn()} fbConnectionData={null} />);
+    render(<StepSuccess loading={false} successData={{business_id:'business-a',bot_code:'SHOP'}} waMethod="shared" ownNumberOpen={false} waLink="https://www.waaiio.com/m/business-a" category="shop" selectedCapabilities={['ordering']} error="" setStep={vi.fn()} setError={vi.fn()} fbConnectionData={null} />);
     expect(await screen.findByRole('region',{name:'Team notification recipients'})).toBeTruthy();
     expect(screen.getByRole('link',{name:/Go to Dashboard/i})).toBeTruthy();
     expect(fetcher.mock.calls[0][0]).toContain('business_id=business-a');

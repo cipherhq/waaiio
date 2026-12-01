@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { RETURN_LINK_COLUMNS, shopReturnLink } from '@/lib/merchants/return-link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 import { PRICING_TIERS, type SubscriptionTier } from '@/lib/constants';
@@ -42,7 +43,7 @@ export async function GET(
     // Fetch business name + tier (no sensitive data)
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name, phone, logo_url, subscription_tier, assigned_channel_id, whatsapp_channel_id')
+      .select(`name, phone, logo_url, subscription_tier, assigned_channel_id, whatsapp_channel_id, ${RETURN_LINK_COLUMNS}`)
       .eq('id', invoice.business_id)
       .single();
 
@@ -105,6 +106,7 @@ export async function GET(
       paid_at: invoice.paid_at,
       business_name: biz?.name || '',
       business_phone: whatsappPhone || biz?.phone || null,
+      return_link: shopReturnLink(biz),
       logo_url: biz?.logo_url || null,
       show_logo: (biz?.subscription_tier || 'free') !== 'free',
       whitelabel: PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true,

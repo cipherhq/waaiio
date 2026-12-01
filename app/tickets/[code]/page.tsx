@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
+import { ReturnToShop } from '@/components/ReturnToShop';
 import { isWhiteLabel } from '@/lib/whitelabel';
 
 interface TicketData {
+  return_link?: string | null;
   ticket_code: string;
   event_name: string;
   event_date: string;
@@ -258,7 +259,7 @@ export default function TicketVerifyPage() {
         </div>
 
         <div className="mt-6 text-center">
-          <ReturnToWhatsApp />
+          <ReturnToShop link={ticket.return_link} />
         </div>
 
         {/* Footer */}

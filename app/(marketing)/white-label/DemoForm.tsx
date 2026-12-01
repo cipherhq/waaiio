@@ -291,7 +291,7 @@ export default function DemoForm() {
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <label htmlFor="wl-waba" className={labelCls}>
-            Do you have a WhatsApp Business (WABA) account?
+            Do you have a WhatsApp Business account?
           </label>
           <select
             id="wl-waba"

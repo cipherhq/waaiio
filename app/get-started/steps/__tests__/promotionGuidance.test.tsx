@@ -23,6 +23,7 @@ const props: StepSuccessProps = {
   loading: false,
   successData: { bot_code: 'SHOP-NOW', business_id: '123e4567-e89b-12d3-a456-426614174000' },
   waMethod: 'shared',
+  ownNumberOpen: false,
   waLink: permanentLink,
   category: 'shop',
   selectedCapabilities: ['ordering'],
@@ -87,7 +88,7 @@ describe('Signup success promotion guidance', () => {
     expect(screen.queryByText("You're live!")).toBeNull();
     expect(screen.getByRole('button', { name: 'Download QR Code' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Test on WhatsApp' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Connect WhatsApp Number/ })).toBeTruthy();
+    expect(screen.getByTestId('own-number-info')).toBeTruthy();
     expect(screen.getByText('Set up your bot')).toBeTruthy();
   });
 });
@@ -168,7 +169,7 @@ describe('URL safety guard', () => {
     // Explanation is shown
     expect(screen.getByText(/link is being set up/i)).toBeTruthy();
     // Existing non-sharing actions are preserved
-    expect(screen.getByRole('link', { name: /Connect WhatsApp Number/ })).toBeTruthy();
+    expect(screen.getByTestId('own-number-info')).toBeTruthy();
     expect(screen.getByText('Set up your bot')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Go to Dashboard' })).toBeTruthy();
   });

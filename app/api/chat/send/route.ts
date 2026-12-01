@@ -2,6 +2,8 @@ import { hasRecipientPermission, RECIPIENT_POLICY } from '@/lib/merchants/recipi
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { refusedBeforeFirstMessage } from '@/lib/channels/own-number-shop';
+import { NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE } from '@/lib/own-number-words';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -77,9 +79,15 @@ export async function POST(request: NextRequest) {
       ? customerPhone.slice(1)
       : customerPhone;
 
-    const delivery = audioUrl
-      ? await sender.sendAudio({ to: phone, audioUrl, messageCategory: 'service' })
-      : await sender.sendText({ to: phone, text: messageText, messageCategory: 'service' });
+    let delivery;
+    try {
+      delivery = audioUrl
+        ? await sender.sendAudio({ to: phone, audioUrl, messageCategory: 'service' })
+        : await sender.sendText({ to: phone, text: messageText, messageCategory: 'service' });
+    } catch (error) {
+      if (!await refusedBeforeFirstMessage(supabase, businessId, resolved.channel.id, phone, error)) throw error;
+      return NextResponse.json({ code: NOT_MESSAGED_YET_CODE, error: NOT_MESSAGED_YET }, { status: 409 });
+    }
     if (delivery.success === false) {
       return NextResponse.json({ error: 'Message was not accepted. Please try again.' }, { status: 502 });
     }

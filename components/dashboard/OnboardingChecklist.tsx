@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useBusiness, useCapabilities } from './DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import type { BusinessCategoryKey } from '@/lib/constants';
 import { readChecklistState, type ChecklistSkippable } from '@/lib/onboarding/checklist';
@@ -32,6 +33,7 @@ export function OnboardingChecklist() {
 
 function BusinessOnboardingChecklist() {
   const business = useBusiness();
+  const ownNumberOpen = useOwnNumberOpen();
   const capabilities = useCapabilities();
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -192,9 +194,11 @@ function BusinessOnboardingChecklist() {
     ...tablesStep,
     {
       key: 'whatsapp',
-      label: 'Connect your WhatsApp number',
-      description: 'Get your own dedicated number so users can message you directly.',
-      href: '/dashboard/whatsapp/connect',
+      label: 'Get your shop link',
+      description: ownNumberOpen
+        ? 'Customers use it to reach you on WhatsApp. You can connect your own number in WhatsApp Setup.'
+        : "Customers use it to reach you on Waaiio's shared number. Your own number is coming soon.",
+      href: '/dashboard/whatsapp',
       check: async () => {
         // If business has a bot_code, it works on the shared number already
         if (business.bot_code) return true;
@@ -210,7 +214,7 @@ function BusinessOnboardingChecklist() {
     {
       key: 'test',
       label: 'Test your bot',
-      description: 'Send a message to your WhatsApp number and see the bot respond.',
+      description: 'Open your shop link and send a message to see the bot respond.',
       href: '/dashboard/whatsapp',
       check: async () => {
         const supabase = createClient();

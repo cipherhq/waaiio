@@ -59,7 +59,7 @@ describe('assertDedicatedCatalogAccess', () => {
   it('blocks access when no channel exists (fail closed)', async () => {
     const supabase = makeSupabase({ data: null });
     const result = await assertDedicatedCatalogAccess(supabase, BUSINESS_ID);
-    expect(result).toBe('Catalog sync requires a dedicated WhatsApp channel');
+    expect(result).toBe("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
   });
 
   it('blocks access when dedicated channel waba_id matches platform WABA', async () => {
@@ -67,7 +67,7 @@ describe('assertDedicatedCatalogAccess', () => {
     const channel = { ...DEDICATED_CHANNEL, waba_id: 'platform-waba-shared' };
     const supabase = makeSupabase({ data: channel });
     const result = await assertDedicatedCatalogAccess(supabase, BUSINESS_ID);
-    expect(result).toBe('Catalog sync requires a dedicated WhatsApp channel');
+    expect(result).toBe('Please contact Waaiio support.');
   });
 
   it('queries for dedicated channel_type specifically', async () => {
@@ -92,7 +92,7 @@ describe('assertDedicatedCatalogAccess', () => {
     process.env.META_CLOUD_WABA_ID = 'platform-waba-shared';
     const supabase = makeSupabase({ data: null });
     const result = await assertDedicatedCatalogAccess(supabase, BUSINESS_ID);
-    expect(result).toBe('Catalog sync requires a dedicated WhatsApp channel');
+    expect(result).toBe("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
   });
 });
 
@@ -174,7 +174,7 @@ describe('Cross-business isolation', () => {
     // Supabase returns null for business A (no dedicated channel)
     const supabaseA = makeSupabase({ data: null });
     const resultA = await assertDedicatedCatalogAccess(supabaseA, BUSINESS_A);
-    expect(resultA).toBe('Catalog sync requires a dedicated WhatsApp channel');
+    expect(resultA).toBe("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
 
     // Verify the query was scoped to business A, not B
     const eqCalls = supabaseA._chain.eq.mock.calls;

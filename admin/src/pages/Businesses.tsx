@@ -10,6 +10,7 @@ import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { SummaryCard } from '@/components/SummaryCard';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { Building2, CheckCircle, Clock, Ban, Search, FlaskConical, Shield } from 'lucide-react';
 import { getCurrencyCode, type CountryCode } from '@/lib/verification';
@@ -114,6 +115,7 @@ function isDemo(b: Business): boolean {
 
 export default function Businesses() {
   const adminSession = useAdminSession();
+  const ownNumberOpen = useOwnNumberOpen();
   const isFullAdmin = adminSession?.role === 'admin';
 
   const [businesses, setBusinesses] = useState<Business[]>([]);
@@ -1037,8 +1039,9 @@ export default function Businesses() {
                     : 'No confirmed assigned channel'}
                 </p>
                 <p className="mt-1 text-xs text-gray-500">
-                  Country: {selected.country_code || '—'}. Do not manually assign an unrelated WABA or channel.
-                  Use the audited shared-number allocator or send the owner a Meta connection handoff.
+                  Country: {selected.country_code || '—'}. {ownNumberOpen
+                    ? "Don't assign a number by hand. Use the shared-number button, or email the owner the set-up steps."
+                    : "Use the audited shared-number allocator. A business's own number is coming soon."}
                 </p>
                 {adminSession?.role && hasAccess('customer-onboarding', adminSession.role) && <a href="/whatsapp-assistance" className="mt-2 inline-block text-sm font-semibold text-brand underline">
                   Open WhatsApp Setup Assistance

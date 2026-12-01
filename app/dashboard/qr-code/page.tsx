@@ -511,9 +511,8 @@ export default function QRCodePage() {
 
       {channelLoaded && !hasBotChannel && !isQueueTemplate && (
         <div data-testid="no-whatsapp-channel" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          <strong>WhatsApp isn&apos;t connected yet.</strong> Customers who scan this QR code or open this link will see &ldquo;not connected&rdquo; until it is. Connect a WhatsApp number in{' '}
-          <a href="/dashboard/whatsapp/connect" className="font-medium underline hover:no-underline">WhatsApp Setup</a>{' '}
-          to generate a working QR code and link.
+          <strong>WhatsApp isn&apos;t connected yet.</strong> Customers who scan this QR code or open this link will see &ldquo;not connected&rdquo; until it is. Please{' '}
+          <a href="/dashboard/support" className="font-medium underline hover:no-underline">contact support</a>.
         </div>
       )}
 
@@ -527,7 +526,7 @@ export default function QRCodePage() {
         <div data-testid="queue-setup-guidance" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <strong>WhatsApp bot setup required for queue sharing.</strong>{' '}
           {!hasBotChannel
-            ? <>Connect an active WhatsApp bot channel in <a href="/dashboard/whatsapp/connect" className="font-medium underline hover:no-underline">WhatsApp Setup</a> to share your queue QR code.</>
+            ? <>WhatsApp isn&apos;t connected yet. Please <a href="/dashboard/support" className="font-medium underline hover:no-underline">contact support</a> to share your queue QR code.</>
             : <>Your shared WhatsApp number needs a routing code. Contact support or check your <a href="/dashboard/settings" className="font-medium underline hover:no-underline">Settings</a>.</>
           }
         </div>
@@ -541,7 +540,7 @@ export default function QRCodePage() {
             <h2 className="text-sm font-semibold text-gray-900">{isAttendanceTemplate ? 'Your Check-In Link' : 'Your Permanent Waaiio Link'}</h2>
             <p className="mt-1 text-xs text-gray-400">
               Share this link on your website, social media, or email.
-              {!isAttendanceTemplate && ' This permanent Waaiio link stays the same even if your connected WhatsApp number changes.'}
+              {!isAttendanceTemplate && ' This permanent Waaiio link stays the same even if your WhatsApp number changes.'}
             </p>
             <div className="mt-3 flex gap-2">
               <div className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5">

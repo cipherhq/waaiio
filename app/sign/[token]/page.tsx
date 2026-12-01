@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
+import { ReturnToShop } from '@/components/ReturnToShop';
 import { isWhiteLabel } from '@/lib/whitelabel';
 
 interface ContractInfo {
+  return_link?: string | null;
   id: string;
   title: string;
   signer_name: string | null;
@@ -427,7 +428,7 @@ export default function SignPage() {
             </a>
           )}
 
-          <ReturnToWhatsApp />
+          <ReturnToShop link={contract?.return_link} />
           {!isWhiteLabel(contract?.subscription_tier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
@@ -449,7 +450,7 @@ export default function SignPage() {
           <p className="mt-2 text-gray-600">
             You have declined to sign &quot;{contract?.title}&quot;. The sender has been notified.
           </p>
-          <ReturnToWhatsApp />
+          <ReturnToShop link={contract?.return_link} />
           {!isWhiteLabel(contract?.subscription_tier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
@@ -557,7 +558,7 @@ export default function SignPage() {
               : 'You can access this document anytime via the link sent to your WhatsApp.'}
           </p>
 
-          <ReturnToWhatsApp />
+          <ReturnToShop link={contract?.return_link} />
           {!isWhiteLabel(contract?.subscription_tier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}

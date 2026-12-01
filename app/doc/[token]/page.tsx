@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
+import { ReturnToShop } from '@/components/ReturnToShop';
 
 /** Check if a signed URL points to an image file (by path before query params) */
 function isImageUrl(url: string): boolean {
@@ -22,6 +22,7 @@ export default function DocumentViewerPage() {
   const [docUrl, setDocUrl] = useState<string | null>(null);
   const [docTitle, setDocTitle] = useState('');
   const [businessName, setBusinessName] = useState('');
+  const [returnLink, setReturnLink] = useState<string | null>(null);
 
   async function handleVerify() {
     if (digits.length < 4) return;
@@ -46,6 +47,7 @@ export default function DocumentViewerPage() {
       setDocUrl(data.url);
       setDocTitle(data.title);
       setBusinessName(data.businessName);
+      setReturnLink(data.return_link ?? null);
     } catch {
       setError('Something went wrong. Please try again.');
     } finally {
@@ -76,7 +78,7 @@ export default function DocumentViewerPage() {
             )}
           </div>
           <div className="mt-4 text-center">
-            <ReturnToWhatsApp />
+            <ReturnToShop link={returnLink} />
           </div>
         </div>
       </div>

@@ -56,9 +56,10 @@ const nextConfig = {
           },
         ],
       },
-      // Cache static marketing pages at CDN edge (revalidate every 60s)
+      // Cache static marketing pages at CDN edge (revalidate every 60s). Not /help: it says whether own
+      // numbers are open, so it is never cached.
       {
-        source: '/(about|pricing|contact|features|help|directory|privacy|terms|dpa|cookies|acceptable-use)',
+        source: '/(about|pricing|contact|features|directory|privacy|terms|dpa|cookies|acceptable-use)',
         headers: [
           { key: 'Cache-Control', value: 'public, s-maxage=60, stale-while-revalidate=300' },
         ],

@@ -179,7 +179,7 @@ export default function DemoRequests() {
               <SortableTh {...sortProps('contact')} className="px-4 py-3 text-left font-medium text-gray-600">Contact</SortableTh>
               <SortableTh {...sortProps('industry')} className="px-4 py-3 text-left font-medium text-gray-600">Industry</SortableTh>
               <SortableTh {...sortProps('useCase')} className="px-4 py-3 text-left font-medium text-gray-600">Use Case</SortableTh>
-              <SortableTh {...sortProps('waba')} className="px-4 py-3 text-center font-medium text-gray-600">WABA</SortableTh>
+              <SortableTh {...sortProps('waba')} className="px-4 py-3 text-center font-medium text-gray-600">WhatsApp Business account?</SortableTh>
               <SortableTh {...sortProps('status')} className="px-4 py-3 text-center font-medium text-gray-600">Status</SortableTh>
               <SortableTh {...sortProps('submitted')} className="px-4 py-3 text-left font-medium text-gray-600">Submitted</SortableTh>
               {canUpdate && <th className="px-4 py-3 text-right font-medium text-gray-600">Actions</th>}
@@ -264,7 +264,7 @@ export default function DemoRequests() {
             } />
             <DetailRow label="Industry" value={selected.industry} />
             <DetailRow label="Est. Volume" value={selected.estimated_volume || '—'} />
-            <DetailRow label="Has WABA?" value={
+            <DetailRow label="WhatsApp Business account?" value={
               selected.has_waba === true ? 'Yes' : selected.has_waba === false ? 'No' : 'Not specified'
             } />
             <DetailRow label="Use Case" value={useCaseLabel[selected.use_case || ''] || 'Not specified'} />

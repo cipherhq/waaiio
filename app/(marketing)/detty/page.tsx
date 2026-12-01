@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { WaaiioMark } from '@/components/marketing/WaaiioLogo';
 import { WORDMARK_PATH, WORDMARK_WIDTH, WORDMARK_HEIGHT, WORDMARK_ALT } from '@/lib/brand';
+
+// Says whether own numbers are open, so it is never cached (lib/channels/own-number-open.ts).
+export const dynamic = 'force-dynamic';
 
 const TITLE = 'Waaiio for Detty December';
 const DESCRIPTION = 'Share one link. Customers book, order and pay through WhatsApp chat while you work.';
@@ -56,7 +60,7 @@ const STEPS = [
 
 // Owner decision 2026-11-30: only the shared number is offered; own numbers are
 // "coming soon" with no date, because connecting one is held off in production.
-const NUMBERS = [
+const numbers = (open: boolean) => [
   {
     title: 'Waaiio’s shared number',
     badge: 'Works today',
@@ -72,12 +76,16 @@ const NUMBERS = [
   },
   {
     title: 'Your own number',
-    badge: 'Coming soon',
-    badgeClass: 'bg-gray-200 text-gray-800',
-    headerLabel: 'Top of the chat, when it’s ready:',
+    badge: open ? 'Works today' : 'Coming soon',
+    badgeClass: open ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-800',
+    headerLabel: open ? 'Top of the chat, once Meta approves your name:' : 'Top of the chat, when it’s ready:',
     initials: 'EK',
     chatName: 'Example Kitchen',
-    points: [
+    points: open ? [
+      'Customers message your shop’s own number.',
+      'You need a new SIM, a Facebook business account and a card on your Meta account.',
+      'Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.',
+    ] : [
       'Customers will message your shop’s own number.',
       'You can’t connect one yet, so there’s no need to buy a new SIM.',
     ],
@@ -120,10 +128,12 @@ const OFFERS = [
   },
 ];
 
-const FAQ = [
+const faq = (open: boolean) => [
   {
     q: 'Does my own WhatsApp change?',
-    a: 'No. Your shop uses Waaiio’s shared number, so your own WhatsApp stays as it is.',
+    a: open
+      ? 'No. Your shop starts on Waaiio’s shared number, so your own WhatsApp stays as it is. If you connect a number later, use a new SIM.'
+      : 'No. Your shop uses Waaiio’s shared number, so your own WhatsApp stays as it is.',
   },
   {
     q: 'Do my customers need an app?',
@@ -193,7 +203,8 @@ function ChatHeader({ initials, name, status }: { initials: string; name: string
   );
 }
 
-export default function DettyPage() {
+export default async function DettyPage() {
+  const open = await ownNumberOpenToEveryone();
   return (
     <>
       <section className="bg-gradient-to-b from-brand-50 to-white px-4 pb-16 pt-28 lg:pt-32">
@@ -368,7 +379,7 @@ export default function DettyPage() {
         <div className="mx-auto max-w-5xl">
           <h2 className="text-center text-3xl font-extrabold text-gray-900">Start on Waaiio&apos;s number</h2>
           <div className="mt-10 grid gap-6 sm:grid-cols-2">
-            {NUMBERS.map((n) => (
+            {numbers(open).map((n) => (
               <div key={n.title} className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
                 <div className="flex flex-wrap items-center gap-2 px-5 pt-5">
                   <h3 className="text-lg font-bold text-gray-900">{n.title}</h3>
@@ -422,7 +433,7 @@ export default function DettyPage() {
         <div className="mx-auto max-w-2xl">
           <h2 className="text-center text-3xl font-extrabold text-gray-900">Good to know</h2>
           <dl className="mt-8 space-y-6">
-            {FAQ.map(({ q, a }) => (
+            {faq(open).map(({ q, a }) => (
               <div key={q}>
                 <dt className="font-bold text-gray-900">{q}</dt>
                 <dd className="mt-1 leading-relaxed text-gray-600">{a}</dd>

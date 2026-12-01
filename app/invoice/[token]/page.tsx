@@ -4,7 +4,7 @@ import { buildReceiptTax } from '@/lib/tax/receipt';
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
+import { ReturnToShop } from '@/components/ReturnToShop';
 
 interface InvoiceItem {
   id: string;
@@ -38,7 +38,7 @@ interface InvoiceData {
   terms: string | null;
   paid_at: string | null;
   business_name: string;
-  business_phone: string | null;
+  return_link?: string | null;
   logo_url: string | null;
   show_logo: boolean;
   whitelabel: boolean;
@@ -346,7 +346,7 @@ export default function InvoicePage() {
 
         {/* Return to WhatsApp */}
         <div className="mt-6 text-center">
-          <ReturnToWhatsApp phone={invoice.business_phone || undefined} />
+          <ReturnToShop link={invoice.return_link} />
         </div>
 
         {/* Footer — hidden for whitelabel */}

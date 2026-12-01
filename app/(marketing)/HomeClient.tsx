@@ -16,8 +16,10 @@ interface FaqEntry {
 
 export default function HomeClient({
   faqData,
+  ownNumberOpen,
 }: {
   faqData: FaqEntry[];
+  ownNumberOpen: boolean;
 }) {
   const prefersReducedMotion = useReducedMotion();
   const noMotion = !!prefersReducedMotion;
@@ -359,8 +361,10 @@ export default function HomeClient({
               },
               {
                 step: '2',
-                title: 'Connect WhatsApp',
-                desc: 'Use your own number or start with a shared Waaiio number. Once connected, your bot is ready to receive messages.',
+                title: 'Share your link',
+                desc: ownNumberOpen
+                  ? "Start on Waaiio's shared number with nothing to set up, or connect your own number. Share your link or QR code."
+                  : "Your bot is ready to receive messages on Waaiio's shared number. Share your link or QR code. Your own number is coming soon.",
               },
               {
                 step: '3',

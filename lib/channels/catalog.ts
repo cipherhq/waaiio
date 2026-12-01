@@ -9,6 +9,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 
 /**
  * Safety guard: catalog sync is only allowed for businesses with a dedicated
@@ -34,7 +35,9 @@ export async function assertDedicatedCatalogAccess(
 
   if (!channel) {
     logger.warn('[CATALOG GUARD] Blocked catalog sync — no dedicated channel', { businessId });
-    return 'Catalog sync requires a dedicated WhatsApp channel';
+    return await ownNumberOpenToEveryone()
+      ? 'Syncing your catalog needs your own WhatsApp number.'
+      : "Syncing your catalog needs your own WhatsApp number. That's coming soon.";
   }
 
   // Extra safety: even if channel_type is 'dedicated', reject if waba_id
@@ -45,7 +48,7 @@ export async function assertDedicatedCatalogAccess(
       businessId,
       channelId: channel.id,
     });
-    return 'Catalog sync requires a dedicated WhatsApp channel';
+    return 'Please contact Waaiio support.';
   }
 
   return null; // Access granted

@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
           <tr style="background:#f9fafb"><td style="padding:6px 12px;font-weight:bold;color:#555">Phone</td><td style="padding:6px 12px">${esc(phone)}</td></tr>
           <tr><td style="padding:6px 12px;font-weight:bold;color:#555">Industry</td><td style="padding:6px 12px">${esc(industry)}</td></tr>
           <tr style="background:#f9fafb"><td style="padding:6px 12px;font-weight:bold;color:#555">Est. Volume</td><td style="padding:6px 12px">${estimated_volume ? esc(estimated_volume) : '—'}</td></tr>
-          <tr><td style="padding:6px 12px;font-weight:bold;color:#555">Has WABA?</td><td style="padding:6px 12px">${has_waba === true ? 'Yes' : has_waba === false ? 'No' : '—'}</td></tr>
+          <tr><td style="padding:6px 12px;font-weight:bold;color:#555">WhatsApp Business account?</td><td style="padding:6px 12px">${has_waba === true ? 'Yes' : has_waba === false ? 'No' : '—'}</td></tr>
           <tr style="background:#f9fafb"><td style="padding:6px 12px;font-weight:bold;color:#555">Use Case</td><td style="padding:6px 12px">${use_case === 'reselling' ? 'Reselling to clients' : 'Own business'}</td></tr>
           ${notes ? `<tr><td style="padding:6px 12px;font-weight:bold;color:#555">Notes</td><td style="padding:6px 12px">${esc(notes).replace(/\n/g, '<br/>')}</td></tr>` : ''}
         </table>

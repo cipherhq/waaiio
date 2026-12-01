@@ -64,7 +64,7 @@ export const PAGE_TOOLTIPS: Record<string, string> = {
   notifications: 'View system notifications and alerts for your business.',
   locations: 'Manage multiple business locations.',
   giving: 'Collect tithes, offerings, and donations via WhatsApp. Members choose their giving category and enter an amount.',
-  'setup-assistant': 'Step-by-step guide to set up your business. Add your services, connect WhatsApp, and test your bot.',
+  'setup-assistant': 'Step-by-step guide to set up your business. Add your services and test your bot.',
   verification: 'Verify your business to unlock higher payout limits and build customer trust.',
   activity: 'Recent activity across your business — new bookings, payments, orders, and customer interactions.',
   'appointments-management': 'Manage your bookable appointments — set duration, price, staff, and availability. Customers see these when booking on WhatsApp.',
