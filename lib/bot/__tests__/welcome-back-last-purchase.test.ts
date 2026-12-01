@@ -1,5 +1,6 @@
 /**
- * Returning-customer greeting names the last purchase (Owner decision 2026-11-29).
+ * Returning-customer greeting names the last purchase (Owner decision 2026-11-29;
+ * spaced text with emojis, Owner-approved 2026-12-01).
  * Real getCustomerHistory against a query-recording database double, plus the
  * wording helpers the bot sends. BotService.handleMessage coverage lives in
  * language-picker.test.ts ("Returning-customer greeting names the last purchase").
@@ -51,7 +52,7 @@ describe('getCustomerHistory reads the last order items, business-scoped', () =>
     });
     // 23:30 UTC on the 28th is 00:30 on the 29th in Lagos.
     expect(buildLastOrderGreeting('Simi Scents', history.lastOrder!)).toBe(
-      "Welcome back to Simi Scents! Order again? Last time: Oud Royale ×2 and Vanilla Musk (29 Nov). You'll confirm current items and prices before ordering.",
+      "👋 Welcome back to *Simi Scents*!\n\n🛍️ Last time (29 Nov):\n• Oud Royale ×2\n• Vanilla Musk\n\nWould you like to order again? ✨\nYou'll confirm current items and prices before ordering.",
     );
     const items = queries.find(q => q.table === 'order_items')!;
     expect(items.filters).toContainEqual(['eq', 'order_id', 'order-1']);
@@ -72,7 +73,7 @@ describe('getCustomerHistory reads the last order items, business-scoped', () =>
     const history = await getCustomerHistory(db as any, '+2348000000000', 'biz-a');
     expect(history.lastOrder?.items).toEqual([]);
     expect(buildLastOrderGreeting('Simi Scents', history.lastOrder!)).toBe(
-      "Welcome back to Simi Scents! Review your last order (WA-OR-3845, 2026-11-28) again? You'll confirm current items and prices before ordering.",
+      "👋 Welcome back to *Simi Scents*!\n\nReview your last order (WA-OR-3845, 2026-11-28) again?\n\nYou'll confirm current items and prices before ordering.",
     );
   });
 
@@ -96,37 +97,112 @@ describe('getCustomerHistory reads the last order items, business-scoped', () =>
 });
 
 describe('buildLastOrderGreeting wording', () => {
-  const base = { id: 'o', reference_code: 'WA-OR-1', created_at: '2026-11-29T10:00:00Z', localDate: '2026-11-29' };
+  const base = { id: 'o', reference_code: 'WA-OR-1', created_at: '2026-12-01T10:00:00Z', localDate: '2026-12-01' };
 
-  it('one item without ×1', () => {
-    expect(buildLastOrderGreeting('Simi Scents', { ...base, itemCount: 1, items: [{ name: 'Oud Royale', quantity: 1 }] }))
-      .toBe("Welcome back to Simi Scents! Order again? Last time: Oud Royale (29 Nov). You'll confirm current items and prices before ordering.");
+  it('one item without ×1: exact approved text, blank lines included', () => {
+    expect(buildLastOrderGreeting('Simi Scents', { ...base, itemCount: 1, items: [{ name: 'Oud Royale', quantity: 1 }] })).toBe(
+      `👋 Welcome back to *Simi Scents*!
+
+🛍️ Last time (1 Dec):
+• Oud Royale
+
+Would you like to order again? ✨
+You'll confirm current items and prices before ordering.`);
   });
 
-  it('more than two items: two names then "+ N more"', () => {
+  it('two items, ×qty only when more than one', () => {
+    expect(buildLastOrderGreeting('Simi Scents', { ...base, itemCount: 2, items: [{ name: 'Oud Royale', quantity: 2 }, { name: 'Vanilla Musk', quantity: 1 }] })).toBe(
+      `👋 Welcome back to *Simi Scents*!
+
+🛍️ Last time (1 Dec):
+• Oud Royale ×2
+• Vanilla Musk
+
+Would you like to order again? ✨
+You'll confirm current items and prices before ordering.`);
+  });
+
+  it('more than two items: two names then a last line "• + N more"', () => {
     const items = [{ name: 'A', quantity: 3 }, { name: 'B', quantity: 1 }, { name: 'C', quantity: 1 }, { name: 'D', quantity: 2 }];
-    expect(buildLastOrderGreeting('Shop', { ...base, itemCount: 4, items }))
-      .toBe("Welcome back to Shop! Order again? Last time: A ×3, B + 2 more (29 Nov). You'll confirm current items and prices before ordering.");
+    expect(buildLastOrderGreeting('Shop', { ...base, itemCount: 4, items })).toBe(
+      `👋 Welcome back to *Shop*!
+
+🛍️ Last time (1 Dec):
+• A ×3
+• B
+• + 2 more
+
+Would you like to order again? ✨
+You'll confirm current items and prices before ordering.`);
   });
 
-  it('counts unnamed lines in "+ N more"', () => {
+  it('counts unnamed lines in "• + N more"', () => {
     expect(buildLastOrderGreeting('Shop', { ...base, itemCount: 3, items: [{ name: 'A', quantity: 1 }] }))
-      .toContain('Last time: A + 2 more (29 Nov)');
+      .toContain('🛍️ Last time (1 Dec):\n• A\n• + 2 more\n\n');
   });
 
-  it('caps long product names so the body stays short', () => {
-    const long = 'x'.repeat(300);
-    const body = buildLastOrderGreeting('Shop', { ...base, itemCount: 2, items: [{ name: long, quantity: 1 }, { name: long, quantity: 1 }] });
-    expect(body).not.toContain('x'.repeat(41));
-    expect(body.length).toBeLessThan(250);
-    expect(body).toContain('…');
+  it('no date: "🛍️ Last time:"', () => {
+    expect(buildLastOrderGreeting('Shop', { ...base, created_at: '', localDate: undefined, itemCount: 1, items: [{ name: 'A', quantity: 1 }] })).toBe(
+      `👋 Welcome back to *Shop*!
+
+🛍️ Last time:
+• A
+
+Would you like to order again? ✨
+You'll confirm current items and prices before ordering.`);
   });
 
-  it('no items: exact reference-code text as before', () => {
-    expect(buildLastOrderGreeting('Shop', { ...base, items: [] }))
-      .toBe("Welcome back to Shop! Review your last order (WA-OR-1, 2026-11-29) again? You'll confirm current items and prices before ordering.");
-    expect(buildLastOrderGreeting('Shop', { id: 'o', reference_code: 'WA-OR-1', created_at: '2026-11-29T10:00:00Z' }))
-      .toContain('Review your last order (WA-OR-1, 2026-11-29)');
+  it('no items: exact reference-code text, spaced the same way', () => {
+    const text = `👋 Welcome back to *Shop*!
+
+Review your last order (WA-OR-1, 2026-12-01) again?
+
+You'll confirm current items and prices before ordering.`;
+    expect(buildLastOrderGreeting('Shop', { ...base, items: [] })).toBe(text);
+    expect(buildLastOrderGreeting('Shop', { id: 'o', reference_code: 'WA-OR-1', created_at: '2026-12-01T10:00:00Z' })).toBe(text);
+  });
+
+  it('names with formatting characters or newlines cannot break the layout', () => {
+    expect(buildLastOrderGreeting('*Simi*\n_Scents_ & Co', { ...base, itemCount: 2, items: [
+      { name: '~Oud~\r\n\r\n*Royale*', quantity: 2 }, { name: '```Musk``` 50_ml', quantity: 1 },
+    ] })).toBe(
+      `👋 Welcome back to *Simi Scents & Co*!
+
+🛍️ Last time (1 Dec):
+• Oud Royale ×2
+• Musk 50 ml
+
+Would you like to order again? ✨
+You'll confirm current items and prices before ordering.`);
+  });
+
+  it('an item name made only of formatting characters counts as unnamed', () => {
+    expect(buildLastOrderGreeting('Shop', { ...base, items: [{ name: '***', quantity: 1 }, { name: 'A', quantity: 1 }] }))
+      .toContain('• A\n• + 1 more\n\n');
+    expect(buildLastOrderGreeting('Shop', { ...base, items: [{ name: '***', quantity: 1 }] }))
+      .toContain('Review your last order (WA-OR-1, 2026-12-01) again?');
+  });
+
+  it('keeps ordinary names as written (other punctuation, accents, emojis, 200-character shop name)', () => {
+    const shop = `Adé's Kitchen & Grill (Lekki) ${'x'.repeat(170)}`;
+    expect(shop).toHaveLength(200);
+    const body = buildLastOrderGreeting(shop, { ...base, itemCount: 1, items: [{ name: 'Jollof 🍛 + "Suya" #1', quantity: 1 }] });
+    expect(body).toContain(`*${shop}*!`);
+    expect(body).toContain('\n• Jollof 🍛 + "Suya" #1\n');
+  });
+
+  it('caps long names so the body always fits WhatsApp’s 1024-character limit, never splitting an emoji', () => {
+    for (const long of ['x'.repeat(3000), `x${'🛍️'.repeat(1500)}`, `x${'🎉'.repeat(1500)}`]) {
+      for (const items of [[], [{ name: long, quantity: 999999 }, { name: long, quantity: 999999 }]]) {
+        const body = buildLastOrderGreeting(long, { ...base, itemCount: items.length * 500, items });
+        expect(body.length).toBeLessThanOrEqual(1024);
+        expect(body).toContain('…*!\n\n');
+        expect(body.endsWith("You'll confirm current items and prices before ordering.")).toBe(true);
+        expect(() => encodeURIComponent(body)).not.toThrow(); // throws on half an emoji
+      }
+    }
+    const capped = buildLastOrderGreeting('Shop', { ...base, itemCount: 1, items: [{ name: 'x'.repeat(300), quantity: 2 }] });
+    expect(capped).toContain(`\n• ${'x'.repeat(39)}… ×2\n`);
   });
 });
 
