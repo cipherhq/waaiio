@@ -24,11 +24,13 @@
  *
  * Outputs only genuine (non-exempt) matches, one per line, prefixed with filename.
  * With --masked PATTERN... (one argument per pattern) it outputs one JSON object per match instead:
- * file, line number, pattern number and value length, never the value. "file" is null if the name
- * holds a match or a part of the value. The last line is {"done":true}: without it the scan did not finish.
+ * file, line number, pattern number, value length and a hash of the file name, never the value. "file" is null if the name
+ * holds a match or a part of any value found in the diff. The last line is {"done":true}: without it the scan did not finish.
  * Exit code 0 means the whole diff was read; the caller checks if output is non-empty. Any other
  * exit code means the scan did not finish, and the caller must treat that as a failure.
  */
+import { createHash } from 'node:crypto';
+
 const masked = process.argv[2] === '--masked';
 const patterns = masked ? process.argv.slice(3) : [process.argv[2]];
 const combinedPattern = patterns.join('|');
@@ -104,20 +106,25 @@ function scanLine(raw, file) {
   console.log(`${file}: ${line.replace(/[\x00-\x08\x0a-\x1f\x7f]/g, '?')}`);
 }
 
-/** Whether a file name matches a pattern itself or has six or more characters of the value in a row. */
-function holdsPart(file, value) {
-  if (secretRegex.test(file)) return true;
-  for (let i = 0; i + 6 <= value.length; i++) if (file.includes(value.slice(i, i + 6))) return true;
-  return false;
-}
+// Masked mode prints at the end, when every value of the diff is known: a name is hidden if it
+// matches a pattern itself or has six or more characters in a row of any of the values.
+const findings = [];
+const valueParts = new Set();
 
 function reportMasked(text, file) {
   patterns.forEach((pattern, index) => {
-    const match = new RegExp(pattern, 'i').exec(text);
-    if (!match) return;
-    const value = match[0].replace(/^(\w+\s*=\s*["']|SUPABASE_SERVICE_ROLE_KEY=|Bearer\s+)/i, '');
-    console.log(JSON.stringify({ file: holdsPart(file, value) ? null : file, line: lineNumber, pattern: index, length: value.length }));
+    const values = [...text.matchAll(new RegExp(pattern, 'gi'))]
+      .map(match => match[0].replace(/^(\w+\s*=\s*["']|SUPABASE_SERVICE_ROLE_KEY=|Bearer\s+)/i, ''));
+    if (values.length === 0) return;
+    for (const value of values) for (let i = 0; i + 6 <= value.length; i++) valueParts.add(value.slice(i, i + 6));
+    findings.push({ file, line: lineNumber, pattern: index, length: values[0].length, id: createHash('sha256').update(file).digest('hex') });
   });
+}
+
+function hideName(file) {
+  if (secretRegex.test(file)) return true;
+  for (let i = 0; i + 6 <= file.length; i++) if (valueParts.has(file.slice(i, i + 6))) return true;
+  return false;
 }
 
 /**
@@ -173,4 +180,7 @@ for (let start = 0; start < diff.length; ) {
   start = end + 1;
 }
 if (oldLeft > 0 || newLeft > 0) throw new Error('Diff ends in the middle of a hunk');
-if (masked) console.log(JSON.stringify({ done: true }));
+if (masked) {
+  for (const f of findings) console.log(JSON.stringify({ ...f, file: hideName(f.file) ? null : f.file }));
+  console.log(JSON.stringify({ done: true }));
+}

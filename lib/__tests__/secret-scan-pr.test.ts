@@ -209,6 +209,15 @@ describe('secret scan of a pull request: what is found', suite, () => {
     expectFound(scan(), `old.txt line 8: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
   });
 
+  it('finds a value in any letter case, and gives the length of the first of two on a line', () => {
+    const sha = commit({ 'a.txt': `${FAKE.toUpperCase()}\n`, 'b.txt': `${FAKE} ${FAKE}00\n` });
+    const r = scan();
+    expectFound(r, `a.txt line 1: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
+    expectNoPart(r.out, FAKE.toUpperCase());
+    expect(r.out).toContain('  b.txt line 1: live payment key, 24 characters');
+    expect(r.out).toContain('adds: 2.');
+  });
+
   it('finds a value that a later commit of the pull request removed', () => {
     const sha = commit({ 'a.txt': `${FAKE}\n` });
     commit({ 'a.txt': 'gone\n' });
@@ -242,6 +251,19 @@ describe('secret scan of a pull request: what is found', suite, () => {
     const sha = commit({ 'merged.txt': `${FAKE}\n` });
     commit({ 'merged.txt': 'gone\n' });
     expectFound(scan(), `merged.txt line 1: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
+  });
+
+  it('finds a value written while merging, also when its file name is hidden for one parent only', () => {
+    const other = `${'sk'}_${'live'}_Hn4Vb8Yc1Jd6Gf3R`;
+    const name = `n-${other.slice(-8)}.txt`;
+    onMain(() => commit({ 'main.txt': `${other}\n` }));
+    commit({ 'a.txt': 'x\n' });
+    git('merge', '-q', '--no-ff', '--no-commit', 'main');
+    const sha = commit({ [name]: `${FAKE}\n` });
+    commit({ [name]: 'gone\n' });
+    const r = scan();
+    expectFound(r, `line 1: live payment key, 24 characters, commit ${sha.slice(0, 9)}`);
+    expect(r.out).toContain('adds: 1.');
   });
 
   it('finds a value that is only in the merge result', () => {
@@ -292,6 +314,14 @@ describe('secret scan of a pull request: what is found', suite, () => {
     const id = `${'A'}C${hex.slice(0, 32)}`;
     const sha = commit({ 'a.dat': Buffer.from(`x\nabc\0${id}\0def\n`) });
     expectFound(scan(), `a.dat line 2: Twilio account ID, 34 characters, commit ${sha.slice(0, 9)}`, id);
+  });
+
+  it('reports two commits with the same file name under their own commit', () => {
+    const first = commit({ 'a.txt': `${FAKE}\n` });
+    const second = commit({ 'a.txt': `x\n${FAKE}\n${FAKE}\n` });
+    const r = scan();
+    expectFound(r, `a.txt line 1: live payment key, 24 characters, commit ${first.slice(0, 9)}`);
+    expect(r.out).toContain(`commit ${second.slice(0, 9)}`);
   });
 
   it('works for a head that was rewritten after a force push', () => {
@@ -368,7 +398,7 @@ describe('secret scan of a pull request: not finished is a failure', suite, () =
     ['is empty', ''],
     ['exits without reading', 'process.exit(0);\n'],
     ['is cut off', filterText.slice(0, filterText.indexOf('// Any error here'))],
-    ['stops after a match', filterText.replace('if (masked) console.log(JSON.stringify({ done: true }));\n', '')],
+    ['stops after a match', filterText.replace('  console.log(JSON.stringify({ done: true }));\n', '')],
     ['throws', 'throw new Error("x");\n'],
     ['does not parse', '<<<<<<< HEAD\n'],
     ['is killed', 'process.kill(process.pid, "SIGKILL");\n'],
@@ -504,6 +534,49 @@ describe('secret scan of a pull request: output', suite, () => {
     expectFound(scan(), '(file name hidden) line 2: live payment key', FAKE);
   });
 
+  describe('hides a file name that holds a part of any value of the commit', () => {
+    const second = `${'sk'}_${'live'}_Hn4Vb8Yc1Jd6Gf3R`;
+    const word = 'Tz5Mq8Lw2Xk9';
+    const assigned = `${'pass'}word = "${word}"`;
+
+    it.each<[string, string, string, Record<string, string>, number]>([
+      ['a second value of the same kind on the line', second.slice(-7), second, { NAME: `x\n${FAKE} ${second}\n` }, 1],
+      ['the first of two values of the same kind', FAKE.slice(-7), second, { NAME: `x\n${FAKE} ${second}\n` }, 1],
+      ['a value of another kind on the line', word.slice(2, 9), word, { NAME: `x\n${FAKE} ${assigned}\n` }, 2],
+      ['a value of another kind, listed first', FAKE.slice(-6), word, { NAME: `x\n${assigned} ${FAKE}\n` }, 2],
+      ['a value on a later line', second.slice(10, 18), second, { NAME: `x\n${FAKE}\ny\n${second}\n` }, 2],
+      ['a value on an earlier line', FAKE.slice(10, 18), second, { NAME: `x\n${FAKE}\ny\n${second}\n` }, 2],
+      ['a value in a file that comes later', word.slice(0, 6), word, { NAME: `x\n${FAKE}\n`, 'zz.txt': `${assigned}\n` }, 1],
+      ['a value in a file that comes earlier', word.slice(-6), word, { '0.txt': `${assigned}\n`, NAME: `x\n${FAKE}\n` }, 1],
+    ])('%s', (_, part, other, files, hidden) => {
+      commit(Object.fromEntries(Object.entries(files).map(([name, content]) => [name.replace('NAME', `n-${part}.txt`), content])));
+      const r = scan();
+      expectFound(r, '(file name hidden) line 2');
+      expectNoPart(r.out, other);
+      expect(r.out.match(/\(file name hidden\)/g)).toHaveLength(hidden);
+    });
+
+    it.each([['a later', 0], ['an earlier', 1]])('a value in %s commit', (_, at) => {
+      const name = `n-${second.slice(-8)}.txt`;
+      const changes: Record<string, string>[] = [{ [name]: `x\n${FAKE}\n` }, { 'other.txt': `x\n${second}\n` }];
+      if (at === 1) changes.reverse();
+      for (const files of changes) commit(files);
+      const r = scan();
+      expectFound(r, '(file name hidden) line 2');
+      expectNoPart(r.out, second);
+      expect(r.out).toContain('  other.txt line 2: live payment key');
+      expect(r.out).toContain('adds: 2.');
+    });
+
+    it('and shows a name that holds none', () => {
+      commit({ 'plain-name.txt': `x\n${FAKE} ${second} ${assigned}\n`, [`n-${word}.txt`]: 'no value here\n' });
+      const r = scan();
+      expectFound(r, '  plain-name.txt line 2: live payment key, 24 characters');
+      expect(r.out).toContain('  plain-name.txt line 2: password, 12 characters');
+      expect(r.out).not.toContain('hidden');
+    });
+  });
+
   it('reports only what an exempt fingerprint on the line leaves', () => {
     widePatternOnMain();
     commit({ 'CHANGELOG.md': `SHA-256: \`${FINGERPRINT}\` ${FAKE}\n` });
@@ -529,7 +602,7 @@ describe('secret scan of a pull request: output', suite, () => {
     const diff = `diff --git a/a b/a\n--- /dev/null\n+++ b/a\n@@ -0,0 +1 @@\n+${FAKE}\n`;
     const r = spawnSync('node', [FILTER, '--masked', `${'sk'}_${'live'}_[a-zA-Z0-9]+`], { cwd: repo, input: diff, encoding: 'utf-8' });
     expectNoPart(r.stdout + r.stderr, FAKE);
-    expect(r.stdout).toBe('{"file":"a","line":1,"pattern":0,"length":24}\n{"done":true}\n');
+    expect(r.stdout).toMatch(/^\{"file":"a","line":1,"pattern":0,"length":24,"id":"[0-9a-f]{64}"\}\n\{"done":true\}\n$/);
   });
 
   it('the script itself ends with an error code after a match and when it does not finish', () => {

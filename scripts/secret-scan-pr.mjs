@@ -63,19 +63,27 @@ function kind(pattern, index) {
   return KINDS[/^(-----)?\w+/.exec(pattern)?.[0].replace(/_$/, '')] ?? `pattern ${index + 1}`;
 }
 
-/** Matches in the lines that `to` has and `from` does not have. */
-async function scan(from, to, filterFile, patterns) {
-  const diff = spawn('git', [...DIFF, from, to, '--'], { stdio: ['ignore', 'pipe', 'ignore'] });
+/** Matches in the lines that `to` has and `from` does not have, for each pair of commits. */
+async function scan(pairs, filterFile, patterns) {
   const filter = spawn(process.execPath, [filterFile, '--masked', ...patterns], { stdio: ['pipe', 'pipe', 'ignore'] });
   filter.stdin.on('error', () => {}); // a filter that stops early is seen by its exit code
-  filter.on('close', () => diff.stdout.destroy()); // and git must not wait for it
-  diff.stdout.pipe(filter.stdin);
-  const closed = [once(diff, 'close'), once(filter, 'close')];
+  const filterClosed = once(filter, 'close');
   let output = '';
   filter.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
-  const [[diffCode], [filterCode]] = await Promise.all(closed);
+  let read = true;
+  let diff;
+  filter.on('close', () => diff?.stdout.destroy()); // git must not wait for a filter that stopped early
+  for (const [from, to] of pairs) {
+    diff = spawn('git', [...DIFF, from, to, '--'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    if (filter.exitCode !== null || filter.signalCode !== null) diff.stdout.destroy();
+    diff.stdout.pipe(filter.stdin, { end: false });
+    const [code] = await once(diff, 'close');
+    if (code !== 0) read = false;
+  }
+  filter.stdin.end();
+  const [filterCode] = await filterClosed;
   const lines = output.trimEnd().split('\n');
-  if (diffCode !== 0 || filterCode !== 0 || lines.pop() !== '{"done":true}') {
+  if (!read || filterCode !== 0 || lines.pop() !== '{"done":true}') {
     throw new Stop('The changes could not be read to the end');
   }
   return lines.map(line => JSON.parse(line));
@@ -101,27 +109,31 @@ async function main(dir) {
   const commits = git('rev-list', '--parents', '--reverse', prHead, `^${base}`).trim().split('\n').filter(Boolean);
   if (commits.length === 0) throw new Stop('The pull request has no commits');
 
-  const key = f => `${f.file}\0${f.line}\0${f.pattern}\0${f.length}`;
+  const key = f => `${f.id}\0${f.line}\0${f.pattern}\0${f.length}`;
   const found = [];
   for (const line of commits) {
     const [commit, ...parents] = line.split(' ');
-    let matches = await scan(parents[0] ?? EMPTY_TREE, commit, filterFile, patterns);
+    const pair = [parents[0] ?? EMPTY_TREE, commit];
+    let matches = await scan([pair], filterFile, patterns);
     for (const parent of parents.slice(1)) {
       if (matches.length === 0) break;
-      const others = new Set((await scan(parent, commit, filterFile, patterns)).map(key));
+      const others = new Set((await scan([[parent, commit]], filterFile, patterns)).map(key));
       matches = matches.filter(f => others.has(key(f)));
     }
-    found.push(...matches.map(f => ({ ...f, commit })));
+    found.push(...matches.map(f => ({ ...f, pair })));
   }
   // The pull request as a whole; a match that is listed with its own commit is not listed again
-  const same = f => `${f.file}\0${f.pattern}\0${f.length}`;
+  const same = f => `${f.id}\0${f.pattern}\0${f.length}`;
   const listed = new Set(found.map(same));
-  for (const f of await scan(base, head, filterFile, patterns)) if (!listed.has(same(f))) found.push({ ...f, commit: head });
+  const pair = [base, head];
+  for (const f of await scan([pair], filterFile, patterns)) if (!listed.has(same(f))) found.push({ ...f, pair });
 
   if (found.length > 0) {
+    // All these changes together, so a name that holds part of a value of another commit is hidden too
+    const names = new Map((await scan([...new Set(found.map(f => f.pair))], filterFile, patterns)).map(f => [f.id, f.file]));
     console.log(`Possible secrets in the lines this pull request adds: ${found.length}. Values are not shown.`);
     for (const f of found.slice(0, SHOWN)) {
-      console.log(`  ${safe(f.file)} line ${f.line}: ${kind(patterns[f.pattern], f.pattern)}, ${f.length} characters, commit ${f.commit.slice(0, 9)}`);
+      console.log(`  ${safe(names.get(f.id) ?? null)} line ${f.line}: ${kind(patterns[f.pattern], f.pattern)}, ${f.length} characters, commit ${f.pair[1].slice(0, 9)}`);
     }
     if (found.length > SHOWN) console.log(`  ... and ${found.length - SHOWN} more`);
     console.log('A real secret: replace it at its provider first, it is public. Then remove it from the branch.');
