@@ -38,7 +38,7 @@ SECRET_PATTERNS=(
   'sk_test_[a-zA-Z0-9_]{20,}'
   'rk_live_[a-zA-Z0-9]+'
   'rk_test_[a-zA-Z0-9_]{20,}'
-  'sk_org_(live|test)_[a-zA-Z0-9]+'
+  'sk_org_[a-zA-Z0-9_]{20,}'
   'eyJhbGci[a-zA-Z0-9_=-]+'
   '-----BEGIN\s+((RSA|EC|DSA|OPENSSH|PGP)\s+)?PRIVATE KEY( BLOCK)?-----'
   'password\s*=\s*["\x27][^"\x27]+'

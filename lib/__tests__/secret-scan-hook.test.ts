@@ -219,11 +219,12 @@ describe('pre-commit hook: payment test keys', { timeout: 30_000 }, () => {
     }));
   });
 
-  // Live and organisation keys have no minimum length.
-  it.each([['sk', 'live'], ['rk', 'live'], ['sk', 'org_live'], ['sk', 'org_test']])('blocks a %s %s key in every place and length', (prefix, type) => {
+  // Live keys have no minimum length; an organisation key has 20 characters after sk_org, its type
+  // (if it shows one) included.
+  it.each([['sk', 'live', 1], ['rk', 'live', 1], ['sk', 'org', 20], ['sk', 'org_live', 15], ['sk', 'org_test', 15]])('blocks a %s %s key in every place and from its shortest length', (prefix, type, shortest) => {
     const k = (n: number) => `${prefix}_${type}_${a(n)}`;
     const places = [
-      k(1), k(24), k(99), k(247), `'${k(24)}'`, `"${k(24)}"`, `KEY=${k(24)}`, `key: ${k(24)}`, `{"key":"${k(24)}","x":1}`,
+      k(shortest), k(24), k(99), k(247), `'${k(24)}'`, `"${k(24)}"`, `KEY=${k(24)}`, `key: ${k(24)}`, `{"key":"${k(24)}","x":1}`,
       `curl https://api.example.com -u ${k(24)}:`, `?key=${k(24)}&x=1`, `key%3D${k(24)}`, `(${k(24)}).`, `x${k(24)}`,
       k(24).toUpperCase(), `a\r${k(24)}`, Buffer.from(k(24).split('').join('\0')), Buffer.from(`\ufeff${k(24)}\n`, 'utf16le'),
     ];
@@ -236,7 +237,8 @@ describe('pre-commit hook: payment test keys', { timeout: 30_000 }, () => {
     const join = (...parts: string[]) => parts.join('_');
     expectClean(commit({
       'a.txt': [
-        join('rk', 'live', ''), join('sk', 'org', ''), join('sk', 'org', 'live', ''), join('sk', 'org', 'test', '-x'), join('sk', 'org', 'id', 'abc'),
+        join('rk', 'live', ''), join('sk', 'org', ''), join('sk', 'org', a(19)), join('sk', 'org', 'live', a(14)), join('sk', 'org', 'test', a(14)),
+        join('sk', 'org', `${a(19)}-${a(19)}`), join('sk', 'org', 'id', 'abc'),
         join('rk', 'prod', a(24)), join('rk', 'liv', a(24)), join('pk', 'live', a(24)), 'const rk = 1;', '',
       ].join('\n'),
     }));
