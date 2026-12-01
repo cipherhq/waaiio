@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { MetaCloudService } from './meta-cloud';
 import { MetaCloudSender, type MessageSender } from './message-sender';
+import { isOwnNumber, senderAccessToken } from './channel-key';
 import { logger } from '@/lib/logger';
 import type { CountryCode } from '@/lib/constants';
 import {
@@ -17,6 +18,7 @@ interface ChannelRecord {
   business_id: string | null;
   is_active: boolean;
   connection_status?: string | null;
+  connection_method?: string | null;
   provider: 'meta_cloud';
   waba_id: string | null;
   phone_number_id: string | null;
@@ -70,6 +72,21 @@ export class ChannelResolver {
     }
   }
 
+  /** A dedicated row without a shop belongs to nobody: never used, in or out. */
+  private hasNoShop(channel: ChannelRecord): boolean {
+    if (channel.channel_type !== 'dedicated' || channel.business_id) return false;
+    logger.error('[CHANNEL] Dedicated channel without a shop refused', { channelId: channel.id });
+    return true;
+  }
+
+  /** May messages start on this channel? An own number without a usable key may not (no other key is tried). */
+  private cannotSend(channel: ChannelRecord): boolean {
+    if (this.hasNoShop(channel)) return true;
+    if (!isOwnNumber(channel) || senderAccessToken(channel)) return false;
+    logger.error('[CHANNEL] Own number has no usable key, resolved to nothing', { channelId: channel.id, businessId: channel.business_id });
+    return true;
+  }
+
   /**
    * Build the correct MessageSender for a channel based on its provider.
    */
@@ -88,20 +105,7 @@ export class ChannelResolver {
     }
 
     if (channel.provider === 'meta_cloud' && channel.phone_number_id) {
-      let accessToken = channel.meta_access_token || process.env.META_CLOUD_ACCESS_TOKEN || '';
-      try {
-        const { decryptToken } = require('@/lib/encryption');
-        accessToken = decryptToken(accessToken);
-      } catch { /* use raw */ }
-      const cloud = new MetaCloudService({
-        accessToken,
-        phoneNumberId: channel.phone_number_id,
-        wabaId: channel.waba_id || undefined,
-      });
-      const sender = new MetaCloudSender(cloud, this.supabase, { id: channel.id, phoneNumberId: channel.phone_number_id });
-      if (channel.channel_type === 'dedicated' && channel.business_id) {
-        sender.bindBusiness(channel.business_id);
-      }
+      const { sender, cloud } = this.buildMetaSender(channel, channel.phone_number_id);
       return { channel, sender, cloud };
     }
     return { channel, sender: this.buildSender(channel) };
@@ -113,23 +117,26 @@ export class ChannelResolver {
     if (!channel.phone_number_id) {
       throw new Error(`[CHANNEL] Channel ${channel.id} has no phone_number_id — only meta_cloud channels are supported`);
     }
-    let accessToken = channel.meta_access_token || process.env.META_CLOUD_ACCESS_TOKEN || '';
-    try {
-      const { decryptToken } = require('@/lib/encryption');
-      accessToken = decryptToken(accessToken);
-    } catch (err) {
-      logger.error('[CHANNEL] Token decryption failed, using raw value:', err);
-    }
+    return this.buildMetaSender(channel, channel.phone_number_id).sender;
+  }
+
+  private buildMetaSender(channel: ChannelRecord, phoneNumberId: string): { sender: MessageSender; cloud?: MetaCloudService } {
+    const own = isOwnNumber(channel);
+    const accessToken = senderAccessToken(channel);
     const cloud = new MetaCloudService({
-      accessToken,
-      phoneNumberId: channel.phone_number_id,
+      // Never empty for an own number: an empty key would become the platform key.
+      accessToken: accessToken ?? 'no-key',
+      phoneNumberId,
       wabaId: channel.waba_id || undefined,
     });
-    const sender = new MetaCloudSender(cloud, this.supabase, { id: channel.id, phoneNumberId: channel.phone_number_id });
+    const sender = new MetaCloudSender(cloud, this.supabase, {
+      id: channel.id, phoneNumberId,
+      ...(own ? { ownKey: accessToken ? channel.meta_access_token : null } : {}),
+    });
     if (channel.channel_type === 'dedicated' && channel.business_id) {
       sender.bindBusiness(channel.business_id);
     }
-    return sender;
+    return { sender, cloud: accessToken === null ? undefined : cloud };
   }
 
   /**
@@ -155,6 +162,7 @@ export class ChannelResolver {
       .single();
 
     const record = data as ChannelRecord | null;
+    if (record && this.hasNoShop(record)) return null;
     this.cacheSet(`phone:${normalized}`, record);
 
     if (!record) return null;
@@ -185,6 +193,8 @@ export class ChannelResolver {
     if (strictReads && error) throw new Error('Inbound channel lookup unavailable.');
 
     const record = data as ChannelRecord | null;
+    // An own number without a usable key still receives (STOP must be recorded); its sender refuses every send.
+    if (record && this.hasNoShop(record)) return null;
     this.cacheSet(cacheKey, record);
 
     if (!record) return null;
@@ -207,14 +217,16 @@ export class ChannelResolver {
 
     if (data) {
       const record = data as ChannelRecord;
-      return this.buildResolved(record);
+      return this.cannotSend(record) ? null : this.buildResolved(record);
     }
     return null;
   }
 
   /**
    * Resolve a channel by business_id.
-   * Tries dedicated channel first, then falls back to the shared channel for the business's country.
+   * Tries the assigned channel, then the business's own dedicated channel. A 'transfer' business stops there:
+   * it never falls back to a shared number. An own number without a usable key is nothing, not a fallback.
+   * These answers are not cached, so a repaired number works at once.
    */
   async resolveByBusinessId(businessId: string, strictReads = false): Promise<ResolvedChannel | null> {
     if (!businessId) return null;
@@ -236,6 +248,11 @@ export class ChannelResolver {
       .eq('id', businessId)
       .single();
     if (strictReads && businessReadError && businessReadError.code !== 'PGRST116') throw new Error('Channel business lookup unavailable.');
+    if (businessReadError && businessReadError.code !== 'PGRST116') {
+      // Unknown whether this is a 'transfer' business, so no number is guessed.
+      logger.error('[CHANNEL] Business could not be read, resolved to nothing', { businessId });
+      return null;
+    }
 
     const channelId = bizData?.assigned_channel_id || bizData?.whatsapp_channel_id;
     if (channelId) {
@@ -258,6 +275,7 @@ export class ChannelResolver {
         // Staging sends shared traffic only through the designated number.
         console.warn('[ChannelResolver] Ignoring non-designated shared channel in staging', { businessId, channelId });
       } else if (assignedRecord) {
+        if (this.cannotSend(assignedRecord)) return null;
         this.cacheSet(cacheKey, assignedRecord);
         const resolved = this.buildResolved(assignedRecord);
         this.stampBusinessId(resolved, businessId);
@@ -277,10 +295,16 @@ export class ChannelResolver {
 
     if (data) {
       const record = data as ChannelRecord;
+      if (this.cannotSend(record)) return null;
       this.cacheSet(cacheKey, record);
       const resolved = this.buildResolved(record);
       this.stampBusinessId(resolved, businessId);
       return resolved;
+    }
+
+    if (bizData?.wa_method === 'transfer') {
+      logger.error('[CHANNEL] Own-number shop has no usable channel, resolved to nothing', { businessId });
+      return null;
     }
 
     // R8: fail closed — shared business without a dedicated/assigned channel cannot route
@@ -291,8 +315,7 @@ export class ChannelResolver {
       return null;
     }
 
-    // 3. Shared channel for the business's country (non-shared wa_method fallback,
-    //    e.g. 'transfer' businesses that haven't been fully set up yet)
+    // 3. Shared channel for the business's country (no wa_method, 'coexist', 'own_phone')
     if (bizData?.country_code) {
       const shared = await this.getSharedChannelForCountry(bizData.country_code as CountryCode, strictReads);
       if (shared) {
@@ -341,8 +364,7 @@ export class ChannelResolver {
    * Authorization rules:
    * - Shared channel (channel_type='shared'): any business may use it
    *   (staging: only the designated number)
-   * - Dedicated channel owned by this business: authorized
-   * - Channel explicitly assigned to this business: authorized
+   * - Dedicated channel owned by this business: authorized, if it can send
    * - Otherwise: rejected (returns null)
    *
    * The returned sender is always stamped with the authoritative businessId
@@ -374,22 +396,9 @@ export class ChannelResolver {
       return null;
     }
 
-    if (!isShared && !isOwnedByBusiness) {
-      // Check if the business explicitly references this channel
-      const { data: biz } = await this.supabase
-        .from('businesses')
-        .select('assigned_channel_id, whatsapp_channel_id')
-        .eq('id', authoritativeBusinessId)
-        .single();
-
-      const isAssigned = biz?.assigned_channel_id === channelId
-        || biz?.whatsapp_channel_id === channelId;
-
-      if (!isAssigned) {
-        // Not authorized — reject this channel
-        return null;
-      }
-    }
+    // A dedicated channel is its shop's alone, even if another shop's record points to it.
+    if (!isShared && !isOwnedByBusiness) return null;
+    if (this.cannotSend(channel)) return null;
 
     // Build the resolved channel and stamp the authoritative business identity
     const resolved = this.buildResolved(channel);

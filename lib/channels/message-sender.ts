@@ -22,6 +22,7 @@ import {
   GateBlockError,
   type AttemptParams,
 } from '@/lib/channels/attempt-recording';
+import { assertOwnNumberLive, noteOwnNumberSendFailure } from '@/lib/channels/own-number-health';
 import { resolveRecipientCountry } from '@/lib/channels/phone-country';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
@@ -289,6 +290,14 @@ export interface MessageSender {
   }): Promise<{ success?: boolean; messageId?: string }>;
 }
 
+/** The channel row a sender was built from. */
+export interface SenderChannel {
+  id: string;
+  phoneNumberId: string;
+  /** Own number only: the stored (encrypted) key this sender uses; null = no usable key, every send is refused. */
+  ownKey?: string | null;
+}
+
 /**
  * Adapter that wraps MetaCloudService into the MessageSender interface
  * so it conforms to the unified MessageSender interface.
@@ -317,7 +326,7 @@ export class MetaCloudSender implements MessageSender {
   constructor(
     private readonly cloud: MetaCloudService,
     supabase?: SupabaseClient | null,
-    private readonly channel?: { id: string; phoneNumberId: string },
+    private readonly channel?: SenderChannel,
   ) {
     this._businessId = '';
     this._supabase = supabase || null;
@@ -338,6 +347,10 @@ export class MetaCloudSender implements MessageSender {
   ): Promise<T> {
     const isPlatform = !this._businessId && options?.platformScopeAllowed;
     const scope: 'business' | 'platform' = isPlatform ? 'platform' : 'business';
+
+    if (this.channel?.ownKey === null) {
+      throw new GateBlockError('Own number has no usable key — zero Meta emission');
+    }
 
     // #261: Business-scoped sends require Supabase client for attempt/financial authority.
     // This is independent of the #257 recording gate — financial authorization cannot
@@ -466,6 +479,16 @@ export class MetaCloudSender implements MessageSender {
       }
     }
 
+    // Own number: a warm server may hold the key for minutes after the number was left or the key erased.
+    if (this.channel?.ownKey) {
+      try {
+        await assertOwnNumberLive(this._supabase, this.channel.id);
+      } catch (liveErr) {
+        if (wasReserved && attemptId) await settleAttempt(attemptId, 'released');
+        throw liveErr;
+      }
+    }
+
     // 3. Durable pre-emission marker
     // When financially reserved, markSending MUST succeed before emission —
     // the cross-state trigger rejects if the reservation was released by expiry,
@@ -485,6 +508,9 @@ export class MetaCloudSender implements MessageSender {
       return result;
     } catch (err) {
       reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
+      if (this.channel?.ownKey && this._supabase) {
+        await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: err });
+      }
       if (attemptId && this._supabase) {
         if (err instanceof WamidPersistenceError) {
           // Message sent, WAMID persistence failed — already marked needs_reconciliation

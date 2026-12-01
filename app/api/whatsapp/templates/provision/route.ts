@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { CAPABILITIES } from '@/lib/capabilities/types';
 import { PROMO_TEMPLATE_CONTRACTS } from '@/lib/promotions/template-contracts';
+import { channelAccessToken, isOwnNumber } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -292,7 +293,7 @@ export async function POST(request: NextRequest) {
     const service = createServiceClient();
     const { data: channel, error: channelError } = await service
       .from('whatsapp_channels')
-      .select('waba_id, meta_access_token, provider')
+      .select('waba_id, meta_access_token, provider, channel_type, connection_method')
       .eq('business_id', business_id)
       .eq('provider', 'meta_cloud')
       .eq('is_active', true)
@@ -304,7 +305,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: 'Failed to look up channel' }, { status: 500 });
     }
 
-    if (!channel?.waba_id || !channel?.meta_access_token) {
+    if (!channel?.waba_id || (!channel.meta_access_token && !isOwnNumber(channel))) {
       // No dedicated channel — they'll use the shared WABA which already has the template
       return NextResponse.json({
         message: 'Business uses shared channel, no provisioning needed',
@@ -313,8 +314,14 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const accessToken = channelAccessToken(channel);
+    if (!accessToken) {
+      logger.error('[PROVISION] Channel key unusable');
+      return NextResponse.json({ message: 'Failed to look up channel' }, { status: 500 });
+    }
+
     const meta = new MetaCloudService({
-      accessToken: channel.meta_access_token,
+      accessToken,
       phoneNumberId: '',
       wabaId: channel.waba_id,
     });
