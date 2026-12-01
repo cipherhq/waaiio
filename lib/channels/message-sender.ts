@@ -22,6 +22,7 @@ import {
   GateBlockError,
   type AttemptParams,
 } from '@/lib/channels/attempt-recording';
+import { channelAccessToken } from '@/lib/channels/channel-key';
 import { assertOwnNumberLive, noteOwnNumberSendFailure } from '@/lib/channels/own-number-health';
 import { resolveRecipientCountry } from '@/lib/channels/phone-country';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -296,6 +297,8 @@ export interface SenderChannel {
   phoneNumberId: string;
   /** Own number only: the stored (encrypted) key this sender uses; null = no usable key, every send is refused. */
   ownKey?: string | null;
+  /** Own number only: the shop the number belongs to. */
+  shopId?: string;
 }
 
 /**
@@ -324,9 +327,9 @@ export class MetaCloudSender implements MessageSender {
 
   /** @param channel The channel row this sender was built from, recorded on every attempt (M564 payer). Never taken from callers. */
   constructor(
-    private readonly cloud: MetaCloudService,
+    private cloud: MetaCloudService,
     supabase?: SupabaseClient | null,
-    private readonly channel?: SenderChannel,
+    private channel?: SenderChannel,
   ) {
     this._businessId = '';
     this._supabase = supabase || null;
@@ -482,7 +485,7 @@ export class MetaCloudSender implements MessageSender {
     // Own number: a warm server may hold the key for minutes after the number was left or the key erased.
     if (this.channel?.ownKey) {
       try {
-        await assertOwnNumberLive(this._supabase, this.channel.id);
+        await this.useKeyStoredNow(this.channel);
       } catch (liveErr) {
         if (wasReserved && attemptId) await settleAttempt(attemptId, 'released');
         throw liveErr;
@@ -527,6 +530,16 @@ export class MetaCloudSender implements MessageSender {
       }
       throw err;
     }
+  }
+
+  /** Own number: sends go out with the key stored now, or not at all. */
+  private async useKeyStoredNow(channel: SenderChannel): Promise<void> {
+    const { stored, wabaId } = await assertOwnNumberLive(this._supabase, channel.id, channel.shopId);
+    if (stored === channel.ownKey) return;
+    const accessToken = channelAccessToken({ channel_type: 'dedicated', connection_method: 'embedded_signup', meta_access_token: stored });
+    if (!accessToken) throw new GateBlockError('Own number has no usable key — zero Meta emission');
+    this.cloud = new MetaCloudService({ accessToken, phoneNumberId: channel.phoneNumberId, wabaId });
+    this.channel = { ...channel, ownKey: stored };
   }
 
   /** Read-only access to the current business identity for diagnostics/tests. */

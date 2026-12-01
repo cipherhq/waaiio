@@ -131,7 +131,7 @@ export class ChannelResolver {
     });
     const sender = new MetaCloudSender(cloud, this.supabase, {
       id: channel.id, phoneNumberId,
-      ...(own ? { ownKey: accessToken ? channel.meta_access_token : null } : {}),
+      ...(own ? { ownKey: accessToken ? channel.meta_access_token : null, shopId: channel.business_id ?? undefined } : {}),
     });
     if (channel.channel_type === 'dedicated' && channel.business_id) {
       sender.bindBusiness(channel.business_id);

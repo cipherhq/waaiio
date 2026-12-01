@@ -2,16 +2,19 @@
  * Own number: the daily check (plan r5, section 7). Server only. Never throws.
  * Asks Meta with the shop's own key whether the number can be read and Waaiio is still subscribed, writes
  * own_number_health, and emails the owner and Waaiio. Only a clear "no" from Meta blocks; a timeout, a limit
- * or anything unclear changes nothing. Meta is asked about every number first; if it looks like Waaiio's
- * fault, nothing is written and only Waaiio is told (own-number-waaiio-side.ts). No own number: one read. No M565: nothing.
+ * or anything unclear changes nothing. Meta is asked about every number first; failing numbers that look like
+ * Waaiio's fault are held (own-number-waaiio-side.ts). Repaired numbers are cleared and key-ending emails go out
+ * all the same. No own number: one read. No M565: nothing.
  */
+import { createHmac } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/auth/signin-pause-notice';
 import { channelAccessToken } from '@/lib/channels/channel-key';
-import { isPermanentMetaCode, markBlocked, readHealth, SENDS_FAILING, type HealthRow } from '@/lib/channels/own-number-health';
+import { HELD, HELD_SENDS, HOLD_MS, holdOver, isHeld, isPermanentMetaCode, markBlocked, markHeld, readHealth, SENDS_FAILING, type HealthRow } from '@/lib/channels/own-number-health';
 import { noticeEmailAccepted } from '@/lib/channels/own-number-notice';
-import { alertWaaiioSide, looksWaaiioSide, WAAIIO_ALERT_EMAIL } from '@/lib/channels/own-number-waaiio-side';
+import { alertRow, alertWaaiio, countOnce, looksWaaiioSide, WAAIIO_ALERT_EMAIL } from '@/lib/channels/own-number-waaiio-side';
+import { isEncryptedToken } from '@/lib/encryption';
 import { esc } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
@@ -34,7 +37,7 @@ interface Channel {
   channel_type: string; connection_method: string; meta_access_token: string | null; meta_token_expires_at: string | null;
 }
 type Verdict = { is: 'ok'; connected: boolean } | { is: 'blocked'; reason: string } | { is: 'unknown'; ours?: 'app_refused' | 'encryption_setting' };
-export interface OwnNumberCheck { numbers: number; checked: number; blocked: number; cleared: number; unknown: number; failed: number; complete: boolean; waaiio_side: boolean }
+export interface OwnNumberCheck { numbers: number; checked: number; blocked: number; cleared: number; held: number; unknown: number; failed: number; complete: boolean; waaiio_side: boolean }
 
 const UNKNOWN: Verdict = { is: 'unknown' };
 
@@ -44,8 +47,9 @@ async function askMeta(path: string, key: string): Promise<{ body?: Record<strin
       headers: { Authorization: `Bearer ${key}` }, cache: 'no-store', signal: AbortSignal.timeout(8000),
     });
     const body = await res.json();
-    if (res.ok && !body?.error) return { body };
-    const code = body?.error?.code as number | undefined;
+    if (!body || typeof body !== 'object') return { verdict: UNKNOWN };
+    if (res.ok && !body.error) return { body };
+    const code = body.error?.code as number | undefined;
     // Meta's answer is about our app (no capability, cannot validate it), so about no shop.
     if (code === 3 || code === 101) return { verdict: { is: 'unknown', ours: 'app_refused' } };
     if (code === 190) return { verdict: { is: 'blocked', reason: 'key_ended' } };
@@ -88,13 +92,13 @@ async function record(db: SupabaseClient, channel: Channel, verdict: Verdict, kn
     if (!known) {
       const { error } = await db.from('own_number_health').insert({ channel_id: channel.id, business_id: channel.business_id, status: 'ok' });
       if (error && error.code !== '23505') throw error;
-    } else if (known.status === 'blocked'
-      && (known.reason_code !== SENDS_FAILING || (verdict.connected && Date.parse(known.updated_at) < Date.now() - QUIET_MS))) {
+    } else if ((known.status === 'blocked' || isHeld(known))
+      && ((known.reason_code !== SENDS_FAILING && known.reason_code !== HELD_SENDS) || (verdict.connected && Date.parse(known.updated_at) < Date.now() - QUIET_MS))) {
       // Not if anything wrote to it since it was read.
       const { data, error } = await db.from('own_number_health').update({ status: 'ok', reason_code: null, since: now, updated_at: now })
-        .eq('channel_id', channel.id).eq('status', 'blocked').eq('updated_at', known.updated_at).select('channel_id');
+        .eq('channel_id', channel.id).eq('status', known.status).eq('updated_at', known.updated_at).select('channel_id');
       if (error) throw error;
-      out.cleared += data.length;
+      if (known.status === 'blocked') out.cleared += data.length;
     }
   }
   return (await readHealth(db, [channel.id])).get(channel.id);
@@ -116,7 +120,7 @@ const expiringEmail = (shop: string, last4: string, days: number, canReconnect: 
 });
 const waaiioEmail = (shop: string, last4: string, channel: Channel, reason: string) => ({
   subject: 'A shop’s own WhatsApp number isn’t working',
-  html: p(`${esc(shop)}, number ending in ${last4}. Reason: ${esc(reason)}. Shop ${channel.business_id}, channel ${channel.id}.`),
+  html: p(alertRow({ shop, last4, reason, businessId: channel.business_id, channelId: channel.id })),
 });
 
 const daysLeft = (expiresAt: string | null): number | null => {
@@ -124,50 +128,104 @@ const daysLeft = (expiresAt: string | null): number | null => {
   return left > 0 ? Math.ceil(left / DAY_MS) : null;
 };
 
-/** Each notice once, marked only after the provider accepted every address; otherwise it is tried the next day. */
+/** Each notice once to each address, marked only after the provider accepted it; otherwise it is tried the next day. */
 async function notify(db: SupabaseClient, channel: Channel, health: HealthRow | undefined) {
   const blocked = health?.status === 'blocked';
   const days = daysLeft(channel.meta_token_expires_at);
   const step = days === null ? undefined : [1, 7, 14].find(limit => days <= limit);
   if (!blocked && !step) return;
   const name = blocked ? `blocked:${health.since}` : `expiring:${channel.meta_token_expires_at}:${step}`;
-  const wanted = blocked ? [`${name}:owner`, `${name}:waaiio`] : [`${name}:owner`];
-  const sent = await db.from('admin_audit_logs').select('details').eq('action', SENT).eq('entity_id', channel.id).order('created_at', { ascending: false }).limit(50);
+  const sent = await db.from('admin_audit_logs').select('details').eq('action', SENT).eq('entity_id', channel.id).order('created_at', { ascending: false }).limit(100);
   if (sent.error) throw sent.error;
   const done = new Set((sent.data ?? []).map(row => row.details?.notice));
-  const open = wanted.filter(notice => !done.has(notice));
-  if (!open.length) return;
 
   const shop = await db.from('businesses').select('name, owner_id, status, messaging_suspended').eq('id', channel.business_id).maybeSingle();
   if (shop.error || !shop.data) throw shop.error ?? new Error('shop not found');
   // What own_number_refresh refuses on: not active, or messaging paused.
   const canReconnect = shop.data.status === 'active' && shop.data.messaging_suspended === false;
   const last4 = (channel.phone_number ?? '').replace(/\D/g, '').slice(-4);
-  let failed = false;
-  for (const notice of open) {
-    let accepted: boolean;
-    if (notice.endsWith(':waaiio')) {
-      const mail = waaiioEmail(shop.data.name, last4, channel, health?.reason_code ?? '');
-      accepted = await noticeEmailAccepted(WAAIIO_ALERT_EMAIL, mail.subject, mail.html);
-    } else {
-      const mail = blocked ? blockedEmail(shop.data.name, last4, canReconnect) : expiringEmail(shop.data.name, last4, days!, canReconnect);
-      const [notify, account] = await Promise.all([
-        db.from('own_number_notice_addresses').select('email').eq('owner_id', shop.data.owner_id).maybeSingle(),
-        db.auth.admin.getUserById(shop.data.owner_id),
-      ]);
-      const to = new Map<string, string>();
-      for (const email of [notify.data?.email, account.data?.user?.email]) {
-        const address = String(email ?? '').trim();
-        if (address && !address.toLowerCase().endsWith(PLACEHOLDER_EMAIL_DOMAIN)) to.set(address.toLowerCase(), address);
-      }
-      const results = await Promise.all([...to.values()].map(address => noticeEmailAccepted(address, mail.subject, mail.html)));
-      accepted = !notify.error && !account.error && results.length > 0 && !results.includes(false);
-    }
+  const deliver = async (notice: string, to: string, mail: { subject: string; html: string }): Promise<boolean> => {
+    if (done.has(notice)) return true;
     // No address in the audit.
-    const marked = accepted && !(await logAdminAudit({ actorId: null, action: SENT, entityType: 'whatsapp_channel', entityId: channel.id, details: { notice } })).error;
-    if (!marked) failed = true;
+    return await noticeEmailAccepted(to, mail.subject, mail.html)
+      && !(await logAdminAudit({ actorId: null, action: SENT, entityType: 'whatsapp_channel', entityId: channel.id, details: { notice } })).error;
+  };
+  const [notice, account] = await Promise.all([
+    db.from('own_number_notice_addresses').select('email').eq('owner_id', shop.data.owner_id).maybeSingle(),
+    db.auth.admin.getUserById(shop.data.owner_id),
+  ]);
+  const to = new Map<string, string>();
+  for (const email of [notice.data?.email, account.data?.user?.email]) {
+    const address = String(email ?? '').trim();
+    if (address && !address.toLowerCase().endsWith(PLACEHOLDER_EMAIL_DOMAIN)) to.set(address.toLowerCase(), address);
   }
-  if (failed) throw new Error('own number notice not sent');
+  const mail = blocked ? blockedEmail(shop.data.name, last4, canReconnect) : expiringEmail(shop.data.name, last4, days!, canReconnect);
+  const results = await Promise.all([...to].map(([key, address]) =>
+    deliver(`${name}:owner:${createHmac('sha256', channel.id).update(key).digest('hex').slice(0, 16)}`, address, mail)));
+  if (blocked) results.push(await deliver(`${name}:waaiio`, WAAIIO_ALERT_EMAIL, waaiioEmail(shop.data.name, last4, channel, health.reason_code ?? '')));
+  if (notice.error || account.error || !to.size || results.includes(false)) throw new Error('own number notice not sent');
+}
+
+type Judged = { channel: Channel; verdict: Verdict };
+
+/** Which failing numbers are held, whether the cause is certainly ours, and what Waaiio is told. */
+async function whatToHold(db: SupabaseClient, judged: Judged[], health: Map<string, HealthRow>): Promise<{ held: Set<string>; ours: boolean; told: { channelId: string; reason: string }[] }> {
+  const held = new Set<string>();
+  const reasonOf = (j: Judged) => j.verdict.is === 'blocked' ? j.verdict.reason : j.verdict.is === 'unknown' ? j.verdict.ours : undefined;
+  const isNew = (j: Judged) => health.get(j.channel.id)?.status !== 'blocked';
+  const ended = (j: Judged) => reasonOf(j) === 'key_ended' && Date.parse(j.channel.meta_token_expires_at ?? '') <= Date.now();
+  const tell = (list: Judged[]) => list.map(j => ({ channelId: j.channel.id, reason: reasonOf(j)! }));
+  const suspects = judged.filter(j => reasonOf(j) && (j.verdict.is !== 'blocked' || (isNew(j) && !ended(j))));
+  // Under an unfinished hold of its own a number stays held, whatever the others do.
+  for (const j of suspects) { const row = health.get(j.channel.id); if (j.verdict.is === 'blocked' && isHeld(row) && !holdOver(row)) held.add(j.channel.id); }
+  const broken = judged.filter(j => reasonOf(j) === 'encryption_setting');
+  if (suspects.length < 2 && !broken.length) return { held, ours: false, told: tell(suspects.filter(j => held.has(j.channel.id))) };
+
+  const owners = new Map<string, string>();
+  const shopIds = [...new Set(judged.map(j => j.channel.business_id))];
+  for (let i = 0; i < shopIds.length; i += PAGE) {
+    const { data, error } = await db.from('businesses').select('id, owner_id').in('id', shopIds.slice(i, i + PAGE));
+    if (error) throw error;
+    for (const row of data) owners.set(row.id, row.owner_id);
+  }
+  const ownerOf = (j: Judged) => owners.get(j.channel.business_id) ?? j.channel.business_id;
+  const one = countOnce(judged.map(j => ({ owner: ownerOf(j), account: j.channel.waba_id })));
+  const unit = new Map(judged.map((j, i) => [j.channel.id, one[i]]));
+  const units = (list: Judged[]) => new Set(list.map(j => unit.get(j.channel.id)!));
+
+  // Certainly ours: the encryption setting is malformed or opens no stored key at all, or Meta refuses our app for
+  // everyone it was asked about. A key of the wrong form is that row's own problem.
+  const unreadable = judged.filter(j => reasonOf(j) === 'key_unreadable' && isEncryptedToken(j.channel.meta_access_token!));
+  const opened = judged.some(j => !['key_unreadable', 'key_missing', 'encryption_setting'].includes(reasonOf(j) ?? ''));
+  const refused = judged.filter(j => reasonOf(j) === 'app_refused');
+  const ours = broken.length > 0 || (!opened && units(unreadable).size >= 2)
+    || (units(refused).size >= 2 && !judged.some(j => j.verdict.is === 'ok'));
+  if (ours) {
+    for (const j of suspects) if (j.verdict.is === 'blocked') held.add(j.channel.id);
+    return { held, ours, told: tell(suspects) };
+  }
+
+  // Counted: numbers that were not blocked before, with a clear answer, whose own 24 hours are not over.
+  const overFor = (j: Judged) => { const row = health.get(j.channel.id); return isHeld(row) && holdOver(row); };
+  const failing = suspects.filter(j => j.verdict.is === 'blocked' && !overFor(j));
+  const working = [...failing, ...judged.filter(j => j.verdict.is === 'ok' && isNew(j))];
+  const bad = units(failing);
+  const counts = units(working);
+  if (looksWaaiioSide(counts.size, bad.size)) {
+    // One owner who was held in the last 7 days is no evidence alone, so nobody restarts holds by failing again.
+    const fresh = [...bad].filter(u => !failing.some(j => unit.get(j.channel.id) === u && held.has(j.channel.id)));
+    const again: number[] = [];
+    for (const u of fresh) {
+      for (const owner of new Set(failing.filter(j => unit.get(j.channel.id) === u).map(ownerOf))) {
+        const { data, error } = await db.rpc('own_number_take', { p_key: `own_number:hold:${owner}`, p_limit: 1, p_window: '7 days' });
+        if (error) throw error;
+        if (data !== true && !again.includes(u)) again.push(u);
+      }
+    }
+    if (again.length === 1) { bad.delete(again[0]); counts.delete(again[0]); }
+    if (looksWaaiioSide(counts.size, bad.size)) for (const j of failing) if (bad.has(unit.get(j.channel.id)!)) held.add(j.channel.id);
+  }
+  return { held, ours: false, told: tell([...failing.filter(j => held.has(j.channel.id)), ...(units(refused).size >= 2 ? refused : [])]) };
 }
 
 /** A few at a time; what is not started in time stays in the list. */
@@ -181,7 +239,7 @@ const isMissingTable = (err: unknown) => ['42P01', 'PGRST205'].includes((err as 
 
 export async function checkOwnNumbers(db: SupabaseClient, appId: string): Promise<OwnNumberCheck> {
   const startedAt = Date.now();
-  const out: OwnNumberCheck = { numbers: 0, checked: 0, blocked: 0, cleared: 0, unknown: 0, failed: 0, complete: false, waaiio_side: false };
+  const out: OwnNumberCheck = { numbers: 0, checked: 0, blocked: 0, cleared: 0, unknown: 0, held: 0, failed: 0, complete: false, waaiio_side: false };
   try {
     const channels: Channel[] = [];
     const health = new Map<string, HealthRow>();
@@ -209,17 +267,25 @@ export async function checkOwnNumbers(db: SupabaseClient, appId: string): Promis
     await together(queue, startedAt + ASK_UNTIL_MS, async channel => { judged.push({ channel, verdict: await judge(channel, appId) }); });
     out.checked = judged.length;
 
-    const before = judged.filter(({ channel, verdict }) => verdict.is !== 'unknown' && health.get(channel.id)?.status !== 'blocked');
-    const failing = before.flatMap(({ verdict }) => verdict.is === 'blocked' ? [verdict.reason] : []);
-    const ours = judged.flatMap(({ verdict }) => verdict.is === 'unknown' && verdict.ours ? [verdict.ours] : []);
-    out.waaiio_side = looksWaaiioSide(before.length, failing, ours);
-    if (out.waaiio_side) {
-      if (!await alertWaaiioSide('daily_check', judged.length, [...failing, ...ours])) failure(new Error('own number alert not sent'));
-      judged.length = 0;
+    const { held, ours, told } = await whatToHold(db, judged, health);
+    out.held = held.size;
+    out.waaiio_side = held.size > 0 || ours;
+    if (told.length) {
+      try { await alertWaaiio(db, 'daily_check', out.checked, told); } catch (err) { failure(err); }
     }
     await together(judged, startedAt + WRITE_UNTIL_MS, async ({ channel, verdict }) => {
       try {
-        await notify(db, channel, await record(db, channel, verdict, health.get(channel.id), out));
+        const known = health.get(channel.id);
+        if (held.has(channel.id)) {
+          // While it lasts, a hold of our own making starts no 24 hours.
+          if (!ours) await markHeld(db, { channelId: channel.id, businessId: channel.business_id }, HELD, known);
+          return;
+        }
+        const now = await record(db, channel, verdict, known, out);
+        // In a hold: no email about an unclear number of ours, nor about an earlier block younger than a hold lasts.
+        if (ours && verdict.is === 'unknown') return;
+        if (out.waaiio_side && known?.status === 'blocked' && now?.status === 'blocked' && Date.parse(now.since) > Date.now() - HOLD_MS) return;
+        await notify(db, channel, now);
       } catch (err) {
         failure(err, channel);
       }
