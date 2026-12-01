@@ -11,6 +11,9 @@
  * - The line is a JSON property with key "checksum", "local_checksum", "evidence_digest", "production_evidence_digest", "migration_checksum", "expected_object_digest", or "previous_evidence_sha256"
  * - The value is exactly a 64-character lowercase hexadecimal string
  *
+ * One more line is exempt: "predicted_sha256" with such a value in scripts/release-v3/lock.json,
+ * a fingerprint of a database object. A real secret written in that exact form there is not caught.
+ *
  * For prose/evidence files (matched by shaProseFileRegex), a context-aware approach
  * is used instead of a blanket exemption: recognized SHA values are redacted from the
  * line (JS constant assignments, JSON digest/checksum key values, Markdown-labelled
@@ -31,6 +34,8 @@ const secretRegex = new RegExp(combinedPattern, 'i');
 // Exempt named digest/checksum keys AND numeric version keys (e.g. "154": "sha256...") in migration evidence
 const exemptKeyRegex = /^\+\s*"(checksum|local_checksum|evidence_digest|production_evidence_digest|repair_evidence_digest|migration_checksum|expected_object_digest|previous_evidence_sha256|original_evidence_sha256|migration_file_sha256|migration_evidence_digest|superseded_temporary_evidence_sha256|def_hash|def_sha256|using_hash|using_sha256|body_hash|batch_\d+_evidence_sha256|\d{3})"\s*:\s*"[0-9a-f]{64}"\s*,?\s*$/;
 const migrationJsonPath = /^docs\/migrations\/(evidence\/)?[^/]+\.json$/;
+const releaseLockPath = 'scripts/release-v3/lock.json';
+const releaseLockLineRegex = /^\+\s*"predicted_sha256"\s*:\s*"[0-9a-f]{64}"\s*,?\s*$/;
 // Files that legitimately contain SHA-256 values in prose text (evidence summaries, runbooks, registries, validators, changelogs, engineering status)
 const shaProseFileRegex = /^(docs\/(migrations\/(evidence\/)?[^/]+\.(json|md)|MIGRATION_REGISTRY\.md|ENGINEERING_STATUS\.md|engineering-status\.json|migrations\/101-246-repair-runbook\.md)|scripts\/validate-migration-repair-allowlist\.mjs|CHANGELOG\.md|changelog\/unreleased\/[^/]+\.md)$/;
 // A line containing a 64-char hex string that looks like a SHA-256 hash (not a key=value secret pattern)
@@ -63,6 +68,8 @@ rl.on('line', (line) => {
     // Exempt — do not output
     return;
   }
+
+  if (currentFile === releaseLockPath && releaseLockLineRegex.test(line)) return;
 
   // Context-aware SHA exemption for prose/evidence files: redact only recognized SHA
   // values, then re-test the remainder. A line is exempt only if no secret pattern
