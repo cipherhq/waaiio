@@ -46,6 +46,11 @@ const REFUSALS = {
   step_up_required: [409, SUPPORT],
   step_up_unavailable: [409, SUPPORT],
   notice_email_required: [409, 'Add and confirm an email first, so we can tell you if your number changes.'],
+  // Emailed code (connect again, change, leave)
+  support_only: [409, 'Please contact Waaiio support to do this.'],
+  session_ended: [401, AGAIN],
+  code_not_sent: [503, 'We couldn’t send the code. Please try again.'],
+  step_up_invalid: [400, 'That code is wrong or has expired. Check it or ask for a new one.'],
   // Number
   invalid_number: [422, 'This number can’t be used. Choose another one.'],
   number_in_use: [409, 'This number is already used on Waaiio. Choose another one.'],
