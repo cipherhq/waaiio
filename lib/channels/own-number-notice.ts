@@ -29,7 +29,7 @@ const OWNER_LIMIT_MS = 10_000;
 const RUN_LIMIT_MS = 25_000;
 
 /** Stops waiting after `ms`; the work itself may still finish later. */
-async function within<T>(ms: number, work: PromiseLike<T>): Promise<T> {
+export async function within<T>(ms: number, work: PromiseLike<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => {

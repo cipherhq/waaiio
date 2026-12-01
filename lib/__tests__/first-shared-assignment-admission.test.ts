@@ -24,7 +24,6 @@ import {
 import { POST as onboardingVerify } from '@/app/api/onboarding/verify/route';
 import { handleOnboardingComplete } from '@/app/api/whatsapp/flow-callback/onboarding';
 import { POST as finish } from '@/app/api/whatsapp/add-number/finish/route';
-import { POST as callback } from '@/app/api/auth/facebook/callback/route';
 import { POST as prepare } from '@/app/api/settings/whatsapp-channel/step-up/prepare/route';
 import { POST as stepUpVerify } from '@/app/api/settings/whatsapp-channel/step-up/verify/route';
 import { DELETE as disconnect } from '@/app/api/settings/whatsapp-channel/route';
@@ -77,7 +76,7 @@ describe('with only first assignment on, every other channel operation stays una
   beforeEach(() => vi.stubEnv('ENABLE_FIRST_SHARED_ASSIGNMENT', 'true'));
 
   it.each([
-    ['add-number finish', finish], ['facebook callback', callback],
+    ['add-number finish', finish],
     ['step-up prepare', prepare], ['step-up verify', stepUpVerify], ['disconnect', disconnect],
     ['admin change preview', preview], ['admin change list', changeList],
   ] as const)('%s returns 503 before any service/provider work', async (_name, handler) => {

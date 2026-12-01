@@ -436,6 +436,7 @@ export class MetaCloudService {
     display_phone_number: string;
     quality_rating: string;
     messaging_limit: string;
+    platform_type?: string;
   }> {
     const res = await fetch(
       `${this.baseUrl}/${this.phoneNumberId}?fields=verified_name,display_phone_number,quality_rating,platform_type,messaging_limit_tier`,
@@ -513,7 +514,11 @@ export class MetaCloudService {
         signal: AbortSignal.timeout(8000),
       }
     );
-    if (!res.ok) throw new Error(`Failed to register phone: ${res.status}`);
+    if (!res.ok) {
+      // Keep Meta's code (a wrong PIN is told apart from a limit), never its text.
+      const meta = (await res.json().catch(() => null))?.error;
+      throw new MetaApiError(`Failed to register phone: ${res.status}`, res.status, meta?.code, meta?.error_subcode);
+    }
     return res.json();
   }
 

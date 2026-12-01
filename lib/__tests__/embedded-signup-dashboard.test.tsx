@@ -21,7 +21,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
     if (url.includes('connection-status')) return Response.json({ available: true, active_channel: null, candidate: null });
-    if (url.includes('readiness')) return Response.json({ message: 'Not enabled' });
     if (url.endsWith('/notice-email')) return Response.json({ state: 'confirmed', email: 'owner@test.example' });
     if (url.endsWith('/discover')) return Response.json({ connection_id: 'handle-1', wabas: accounts });
     if (url.endsWith('/callback')) return Response.json(callbackStatus === 200
@@ -67,7 +66,7 @@ it('provider rejection stays recoverable and does not display success', async ()
   fireEvent.change(await screen.findByLabelText('WhatsApp account'), { target: { value: 'account-1' } });
   fireEvent.change(screen.getByLabelText('WhatsApp number'), { target: { value: 'phone-2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Connect selected number' }));
-  await screen.findByText(/Registration failed.*Reconnect with Meta/);
+  await screen.findByText('Registration failed');
   expect(screen.queryByText('WhatsApp Connected!')).toBeNull();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Connect with Facebook' }) as HTMLButtonElement).disabled).toBe(false));
 });

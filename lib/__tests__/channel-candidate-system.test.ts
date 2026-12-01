@@ -100,8 +100,8 @@ describe('Secure PIN (H7)', () => {
     expect(metaCloudSource).not.toContain("= '000000'");
   });
 
-  it('Facebook route uses randomInt', () => {
-    expect(fbCallbackSource).toContain('randomInt(100000, 1000000)');
+  it('a new PIN uses randomInt', () => {
+    expect(readFileSync(join(process.cwd(), 'lib/channels/own-number-attempt.ts'), 'utf-8')).toContain('randomInt(100000, 1000000)');
   });
 });
 
@@ -136,8 +136,10 @@ describe('Dashboard safety', () => {
 });
 
 describe('Cross-source protection (R9 §2)', () => {
-  it('Facebook route calls check_phone_conflict with embedded_signup', () => {
-    expect(fbCallbackSource).toContain("p_connection_source: 'embedded_signup'");
+  it('Facebook route leaves the number check and the switch to the own-number functions', () => {
+    expect(fbCallbackSource).toContain("'own_number_start_attempt'");
+    expect(fbCallbackSource).toContain("'own_number_connect'");
+    expect(fbCallbackSource).not.toMatch(/check_phone_conflict|promote_c/);
   });
 });
 

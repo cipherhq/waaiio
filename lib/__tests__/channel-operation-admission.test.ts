@@ -10,7 +10,6 @@ import { allocateSharedChannelWithFallback, isAssignedWhatsAppChannelReady } fro
 import { provisionPendingBusiness } from '@/lib/onboarding/provision-business';
 import { handleOnboardingComplete } from '@/app/api/whatsapp/flow-callback/onboarding';
 import { POST as finish } from '@/app/api/whatsapp/add-number/finish/route';
-import { POST as callback } from '@/app/api/auth/facebook/callback/route';
 import { POST as prepare } from '@/app/api/settings/whatsapp-channel/step-up/prepare/route';
 import { POST as verify } from '@/app/api/settings/whatsapp-channel/step-up/verify/route';
 import { DELETE as disconnect, GET as settings } from '@/app/api/settings/whatsapp-channel/route';
@@ -26,7 +25,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe('default-disabled channel operation admission', () => {
  it.each([undefined, '', 'false', 'TRUE', '1'])('denies server value %s despite public flag', value => { vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', value); vi.stubEnv('NEXT_PUBLIC_ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true'); expect(channelOperationsEnabled()).toBe(false); });
  it('requires exact server opt-in', () => { vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', 'true'); expect(channelOperationsEnabled()).toBe(true); });
- it.each([['finish',finish],['callback',callback],['prepare',prepare],['verify',verify],['disconnect',disconnect],['preview',preview],['change-list',changeList],['onboarding-create',onboardingCreate]] as const)('%s denies before any service/provider write or step-up', async (_name, handler) => { const r=await handler(req()); expect(r.status).toBe(503); expect(m.service).not.toHaveBeenCalled(); expect(m.from).not.toHaveBeenCalled(); expect(m.fetch).not.toHaveBeenCalled(); });
+ it.each([['finish',finish],['prepare',prepare],['verify',verify],['disconnect',disconnect],['preview',preview],['change-list',changeList],['onboarding-create',onboardingCreate]] as const)('%s denies before any service/provider write or step-up', async (_name, handler) => { const r=await handler(req()); expect(r.status).toBe(503); expect(m.service).not.toHaveBeenCalled(); expect(m.from).not.toHaveBeenCalled(); expect(m.fetch).not.toHaveBeenCalled(); });
  it.each(['create','approve','refresh','execute'] as const)('admin %s denies before descriptor/consumption', async action => { expect((await mutateChannelChange(req(),action,'approval')).status).toBe(503); expect(m.service).not.toHaveBeenCalled(); });
  it.each(['ensure_shared_channel','retry'])('onboarding %s denies before any record mutation', async action => { expect((await onboardingAction(req(action), { params: Promise.resolve({id:'invite'}) })).status).toBe(503); expect(m.from).not.toHaveBeenCalled(); });
  it.each(['reject','cancel'])('admin %s is unavailable before missing table/audit access', async action => { expect((await changeReject(req(action), { params: Promise.resolve({ id: 'approval' }) })).status).toBe(503); expect(m.service).not.toHaveBeenCalled(); expect(m.from).not.toHaveBeenCalled(); });

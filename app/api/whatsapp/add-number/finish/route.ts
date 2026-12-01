@@ -67,6 +67,14 @@ export async function POST(request: NextRequest) {
   if (!cand || cand.status !== 'ready') {
     return NextResponse.json({ error: 'Candidate not found or not ready' }, { status: 409 });
   }
+  // An own-number attempt (M565) is finished only by own_number_connect, which checks the switch and the number.
+  if (cand.connection_source === 'embedded_signup') {
+    const { data: ownAttempt, error } = await service.from('own_number_attempts')
+      .select('attempt_id').eq('attempt_id', candidate_id).maybeSingle();
+    if (error || ownAttempt) {
+      return NextResponse.json({ error: 'Candidate not found or not ready' }, { status: 409 });
+    }
+  }
 
   // Compute params_hash from canonical helper — matches what prepare stored
   const paramsHash = hashOperationParams(
