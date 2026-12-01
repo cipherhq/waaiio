@@ -1855,6 +1855,7 @@ describe('Codex review follow-ups (#1194)', () => {
 
 // Owner decision 2026-11-29: the welcome-back message names the last purchase
 // (items + date, "Table for N") instead of its reference code. Buttons unchanged.
+// Order text spaced with emojis, Owner-approved 2026-12-01.
 describe('Returning-customer greeting names the last purchase (handleMessage)', () => {
   const baseHistory = {
     isReturning: true, totalVisits: 3, totalSpent: 0, lastVisitDate: null, ltvTier: 'regular' as const,
@@ -1885,8 +1886,8 @@ describe('Returning-customer greeting names the last purchase (handleMessage)', 
       lastOrder: { id: 'o1', reference_code: 'WA-OR-3845', created_at: '2026-11-29T09:00:00Z', localDate: '2026-11-29', itemCount: 3,
         items: [{ name: 'Oud Royale', quantity: 2 }, { name: 'Vanilla Musk', quantity: 1 }, { name: 'Gift Box', quantity: 1 }] },
     }, 'ordering');
-    const greeting = msgs.find(m => (m.body || '').startsWith('Welcome back to Simi Scents!'));
-    expect(greeting?.body).toBe("Welcome back to Simi Scents! Order again? Last time: Oud Royale ×2, Vanilla Musk + 1 more (29 Nov). You'll confirm current items and prices before ordering.");
+    const greeting = msgs.find(m => (m.body || '').startsWith('👋 Welcome back to *Simi Scents*!'));
+    expect(greeting?.body).toBe("👋 Welcome back to *Simi Scents*!\n\n🛍️ Last time (29 Nov):\n• Oud Royale ×2\n• Vanilla Musk\n• + 1 more\n\nWould you like to order again? ✨\nYou'll confirm current items and prices before ordering.");
     expect(greeting?.body).not.toContain('WA-OR-3845');
     expect(JSON.stringify(greeting)).toContain('repeat_last_order');
     expect(JSON.stringify(greeting)).toContain('Review last order');
@@ -1896,7 +1897,7 @@ describe('Returning-customer greeting names the last purchase (handleMessage)', 
   it('order with no readable items keeps the reference-code text', async () => {
     const msgs = await greet({ lastOrder: { id: 'o1', reference_code: 'WA-OR-3845', created_at: '2026-11-29T09:00:00Z', items: [] } }, 'ordering');
     const all = msgs.map(m => m.text || m.body || '').join('\n');
-    expect(all).toContain("Welcome back to Simi Scents! Review your last order (WA-OR-3845, 2026-11-29) again? You'll confirm current items and prices before ordering.");
+    expect(all).toContain("👋 Welcome back to *Simi Scents*!\n\nReview your last order (WA-OR-3845, 2026-11-29) again?\n\nYou'll confirm current items and prices before ordering.");
   });
 
   it('table reservation rebook shows "Table for N (date)"; service rebook keeps the service name', async () => {
