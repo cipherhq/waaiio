@@ -110,7 +110,7 @@ const blockedEmail = (shop: string, last4: string, canReconnect: boolean) => ({
     + p(canReconnect ? 'Sign in to Waaiio, open WhatsApp Setup and choose Reconnect. If it still doesn’t work, contact Waaiio support.' : SUPPORT_ONLY),
 });
 const expiringEmail = (shop: string, last4: string, days: number, canReconnect: boolean) => ({
-  subject: 'Reconnect your WhatsApp number',
+  subject: canReconnect ? 'Reconnect your WhatsApp number' : 'Your WhatsApp number needs attention',
   html: p(`Waaiio’s access to the WhatsApp number of ${esc(shop)}, ending in ${last4}, ends in ${days === 1 ? '1 day' : `${days} days`}. After that, customers won’t get replies.`)
     + p(canReconnect ? 'Sign in to Waaiio, open WhatsApp Setup and choose Reconnect.' : SUPPORT_ONLY),
 });

@@ -616,7 +616,7 @@ describe('with M565', () => {
       await failSends(list.slice(3));
       expect((await rows()).filter(r => r.status === 'blocked')).toEqual([]);
       expect(m.mail.map(x => x.to)).toEqual(['support@waaiio.com']);
-      expect(m.mail[0].html).toBe('<p>This may be on Waaiio’s side, so shops marked in the last 24 hours were unmarked. An owner may already have been emailed. Check our Meta app and encryption key.</p><p>Found while sending. sends_failing: 4.</p>');
+      expect(m.mail[0].html).toBe('<p>This may be on Waaiio’s side, so shops marked for failing sends in the last 24 hours were unmarked. An owner may already have been emailed. Check our Meta app and encryption key.</p><p>Found while sending. sends_failing: 4.</p>');
       expect(m.mail[0].html).not.toMatch(/Ada|[0-9a-f]{8}-|\d{6}/);
       for (const s of list) expect((await open(s.shop.code)).status).toBe(302);
       m.mail = [];
@@ -713,6 +713,8 @@ describe('with M565', () => {
         meta.phone = c => kind === 'blocked' && c.path.includes(channel.phone_number_id) ? metaError(190) : Response.json({ id: 'x', status: 'CONNECTED' });
         await runJob();
         const name = `Ada&#39;s &lt;b&gt;Shop&lt;/b&gt;, ending in ${channel.phone_number.slice(-4)}`;
+        expect(m.mail.find(x => x.to === shop.email)!.subject).toBe(kind === 'blocked' ? 'Your WhatsApp number isn’t working'
+          : refusal ? 'Your WhatsApp number needs attention' : 'Reconnect your WhatsApp number');
         const [first, last] = ownerMail(shop).split('</p><p>');
         expect(first.replace(/&#0?39;/g, '&#39;')).toContain(name);
         expect(first).toMatch(kind === 'blocked' ? /^<p>Meta isn’t letting .* Your shop’s link tells customers to try again later\.$/ : /^<p>Waaiio’s access .* ends in 5 days\. After that, customers won’t get replies\.$/);
