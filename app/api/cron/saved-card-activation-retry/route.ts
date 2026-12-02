@@ -106,23 +106,29 @@ export async function GET(request: NextRequest) {
 
       // Localize before any PIN-session re-establishment replaces session_data
       // (which would drop the detected language). Adds the "Not now" button (#1065).
-      const { buildStripeActivationPrompt } = await import('@/lib/payments/saved-card-offer');
+      const { buildStripeActivationPrompt, buildStripePinButtonPrompt, stripeActivationMessage } = await import('@/lib/payments/saved-card-offer');
       const activationPrompt = await buildStripeActivationPrompt(
         supabase, offer.offer_type as string, (offer.card_display as string) || 'your card',
         paymentId, canonPhone, businessId,
+      );
+      const pinButtonPrompt = await buildStripePinButtonPrompt(
+        supabase, offer.offer_type as string, (offer.card_display as string) || 'your card', canonPhone, businessId,
       );
 
       // Check for existing normalized session
       const { savedCardSessionPhone } = await import('@/lib/payments/saved-card-compat');
       const sessionPhone = savedCardSessionPhone(canonPhone);
       const { data: existingSession } = await supabase.from('bot_sessions')
-        .select('id, version, current_step')
+        .select('id, version, current_step, expires_at')
         .eq('whatsapp_number', sessionPhone)
         .eq('business_id', businessId)
         .eq('is_active', true)
         .maybeSingle();
 
-      if (!existingSession || existingSession.current_step !== 'save_card_pin') {
+      // An expired PIN chat no longer takes the PIN: it counts as missing and is made again.
+      const { isUnexpiredSession } = await import('@/lib/payments/abandoned-card-step');
+      let pinSessionId: string | null = existingSession?.id ?? null;
+      if (!existingSession || existingSession.current_step !== 'save_card_pin' || !isUnexpiredSession(existingSession)) {
         // Re-establish PIN session with Stripe evidence from payment metadata
         const { data: payment } = await supabase.from('payments')
           .select('metadata').eq('id', paymentId).single();
@@ -148,12 +154,14 @@ export async function GET(request: NextRequest) {
         }
 
         // Use establish_saved_card_session for normalized digits-only phone
-        const { error: sessionErr } = await supabase.rpc('establish_saved_card_session', {
+        const { data: established, error: sessionErr } = await supabase.rpc('establish_saved_card_session', {
           p_canon_phone: canonPhone,
           p_business_id: businessId,
           p_current_step: 'save_card_pin',
           p_session_data: pinSessionData,
         });
+        const establishedId = (established as { session_id?: unknown } | null)?.session_id;
+        pinSessionId = typeof establishedId === 'string' ? establishedId : null;
 
         if (sessionErr) {
           logger.error('[ACTIVATION-RETRY] Session establishment failed', { offerId, sessionErr });
@@ -168,7 +176,10 @@ export async function GET(request: NextRequest) {
         }
       }
 
-      // Send activation prompt using shared fenced delivery helper
+      // Send activation prompt using shared fenced delivery helper. On a shared number with
+      // another chat open, the "Set my PIN" button is sent instead of the typed question.
+      const activationMessage = await stripeActivationMessage(supabase,
+        { canonPhone, businessId, channelId, pinSessionId }, activationPrompt, pinButtonPrompt);
 
       const { sendWithFencedDelivery } = await import('@/lib/payments/saved-card-delivery');
       const activationOutcome = await sendWithFencedDelivery({
@@ -178,8 +189,8 @@ export async function GET(request: NextRequest) {
         customerPhone: canonPhone,
         businessId,
         channelId,
-        messageText: activationPrompt.text,
-        buttons: activationPrompt.buttons,
+        messageText: activationMessage.text,
+        buttons: activationMessage.buttons,
         markStarted: (id, token) => supabase.rpc('mark_activation_send_started', { p_offer_id: id, p_claim_token: token }),
         // complete_activation_delivery (M395) takes exactly 2 args — no p_customer_phone
         complete: (id, token) => supabase.rpc('complete_activation_delivery', { p_offer_id: id, p_claim_token: token }),

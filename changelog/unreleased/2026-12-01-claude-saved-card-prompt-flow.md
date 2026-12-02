@@ -1,0 +1,13 @@
+## 2026-12-01 — Saved-card prompt flow and logging
+
+- **What changed (Owner decisions, 2026-12-01):**
+  - While a chat waits for a saved card's Waaiio PIN (the three card PIN steps, or a payment step that asked for it), the next message is used by that step only: the chat log keeps `[hidden]` instead of it, and keyword, shop-code, promo, Custom Flow, understanding/AI, default reply and message rules do not read it. "cancel", "pay_new" and the other cancel words still work.
+  - Shared number: four digits sent while another shop's card PIN question (from the last 24 hours) is unanswered are answered by Waaiio instead of the open chat, and not kept. Waaiio answers with the approved words and a "Set my PIN for {shop}" button (and "Message {open shop}" when another chat is open). The button opens that shop's PIN chat, made again if it ran out, then asks. "Message {shop}" leaves the open chat as it is and lets the next message reach it.
+  - Shared number: a Stripe PIN question is typed into the chat only when that shop's PIN chat is the one open there, or none is open (it is then opened); otherwise the button comes first. The Stripe create-PIN question uses the approved words with the shop's name. Save/Replace taps and typed "save card" with no shop chat open open the shop's PIN chat first.
+  - Typed "save card" uses only a payment at the shop whose chat is open.
+  - Stripe "Replace card" now replaces the saved card: the existing PIN is checked (wrong tries count and lock, as for Paystack), the card is updated in place (PIN kept), the old Stripe card is queued for detaching, and "Card updated" is confirmed.
+  - The activation retry job treats an expired PIN chat as missing and makes it again.
+- **Files:** `lib/bot/card-pin-guard.ts` (new), `lib/bot/handlers/card-pin-chat.ts` (new), `lib/bot/bot.service.ts`, `lib/bot/flows/executor.ts`, `lib/bot/handlers/global-queries.ts`, `lib/bot/handlers/saved-cards.ts`, `lib/payments/saved-card-offer.ts`, `app/api/cron/saved-card-activation-retry/route.ts`.
+- **Unchanged:** Paystack saving and replacing in the right chat, PIN rules and storage, own-number behaviour, payment custody and routing, "I've Paid", no migration.
+- **Tests:** `lib/bot/__tests__/card-pin-guard.test.ts`, `lib/__tests__/saved-card-prompt-routing-db.test.ts` (real PostgreSQL; needs its own CI step).
+- **Could break:** a customer answering another shop with exactly four digits within 24 hours of an unanswered card PIN question must tap "Message {shop}" and send it again. WhatsApp cuts button titles at 20 characters, so long shop names are shortened in "Set my PIN for …".

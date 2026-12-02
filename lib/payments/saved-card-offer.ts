@@ -11,6 +11,36 @@ import { logger } from '@/lib/logger';
 import { canonicalSavedCardPhone } from './saved-card-compat';
 import { STRIPE_PIN_NOT_NOW_PREFIX } from './stripe-pin-not-now';
 import { paystackPaymentMatchesSavedCardScope, resolvePaystackSavedCardScope, withSavedCardScope } from './saved-card-scope';
+import { CARD_PIN_SET_PREFIX } from '@/lib/bot/card-pin-guard';
+import { truncTitle } from '@/lib/bot/utils/truncate';
+
+/**
+ * On a shared number, before a card PIN question is typed into the chat: let the
+ * customer's chat there be the shop's PIN chat. Given only where no chat is open.
+ */
+export interface ChooseCardPinChat {
+  channelId: string;
+  bind: (sessionId: string) => Promise<boolean>;
+}
+
+function cardLabelOf(brand: unknown, last4: unknown): string {
+  return `${((brand as string) || 'Card').toUpperCase()} ****${(last4 as string) || '????'}`;
+}
+
+/** Paystack: the question that creates the PIN of a card being saved. */
+export function paystackSavePinText(auth: Record<string, unknown>): string {
+  return `💳 Saving *${cardLabelOf(auth.brand, auth.last4)}*\n\nCreate a *4-digit Waaiio PIN* (not your bank/ATM PIN) to secure this card.\nType your 4-digit PIN now:`;
+}
+
+/** Paystack: the question that asks the existing PIN before a saved card is replaced. */
+export function paystackReplacePinText(oldLabel: string, newLabel: string): string {
+  return `💳 Replace saved card ${oldLabel} with ${newLabel}?\n\nEnter your *Waaiio PIN* to confirm, or type *cancel*.`;
+}
+
+async function shopName(supabase: SupabaseClient, businessId: string): Promise<string | null> {
+  const { data, error } = await supabase.from('businesses').select('name').eq('id', businessId).maybeSingle();
+  return error ? null : ((data?.name as string | undefined) || null);
+}
 
 // ─── Payment-customer resolver (K4) ───
 
@@ -369,6 +399,7 @@ export async function handleSavedCardOfferAction(
   paymentId: string,
   bindBusiness?: (businessId: string) => void,
   sendButtons?: (msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => Promise<unknown>,
+  chooseChat?: ChooseCardPinChat,
 ): Promise<void> {
   const canonPhone = canonicalSavedCardPhone(from);
   if (!canonPhone) { await sendText(from, 'Invalid phone number.'); return; }
@@ -433,7 +464,7 @@ export async function handleSavedCardOfferAction(
     case 'transitioned':
     case 'already_accepted':
       // K5: Both transitioned and replay-accept converge on exact-payment helper
-      await startSavedCardFromPaymentId(supabase, sendText, from, session, paymentId, bindBusiness);
+      await startSavedCardFromPaymentId(supabase, sendText, from, session, paymentId, bindBusiness, chooseChat);
       return;
     case 'declined':
       await sendText(from, 'This offer was declined. Type *save card* if you change your mind.');
@@ -458,10 +489,14 @@ export async function startSavedCardFromPaymentId(
   session: import('@/lib/bot/bot-types').BotSession | null,
   paymentId: string,
   bindBusiness?: (businessId: string) => void,
+  chooseChat?: ChooseCardPinChat,
 ): Promise<void> {
   const canonPhone = canonicalSavedCardPhone(from);
   if (!canonPhone) { await sendText(from, 'Invalid phone number.'); return; }
   const phoneN = canonPhone.slice(1);
+  // A chat with no shop (the directory) is not turned into the shop's PIN chat: the
+  // shop's own chat is opened for the PIN instead, and chosen below.
+  if (session && !session.business_id) session = null;
 
   // K3+K4: Re-read the exact payment (never search for "most recent")
   const { data: payment, error: payErr } = await supabase.from('payments')
@@ -535,7 +570,7 @@ export async function startSavedCardFromPaymentId(
   // Shared conversation lookup requires originating-channel provenance even
   // when establishment replaces an existing row's entire session_data.
   const inboundChannelId = [acceptedOffer?.channel_id, meta._inbound_channel_id,
-    session?.session_data?._inbound_channel_id]
+    session?.session_data?._inbound_channel_id, chooseChat?.channelId]
     .find((value): value is string => typeof value === 'string' && value.length > 0);
   const channelProvenance = inboundChannelId ? { _inbound_channel_id: inboundChannelId } : {};
 
@@ -576,10 +611,10 @@ export async function startSavedCardFromPaymentId(
         await sendText(from, 'Could not start card save. Try again.');
         return;
       }
+      await chooseCardPinChat(chooseChat, sessionResult);
     }
 
-    const cardLabel = `${((auth.brand as string) || 'Card').toUpperCase()} ****${(auth.last4 as string) || '????'}`;
-    await sendText(from, `💳 Saving *${cardLabel}*\n\nCreate a *4-digit Waaiio PIN* (not your bank/ATM PIN) to secure this card.\nType your 4-digit PIN now:`);
+    await sendText(from, paystackSavePinText(auth));
     return;
   }
 
@@ -628,11 +663,21 @@ export async function startSavedCardFromPaymentId(
       await sendText(from, 'Could not start card replacement. Try again.');
       return;
     }
+    await chooseCardPinChat(chooseChat, sessionResult);
   }
 
-  const oldLabel = `${((existing.card_brand as string) || 'Card').toUpperCase()} ****${(existing.card_last4 as string) || '????'}`;
-  const newLabel = `${((auth.brand as string) || 'Card').toUpperCase()} ****${(auth.last4 as string) || '????'}`;
-  await sendText(from, `💳 Replace saved card ${oldLabel} with ${newLabel}?\n\nEnter your *Waaiio PIN* to confirm, or type *cancel*.`);
+  await sendText(from, paystackReplacePinText(cardLabelOf(existing.card_brand, existing.card_last4), cardLabelOf(auth.brand, auth.last4)));
+}
+
+/** Best effort: if it fails, a PIN typed with no chat open is still answered by the shared-number guard. */
+async function chooseCardPinChat(chooseChat: ChooseCardPinChat | undefined, established: unknown): Promise<void> {
+  const sessionId = (established as { session_id?: unknown } | null)?.session_id;
+  if (!chooseChat || typeof sessionId !== 'string') return;
+  try {
+    if (!await chooseChat.bind(sessionId)) logger.warn('[SAVED-CARD] PIN chat could not be chosen');
+  } catch (err) {
+    logger.warn('[SAVED-CARD] PIN chat choice failed', { err });
+  }
 }
 
 // ═══════════════════════════════════════════════════════
@@ -658,21 +703,142 @@ export async function buildStripeActivationPrompt(
   customerPhone: string,
   businessId: string,
 ): Promise<{ text: string; buttons: Array<{ id: string; title: string }> }> {
+  // Owner 2026-12-01: the create question names the shop and says it is not the bank PIN.
+  const shop = offerType === 'save' ? await shopName(supabase, businessId) : null;
   let text = offerType === 'save'
-    ? `🔒 You chose to save ${cardLabel} for faster checkout. Create your 4-digit *Waaiio PIN* to activate it.`
+    ? (shop
+      ? `Create a 4-digit PIN for your saved card at ${shop}. This is a Waaiio PIN, not your bank PIN.`
+      : `🔒 You chose to save ${cardLabel} for faster checkout. Create your 4-digit *Waaiio PIN* to activate it.`)
     : `🔒 You chose to save ${cardLabel}. Enter your existing *Waaiio PIN* to update your saved card.`;
   const buttons = [{ id: `${STRIPE_PIN_NOT_NOW_PREFIX}${paymentId}`, title: 'Not now' }];
   try {
     const { resolveProactiveLocalization } = await import('@/lib/payments/proactive-localization');
     const l10n = await resolveProactiveLocalization(supabase, customerPhone, businessId);
     if (l10n.language !== 'en') {
-      const localizedText = await l10n.translate(text, [cardLabel]);
+      const localizedText = await l10n.translate(text, shop ? [shop, 'Waaiio'] : [cardLabel]);
       const localizedTitle = await l10n.translate(buttons[0].title);
       text = localizedText;
       buttons[0] = { ...buttons[0], title: localizedTitle };
     }
   } catch { /* fail closed to English */ }
   return { text, buttons };
+}
+
+/**
+ * Owner 2026-12-01: on a shared number a typed PIN question is sent only into the shop's
+ * own chat there. With another shop's chat open the customer first gets a button; the tap
+ * opens the shop's chat and only then asks.
+ */
+export async function buildStripePinButtonPrompt(
+  supabase: SupabaseClient,
+  offerType: string,
+  cardLabel: string,
+  customerPhone: string,
+  businessId: string,
+): Promise<{ text: string; title: string }> {
+  const shop = (await shopName(supabase, businessId)) || 'this business';
+  let text = offerType === 'save'
+    ? `🔒 You chose to save ${cardLabel} for faster checkout.`
+    : `🔒 You chose to save ${cardLabel}.`;
+  let title = `Set my PIN for ${shop}`;
+  try {
+    const { resolveProactiveLocalization } = await import('@/lib/payments/proactive-localization');
+    const l10n = await resolveProactiveLocalization(supabase, customerPhone, businessId);
+    if (l10n.language !== 'en') {
+      text = await l10n.translate(text, [cardLabel]);
+      title = await l10n.translate(title, [shop]);
+    }
+  } catch { /* fail closed to English */ }
+  return { text, title: truncTitle(title) };
+}
+
+/**
+ * True when a PIN question for this shop may be typed now: the number is not a shared
+ * number, or the shop's PIN chat is the chat open there, or no chat is open and the
+ * shop's PIN chat could be chosen. Any doubt answers false (send the button).
+ */
+export async function stripePinChatReady(
+  supabase: SupabaseClient,
+  args: { channelId: string; canonPhone: string; businessId: string; pinSessionId: string | null },
+): Promise<boolean> {
+  const { data: channel, error } = await supabase.from('whatsapp_channels').select('channel_type').eq('id', args.channelId).maybeSingle();
+  if (error) return false;
+  if (channel?.channel_type !== 'shared') return true;
+  const phone = args.canonPhone.replace(/^\+/, '');
+  const { data: conversation, error: conversationError } = await supabase.rpc('get_shared_conversation', {
+    p_phone: phone, p_channel_id: args.channelId,
+  });
+  if (conversationError) return false;
+  const open = (conversation as { session?: { id?: string; business_id?: string | null } | null } | null)?.session;
+  if (open?.business_id) return open.business_id === args.businessId && open.id === args.pinSessionId;
+  if (!args.pinSessionId) return false;
+  const { data: chosen, error: chooseError } = await supabase.rpc('select_shared_conversation', {
+    p_phone: phone, p_channel_id: args.channelId, p_session_id: args.pinSessionId,
+    p_expected_version: (conversation as { version?: number } | null)?.version ?? 0,
+  });
+  return !chooseError && chosen === true;
+}
+
+/**
+ * The Stripe PIN activation message: the typed question when its chat is ready, else the
+ * button. Both are worded before the PIN chat is (re)made, which drops the chat's language.
+ */
+export async function stripeActivationMessage(
+  supabase: SupabaseClient,
+  args: { canonPhone: string; businessId: string; channelId: string; pinSessionId: string | null },
+  ask: { text: string; buttons: Array<{ id: string; title: string }> },
+  button: { text: string; title: string },
+): Promise<{ text: string; buttons: Array<{ id: string; title: string }> }> {
+  if (!args.pinSessionId) return ask;
+  let ready = false;
+  try {
+    ready = await stripePinChatReady(supabase, args);
+  } catch (err) {
+    logger.warn('[STRIPE-SAVED-CARD-OFFER] PIN chat check failed — sending the button', { err });
+  }
+  return ready ? ask : { text: button.text, buttons: [{ id: `${CARD_PIN_SET_PREFIX}${args.pinSessionId}`, title: button.title }] };
+}
+
+/**
+ * Ask the PIN question of a card PIN chat again, after the customer tapped "Set my PIN".
+ * The same words as when it was first asked.
+ */
+export async function askSavedCardPin(
+  supabase: SupabaseClient,
+  session: { business_id: string | null; current_step: string; session_data: Record<string, unknown> },
+  from: string,
+  sendText: (to: string, text: string) => Promise<void>,
+  sendButtons: (msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => Promise<unknown>,
+): Promise<boolean> {
+  const d = session.session_data || {};
+  const canonPhone = canonicalSavedCardPhone(from);
+  if (!canonPhone || !session.business_id) return false;
+  if (d._save_card_gateway === 'stripe') {
+    const offerId = d._save_card_offer_id as string | undefined;
+    const paymentId = d._save_card_payment_id as string | undefined;
+    if (!offerId || !paymentId) return false;
+    const { data: offer, error } = await supabase.from('payment_saved_card_offers')
+      .select('offer_type, card_display').eq('id', offerId).maybeSingle();
+    if (error || !offer) return false;
+    const prompt = await buildStripeActivationPrompt(supabase, offer.offer_type as string,
+      (offer.card_display as string) || 'your card', paymentId, canonPhone, session.business_id);
+    await sendButtons({ to: from, body: prompt.text, buttons: prompt.buttons });
+    return true;
+  }
+  if (session.current_step === 'replace_card_pin') {
+    const [{ data: method, error: methodError }, { data: payment, error: paymentError }] = await Promise.all([
+      supabase.from('saved_payment_methods').select('card_brand, card_last4').eq('id', d._replace_method_id as string).maybeSingle(),
+      supabase.from('payments').select('metadata').eq('id', d._replace_payment_id as string).maybeSingle(),
+    ]);
+    const auth = ((payment?.metadata as Record<string, unknown> | null)?._card_authorization || null) as Record<string, unknown> | null;
+    if (methodError || paymentError || !method || !auth) return false;
+    await sendText(from, paystackReplacePinText(cardLabelOf(method.card_brand, method.card_last4), cardLabelOf(auth.brand, auth.last4)));
+    return true;
+  }
+  const auth = d._save_card_auth as Record<string, unknown> | undefined;
+  if (!auth) return false;
+  await sendText(from, paystackSavePinText(auth));
+  return true;
 }
 
 export async function checkStripeConsentAndOffer(
@@ -808,6 +974,7 @@ export async function checkStripeConsentAndOffer(
   // Localize before Step 6: establishing the PIN session replaces session_data,
   // which would drop the customer's detected language.
   const activationPrompt = await buildStripeActivationPrompt(supabase, offerType, cardLabel, paymentId, canonPhone, businessId);
+  const pinButtonPrompt = await buildStripePinButtonPrompt(supabase, offerType, cardLabel, canonPhone, businessId);
 
   // Step 6: Establish bot session for PIN entry using normalized digits-only phone
   const pinSessionData = {
@@ -829,6 +996,7 @@ export async function checkStripeConsentAndOffer(
     },
   };
 
+  let pinSessionId: string | null = null;
   try {
     const { data: sessionResult, error: sessionErr } = await supabase.rpc('establish_saved_card_session', {
       p_canon_phone: canonPhone,
@@ -842,6 +1010,8 @@ export async function checkStripeConsentAndOffer(
       // Offer stays 'accepted' — can be retried
       return 'retryable';
     }
+    const established = (sessionResult as { session_id?: unknown }).session_id;
+    pinSessionId = typeof established === 'string' ? established : null;
   } catch (sessionErr) {
     logger.error(`${logPrefix} Session creation for PIN activation failed`, { sessionErr });
     return 'retryable';
@@ -865,6 +1035,10 @@ export async function checkStripeConsentAndOffer(
 
     const activationClaimToken = (claimed as Record<string, unknown>).claim_token as string;
 
+    // Shared number: unless the shop's PIN chat is the open chat (or could be opened), the button comes first.
+    const activationMessage = await stripeActivationMessage(supabase,
+      { canonPhone, businessId, channelId, pinSessionId }, activationPrompt, pinButtonPrompt);
+
     const { sendWithFencedDelivery } = await import('./saved-card-delivery');
     const outcome = await sendWithFencedDelivery({
       supabase,
@@ -873,8 +1047,8 @@ export async function checkStripeConsentAndOffer(
       customerPhone: canonPhone,
       businessId,
       channelId,
-      messageText: activationPrompt.text,
-      buttons: activationPrompt.buttons,
+      messageText: activationMessage.text,
+      buttons: activationMessage.buttons,
       markStarted: (id, token) => supabase.rpc('mark_activation_send_started', { p_offer_id: id, p_claim_token: token }),
       // complete_activation_delivery (M395) takes exactly 2 args — no p_customer_phone
       complete: (id, token) => supabase.rpc('complete_activation_delivery', { p_offer_id: id, p_claim_token: token }),
