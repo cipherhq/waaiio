@@ -159,6 +159,8 @@ interface GlobalQueryParams {
   destinationPhone?: string;
   getProfile: () => Promise<{ id: string } | null>;
   handleMessage: (from: string, text: string, messageType: string, destinationPhone?: string, preResolvedBusinessId?: string) => Promise<void>;
+  /** Own number: this shop was found by the query itself, on a shared number, and has moved; the customer was answered. */
+  shopMoved?: (shop: { id: string; wa_method?: string | null }) => Promise<boolean>;
 }
 
 /**
@@ -520,6 +522,13 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       return { handled: true, session };
     }
 
+    const { data: biz } = await supabase
+      .from('businesses')
+      .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, wa_method')
+      .eq('id', resolvedBusinessId)
+      .single();
+    if (biz && !businessId && await params.shopMoved?.(biz)) return { handled: true, session };
+
     // Clean up old inactive sessions to avoid unique constraint
     await supabase.from('bot_sessions')
       .delete()
@@ -533,12 +542,6 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
     }).select().single();
 
     if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
-
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway')
-      .eq('id', resolvedBusinessId)
-      .single();
 
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
     return { handled: true, session: newSession as BotSession };
@@ -576,6 +579,13 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       return { handled: true, session };
     }
 
+    const { data: biz } = await supabase
+      .from('businesses')
+      .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, wa_method')
+      .eq('id', resolvedBusinessId)
+      .single();
+    if (biz && !session?.business_id && await params.shopMoved?.(biz)) return { handled: true, session };
+
     await supabase.from('bot_sessions').delete()
       .eq('whatsapp_number', from).eq('is_active', false);
 
@@ -586,12 +596,6 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
     }).select().single();
 
     if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
-
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway')
-      .eq('id', resolvedBusinessId)
-      .single();
 
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
     return { handled: true, session: newSession as BotSession };
@@ -665,6 +669,13 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
       return { handled: true, session };
     }
 
+    const { data: biz } = await supabase
+      .from('businesses')
+      .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, wa_method')
+      .eq('id', resolvedBusinessId)
+      .single();
+    if (biz && !session?.business_id && await params.shopMoved?.(biz)) return { handled: true, session };
+
     await supabase.from('bot_sessions').delete()
       .eq('whatsapp_number', from).eq('is_active', false);
 
@@ -675,12 +686,6 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
     }).select().single();
 
     if (!newSession) { await sendText(from, 'Something went wrong. Try again.'); return { handled: true, session }; }
-
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway')
-      .eq('id', resolvedBusinessId)
-      .single();
 
     await flowExecutor.execute(from, '', newSession as unknown as BotSession, biz as BusinessRecord | null);
     return { handled: true, session: newSession as BotSession };
