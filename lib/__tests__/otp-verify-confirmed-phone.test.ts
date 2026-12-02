@@ -137,6 +137,9 @@ describe('phone OTP login uses the confirmed auth phone', () => {
     expect(body.is_new_user).toBe(false);
     expect(updateUserById).toHaveBeenCalledWith('owner', expect.objectContaining({ password: 'temp-password' }));
     expect(signInWithPassword).toHaveBeenCalledWith({ email: 'owner@example.com', password: 'temp-password' });
+    // The password is set as before; the already-confirmed phone is not re-confirmed.
+    expect(updateUserById).toHaveBeenCalledWith('owner', { password: 'temp-password' });
+    for (const call of updateUserById.mock.calls) expect(call[1]).not.toHaveProperty('phone_confirm');
   });
 
   it('denies when the auth phone matches but was never confirmed', async () => {
