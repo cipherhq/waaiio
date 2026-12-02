@@ -4,6 +4,7 @@ import { businessToday } from '@/lib/products/availability-today';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { CatalogService, getCurrencyForCountry, assertDedicatedCatalogAccess } from '@/lib/channels/catalog';
+import { channelAccessToken } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
 
 /**
@@ -39,14 +40,14 @@ export async function POST(request: NextRequest) {
   // Get WhatsApp channel credentials (guard already verified dedicated channel exists)
   const { data: channel } = await service
     .from('whatsapp_channels')
-    .select('meta_access_token, waba_id')
+    .select('meta_access_token, waba_id, channel_type, connection_method')
     .eq('business_id', business_id)
     .eq('channel_type', 'dedicated')
     .eq('provider', 'meta_cloud')
     .eq('is_active', true)
     .maybeSingle();
 
-  const accessToken = channel?.meta_access_token;
+  const accessToken = channel ? channelAccessToken(channel) : null;
   const wabaId = channel?.waba_id;
 
   if (!accessToken || !wabaId) {
