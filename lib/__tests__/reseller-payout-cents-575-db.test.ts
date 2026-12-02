@@ -50,7 +50,7 @@ describe('M575 reseller payout cents', () => {
     const rows = psql(`SELECT a.attname || '|' || format_type(a.atttypid, a.atttypmod) || '|' || a.attnotnull || '|' || pg_get_expr(d.adbin, d.adrelid)
       FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
       WHERE a.attrelid = 'public.reseller_payouts'::regclass AND a.attname = ANY (ARRAY['${COLUMNS.join("','")}']) ORDER BY 1`);
-    expect(rows.split('\n')).toEqual(COLUMNS.map(c => `${c}|numeric(20,2)|t|0`));
+    expect(rows.split("\n")).toEqual(COLUMNS.map(c => `${c}|numeric(20,2)|true|0`));
   });
 
   it('a payout with cents is stored exactly (INTEGER rejected 2.02 before)', () => {
