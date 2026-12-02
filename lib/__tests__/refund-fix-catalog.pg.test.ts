@@ -1,5 +1,5 @@
 /**
- * Catalog after M570, M571 and M572 (real PostgreSQL, every migration replayed with
+ * Catalog after M570 to M573 (real PostgreSQL, every migration replayed with
  * production default privileges: a clone of the catalog oracle's database).
  * Checks the attributes, pins and grants of what each migration adds or
  * changes, and that the functions it must not touch are unchanged (DB-001,
@@ -27,6 +27,10 @@ const delta571 = JSON.parse(readFileSync('supabase/catalog-deltas/571_payout_fig
 const delta571Body = (identity: string) => delta571.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta572 = JSON.parse(readFileSync('supabase/catalog-deltas/572_payout_create_and_outside_refunds.json', 'utf8')) as typeof delta;
 const delta572Body = (identity: string) => delta572.changes.find(c => c.identity === identity)?.after?.body_sha256;
+const delta573 = JSON.parse(readFileSync('supabase/catalog-deltas/573_refund_approval_withheld_write_offs.json', 'utf8')) as typeof delta;
+const delta573Body = (identity: string) => delta573.changes.find(c => c.identity === identity)?.after?.body_sha256;
+// Restated by M573 (checked in AT-25d); their M572 bodies are its source pins.
+const RESTATED_BY_573 = ['private.payout_figures(uuid,text,uuid)', 'private.create_payout(jsonb)'];
 // Restated by M572 (checked in AT-25c); their M571 bodies are its source pins.
 const RESTATED_BY_572 = ['private.payout_figures(uuid,text,uuid)', 'private.stop_payout(uuid,uuid,text,numeric)', 'private.stop_payouts_for_refund(uuid)'];
 
@@ -55,7 +59,7 @@ describe('AT-25a catalog for M570', () => {
     expect(t).toEqual({ def: 'CREATE TRIGGER guard_refund_line_570 BEFORE INSERT OR DELETE OR UPDATE ON public.payout_adjustments FOR EACH ROW EXECUTE FUNCTION private.guard_refund_line()', tgenabled: 'O' });
     // The earlier guards still apply.
     expect((await all(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.payout_adjustments'::regclass AND NOT tgisinternal ORDER BY tgname`)).map(r => r.tgname))
-      .toEqual(['guard_accounting_adjustment_provenance', 'guard_refund_line_570', 'tax_adjustment_identity_980']);
+      .toEqual(['guard_accounting_adjustment_provenance', 'guard_refund_line_570', 'guard_write_off_line_573', 'tax_adjustment_identity_980']);
   });
 
   it('payout_adjustments: refund_id column, unique, references refunds; one source per line; refund lines never linked', async () => {
@@ -66,11 +70,12 @@ describe('AT-25a catalog for M570', () => {
     expect(defs).toMatchObject({
       payout_adjustments_refund_id_key: 'UNIQUE (refund_id) true',
       payout_adjustments_refund_id_fkey: 'FOREIGN KEY (refund_id) REFERENCES refunds(id) true',
-      payout_adjustment_one_source_570: 'CHECK ((num_nonnulls(payout_id, tax_refund_id, refund_id) = 1)) true',
       refund_adjustment_unlinked_570: 'CHECK (((refund_id IS NULL) OR (applied_to_payout_id IS NULL))) true',
       tax_adjustment_unlinked_980: 'CHECK (((tax_refund_id IS NULL) OR (applied_to_payout_id IS NULL))) true',
     });
     expect(defs).not.toHaveProperty('tax_adjustment_source_980');
+    // M570's one-source check (payout_id, tax_refund_id, refund_id) is replaced by M573's four-source check (AT-25d).
+    expect(defs.payout_adjustment_one_source_573).toBe('CHECK ((num_nonnulls(payout_id, tax_refund_id, refund_id, write_off_id) = 1)) true');
   });
 
   it('grants: lines are written only by functions; payouts are not created by the app; browser roles gain nothing', async () => {
@@ -227,7 +232,7 @@ describe('AT-25c catalog for M572', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      expect(f.body).toBe(delta572Body(await identity(sig)));
+      if (!RESTATED_BY_573.includes(sig)) expect(f.body).toBe(delta572Body(await identity(sig)));
     }
     for (const sig of WRAPPERS) {
       const f = await one(FN, [sig]);
@@ -248,7 +253,7 @@ describe('AT-25c catalog for M572', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema, definer: true, config, owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      expect(f.body).toBe(delta572Body(await identity(sig)));
+      if (!RESTATED_BY_573.includes(sig)) expect(f.body).toBe(delta572Body(await identity(sig)));
       expect(f.body).not.toBe(oldPin);
     }
     // DB-001: nothing M572 adds or restates calls digest() (step-up hashes use pg_catalog.sha256).
@@ -302,5 +307,137 @@ describe('AT-25c catalog for M572', () => {
     for (const a of ['payout_record_sent', 'payout_cancel_unsent', 'refund_record_outside', 'refund_outside_close', 'refund_debt_approve',
       'payout_release_withheld', 'debt_writeoff_prepare', 'debt_writeoff_approve', 'payout_approve', 'two_step_rollout'])
       expect(actions).toContain(`'${a}'::text`);
+  });
+});
+
+describe('AT-25d catalog for M573', () => {
+  const identity = async (sig: string) => (await one(`SELECT 'function:' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS id
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = to_regprocedure($1)`, [sig])).id as string;
+  const NEW_PRIVATE: [string, boolean][] = [
+    ['private.claim_refund_dispatch_gated(uuid,uuid,boolean)', true],
+    ['private.decide_waiting_refund(uuid,uuid,text,uuid,text,text)', true],
+    ['private.reject_payout_choice(uuid,text,boolean,uuid)', true],
+    ['private.release_withheld_payout(uuid,uuid,text,uuid)', true],
+    ['private.prepare_debt_write_off(uuid,text,numeric,text,uuid,text,uuid)', true],
+    ['private.decide_debt_write_off(uuid,text,uuid,text,uuid,text)', true],
+    ['private.claim_email_mark(text,uuid,uuid,text)', true],
+    ['private.stamp_email_mark(uuid)', true],
+    ['private.guard_write_off_line()', false],
+    ['private.refund_owed_effect(uuid)', false],
+    ['private.sale_paid_out(uuid)', false],
+    ['private.refund_gate_debt(uuid,text)', false],
+    ['private.fee_only_allowance(uuid,text,uuid)', false],
+  ];
+  const WRAPPERS = ['public.claim_refund_dispatch(uuid,uuid,boolean)', 'public.svc_decide_waiting_refund(uuid,uuid,text,uuid,text,text)',
+    'public.svc_reject_payout_choice(uuid,text,boolean,uuid)', 'public.svc_release_withheld_payout(uuid,uuid,text,uuid)',
+    'public.svc_prepare_debt_write_off(uuid,text,numeric,text,uuid,text,uuid)', 'public.svc_decide_debt_write_off(uuid,text,uuid,text,uuid,text)',
+    'public.svc_claim_email_mark(text,uuid,uuid,text)', 'public.svc_stamp_email_mark(uuid)'];
+  const TABLES = ['platform_owner_approvers', 'debt_write_offs', 'payout_email_marks'];
+
+  it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE as designed; bodies as in the delta', async () => {
+    for (const [sig, service] of NEW_PRIVATE) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+        service, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta573Body(await identity(sig)));
+    }
+    for (const sig of WRAPPERS) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
+        service: true, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta573Body(await identity(sig)));
+    }
+  });
+
+  it('the 3-argument claim has no default and the 2-argument claim is unchanged (its M571 body)', async () => {
+    expect(await one(`SELECT pronargdefaults FROM pg_proc WHERE oid = 'public.claim_refund_dispatch(uuid,uuid,boolean)'::regprocedure`)).toEqual({ pronargdefaults: 0 });
+    const two = await one(FN, ['public.claim_refund_dispatch(uuid,uuid)']);
+    expect(two).toMatchObject({ definer: true, config: ['search_path=""'], service: true, anon: false, authenticated: false });
+    expect(two.body).toBe(delta571Body('function:public.claim_refund_dispatch(p_refund_id uuid, p_recovery_token uuid)'));
+    expect(delta573.changes.filter(c => /claim_refund_dispatch\(p_refund_id uuid, p_recovery_token uuid\)$/.test(c.identity))).toEqual([]);
+  });
+
+  it('restated: figures (S3c, from the M572 body) and create (from the M572 body) keep their attributes (DB-002); bodies as in the delta; no digest()', async () => {
+    const restated: [string, string][] = [
+      ['private.payout_figures(uuid,text,uuid)', '834283241dfab3f47390da9bd42a8e023a42f0a4f94057cd29eb90ea7d08ffea'],
+      ['private.create_payout(jsonb)', 'e739970e4925acfc62d4266bc51518ca0138eecb29893c89739ac58d1983f096'],
+    ];
+    for (const [sig, oldPin] of restated) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+        service: true, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta573Body(await identity(sig)));
+      expect(f.body).not.toBe(oldPin);
+    }
+    const sigs = [...NEW_PRIVATE.map(([sig]) => sig), ...WRAPPERS, ...restated.map(([sig]) => sig)];
+    expect(await all(`SELECT oid::regprocedure::text AS sig FROM pg_proc WHERE oid = ANY($1::regprocedure[]) AND prosrc ~* 'digest\\s*\\('`, [sigs])).toEqual([]);
+    expect(delta573.changes.filter(c => c.identity.includes('finalize_refund') || c.identity.includes('force_settle')
+      || c.identity.includes('guard_refund_line') || c.identity.includes('reject_payout(p_payout_id uuid, p_reason text)'))).toEqual([]);
+  });
+
+  it('new tables: RLS on with no policy, SELECT only for service_role, nothing for browser roles', async () => {
+    for (const table of TABLES) {
+      expect({ table, ...(await one(`SELECT relrowsecurity AS rls, (SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = $1) AS policies
+        FROM pg_class WHERE oid = to_regclass('public.' || $1)`, [table])) }).toEqual({ table, rls: true, policies: 0 });
+      const t = (role: string, p: string) => one(`SELECT has_table_privilege($1, 'public.' || $2, $3) AS v`, [role, table, p]).then(r => r.v);
+      expect(await t('service_role', 'SELECT')).toBe(true);
+      for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) expect({ table, p, v: await t('service_role', p) }).toEqual({ table, p, v: false });
+      for (const role of ['anon', 'authenticated']) for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+        expect({ table, role, p, v: await t(role, p) }).toEqual({ table, role, p, v: false });
+    }
+  });
+
+  it('with production-shaped grants (browser roles holding table-wide rights on refunds and payout_adjustments), their writes of the new columns are still refused', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query('GRANT ALL ON public.refunds, public.payout_adjustments TO authenticated, anon');
+      const attempt = async (role: string, sql: string) => {
+        await c.query('SAVEPOINT s');
+        try {
+          await c.query(`SET LOCAL ROLE ${role}`);
+          const r = await c.query(sql);
+          return r.rowCount === 0 ? 'refused' : `wrote ${r.rowCount}`;
+        } catch (e) {
+          return /row-level security|permission denied|write_off_line_mismatch/.test((e as Error).message) ? 'refused' : (e as Error).message;
+        } finally { await c.query('ROLLBACK TO SAVEPOINT s'); }
+      };
+      for (const role of ['authenticated', 'anon']) {
+        expect({ role, r: await attempt(role, `UPDATE public.refunds SET approved_at = now(), approved_by = gen_random_uuid(), decision_step_up_id = gen_random_uuid()`) })
+          .toEqual({ role, r: 'refused' });
+        expect({ role, r: await attempt(role, `INSERT INTO public.payout_adjustments (business_id, amount, reason, currency, write_off_id)
+          VALUES (gen_random_uuid(), 1, 'x', 'NGN', gen_random_uuid())`) }).toEqual({ role, r: 'refused' });
+      }
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
+
+  it('new columns written only by functions; the app keeps its refund writes; constraints, indexes and the write-off line guard', async () => {
+    const col = (role: string, table: string, c: string, p: string) => one(`SELECT has_column_privilege($1, $2, $3, $4) AS v`, [role, table, c, p]).then(r => r.v);
+    const cols: [string, string[]][] = [['public.refunds', ['approved_at', 'approved_by', 'decision_step_up_id']],
+      ['public.business_payouts', ['withheld_at', 'withheld_by', 'released_at', 'released_by']], ['public.payout_adjustments', ['write_off_id']]];
+    for (const role of ['service_role', 'authenticated', 'anon']) for (const [table, cs] of cols) for (const c of cs) for (const p of ['UPDATE', 'INSERT'])
+      expect({ role, table, c, p, v: await col(role, table, c, p) }).toEqual({ role, table, c, p, v: false });
+    for (const c of ['status', 'dispatched_at', 'provider_refund_id', 'reason', 'amount']) for (const p of ['UPDATE', 'INSERT'])
+      expect({ c, p, v: await col('service_role', 'public.refunds', c, p) }).toEqual({ c, p, v: true });
+    const defs = Object.fromEntries((await all(`SELECT conname, pg_get_constraintdef(oid) AS def, convalidated FROM pg_constraint
+      WHERE conrelid IN ('public.payout_adjustments'::regclass, 'public.business_payouts'::regclass, 'public.refunds'::regclass)`)).map(r => [r.conname, `${r.def} ${r.convalidated}`]));
+    expect(defs).toMatchObject({
+      payout_adjustment_one_source_573: 'CHECK ((num_nonnulls(payout_id, tax_refund_id, refund_id, write_off_id) = 1)) true',
+      write_off_adjustment_unlinked_573: 'CHECK (((write_off_id IS NULL) OR (applied_to_payout_id IS NULL))) true',
+      payout_adjustments_write_off_id_key: 'UNIQUE (write_off_id) true',
+      payout_adjustments_write_off_id_fkey: 'FOREIGN KEY (write_off_id) REFERENCES debt_write_offs(id) true',
+      refunds_decision_step_up_id_key: 'UNIQUE (decision_step_up_id) true',
+    });
+    expect(defs).not.toHaveProperty('payout_adjustment_one_source_570');
+    expect(defs.payout_withheld_573).toMatch(/num_nonnulls\(withheld_at, withheld_by\).*'rejected'::text/);
+    expect(defs.refund_approval_573).toMatch(/num_nonnulls\(approved_at, approved_by\)/);
+    expect(await one(`SELECT pg_get_triggerdef(oid) AS def, tgenabled FROM pg_trigger WHERE tgrelid = 'public.payout_adjustments'::regclass AND tgname = 'guard_write_off_line_573'`))
+      .toEqual({ def: 'CREATE TRIGGER guard_write_off_line_573 BEFORE INSERT OR DELETE OR UPDATE ON public.payout_adjustments FOR EACH ROW EXECUTE FUNCTION private.guard_write_off_line()', tgenabled: 'O' });
+    expect(Object.fromEntries((await all(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'payout_email_marks' AND indexname LIKE '%573'`))
+      .map(r => [r.indexname, r.indexdef]))).toEqual({
+      payout_email_marks_debt_573: "CREATE UNIQUE INDEX payout_email_marks_debt_573 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = ANY (ARRAY['W13'::text, 'N32'::text]))",
+      payout_email_marks_waiting_573: "CREATE UNIQUE INDEX payout_email_marks_waiting_573 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'N24'::text)",
+      payout_email_marks_switch_on_573: "CREATE UNIQUE INDEX payout_email_marks_switch_on_573 ON public.payout_email_marks USING btree (business_id, currency) WHERE (kind = 'switch_on'::text)",
+    });
   });
 });

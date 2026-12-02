@@ -420,7 +420,8 @@ describe('#232 Refund convergence PostgreSQL', () => {
       expect(runSQL(`SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'refund_amount';`)).toBe('1');
 
       // Verify RPCs exist
-      expect(runSQL(`SELECT COUNT(*) FROM pg_proc WHERE proname = 'claim_refund_dispatch';`)).toBe('1');
+      // M573 adds a 3-argument overload (the refund gate); 355 creates the 2-argument claim.
+      expect(runSQL(`SELECT to_regprocedure('public.claim_refund_dispatch(uuid,uuid)') IS NOT NULL;`)).toBe('t');
       expect(runSQL(`SELECT COUNT(*) FROM pg_proc WHERE proname = 'finalize_refund_execution';`)).toBe('1');
       expect(runSQL(`SELECT COUNT(*) FROM pg_proc WHERE proname = 'recover_ambiguous_refund';`)).toBe('1');
 

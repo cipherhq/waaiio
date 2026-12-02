@@ -32,6 +32,8 @@ if (!url) throw new Error('TEST_DATABASE_URL is required for the M570 migration 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
 const M570 = readFileSync('supabase/migrations/570_refund_settlement_line.sql', 'utf8');
+// M573 replaces M570's one-source check with a four-source check (write-off lines).
+const M573 = readFileSync('supabase/migrations/573_refund_approval_withheld_write_offs.sql', 'utf8');
 const h = vi.hoisted(() => ({ service: null as unknown }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.service }));
 vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: '00000000-0000-0000-0000-000000000570', userId: 'x', role: 'admin', aal: 'aal2' }) }));
@@ -125,7 +127,8 @@ describe('AT-26 refusal check', () => {
     const shop = randomUUID(), pay = randomUUID(), payout = randomUUID();
     // Only possible with the check dropped, as on a database where a bad line predates M570.
     const err = psqlError(`BEGIN; ${SETUP(shop)} ${SALE(shop, pay)} ${PAID_PAYOUT(shop, payout)}
-      ALTER TABLE public.payout_adjustments DROP CONSTRAINT payout_adjustment_one_source_570;
+      ALTER TABLE public.payout_adjustments DROP CONSTRAINT IF EXISTS payout_adjustment_one_source_570;
+      ALTER TABLE public.payout_adjustments DROP CONSTRAINT IF EXISTS payout_adjustment_one_source_573;
       ALTER TABLE public.payout_adjustments DISABLE TRIGGER guard_refund_line_570;
       ALTER TABLE public.payout_adjustments DISABLE TRIGGER tax_adjustment_identity_980;
       INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
@@ -150,10 +153,12 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check)', () => {
     const before = psql(SNAPSHOT);
-    const out = psql(`BEGIN; ${M570}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    const out = psql(`BEGIN; ${M570}\n${M573}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
     expect(JSON.parse(out!)).toEqual(JSON.parse(before));
+    const again = psql(`BEGIN; ${M573}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    expect(JSON.parse(again!)).toEqual(JSON.parse(before));
   });
 });
 
@@ -229,7 +234,7 @@ describe('AT-26 the old app on the new database, payouts off', () => {
       INSERT INTO public.business_payouts (id, business_id, period_start, period_end, gross_amount, platform_fee, net_amount, status, currency, transfer_method)
         VALUES ('${payout}', '${fs}', CURRENT_DATE - 7, CURRENT_DATE - 1, 1000, 0, 1000, 'approved', 'NGN', 'manual_bank');`);
     const err = psqlError(`SELECT * FROM public.force_settle_executed_transfer('${payout}', 'bank-ref', 'already sent', true, '${owner}');`);
-    expect(err).toContain('payout_adjustment_one_source_570');
+    expect(err).toContain('payout_adjustment_one_source_573'); // M570's check, as replaced by M573
     expect(psql(`SELECT status || ' ' || (SELECT count(*) FROM public.payout_adjustments WHERE business_id = '${fs}') FROM public.business_payouts WHERE id = '${payout}'`)).toBe('approved 0');
   });
 
