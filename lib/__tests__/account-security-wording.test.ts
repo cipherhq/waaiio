@@ -17,6 +17,8 @@ describe('approved security email wording', () => {
     });
     expect(mail.subject).toBe('New sign-in to your Waaiio account');
     const body = text(mail.html);
+    // The heading reuses the approved subject.
+    expect(body).toContain('New sign-in to your Waaiio account Hi Ada,');
     expect(body).toContain("Hi Ada, your Waaiio account was just signed in to from a device we haven't seen before.");
     for (const label of ['Time', 'Device', 'Location', 'IP address']) expect(body).toContain(label);
     expect(body).toContain('If this was you, no action is needed.');

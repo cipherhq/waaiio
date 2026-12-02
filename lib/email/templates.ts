@@ -269,7 +269,7 @@ export function newDeviceSignInEmail(details: {
   return {
     subject: 'New sign-in to your Waaiio account',
     html: wrap(`
-      ${h('New sign-in from a new device')}
+      ${h('New sign-in to your Waaiio account')}
       ${p(`Hi ${esc(details.name)}, your Waaiio account was just signed in to from a device we haven't seen before.`)}
       ${table(
         kv('Time', esc(details.time)) +
