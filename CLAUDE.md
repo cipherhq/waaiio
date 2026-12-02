@@ -61,7 +61,8 @@ Read [`docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`](./docs/MERCHANT_PAYMENT_CUSTODY
 
 - `main` is protected by the ruleset **protect-main** (PR plus 11 passing checks). If GitHub rejects a push or merge, stop and report it. Never attempt a workaround.
 - If any tool or credential returns a permission error, stop and report it. Never retry with a different credential or tool.
-- Never create worktrees in `/tmp` or `/private/tmp`. Use `.claude/worktrees` or `~/Desktop`.
+- Never create worktrees in `/tmp` or `/private/tmp`. Use `.claude/worktrees`.
+- Never write Waaiio files to `~/Desktop` (Owner, 2026-12-01). Private reports, reviews and plans go in `~/Documents/Waaiio-work` (owner-only access).
 - This repository is public. Never put security vulnerability details in public issues, PRs, or comments. Security issues go in private GitHub security advisories.
 - Use the same two assigned Codex reviewers for completed work across chats, including docs-only work. Reviewer A covers functional correctness, requirements, customer journeys, regressions, tests and accessibility. Reviewer B covers security, authorization, tenant isolation, financial/data integrity, concurrency, migrations and architecture. Both work read-only and independently verify the exact final SHA.
 - Commit and push the authorized branch so exact-head CI and the PR evidence are available. Send the coordinator the branch, worktree, PR, full SHA, acceptance criteria and evidence for dispatch to the existing pair in its hosting chat. This replaces the mandatory separate `codex exec` reviewer invocation. Do not create replacement reviewers.

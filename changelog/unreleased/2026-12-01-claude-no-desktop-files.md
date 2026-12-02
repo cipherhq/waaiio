@@ -1,0 +1,1 @@
+- **2026-12-01: working files off the Desktop.** `CLAUDE.md`: worktrees go only in `.claude/worktrees`, and Waaiio files are never written to `~/Desktop`; private reports, reviews and plans go in `~/Documents/Waaiio-work`. Owner request. Docs only; no code, test or CI change. Could break: nothing in the app; agents that still write to `~/Desktop` must use the new folder.
