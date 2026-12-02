@@ -732,7 +732,7 @@ CREATE OR REPLACE FUNCTION private.cancel_unsent_payout(p_payout_id uuid, p_admi
  SET search_path TO ''
 AS $function$
 -- M572: "I have not sent it" for an approved bank payout that confirm refuses: stop and rebuild.
-DECLARE v_business uuid; v_currency text; v_reason text := btrim(p_reason); v_shortfall numeric; v_refund uuid; v_stopped boolean;
+DECLARE v_business uuid; v_currency text; v_reason text := btrim(p_reason); v_shortfall numeric; v_refund uuid; v_event uuid; v_stopped boolean;
 BEGIN
   IF p_attestation IS NOT TRUE THEN RAISE EXCEPTION 'attestation_required'; END IF;
   IF v_reason IS NULL OR char_length(v_reason) NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'reason_required'; END IF;
@@ -748,8 +748,17 @@ BEGIN
      AND EXISTS (SELECT 1 FROM public.platform_fees fr WHERE fr.payment_id = r.payment_id
                    AND fr.business_id = v_business AND fr.is_direct_transfer = false)
    ORDER BY r.created_at DESC, r.id DESC LIMIT 1;
-  IF v_refund IS NOT NULL THEN
-    v_stopped := private.stop_payout_any(p_payout_id, v_refund, NULL, 'cancel_unsent', v_shortfall);
+  -- With no refund, an outside refund event of a held sale is the cause, so
+  -- the payout is still marked as stopped and its week can be rebuilt.
+  IF v_refund IS NULL THEN
+    SELECT e.id INTO v_event FROM public.outside_refund_events e
+     WHERE e.business_id = v_business AND e.currency = v_currency
+       AND EXISTS (SELECT 1 FROM public.platform_fees fr WHERE fr.payment_id = e.payment_id
+                     AND fr.business_id = v_business AND fr.is_direct_transfer = false)
+     ORDER BY e.created_at DESC, e.id DESC LIMIT 1;
+  END IF;
+  IF v_refund IS NOT NULL OR v_event IS NOT NULL THEN
+    v_stopped := private.stop_payout_any(p_payout_id, v_refund, v_event, 'cancel_unsent', v_shortfall);
   ELSE
     UPDATE public.business_payouts SET status = 'rejected', rejected_reason = 'not_sent', updated_at = now() WHERE id = p_payout_id;
     UPDATE public.payout_adjustments SET applied_to_payout_id = NULL WHERE applied_to_payout_id = p_payout_id;

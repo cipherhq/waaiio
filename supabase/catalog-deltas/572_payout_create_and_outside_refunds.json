@@ -478,7 +478,7 @@
      }
     ],
     "arguments": "p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text, p_attestation boolean",
-    "body_sha256": "f18880c8811f9b155906efe7e2b196944001c31f86c49074bfa462ac34fd28ab",
+    "body_sha256": "a14b35030d99c6222036e0cb187bab3168fc3f725c00f9d7dfa9f7eb7512cb0a",
     "config": [
      "search_path=\"\""
     ],
@@ -492,7 +492,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "213534b047fa25d80ef5dd0289f51908185b6b2c9d15375dcf8011ff2a4697a6",
+   "after_sha256": "77ba339aa81a9bf25c7b0da92c18374cdb447f2ceda16b030a15b162b4e75cb7",
    "identity": "function:private.cancel_unsent_payout(p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text, p_attestation boolean)",
    "operation": "add"
   },
@@ -1468,7 +1468,7 @@
   }
  ],
  "migration": "572_payout_create_and_outside_refunds.sql",
- "migration_sha256": "a8a940f10fa529738043408b6a41cb4176963703d7db20d21eeac92b9c71dc0c",
+ "migration_sha256": "741dce22069361477c0e089efe0603d98732dcd9ed37141ba83da0cfc00f9b67",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

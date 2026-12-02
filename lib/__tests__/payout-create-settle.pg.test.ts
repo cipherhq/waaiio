@@ -231,6 +231,25 @@ describe('AT-18a record sent and cancel unsent (B9)', () => {
     await expect(create(sh, 1)).rejects.toThrow(/payout_create_refused: nothing_to_pay/); // owed -1,600: nothing to rebuild yet
   });
 
+  it('"I have not sent it" when only an outside refund is the cause: marked with the event, rebuilt once the event is resolved', async () => {
+    const sh = await shop();
+    const s = await sale(sh, { at: at(1, 1) });
+    const p = await payoutRow(sh, { status: 'approved', net: 95400, week: 1, method: 'manual_bank', oneSum: true });
+    const [{ r: reported }] = await asService<{ r: { state: string; event_id: string } }>(
+      `SELECT public.svc_report_outside_refund('paystack', 'rf_cancel_outside', $1, 40000) AS r`, [s.id]);
+    expect(reported.state).toBe('reported');
+    const su = await stepUp('payout_cancel_unsent', p, { attestation: true, reason: 'Not sent' });
+    expect(await cancelUnsent(p, su, 'Not sent')).toEqual({ status: 'rejected', stopped: true });
+    expect((await q(`SELECT status, stopped_by_refund_id, stopped_by_outside_event_id FROM public.business_payouts WHERE id = $1`, [p]))[0])
+      .toEqual({ status: 'rejected', stopped_by_refund_id: null, stopped_by_outside_event_id: reported.event_id });
+    await expect(create(sh, 1)).rejects.toThrow(/payout_create_refused: refund_unfinished/);
+    const closeSu = (await q(`INSERT INTO public.admin_step_up_authorizations (admin_user_id, session_id, action_type, target_id, params_hash, verified_at, expires_at)
+      VALUES ($1, $2, 'refund_outside_close', $3, $4, now(), now() + interval '5 minutes') RETURNING id`,
+    [owner, SESSION, reported.event_id, hashOperationParams({ reason: 'Not a refund' })]))[0].id;
+    await asService('SELECT public.svc_close_outside_refund($1, $2, $3, $4, $5)', [reported.event_id, owner, SESSION, closeSu, 'Not a refund']);
+    expect(await create(sh, 1)).toMatchObject({ status: 'pending', net_amount: 95400 });
+  });
+
   it('only when confirm refuses: a payout within owed now is refused; a bad reference, no attestation and a pending payout are refused', async () => {
     const sh = await shop();
     await sale(sh, { at: at(1, 1) });

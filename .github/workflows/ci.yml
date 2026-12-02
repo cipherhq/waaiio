@@ -4996,7 +4996,7 @@ jobs:
           test -f lib/__tests__/payout-create-settle.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_create_test
           npx vitest run lib/__tests__/payout-create-settle.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-create-settle.json
-          node -e "const r=require('./payout-create-settle.json');if(r.numTotalTests!==14||r.numPassedTests!==14||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 14 passed, 0 skipped');process.exit(1)}console.log('Payout create and settle: 14 passed, 0 skipped')"
+          node -e "const r=require('./payout-create-settle.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 15 passed, 0 skipped');process.exit(1)}console.log('Payout create and settle: 15 passed, 0 skipped')"
       - name: "Outside refunds (M572, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
