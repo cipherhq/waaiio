@@ -12,8 +12,10 @@
  *    service role can no longer create payouts or write lines, and the
  *    period payout creation of the old Generate route fails closed.
  *
- * SQL-level tests except the last block, which calls the real Generate route
- * handler on the same database. Fails, never skips, without a database.
+ * SQL-level tests except the last test, which calls the real Generate route
+ * handler on the same database with the hosted default grants (as production
+ * has them) and checks it stops at the payout insert. Fails, never skips,
+ * without a database.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
@@ -22,6 +24,8 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { NextRequest } from 'next/server';
 import { createPgSupabase } from './helpers/pg-supabase';
+import { hostedGrants } from './fixtures/refund-fix-world';
+import { logger } from '@/lib/logger';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the M570 migration guard tests');
@@ -242,6 +246,10 @@ describe('AT-26 the old app on the new database, payouts off', () => {
         payout_limit_monthly = 999999999 WHERE id = '${gen}';
       UPDATE public.businesses SET status = 'suspended' WHERE status = 'active' AND id <> '${gen}';`);
     const pool = new pg.Pool({ connectionString: url, max: 4 });
+    // Production's hosted grants (service_role reads every public table), then M570's revokes again,
+    // so the route gets as far as production would: the payout insert.
+    await hostedGrants(pool);
+    const errors = vi.spyOn(logger, 'error');
     try {
       h.service = createPgSupabase(pool);
       const { POST } = await import('@/app/api/admin/payouts/generate/route');
@@ -250,7 +258,12 @@ describe('AT-26 the old app on the new database, payouts off', () => {
       expect(psql(`SELECT count(*) FROM public.business_payouts WHERE business_id = '${gen}'`)).toBe('0');
       expect(res.status).toBe(207);
       expect(body).toMatchObject({ created: 0, failed: 1 });
-    } finally { await pool.end(); }
+      // The one payout failure is the insert itself, refused for lack of INSERT on business_payouts (42501),
+      // not an earlier read.
+      const payoutErrors = errors.mock.calls.filter(c => String(c[0]).startsWith('[PAYOUT]'));
+      expect(payoutErrors.map(c => c[0])).toEqual(['[PAYOUT] Failed to insert payout for business']);
+      expect(payoutErrors[0][1]).toMatchObject({ business_id: gen, error: 'permission denied for table business_payouts' });
+    } finally { errors.mockRestore(); await pool.end(); }
   });
 });
 
