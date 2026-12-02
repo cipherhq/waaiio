@@ -1,8 +1,10 @@
-import { ownNumberConnectEnabled, OWN_NUMBER_CONNECT_UNAVAILABLE } from '@/lib/channels/own-number-connect';
+import { ownChannel, ownNumberReply, ownNumberStep, ownNumberTake } from '@/lib/channels/own-number-connect';
+import { digitsOf, isMetaId } from '@/lib/channels/own-number-attempt';
 import { listSignupPhones } from '@/lib/whatsapp/embedded-signup-assets';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { assertSignupSessionConfigured, createSignupSession } from '@/lib/whatsapp/embedded-signup-session';
+import { createServiceClient } from '@/lib/supabase/service';
+import { assertSignupSessionConfigured, createSignupSession, type SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
 import { logger } from '@/lib/logger';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 
@@ -12,6 +14,10 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
  * After Facebook Embedded Signup, exchange the auth code and discover
  * the WABA(s) and phone numbers shared with our app.
  * Returns the list so the user can select/confirm before finalizing.
+ *
+ * First connect: only while the own-number switch is on for this shop. Refresh (the shop already has its own
+ * number): always, but Meta must return exactly that number, and only that number is kept. Otherwise the new
+ * key is dropped and nothing is stored.
  *
  * Body: { code: string, business_id: string }
  */
@@ -30,9 +36,8 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
-    if (!ownNumberConnectEnabled()) return NextResponse.json(OWN_NUMBER_CONNECT_UNAVAILABLE, { status: 503 });
 
-    const { code, business_id, access_token } = await request.json();
+    const { code, business_id, access_token } = await request.json().catch(() => null) ?? {};
     if (typeof code !== 'string' || !code || typeof business_id !== 'string' || !business_id || access_token) {
       return NextResponse.json({ message: 'An authorization code and business are required.' }, { status: 400 });
     }
@@ -41,6 +46,13 @@ export async function POST(request: NextRequest) {
     if (businessError || !business || business.owner_id !== user.id) {
       return NextResponse.json({ message: 'Business not found or not owned by you' }, { status: 403 });
     }
+    const service = createServiceClient();
+    const next = await ownNumberStep(service, business_id, user.id);
+    if (next.step === 'refused') return ownNumberReply(next.code);
+    const own = next.step === 'refresh' ? await ownChannel(service, business_id) : null;
+    if (next.step === 'refresh' && !own) return ownNumberReply('support_required');
+    if (!await ownNumberTake(service, `discover:${user.id}`, 5, '1 minute')
+      || !await ownNumberTake(service, `${next.step}:${business_id}`, 10, '1 day')) return ownNumberReply('too_many_tries');
     assertSignupSessionConfigured();
 
     const appId = (process.env.NEXT_PUBLIC_META_APP_ID || process.env.META_APP_ID || '').trim();
@@ -56,7 +68,7 @@ export async function POST(request: NextRequest) {
 
     const tokenUrl = new URL('https://graph.facebook.com/v22.0/oauth/access_token');
     tokenUrl.search = new URLSearchParams({ client_id: appId, client_secret: appSecret, code }).toString();
-    const tokenRes = await fetch(tokenUrl.toString(), { cache: 'no-store' });
+    const tokenRes = await fetch(tokenUrl.toString(), { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!tokenRes.ok) {
       return NextResponse.json({ message: 'Failed to exchange Facebook authorization code. Please reconnect with Meta.' }, { status: 400 });
     }
@@ -70,7 +82,8 @@ export async function POST(request: NextRequest) {
     const wabas: Array<{ id: string; name: string }> = [];
 
     const debugRes = await fetch(
-      `https://graph.facebook.com/v22.0/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`
+      `https://graph.facebook.com/v22.0/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`,
+      { signal: AbortSignal.timeout(8000) },
     );
     if (debugRes.ok) {
       const debugData = await debugRes.json();
@@ -86,13 +99,22 @@ export async function POST(request: NextRequest) {
         (s: { scope?: string; permission?: string; target_ids?: string[] }) => (s.scope || s.permission) === 'whatsapp_business_management' && (s.target_ids?.length ?? 0) > 0
       );
       if (wabaScope) {
-        for (const wabaId of wabaScope.target_ids) {
+        // A key that cannot send must never reach a shop, above all not in place of one that can. No list of
+        // accounts means every account of the key.
+        const sending = scopes.find((s: { scope?: string; permission?: string }) => (s.scope || s.permission) === 'whatsapp_business_messaging');
+        const canSend = (id: string) => !!sending && (!sending.target_ids?.length || sending.target_ids.includes(id));
+        const shared = wabaScope.target_ids.filter(isMetaId);
+        const usable = shared.filter(canSend);
+        if (shared.length && (!usable.length || (own?.waba_id && shared.includes(own.waba_id) && !canSend(own.waba_id)))) {
+          return ownNumberReply('meta_no_messaging');
+        }
+        for (const wabaId of usable) {
           // Fetch WABA name
           let wabaName = wabaId;
           try {
             const wabaRes = await fetch(
               `https://graph.facebook.com/v22.0/${wabaId}?fields=id,name`,
-              { headers: { Authorization: `Bearer ${accessToken}` } }
+              { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) }
             );
             if (wabaRes.ok) {
               const wabaData = await wabaRes.json();
@@ -114,24 +136,28 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Fetch phone numbers for each WABA
-    const wabaPhones: Array<{
-      waba_id: string;
-      waba_name: string;
-      phones: Array<{
-        id: string;
-        display_phone_number: string;
-        verified_name: string;
-        quality_rating: string;
-      }>;
-    }> = [];
+    let wabaPhones: SignupAccount[] = [];
 
     for (const waba of wabas) {
-      wabaPhones.push({ waba_id: waba.id, waba_name: waba.name, phones: await listSignupPhones(waba.id, accessToken) });
+      wabaPhones.push({ waba_id: waba.id, waba_name: waba.name, phones: (await listSignupPhones(waba.id, accessToken)).filter(phone => isMetaId(phone.id)) });
+    }
+
+    if (own) {
+      const account = wabaPhones.find(item => item.waba_id === own.waba_id);
+      const phone = account?.phones.find(item => item.id === own.phone_number_id && digitsOf(item.display_phone_number) === digitsOf(own.phone_number));
+      if (!account || !phone) {
+        // The new key is dropped here. Same digits under a new Meta id: the number was deleted and added again.
+        const readded = wabaPhones.some(item => item.phones.some(other =>
+          other.id !== own.phone_number_id && digitsOf(other.display_phone_number) === digitsOf(own.phone_number)));
+        return ownNumberReply(readded ? 'number_readded' : 'number_mismatch');
+      }
+      wabaPhones = [{ ...account, phones: [phone] }];
     }
 
     return NextResponse.json({
       connection_id: await createSignupSession(user.id, business_id, { accessToken, tokenExpiresAt, accounts: wabaPhones }),
       wabas: wabaPhones,
+      refresh: !!own,
     });
   } catch (error) {
     logger.error('Facebook discovery failed');

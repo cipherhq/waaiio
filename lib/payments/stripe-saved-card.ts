@@ -262,6 +262,8 @@ export async function chargeStripeSavedCard(opts: {
 
     if (opts.stripeAccountId) {
       params['transfer_data[destination]'] = opts.stripeAccountId;
+    } else {
+      params.capture_method = 'automatic'; // Waaiio-held: Stripe's fee is ready at success.
     }
     if (opts.applicationFeeAmount != null && opts.applicationFeeAmount > 0) {
       params['application_fee_amount'] = String(opts.applicationFeeAmount);
@@ -380,6 +382,8 @@ export function buildSavedCardPIParams(opts: {
   };
   if (opts.stripeAccountId) {
     params['transfer_data[destination]'] = opts.stripeAccountId;
+  } else {
+    params.capture_method = 'automatic'; // Waaiio-held: Stripe's fee is ready at success.
   }
   if (opts.applicationFeeAmount != null && opts.applicationFeeAmount > 0) {
     params['application_fee_amount'] = String(opts.applicationFeeAmount);

@@ -61,6 +61,13 @@
     "migration": "558_growth_pricing_service_role_writes",
     "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
     "reason": "M558 revokes and grants on tables whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment), so the live result differs from the reviewed prediction (same cause as M549). Measured read-only 2026-11-27 after M558-M559."
+   },
+   {
+    "identity": "table:public.customer_subscriptions",
+    "measured_sha256": "c9d17c4ef2c9db5c628c71ea497b4386cf2abc4e093cb1910ba5e24b1bd7d5f6",
+    "migration": "566_recurring_record_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M566 revokes writes and keeps SELECT on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment; same cause as M549 and M558). Production keeps SELECT and MAINTAIN for anon and authenticated, under RLS, and every right for the server role. Measured read-only 2026-12-01 after M564-M566."
    }
   ],
   "staging": [
@@ -126,6 +133,13 @@
     "migration": "563_merchant_alerts_pause_all",
     "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
     "reason": "M562/M563 revoke only client roles and grant the server role SELECT, INSERT, UPDATE; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547/M559). Measured read-only 2026-11-29 after M562-M563."
+   },
+   {
+    "identity": "table:public.customer_subscriptions",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "566_recurring_record_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M566 revokes writes and keeps SELECT on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment; same cause as M549 and M558). Staging keeps SELECT for authenticated, under RLS, and SELECT, INSERT, UPDATE, DELETE for the server role. Measured read-only 2026-12-01 after M564-M566."
    }
   ]
  },
@@ -226,6 +240,19 @@
     "count": 7308,
     "sha256": "33cca2172f28e4a3f03307cf831ca4a940ed1b519347f6bb90dd3a03922361b7",
     "through": "563_merchant_alerts_pause_all"
+   }
+  },
+  "measured_corrections_2026_12_01": {
+   "method": "read-only catalog-v3.sql per-type aggregates via the Supabase connector as postgres, after M564-M566 were applied to both environments; every type equals lock + deltas + corrections, and the total is computed from that equal map",
+   "production": {
+    "count": 7395,
+    "sha256": "366da3d0619ee9a0e0eeb9ed29d17ba09e5c905a9b3b9c3939fa7caf66f0f9e7",
+    "through": "566_recurring_record_service_role_writes"
+   },
+   "staging": {
+    "count": 7416,
+    "sha256": "dda447d0b6e1e9a6229cf44ffb52c243b6399d5871672c18fce9fc51f2b9f7f4",
+    "through": "566_recurring_record_service_role_writes"
    }
   },
   "method": "authorized Supabase connector, read-only SELECT",

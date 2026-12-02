@@ -10,25 +10,26 @@ beforeChannelAdmissionFixture(() => channelAdmissionFixture.stubEnv('ENABLE_CHAN
  *
  *   SUCCESS PATH:
  *   - HTTP 200 (not just "not 409")
- *   - promote_candidate_with_merchant_auth RPC called with correct candidate + business IDs
+ *   - own_number_connect RPC called with correct candidate + business IDs
  *   - Response contains activated channel data (channel_id, connection_status, display_name, phone_number)
  *
  *   NEGATIVE PATH (registration failure):
  *   - HTTP error status (422)
- *   - promote_candidate_with_merchant_auth NOT called
+ *   - own_number_connect NOT called
  *   - Candidate marked failed
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
 vi.mock('@/lib/whatsapp/embedded-signup-session', () => ({
+  assertSignupSessionConfigured: () => {},
   consumeSignupSession: async () => ({
     accessToken: 'test-token', tokenExpiresAt: null,
-    accounts: [{ waba_id: 'waba-1', phones: [{ id: 'pn-1' }] }],
+    accounts: [{ waba_id: '2001', phones: [{ id: '1001' }] }],
   }),
 }));
 vi.mock('@/lib/whatsapp/embedded-signup-assets', () => ({
-  listSignupPhones: async () => [{ id: 'pn-1' }],
+  listSignupPhones: async () => [{ id: '1001' }],
 }));
 
 // ── Mock infrastructure ──
@@ -40,7 +41,6 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: () => Promise.resolve({ auth: { getUser: mockGetUser }, from: mockAuthClientFrom }),
 }));
 
-let candidateInserts: Record<string, unknown>[] = [];
 let candidateUpdates: Record<string, unknown>[] = [];
 let rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 
@@ -60,17 +60,13 @@ const defaultBiz = {
 const PROMOTED_CHANNEL_ID = 'ch-promoted-abc';
 
 const mockServiceFrom = vi.fn((table: string) => {
+  if (table === 'own_number_connect_mode') return { select: () => dc({ mode: 'everyone' }) };
   if (table === 'whatsapp_channel_candidates') {
-    return {
-      insert: (data: Record<string, unknown>) => {
-        candidateInserts.push(data);
-        return { select: () => ({ single: () => Promise.resolve({ data: { id: 'cand-592' }, error: null }) }) };
-      },
-      update: (data: Record<string, unknown>) => ({
-        eq: () => { candidateUpdates.push(data); return Promise.resolve({ error: null }); },
-      }),
-      select: () => dc(null),
-    };
+    const step: Record<string, unknown> = { select: () => Promise.resolve({ data: [{ id: 'cand-592' }], error: null }) };
+    for (const k of ['eq', 'in']) step[k] = () => step;
+    const earlier: Record<string, unknown> = { limit: () => Promise.resolve({ data: [], error: null }) };
+    for (const k of ['eq', 'not', 'order']) earlier[k] = () => earlier;
+    return { update: (data: Record<string, unknown>) => { candidateUpdates.push(data); return step; }, select: () => earlier };
   }
   if (table === 'whatsapp_channels') return { select: () => dc(null) };
   if (table === 'admin_onboarding_invites') return { select: () => dc(null) };
@@ -80,8 +76,10 @@ const mockServiceFrom = vi.fn((table: string) => {
 
 const mockServiceRpc = vi.fn(async (fn: string, args: Record<string, unknown>): Promise<{ data: Record<string, unknown> | null; error: null }> => {
   rpcCalls.push({ fn, args });
-  if (fn === 'check_phone_conflict') return { data: { conflict: false }, error: null };
-  if (fn === 'promote_candidate_with_merchant_auth') return { data: { ok: true, channel_id: PROMOTED_CHANNEL_ID, action: 'first_connect' }, error: null };
+  if (fn === 'own_number_precheck') return { data: { allowed: true, reason: null } as any, error: null };
+  if (fn === 'own_number_take') return { data: true as any, error: null };
+  if (fn === 'own_number_start_attempt') return { data: 'cand-592' as any, error: null };
+  if (fn === 'own_number_connect') return { data: { ok: true, channel_id: PROMOTED_CHANNEL_ID, action: 'first_connect' }, error: null };
   if (fn === 'reconcile_paid_allowance') return { data: null, error: null };
   return { data: null, error: null };
 });
@@ -98,6 +96,7 @@ vi.mock('@/lib/logger', () => ({
   logger: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() },
 }));
 
+vi.mock('@/lib/observability/server-events', () => ({ emitServerEvent: vi.fn() }));
 vi.mock('@/lib/rate-limit', () => ({
   rateLimitResponseAsync: vi.fn(() => Promise.resolve(null)),
   getRateLimitKey: (_r: Request, p: string) => `${p}:127.0.0.1`,
@@ -116,7 +115,6 @@ function makeReq(body: Record<string, unknown>) {
 
 function resetAll() {
   vi.resetAllMocks();
-  candidateInserts = [];
   candidateUpdates = [];
   rpcCalls = [];
 
@@ -124,13 +122,15 @@ function resetAll() {
   mockAuthClientFrom.mockImplementation(() => ({ select: () => dc(defaultBiz) }));
 
   process.env.META_GRAPH_API_VERSION = 'v22.0';
+  process.env.ENABLE_OWN_NUMBER_CONNECT = 'true';
+  process.env.NEXT_PUBLIC_META_APP_ID = 'app-123';
 
   // Default: all Meta provider calls succeed
   mockFetch.mockImplementation(async (url: string) => {
     const u = String(url);
     if (u.includes('/register')) return { ok: true, json: async () => ({ success: true }) };
-    if (u.includes('subscribed_apps')) return { ok: true, json: async () => ({ success: true }) };
-    if (u.includes('pn-1') && !u.includes('/register')) return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'TestBiz', quality_rating: 'GREEN', messaging_limit: 'TIER_1K' }) };
+    if (u.includes('subscribed_apps')) return { ok: true, json: async () => ({ success: true, data: [{ whatsapp_business_api_data: { id: 'app-123' } }] }) };
+    if (u.includes('1001') && !u.includes('/register')) return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'TestBiz', quality_rating: 'GREEN', messaging_limit: 'TIER_1K' }) };
     if (u.includes('whatsapp_business_profile')) return { ok: true, json: async () => ({ success: true }) };
     return { ok: true, json: async () => ({}), text: async () => '' };
   });
@@ -146,8 +146,8 @@ describe('#592 transfer non-regression — end-to-end route handler proof', () =
     const res = await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
@@ -163,22 +163,22 @@ describe('#592 transfer non-regression — end-to-end route handler proof', () =
     expect(body.phone_number).toBe('+2349001234567');
   });
 
-  it('connection_method="transfer": promote_candidate_with_merchant_auth called with correct IDs', async () => {
+  it('connection_method="transfer": own_number_connect called with correct IDs', async () => {
     const { POST } = await import('@/app/api/auth/facebook/callback/route');
     await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
-    const promo = rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth');
+    const promo = rpcCalls.find(c => c.fn === 'own_number_connect');
     expect(promo).toBeDefined();
-    expect(promo!.args.p_candidate_id).toBe('cand-592');
+    expect(promo!.args.p_attempt_id).toBe('cand-592');
     expect(promo!.args.p_business_id).toBe('biz-1');
-    expect(promo!.args.p_owner_user_id).toBe('user-1');
-    expect(promo!.args.p_step_up_id).toBeNull();
+    expect(promo!.args.p_owner_id).toBe('user-1');
+    expect(promo!.args).not.toHaveProperty('p_step_up_id');
   });
 
   it('omitted connection_method (undefined): HTTP 200, full promotion chain', async () => {
@@ -186,8 +186,8 @@ describe('#592 transfer non-regression — end-to-end route handler proof', () =
     const res = await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       // connection_method intentionally omitted
     }));
 
@@ -198,16 +198,15 @@ describe('#592 transfer non-regression — end-to-end route handler proof', () =
     expect(body.connection_status).toBe('active');
 
     // Promotion RPC called with correct IDs
-    const promo = rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth');
+    const promo = rpcCalls.find(c => c.fn === 'own_number_connect');
     expect(promo).toBeDefined();
-    expect(promo!.args.p_candidate_id).toBe('cand-592');
+    expect(promo!.args.p_attempt_id).toBe('cand-592');
     expect(promo!.args.p_business_id).toBe('biz-1');
-    expect(promo!.args.p_owner_user_id).toBe('user-1');
-    expect(promo!.args.p_step_up_id).toBeNull();
+    expect(promo!.args.p_owner_id).toBe('user-1');
+    expect(promo!.args).not.toHaveProperty('p_step_up_id');
 
-    // Candidate was inserted with embedded_signup source
-    expect(candidateInserts.length).toBe(1);
-    expect(candidateInserts[0].connection_source).toBe('embedded_signup');
+    // One attempt was started
+    expect(rpcCalls.filter(c => c.fn === 'own_number_start_attempt')).toHaveLength(1);
   });
 
   it('candidate marked ready before promotion', async () => {
@@ -215,8 +214,8 @@ describe('#592 transfer non-regression — end-to-end route handler proof', () =
     await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
@@ -234,12 +233,12 @@ describe('#592 transfer non-regression — end-to-end route handler proof', () =
 describe('#592 transfer negative path — failed registration blocks promotion', () => {
   beforeEach(resetAll);
 
-  it('registerPhoneNumber throws: HTTP 422, no promote_candidate_with_merchant_auth call', async () => {
+  it('registerPhoneNumber throws: HTTP 422, no own_number_connect call', async () => {
     // Make registration fail
     mockFetch.mockImplementation(async (url: string) => {
       const u = String(url);
       if (u.includes('/register')) throw new Error('Meta registration failed: invalid PIN');
-      if (u.includes('pn-1')) return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'TestBiz' }) };
+      if (u.includes('1001')) return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'TestBiz' }) };
       return { ok: true, json: async () => ({}), text: async () => '' };
     });
 
@@ -247,8 +246,8 @@ describe('#592 transfer negative path — failed registration blocks promotion',
     const res = await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
@@ -256,17 +255,18 @@ describe('#592 transfer negative path — failed registration blocks promotion',
     expect(res.status).toBe(422);
 
     const body = await res.json();
-    expect(body.error).toContain('Phone registration failed');
-    expect(body.recoverable).toBe(true);
+    expect(body.code).toBe('meta_register_failed');
+    expect(body.error).not.toContain('invalid PIN');
 
-    // promote_candidate_with_merchant_auth MUST NOT be called on failure
-    const promo = rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth');
+    // own_number_connect MUST NOT be called on failure
+    const promo = rpcCalls.find(c => c.fn === 'own_number_connect');
     expect(promo).toBeUndefined();
 
     // Candidate is marked failed
     expect(candidateUpdates.some(u => u.status === 'failed')).toBe(true);
     const failedUpdate = candidateUpdates.find(u => u.status === 'failed');
-    expect(failedUpdate!.failure_reason).toContain('Phone registration failed');
+    expect(failedUpdate!.failure_reason).toBe('meta_register_failed');
+    expect(failedUpdate!.meta_access_token).toBeNull();
   });
 
   it('webhook subscription fails: HTTP 422, no promotion', async () => {
@@ -274,7 +274,7 @@ describe('#592 transfer negative path — failed registration blocks promotion',
       const u = String(url);
       if (u.includes('/register')) return { ok: true, json: async () => ({ success: true }) };
       if (u.includes('subscribed_apps')) throw new Error('Webhook subscription network error');
-      if (u.includes('pn-1') && !u.includes('/register')) return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'TestBiz' }) };
+      if (u.includes('1001') && !u.includes('/register')) return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'TestBiz' }) };
       return { ok: true, json: async () => ({}), text: async () => '' };
     });
 
@@ -282,18 +282,18 @@ describe('#592 transfer negative path — failed registration blocks promotion',
     const res = await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
     expect(res.status).toBe(422);
 
     const body = await res.json();
-    expect(body.error).toContain('webhook subscription failed');
+    expect(body.code).toBe('meta_subscribe_failed');
 
     // No promotion on webhook failure
-    expect(rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth')).toBeUndefined();
+    expect(rpcCalls.find(c => c.fn === 'own_number_connect')).toBeUndefined();
 
     // Candidate marked failed
     expect(candidateUpdates.some(u => u.status === 'failed')).toBe(true);
@@ -302,8 +302,10 @@ describe('#592 transfer negative path — failed registration blocks promotion',
   it('promotion RPC itself fails: HTTP 409, candidate marked failed', async () => {
     mockServiceRpc.mockImplementation(async (fn: string, args: Record<string, unknown>): Promise<{ data: Record<string, unknown> | null; error: null }> => {
       rpcCalls.push({ fn, args });
-      if (fn === 'check_phone_conflict') return { data: { conflict: false }, error: null };
-      if (fn === 'promote_candidate_with_merchant_auth') return { data: { ok: false, reason: 'concurrent_mutation' }, error: null };
+      if (fn === 'own_number_precheck') return { data: { allowed: true, reason: null } as any, error: null };
+  if (fn === 'own_number_take') return { data: true as any, error: null };
+  if (fn === 'own_number_start_attempt') return { data: 'cand-592' as any, error: null };
+      if (fn === 'own_number_connect') return { data: null, error: { message: 'own_number:promote_refused:cas_conflict' } as any };
       return { data: null, error: null };
     });
 
@@ -311,18 +313,18 @@ describe('#592 transfer negative path — failed registration blocks promotion',
     const res = await POST(makeReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
     expect(res.status).toBe(409);
 
     const body = await res.json();
-    expect(body.error).toContain('Channel activation failed');
+    expect(body.code).toBe('promote_refused');
 
     // promote was called but failed — candidate should be marked failed
-    const promo = rpcCalls.find(c => c.fn === 'promote_candidate_with_merchant_auth');
+    const promo = rpcCalls.find(c => c.fn === 'own_number_connect');
     expect(promo).toBeDefined();
     expect(candidateUpdates.some(u => u.status === 'failed')).toBe(true);
   });

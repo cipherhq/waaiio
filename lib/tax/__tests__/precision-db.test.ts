@@ -127,4 +127,32 @@ describe.skipIf(!url)('M529 major-unit decimal persistence (disposable PostgreSQ
     expect(history.map((row: { amount: number }) => row.amount)).toEqual([10.75, 10.75]);
     expect(sql(`SET ROLE authenticated; SET test.uid='10000000-0000-4000-8000-000000000099'; SELECT count(*) FROM public.get_business_transactions('${business}');`)).toBe('0');
   });
+
+  it('keeps exact kobo for new claims and the stored whole unit for claims sealed before', () => {
+    const m485 = readFileSync(resolve(root, 'supabase/migrations/485_verified_gateway_fee_claim.sql'), 'utf8');
+    const from = m485.indexOf('CREATE OR REPLACE FUNCTION public.claim_payment_finalization(p_payment_id uuid)');
+    sql(`SET ROLE postgres; ${m485.slice(from, m485.indexOf('CREATE FUNCTION public.claim_payment_finalization_with_verified_fee(', from))}
+      DELETE FROM public.payments WHERE id='${payment}'; DELETE FROM public.platform_fees;`);
+    const start = () => sql(`DELETE FROM public.payments WHERE id='${payment}';
+      INSERT INTO public.payments(id,business_id,amount,currency,gateway,gateway_reference,status,gateway_fee_contract_version,gateway_fee)
+      VALUES('${payment}','${business}',10000,'NGN','paystack','kobo-ref','success',1,0);`);
+    const call = (fee: number) => json(`SET ROLE service_role; SELECT public.claim_payment_finalization_with_verified_fee('${payment}','paystack','kobo-ref',10000,'NGN',true,${fee});`);
+    const release = () => sql(`UPDATE public.payments SET finalization_processing_at=NULL,finalization_claim_token=NULL WHERE id='${payment}'`);
+    const stored = () => sql(`SELECT concat_ws(',',gateway_fee,verified_gateway_fee,gateway_fee_claim_snapshot) FROM public.payments WHERE id='${payment}'`);
+    for (const fee of [0.01, 0.49, 257.5]) {
+      start();
+      expect(call(fee)).toMatchObject({ claimed: true, gateway_fee: fee });
+    }
+    // Exactly what authority.ts does for a payment sealed at 258 before this change.
+    start(); expect(call(258).claimed).toBe(true); release();
+    expect(call(257.5)).toMatchObject({ claimed: false, reason: 'fee_conflict' });
+    expect(call(258)).toMatchObject({ claimed: true, gateway_fee: 258 });
+    expect(stored()).toBe('258.00,258.00,258.00');
+    // The stored fee cannot be changed afterwards, not even by a direct write.
+    sql(`UPDATE public.payments SET gateway_fee=1,verified_gateway_fee=1,gateway_fee_claim_snapshot=1 WHERE id='${payment}'`);
+    expect(stored()).toBe('258.00,258.00,258.00');
+    sql(`INSERT INTO public.platform_fees(id,transaction_amount,fee_total,fee_flat,gateway_fee,reseller_commission)
+      VALUES(gen_random_uuid(),10000,150.25,0,258,0),(gen_random_uuid(),10000,150.25,0,257.5,0),(gen_random_uuid(),10000,150.25,0,0.49,0)`);
+    expect(sql('SELECT sum(transaction_amount-fee_total-gateway_fee)::text FROM public.platform_fees')).toBe('29033.26');
+  });
 });
