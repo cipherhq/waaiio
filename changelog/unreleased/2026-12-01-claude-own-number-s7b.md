@@ -13,5 +13,5 @@
 - **Not changed:** existing tables and functions, admin actions and their list, two-step sign-in, the M496 step-up routes, payments, fees, payouts, custody, bot, HOLD_FLAGS.
 - **Tests:** `own-number-step-up-568-db.test.ts` (real functions and route on real PostgreSQL, 145, own step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips), `own-number-code-step.test.tsx` (12).
 - **Apply order:** after M565, before the release that calls it. Not applied anywhere. Rollback: `docs/ops/568-own-number-step-up-rollback.sql`, before the M565 one. The catalog delta was made on PostgreSQL 16 and converted (MAINTAIN on owner table rights); the same conversion gave all 60 other files byte for byte; the PostgreSQL 17 oracle decides.
-- **Registry:** 568 is reserved by the coordinator; its entry in `docs/MIGRATION_REGISTRY.md` is still to be added, since #1219 edits the same lines.
+- **Registry:** 568 is reserved by the coordinator; entry added to `docs/MIGRATION_REGISTRY.md` after #1219 merged.
 - **What could break:** nothing for a shop without an own number. Until M568 is applied, the route answers 503.
