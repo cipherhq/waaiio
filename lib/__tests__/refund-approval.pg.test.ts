@@ -329,6 +329,47 @@ describe('AT-34a the Owner fee rule (B34) and the payout boundary (CTO 2026-12-0
     expect((await figures(sh)).debt_view).toBe(-2570);
   });
 
+  it('a fee debt repaid by a later sale, with no payout, is not counted again (reviewer B trace): owes 2,569, waits', async () => {
+    const sh = await shop(); const a = await sale(sh);
+    const idA = await refund(a, 100000);
+    expect(await claim(idA)).toEqual({ claimed: true, awaiting_approval: false });
+    await finish(idA);
+    const b = await sale(sh, { at: new Date().toISOString() }); // repays the 1,600
+    expect((await figures(sh)).owed_now).toBe(93800);
+    await finish(await refund(b, 97700, { role: 'admin' }));
+    expect((await figures(sh)).owed_now).toBe(-969);
+    const c = await sale(sh, { at: new Date().toISOString() });
+    const id = await refund(c, 100000);
+    // Counting A's fee again (1,600 + 1,600) would cover 2,569; only C's counts.
+    expect(await claim(id)).toEqual({ claimed: false, awaiting_approval: true });
+    expect((await figures(sh)).debt_view).toBe(-2569);
+  });
+
+  it('a fee debt cleared by a write-off, with no payout, is not counted again: owes 2,570, waits', async () => {
+    const sh = await shop(); const s = await sale(sh); const s2 = await sale(sh);
+    await payout(sh, 'paid', 190800);
+    const x = await sale(sh, { at: '2026-11-10T10:00:00Z' });
+    const idX = await refund(x, 100000);
+    expect(await claim(idX)).toEqual({ claimed: true, awaiting_approval: false });
+    await finish(idX);
+    await finish(await refund(s, 100000, { role: 'admin' }));
+    expect((await figures(sh)).owed_now).toBe(-98600);
+    await q(`INSERT INTO public.platform_owner_approvers (admin_user_id, added_by) VALUES ($1, 'test owner step') ON CONFLICT DO NOTHING`, [admin]);
+    const reason = 'Cleared with the Owner';
+    const prep = await stepUp('debt_writeoff_prepare', sh, { amount: '98600.00', currency: 'NGN', decision: 'prepare', reason });
+    const w = (await asService<{ r: Record<string, unknown> }>('SELECT public.svc_prepare_debt_write_off($1, $2, $3, $4, $5, $6, $7) AS r',
+      [sh, 'NGN', 98600, reason, admin, SESSION, prep]))[0].r.write_off_id as string;
+    const ok = await stepUp('debt_writeoff_approve', w, { amount: '98600.00', decision: 'approve' });
+    await asService('SELECT public.svc_decide_debt_write_off($1, $2, $3, $4, $5, $6) AS r', [w, 'approve', admin, SESSION, ok, null]);
+    expect((await figures(sh)).owed_now).toBe(0);
+    const y = await sale(sh, { at: new Date().toISOString() });
+    await finish(await refund(s2, 1000, { role: 'admin' }));
+    const id = await refund(y, 100000);
+    // Counting X's fee again (1,600 + 1,600) would cover 2,570; only Y's counts.
+    expect(await claim(id)).toEqual({ claimed: false, awaiting_approval: true });
+    expect((await figures(sh)).debt_view).toBe(-2570);
+  });
+
   it('withheld money is a boundary: a fee absorbed before a withheld payout is not counted (owes 2,570, waits)', async () => {
     const sh = await shop(); const x = await sale(sh); const z = await sale(sh);
     await finish(await refund(x, 100000, { role: 'admin' }));

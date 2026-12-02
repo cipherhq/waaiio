@@ -154,6 +154,19 @@ describe('AT-37a prepare and approve', () => {
     void id;
   });
 
+  it('refused while the shop has an open payout (pending, held or approved with no method), at prepare and at approval', async () => {
+    const sh = await owingShop();
+    const open = async (from: string) => (await q(`INSERT INTO public.business_payouts (business_id, period_start, period_end, covered_from, covered_to, gross_amount, platform_fee, net_amount, status, currency)
+      VALUES ($1, $2::date, $2::date + 6, $2::timestamptz, ($2::date + 7)::timestamptz, 1, 0, 1, 'held', 'NGN') RETURNING id`, [sh, from]))[0].id as string;
+    const p = await open('2026-11-16');
+    expect(await fails(prepare(sh, 1000))).toMatch(/open_payout/);
+    await q(`UPDATE public.business_payouts SET status = 'rejected' WHERE id = $1`, [p]);
+    const id = (await prepare(sh, 1000)).write_off_id as string;
+    await open('2026-11-23');
+    expect(await fails(approve(id))).toMatch(/open_payout/);
+    expect(await lines(id)).toEqual([]);
+  });
+
   it('only an admin on the Owner approver list approves or declines', async () => {
     const sh = await owingShop();
     const id = (await prepare(sh, 1000)).write_off_id as string;

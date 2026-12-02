@@ -569,9 +569,11 @@ END
 $function$;
 
 -- Provider fees of full refunds of never-paid-out held sales whose
--- completing refund was made after money was last paid (or is leaving) or
--- withheld for the shop and currency (the boundary); p_refund_id is counted
--- when it completes its sale.
+-- completing refund was made after the shop's debt may last have been
+-- cleared (the boundary): money paid (or leaving) or withheld for the shop
+-- and currency, a held sale still standing (not fully refunded and not being
+-- refunded: new sales repay a debt), or a write-off line. p_refund_id is
+-- counted when it completes its sale.
 CREATE OR REPLACE FUNCTION private.fee_only_allowance(p_business_id uuid, p_currency text, p_refund_id uuid)
  RETURNS numeric
  LANGUAGE plpgsql
@@ -579,13 +581,24 @@ CREATE OR REPLACE FUNCTION private.fee_only_allowance(p_business_id uuid, p_curr
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
--- M573: fee-only allowance since the last payout boundary.
+-- M573: fee-only allowance since the shop's debt may last have been cleared.
 DECLARE v_boundary timestamptz; v_total numeric;
 BEGIN
-  SELECT max(b.created_at) INTO v_boundary FROM public.business_payouts b
-   WHERE b.business_id = p_business_id AND b.currency = p_currency
-     AND (b.status IN ('paid', 'processing', 'review_required') OR (b.status = 'approved' AND b.transfer_method IS NOT NULL)
-          OR (b.status = 'rejected' AND b.withheld_at IS NOT NULL AND b.released_at IS NULL));
+  SELECT greatest(
+    (SELECT max(b.created_at) FROM public.business_payouts b
+      WHERE b.business_id = p_business_id AND b.currency = p_currency
+        AND (b.status IN ('paid', 'processing', 'review_required') OR (b.status = 'approved' AND b.transfer_method IS NOT NULL)
+             OR (b.status = 'rejected' AND b.withheld_at IS NOT NULL AND b.released_at IS NULL))),
+    (SELECT max(f.created_at) FROM public.platform_fees f JOIN public.payments pay ON pay.id = f.payment_id
+      WHERE f.business_id = p_business_id AND f.is_direct_transfer = false AND f.refunded_at IS NULL
+        AND pay.business_id = p_business_id AND pay.currency = p_currency
+        AND NOT EXISTS (SELECT 1 FROM public.refunds r WHERE r.payment_id = pay.id
+          AND (r.id = p_refund_id
+               OR (r.status = 'pending' AND (r.dispatched_at IS NOT NULL OR r.approved_at IS NOT NULL))
+               OR r.status IN ('provider_pending', 'provider_ambiguous', 'provider_success_unfinalized', 'awaiting_approval')))),
+    (SELECT max(a.created_at) FROM public.payout_adjustments a
+      WHERE a.business_id = p_business_id AND a.currency = p_currency AND a.write_off_id IS NOT NULL))
+    INTO v_boundary;
   SELECT COALESCE(sum(f.gateway_fee), 0) INTO v_total
     FROM public.payments pay JOIN public.platform_fees f ON f.payment_id = pay.id AND f.business_id = p_business_id AND f.is_direct_transfer = false
    WHERE pay.business_id = p_business_id AND pay.currency = p_currency
@@ -780,6 +793,11 @@ BEGIN
   PERFORM accounting_private.accounting_business_lock(p_business_id);
   f := private.payout_figures(p_business_id, p_currency);
   IF f ? 'refused' THEN RAISE EXCEPTION 'write_off_refused: %', f->>'refused'; END IF;
+  -- An open payout may hold money a failed stop left committed: decide once it is settled or stopped.
+  IF EXISTS (SELECT 1 FROM public.business_payouts b WHERE b.business_id = p_business_id AND b.currency = p_currency
+               AND (b.status IN ('pending', 'held') OR (b.status = 'approved' AND b.transfer_method IS NULL))) THEN
+    RAISE EXCEPTION 'write_off_refused: open_payout';
+  END IF;
   -- Only debt already realized: unfinished, waiting and reported refunds and
   -- withheld money may still go away, so they are left out.
   v_debt := greatest(0, -((f->>'owed_now')::numeric + (f->>'hold_back')::numeric + (f->>'withheld')::numeric));
@@ -829,6 +847,11 @@ BEGIN
   IF p_decision = 'approve' THEN
     f := private.payout_figures(w.business_id, w.currency);
     IF f ? 'refused' THEN RAISE EXCEPTION 'write_off_refused: %', f->>'refused'; END IF;
+    -- An open payout may hold money a failed stop left committed: decide once it is settled or stopped.
+    IF EXISTS (SELECT 1 FROM public.business_payouts b WHERE b.business_id = w.business_id AND b.currency = w.currency
+                 AND (b.status IN ('pending', 'held') OR (b.status = 'approved' AND b.transfer_method IS NULL))) THEN
+      RAISE EXCEPTION 'write_off_refused: open_payout';
+    END IF;
     v_debt := greatest(0, -((f->>'owed_now')::numeric + (f->>'hold_back')::numeric + (f->>'withheld')::numeric));
     IF v_debt < w.amount THEN RAISE EXCEPTION 'write_off_refused: debt_smaller'; END IF;
   END IF;

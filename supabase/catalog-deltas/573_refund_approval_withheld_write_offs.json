@@ -1466,7 +1466,7 @@
      }
     ],
     "arguments": "p_write_off_id uuid, p_decision text, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text",
-    "body_sha256": "9af327b1fb457504925226b185f8e610cc59ab962703cc4a8fd4f46b6e9febfd",
+    "body_sha256": "abd109a94b74217c9f07d641d470ae63d6954717b0c8bafd2327ba89a6397e62",
     "config": [
      "search_path=\"\""
     ],
@@ -1480,7 +1480,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "9f802e85b6aeba844b3134ddd070f81b05c005e6f030c4c7b128678590300b97",
+   "after_sha256": "5a20bd747138b3b900c05b031d4e90864d2ea57ba488c19cf436e209169deb61",
    "identity": "function:private.decide_debt_write_off(p_write_off_id uuid, p_decision text, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text)",
    "operation": "add"
   },
@@ -1530,7 +1530,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_currency text, p_refund_id uuid",
-    "body_sha256": "5b618bb83bdc4b0ad36986fe56073c672a6a06535081f40518e4df2da193c572",
+    "body_sha256": "0b96cf2e305ce0623c30101d8451257e2f25700c7ed406871a80a78faae75d10",
     "config": [
      "search_path=\"\""
     ],
@@ -1544,7 +1544,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "5b528d9ed14b68c7b6a7bffca27c83660c65db6c6f438c5049dae8b8732c36df",
+   "after_sha256": "f3c167648e550ce55e22aaf846c947335079da7d52dbe89b384e6983047c35ad",
    "identity": "function:private.fee_only_allowance(p_business_id uuid, p_currency text, p_refund_id uuid)",
    "operation": "add"
   },
@@ -1629,7 +1629,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_currency text, p_amount numeric, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
-    "body_sha256": "e5619ef2c14a64b5d762409fe614b372e0fd63f0ed49916546ee4d4cbaa03b61",
+    "body_sha256": "67609adc71f2912a5f315cf6eb7df488b3af51351dd8a9198d8ca5acff06c70e",
     "config": [
      "search_path=\"\""
     ],
@@ -1643,7 +1643,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "2c1b95ed5006f3e62f583bd71c5f8b7ad472c78cb2b10e08066fc87d47e12240",
+   "after_sha256": "aeef0e0cbe62bef59e08fd95a9d835ddd58b213f3a8ca4f3df4e8e60d615723a",
    "identity": "function:private.prepare_debt_write_off(p_business_id uuid, p_currency text, p_amount numeric, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -2568,7 +2568,7 @@
   }
  ],
  "migration": "573_refund_approval_withheld_write_offs.sql",
- "migration_sha256": "ce5adcec24eb586b9d630f1bb47ea5a523be18c4b32a214199a64c39b1e5f4a1",
+ "migration_sha256": "7c0b596c535d5d30475e0df851dd76cdba1945c8ce41b15243bc492dd5982bde",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
