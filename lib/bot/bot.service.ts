@@ -1056,8 +1056,10 @@ export class BotService {
     if (sharedConversation && !preResolvedBusinessId) {
       // Internal picker re-entry must validate and consume the original choice atomically.
       session = _pickerSelection ? null : sharedConversation.session;
-      // Own number: in the moved shop's 24-hour chat, a next-steps button that names another shop is that shop's.
-      if (sharedConversation.moved && session?.business_id && viewOptionsTap && viewOptionsTap.businessId !== session.business_id) session = null;
+      // Own number: in the moved shop's 24-hour chat, a next-steps button that names another shop is that shop's,
+      // but not while that chat is at a card step: then it goes on as in any open chat.
+      if (sharedConversation.moved && session?.business_id && viewOptionsTap && viewOptionsTap.businessId !== session.business_id
+        && !CARD_STEPS.includes(session.current_step) && !session.session_data?._awaiting_card_pin) session = null;
     } else if (preResolvedBusinessId) {
       // BOT-PERF fast path: tenant-scoped single RPC
       const { data: ctx } = await this.supabase.rpc('get_bot_context', {

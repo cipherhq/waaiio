@@ -1124,6 +1124,30 @@ describe('while the 24-hour chat with the moved shop is open', () => {
     expect(await tap(SHARED, from, `savedcard_menu:${payment}`)).toEqual([]);
     expect((await shopSessions(from, A)).map(c => c.id)).toEqual([chat.id]);
   });
+  describe.each(['save_card_pin', 'verify_card_pin', 'replace_card_pin', 'payment'].map((step, i) => [i + 1, step] as const))('while the 24-hour chat is at card step %s', (_n, step) => {
+    it.each(['menu', 'pc_options', 'pc_history:bookings'])('another shop\'s %s button does not move the choice: that chat goes on as in any open chat', async id => {
+      const run = async (moved: boolean) => {
+        const B = await makeShop(), from = await chatting(B), A = await makeShop();
+        await withProfile(from);
+        await endChats(from);
+        await text(SHARED, from, A.code);
+        const [chat] = await shopSessions(from, A);
+        await q(`UPDATE bot_sessions SET current_step = $2, session_data = session_data || $3 WHERE id = $1`,
+          [chat.id, step === 'payment' ? 'process_payment' : step, JSON.stringify(step === 'payment' ? { _awaiting_card_pin: true } : {})]);
+        if (moved) await connect(A);
+        const before = (await attempts(from)).length;
+        const out = await tap(SHARED, from, `${id}:${B.id}`);
+        expect((await attempts(from)).slice(before).some(a => a.business_id === B.id)).toBe(false);
+        expect(await shopSessions(from, B)).toEqual([]);
+        expect((await rpc<{ session: { id: string } | null }>('get_shared_conversation', { p_phone: from, p_channel_id: SHARED.id })).session?.id ?? null)
+          .toBe((await shopSessions(from, A))[0]?.id ?? null);
+        // A restart of that chat ends a 24-hour chat with the moved reply, as everywhere in it.
+        return texts(out).map(t => t.replaceAll(A.name, 'A').replaceAll(B.name, 'B').replace(/^Welcome! How can I help you today\?[\s\S]*/, 'A restarts')
+          .replace(/^\*A\* now has its own WhatsApp number[\s\S]*/, 'A restarts'));
+      };
+      expect(await run(true)).toEqual(await run(false));
+    });
+  });
   it('another shop\'s card menu when its own chat cannot be read, or that chat has run out', async () => {
     const { A, B, from, chat } = await inChat(), payment = await paidAt(B, from);
     failRead = (table, cols) => table === 'bot_sessions' && cols === 'id';
