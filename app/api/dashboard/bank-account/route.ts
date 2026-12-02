@@ -36,8 +36,8 @@ type OwnerUser = {
 type SessionClient = { auth: { getClaims: () => Promise<{ data: { claims?: unknown } | null; error: unknown }> } };
 
 /**
- * When the current session signed in (ms): the earliest sign-in method time in
- * the verified token's `amr` claim. Null when it cannot be read.
+ * When the current session signed in, in whole seconds: the earliest sign-in
+ * method time in the verified token's `amr` claim. Null when it cannot be read.
  */
 async function sessionSignedInAt(supabase: SessionClient): Promise<number | null> {
   try {
@@ -47,7 +47,7 @@ async function sessionSignedInAt(supabase: SessionClient): Promise<number | null
     const times = amr
       .map(entry => (entry && typeof entry === 'object' ? Number((entry as { timestamp?: unknown }).timestamp) : NaN))
       .filter(t => Number.isFinite(t) && t > 0);
-    return times.length ? Math.min(...times) * 1000 : null;
+    return times.length ? Math.floor(Math.min(...times)) : null;
   } catch {
     return null;
   }
@@ -72,12 +72,15 @@ async function requireOwnerConfirmation(
     if (typeof challengeId !== 'string' || challengeId.length === 0) {
       return NextResponse.json({ error: 'Please request a new code.' }, { status: 400 });
     }
-    // Bank change: a code counts only from a phone confirmed before this
-    // session signed in; otherwise the password is required (CTO 2026-12-02).
+    // Bank change: a code counts only from a phone confirmed no later than
+    // this session's sign-in; otherwise the password is required (CTO
+    // 2026-12-02). Compared in whole seconds, because amr times are whole
+    // seconds and a WhatsApp-code sign-in confirms the phone a moment before
+    // its session starts, usually in the same second.
     const digits = (user.phone || '').replace(/\D/g, '');
     const phoneConfirmedAt = user.phone_confirmed_at ? Date.parse(user.phone_confirmed_at) : NaN;
     const signedInAt = digits && Number.isFinite(phoneConfirmedAt) ? await sessionSignedInAt(supabase) : null;
-    if (!digits || !Number.isFinite(phoneConfirmedAt) || signedInAt === null || !(phoneConfirmedAt < signedInAt)) {
+    if (!digits || !Number.isFinite(phoneConfirmedAt) || signedInAt === null || !(Math.floor(phoneConfirmedAt / 1000) <= signedInAt)) {
       return NextResponse.json({ error: 'Your account has no confirmed WhatsApp number. Use your current password instead.' }, { status: 400 });
     }
     const result = await verifyPhoneOtp(`+${digits}`, otpCode.trim(), challengeId);

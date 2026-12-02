@@ -476,6 +476,28 @@ describe('Bank account route: WhatsApp code (Owner 2026-12-02) and notice addres
     expect(mockVerifyPhoneOtp).toHaveBeenCalledTimes(1);
   });
 
+  it('a phone confirmed in the same second as the sign-in is accepted (WhatsApp-code sign-in)', async () => {
+    const signedIn = Date.parse('2026-06-01T12:00:00Z');
+    mockGetClaims.mockResolvedValue({ data: { claims: { amr: [{ method: 'otp', timestamp: signedIn / 1000 }] } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, phone_confirmed_at: '2026-06-01T12:00:00.400Z' } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(201);
+    expect(mockVerifyPhoneOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it('a phone confirmed one second after the sign-in is refused', async () => {
+    const signedIn = Date.parse('2026-06-01T12:00:00Z');
+    mockGetClaims.mockResolvedValue({ data: { claims: { amr: [{ method: 'otp', timestamp: signedIn / 1000 }] } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, phone_confirmed_at: '2026-06-01T12:00:01.000Z' } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('Your account has no confirmed WhatsApp number. Use your current password instead.');
+    expect(mockVerifyPhoneOtp).not.toHaveBeenCalled();
+    expect(mockServiceInsert).not.toHaveBeenCalled();
+  });
+
   it('when the sign-in time cannot be read, the code is not accepted', async () => {
     mockGetClaims.mockResolvedValue({ data: { claims: {} }, error: null });
     mockGetUser.mockResolvedValue({ data: { user: OWNER } });
