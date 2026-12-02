@@ -15,6 +15,8 @@ const VALID_ACTIONS: StepUpAction[] = [
   'passkey_approve', 'passkey_remove', 'customer_suspension', 'admin_broadcast',
   'subscription_admin_action',
   'signin_pause_clear', 'mfa_factor_remove', 'two_step_rollout',
+  'payout_record_sent', 'payout_cancel_unsent', 'refund_record_outside', 'refund_outside_close',
+  'refund_debt_approve', 'payout_release_withheld', 'debt_writeoff_prepare', 'debt_writeoff_approve',
 ];
 
 export async function OPTIONS(request: NextRequest) {

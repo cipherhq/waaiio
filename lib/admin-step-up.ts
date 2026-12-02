@@ -55,7 +55,16 @@ export type StepUpAction =
   // #1175 F16, F17, S21 (M560)
   | 'signin_pause_clear'
   | 'mfa_factor_remove'
-  | 'two_step_rollout';
+  | 'two_step_rollout'
+  // Refund and payout fix (M572): consumed inside their database functions; never passkey-waivable
+  | 'payout_record_sent'
+  | 'payout_cancel_unsent'
+  | 'refund_record_outside'
+  | 'refund_outside_close'
+  | 'refund_debt_approve'
+  | 'payout_release_withheld'
+  | 'debt_writeoff_prepare'
+  | 'debt_writeoff_approve';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

@@ -305,4 +305,20 @@ describe('SEC-005: RLS policy inventory after M439', () => {
   });
 });
 
+// M572: refunds made outside Waaiio are read by the service role and written only by functions.
+describe('SEC-005: outside_refund_events (M572)', () => {
+  it('RLS on with no policy; anon and authenticated have no privilege', () => {
+    expect(runSQL(`SELECT relrowsecurity::text || ',' || (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'outside_refund_events')
+      FROM pg_class WHERE oid = 'public.outside_refund_events'::regclass;`)).toBe('true,0');
+    for (const role of ['anon', 'authenticated']) for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+      expect(runSQL(`SELECT has_table_privilege('${role}', 'public.outside_refund_events', '${p}');`), `${role} ${p}`).toBe('f');
+  });
+
+  it('service_role reads but cannot write', () => {
+    expect(runSQL(`SELECT has_table_privilege('service_role', 'public.outside_refund_events', 'SELECT');`)).toBe('t');
+    for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'])
+      expect(runSQL(`SELECT has_table_privilege('service_role', 'public.outside_refund_events', '${p}');`), p).toBe('f');
+  });
+});
+
 } // end if (TEST_DB)

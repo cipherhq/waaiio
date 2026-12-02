@@ -1,0 +1,1475 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.business_payouts.decision_step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "false",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "8297533d5dfe9297714c79d7fce4b1991c9dba7a34f9ee58a3f8eada63fad6ea",
+   "identity": "column:public.business_payouts.one_sum",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.business_payouts.stopped_by_outside_event_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric"
+   },
+   "after_sha256": "5a7bbb63194de05975f5dd2db43cacb0f2f5807797937f94360e8b17f2ce8826",
+   "identity": "column:public.outside_refund_events.amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.outside_refund_events.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.outside_refund_events.close_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.outside_refund_events.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.outside_refund_events.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.outside_refund_events.decided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.outside_refund_events.decided_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.outside_refund_events.decision_step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.outside_refund_events.gateway",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.outside_refund_events.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.outside_refund_events.matched_refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.outside_refund_events.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.outside_refund_events.provider_refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.outside_refund_events.recorded_refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.outside_refund_events.reported_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.outside_refund_events.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "9a349381b5efba1919868be1a74c6f046a2f22e7d068a81531a7c2f099d471e8",
+   "identity": "column:public.outside_refund_events.taxed",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.outside_refund_events.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text]))",
+    "validated": true
+   },
+   "after_sha256": "12eb3a899ee6f4daa4366d93c922d00ec5210fa6483297c5dd7f64b6bcae31ee",
+   "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (decision_step_up_id)",
+    "validated": true
+   },
+   "after_sha256": "bbb11081917d6f4c26b8f01e6d62f6a632297d3cbffa75143731be300ded5fa7",
+   "identity": "constraint:public.business_payouts.business_payouts_decision_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (stopped_by_outside_event_id) REFERENCES outside_refund_events(id)",
+    "validated": true
+   },
+   "after_sha256": "b394f0a868b12c7b1d03c90cb825308ac251cd61db0a9536d3b3200bbf62bc80",
+   "identity": "constraint:public.business_payouts.business_payouts_stopped_by_outside_event_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (num_nonnulls(stopped_by_refund_id, stopped_by_outside_event_id) <= 1 AND (stopped_by_outside_event_id IS NULL OR status::text = 'rejected'::text))",
+    "validated": true
+   },
+   "after_sha256": "0611a0552a524fd8f36e378c4f08eaf0419dcb64de9e903a2e6dcf3bd87e010c",
+   "identity": "constraint:public.business_payouts.payout_stop_mark_572",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount > 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "b4d1e6437d6753800419e746e452e1be1bce355c3c1bec1cfab444d45f6404f7",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id)",
+    "validated": true
+   },
+   "after_sha256": "1c39889ada11b69df67a135fbcbabd7cc89c6bc3684707fc6c3a519657577eaf",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency ~ '^[A-Z]{3}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eb4d7ed77fab2a534130269f2f79fda4f995fa235ac506a7142e57fc48525f3c",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (decision_step_up_id)",
+    "validated": true
+   },
+   "after_sha256": "bbb11081917d6f4c26b8f01e6d62f6a632297d3cbffa75143731be300ded5fa7",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_decision_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(gateway) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "892e435809592b670f3d51e2cb73f207a6b4ce4619caa87799b9497e1db730f7",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_gateway_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (matched_refund_id) REFERENCES refunds(id)",
+    "validated": true
+   },
+   "after_sha256": "840990a8c81c2eaf74470885054e059de9757768080645e4c16fee8e22500beb",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_matched_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id)",
+    "validated": true
+   },
+   "after_sha256": "f1f939fbf0e40007efb820a48b8967ddc8d10edeff5c5ad6828624efa7bac2b3",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (gateway, provider_refund_id)",
+    "validated": true
+   },
+   "after_sha256": "b4029550b98967f8871f9df92a11a6c292e8e1e95fd63961544be6ce176a7d5d",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_provider_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(provider_refund_id) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "5cb95c968cc1bb7eeb0dd7ad49605ad10a17deb46952db240e2192b1ba4963d1",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_provider_refund_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (recorded_refund_id) REFERENCES refunds(id)",
+    "validated": true
+   },
+   "after_sha256": "f119876f3c2c5fb6ab294b4edd29fe83ee7e67369ec147d947e15665021362e9",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_recorded_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['deferred'::text, 'reported'::text, 'matched'::text, 'recorded'::text, 'closed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "949f91f7456532439cb3c82f3655b891a16988a3a61edbc07ad3e18848cffd23",
+   "identity": "constraint:public.outside_refund_events.outside_refund_events_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['pending'::text, 'provider_pending'::text, 'provider_ambiguous'::text, 'provider_success_unfinalized'::text, 'success'::text, 'failed'::text, 'merchant_obligation'::text, 'merchant_settled'::text, 'admin_resolved'::text, 'awaiting_approval'::text, 'declined'::text]))",
+    "validated": true
+   },
+   "after_sha256": "b32ac5005085d13a381e9238e494ce6e3434ea0e2df8c8c802d505cdcd9635c2",
+   "identity": "constraint:public.refunds.refunds_status_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text, p_attestation boolean",
+    "body_sha256": "f18880c8811f9b155906efe7e2b196944001c31f86c49074bfa462ac34fd28ab",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "213534b047fa25d80ef5dd0289f51908185b6b2c9d15375dcf8011ff2a4697a6",
+   "identity": "function:private.cancel_unsent_payout(p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text, p_attestation boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text",
+    "body_sha256": "4347733bb3a4135b7003901684992fd94e8999cdfa15a334b56e42b4a4d44839",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "19b2d489956450b8a5049a7d6d2eb6a2e0f31b01c4e6fed03bd8b132da92f852",
+   "identity": "function:private.close_outside_refund(p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_step_up_id uuid, p_admin_id uuid, p_session_id text, p_action text, p_target text, p_canonical text",
+    "body_sha256": "474d2897e7449dc1c938c16d6772138768bb348eab6abe40a370e1b8b1ddad63",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "101a8210167b693672fed18a285a009c9c7c7dfbf3b7831c394886d3bfc4a05c",
+   "identity": "function:private.consume_admin_step_up(p_step_up_id uuid, p_admin_id uuid, p_session_id text, p_action text, p_target text, p_canonical text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb",
+    "body_sha256": "d31157067431d560165eac24be77f7d4dd6400177004c4757afb1d76727cd988",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "228f5a8c4fedf8c05f90ef03043c89f1cfa48f86767a1de9657c1a5d560ce076",
+   "identity": "function:private.create_payout(p jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "6b297f2ef8fe87dd7584451969cbf9fd7673329e4a0ea3f1ad0a7a7f7d7feff1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "70dec6fb2670132454405fc0012ed533daadd1efdf4295b0b6feb0d560c32003",
+   "identity": "function:private.match_outside_refund_event()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid",
+    "body_sha256": "33c916920a177e11abcf065d4760378329e032a960f508ff15c1a5e888392db7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "95c81585604059c4ed979016230163c7e3a9a87523cee3c48c2bb57ca94c3029",
+   "identity": "function:private.payment_has_active_refund(p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text, p_payout_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "834283241dfab3f47390da9bd42a8e023a42f0a4f94057cd29eb90ea7d08ffea",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b328b2968e03b13328d23e4a9c0958ceec695a6f148209e0f0f05ec4ea608eda",
+   "identity": "function:private.payout_figures(p_business_id uuid, p_currency text, p_payout_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_provider_refund_id text, p_provider_status text, p_provider_amount numeric",
+    "body_sha256": "2c52350d6b4ec35478306ef8162e0f5c386e96880f8614420feea31dfadb6226",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7b271e5d4dc3fedc2441694d857b932ee1370f7f887e8cb0ad6e415dff27a677",
+   "identity": "function:private.record_outside_refund(p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_provider_refund_id text, p_provider_status text, p_provider_amount numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reference text, p_attestation boolean",
+    "body_sha256": "30baf931b45362b861b5c49e3771a8ee64f716d562d917e85af69ed887f61762",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0ef86d256ac8665ff74ebb1506623977d20a21baf6caab7536addc65dee48759",
+   "identity": "function:private.record_payout_sent(p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reference text, p_attestation boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid",
+    "body_sha256": "1f6f2604002c283336175bb57ce79da77532790ba62d81f003e4c2a79cb16c45",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "53a4578ccad06e261a7c1a7b9db5201b429aafd757b13fa32e8ffd47db615931",
+   "identity": "function:private.rematch_outside_events(p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_gateway text, p_provider_refund_id text, p_payment_id uuid, p_amount numeric",
+    "body_sha256": "320d47b0c97e3dff3dc2346ad871f50a607f867684ec77003022d27e1a34170d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0e1885490be29992c46f1b45125f42394c6ecec96c8bd35f85247b83475d275f",
+   "identity": "function:private.report_outside_refund(p_gateway text, p_provider_refund_id text, p_payment_id uuid, p_amount numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id uuid, p_selection jsonb, p_evidence jsonb, p_operator uuid",
+    "body_sha256": "388196351b1d48773558f34296786c594da0b52a53395f3a5a811ee57122e442",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7c0931479e9084571a10a356127a186bcac36add1c6544314457422f9c8a1f63",
+   "identity": "function:private.resolve_taxed_outside_refund(p_event_id uuid, p_selection jsonb, p_evidence jsonb, p_operator uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text, p_refund_id uuid, p_event_id uuid",
+    "body_sha256": "1c3d5f220fc4bf47b3d53adec15fdd4ae8f1c1db2daf86a52fc980da1bf996c3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c89f7182be77a301980889a6701d26a9e9995ce4916f7ae1cf2dd1eea85428e2",
+   "identity": "function:private.stop_pass(p_business_id uuid, p_currency text, p_refund_id uuid, p_event_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_refund_id uuid, p_cause text, p_figure numeric",
+    "body_sha256": "d4d4a5e1f6a1d48e29a4c3d2aca40b87d89772c92f3d87f5aaa482e3117ed54d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "dc25ceb28a17457fdfd018fd1e578d40a0b4b62207c641e4769d0a8fef477bcd",
+   "identity": "function:private.stop_payout(p_payout_id uuid, p_refund_id uuid, p_cause text, p_figure numeric)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_refund_id uuid, p_event_id uuid, p_cause text, p_figure numeric",
+    "body_sha256": "054ee58a2c1d270fbe31679d3fbc230c2929585ded33976711dcf2a5fc3e4754",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "67eafa13b4373e3182dfff934172eba8a4e52b35b6d27c4fbc59dd5156ca1c5f",
+   "identity": "function:private.stop_payout_any(p_payout_id uuid, p_refund_id uuid, p_event_id uuid, p_cause text, p_figure numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id uuid",
+    "body_sha256": "c863bef9bad5ee4ec08552b60237450f20ae6595a24ebb43c84c48a1656603f5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7ae60d1b9238735d57f76af9e702ffe4be7f71ba33522b47f8ded72013430a7f",
+   "identity": "function:private.stop_payouts_for_event(p_event_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "1ef6f2ae176916f819396c786eb54ed7dadf16b2b8f4a8d3a43a9dbc5f428b2d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d2c33f3b94ad2185f50e27e95e08d479b1b0f19f0f22250033f4f6106c617cd4",
+   "identity": "function:private.stop_payouts_for_refund(p_refund_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid",
+    "body_sha256": "fb5ad56ebfcd3d69a21630945fec9a3f072b25949e0f6b96272a4d6cfb531c5d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "numeric",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "40b01ad2ae1a81827dc09d9484a14e6cee7d44fe320749139c81249f73f4cc06",
+   "identity": "function:private.unconfirmable_shortfall(p_payout_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_business_id uuid, p_amount numeric, p_selection jsonb, p_request_id uuid, p_reason text, p_initiated_by uuid, p_initiated_by_role text",
+    "body_sha256": "2f196765ce50dd184938260d350ed9ac54e871d5f80f1d8de75c4dd3d7809bc0",
+    "config": [
+     "search_path=pg_catalog, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e244fc18f71a47589119b0bb0f63d9440cfb5d321562e133ee2ed7c111e42413",
+   "identity": "function:public.reserve_merchant_tax_refund_980(p_payment_id uuid, p_business_id uuid, p_amount numeric, p_selection jsonb, p_request_id uuid, p_reason text, p_initiated_by uuid, p_initiated_by_role text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text, p_attestation boolean",
+    "body_sha256": "ca7e0e83857330e71123cbf428029ea0b69977f7c04deab3e88288a328fb922d",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6e8ff162b59f38d467fcad73ec09af54b04cf8cc2c8eba287670525430a239de",
+   "identity": "function:public.svc_cancel_unsent_payout(p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text, p_attestation boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text",
+    "body_sha256": "ae41555eb318dc899266c96b6cc8e33acbf0e7857bfc937894c60f374026403c",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b795f90154b98ac3028ca8381d3c2b3e87cb451a0b97d187347cd234e18436e7",
+   "identity": "function:public.svc_close_outside_refund(p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb",
+    "body_sha256": "c4ae49c825fe9ce2ca17732f413f1a00d42faf802b79b8bae6944b585b636d23",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7f7ba5e673e895e8084c5dd9492d2accf9243ca4d9568d618f4137331de75d8a",
+   "identity": "function:public.svc_create_payout(p jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_provider_refund_id text, p_provider_status text, p_provider_amount numeric",
+    "body_sha256": "7506e0cbdb4aca6121e1dec60ee6ab81c2cc771cdce958115bb3d76e3811826d",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0f89b5d4b60e80fc78964a3e4febcf455c4db4ed0cbf900d23cd9df6f49aee7d",
+   "identity": "function:public.svc_record_outside_refund(p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_provider_refund_id text, p_provider_status text, p_provider_amount numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reference text, p_attestation boolean",
+    "body_sha256": "56a31d985109325fc874878896e68e02fede655b168f85eb5258b445ac7c2848",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "74b95b44677b61056a814b904c24f02a1c7111068408dad67b7fd5ad0a1633fa",
+   "identity": "function:public.svc_record_payout_sent(p_payout_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reference text, p_attestation boolean)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid",
+    "body_sha256": "29a155e21eb96f478a0e5ac0a6bb8a2893fbe6ba618adf2bb43af8fa5bdb9a93",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "305f0e6985203b2393dae6d2c40b3121f2555a034b3ce9d011041ba0cb02192c",
+   "identity": "function:public.svc_rematch_outside_events(p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_gateway text, p_provider_refund_id text, p_payment_id uuid, p_amount numeric",
+    "body_sha256": "05b767f4cb7bb8d3f7b341c84f5306d8caf50fd901aeddfb38769537f510f17d",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3678169b25b31a2ee60d76115ad4f1aa4de6422170e01d17c5c6a21f8779379b",
+   "identity": "function:public.svc_report_outside_refund(p_gateway text, p_provider_refund_id text, p_payment_id uuid, p_amount numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX business_payouts_decision_step_up_id_key ON public.business_payouts USING btree (decision_step_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "1f175a07bd2e3e27536da85abd2d2e2a057a1569e215ea84b05575554377d81c",
+   "identity": "index:public.business_payouts.business_payouts_decision_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX outside_refund_events_decision_step_up_id_key ON public.outside_refund_events USING btree (decision_step_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "9feba2f4b329011e27c22fed62845451b98b9d3da3cf1aab1f086606cfb4eec8",
+   "identity": "index:public.outside_refund_events.outside_refund_events_decision_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX outside_refund_events_pkey ON public.outside_refund_events USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "99765acdcff0847c5adffaec828a1c8b6ab295d39a367c546be96f516cca3975",
+   "identity": "index:public.outside_refund_events.outside_refund_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX outside_refund_events_provider_key ON public.outside_refund_events USING btree (gateway, provider_refund_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5475034d4ab5ab8bfb153b18c8de9995f03efc6c5c764670dcff0c746ab9d071",
+   "identity": "index:public.outside_refund_events.outside_refund_events_provider_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX idx_refunds_active_execution ON public.refunds USING btree (payment_id) WHERE (status = ANY (ARRAY['pending'::text, 'provider_pending'::text, 'provider_ambiguous'::text, 'provider_success_unfinalized'::text, 'awaiting_approval'::text]))",
+    "predicate": "(status = ANY (ARRAY['pending'::text, 'provider_pending'::text, 'provider_ambiguous'::text, 'provider_success_unfinalized'::text, 'awaiting_approval'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "6f47b086e4c8dada53c7c94862fb286c6e78b4c25961cd5182c2f4b78b91c002",
+   "identity": "index:public.refunds.idx_refunds_active_execution",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX refunds_provider_refund_id_572 ON public.refunds USING btree (gateway, provider_refund_id) WHERE (provider_refund_id IS NOT NULL)",
+    "predicate": "(provider_refund_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "6efe32ee81d305ad3eee64f16ec95c56404ade0631886a80cd1570c436cc3f4c",
+   "identity": "index:public.refunds.refunds_provider_refund_id_572",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.outside_refund_events",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER match_outside_refund_event_572 AFTER INSERT OR UPDATE OF provider_refund_id ON refunds FOR EACH ROW EXECUTE FUNCTION private.match_outside_refund_event()",
+    "enabled": "O"
+   },
+   "after_sha256": "2743f6cd0269c910b8f2ab213b1df6765d37a7c5dccc18900da2b580f3dba7e9",
+   "identity": "trigger:public.refunds.match_outside_refund_event_572",
+   "operation": "add"
+  }
+ ],
+ "migration": "572_payout_create_and_outside_refunds.sql",
+ "migration_sha256": "a8a940f10fa529738043408b6a41cb4176963703d7db20d21eeac92b9c71dc0c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

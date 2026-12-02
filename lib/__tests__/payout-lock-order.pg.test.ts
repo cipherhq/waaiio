@@ -16,11 +16,29 @@
  * no stale amount is sent, a refusal keeps the stop, and the transfer code is
  * kept whenever the mark changed the row. Then each new writer on its own.
  *
+ * AT-16b (M572), each pair in both orders: the outside-refund match trigger
+ * (inside an in-app refund saving its provider id) against report, record and
+ * close; and the owner-run taxed resolution against record, close and a refund
+ * being sent on the same shop. No race here ends in a deadlock; the trigger
+ * waits only on the event row (it takes no shop lock); the shop-first
+ * functions wait on the shop lock; each outcome is the one the order allows.
+ *
  * Fails, never skips, without a disposable local database.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+
+// AT-16b makes sales through the app's own fee recording (fixtures/refund-fix-world.ts).
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost:1'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
+});
+vi.mock('@/lib/supabase/service', async () => { const { h } = await import('./fixtures/refund-fix-world'); return { createServiceClient: () => h.service }; });
+vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => undefined }));
+vi.mock('@/lib/admin-mfa-transport', () => ({ verifyTotpOnSingleConnection: async () => { throw new Error('not used'); } }));
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
+import { World, hostedGrants, type Sale } from './fixtures/refund-fix-world';
+import { hashOperationParams } from '@/lib/admin-step-up';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the payout lock order tests');
@@ -67,10 +85,10 @@ const settle = (p: Promise<pg.QueryResult>): Promise<Outcome> =>
  * `second`, which must wait on the shop lock (an advisory lock); then A commits
  * and B finishes. Returns both outcomes and what B waited on.
  */
-async function race(first: [string, unknown[]], second: [string, unknown[]]) {
+async function race(first: [string, unknown[]], second: [string, unknown[]], roles: [string, string] = ['service_role', 'service_role']) {
   const a = await pool.connect(), b = await pool.connect();
   try {
-    for (const c of [a, b]) { await c.query('BEGIN'); await c.query('SET LOCAL ROLE service_role'); }
+    for (const [i, c] of [a, b].entries()) { await c.query('BEGIN'); if (roles[i] !== 'owner') await c.query(`SET LOCAL ROLE ${roles[i]}`); }
     const [{ pid }] = (await b.query('SELECT pg_backend_pid() AS pid')).rows;
     const ra = await settle(a.query(...first));
     const pending = settle(b.query(...second));
@@ -314,5 +332,123 @@ describe('S6 writers on their own (service_role through the svc_ wrappers)', () 
         .rejects.toThrow(/permission denied for table business_payouts/);
     }
     expect(await call(`UPDATE public.business_payouts SET notes = 'still writable' WHERE id = $1 RETURNING notes AS r`, [w.payout])).toBe('still writable');
+  });
+});
+
+describe('AT-16b two sessions: outside refund events (M572)', () => {
+  const SESSION = 'session-16b';
+  beforeAll(async () => { await hostedGrants(pool); });
+  const newWorld = async (name: string) => { const w = new World(pool); await w.init(name); return w; };
+  const reportEvent = async (s: Sale, id: string, amount: number) => {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN'); await c.query('SET LOCAL ROLE service_role');
+      const { rows } = await c.query('SELECT public.svc_report_outside_refund($1, $2, $3, $4) AS r', ['paystack', id, s.id, amount]);
+      await c.query('COMMIT'); return rows[0].r.event_id as string;
+    } finally { c.release(); }
+  };
+  const state = async (id: string) => (await q('SELECT state FROM public.outside_refund_events WHERE id = $1', [id]))[0].state;
+  const pendingRefund = async (w: World, s: Sale, amount = 1000) => {
+    const id = randomUUID();
+    await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
+      VALUES ($1::uuid, $2, $3, $4, 'pending', 'paystack', 'partial', $5)`, [id, s.id, w.biz, amount, w.owner]);
+    return id;
+  };
+  const grant = async (w: World, action: string, target: string, params: Record<string, unknown>) =>
+    (await q(`INSERT INTO public.admin_step_up_authorizations (admin_user_id, session_id, action_type, target_id, params_hash, verified_at, expires_at)
+      VALUES ($1, $2, $3, $4, $5, now(), now() + interval '5 minutes') RETURNING id`, [w.owner, SESSION, action, target, hashOperationParams(params)]))[0].id as string;
+  const CLOSE = (w: World, e: string, su: string): [string, unknown[]] =>
+    ['SELECT public.svc_close_outside_refund($1, $2, $3, $4, $5) AS r', [e, w.owner, SESSION, su, 'Not a refund']];
+  const RECORD = (w: World, e: string, su: string, providerId: string, amount: number): [string, unknown[]] =>
+    ['SELECT public.svc_record_outside_refund($1, $2, $3, $4, $5, $6, $7) AS r', [e, w.owner, SESSION, su, providerId, 'succeeded', amount]];
+  const SAVE_ID = (refund: string, providerId: string): [string, unknown[]] =>
+    [`UPDATE public.refunds SET provider_refund_id = $2, status = 'provider_pending' WHERE id = $1 RETURNING id`, [refund, providerId]];
+
+  it('match trigger against close: close first, the trigger waits on the event row and leaves it closed; trigger first, close finds it matched', async () => {
+    for (const closeFirst of [true, false]) {
+      const w = await newWorld('16b-close-' + closeFirst);
+      const s = await w.pay();
+      const e = await reportEvent(s, 'rf_close_' + closeFirst, 5000);
+      const refund = await pendingRefund(w, s);
+      const su = await grant(w, 'refund_outside_close', e, { reason: 'Not a refund' });
+      const r = closeFirst ? await race(CLOSE(w, e, su), SAVE_ID(refund, 'rf_close_' + closeFirst)) : await race(SAVE_ID(refund, 'rf_close_' + closeFirst), CLOSE(w, e, su));
+      noDeadlock(r.a, r.b);
+      expect(r.a.ok && r.b.ok).toBe(true);
+      expect(r.waitedOn).not.toBe('advisory'); // the trigger takes no shop lock; the wait is on the event row
+      expect(await state(e)).toBe(closeFirst ? 'closed' : 'matched');
+      if (!closeFirst) expect((r.b as unknown as { rows: { r: unknown }[] }).rows[0].r).toMatchObject({ status: 'refused', reason: 'not_open' });
+    }
+  });
+
+  it('match trigger against record: record first, the in-app refund cannot take the same provider id; trigger first, record finds it matched', async () => {
+    for (const recordFirst of [true, false]) {
+      const w = await newWorld('16b-record-' + recordFirst);
+      const s = await w.pay();
+      const pid = 'rf_rec_' + recordFirst;
+      const e = await reportEvent(s, pid, 5000);
+      const refund = await pendingRefund(w, s);
+      const su = await grant(w, 'refund_record_outside', e, { amount: '5000.00' });
+      if (recordFirst) {
+        // The in-app refund is created after the record started (otherwise record refuses an active refund).
+        await q(`UPDATE public.refunds SET status = 'failed' WHERE id = $1`, [refund]);
+        const later = randomUUID();
+        const r = await race(RECORD(w, e, su, pid, 5000), [`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, provider_refund_id)
+          VALUES ($1, $2, $3, 1000, 'provider_pending', 'paystack', 'partial', $4, $5)`, [later, s.id, w.biz, w.owner, pid]]);
+        noDeadlock(r.a, r.b);
+        expect(r.a.ok).toBe(true);
+        expect(r.b).toMatchObject({ ok: false, code: '23505' }); // one provider refund id per gateway
+        expect(await state(e)).toBe('recorded');
+      } else {
+        const r = await race(SAVE_ID(refund, pid), RECORD(w, e, su, pid, 5000));
+        noDeadlock(r.a, r.b);
+        expect(r.a.ok && r.b.ok).toBe(true);
+        expect(await state(e)).toBe('matched');
+        expect((r.b as unknown as { rows: { r: unknown }[] }).rows[0].r).toMatchObject({ status: 'refused', reason: 'not_reported' });
+      }
+    }
+  });
+
+  it('match trigger against report: either order, no deadlock; the event is deferred and matched by the re-match', async () => {
+    for (const reportFirst of [true, false]) {
+      const w = await newWorld('16b-report-' + reportFirst);
+      const s = await w.pay();
+      const pid = 'rf_rep_' + reportFirst;
+      const refund = await pendingRefund(w, s);
+      const REPORT: [string, unknown[]] = ['SELECT public.svc_report_outside_refund($1, $2, $3, $4) AS r', ['paystack', pid, s.id, 1000]];
+      const r = reportFirst ? await race(REPORT, SAVE_ID(refund, pid)) : await race(SAVE_ID(refund, pid), REPORT);
+      noDeadlock(r.a, r.b);
+      expect(r.a.ok && r.b.ok).toBe(true);
+      const [{ id }] = await q('SELECT id FROM public.outside_refund_events WHERE provider_refund_id = $1', [pid]);
+      expect(await state(id)).toBe('deferred');
+      const c = await pool.connect();
+      try { await c.query('BEGIN'); await c.query('SET LOCAL ROLE service_role'); await c.query('SELECT public.svc_rematch_outside_events($1)', [s.id]); await c.query('COMMIT'); } finally { c.release(); }
+      expect(await state(id)).toBe('matched');
+    }
+  });
+
+  it('owner-run taxed resolution against record, close and a refund being sent on the same shop: either order, the second waits on the shop lock', async () => {
+    for (const other of ['record', 'close', 'dispatch'] as const) for (const ownerFirst of [true, false]) {
+      const w = await newWorld(`16b-s19-${other}-${ownerFirst}`);
+      const taxed = await w.pay({ taxed: true });
+      const tax = await reportEvent(taxed, `rf_s19_${other}_${ownerFirst}`, taxed.amount);
+      const plain = await w.pay();
+      const RESOLVE: [string, unknown[]] = ['SELECT private.resolve_taxed_outside_refund($1, $2, $3, $4) AS r',
+        [tax, '{"mode":"full"}', JSON.stringify({ provider_refund_id: `rf_s19_${other}_${ownerFirst}`, status: 'succeeded', amount: taxed.amount }), w.owner]];
+      let OTHER: [string, unknown[]];
+      if (other === 'dispatch') {
+        OTHER = DISPATCH(await pendingRefund(w, plain));
+      } else {
+        const pid = `rf_s19_plain_${other}_${ownerFirst}`;
+        const e = await reportEvent(plain, pid, 2000);
+        OTHER = other === 'record'
+          ? RECORD(w, e, await grant(w, 'refund_record_outside', e, { amount: '2000.00' }), pid, 2000)
+          : CLOSE(w, e, await grant(w, 'refund_outside_close', e, { reason: 'Not a refund' }));
+      }
+      const r = ownerFirst ? await race(RESOLVE, OTHER, ['owner', 'service_role']) : await race(OTHER, RESOLVE, ['service_role', 'owner']);
+      noDeadlock(r.a, r.b);
+      expect({ other, ownerFirst, a: r.a.ok, b: r.b.ok }).toEqual({ other, ownerFirst, a: true, b: true });
+      expect(r.waitedOn).toBe('advisory');
+      expect(await state(tax)).toBe('recorded');
+    }
   });
 });
