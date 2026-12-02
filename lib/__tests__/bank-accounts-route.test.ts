@@ -498,6 +498,19 @@ describe('Bank account route: WhatsApp code (Owner 2026-12-02) and notice addres
     expect(mockServiceInsert).not.toHaveBeenCalled();
   });
 
+  it('two devices: a later WhatsApp sign-in on device 2 leaves the confirmation time, so device 1 can still use a code', async () => {
+    // Phone confirmed at first sign-up; device 1 signs in at 10:00; device 2 at 11:00.
+    // Sign-in no longer re-confirms an already-confirmed phone (phone-confirm-once.test.ts),
+    // so phone_confirmed_at stays at the original time.
+    const device1SignedIn = Date.parse('2026-06-01T10:00:00Z');
+    mockGetClaims.mockResolvedValue({ data: { claims: { amr: [{ method: 'otp', timestamp: device1SignedIn / 1000 }] } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, phone_confirmed_at: '2026-01-01T00:00:00Z' } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(201);
+    expect(mockVerifyPhoneOtp).toHaveBeenCalledTimes(1);
+  });
+
   it('when the sign-in time cannot be read, the code is not accepted', async () => {
     mockGetClaims.mockResolvedValue({ data: { claims: {} }, error: null });
     mockGetUser.mockResolvedValue({ data: { user: OWNER } });

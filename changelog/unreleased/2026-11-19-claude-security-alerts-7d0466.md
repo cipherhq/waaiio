@@ -8,7 +8,9 @@
   - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner to confirm it is them, is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
     - Owner 2026-12-02: the main way to confirm is a WhatsApp code to the account's confirmed phone (same check and wording as Settings > change password). The password is the alternative (same re-check).
     - The audit records which way was used.
-    - A WhatsApp code counts only from a phone confirmed no later than the current session's sign-in, compared in whole seconds (the session's sign-in time is in seconds, and a WhatsApp-code sign-in confirms the phone just before its session starts). Otherwise the box asks for the password, with the existing message "Your account has no confirmed WhatsApp number. Use your current password instead."
+    - A WhatsApp code counts only from a phone confirmed no later than the current session's sign-in, compared in whole seconds (the session's sign-in time is in seconds, and a WhatsApp-code sign-in confirms the phone just before its session starts).
+    - WhatsApp-code sign-in (`lib/auth/one-time-signin.ts`, and the older path in `app/api/auth/otp/verify/route.ts`) now confirms the phone only when the account's phone is not already that number, confirmed. Before, every sign-in reset `phone_confirmed_at` to now, so a sign-in on a second device made the first device's session look older than its phone. A new or different number is still set and confirmed, and the older path still sets its temporary password.
+    - Every other reader of `phone_confirmed_at` checks only that it is set, so none relied on it changing at each sign-in: M465 `activate_trial_if_eligible`, `lib/trial-credit/verified-phone.ts`, `lib/auth/two-step-rollout.ts`, `lib/merchant-notifications/agreements.ts`, `lib/auth/signin-pause-notice.ts`, `app/api/account/password`, `app/api/admin/signin-recovery`, `app/api/settings/whatsapp-alerts`, `app/api/trial-credit/status`, the otp/verify account match, and the Settings and bank confirm boxes. Otherwise the box asks for the password, with the existing message "Your account has no confirmed WhatsApp number. Use your current password instead."
     - The confirm box says "We'll email you about this change." only when the merchant has a real, confirmed email (Owner 2026-12-02).
     - `PLACEHOLDER_EMAIL_DOMAIN` now lives in the browser-safe `lib/security/notice-address.ts`, and `lib/auth/signin-pause-notice.ts` re-exports it.
   - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it. Both notices go only to a real, confirmed email address, never to the WhatsApp-sign-in placeholder address.
@@ -23,7 +25,7 @@
   - UI: `components/dashboard/ReAuthModal.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `app/dashboard/settings/tabs/PaymentsTab.tsx`, `admin/src/pages/Login.tsx`.
   - Tests:
     - 6 new files.
-    - Extended: `account-password-route`, `bank-accounts-route`, `session-bind-route` (the route no longer sends the email itself).
+    - Extended: `account-password-route`, `bank-accounts-route`, `session-bind-route` (the route no longer sends the email itself), `otp-verify-captcha`, `otp-verify-confirmed-phone`; new `phone-confirm-once`.
     - Catalogs: `auth-captcha-callsites` and `customer-block-inventory` (new call sites classified).
 - **What it affects:**
   - Merchant Settings: email, two-step and the bank-transfer account form now ask for a password or code where they didn't before.
