@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
+import { noticeEmailFor } from '@/lib/security/notice-address';
 
 /** What the owner gave to confirm it is them; sent to /api/dashboard/bank-account. */
 export type BankChangeConfirmation =
@@ -25,6 +26,8 @@ interface BankChangeConfirmModalProps {
  */
 export function BankChangeConfirmModal({ open, title, onClose, submit }: BankChangeConfirmModalProps) {
   const [confirmedPhone, setConfirmedPhone] = useState('');
+  // The change email goes only to a real, confirmed address (same rule as the server).
+  const [hasNoticeEmail, setHasNoticeEmail] = useState(false);
   const [usePassword, setUsePassword] = useState(false);
   const [password, setPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -43,7 +46,9 @@ export function BankChangeConfirmModal({ open, title, onClose, submit }: BankCha
     // If the lookup fails, the box simply offers the password.
     Promise.resolve().then(() => createClient().auth.getUser()).then(({ data }) => {
       const digits = (data?.user?.phone || '').replace(/\D/g, '');
-      if (active) setConfirmedPhone(digits && data?.user?.phone_confirmed_at ? `+${digits}` : '');
+      if (!active) return;
+      setConfirmedPhone(digits && data?.user?.phone_confirmed_at ? `+${digits}` : '');
+      setHasNoticeEmail(!!noticeEmailFor(data?.user));
     }).catch(() => {});
     return () => { active = false; };
   }, [open]);
@@ -117,8 +122,10 @@ export function BankChangeConfirmModal({ open, title, onClose, submit }: BankCha
         <h2 id="bank-confirm-title" className="text-lg font-semibold text-gray-900 dark:text-white">{title}</h2>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
           {confirmedPhone
-            ? "Customers pay into this account. To confirm it's you, use a WhatsApp code or your current password. We'll email you about this change."
-            : "Customers pay into this account. Enter your password to confirm. We'll email you about this change."}
+            ? "Customers pay into this account. To confirm it's you, use a WhatsApp code or your current password."
+            : 'Customers pay into this account. Enter your password to confirm.'}
+          {/* Owner 2026-12-02: only promise the email when one will be sent. */}
+          {hasNoticeEmail && " We'll email you about this change."}
         </p>
 
         <div className="mt-4">

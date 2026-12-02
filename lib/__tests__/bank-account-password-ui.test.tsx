@@ -12,7 +12,8 @@ import { PaymentsTab } from '@/app/dashboard/settings/tabs/PaymentsTab';
 import type { SettingsTabProps } from '@/app/dashboard/settings/tabs/types';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-const authUser = vi.hoisted(() => ({ current: null as null | { phone: string; phone_confirmed_at: string | null } }));
+type AuthUser = { phone?: string; phone_confirmed_at?: string | null; email?: string; email_confirmed_at?: string | null };
+const authUser = vi.hoisted(() => ({ current: null as null | AuthUser }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
     auth: { getUser: async () => ({ data: { user: authUser.current } }) },
@@ -150,5 +151,23 @@ describe('bank transfer account WhatsApp code (Owner 2026-12-02)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bankPosts()).toHaveLength(0);
+  });
+
+  // Owner 2026-12-02: "We'll email you about this change." only when a real, confirmed email exists.
+  it.each([
+    [{ phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z', email: 'owner@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' },
+      "Customers pay into this account. To confirm it's you, use a WhatsApp code or your current password. We'll email you about this change."],
+    [{ phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z', email: '2348012345678@phone.waaiio.com', email_confirmed_at: '2026-01-01T00:00:00Z' },
+      "Customers pay into this account. To confirm it's you, use a WhatsApp code or your current password."],
+    [{ email: 'owner@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' },
+      "Customers pay into this account. Enter your password to confirm. We'll email you about this change."],
+    [{ email: 'typed@example.com', email_confirmed_at: null },
+      'Customers pay into this account. Enter your password to confirm.'],
+  ] as const)('box text for %j', async (user, expected) => {
+    authUser.current = user;
+    serverWith({ ok: true, status: 201, body: {} });
+    await fillForm();
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByText((_, el) => el?.tagName === 'P' && el.textContent === expected)).toBeTruthy());
   });
 });

@@ -1,4 +1,5 @@
-import { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/auth/signin-pause-notice';
+/** Placeholder address given to accounts created by WhatsApp-code sign-in. Safe for browser code. */
+export const PLACEHOLDER_EMAIL_DOMAIN = '@phone.waaiio.com';
 
 /**
  * The address a security notice may be sent to: a real, confirmed email.
