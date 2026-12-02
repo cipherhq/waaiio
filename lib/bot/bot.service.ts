@@ -64,6 +64,7 @@ import { executeKeywordAction as _executeKeywordAction } from './handlers/keywor
 import { handleChatHandoff as _handleChatHandoff, handleChatStart as _handleChatStart } from './handlers/chat-handoff';
 import { handleCardPinStep as _handleCardPinStep } from './handlers/saved-cards';
 import { STRIPE_PIN_NOT_NOW_PREFIX } from '@/lib/payments/stripe-pin-not-now';
+import { cardPinChatRefused, isAwaitingCardPin, isPhoneBlockedByShop } from './card-pin-guard';
 import { handleRefundRequest as _handleRefundRequest } from './handlers/refund-request';
 import { deriveReentryProvenance } from './reentry-context';
 
@@ -1151,6 +1152,25 @@ export class BotService {
       && this.waMethods.get(preResolvedBusinessId) !== 'shared'
       && await this.answerIfShopMoved(from, preResolvedBusinessId)) return;
 
+    // ── Saved-card PIN questions on the shared number (Owner 2026-12-01) ──
+    // Before anything else reads the message: while a shop's card PIN question is unanswered
+    // and its PIN chat is not the open chat, four digits get Waaiio's reply and are not kept.
+    if (sharedConversation && !preResolvedBusinessId && !_internalProvenance && !_pickerSelection) {
+      const { handleCardPinChat } = await import('./handlers/card-pin-chat');
+      if (await handleCardPinChat({
+        db: this.supabase, from, text, messageType,
+        channelId: sharedConversation.channelId, conversationVersion: sharedConversation.version,
+        session,
+        sendPlatformButtons: (to, body, buttons) => this.sendPlatformButtons(to, body, buttons),
+        sendPlatformText: (to, msg) => this.sendPlatformText(to, msg),
+        bindBusiness: businessId => this.messageSender.bindBusiness?.(businessId),
+        sendShopText: (to, msg) => this.sendText(to, msg),
+        sendShopButtons: async msg => { await this.messageSender.sendButtons(msg); },
+        answerIfShopMoved: businessId => this.answerIfShopMoved(from, businessId),
+        blockedByShop: businessId => cardPinChatRefused(this.supabase, from, businessId),
+      })) return;
+    }
+
     // ── Location pin (#1072 step 2) ──
     // On the shared directory number, outside any business, a pin lists the
     // nearest businesses. Everywhere else it gets the reply it always had.
@@ -1436,8 +1456,8 @@ export class BotService {
         const { tryHandleCustomFlow } = await import('@/lib/bot/custom-flow/engine');
         // F4 PIN-step precedence: a customer typing a card PIN must never
         // have the input consumed or logged by the custom engine.
-        const pinStep = session?.current_step;
-        const isPinStep = pinStep === 'save_card_pin' || pinStep === 'verify_card_pin' || pinStep === 'replace_card_pin';
+        // Also a payment step waiting for a saved card's PIN.
+        const isPinStep = isAwaitingCardPin(session);
         // Exact business-code match (same query as the restart logic below):
         // a code that is also an entry keyword belongs to the platform.
         const isBusinessCode = async (candidate: string): Promise<boolean> => {
@@ -1496,6 +1516,22 @@ export class BotService {
       }
     }
 
+    // Shared number with no shop chat open: the shop's PIN chat is chosen before its PIN
+    // question is asked, so the PIN reaches it (Owner 2026-12-01). Save card taps and typed "save card".
+    const _scChooseChat = sharedConversation && !preResolvedBusinessId && !session?.business_id
+      ? { channelId: sharedConversation.channelId,
+        refused: (businessId: string) => cardPinChatRefused(this.supabase, from, businessId),
+        bind: async (pinSessionId: string) => {
+        const { data, error } = await this.supabase.rpc('select_shared_conversation', {
+          p_phone: from, p_channel_id: sharedConversation!.channelId, p_session_id: pinSessionId,
+          p_expected_version: sharedConversation!.version,
+        });
+        return !error && data === true;
+      }, sendButtons: async (msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => {
+        await this.sendPlatformButtons(msg.to, msg.body, msg.buttons);
+      } }
+      : undefined;
+
     // ── Global "my X" query handlers (location, orders, bookings, receipts, etc.) ──
     const globalResult = await handleGlobalQuery({
       supabase: this.supabase,
@@ -1511,6 +1547,8 @@ export class BotService {
       handleMessage: this.handleMessage.bind(this),
       shopMoved: async shop => !!shop.wa_method && shop.wa_method !== 'shared'
         && (!!sharedConversation || this.inboundChannel?.channel_type === 'shared') && this.answerIfShopMoved(from, shop.id),
+      // Typed "save card" uses only a payment at the shop whose chat is open (Owner 2026-12-01).
+      saveCard: { openBusinessId: session?.business_id || preResolvedBusinessId || null, chooseChat: _scChooseChat },
     });
     if (globalResult.handled) {
       return;
@@ -1665,7 +1703,7 @@ export class BotService {
     // also from a free-text step such as the amount prompt (not from live chat).
     const givingLinkText = parseGivingCategoryPrefill(text);
     const restartCodeText = givingLinkText ? givingLinkText.botCode : text.trim();
-    if ((!isFreeTextStep || (givingLinkText && !isChatStep)) && session && /^[a-z0-9-]{2,30}$/i.test(restartCodeText)) {
+    if ((!isFreeTextStep || (givingLinkText && !isChatStep)) && session && !isAwaitingCardPin(session) && /^[a-z0-9-]{2,30}$/i.test(restartCodeText)) {
       const potentialCode = restartCodeText.toLowerCase();
       const { data: codeMatch } = await this.supabase
         .from('businesses')
@@ -1826,6 +1864,7 @@ export class BotService {
           paymentId,
           (businessId) => this.messageSender.bindBusiness?.(businessId),
           async (msg) => { await this.messageSender.sendButtons(msg); },
+          _scChooseChat,
         );
         return;
       }
@@ -1942,6 +1981,9 @@ export class BotService {
           return profile || null;
         },
         (businessId) => this.messageSender.bindBusiness?.(businessId),
+        // Only a payment at the shop whose chat is open (Owner 2026-12-01).
+        session?.business_id || preResolvedBusinessId || null,
+        _scChooseChat,
       );
       return;
     }
@@ -3965,7 +4007,7 @@ export class BotService {
     // Check if this message is a promo code attempt (keyword mode or bare code mode).
     // Pass effective capabilities from the session — the bot already resolved them,
     // so we avoid a redundant businesses.capabilities DB read here.
-    if (!isChatMode && session.business_id) {
+    if (!isChatMode && session.business_id && !isAwaitingCardPin(session)) {
       const sessionCapabilities = (session.session_data?.capabilities as string[] | undefined) || [];
       // ACC-204 Blocker 1: Read persisted provenance from session creation.
       // Only sessions created from authoritative sources (pre_resolved, dedicated_number, restart)
@@ -4212,7 +4254,8 @@ export class BotService {
       'addon_continue': new Set(['more', 'add more', 'done', 'continue', 'more_addons', 'done_addons']),
       'list_subscriptions': new Set(['back_to_account']),
     };
-    const isFreeTextStepForKeywords = isChatMode || ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'replace_card_pin'].includes(step);
+    const isFreeTextStepForKeywords = isChatMode || ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'select_business_suggestion', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'replace_card_pin'].includes(step)
+      || isAwaitingCardPin(session);
     const stepOwnedSet = STEP_OWNED_INPUTS[step];
     // Bounded ownership: poll_question owns postback/numeric/escape + exact current option text
     const isPollOwned = step === 'poll_question' && (
@@ -4836,10 +4879,11 @@ export class BotService {
     // non-CREATE_NEW actions. "Where is my order?" while booking → order history.
     // Exclude free-text input steps where text should go to the flow validator.
     const casFreeTextSteps = ['collect_name', 'collect_other_name', 'collect_email', 'special_requests', 'review_text', 'enter_amount', 'collect_address', 'queue_collect_name', 'enter_referral_code', 'collect_pickup_address', 'collect_dropoff_address', 'collect_package_description', 'collect_venue', 'enter_promo_code', 'save_card_pin', 'verify_card_pin', 'replace_card_pin'];
-    const isCasExcluded = isChatMode || casFreeTextSteps.includes(step);
+    const awaitingCardPin = isAwaitingCardPin(session);
+    const isCasExcluded = isChatMode || casFreeTextSteps.includes(step) || awaitingCardPin;
     // Typed answers (names, emails, addresses, amounts, notes) go to the step's own validator.
     // The LLM intent fallback (~1 s) cannot add anything there, so those steps use regex only.
-    const skipIntentLLM = casFreeTextSteps.includes(step) || ['edit_name', 'edit_address', 'enter_donor_name', 'waitlist_collect_name', 'collect_guest_names', 'enter_donation_amount', 'collect_design_notes', 'collect_measurements', 'feedback_comment', 'rsvp_dietary', 'airport_pickup_flight'].includes(step);
+    const skipIntentLLM = awaitingCardPin || casFreeTextSteps.includes(step) || ['edit_name', 'edit_address', 'enter_donor_name', 'waitlist_collect_name', 'collect_guest_names', 'enter_donation_amount', 'collect_design_notes', 'collect_measurements', 'feedback_comment', 'rsvp_dietary', 'airport_pickup_flight'].includes(step);
     // Skip AI classification for deterministic postback IDs — these are button/list taps
     // that will be handled by the flow executor's step-specific validate() function
     const isDeterministicPostback = /^(cap_|class_session_|wb_\d|pc_|restart_|rsvp_|accept_quote_|reject_quote_|TK-|go_back_biz|switch_biz|browse_menu|dir_result_\d+|dir_sug_\d+|dir_biz_[0-9a-f-]{36}|dir_cat_[a-z0-9_]{1,40}|dir_categories|dir_find|\d{1,2})$/.test(text)
@@ -4902,7 +4946,7 @@ export class BotService {
     // Runs AFTER specialized handlers / keywords / escape hatches, BEFORE the
     // fallback flow executor path.  Only fires when the business has AI enabled
     // in its conversation config.
-    if (session.business_id && text && !isDeterministicPostback) {
+    if (session.business_id && text && !isDeterministicPostback && !awaitingCardPin) {
       try {
         const convConfig = await loadResumedConvConfig();
         if (convConfig.aiEnabled) {
@@ -5064,7 +5108,7 @@ export class BotService {
 
     // ── Default reply fallback (unified keywords already matched above) ──
     if (session.business_id && (step === 'select_capability' || step === 'greeting')
-      && !isDeterministicPostback && !isMenuSelectionToken(text)) {
+      && !isDeterministicPostback && !isMenuSelectionToken(text) && !awaitingCardPin) {
       try {
         const customConfig = await loadBotCustomConfig(this.supabase, session.business_id);
         if (customConfig.default_reply) {
@@ -5089,7 +5133,8 @@ export class BotService {
     }
 
     // ── Fire message_received rule (non-blocking) ──
-    if (session.business_id) {
+    // Never with a message typed while a saved-card PIN is expected.
+    if (session.business_id && !awaitingCardPin) {
       const sendMsg = async (to: string, txt: string) => {
         await this.messageSender.sendText({ to, text: txt });
       };
@@ -5304,17 +5349,7 @@ export class BotService {
 
   /** A phone this shop blocked (table, plus the legacy metadata list). Blocked customers get no reply. */
   private async isBlockedByShop(from: string, shop: { id: string; metadata?: unknown }): Promise<boolean> {
-    const safeFrom = sanitizeFilterValue(from);
-    const { count } = await this.supabase
-      .from('blocked_phones')
-      .select('id', { count: 'exact', head: true })
-      .eq('business_id', shop.id)
-      .or(`phone.eq.${safeFrom},phone.eq.+${safeFrom}`);
-    if ((count || 0) > 0) return true;
-    // Legacy fallback: check metadata.blocked_phones for businesses not yet migrated
-    const meta = (shop.metadata || {}) as Record<string, unknown>;
-    const legacyBlocked = Array.isArray(meta.blocked_phones) ? meta.blocked_phones as string[] : [];
-    return legacyBlocked.includes(from) || legacyBlocked.includes('+' + from);
+    return isPhoneBlockedByShop(this.supabase, from, shop);
   }
 
   /**
