@@ -4922,7 +4922,7 @@ jobs:
           test -f lib/__tests__/number-change-proof-569-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_m569_test
           npx vitest run lib/__tests__/number-change-proof-569-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=number-change-proof.json
-          node -e "const r=require('./number-change-proof.json');if(r.numTotalTests!==123||r.numPassedTests!==123||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 123 passed, 0 skipped');process.exit(1)}console.log('M569 number change proof: 123 passed, 0 skipped')"
+          node -e "const r=require('./number-change-proof.json');if(r.numTotalTests!==129||r.numPassedTests!==129||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 129 passed, 0 skipped');process.exit(1)}console.log('M569 number change proof: 129 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

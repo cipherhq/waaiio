@@ -752,7 +752,9 @@ describe('the status route', () => {
     m.user = { id: await makeOwner() };
     expect(await ask(c.shop.id)).toMatchObject({ status: 403, body: { code: 'not_owner' } });
     m.user = null;
-    expect((await ask(c.shop.id)).status).toBe(401);
+    const out = await ask(c.shop.id);
+    expect(out).toMatchObject({ status: 401, body: { code: 'session_ended', error: 'Something went wrong. Please try again.' } });
+    expect(JSON.stringify(out.body)).not.toMatch(/Unauthorized/);
     expect(await statusOf(c.id)).toBe('validating');
   });
   it('a request from another site, or without a shop id', async () => {

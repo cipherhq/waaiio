@@ -24,7 +24,8 @@ export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return reply({ error: 'Unauthorized' }, 401);
+    // Signed out meanwhile: the approved "Something went wrong" text (row 11), as the code route does.
+    if (!user) return ownNumberReply('session_ended');
     if (typeof businessId !== 'string' || !UUID.test(businessId)) return reply({ error: 'Invalid request' }, 400);
     const shop = await supabase.from('businesses').select('id').eq('id', businessId).eq('owner_id', user.id).maybeSingle();
     if (shop.error) throw new Error('shop could not be read');
