@@ -20,7 +20,7 @@ const FAKE = `${'sk'}_${'live'}_Q7w9Zx3Kp2Lm8Vt5`;
 const FINGERPRINT = `${'a'}c${'001122334455667788aabbccddeeff00'}112233445566778899aabbccddeeff`;
 const LOCK_LINE = `    "predicted_sha256": "${FINGERPRINT}",\n`;
 
-type Step = { name?: string; uses?: string; with?: unknown; if?: string; env?: Record<string, string>; run?: string };
+type Step = { name?: string; uses?: string; with?: unknown; if?: string; env?: Record<string, string>; run?: string; 'timeout-minutes'?: number };
 type Job = { name: string; 'runs-on': string; steps: Step[] } & Record<string, unknown>;
 const yaml = createRequire(import.meta.url)('js-yaml') as { load: (text: string) => { jobs: Record<string, Job> } };
 const job = yaml.load(readFileSync(CI, 'utf-8')).jobs['secret-scan'];
@@ -143,6 +143,11 @@ describe('secret scan of a pull request: the job', suite, () => {
     expect(job.name).toBe('Secret scanning');
     expect(job.steps.map(s => s.name)).toEqual(['Checkout code', 'Check for secrets in code', step.name]);
     expect(job.steps[0]).toMatchObject({ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0 } });
+    // Exact keys of the scan step: a "continue-on-error" (or any other new key) would switch the
+    // check off while every other assertion stays green.
+    expect(Object.keys(step).sort()).toEqual(['env', 'if', 'name', 'run', 'timeout-minutes']);
+    expect(step).not.toHaveProperty('continue-on-error');
+    expect(step['timeout-minutes']).toBe(10);
     expect(step.if).toBe("github.event_name == 'pull_request'");
     expect(step.env).toEqual({ PR_HEAD_SHA: '${{ github.event.pull_request.head.sha }}' });
     expect(step.run).not.toContain('${{');
