@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
+import { feeRowCurrency, sumByCurrency } from '@/shared/reseller-money';
 
 export async function GET() {
   try {
@@ -30,7 +31,7 @@ export async function GET() {
 
     const suspendedAccounts = (totalAccounts ?? 0) - (activeAccounts ?? 0);
 
-    // Revenue + commission from platform_fees
+    // Revenue + commission from platform_fees: major units, per currency (#1108 follow-up)
     const now = new Date();
     const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
     const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString();
@@ -39,32 +40,32 @@ export async function GET() {
     // All-time totals
     const { data: allTimeFees } = await supabase
       .from('platform_fees')
-      .select('transaction_amount, reseller_commission')
+      .select('transaction_amount, reseller_commission, payments(currency)')
       .eq('reseller_id', reseller.id);
 
-    const totalRevenue = (allTimeFees || []).reduce((sum, f) => sum + (f.transaction_amount || 0), 0);
-    const totalCommission = (allTimeFees || []).reduce((sum, f) => sum + (f.reseller_commission || 0), 0);
+    const totalRevenue = sumByCurrency(allTimeFees || [], feeRowCurrency, f => f.transaction_amount);
+    const totalCommission = sumByCurrency(allTimeFees || [], feeRowCurrency, f => f.reseller_commission);
 
     // This month
     const { data: thisMonthFees } = await supabase
       .from('platform_fees')
-      .select('transaction_amount, reseller_commission')
+      .select('transaction_amount, reseller_commission, payments(currency)')
       .eq('reseller_id', reseller.id)
       .gte('created_at', thisMonthStart);
 
-    const thisMonthRevenue = (thisMonthFees || []).reduce((sum, f) => sum + (f.transaction_amount || 0), 0);
-    const thisMonthCommission = (thisMonthFees || []).reduce((sum, f) => sum + (f.reseller_commission || 0), 0);
+    const thisMonthRevenue = sumByCurrency(thisMonthFees || [], feeRowCurrency, f => f.transaction_amount);
+    const thisMonthCommission = sumByCurrency(thisMonthFees || [], feeRowCurrency, f => f.reseller_commission);
 
     // Last month
     const { data: lastMonthFees } = await supabase
       .from('platform_fees')
-      .select('transaction_amount, reseller_commission')
+      .select('transaction_amount, reseller_commission, payments(currency)')
       .eq('reseller_id', reseller.id)
       .gte('created_at', lastMonthStart)
       .lt('created_at', lastMonthEnd);
 
-    const lastMonthRevenue = (lastMonthFees || []).reduce((sum, f) => sum + (f.transaction_amount || 0), 0);
-    const lastMonthCommission = (lastMonthFees || []).reduce((sum, f) => sum + (f.reseller_commission || 0), 0);
+    const lastMonthRevenue = sumByCurrency(lastMonthFees || [], feeRowCurrency, f => f.transaction_amount);
+    const lastMonthCommission = sumByCurrency(lastMonthFees || [], feeRowCurrency, f => f.reseller_commission);
 
     return NextResponse.json({
       stats: {

@@ -11,9 +11,15 @@ interface ReAuthModalProps {
   description?: string;
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
+  /**
+   * When set, the password (and, in route mode, the bot passes) is sent to
+   * this server action, which checks it and makes the change. Return an
+   * error message to keep the modal open, or null on success.
+   */
+  verifyOnServer?: (password: string, passes: { captchaToken?: string; forwardCaptchaToken?: string }) => Promise<string | null>;
 }
 
-export function ReAuthModal({ open, title, description, onConfirm, onClose }: ReAuthModalProps) {
+export function ReAuthModal({ open, title, description, onConfirm, onClose, verifyOnServer }: ReAuthModalProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [verifying, setVerifying] = useState(false);
@@ -46,6 +52,17 @@ export function ReAuthModal({ open, title, description, onConfirm, onClose }: Re
     }
     setVerifying(true);
     try {
+      if (verifyOnServer) {
+        const [captchaToken, forwardCaptchaToken] = routeMode ? passes.take() : [];
+        const serverError = await verifyOnServer(password, {
+          captchaToken: captchaToken || undefined,
+          forwardCaptchaToken: forwardCaptchaToken || undefined,
+        });
+        if (serverError) { setError(serverError); setVerifying(false); return; }
+        setPassword('');
+        onClose();
+        return;
+      }
       if (routeMode) {
         if (!(await verifyThroughRoute())) { setVerifying(false); return; }
         await onConfirm();

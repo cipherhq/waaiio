@@ -5,14 +5,18 @@ import { logAdminAudit } from '@/lib/admin-audit';
 
 /**
  * POST /api/account/audit
- * Logs user-initiated account changes (password, email, consent) to admin_audit_logs.
- * Called client-side after successful auth mutations.
+ * Logs a user's privacy-preference change (consent) to admin_audit_logs.
+ * Called client-side after the consent save succeeds.
+ *
+ * Security changes (password, email, two-step) are NOT accepted here: their
+ * own server routes (/api/account/password, /email, /mfa) write the audit row,
+ * so it cannot be skipped or forged by the browser.
  *
  * Body: { action: string, details?: Record<string, unknown> }
- * Allowed actions: password_changed, email_changed, consent_updated
+ * Allowed actions: consent_updated
  */
 
-const ALLOWED_ACTIONS = ['password_changed', 'email_changed', 'consent_updated'];
+const ALLOWED_ACTIONS = ['consent_updated'];
 
 export async function POST(request: NextRequest) {
   try {

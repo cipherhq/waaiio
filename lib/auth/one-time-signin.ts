@@ -49,6 +49,15 @@ async function signInAs(service: SupabaseClient, email: string, expectedUserId: 
   return true;
 }
 
+/** True when the auth user's phone is already this number and confirmed. */
+export function phoneAlreadyConfirmed(
+  user: { phone?: string | null; phone_confirmed_at?: string | null } | null | undefined,
+  phone: string,
+): boolean {
+  const digits = (user?.phone || '').replace(/\D/g, '');
+  return !!digits && digits === phone.replace(/\D/g, '') && !!user?.phone_confirmed_at;
+}
+
 export async function oneTimeSignIn(
   service: SupabaseClient,
   input: { existingUserId: string | null; phone: string; phoneEmail: string },
@@ -56,8 +65,13 @@ export async function oneTimeSignIn(
   if (input.existingUserId) {
     const userId = input.existingUserId;
     const failed = { ok: false as const, status: 500, message: 'Authentication failed. Please try again.' };
-    await service.auth.admin.updateUserById(userId, { phone_confirm: true });
-    const { data: userData } = await service.auth.admin.getUserById(userId);
+    let { data: userData } = await service.auth.admin.getUserById(userId);
+    // Confirm the phone only when it isn't already this number, confirmed:
+    // re-confirming would move phone_confirmed_at to now on every sign-in.
+    if (!phoneAlreadyConfirmed(userData?.user, input.phone)) {
+      await service.auth.admin.updateUserById(userId, { phone: input.phone, phone_confirm: true });
+      ({ data: userData } = await service.auth.admin.getUserById(userId));
+    }
     const user = userData?.user;
     // Only a confirmed email is used as it is (a one-time sign-in must never
     // confirm an email nobody proved). As before, an account without a usable
