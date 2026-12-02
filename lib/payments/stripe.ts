@@ -40,6 +40,17 @@ async function stripeRequest(path: string, body: Record<string, string>, idempot
   return payload;
 }
 
+async function createCheckoutSession(params: Record<string, string>, idempotencyKey: string): Promise<Record<string, unknown>> {
+  const data = await stripeRequest('/checkout/sessions', params, idempotencyKey);
+  if ((data?.error as Record<string, unknown> | undefined)?.type !== 'idempotency_error'
+      || !params['payment_intent_data[capture_method]']) return data;
+  // This checkout was opened before capture_method was sent. Same key, same original
+  // parameters: Stripe returns that checkout again, never a second one.
+  const original = { ...params };
+  delete original['payment_intent_data[capture_method]'];
+  return stripeRequest('/checkout/sessions', original, idempotencyKey);
+}
+
 async function stripeGet(path: string): Promise<Record<string, unknown>> {
   const key = getStripeKey();
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
@@ -160,13 +171,17 @@ export class StripeGateway implements PaymentGateway {
           opts.platformFeeAmount ? Math.round(opts.platformFeeAmount * 100) : 0,
         );
         sessionParams['payment_intent_data[transfer_data][destination]'] = opts.stripeAccountId;
+      } else if (!opts.isByo && !opts.connectAccountId) {
+        // Waaiio-held: capture at once, so Stripe's fee is ready when the payment succeeds
+        // (Stripe's default, automatic_async, may report it up to an hour later).
+        sessionParams['payment_intent_data[capture_method]'] = 'automatic';
       }
 
       let sessionData = await observeProvider({
         gateway: 'stripe',
         amount: opts.amount, currency: opts.currency,
         businessId: opts.businessId,
-      }, () => stripeRequest('/checkout/sessions', sessionParams, idempotencyKey));
+      }, () => createCheckoutSession(sessionParams, idempotencyKey));
 
       // Stripe Endive (2026-09-30) removed the legacy Checkout
       // payment_method_types parameter. On a confirmed parameter-scoped HTTP
@@ -187,7 +202,7 @@ export class StripeGateway implements PaymentGateway {
         sessionData = await observeProvider({
           gateway: 'stripe', amount: opts.amount, currency: opts.currency,
           businessId: opts.businessId,
-        }, () => stripeRequest('/checkout/sessions', activeSessionParams, activeIdempotencyKey));
+        }, () => createCheckoutSession(activeSessionParams, activeIdempotencyKey));
       }
 
       // Preserve checkout availability if Stripe explicitly rejects ONLY the
@@ -207,7 +222,7 @@ export class StripeGateway implements PaymentGateway {
         sessionData = await observeProvider({
           gateway: 'stripe', amount: opts.amount, currency: opts.currency,
           businessId: opts.businessId,
-        }, () => stripeRequest('/checkout/sessions', basicCheckoutParams, activeIdempotencyKey + '_without_save_options'));
+        }, () => createCheckoutSession(basicCheckoutParams, activeIdempotencyKey + '_without_save_options'));
       }
 
       if (!sessionData.id || !sessionData.url) {
