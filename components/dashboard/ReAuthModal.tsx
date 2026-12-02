@@ -9,9 +9,15 @@ interface ReAuthModalProps {
   description?: string;
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
+  /**
+   * When set, the password is sent to this server action instead of being
+   * checked in the browser. Return an error message to keep the modal open,
+   * or null on success.
+   */
+  verifyOnServer?: (password: string) => Promise<string | null>;
 }
 
-export function ReAuthModal({ open, title, description, onConfirm, onClose }: ReAuthModalProps) {
+export function ReAuthModal({ open, title, description, onConfirm, onClose, verifyOnServer }: ReAuthModalProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [verifying, setVerifying] = useState(false);
@@ -26,6 +32,17 @@ export function ReAuthModal({ open, title, description, onConfirm, onClose }: Re
     }
     setVerifying(true);
     try {
+      if (verifyOnServer) {
+        const serverError = await verifyOnServer(password);
+        if (serverError) {
+          setError(serverError);
+          setVerifying(false);
+          return;
+        }
+        setPassword('');
+        onClose();
+        return;
+      }
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user?.email) {

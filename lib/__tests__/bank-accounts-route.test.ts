@@ -4,6 +4,8 @@
  * Verifies:
  *  - Non-owner gets 403 on POST, PUT, and DELETE
  *  - Owner write goes through the service client
+ *  - Every change needs the owner's password (checked on the server),
+ *    is audited on the server and emails the owner (last 4 digits only)
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -83,6 +85,10 @@ vi.mock('@/lib/supabase/service', () => ({
               }),
               eq: vi.fn().mockReturnValue({
                 order: vi.fn().mockResolvedValue({ data: [], error: null }),
+                select: vi.fn().mockResolvedValue({
+                  data: [{ id: 'acct-id', account_number: '0987654321', bank_name: 'Owner Bank' }],
+                  error: null,
+                }),
               }),
               neq: vi.fn().mockResolvedValue({ data: null, error: null }),
             }),
@@ -92,6 +98,17 @@ vi.mock('@/lib/supabase/service', () => ({
     },
   })),
 }));
+
+const mockVerifyPassword = vi.fn();
+const mockAudit = vi.fn();
+const mockSendEmail = vi.fn();
+vi.mock('@/lib/security/verify-password', () => ({
+  verifyUserPassword: (...args: unknown[]) => mockVerifyPassword(...args),
+  requestIp: () => '203.0.113.9',
+}));
+vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: (...args: unknown[]) => mockAudit(...args) }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: (...args: unknown[]) => mockSendEmail(...args) }));
+vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: vi.fn(async () => null) }));
 
 vi.mock('@/lib/logger', () => ({
   logger: {
@@ -106,7 +123,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Default: service client select chain returns no row
   mockServiceMaybeSingle.mockResolvedValue({ data: null, error: null });
+  mockVerifyPassword.mockResolvedValue(true);
+  mockAudit.mockResolvedValue({});
+  mockSendEmail.mockResolvedValue({});
 });
+
+const OWNER = { id: OWNER_ID, email: 'owner@example.com' };
 
 // Dynamically import the route handler after mocks are set
 async function importRoute() {
@@ -141,10 +163,10 @@ describe('Bank account route: ownership verification', () => {
   });
 
   it('owner POST goes through service client', async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: OWNER_ID } } });
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
     // Ownership check returns the business
     mockMaybeSingle.mockResolvedValue({
-      data: { id: BIZ_ID, subscription_tier: 'growth', country_code: 'NG' },
+      data: { id: BIZ_ID, name: 'Owner Shop', subscription_tier: 'growth', country_code: 'NG' },
     });
 
     const { POST } = await importRoute();
@@ -155,6 +177,7 @@ describe('Bank account route: ownership verification', () => {
         bank_name: 'Owner Bank',
         account_number: '1234567890',
         account_name: 'Owner Account',
+        password: 'owner-password',
       }),
       headers: { 'Content-Type': 'application/json' },
     });
@@ -220,5 +243,119 @@ describe('Bank account route: ownership verification', () => {
 
     // Service client should NOT have been called for update (soft-delete)
     expect(mockServiceUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('Bank account route: owner password, audit and email', () => {
+  function postReq(extra: Record<string, unknown>) {
+    return new NextRequest('http://localhost/api/dashboard/bank-account', {
+      method: 'POST',
+      body: JSON.stringify({
+        business_id: BIZ_ID,
+        bank_name: 'Owner Bank',
+        account_number: '1234567890',
+        account_name: 'Owner Account',
+        ...extra,
+      }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  beforeEach(() => {
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
+    mockMaybeSingle.mockResolvedValue({
+      data: { id: BIZ_ID, name: 'Owner Shop', subscription_tier: 'growth', country_code: 'NG' },
+    });
+  });
+
+  it('POST without a password is refused and writes nothing', async () => {
+    const { POST } = await importRoute();
+    const res = await POST(postReq({}));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/password required/i);
+    expect(mockVerifyPassword).not.toHaveBeenCalled();
+    expect(mockServiceInsert).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('POST with a wrong password is refused and writes nothing', async () => {
+    mockVerifyPassword.mockResolvedValue(false);
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ password: 'wrong' }));
+    expect(res.status).toBe(403);
+    expect(mockVerifyPassword).toHaveBeenCalledWith('owner@example.com', 'wrong');
+    expect(mockServiceInsert).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it('POST with the password audits on the server and emails the owner with the last 4 digits only', async () => {
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ password: 'owner-password' }));
+    expect(res.status).toBe(201);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      actorId: OWNER_ID,
+      action: 'bank_transfer_account_added',
+      entityType: 'business_bank_account',
+      details: expect.objectContaining({ business_id: BIZ_ID, account_last4: '7890' }),
+    }));
+    expect(JSON.stringify(mockAudit.mock.calls)).not.toContain('1234567890');
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+    const mail = mockSendEmail.mock.calls[0][0];
+    expect(mail.to).toBe('owner@example.com');
+    expect(mail.html).toContain('****7890');
+    expect(mail.html).not.toContain('1234567890');
+  });
+
+  it('PUT with a wrong password is refused before any update', async () => {
+    mockVerifyPassword.mockResolvedValue(false);
+    mockServiceMaybeSingle.mockResolvedValue({ data: { id: 'acct-id', business_id: BIZ_ID } });
+    const { PUT } = await importRoute();
+    const res = await PUT(new NextRequest('http://localhost/api/dashboard/bank-account', {
+      method: 'PUT',
+      body: JSON.stringify({ id: 'acct-id', account_number: '0987654321', password: 'wrong' }),
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    expect(res.status).toBe(403);
+    expect(mockServiceUpdate).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it('PUT with the password updates, audits and emails', async () => {
+    mockServiceMaybeSingle.mockResolvedValue({ data: { id: 'acct-id', business_id: BIZ_ID } });
+    const { PUT } = await importRoute();
+    const res = await PUT(new NextRequest('http://localhost/api/dashboard/bank-account', {
+      method: 'PUT',
+      body: JSON.stringify({ id: 'acct-id', account_number: '0987654321', password: 'owner-password' }),
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    expect(res.status).toBe(200);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'bank_transfer_account_updated',
+      details: expect.objectContaining({ account_last4: '4321' }),
+    }));
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('DELETE needs the password, then audits and emails', async () => {
+    const { DELETE: deleteFn } = await importRoute();
+    const url = `http://localhost/api/dashboard/bank-account?id=acct-id&business_id=${BIZ_ID}`;
+
+    const refused = await deleteFn(new NextRequest(url, { method: 'DELETE' }));
+    expect(refused.status).toBe(403);
+    expect(mockServiceUpdate).not.toHaveBeenCalled();
+
+    const ok = await deleteFn(new NextRequest(url, {
+      method: 'DELETE',
+      body: JSON.stringify({ password: 'owner-password' }),
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    expect(ok.status).toBe(200);
+    expect(mockServiceUpdate).toHaveBeenCalledWith({ is_active: false, is_default: false });
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'bank_transfer_account_removed',
+      details: expect.objectContaining({ account_last4: '4321' }),
+    }));
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
   });
 });

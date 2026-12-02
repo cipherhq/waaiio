@@ -1,6 +1,11 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { createSecurityEvent } from './create-security-event';
+import { sendEmail } from '@/lib/email/client';
+import { newDeviceSignInEmail } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
+
+/** How far back a device counts as "seen before" for the sign-in email. */
+const KNOWN_DEVICE_WINDOW_DAYS = 90;
 
 /**
  * Hash a string using SHA-256 (for storage).
@@ -11,24 +16,59 @@ async function sha256(input: string): Promise<string> {
   return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * Browser updates change the version numbers in the user agent every few
+ * weeks. Dropping the numbers keeps "same browser on same device" stable,
+ * so an update alone does not look like a new device.
+ */
+export function normalizeUserAgent(userAgent: string): string {
+  return userAgent.replace(/\d+([._]\d+)*/g, '').replace(/\s+/g, ' ').trim();
+}
+
 interface BindSessionParams {
   userId: string;
   sessionId: string;
   ip: string;
   userAgent: string;
   country?: string;
+  /** Sign-in email address, when the caller already has it. */
+  email?: string | null;
+  /** Event type to record when the device is new (admin sign-ins use their own). */
+  newDeviceEventType?: string;
+}
+
+export interface BindSessionResult {
+  newDevice: boolean;
 }
 
 /**
  * Record a login session and check for suspicious activity.
- * Called after successful authentication (email login or OTP verify).
+ * Called after successful authentication (email login, OTP verify, admin console).
+ * Emails the user only when the sign-in comes from a device not seen in the
+ * last 90 days; a first-ever sign-in is not emailed.
  */
-export async function bindSession(params: BindSessionParams): Promise<void> {
+export async function bindSession(params: BindSessionParams): Promise<BindSessionResult> {
   const { userId, sessionId, ip, userAgent, country } = params;
+  let newDevice = false;
 
   try {
     const supabase = createServiceClient();
-    const uaHash = await sha256(userAgent);
+    // Stored hash ignores version numbers. Rows written before this change
+    // hold the raw hash, so both are accepted as "known".
+    const uaHash = await sha256(normalizeUserAgent(userAgent));
+    const rawUaHash = await sha256(userAgent);
+
+    // 0. Has this user signed in from this device before? (checked before the
+    //    new row is written so the current sign-in never counts itself)
+    const since = new Date(Date.now() - KNOWN_DEVICE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { data: history } = await supabase
+      .from('security_sessions')
+      .select('user_agent_hash')
+      .eq('user_id', userId)
+      .gte('created_at', since)
+      .limit(500);
+    newDevice = !!history && history.length > 0
+      && !history.some(h => h.user_agent_hash === uaHash || h.user_agent_hash === rawUaHash);
 
     // 1. Insert or update session record
     await supabase
@@ -62,7 +102,7 @@ export async function bindSession(params: BindSessionParams): Promise<void> {
     const knownUAs = new Set(previousSessions?.map(s => s.user_agent_hash) || []);
 
     // If user has previous sessions and this IP+UA combo is new, flag it
-    if (previousSessions && previousSessions.length > 0 && !knownIPs.has(ip) && !knownUAs.has(uaHash)) {
+    if (previousSessions && previousSessions.length > 0 && !knownIPs.has(ip) && !knownUAs.has(uaHash) && !knownUAs.has(rawUaHash)) {
       // Look up user's business for the alert
       const businessId = await getUserBusinessId(supabase, userId);
 
@@ -106,9 +146,56 @@ export async function bindSession(params: BindSessionParams): Promise<void> {
         });
       }
     }
+
+    // 5. New device: record it and tell the account holder.
+    if (newDevice) {
+      await createSecurityEvent({
+        userId,
+        eventType: params.newDeviceEventType || 'security.new_device_sign_in',
+        severity: 'info',
+        ip,
+        userAgent,
+        metadata: { country, session_id: sessionId },
+      });
+      await sendNewDeviceEmail(supabase, params);
+    }
   } catch (err) {
     // Non-blocking — don't fail the login
     logger.error('[SECURITY] Session bind error:', err);
+  }
+  return { newDevice };
+}
+
+async function sendNewDeviceEmail(
+  supabase: ReturnType<typeof createServiceClient>,
+  params: BindSessionParams,
+): Promise<void> {
+  try {
+    let email = params.email || null;
+    if (!email) {
+      const { data } = await supabase.auth.admin.getUserById(params.userId);
+      email = data?.user?.email || null;
+    }
+    if (!email) return;
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('first_name')
+      .eq('id', params.userId)
+      .maybeSingle();
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
+    const mail = newDeviceSignInEmail({
+      name: profile?.first_name || 'there',
+      time: new Date().toUTCString(),
+      ip: params.ip,
+      device: /Mobile|Android|iPhone/i.test(params.userAgent) ? 'Mobile device' : 'Desktop/Laptop',
+      location: params.country || 'Unknown location',
+      resetUrl: `${appUrl}/forgot-password`,
+    });
+    await sendEmail({ to: email, subject: mail.subject, html: mail.html });
+  } catch (err) {
+    logger.error('[SECURITY] New-device email error:', err);
   }
 }
 

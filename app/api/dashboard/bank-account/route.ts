@@ -2,6 +2,55 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
+import { logAdminAudit } from '@/lib/admin-audit';
+import { sendEmail } from '@/lib/email/client';
+import { bankTransferAccountChangedEmail } from '@/lib/email/templates';
+import { verifyUserPassword, requestIp } from '@/lib/security/verify-password';
+import { rateLimitResponseAsync } from '@/lib/rate-limit';
+
+/**
+ * Customers pay into these accounts, so every change needs the owner's
+ * password (checked here), is audited here, and emails the owner.
+ * Returns an error response, or null when the password is correct.
+ */
+async function requireOwnerPassword(
+  user: { id: string; email?: string | null },
+  password: unknown,
+): Promise<Response | null> {
+  const limited = await rateLimitResponseAsync(`bank-account-password:${user.id}`, 10, 15 * 60 * 1000);
+  if (limited) return limited;
+  if (typeof password !== 'string' || !password) {
+    return NextResponse.json({ error: 'Password required for bank account changes' }, { status: 403 });
+  }
+  if (!user.email || !(await verifyUserPassword(user.email, password))) {
+    return NextResponse.json({ error: 'Incorrect password' }, { status: 403 });
+  }
+  return null;
+}
+
+async function recordBankAccountChange(
+  request: NextRequest,
+  user: { id: string; email?: string | null },
+  business: { id: string; name?: string | null },
+  change: 'added' | 'updated' | 'removed',
+  account: { account_number?: string | null; bank_name?: string | null } | null,
+  accountId: string,
+): Promise<void> {
+  const last4 = account?.account_number ? String(account.account_number).slice(-4) : null;
+  await logAdminAudit({
+    actorId: user.id,
+    action: `bank_transfer_account_${change}`,
+    entityType: 'business_bank_account',
+    entityId: accountId,
+    details: { business_id: business.id, account_last4: last4, bank_name: account?.bank_name ?? null },
+    ipAddress: requestIp(request),
+  });
+  if (user.email) {
+    const mail = bankTransferAccountChangedEmail(business.name || 'your business', change, last4);
+    sendEmail({ to: user.email, subject: mail.subject, html: mail.html })
+      .catch(err => logger.error('[BANK_ACCOUNT] Owner notification email error:', err));
+  }
+}
 
 /**
  * GET /api/dashboard/bank-account?business_id=xxx
@@ -62,7 +111,7 @@ export async function POST(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { business_id, bank_name, account_number, account_name, bank_code } = body;
+    const { business_id, bank_name, account_number, account_name, bank_code, password } = body;
 
     if (!business_id) {
       return NextResponse.json({ error: 'business_id is required' }, { status: 400 });
@@ -71,7 +120,7 @@ export async function POST(request: NextRequest) {
     // Verify ownership and get tier
     const { data: business } = await supabase
       .from('businesses')
-      .select('id, subscription_tier, country_code')
+      .select('id, name, subscription_tier, country_code')
       .eq('id', business_id)
       .eq('owner_id', user.id)
       .maybeSingle();
@@ -114,6 +163,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: errors.join('; ') }, { status: 400 });
     }
 
+    const passwordFailure = await requireOwnerPassword(user, password);
+    if (passwordFailure) return passwordFailure;
+
     const service = createServiceClient();
 
     // Check if this is the first account (set as default)
@@ -144,6 +196,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to add bank account' }, { status: 500 });
     }
 
+    await recordBankAccountChange(request, user, business, 'added', account, account.id);
+
     return NextResponse.json({ account }, { status: 201 });
   } catch (err) {
     logger.error('[BANK_ACCOUNT] POST error:', err);
@@ -162,7 +216,7 @@ export async function PUT(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { id, bank_name, account_number, account_name, bank_code, is_default } = body;
+    const { id, bank_name, account_number, account_name, bank_code, is_default, password } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });
@@ -185,7 +239,7 @@ export async function PUT(request: NextRequest) {
     // Verify ownership
     const { data: business } = await supabase
       .from('businesses')
-      .select('id, country_code')
+      .select('id, name, country_code')
       .eq('id', existing.business_id)
       .eq('owner_id', user.id)
       .maybeSingle();
@@ -215,6 +269,9 @@ export async function PUT(request: NextRequest) {
     if (errors.length > 0) {
       return NextResponse.json({ error: errors.join('; ') }, { status: 400 });
     }
+
+    const passwordFailure = await requireOwnerPassword(user, password);
+    if (passwordFailure) return passwordFailure;
 
     // If setting is_default=true, unset other defaults for this business
     if (is_default === true) {
@@ -250,6 +307,8 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to update bank account' }, { status: 500 });
     }
 
+    await recordBankAccountChange(request, user, business, 'updated', updated, id);
+
     return NextResponse.json({ account: updated });
   } catch (err) {
     logger.error('[BANK_ACCOUNT] PUT error:', err);
@@ -259,6 +318,7 @@ export async function PUT(request: NextRequest) {
 
 /**
  * DELETE /api/dashboard/bank-account?id=xxx&business_id=xxx
+ * Body: { password }
  * Soft-delete (deactivate) a bank account.
  */
 export async function DELETE(request: NextRequest) {
@@ -277,7 +337,7 @@ export async function DELETE(request: NextRequest) {
     // Verify ownership
     const { data: business } = await supabase
       .from('businesses')
-      .select('id')
+      .select('id, name')
       .eq('id', businessId)
       .eq('owner_id', user.id)
       .maybeSingle();
@@ -286,16 +346,25 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Business not found or access denied' }, { status: 403 });
     }
 
+    const body = await request.json().catch(() => ({})) as { password?: unknown };
+    const passwordFailure = await requireOwnerPassword(user, body?.password);
+    if (passwordFailure) return passwordFailure;
+
     const service = createServiceClient();
-    const { error: updateError } = await service
+    const { data: removed, error: updateError } = await service
       .from('business_bank_accounts')
       .update({ is_active: false, is_default: false })
       .eq('id', accountId)
-      .eq('business_id', businessId);
+      .eq('business_id', businessId)
+      .select('id, account_number, bank_name');
 
     if (updateError) {
       logger.error('[BANK_ACCOUNT] DELETE error:', updateError.message);
       return NextResponse.json({ error: 'Failed to deactivate bank account' }, { status: 500 });
+    }
+
+    if (removed && removed.length > 0) {
+      await recordBankAccountChange(request, user, business, 'removed', removed[0], accountId);
     }
 
     return NextResponse.json({ success: true });
