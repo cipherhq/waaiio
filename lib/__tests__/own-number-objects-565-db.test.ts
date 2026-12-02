@@ -24,7 +24,10 @@ const BODY = {
   staging: readFileSync('lib/__tests__/fixtures/staging-promote-channel-candidate.sql', 'utf8'),
 };
 const CATALOG_QUERY = readFileSync('scripts/release-v3/catalog-v3.sql', 'utf8');
-const ROLLBACK = readFileSync('docs/ops/565-own-number-objects-rollback.sql', 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
+const rollbackFile = (name: string) => readFileSync(`docs/ops/${name}`, 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
+const ROLLBACK = rollbackFile('565-own-number-objects-rollback.sql');
+/** Later migrations that use these objects are rolled back first. */
+const LATER_ROLLBACKS = rollbackFile('568-own-number-step-up-rollback.sql');
 const DELTA = JSON.parse(readFileSync('supabase/catalog-deltas/565_own_number_objects.json', 'utf8'));
 
 const PROMOTE = 'function:public.promote_channel_candidate(p_candidate_id uuid, p_business_id uuid)';
@@ -933,6 +936,7 @@ describe.each(['production', 'staging'] as const)('M565 on a %s-like database', 
     it('removes everything when nothing was used', async () => {
       await tx(async c => {
         await c.query(`SELECT private.own_number_set_mode('off', 'test', 'rollback'); DELETE FROM own_number_audit; DELETE FROM own_number_retirements; DELETE FROM own_number_attempts`);
+        await c.query(LATER_ROLLBACKS);
         await c.query(ROLLBACK);
         expect((await c.query(`SELECT (SELECT count(*) FROM pg_class WHERE relname LIKE 'own\\_number\\_%') + (SELECT count(*) FROM pg_proc WHERE proname LIKE 'own\\_number\\_%') AS n`)).rows[0].n).toBe('0');
       }, undefined, false);
