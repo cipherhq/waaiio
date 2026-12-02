@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
+import { type CurrencyTotals, feeRowCurrency, sumByCurrency, totalsSortKey } from '@/shared/reseller-money';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +31,7 @@ export async function GET() {
     // Fetch all platform_fees for this reseller
     const { data: fees } = await supabase
       .from('platform_fees')
-      .select('business_id, transaction_amount, reseller_commission, created_at')
+      .select('business_id, transaction_amount, reseller_commission, created_at, payments(currency)')
       .eq('reseller_id', reseller.id);
 
     const allFees = fees || [];
@@ -59,18 +60,19 @@ export async function GET() {
       }
     }
 
-    // Build fee aggregates per business
-    const feesByBusiness: Record<string, { revenue: number; commission: number; lastActivity: string | null }> = {};
+    // Build fee aggregates per business. Amounts are major units, totalled per
+    // currency and never summed across currencies (#1108 follow-up).
+    type Fee = (typeof allFees)[number];
+    const revenueOf = (rows: Fee[]): CurrencyTotals => sumByCurrency(rows, feeRowCurrency, (f) => f.transaction_amount);
+    const commissionOf = (rows: Fee[]): CurrencyTotals => sumByCurrency(rows, feeRowCurrency, (f) => f.reseller_commission);
+    const feeRowsByBusiness: Record<string, Fee[]> = {};
+    const lastActivityByBusiness: Record<string, string> = {};
     for (const fee of allFees) {
       const bid = fee.business_id;
       if (!bid) continue;
-      if (!feesByBusiness[bid]) {
-        feesByBusiness[bid] = { revenue: 0, commission: 0, lastActivity: null };
-      }
-      feesByBusiness[bid].revenue += fee.transaction_amount || 0;
-      feesByBusiness[bid].commission += fee.reseller_commission || 0;
-      if (!feesByBusiness[bid].lastActivity || fee.created_at > feesByBusiness[bid].lastActivity!) {
-        feesByBusiness[bid].lastActivity = fee.created_at;
+      (feeRowsByBusiness[bid] ||= []).push(fee);
+      if (!lastActivityByBusiness[bid] || fee.created_at > lastActivityByBusiness[bid]) {
+        lastActivityByBusiness[bid] = fee.created_at;
       }
     }
 
@@ -80,16 +82,16 @@ export async function GET() {
       name: biz.name,
       category: biz.category,
       status: biz.status,
-      total_revenue: feesByBusiness[biz.id]?.revenue ?? 0,
+      total_revenue: revenueOf(feeRowsByBusiness[biz.id] || []),
       total_bookings: bookingCounts[biz.id] ?? 0,
       total_orders: orderCounts[biz.id] ?? 0,
-      commission_generated: feesByBusiness[biz.id]?.commission ?? 0,
-      last_activity: feesByBusiness[biz.id]?.lastActivity ?? null,
+      commission_generated: commissionOf(feeRowsByBusiness[biz.id] || []),
+      last_activity: lastActivityByBusiness[biz.id] ?? null,
     }));
 
     // Monthly trend (last 6 months)
     const now = new Date();
-    const monthlyTrend: { month: string; revenue: number; commission: number; new_accounts: number }[] = [];
+    const monthlyTrend: { month: string; revenue: CurrencyTotals; commission: CurrencyTotals; new_accounts: number }[] = [];
 
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -97,15 +99,12 @@ export async function GET() {
       const monthStart = new Date(d.getFullYear(), d.getMonth(), 1);
       const monthEnd = new Date(d.getFullYear(), d.getMonth() + 1, 1);
 
-      let revenue = 0;
-      let commission = 0;
-      for (const fee of allFees) {
+      const monthFees = allFees.filter((fee) => {
         const feeDate = new Date(fee.created_at);
-        if (feeDate >= monthStart && feeDate < monthEnd) {
-          revenue += fee.transaction_amount || 0;
-          commission += fee.reseller_commission || 0;
-        }
-      }
+        return feeDate >= monthStart && feeDate < monthEnd;
+      });
+      const revenue = revenueOf(monthFees);
+      const commission = commissionOf(monthFees);
 
       let newAccounts = 0;
       for (const biz of accountList) {
@@ -118,9 +117,10 @@ export async function GET() {
       monthlyTrend.push({ month: monthStr, revenue, commission, new_accounts: newAccounts });
     }
 
-    // Top 5 accounts by revenue
+    // Top 5 accounts by revenue. Accounts group by currency first, so amounts in
+    // different currencies are never ranked against each other as one unit.
     const topAccounts = [...accounts]
-      .sort((a, b) => b.total_revenue - a.total_revenue)
+      .sort((a, b) => totalsSortKey(b.total_revenue).localeCompare(totalsSortKey(a.total_revenue)))
       .slice(0, 5)
       .map((a) => ({ id: a.id, name: a.name, revenue: a.total_revenue }));
 

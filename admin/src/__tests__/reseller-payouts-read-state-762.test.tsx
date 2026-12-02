@@ -27,7 +27,7 @@ vi.mock('@/lib/supabase', () => ({
 // The real useStepUp and StepUpDialog run; only network/session boundaries are synthetic.
 const row = { id: 'p1', reseller_id: 'r1', company_name: 'Alpha', period_start: '2026-01-01',
   period_end: '2026-02-01', gross_commission: 10000, holdback: 1000, deductions: 0,
-  net_amount: 9000, status: 'pending', notes: null, created_at: '2026-02-01',
+  net_amount: 9000, currency: 'USD', status: 'pending', notes: null, created_at: '2026-02-01',
   approved_by: null, paid_at: null };
 const selectors = [{ id: 'r1', company_name: 'Alpha', commission_percentage: 10, created_at: '2020-01-01' },
   { id: 'r2', company_name: 'Beta', commission_percentage: 10, created_at: '2020-01-01' }];
@@ -69,7 +69,7 @@ beforeEach(() => {
   m.getSession.mockImplementation(async () => session());
   m.setSession.mockImplementation(async () => { m.rotated = true; return { error: null }; });
   m.selectors.mockResolvedValue({ data: selectors, error: null });
-  m.fees.mockResolvedValue({ data: [{ reseller_commission: 10000 }], error: null });
+  m.fees.mockResolvedValue({ data: [{ reseller_commission: 10000, payments: { currency: 'USD' } }], error: null });
   m.fetch.mockImplementation(network);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -151,7 +151,7 @@ describe('Payout read truthfulness and current authorization', () => {
     } else fireEvent.change(screen.getByLabelText(change === 'reseller' ? 'Reseller' : change === 'start' ? 'Period Start' : 'Period End'), {
       target: { value: change === 'reseller' ? 'r2' : change === 'start' ? '2026-01-02' : '2026-02-02' },
     });
-    await act(async () => pending.resolve({ data: [{ reseller_commission: 99999 }], error: null }));
+    await act(async () => pending.resolve({ data: [{ reseller_commission: 99999, payments: { currency: 'USD' } }], error: null }));
     expect(screen.queryByRole('button', { name: /Create Payout/ })).not.toBeInTheDocument();
     expect(mutations()).toHaveLength(0);
   });

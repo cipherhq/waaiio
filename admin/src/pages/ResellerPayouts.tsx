@@ -8,6 +8,10 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { SummaryCard } from '@/components/SummaryCard';
 import { fmtDate, fmtCurrency } from '@/lib/formatters';
+import {
+  type CurrencyTotals, UNKNOWN_CURRENCY, feeRowCurrency, formatTotals, normalizeCurrency,
+  sumByCurrency, totalsEntries,
+} from '@shared/reseller-money';
 import { Wallet, Plus, Search, AlertCircle, CheckCircle, XCircle, DollarSign, FileText } from 'lucide-react';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
@@ -29,6 +33,7 @@ interface Payout {
   holdback: number;
   deductions: number;
   net_amount: number;
+  currency: string;
   status: string;
   notes: string | null;
   created_at: string;
@@ -39,6 +44,13 @@ interface Payout {
 }
 
 const PER_PAGE = 20;
+
+// Payout and commission amounts are stored in major units (#1108 follow-up);
+// fmtCurrency formats major units directly, in each row's own currency.
+function fmtMoney(amount: number, currency: string): string {
+  return currency === UNKNOWN_CURRENCY ? `${Number(amount).toFixed(2)} (currency unknown)` : fmtCurrency(Number(amount), currency);
+}
+const fmtTotals = (t: CurrencyTotals) => formatTotals(t, fmtMoney);
 
 async function getAccessToken(): Promise<string | null> {
   const { data, error } = await supabase.auth.getSession();
@@ -77,7 +89,7 @@ export default function ResellerPayouts() {
   const [genHoldbackPct, setGenHoldbackPct] = useState('10');
   const [genDeductions, setGenDeductions] = useState('0');
   const [genNotes, setGenNotes] = useState('');
-  const [genGrossCommission, setGenGrossCommission] = useState<number | null>(null);
+  const [genGrossCommission, setGenGrossCommission] = useState<CurrencyTotals | null>(null);
   const [genCalculating, setGenCalculating] = useState(false);
   const [genSaving, setGenSaving] = useState(false);
   const [genError, setGenError] = useState('');
@@ -132,9 +144,10 @@ export default function ResellerPayouts() {
   }
 
   // Summary stats
-  const totalPending = payouts.filter(p => p.status === 'pending').reduce((sum, p) => sum + p.net_amount, 0);
-  const totalApproved = payouts.filter(p => p.status === 'approved').reduce((sum, p) => sum + p.net_amount, 0);
-  const totalPaid = payouts.filter(p => p.status === 'paid').reduce((sum, p) => sum + p.net_amount, 0);
+  const netByStatus = (status: string) => sumByCurrency(payouts.filter(p => p.status === status), p => p.currency, p => p.net_amount);
+  const totalPending = netByStatus('pending');
+  const totalApproved = netByStatus('approved');
+  const totalPaid = netByStatus('paid');
   const totalPayouts = payouts.length;
 
   useEffect(() => {
@@ -226,13 +239,13 @@ export default function ResellerPayouts() {
       // Matches server-side semantics: fee at period_end belongs to NEXT period
       const { data: feeRows, error } = await adminDb
         .from('platform_fees')
-        .select('reseller_commission')
+        .select('reseller_commission, payments(currency)')
         .eq('reseller_id', genResellerId)
         .gte('created_at', genPeriodStart)
         .lt('created_at', genPeriodEnd);
 
       if (error || !Array.isArray(feeRows)) throw new Error('Preview unavailable');
-      const total = (feeRows || []).reduce((sum, f) => sum + (f.reseller_commission || 0), 0);
+      const total = sumByCurrency(feeRows, feeRowCurrency, f => f.reseller_commission);
       if (generation === previewGeneration.current && context === contextGeneration.current && modalOpen.current) {
         previewReady.current = true;
         setGenGrossCommission(total);
@@ -428,8 +441,14 @@ export default function ResellerPayouts() {
   // Computed net for generate modal preview (non-authoritative — server calculates final)
   const genHoldbackVal = parseFloat(genHoldbackPct) || 0;
   const genDeductionsVal = parseFloat(genDeductions) || 0;
-  const genHoldbackAmount = genGrossCommission !== null ? Math.round(genGrossCommission * genHoldbackVal / 100) : 0;
-  const genNetAmount = genGrossCommission !== null ? Math.max(0, genGrossCommission - genHoldbackAmount - genDeductionsVal) : 0;
+  // A payout is in one currency. A period whose commission spans several currencies
+  // (or has a fee of unknown currency) is shown per currency and cannot be created.
+  const genEntries = genGrossCommission !== null ? totalsEntries(genGrossCommission) : [];
+  const genMixedCurrency = genEntries.length > 1 || genEntries.some(([code]) => code === UNKNOWN_CURRENCY);
+  const genCurrency = genEntries.length === 1 && !genMixedCurrency ? genEntries[0][0] : null;
+  const genGrossAmount = genCurrency ? genEntries[0][1] : 0;
+  const genHoldbackAmount = genCurrency ? Math.round(genGrossAmount * genHoldbackVal / 100) : 0;
+  const genNetAmount = genCurrency ? Math.max(0, genGrossAmount - genHoldbackAmount - genDeductionsVal) : 0;
 
   // Filtering
   const filtered = payouts.filter(p => {
@@ -445,10 +464,11 @@ export default function ResellerPayouts() {
   const { sorted, sortProps } = useTableSort(filtered, {
     reseller: p => p.company_name,
     period: p => sortTime(p.period_start),
-    gross: p => p.gross_commission,
-    holdback: p => p.holdback,
-    deductions: p => p.deductions,
-    net: p => p.net_amount,
+    // Group by currency first so amounts in different currencies are not ranked as one unit
+    gross: p => `${normalizeCurrency(p.currency)}:${String(Math.round(p.gross_commission * 100)).padStart(16, '0')}`,
+    holdback: p => `${normalizeCurrency(p.currency)}:${String(Math.round(p.holdback * 100)).padStart(16, '0')}`,
+    deductions: p => `${normalizeCurrency(p.currency)}:${String(Math.round(p.deductions * 100)).padStart(16, '0')}`,
+    net: p => `${normalizeCurrency(p.currency)}:${String(Math.round(p.net_amount * 100)).padStart(16, '0')}`,
     status: p => p.status,
     created: p => sortTime(p.created_at),
   }, { onSortChange: () => setPage(1) });
@@ -480,9 +500,9 @@ export default function ResellerPayouts() {
       {!loading && !loadError && (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SummaryCard label="Total Payouts" value={totalPayouts} icon={FileText} color="blue" />
-        <SummaryCard label="Pending" value={fmtCurrency(totalPending / 100, 'USD')} icon={AlertCircle} color="yellow" />
-        <SummaryCard label="Approved" value={fmtCurrency(totalApproved / 100, 'USD')} icon={CheckCircle} color="indigo" />
-        <SummaryCard label="Paid Out" value={fmtCurrency(totalPaid / 100, 'USD')} icon={Wallet} color="green" />
+        <SummaryCard label="Pending" value={fmtTotals(totalPending)} icon={AlertCircle} color="yellow" />
+        <SummaryCard label="Approved" value={fmtTotals(totalApproved)} icon={CheckCircle} color="indigo" />
+        <SummaryCard label="Paid Out" value={fmtTotals(totalPaid)} icon={Wallet} color="green" />
       </div>
 
       )}
@@ -553,12 +573,12 @@ export default function ResellerPayouts() {
                   <td className="px-4 py-3 text-gray-600">
                     {fmtDate(p.period_start)} - {fmtDate(p.period_end)}
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-700">{fmtCurrency(p.gross_commission / 100, 'USD')}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmtMoney(p.gross_commission, p.currency)}</td>
                   <td className="px-4 py-3 text-right text-gray-500">
-                    {fmtCurrency(p.holdback / 100, 'USD')} ({Math.round((p.holdback / (p.gross_commission || 1)) * 100)}%)
+                    {fmtMoney(p.holdback, p.currency)} ({Math.round((p.holdback / (p.gross_commission || 1)) * 100)}%)
                   </td>
-                  <td className="px-4 py-3 text-right text-gray-500">{fmtCurrency(p.deductions / 100, 'USD')}</td>
-                  <td className="px-4 py-3 text-right font-medium text-gray-900">{fmtCurrency(p.net_amount / 100, 'USD')}</td>
+                  <td className="px-4 py-3 text-right text-gray-500">{fmtMoney(p.deductions, p.currency)}</td>
+                  <td className="px-4 py-3 text-right font-medium text-gray-900">{fmtMoney(p.net_amount, p.currency)}</td>
                   <td className="px-4 py-3 text-center"><StatusBadge status={p.status} /></td>
                   <td className="px-4 py-3 text-gray-500">{fmtDate(p.created_at)}</td>
                   <td className="px-4 py-3 text-right">
@@ -607,11 +627,11 @@ export default function ResellerPayouts() {
           <div className="space-y-3 text-sm">
             <DetailRow label="Reseller" value={selected.company_name} />
             <DetailRow label="Period" value={`${fmtDate(selected.period_start)} - ${fmtDate(selected.period_end)}`} />
-            <DetailRow label="Gross Commission" value={fmtCurrency(selected.gross_commission / 100, 'USD')} />
-            <DetailRow label="Holdback" value={`${fmtCurrency(selected.holdback / 100, 'USD')} (${Math.round((selected.holdback / (selected.gross_commission || 1)) * 100)}%)`} />
-            <DetailRow label="Deductions" value={fmtCurrency(selected.deductions / 100, 'USD')} />
+            <DetailRow label="Gross Commission" value={fmtMoney(selected.gross_commission, selected.currency)} />
+            <DetailRow label="Holdback" value={`${fmtMoney(selected.holdback, selected.currency)} (${Math.round((selected.holdback / (selected.gross_commission || 1)) * 100)}%)`} />
+            <DetailRow label="Deductions" value={fmtMoney(selected.deductions, selected.currency)} />
             <DetailRow label="Net Amount" value={
-              <span className="font-semibold">{fmtCurrency(selected.net_amount / 100, 'USD')}</span>
+              <span className="font-semibold">{fmtMoney(selected.net_amount, selected.currency)}</span>
             } />
             <DetailRow label="Status" value={<StatusBadge status={selected.status} />} />
             <DetailRow label="Notes" value={selected.notes || '---'} />
@@ -718,20 +738,28 @@ export default function ResellerPayouts() {
                 <p className="text-xs text-gray-400 mb-2">Preview only — server calculates final amounts</p>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Gross Commission</span>
-                  <span className="font-medium text-gray-900">{fmtCurrency(genGrossCommission / 100, 'USD')}</span>
+                  <span className="font-medium text-gray-900">{fmtTotals(genGrossCommission)}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Holdback ({genHoldbackVal}%)</span>
-                  <span className="text-gray-600">-{fmtCurrency(genHoldbackAmount / 100, 'USD')}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Deductions</span>
-                  <span className="text-gray-600">-{fmtCurrency(genDeductionsVal / 100, 'USD')}</span>
-                </div>
-                <div className="flex justify-between border-t border-gray-200 pt-2">
-                  <span className="font-medium text-gray-900">Estimated Net</span>
-                  <span className="font-bold text-gray-900">{fmtCurrency(genNetAmount / 100, 'USD')}</span>
-                </div>
+                {genMixedCurrency ? (
+                  <p role="alert" className="text-sm text-red-600">
+                    This period has commission in more than one currency, or a fee whose currency is unknown. A payout can only be in one currency, so it cannot be created for this period.
+                  </p>
+                ) : genCurrency && (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Holdback ({genHoldbackVal}%)</span>
+                      <span className="text-gray-600">-{fmtMoney(genHoldbackAmount, genCurrency)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">Deductions</span>
+                      <span className="text-gray-600">-{fmtMoney(genDeductionsVal, genCurrency)}</span>
+                    </div>
+                    <div className="flex justify-between border-t border-gray-200 pt-2">
+                      <span className="font-medium text-gray-900">Estimated Net</span>
+                      <span className="font-bold text-gray-900">{fmtMoney(genNetAmount, genCurrency)}</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -777,10 +805,10 @@ export default function ResellerPayouts() {
 
               <button
                 onClick={handleGeneratePayout}
-                disabled={genSaving || !previewReady.current || !selectorReady.current || genNetAmount <= 0}
+                disabled={genSaving || !previewReady.current || !selectorReady.current || !genCurrency || genNetAmount <= 0}
                 className="w-full rounded-xl bg-brand px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-700 disabled:opacity-50"
               >
-                {genSaving ? 'Creating Payout...' : `Create Payout (est. ${fmtCurrency(genNetAmount / 100, 'USD')})`}
+                {genSaving ? 'Creating Payout...' : `Create Payout (est. ${genCurrency ? fmtMoney(genNetAmount, genCurrency) : '—'})`}
               </button>
             </>
           )}

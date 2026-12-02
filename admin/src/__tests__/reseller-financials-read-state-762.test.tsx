@@ -23,9 +23,9 @@ const reseller = (id: string, name = id) => ({
 function defaults(table: string, columns: string, id: string) {
   if (table === 'resellers') return { data: [reseller('a', 'Alpha'), reseller('b', 'Beta')], error: null };
   if (table === 'businesses') return { data: [{ reseller_id: 'a' }], error: null };
-  if (table === 'reseller_payouts') return { data: [{ reseller_id: 'a', net_amount: 100 }], error: null };
-  if (columns.includes('created_at')) return { data: [{ transaction_amount: id === 'b' ? 2200 : 1100, reseller_commission: 100, created_at: '2026-01-15T00:00:00Z' }], error: null };
-  return { data: [{ reseller_id: 'a', transaction_amount: 10000, reseller_commission: 1000 }], error: null };
+  if (table === 'reseller_payouts') return { data: [{ reseller_id: 'a', net_amount: 100, currency: 'USD' }], error: null };
+  if (columns.includes('created_at')) return { data: [{ transaction_amount: id === 'b' ? 2200 : 1100, reseller_commission: 100, created_at: '2026-01-15T00:00:00Z', payments: { currency: 'USD' } }], error: null };
+  return { data: [{ reseller_id: 'a', transaction_amount: 10000, reseller_commission: 1000, payments: { currency: 'USD' } }], error: null };
 }
 function deferred<T>() { let resolve!: (v: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { promise, resolve }; }
 async function ready() { await screen.findByText('Alpha'); }
@@ -63,8 +63,9 @@ describe('Reseller financial read states', () => {
   });
   it('preserves successful totals/filtering and hides a failed refreshed snapshot', async () => {
     render(<Financials />); await ready();
-    expect(screen.getAllByText('$100').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('$9').length).toBeGreaterThan(0);
+    // Major units (#1108 follow-up): 10000 is $10,000, owed 1000 - 100 = $900
+    expect(screen.getAllByText('$10,000').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('$900').length).toBeGreaterThan(0);
     fireEvent.change(screen.getByPlaceholderText('Search by company name...'), { target: { value: 'Beta' } });
     expect(screen.queryByText('Alpha')).not.toBeInTheDocument();
     expect(screen.getByText('Beta')).toBeInTheDocument();
@@ -97,7 +98,7 @@ describe('Reseller financial read states', () => {
     m.read.mockImplementation(defaults);
     fireEvent.click(screen.getByRole('button', { name: 'Retry monthly breakdown' }));
     await screen.findByText('January 2026');
-    expect(m.read).toHaveBeenLastCalledWith('platform_fees', 'transaction_amount, reseller_commission, created_at', 'a');
+    expect(m.read).toHaveBeenLastCalledWith('platform_fees', 'transaction_amount, reseller_commission, created_at, payments(currency)', 'a');
   });
   it('successful monthly empty remains empty', async () => {
     render(<Financials />); await ready();
