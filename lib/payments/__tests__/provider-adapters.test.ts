@@ -370,8 +370,8 @@ describe('Provider adapters', () => {
 
 describe('Paystack M485 fee observation normalization', () => {
   it.each([[undefined, {version:1,supplied:false}], [0,{version:1,supplied:true,value:0}],
-    [49,{version:1,supplied:true,value:0}], [50,{version:1,supplied:true,value:1}],
-    [749,{version:1,supplied:true,value:7}], [750,{version:1,supplied:true,value:8}],
+    [1,{version:1,supplied:true,value:0.01}], [49,{version:1,supplied:true,value:0.49}],
+    [750,{version:1,supplied:true,value:7.5}], [25750,{version:1,supplied:true,value:257.5}],
     [214748364700,{version:1,supplied:true,value:2147483647}]])('normalizes %s without losing presence', async (raw, expected) => {
     const { normalizePaystackGatewayFee } = await import('../provider-adapters');
     expect(normalizePaystackGatewayFee(raw)).toEqual(expected);
@@ -379,6 +379,14 @@ describe('Paystack M485 fee observation normalization', () => {
   it.each([null,'0',true,-1,NaN,Infinity,-Infinity,214748364750])('rejects malformed or overflow fee %s', async raw => {
     const { normalizePaystackGatewayFee } = await import('../provider-adapters');
     expect(() => normalizePaystackGatewayFee(raw)).toThrow('invalid_paystack_gateway_fee');
+  });
+  it('keeps every kobo exactly, with no binary drift in the value sent to the database', async () => {
+    const { normalizePaystackGatewayFee } = await import('../provider-adapters');
+    for (const base of [0, 199_900_000, 214_748_264_700]) for (let kobo = base; kobo < base + 100_000; kobo++) {
+      const fee = normalizePaystackGatewayFee(kobo);
+      const [whole, cents = ''] = String(fee.supplied && fee.value).split('.');
+      if (`${whole}${cents.padEnd(2, '0')}` !== String(kobo).padStart(3, '0')) throw new Error(`drift at ${kobo}`);
+    }
   });
   it.each([undefined,0,750,null,'0',-1,Infinity])('real verify adapter preserves or rejects fee %s', async fees => {
     process.env.PAYSTACK_SECRET_KEY='test_fee_key';
@@ -389,7 +397,7 @@ describe('Paystack M485 fee observation normalization', () => {
     if(fees===undefined||fees===0||fees===750) {
       expect(result.status).toBe('verified');
       if(result.status==='verified') expect(result.result.verifiedGatewayFee).toEqual(
-        fees===undefined?{version:1,supplied:false}:{version:1,supplied:true,value:fees===750?8:0});
+        fees===undefined?{version:1,supplied:false}:{version:1,supplied:true,value:fees===750?7.5:0});
     } else expect(result.status).toBe('retryable_error');
   });
 });

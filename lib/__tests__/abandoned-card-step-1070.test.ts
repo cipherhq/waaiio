@@ -107,9 +107,9 @@ function stagingScenario(offer: Row = {}) {
   }
   tables.transaction_followups.push(
     { id: randomUUID(), completion_key: 'payment:old', business_id: biz, phone, channel_id: 'channel', payment_id: oldPay,
-      kind: 'ticketing', lang: 'en', state: 'card_active', updated_at: ago(3_600_000) },
+      kind: 'ticketing', lang: 'en', state: 'card_active', created_at: ago(3_600_000), updated_at: ago(3_600_000) },
     { id: randomUUID(), completion_key: 'payment:new', business_id: biz, phone, channel_id: 'channel', payment_id: newPay,
-      kind: 'ticketing', lang: 'en', state: 'waiting_card', updated_at: ago(60_000) },
+      kind: 'ticketing', lang: 'en', state: 'waiting_card', created_at: ago(60_000), updated_at: ago(60_000) },
   );
   tables.payment_saved_card_offers.push({ id: 'offer-old', payment_id: oldPay, customer_phone: phone, business_id: biz,
     offer_type: 'replace', state: 'accepted', consent_source: 'provider_checkout',
@@ -244,9 +244,16 @@ describe('#1070 abandoned accepted card step', () => {
 
   it.each(['sent', 'ambiguous', 'committed'])('old %s offer behaviour is unchanged on the resume path (still holds)', async state => {
     const { db, followup } = stagingScenario({ state });
-    await recoverTransactionFollowups(db);
+    await resumePaidTransactionFollowup(db, oldPay);
     expect(followup(oldPay).state).toBe('card_active');
     expect(followup(newPay).state).toBe('waiting_card');
+  });
+
+  it('a committed offer still holds when the newer payment resumes (being saved, not unanswered)', async () => {
+    const { db, followup, rpc } = stagingScenario({ state: 'committed' });
+    await recoverTransactionFollowups(db);
+    expect([followup(oldPay).state, followup(newPay).state]).toEqual(['card_active', 'waiting_card']);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('confirmed offer still releases as before', async () => {

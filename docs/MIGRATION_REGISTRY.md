@@ -541,3 +541,11 @@ Reserved 2026-11-30 after checking main through M564 (7d414b285) and every local
 | 566 | recurring_record_service_role_writes | claude/recurring-record-access | Reserved; not applied |
 
 Reserved 2026-12-01 after checking main through M565 (1248ee2ec), every local and remote branch and worktree (no other 566–579 file) and open PRs (#1216, no migration). Owner approval 2026-12-01. Same shape as M558: limits writes on `public.customer_subscriptions` to the service role; reads, rows, columns, functions and triggers unchanged. Depends on M017. Forward-only; can be applied before or after the app.
+
+### Reservation — chats after a shop connects its own number
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 567 | shared_conversation_after_connect | claude/own-number-s2b | Reserved; not applied |
+
+Reserved by the coordinator 2026-11-30 (566 belongs to #1218). Own-number plan r5 section 4 item 1, slice S2b (M3 without the admin action list, which comes with S7b), Owner approval 2026-11-30. Restates only `public.get_shared_conversation(text, uuid)` (last defined in M493; SECURITY DEFINER, `search_path = public`, plpgsql, volatile; owner and grants unchanged, EXECUTE service_role only; DB-002 checked in the file and against both release locks): the bound session of a shop that connected its own number is also returned when it started on that same shared number before the shop's latest `own_number_audit` 'connect' row, for at most 24 hours after that row; and the answer gains `moved`. `select_shared_conversation` is not changed, so no new chat can be bound. No table, column, policy, grant, payment or charging change. Must apply after M565 (the file refuses without it) and before the S2b app code is deployed; the current app works unchanged with it. Rollback: `docs/ops/567-shared-conversation-after-connect-rollback.sql`. Applying it to staging or production needs separate Owner approval, staging first, straight after its merge.

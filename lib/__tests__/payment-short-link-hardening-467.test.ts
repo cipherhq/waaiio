@@ -92,6 +92,8 @@ describe('#467 /api/pay route — redirect status and Paystack fallback', () => 
       }),
     }));
 
+    vi.doMock('@/lib/payments/pay-link-state', () => ({ payLinkStatesOn: async () => false }));
+
     routeModule = await import('@/app/api/pay/route');
   });
 
