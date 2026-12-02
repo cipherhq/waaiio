@@ -117,10 +117,14 @@ describe('M550 fee rounds to the cent (real PostgreSQL, full migration history)'
 
   it('rebuilds each function from its pre-M550 statement, keeping every other attribute', () => {
     const reverted = inRollback(REVERT_SQL);
-    for (const sig of Object.keys(after)) {
+    // M570 restated the refund function (cent rounding kept, marker kept), so the
+    // pre-M550 statement no longer exists there and the revert leaves it as is.
+    const refundSig = 'accounting_private.finalize_refund_accounting_modern(uuid)';
+    for (const sig of Object.keys(after).filter(sig => sig !== refundSig)) {
       expect(reverted[sig].marker).toBe(false);
       expect(reverted[sig].body).not.toBe(after[sig].body);
     }
+    expect(reverted[refundSig]).toEqual(after[refundSig]);
     const reapplied = inRollback(`${REVERT_SQL}\n${m550}`);
     expect(reapplied).toEqual(after);
   });

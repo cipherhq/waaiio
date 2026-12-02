@@ -1,0 +1,159 @@
+/**
+ * Refund fix harness world: one shop per case, the app's real refund routes and
+ * SQL on a disposable replayed database, synthetic providers (fetch stub).
+ * Each test file declares the module mocks (vi.mock is hoisted per file) and
+ * points them at `h`.
+ *
+ * From M570 the app cannot create payouts, so "paid" payouts are written here
+ * as the database owner. Settlement lines do not depend on payouts.
+ */
+import { vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { NextRequest } from 'next/server';
+import pg from 'pg';
+import { createPgSupabase } from '../helpers/pg-supabase';
+
+type Row = Record<string, any>;
+
+export const h: Row = { service: null, auth: null, owner: null, provider: {} as Row, calls: [] as string[] };
+
+export const WEEK: Record<number, string> = { 1: '2026-11-02', 2: '2026-11-09', 3: '2026-11-16', 4: '2026-11-23', 5: '2026-11-30' };
+const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+export const day = (week: number, dow: number, time = '10:00:00') => addDays(WEEK[week], dow) + 'T' + time + 'Z';
+
+/** Synthetic Paystack and Stripe: refunds answer as `h.provider.refund` says (default: done). */
+export function fetchStub() {
+  return vi.fn(async (input: unknown, init: Row = {}) => {
+    const u = new URL(String(input));
+    h.calls.push((init.method || 'GET').toUpperCase() + ' ' + u.host + u.pathname);
+    const ok = (b: unknown, status = 200) => ({ ok: status < 400, status, json: async () => b, text: async () => JSON.stringify(b), headers: new Headers() });
+    if (u.host === 'api.paystack.co') {
+      if (u.pathname === '/refund') return ok({ status: true, data: { id: 'psr_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'processed' } });
+      if (u.pathname.startsWith('/refund/')) return ok({ status: true, data: { id: u.pathname.slice(8), status: h.provider.refundQuery ?? 'processed' } });
+    }
+    if (u.host === 'api.stripe.com') {
+      if (u.pathname === '/v1/refunds') return ok({ id: 're_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'succeeded', object: 'refund' });
+      if (u.pathname.startsWith('/v1/refunds/')) return ok({ id: 're_q', status: 'succeeded' });
+    }
+    throw new Error('unexpected network call ' + u.host + u.pathname);
+  });
+}
+
+/**
+ * Supabase's hosted default privileges on tables that the replay creates before
+ * the oracle switches them on (production has them). Where M570 is installed,
+ * its grant changes are applied again afterwards, as production applies M570
+ * on top of the hosted grants.
+ */
+export async function hostedGrants(pool: pg.Pool) {
+  await pool.query(`GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO service_role;
+    GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;
+    GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO service_role;`);
+  const [m570] = (await pool.query(`SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.payout_adjustments'::regclass
+    AND attname = 'refund_id' AND NOT attisdropped) AS present`)).rows;
+  if (m570.present) {
+    await pool.query(`REVOKE ALL ON public.payout_adjustments FROM service_role;
+      GRANT SELECT ON public.payout_adjustments TO service_role;
+      GRANT UPDATE (applied_to_payout_id) ON public.payout_adjustments TO service_role;
+      REVOKE INSERT ON public.business_payouts FROM service_role;`);
+  }
+}
+
+export type Sale ={ id: string; amount: number; gw: number; fee: number; pct: number; taxed: boolean; currency: string; label: string };
+
+export class World {
+  biz = randomUUID(); owner = randomUUID();
+  log: string[] = [];
+  payments: Sale[] = [];
+  constructor(public pool: pg.Pool, public opt: Row = {}) {}
+  q = async (sql: string, a: unknown[] = []) => (await this.pool.query(sql, a)).rows as Row[];
+
+  async init(name: string) {
+    await this.q('INSERT INTO auth.users(id,email) VALUES($1,$2)', [this.owner, this.owner + '@test.local']);
+    await this.q('INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT (id) DO NOTHING', [this.owner, this.owner + '@test.local']);
+    const cc = this.opt.country ?? 'NG';
+    await this.q(`INSERT INTO public.businesses(id,owner_id,name,slug,address,city,phone,status,wa_method,country_code,timezone,payout_mode,verification_level,payout_limit_monthly,custom_fee_percentage,custom_fee_flat,created_at)
+      VALUES($1::uuid,$2,$3,'s-'||$1::text,'x','x','0','active','transfer',$4,$5,'platform_managed','full',999999999,3,0,'2026-01-01')`,
+      [this.biz, this.owner, name.slice(0, 80), cc, cc === 'US' ? 'America/New_York' : 'Africa/Lagos']);
+    h.service = createPgSupabase(this.pool);
+    h.auth = { ...createPgSupabase(this.pool), auth: { getUser: async () => ({ data: { user: { id: this.owner } }, error: null }) } };
+    h.owner = this.owner; h.provider = {}; h.calls.length = 0;
+  }
+
+  /** A paid booking (or taxed order) and its fee row, recorded by the app's own recordPlatformFee. */
+  async pay(o: Row = {}): Promise<Sale> {
+    const us = this.opt.country === 'US';
+    const amount = o.amount ?? 100000, gateway = us ? 'stripe' : 'paystack', currency = us ? 'USD' : 'NGN', at = o.at ?? day(1, 2);
+    const gw = o.gw ?? (gateway === 'paystack' ? Math.min(2000, amount * 0.015 + 100) : 0);
+    let id = randomUUID(); let booking: string | undefined; let order: string | undefined;
+    const meta = { payment_origin: 'platform' };
+    if (o.taxed) {
+      order = randomUUID();
+      const unit = Math.round(amount * 100 * 0.8);
+      const [quote] = await this.q('SELECT public.calculate_merchant_tax_quote_980($1,$2,$3,0) AS s', [JSON.stringify({ enabled: true, label: 'VAT', rateBps: 2500, priceMode: 'exclusive' }), currency,
+        JSON.stringify([{ id: 'item', description: 'x', quantity: 1, unitAmount: unit, lineDiscountAmount: 0, tax: { treatment: 'inherit' } }])]);
+      await this.q("INSERT INTO public.orders(id,reference_code,business_id,user_id,status,total_amount,tax_snapshot) VALUES($1::uuid,'O'||left($1::text,8),$2,$3,'confirmed',$4,$5)", [order, this.biz, this.owner, amount, JSON.stringify(quote.s)]);
+      const { data, error } = await h.service.rpc('reserve_merchant_tax_payment_980', { p_payment: { business_id: this.biz, order_id: order, amount, currency, gateway, gateway_reference: 'ref_' + order, metadata: meta } });
+      if (error) throw new Error(error.message);
+      id = data.payment.id;
+      const b = await h.service.rpc('bind_merchant_tax_fee_980', { p_payment_id: id }); if (b.error) throw new Error(b.error.message);
+      await this.q("UPDATE public.payments SET provider_init_state='dispatched' WHERE id=$1", [id]);
+      await this.q("UPDATE public.payments SET status='success',gateway_fee=$2 WHERE id=$1", [id, gw]);
+    } else {
+      booking = randomUUID();
+      await this.q("INSERT INTO public.bookings(id,reference_code,business_id,user_id,date,time,party_size,status,deposit_status,deposit_amount,total_amount) VALUES($1::uuid,'B'||left($1::text,8),$2,$3,'2026-12-20','10:00',1,'confirmed','paid',$4,$4)", [booking, this.biz, this.owner, amount]);
+      await this.q("INSERT INTO public.payments(id,business_id,booking_id,user_id,amount,currency,gateway,gateway_reference,status,metadata,gateway_fee,created_at,paid_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'success',$9,$10,$11,$11)",
+        [id, this.biz, booking, this.owner, amount, currency, gateway, (us ? 'pi_' : 'ref_') + id, JSON.stringify(meta), gw, at]);
+    }
+    const { recordPlatformFee } = await import('@/lib/payments/process-success');
+    await recordPlatformFee(h.service, { paymentId: id, bookingId: booking, orderId: order, businessId: this.biz, paymentAmount: amount, gatewayFee: gw, paymentRouting: 'platform', providerSplit: false });
+    await this.q('UPDATE public.platform_fees SET created_at=$2 WHERE payment_id=$1', [id, at]);
+    const [fee] = await this.q('SELECT * FROM public.platform_fees WHERE payment_id=$1', [id]);
+    if (!fee || fee.is_direct_transfer !== false) throw new Error('expected a Waaiio-held fee row');
+    const s: Sale = { id, amount, gw: Number(fee.gateway_fee), fee: Number(fee.fee_total), pct: Number(fee.fee_percentage), taxed: !!o.taxed, currency, label: o.label ?? 'A' };
+    this.payments.push(s); return s;
+  }
+
+  /** The merchant (dashboard) or admin refund route, as the app calls it. */
+  async refund(p: Sale, amount: number, via: 'dashboard' | 'admin' = 'dashboard'): Promise<Row> {
+    const body: Row = { paymentId: p.id, businessId: this.biz, amount, reason: 'test', stepUpId: 'su' };
+    if (p.taxed) {
+      const [pr] = await this.q('SELECT amount,refund_amount FROM public.payments WHERE id=$1', [p.id]);
+      if (amount < Number(pr.amount) - Number(pr.refund_amount || 0)) { body.taxSelection = { mode: 'lines', lines: [{ id: 'item', grossAmount: Math.round(amount * 100) }] }; body.requestId = randomUUID(); }
+    }
+    const req = new NextRequest('http://localhost/api/payments/refund', { method: 'POST', body: JSON.stringify(body), headers: { authorization: 'Bearer t' } });
+    const mod = via === 'dashboard' ? await import('@/app/api/payments/refund/route') : await import('@/app/api/admin/payments/refund/route');
+    const res = await mod.POST(req); const j = await res.json();
+    this.log.push(`refund ${p.label} ${amount} via ${via} -> ${res.status} ${j.error ?? j.state ?? 'ok'}`);
+    return { ...j, status: res.status };
+  }
+
+  /** A paid payout covering the given dates, written as the database owner. */
+  async paidPayout(from: string, to: string, net = 0) {
+    await this.q(`INSERT INTO public.business_payouts(business_id,period_start,period_end,covered_from,covered_to,gross_amount,platform_fee,net_amount,status,currency)
+      VALUES($1,$2::date,$3::date,$2::timestamptz,($3::date + 1)::timestamptz,$4,0,$4,'paid',$5)`, [this.biz, from, to, net, this.payments[0]?.currency ?? 'NGN']);
+  }
+
+  /** The sale's lines, oldest first; refund_id read through to_jsonb so the file runs before M570. */
+  async lines(p: Sale) {
+    return (await this.q(`SELECT a.amount::numeric::float8 AS amount, (to_jsonb(a) ->> 'refund_id') AS refund_id, a.tax_refund_id, a.payout_id
+      FROM public.payout_adjustments a WHERE a.payment_id=$1 ORDER BY a.created_at, a.id`, [p.id]));
+  }
+
+  /** The sale's settlement on its own: kept fee row (sale - Waaiio fee - provider fee) plus every line. */
+  async owed(p: Sale): Promise<number> {
+    const [r] = await this.q(`SELECT COALESCE((SELECT sum(f.transaction_amount - CASE WHEN f.waived THEN 0 ELSE f.fee_total END - f.gateway_fee)
+        FROM public.platform_fees f WHERE f.payment_id=$1 AND f.is_direct_transfer=false AND f.refunded_at IS NULL),0)
+      + COALESCE((SELECT sum(amount) FROM public.payout_adjustments WHERE payment_id=$1),0) AS v`, [p.id]);
+    return round(Number(r.v));
+  }
+
+  /** What the Owner's rule says the merchant keeps for this sale after `refunded` in total (provider fee stays with the merchant). */
+  rule(p: Sale, refunded: number): number {
+    const full = refunded >= p.amount;
+    const basis = p.taxed ? 0.8 : 1;
+    const feeKept = full ? 0 : p.fee - Math.round(p.pct * refunded * basis) / 100;
+    return round(p.amount - refunded - feeKept - p.gw);
+  }
+}
+export const round = (n: number) => Math.round(n * 100) / 100;

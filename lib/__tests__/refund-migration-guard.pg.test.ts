@@ -1,0 +1,270 @@
+/**
+ * M570 refusal check, re-run and the old app on the new database (real PostgreSQL,
+ * every migration replayed with production default privileges: a clone of the
+ * catalog oracle's database).
+ *
+ *  - the refusal check stops the migration (counts only) on a fully refunded
+ *    held payment with an older-style line and no refund line, on a succeeded
+ *    held refund with no line, on a line without exactly one source, and on a
+ *    changed settlement function; it lets other line kinds through;
+ *  - a second run changes nothing;
+ *  - the old app with payouts off: the refund path still settles, while the
+ *    service role can no longer create payouts or write lines, and the
+ *    period payout creation of the old Generate route fails closed.
+ *
+ * SQL-level tests except the last test, which calls the real Generate route
+ * handler on the same database with the hosted default grants (as production
+ * has them) and checks it stops at the payout insert. Fails, never skips,
+ * without a database.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { NextRequest } from 'next/server';
+import { createPgSupabase } from './helpers/pg-supabase';
+import { hostedGrants } from './fixtures/refund-fix-world';
+import { logger } from '@/lib/logger';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url) throw new Error('TEST_DATABASE_URL is required for the M570 migration guard tests');
+if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
+
+const M570 = readFileSync('supabase/migrations/570_refund_settlement_line.sql', 'utf8');
+const h = vi.hoisted(() => ({ service: null as unknown }));
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.service }));
+vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: '00000000-0000-0000-0000-000000000570', userId: 'x', role: 'admin', aal: 'aal2' }) }));
+vi.mock('@/lib/admin-step-up', () => ({ consumeStepUpOrPasskeyWaiver: async () => true, consumeStepUp: async () => true, StepUpError: class extends Error {} }));
+vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => undefined }));
+vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
+
+function psql(statement: string): string {
+  return execFileSync('psql', [url!, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'], {
+    input: statement, encoding: 'utf8', timeout: 120_000, stdio: ['pipe', 'pipe', 'pipe'],
+  }).trim();
+}
+function psqlError(statement: string): string {
+  try { psql(statement); return ''; } catch (e) { return String((e as { stderr?: string }).stderr || e); }
+}
+
+// What M570 owns, read from the catalog.
+const SNAPSHOT = `SELECT json_build_object(
+  'functions', (SELECT json_object_agg(p.oid::regprocedure::text, json_build_object('body', md5(p.prosrc), 'secdef', p.prosecdef,
+      'config', p.proconfig, 'owner', pg_get_userbyid(p.proowner), 'acl', p.proacl::text))
+    FROM pg_proc p WHERE p.oid IN ('accounting_private.finalize_refund_accounting_modern(uuid)'::regprocedure, 'private.guard_refund_line()'::regprocedure)),
+  'constraints', (SELECT json_agg(conname || ' ' || pg_get_constraintdef(oid) || ' ' || convalidated ORDER BY conname)
+    FROM pg_constraint WHERE conrelid = 'public.payout_adjustments'::regclass),
+  'triggers', (SELECT json_agg(tgname || ' ' || pg_get_triggerdef(oid) ORDER BY tgname) FROM pg_trigger
+    WHERE tgrelid = 'public.payout_adjustments'::regclass AND NOT tgisinternal),
+  'columns', (SELECT json_agg(attname || ' ' || format_type(atttypid, atttypmod) ORDER BY attnum) FROM pg_attribute
+    WHERE attrelid = 'public.payout_adjustments'::regclass AND attnum > 0 AND NOT attisdropped),
+  'acl', (SELECT json_agg(relname || ' ' || COALESCE(relacl::text, '') ORDER BY relname) FROM pg_class
+    WHERE oid IN ('public.payout_adjustments'::regclass, 'public.business_payouts'::regclass)),
+  'column_acl', (SELECT json_agg(attname || ' ' || attacl::text ORDER BY attname) FROM pg_attribute
+    WHERE attrelid = 'public.payout_adjustments'::regclass AND attacl IS NOT NULL))::text;`;
+
+const owner = randomUUID();
+const SETUP = (shop: string) => `
+  ALTER TABLE auth.users DISABLE TRIGGER ALL;
+  INSERT INTO auth.users (id) VALUES ('${owner}') ON CONFLICT DO NOTHING;
+  ALTER TABLE auth.users ENABLE TRIGGER ALL;
+  INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ('${owner}', 'M570', 'Owner', 'm570-${owner}@test.local') ON CONFLICT DO NOTHING;
+  INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, payout_mode)
+    VALUES ('${shop}', '${owner}', 'M570 shop', 'm570-${shop}', '1 St', 'Lagos', '+2348000000570', 'active', 'free', 'NG', 'platform');`;
+/** A held sale; returns SQL. */
+const SALE = (shop: string, pay: string, o: { refunded?: number; status?: string; feeTotal?: number } = {}) => `
+  INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, refund_amount)
+    VALUES ('${pay}', '${shop}', 100000, 'NGN', 'paystack', 'm570-${pay}', '${o.status ?? 'success'}', now(), ${o.refunded ?? 0});
+  INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, tier)
+    VALUES ('${shop}', '${pay}', false, 100000, 3, 0, ${o.feeTotal ?? 3000}, 1600, 'free');`;
+const PAID_PAYOUT = (shop: string, payout: string) => `
+  INSERT INTO public.business_payouts (id, business_id, period_start, period_end, gross_amount, platform_fee, net_amount, status, currency)
+    VALUES ('${payout}', '${shop}', CURRENT_DATE - 1, CURRENT_DATE + 1, 100000, 3000, 95400, 'paid', 'NGN');`;
+const SUCCEEDED_REFUND = (shop: string, pay: string, amount: number) => `
+  INSERT INTO public.refunds (payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at, finalized_at)
+    VALUES ('${pay}', '${shop}', ${amount}, 'success', 'paystack', 'partial', '${owner}', now(), now());`;
+const OLD_LINE = (shop: string, pay: string, payout: string, amount: number) => `
+  INSERT INTO public.payout_adjustments (business_id, payout_id, amount, reason, payment_id, currency)
+    VALUES ('${shop}', '${payout}', ${amount}, 'Refund for payment m570', '${pay}', 'NGN');`;
+
+describe('AT-26 refusal check', () => {
+  it('refuses a fully refunded held payment with an older-style line and no refund line (counts only)', () => {
+    const shop = randomUUID(), pay = randomUUID(), payout = randomUUID();
+    const err = psqlError(`BEGIN; ${SETUP(shop)} ${SALE(shop, pay, { refunded: 100000, status: 'refunded', feeTotal: 0 })}
+      ${PAID_PAYOUT(shop, payout)} ${SUCCEEDED_REFUND(shop, pay, 100000)} ${OLD_LINE(shop, pay, payout, -100000)}
+      ${M570}
+      ROLLBACK;`);
+    expect(err).toContain('M570 refused: 1 fully refunded held payment(s) with an older-style line, 0 succeeded held refund(s) with no line');
+    expect(err).not.toContain(shop);
+    expect(err).not.toContain(pay);
+  });
+
+  it('refuses a succeeded held refund with no line', () => {
+    const shop = randomUUID(), pay = randomUUID();
+    const err = psqlError(`BEGIN; ${SETUP(shop)} ${SALE(shop, pay, { refunded: 40000, feeTotal: 1800 })}
+      ${SUCCEEDED_REFUND(shop, pay, 40000)}
+      ${M570}
+      ROLLBACK;`);
+    expect(err).toContain('M570 refused: 0 fully refunded held payment(s) with an older-style line, 1 succeeded held refund(s) with no line');
+  });
+
+  it('lets other line kinds through and counts them: a part refund after payout with its period-matched line', () => {
+    const shop = randomUUID(), pay = randomUUID(), payout = randomUUID();
+    const out = execFileSync('psql', [url!, '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'], {
+      input: `BEGIN; ${SETUP(shop)} ${SALE(shop, pay, { refunded: 40000, feeTotal: 1800 })} ${PAID_PAYOUT(shop, payout)}
+        ${SUCCEEDED_REFUND(shop, pay, 40000)} ${OLD_LINE(shop, pay, payout, -40000)}
+        ${M570}
+        SELECT 'applied';
+        ROLLBACK;`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    expect(out.trim().split('\n').at(-1)).toBe('applied');
+  });
+
+  it('refuses a line with more than one source (it would break the one-source check)', () => {
+    const shop = randomUUID(), pay = randomUUID(), payout = randomUUID();
+    // Only possible with the check dropped, as on a database where a bad line predates M570.
+    const err = psqlError(`BEGIN; ${SETUP(shop)} ${SALE(shop, pay)} ${PAID_PAYOUT(shop, payout)}
+      ALTER TABLE public.payout_adjustments DROP CONSTRAINT payout_adjustment_one_source_570;
+      ALTER TABLE public.payout_adjustments DISABLE TRIGGER guard_refund_line_570;
+      ALTER TABLE public.payout_adjustments DISABLE TRIGGER tax_adjustment_identity_980;
+      INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
+        VALUES ('${pay}', '${pay}', '${shop}', 1, 'success', 'paystack', 'partial', '${owner}');
+      INSERT INTO public.payout_adjustments (business_id, payout_id, amount, reason, payment_id, currency, tax_refund_id)
+        VALUES ('${shop}', '${payout}', -1, 'two sources', '${pay}', 'NGN', '${pay}');
+      ALTER TABLE public.payout_adjustments ENABLE TRIGGER guard_refund_line_570;
+      ALTER TABLE public.payout_adjustments ENABLE TRIGGER tax_adjustment_identity_980;
+      ${M570}
+      ROLLBACK;`);
+    expect(err).toContain('M570 refused: 1 line(s) without exactly one source');
+  });
+
+  it('refuses a settlement function that is neither the pinned M550 body nor M570', () => {
+    const err = psqlError(`BEGIN;
+      DO $d$ BEGIN EXECUTE replace(pg_get_functiondef('accounting_private.finalize_refund_accounting_modern(uuid)'::regprocedure),
+        'M570: one refund line', 'changed elsewhere'); END $d$;
+      ${M570}
+      ROLLBACK;`);
+    expect(err).toContain('M570: finalize_refund_accounting_modern source drift');
+  });
+});
+
+describe('AT-26 a second run changes nothing', () => {
+  it('re-running the whole file leaves the catalog as it was', () => {
+    const before = psql(SNAPSHOT);
+    const out = psql(`BEGIN; ${M570}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    expect(JSON.parse(out!)).toEqual(JSON.parse(before));
+  });
+});
+
+describe('AT-26 grants as production has them', () => {
+  it('with the hosted default grants on both tables, the migration leaves service_role SELECT and UPDATE(applied_to_payout_id) on lines, and UPDATE but no INSERT on payouts', () => {
+    const out = psql(`BEGIN;
+      GRANT ALL ON public.payout_adjustments, public.business_payouts TO service_role;
+      ${M570}
+      SELECT string_agg(p || '=' || has_table_privilege('service_role', 'public.payout_adjustments', p), ',' ORDER BY p)
+        FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p;
+      SELECT string_agg(c || '=' || has_column_privilege('service_role', 'public.payout_adjustments', c, 'UPDATE'), ',' ORDER BY c)
+        FROM unnest(ARRAY['amount','applied_to_payout_id','payout_id','refund_id']) c;
+      SELECT string_agg(p || '=' || has_table_privilege('service_role', 'public.business_payouts', p), ',' ORDER BY p)
+        FROM unnest(ARRAY['SELECT','INSERT','UPDATE']) p;
+      ROLLBACK;`).split('\n').filter(Boolean).slice(-3);
+    expect(out).toEqual([
+      'DELETE=false,INSERT=false,REFERENCES=false,SELECT=true,TRIGGER=false,TRUNCATE=false,UPDATE=false',
+      'amount=false,applied_to_payout_id=true,payout_id=false,refund_id=false',
+      'INSERT=false,SELECT=true,UPDATE=true',
+    ]);
+  });
+});
+
+describe('AT-26 the old app on the new database, payouts off', () => {
+  const asService = (sql: string) => psqlError(`BEGIN; SET LOCAL ROLE service_role; ${sql}; ROLLBACK;`);
+  const shop = randomUUID(), pay = randomUUID(), payout = randomUUID(), refund = randomUUID();
+  beforeAll(() => {
+    psql(`${SETUP(shop)} ${SALE(shop, pay)} ${PAID_PAYOUT(shop, payout)}
+      INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at)
+        VALUES ('${refund}', '${pay}', '${shop}', 40000, 'provider_success_unfinalized', 'paystack', 'partial', '${owner}', now());`);
+  });
+
+  it('the refund path still settles as service_role and writes its line', () => {
+    expect(psql(`BEGIN; SET LOCAL ROLE service_role; SELECT public.finalize_refund_execution('${refund}')::text; COMMIT;`)).toContain('"finalized": true');
+    expect(psql(`SELECT amount || ' ' || (refund_id = '${refund}') FROM public.payout_adjustments WHERE payment_id = '${pay}'`)).toBe('-40000.00 true');
+  });
+
+  it('service_role cannot create a payout', () => {
+    expect(asService(`INSERT INTO public.business_payouts (business_id, period_start, period_end, gross_amount, platform_fee, net_amount, status, currency)
+      VALUES ('${shop}', CURRENT_DATE, CURRENT_DATE, 1, 0, 1, 'pending', 'NGN')`)).toContain('permission denied for table business_payouts');
+  });
+
+  it('service_role cannot insert, delete or change the amount of a line', () => {
+    expect(asService(`INSERT INTO public.payout_adjustments (business_id, payout_id, amount, reason, payment_id, currency)
+      VALUES ('${shop}', '${payout}', -1, 'x', '${pay}', 'NGN')`)).toContain('permission denied for table payout_adjustments');
+    expect(asService(`DELETE FROM public.payout_adjustments WHERE payment_id = '${pay}'`)).toContain('permission denied for table payout_adjustments');
+    expect(asService(`UPDATE public.payout_adjustments SET amount = 0 WHERE payment_id = '${pay}'`)).toContain('permission denied for table payout_adjustments');
+  });
+
+  it('service_role may still link an older-style line to a payout, but a refund line is never linked', () => {
+    const line = psql(`INSERT INTO public.payout_adjustments (business_id, payout_id, amount, reason, payment_id, currency)
+      VALUES ('${shop}', '${payout}', -5, 'older style', '${pay}', 'NGN') RETURNING id`);
+    expect(asService(`UPDATE public.payout_adjustments SET applied_to_payout_id = '${payout}' WHERE id = '${line}'`)).toBe('');
+    expect(asService(`UPDATE public.payout_adjustments SET applied_to_payout_id = '${payout}' WHERE refund_id = '${refund}'`))
+      .toContain('refund_adjustment_unlinked_570');
+  });
+
+  it('the database owner cannot delete or change a refund line, nor write one for another refund', () => {
+    expect(psqlError(`BEGIN; DELETE FROM public.payout_adjustments WHERE refund_id = '${refund}'; ROLLBACK;`)).toMatch(/accounting_adjustment_removal_requires_reconciliation|refund_line_append_only/);
+    expect(psqlError(`BEGIN; UPDATE public.payout_adjustments SET reason = 'x', refund_id = NULL, payout_id = '${payout}' WHERE refund_id = '${refund}'; ROLLBACK;`))
+      .toMatch(/refund_line_identity_immutable|accounting_adjustment_identity_requires_reconciliation/);
+    const other = randomUUID();
+    expect(psqlError(`BEGIN;
+      INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
+        VALUES ('${other}', '${pay}', '${shop}', 1, 'pending', 'paystack', 'partial', '${owner}');
+      INSERT INTO public.payout_adjustments (business_id, amount, reason, payment_id, currency, refund_id)
+        VALUES ('${shop}', -1, 'x', '${pay}', 'NGN', '${other}'); ROLLBACK;`)).toContain('refund_line_refund_mismatch');
+  });
+
+  it('old force-settle (staging only) cannot write its shortfall line: the one-source check refuses it and the payout stays approved', () => {
+    const fs = randomUUID(), payout = randomUUID();
+    psql(`${SETUP(fs).replace(/INSERT INTO auth\.users[^;]*;|INSERT INTO public\.profiles[^;]*;/g, '')}
+      INSERT INTO public.business_payouts (id, business_id, period_start, period_end, gross_amount, platform_fee, net_amount, status, currency, transfer_method)
+        VALUES ('${payout}', '${fs}', CURRENT_DATE - 7, CURRENT_DATE - 1, 1000, 0, 1000, 'approved', 'NGN', 'manual_bank');`);
+    const err = psqlError(`SELECT * FROM public.force_settle_executed_transfer('${payout}', 'bank-ref', 'already sent', true, '${owner}');`);
+    expect(err).toContain('payout_adjustment_one_source_570');
+    expect(psql(`SELECT status || ' ' || (SELECT count(*) FROM public.payout_adjustments WHERE business_id = '${fs}') FROM public.business_payouts WHERE id = '${payout}'`)).toBe('approved 0');
+  });
+
+  it('the old Generate route creates no payout: its insert is refused and the shop is reported as a failed write', async () => {
+    const gen = randomUUID(), sold = randomUUID();
+    psql(`${SETUP(gen).replace(/INSERT INTO auth\.users[^;]*;|INSERT INTO public\.profiles[^;]*;/g, '')}
+      INSERT INTO public.payout_accounts (business_id, gateway, is_active, verified_at, bank_code, account_number, account_name)
+        VALUES ('${gen}', 'paystack', true, now(), '058', '0000000000', 'Test');
+      INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, created_at)
+        VALUES ('${sold}', '${gen}', 100000, 'NGN', 'paystack', 'm570-gen-${sold}', 'success', now() - interval '8 days', now() - interval '8 days');
+      INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, tier, created_at)
+        VALUES ('${gen}', '${sold}', false, 100000, 3, 0, 3000, 1600, 'free', now() - interval '8 days');
+      UPDATE public.businesses SET payout_mode = 'platform_managed', timezone = 'Africa/Lagos', verification_level = 'full',
+        payout_limit_monthly = 999999999 WHERE id = '${gen}';
+      UPDATE public.businesses SET status = 'suspended' WHERE status = 'active' AND id <> '${gen}';`);
+    const pool = new pg.Pool({ connectionString: url, max: 4 });
+    // Production's hosted grants (service_role reads every public table), then M570's revokes again,
+    // so the route gets as far as production would: the payout insert.
+    await hostedGrants(pool);
+    const errors = vi.spyOn(logger, 'error');
+    try {
+      h.service = createPgSupabase(pool);
+      const { POST } = await import('@/app/api/admin/payouts/generate/route');
+      const res = await POST(new NextRequest('http://localhost/api/admin/payouts/generate', { method: 'POST', body: JSON.stringify({ stepUpId: 'su' }) }));
+      const body = await res.json();
+      expect(psql(`SELECT count(*) FROM public.business_payouts WHERE business_id = '${gen}'`)).toBe('0');
+      expect(res.status).toBe(207);
+      expect(body).toMatchObject({ created: 0, failed: 1 });
+      // The one payout failure is the insert itself, refused for lack of INSERT on business_payouts (42501),
+      // not an earlier read.
+      const payoutErrors = errors.mock.calls.filter(c => String(c[0]).startsWith('[PAYOUT]'));
+      expect(payoutErrors.map(c => c[0])).toEqual(['[PAYOUT] Failed to insert payout for business']);
+      expect(payoutErrors[0][1]).toMatchObject({ business_id: gen, error: 'permission denied for table business_payouts' });
+    } finally { errors.mockRestore(); await pool.end(); }
+  });
+});
+
+afterAll(() => { /* rows stay in the disposable clone */ });
