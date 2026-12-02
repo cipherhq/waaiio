@@ -17,7 +17,9 @@ import { sendPlatformTemplate } from './platform-whatsapp';
 import { logger } from '@/lib/logger';
 import { PAUSE_MINUTES } from './signin-config';
 
-export const PLACEHOLDER_EMAIL_DOMAIN = '@phone.waaiio.com';
+// Defined in a browser-safe module so client code can use the same rule.
+export { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/security/notice-address';
+import { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/security/notice-address';
 
 /** Approved in §3.1 step 5. Its body is W11 with [N] = 15; it has no parameters. */
 export const PAUSE_NOTICE_TEMPLATE = 'waaiio_signin_paused';

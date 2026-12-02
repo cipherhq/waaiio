@@ -10,6 +10,7 @@ import { markWaitlistConverted } from '@/lib/waitlist/auto-notify';
 import type { FinalizationResult } from './authority';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { supersedeUnusedTransfers } from './stale-transfers';
+import { computeResellerCommission } from '@/shared/reseller-money';
 import { isPaystackProviderSplit } from './provider-split';
 
 interface PaymentRecord {
@@ -734,7 +735,7 @@ export async function recordPlatformFee(
         .eq('id', resellerId)
         .maybeSingle();
       if (reseller && reseller.status === 'active' && reseller.commission_percentage > 0) {
-        resellerCommission = Math.round(feeTotal * (Number(reseller.commission_percentage) / 100) * 100) / 100;
+        resellerCommission = computeResellerCommission(feeTotal, reseller.commission_percentage);
       } else {
         resellerId = null;
       }
@@ -801,7 +802,8 @@ export async function recordPlatformFee(
       .maybeSingle();
 
     if (reseller && reseller.status === 'active' && reseller.commission_percentage > 0) {
-      resellerCommission = Math.round(feeTotal * (Number(reseller.commission_percentage) / 100));
+      // Cent-rounded and capped at the fee (#1108 follow-up; Owner 2026-11-18)
+      resellerCommission = computeResellerCommission(feeTotal, reseller.commission_percentage);
     } else {
       // Don't assign commission to suspended resellers
       resellerId = null;

@@ -1,0 +1,41 @@
+## 2026-11-19 — Account changes are checked and recorded on the server
+
+- **What changed:** Owner request 2026-11-19 ("safety first"). Builds on the #1175 sign-in protection already on main.
+  - **Password change** (`/api/account/password`, from #1176/#1175): the route now writes the audit row itself after the change, recording only the method used.
+  - **Email change** goes to a new `POST /api/account/email`. It checks the password on the server first, through the same #1175 re-check (bot pass, pause, count) in route mode.
+  - **Two-step sign-in:** turning it on or off goes to a new `POST /api/account/mfa`. Turning it off now needs a current 6-digit code.
+  - The password, email and two-step routes write the audit row themselves. `/api/account/audit` now accepts only `consent_updated` from the browser.
+  - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner to confirm it is them, is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
+    - Owner 2026-12-02: the main way to confirm is a WhatsApp code to the account's confirmed phone (same check and wording as Settings > change password). The password is the alternative (same re-check).
+    - The audit records which way was used.
+    - A WhatsApp code counts only from a phone confirmed no later than the current session's sign-in, compared in whole seconds (the session's sign-in time is in seconds, and a WhatsApp-code sign-in confirms the phone just before its session starts).
+    - WhatsApp-code sign-in (`lib/auth/one-time-signin.ts`, and the older path in `app/api/auth/otp/verify/route.ts`) now confirms the phone only when the account's phone is not already that number, confirmed. Before, every sign-in reset `phone_confirmed_at` to now, so a sign-in on a second device made the first device's session look older than its phone. A new or different number is still set and confirmed, and the older path still sets its temporary password.
+    - Every other reader of `phone_confirmed_at` checks only that it is set, so none relied on it changing at each sign-in: M465 `activate_trial_if_eligible`, `lib/trial-credit/verified-phone.ts`, `lib/auth/two-step-rollout.ts`, `lib/merchant-notifications/agreements.ts`, `lib/auth/signin-pause-notice.ts`, `app/api/account/password`, `app/api/admin/signin-recovery`, `app/api/settings/whatsapp-alerts`, `app/api/trial-credit/status`, the otp/verify account match, and the Settings and bank confirm boxes. Otherwise the box asks for the password, with the existing message "Your account has no confirmed WhatsApp number. Use your current password instead."
+    - The confirm box says "We'll email you about this change." only when the merchant has a real, confirmed email (Owner 2026-12-02).
+    - `PLACEHOLDER_EMAIL_DOMAIN` now lives in the browser-safe `lib/security/notice-address.ts`, and `lib/auth/signin-pause-notice.ts` re-exports it.
+  - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it. Both notices go only to a real, confirmed email address, never to the WhatsApp-sign-in placeholder address.
+  - **Session record fix:** sign-ins are now actually recorded in `security_sessions`. The old upsert on `session_id` could not use the only unique index, which is partial (`WHERE is_active`, M201), so the write failed silently. It is now an insert, and a repeat of the same session refreshes its active row (scoped to the user).
+  - **Older sign-in checks:** "Login from new device or location" and "Multiple active sessions" are recorded as security events only. Owner 2026-12-02: they stay off the merchant dashboard and admin Alerts until they are reworked with approved wording. Event records no longer carry a session-token fragment.
+  - **Admin console:** sign-ins and wrong sign-in codes are logged through a new `POST /api/admin/security/sign-in`. Wrong step-up codes are also logged as security events.
+- **Files:**
+  - New routes: `app/api/account/email/route.ts`, `app/api/account/mfa/route.ts`, `app/api/admin/security/sign-in/route.ts`.
+  - New UI and libraries: `components/dashboard/BankChangeConfirmModal.tsx`, `lib/security/notice-address.ts`.
+  - Changed routes: `app/api/account/password/route.ts`, `app/api/account/audit/route.ts`, `app/api/dashboard/bank-account/route.ts`, `app/api/auth/session-bind/route.ts`, `app/api/admin/step-up/verify/route.ts`.
+  - Libraries: `lib/security/session-bind.ts`, `lib/security/verify-password.ts` (new), `lib/email/templates.ts`.
+  - UI: `components/dashboard/ReAuthModal.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `app/dashboard/settings/tabs/PaymentsTab.tsx`, `admin/src/pages/Login.tsx`.
+  - Tests:
+    - 6 new files.
+    - Extended: `account-password-route`, `bank-accounts-route`, `session-bind-route` (the route no longer sends the email itself), `otp-verify-captcha`, `otp-verify-confirmed-phone`; new `phone-confirm-once`.
+    - Catalogs: `auth-captcha-callsites` and `customer-block-inventory` (new call sites classified).
+- **What it affects:**
+  - Merchant Settings: email, two-step and the bank-transfer account form now ask for a password or code where they didn't before.
+  - The admin console sign-in.
+  - Login emails.
+  - `security_sessions.user_agent_hash` is now stored without version numbers. Older raw hashes are still accepted as known devices.
+  - No migration, no auth setting change, no payment or payout routing change.
+- **What could break:**
+  - Merchants with no confirmed WhatsApp number confirm bank-transfer account changes with their password only.
+  - A phone-only merchant with no real email gets no email notice for bank or sign-in changes.
+  - Each owner gets one "new sign-in" email the first time they sign in after a browser update past the old raw hash.
+  - Two-step changes now return a refreshed session that the browser adopts. If that fails, the user may need to sign in again.
+  - The bank-transfer account form now cannot be saved without the password, which is the intended change.

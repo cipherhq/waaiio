@@ -236,6 +236,54 @@ export function payoutRejectedEmail(businessName: string, amount: string, reason
   };
 }
 
+export function bankTransferAccountChangedEmail(
+  businessName: string,
+  change: 'added' | 'updated' | 'removed',
+  accountLast4: string | null,
+) {
+  const verb = change === 'added' ? 'added' : change === 'updated' ? 'changed' : 'removed';
+  return {
+    subject: `Bank transfer account ${verb} — ${businessName}`,
+    html: wrap(`
+      ${h(`Bank transfer account ${verb}`)}
+      ${p(`The bank account your customers pay into by direct transfer for <strong>${esc(businessName)}</strong> was ${verb}.`)}
+      ${table(
+        kv('Business', esc(businessName)) +
+        kv('Account', accountLast4 ? `****${esc(accountLast4)}` : '—') +
+        kv('Time', esc(new Date().toUTCString()))
+      )}
+      ${p('<strong>If this wasn\'t you</strong>, change your password now and contact Waaiio support. Customers may be sending money to this account.')}
+      ${btn('Review Payment Settings', `${appUrl}/dashboard/settings`)}
+    `),
+  };
+}
+
+export function newDeviceSignInEmail(details: {
+  name: string;
+  time: string;
+  ip: string;
+  device: string;
+  location: string;
+  resetUrl: string;
+}) {
+  return {
+    subject: 'New sign-in to your Waaiio account',
+    html: wrap(`
+      ${h('New sign-in to your Waaiio account')}
+      ${p(`Hi ${esc(details.name)}, your Waaiio account was just signed in to from a device we haven't seen before.`)}
+      ${table(
+        kv('Time', esc(details.time)) +
+        kv('Device', esc(details.device)) +
+        kv('Location', esc(details.location)) +
+        kv('IP address', esc(details.ip))
+      )}
+      ${p('If this was you, no action is needed.')}
+      ${p('<strong>If this wasn\'t you</strong>, change your password now.')}
+      ${btn('Change Password Now', details.resetUrl)}
+    `),
+  };
+}
+
 export function kycRequestedEmail(businessName: string, level: string, documentsNeeded: string[]) {
   const docList = documentsNeeded.map(d => `<li>${esc(d)}</li>`).join('');
   return {

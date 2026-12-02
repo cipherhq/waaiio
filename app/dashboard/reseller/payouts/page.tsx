@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { SortableTh } from '@/components/dashboard/SortableTh';
-import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
+import { sortTime, useTableSort } from '@/lib/table-sort';
+import { addTotals, formatMoney, formatTotals, normalizeCurrency, subtractTotalsFloorZero, sumByCurrency } from '@/shared/reseller-money';
 
 interface Payout {
   id: string;
@@ -55,39 +56,33 @@ export default function ResellerPayoutsPage() {
     setLoading(false);
   }
 
-  function formatCurrency(amount: number) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount / 100);
+  // Payout amounts are stored in major units, each payout in its own currency (#1108 follow-up)
+  function formatCurrency(amount: number, currency: string) {
+    return formatMoney(amount, normalizeCurrency(currency));
   }
 
   function formatDate(dateStr: string) {
     return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
 
-  // Summary calculations
-  const totalEarned = payouts
-    .filter((p) => p.status !== 'rejected')
-    .reduce((sum, p) => sum + p.gross_commission, 0);
+  // Summary calculations — per currency, never summed across currencies
+  const byCurrency = (rows: Payout[], amountOf: (p: Payout) => number) => sumByCurrency(rows, (p) => p.currency, amountOf);
+  const openPayouts = payouts.filter((p) => p.status === 'pending' || p.status === 'approved');
 
-  const totalPaid = payouts
-    .filter((p) => p.status === 'paid')
-    .reduce((sum, p) => sum + p.net_amount, 0);
+  const totalEarned = byCurrency(payouts.filter((p) => p.status !== 'rejected'), (p) => p.gross_commission);
+  const totalPaid = byCurrency(payouts.filter((p) => p.status === 'paid'), (p) => p.net_amount);
+  const totalPending = byCurrency(openPayouts, (p) => p.net_amount);
+  const pendingHoldbacks = byCurrency(openPayouts, (p) => p.holdback);
 
-  const totalPending = payouts
-    .filter((p) => p.status === 'pending' || p.status === 'approved')
-    .reduce((sum, p) => sum + p.net_amount, 0);
-
-  const pendingHoldbacks = payouts
-    .filter((p) => p.status === 'pending' || p.status === 'approved')
-    .reduce((sum, p) => sum + p.holdback, 0);
-
-  const availableBalance = totalEarned - totalPaid - totalPending - pendingHoldbacks;
+  const availableBalance = subtractTotalsFloorZero(totalEarned, addTotals(addTotals(totalPaid, totalPending), pendingHoldbacks));
+  const sortKey = (p: Payout, amount: number) => `${normalizeCurrency(p.currency)}:${String(Math.round(amount * 100)).padStart(16, '0')}`;
 
   const { sorted: sortedPayouts, sortProps } = useTableSort(payouts, {
     period: (p: Payout) => sortTime(p.period_start),
-    gross: (p: Payout) => sortNumber(p.gross_commission),
-    holdback: (p: Payout) => sortNumber(p.holdback),
-    deductions: (p: Payout) => sortNumber(p.deductions),
-    net: (p: Payout) => sortNumber(p.net_amount),
+    gross: (p: Payout) => sortKey(p, p.gross_commission),
+    holdback: (p: Payout) => sortKey(p, p.holdback),
+    deductions: (p: Payout) => sortKey(p, p.deductions),
+    net: (p: Payout) => sortKey(p, p.net_amount),
     status: (p: Payout) => (STATUS_STYLES[p.status] || STATUS_STYLES.pending).label,
     paid: (p: Payout) => sortTime(p.paid_at),
   });
@@ -134,7 +129,7 @@ export default function ResellerPayoutsPage() {
             </svg>
           </div>
           <p className="mt-3 text-lg font-bold text-gray-900 dark:text-gray-100">
-            {formatCurrency(totalEarned)}
+            {formatTotals(totalEarned)}
           </p>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Total Earned</p>
         </div>
@@ -147,7 +142,7 @@ export default function ResellerPayoutsPage() {
             </svg>
           </div>
           <p className="mt-3 text-lg font-bold text-gray-900 dark:text-gray-100">
-            {formatCurrency(totalPaid)}
+            {formatTotals(totalPaid)}
           </p>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Total Paid</p>
         </div>
@@ -160,7 +155,7 @@ export default function ResellerPayoutsPage() {
             </svg>
           </div>
           <p className="mt-3 text-lg font-bold text-gray-900 dark:text-gray-100">
-            {formatCurrency(totalPending)}
+            {formatTotals(totalPending)}
           </p>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Pending</p>
         </div>
@@ -173,7 +168,7 @@ export default function ResellerPayoutsPage() {
             </svg>
           </div>
           <p className="mt-3 text-lg font-bold text-gray-900 dark:text-gray-100">
-            {formatCurrency(Math.max(0, availableBalance))}
+            {formatTotals(availableBalance)}
           </p>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Available Balance</p>
         </div>
@@ -216,16 +211,16 @@ export default function ResellerPayoutsPage() {
                         {formatDate(payout.period_start)} - {formatDate(payout.period_end)}
                       </td>
                       <td className="px-4 py-2.5 text-right text-gray-700 dark:text-gray-300 whitespace-nowrap">
-                        {formatCurrency(payout.gross_commission)}
+                        {formatCurrency(payout.gross_commission, payout.currency)}
                       </td>
                       <td className="px-4 py-2.5 text-right text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                        {payout.holdback > 0 ? `-${formatCurrency(payout.holdback)}` : '-'}
+                        {payout.holdback > 0 ? `-${formatCurrency(payout.holdback, payout.currency)}` : '-'}
                       </td>
                       <td className="px-4 py-2.5 text-right text-gray-500 dark:text-gray-400 whitespace-nowrap">
-                        {payout.deductions > 0 ? `-${formatCurrency(payout.deductions)}` : '-'}
+                        {payout.deductions > 0 ? `-${formatCurrency(payout.deductions, payout.currency)}` : '-'}
                       </td>
                       <td className="px-4 py-2.5 text-right font-medium text-gray-900 dark:text-gray-100 whitespace-nowrap">
-                        {formatCurrency(payout.net_amount)}
+                        {formatCurrency(payout.net_amount, payout.currency)}
                       </td>
                       <td className="px-4 py-2.5 text-center whitespace-nowrap">
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${style.bg} ${style.text}`}>

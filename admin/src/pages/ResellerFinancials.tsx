@@ -7,7 +7,11 @@ import { useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { SummaryCard } from '@/components/SummaryCard';
-import { fmtDate, fmtCurrency } from '@/lib/formatters';
+import { fmtCurrency } from '@/lib/formatters';
+import {
+  type CurrencyTotals, UNKNOWN_CURRENCY, addTotals, feeRowCurrency, formatTotals,
+  hasAnyAmount, subtractTotalsFloorZero, sumByCurrency, totalsSortKey,
+} from '@shared/reseller-money';
 import { DollarSign, Wallet, TrendingUp, Search, AlertCircle } from 'lucide-react';
 
 interface ResellerFinancial {
@@ -17,17 +21,24 @@ interface ResellerFinancial {
   status: string;
   commission_percentage: number;
   active_sub_accounts: number;
-  total_revenue: number;
-  total_commission_earned: number;
-  total_commission_paid: number;
-  commission_owed: number;
+  // Per-currency totals in major units (#1108 follow-up): never summed across currencies.
+  total_revenue: CurrencyTotals;
+  total_commission_earned: CurrencyTotals;
+  total_commission_paid: CurrencyTotals;
+  commission_owed: CurrencyTotals;
 }
 
 interface MonthlyBreakdown {
   month: string;
-  revenue: number;
-  commission: number;
+  revenue: CurrencyTotals;
+  commission: CurrencyTotals;
 }
+
+// Amounts are stored in major units; fmtCurrency formats major units directly.
+function fmtMoney(amount: number, currency: string): string {
+  return currency === UNKNOWN_CURRENCY ? `${amount.toFixed(2)} (currency unknown)` : fmtCurrency(amount, currency);
+}
+const fmtTotals = (t: CurrencyTotals) => formatTotals(t, fmtMoney);
 
 const PER_PAGE = 20;
 
@@ -63,10 +74,10 @@ export default function ResellerFinancials() {
   const monthlyGeneration = useRef(0);
 
   // Summary totals
-  const totalPlatformRevenue = resellers.reduce((sum, r) => sum + r.total_revenue, 0);
-  const totalCommissionEarned = resellers.reduce((sum, r) => sum + r.total_commission_earned, 0);
-  const totalCommissionPaid = resellers.reduce((sum, r) => sum + r.total_commission_paid, 0);
-  const totalOutstanding = resellers.reduce((sum, r) => sum + r.commission_owed, 0);
+  const totalPlatformRevenue = resellers.reduce((sum, r) => addTotals(sum, r.total_revenue), {} as CurrencyTotals);
+  const totalCommissionEarned = resellers.reduce((sum, r) => addTotals(sum, r.total_commission_earned), {} as CurrencyTotals);
+  const totalCommissionPaid = resellers.reduce((sum, r) => addTotals(sum, r.total_commission_paid), {} as CurrencyTotals);
+  const totalOutstanding = resellers.reduce((sum, r) => addTotals(sum, r.commission_owed), {} as CurrencyTotals);
 
   useEffect(() => {
     loadFinancials();
@@ -115,41 +126,28 @@ export default function ResellerFinancials() {
       // Aggregate platform_fees by reseller_id
       const { data: feeRows, error: feeError } = await adminDb
         .from('platform_fees')
-        .select('reseller_id, transaction_amount, reseller_commission')
+        .select('reseller_id, transaction_amount, reseller_commission, payments(currency)')
         .in('reseller_id', resellerIds);
 
       if (feeError || !Array.isArray(feeRows)) throw new Error('Fees unavailable');
-      const revenueMap = new Map<string, number>();
-      const commissionMap = new Map<string, number>();
-      if (feeRows) {
-        for (const f of feeRows) {
-          if (f.reseller_id) {
-            revenueMap.set(f.reseller_id, (revenueMap.get(f.reseller_id) || 0) + (f.transaction_amount || 0));
-            commissionMap.set(f.reseller_id, (commissionMap.get(f.reseller_id) || 0) + (f.reseller_commission || 0));
-          }
-        }
+      const feesByReseller = new Map<string, typeof feeRows>();
+      for (const f of feeRows) {
+        if (f.reseller_id) feesByReseller.set(f.reseller_id, [...(feesByReseller.get(f.reseller_id) || []), f]);
       }
 
       // Aggregate paid payouts per reseller
       const { data: payoutRows, error: payoutError } = await adminDb
         .from('reseller_payouts')
-        .select('reseller_id, net_amount')
+        .select('reseller_id, net_amount, currency')
         .eq('status', 'paid')
         .in('reseller_id', resellerIds);
 
       if (payoutError || !Array.isArray(payoutRows)) throw new Error('Payouts unavailable');
-      const paidMap = new Map<string, number>();
-      if (payoutRows) {
-        for (const p of payoutRows) {
-          if (p.reseller_id) {
-            paidMap.set(p.reseller_id, (paidMap.get(p.reseller_id) || 0) + (p.net_amount || 0));
-          }
-        }
-      }
 
       const enriched: ResellerFinancial[] = rows.map(r => {
-        const earned = commissionMap.get(r.id) || 0;
-        const paid = paidMap.get(r.id) || 0;
+        const fees = feesByReseller.get(r.id) || [];
+        const earned = sumByCurrency(fees, feeRowCurrency, f => f.reseller_commission);
+        const paid = sumByCurrency(payoutRows.filter(p => p.reseller_id === r.id), p => p.currency, p => p.net_amount);
         return {
           id: r.id,
           company_name: r.company_name,
@@ -157,10 +155,10 @@ export default function ResellerFinancials() {
           status: r.status,
           commission_percentage: r.commission_percentage,
           active_sub_accounts: subCountMap.get(r.id) || 0,
-          total_revenue: revenueMap.get(r.id) || 0,
+          total_revenue: sumByCurrency(fees, feeRowCurrency, f => f.transaction_amount),
           total_commission_earned: earned,
           total_commission_paid: paid,
-          commission_owed: Math.max(0, earned - paid),
+          commission_owed: subtractTotalsFloorZero(earned, paid),
         };
       });
 
@@ -180,28 +178,25 @@ export default function ResellerFinancials() {
     try {
       const { data: feeRows, error: feeError } = await adminDb
         .from('platform_fees')
-        .select('transaction_amount, reseller_commission, created_at')
+        .select('transaction_amount, reseller_commission, created_at, payments(currency)')
         .eq('reseller_id', resellerId)
         .order('created_at', { ascending: true });
 
       if (feeError || !Array.isArray(feeRows)) throw new Error('Monthly fees unavailable');
 
       // Group by YYYY-MM
-      const monthMap = new Map<string, { revenue: number; commission: number }>();
+      const monthMap = new Map<string, typeof feeRows>();
       for (const f of feeRows) {
         const month = new Date(f.created_at).toISOString().slice(0, 7); // YYYY-MM
-        const existing = monthMap.get(month) || { revenue: 0, commission: 0 };
-        existing.revenue += f.transaction_amount || 0;
-        existing.commission += f.reseller_commission || 0;
-        monthMap.set(month, existing);
+        monthMap.set(month, [...(monthMap.get(month) || []), f]);
       }
 
       const breakdown: MonthlyBreakdown[] = Array.from(monthMap.entries())
         .sort(([a], [b]) => b.localeCompare(a)) // newest first
-        .map(([month, data]) => ({
+        .map(([month, rows]) => ({
           month,
-          revenue: data.revenue,
-          commission: data.commission,
+          revenue: sumByCurrency(rows, feeRowCurrency, f => f.transaction_amount),
+          commission: sumByCurrency(rows, feeRowCurrency, f => f.reseller_commission),
         }));
 
       if (generation === monthlyGeneration.current) setMonthlyData(breakdown);
@@ -245,9 +240,9 @@ export default function ResellerFinancials() {
     company: r => r.company_name,
     tier: r => tierLabel[r.tier] || r.tier,
     subAccounts: r => r.active_sub_accounts,
-    revenue: r => r.total_revenue,
-    earned: r => r.total_commission_earned,
-    owed: r => r.commission_owed,
+    revenue: r => totalsSortKey(r.total_revenue),
+    earned: r => totalsSortKey(r.total_commission_earned),
+    owed: r => totalsSortKey(r.commission_owed),
     status: r => r.status,
   }, { onSortChange: () => setPage(1) });
   const paginated = sorted.slice((page - 1) * PER_PAGE, page * PER_PAGE);
@@ -264,10 +259,10 @@ export default function ResellerFinancials() {
       {/* Summary cards */}
       {!loading && !loadError && (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Total Platform Revenue" value={fmtCurrency(totalPlatformRevenue / 100, 'USD')} icon={DollarSign} color="blue" />
-        <SummaryCard label="Total Commission Earned" value={fmtCurrency(totalCommissionEarned / 100, 'USD')} icon={TrendingUp} color="green" />
-        <SummaryCard label="Total Commission Paid" value={fmtCurrency(totalCommissionPaid / 100, 'USD')} icon={Wallet} color="purple" />
-        <SummaryCard label="Outstanding Balance" value={fmtCurrency(totalOutstanding / 100, 'USD')} icon={AlertCircle} color={totalOutstanding > 0 ? 'yellow' : 'green'} />
+        <SummaryCard label="Total Platform Revenue" value={fmtTotals(totalPlatformRevenue)} icon={DollarSign} color="blue" />
+        <SummaryCard label="Total Commission Earned" value={fmtTotals(totalCommissionEarned)} icon={TrendingUp} color="green" />
+        <SummaryCard label="Total Commission Paid" value={fmtTotals(totalCommissionPaid)} icon={Wallet} color="purple" />
+        <SummaryCard label="Outstanding Balance" value={fmtTotals(totalOutstanding)} icon={AlertCircle} color={hasAnyAmount(totalOutstanding) ? 'yellow' : 'green'} />
       </div>
 
       )}
@@ -334,14 +329,10 @@ export default function ResellerFinancials() {
                   <td className="px-4 py-3 font-medium text-gray-900">{r.company_name}</td>
                   <td className="px-4 py-3 text-gray-600 capitalize">{tierLabel[r.tier] || r.tier}</td>
                   <td className="px-4 py-3 text-center text-gray-700">{r.active_sub_accounts}</td>
-                  <td className="px-4 py-3 text-right text-gray-700">{fmtCurrency(r.total_revenue / 100, 'USD')}</td>
-                  <td className="px-4 py-3 text-right text-gray-700">{fmtCurrency(r.total_commission_earned / 100, 'USD')}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmtTotals(r.total_revenue)}</td>
+                  <td className="px-4 py-3 text-right text-gray-700">{fmtTotals(r.total_commission_earned)}</td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900">
-                    {r.commission_owed > 0 ? (
-                      <span className="text-yellow-700">{fmtCurrency(r.commission_owed / 100, 'USD')}</span>
-                    ) : (
-                      <span className="text-green-600">{fmtCurrency(0, 'USD')}</span>
-                    )}
+                    <span className={hasAnyAmount(r.commission_owed) ? 'text-yellow-700' : 'text-green-600'}>{fmtTotals(r.commission_owed)}</span>
                   </td>
                   <td className="px-4 py-3 text-center"><StatusBadge status={r.status} /></td>
                 </tr>
@@ -362,12 +353,12 @@ export default function ResellerFinancials() {
               <DetailRow label="Tier" value={tierLabel[selected.tier] || selected.tier} />
               <DetailRow label="Commission Rate" value={`${selected.commission_percentage}%`} />
               <DetailRow label="Active Sub-Accounts" value={selected.active_sub_accounts} />
-              <DetailRow label="Total Revenue" value={fmtCurrency(selected.total_revenue / 100, 'USD')} />
-              <DetailRow label="Total Commission Earned" value={fmtCurrency(selected.total_commission_earned / 100, 'USD')} />
-              <DetailRow label="Total Commission Paid" value={fmtCurrency(selected.total_commission_paid / 100, 'USD')} />
+              <DetailRow label="Total Revenue" value={fmtTotals(selected.total_revenue)} />
+              <DetailRow label="Total Commission Earned" value={fmtTotals(selected.total_commission_earned)} />
+              <DetailRow label="Total Commission Paid" value={fmtTotals(selected.total_commission_paid)} />
               <DetailRow label="Commission Owed" value={
-                <span className={selected.commission_owed > 0 ? 'text-yellow-700' : 'text-green-600'}>
-                  {fmtCurrency(selected.commission_owed / 100, 'USD')}
+                <span className={hasAnyAmount(selected.commission_owed) ? 'text-yellow-700' : 'text-green-600'}>
+                  {fmtTotals(selected.commission_owed)}
                 </span>
               } />
               <DetailRow label="Status" value={<StatusBadge status={selected.status} />} />
@@ -396,8 +387,8 @@ export default function ResellerFinancials() {
                       {monthlyData.map(m => (
                         <tr key={m.month}>
                           <td className="px-3 py-2 text-gray-700">{formatMonth(m.month)}</td>
-                          <td className="px-3 py-2 text-right text-gray-700">{fmtCurrency(m.revenue / 100, 'USD')}</td>
-                          <td className="px-3 py-2 text-right text-gray-700">{fmtCurrency(m.commission / 100, 'USD')}</td>
+                          <td className="px-3 py-2 text-right text-gray-700">{fmtTotals(m.revenue)}</td>
+                          <td className="px-3 py-2 text-right text-gray-700">{fmtTotals(m.commission)}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -163,6 +163,8 @@ describe('WhatsApp-code sign-in (otp/verify)', () => {
     expect(m.signInWithPassword).not.toHaveBeenCalled();
     for (const call of m.updateUserById.mock.calls as unknown as Array<[string, Record<string, unknown>]>) {
       expect(call[1]).not.toHaveProperty('password');
+      // Already this number, confirmed: the confirmation time is left alone.
+      expect(call[1]).not.toHaveProperty('phone_confirm');
     }
   });
 
