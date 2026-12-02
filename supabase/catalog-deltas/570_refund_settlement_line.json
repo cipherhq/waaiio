@@ -1,0 +1,319 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "7feb411b9c7e3b365228a628fa5e14c0cbab1d056509903a5c2073d314887077",
+   "identity": "column:public.payout_adjustments.applied_to_payout_id",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.payout_adjustments.refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (num_nonnulls(payout_id, tax_refund_id, refund_id) = 1)",
+    "validated": true
+   },
+   "after_sha256": "5763df0ba67aca7b6405844a36f960be0c403195c8a60e3387187f7131b761ef",
+   "identity": "constraint:public.payout_adjustments.payout_adjustment_one_source_570",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (refund_id) REFERENCES refunds(id)",
+    "validated": true
+   },
+   "after_sha256": "2f65940c0a094a3bdad32cdcda83155489ef494a3874c22fc73cc10c8bf4c764",
+   "identity": "constraint:public.payout_adjustments.payout_adjustments_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (refund_id)",
+    "validated": true
+   },
+   "after_sha256": "6a09f3a1bbf7fbb8e8ac3a5914dfba3a9b5181d3da2414428b3915d8fb694361",
+   "identity": "constraint:public.payout_adjustments.payout_adjustments_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (refund_id IS NULL OR applied_to_payout_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "a871e2441cd87eb1a1f72c5d9a8023079cf8e48e3cc561c1c9bb646c950fcde8",
+   "identity": "constraint:public.payout_adjustments.refund_adjustment_unlinked_570",
+   "operation": "add"
+  },
+  {
+   "identity": "constraint:public.payout_adjustments.tax_adjustment_source_980",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "e11066316875d195031aa143900ca06909bb9fba166b3f4ff46867072965183c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "70ab7968d1768a1ae0207532f943dddf9e4156e5075ab3709af6cee5567a506a",
+   "identity": "function:accounting_private.finalize_refund_accounting_modern(p_refund_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "27c49bff3472a49b3fabe127702d5f308f07223b33241023219090216f686d2c",
+    "config": [
+     "search_path=pg_catalog"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "355a7a165f469423527ec794065a304e92c39b131b445e925c173af05b005bce",
+   "identity": "function:private.guard_refund_line()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX payout_adjustments_refund_id_key ON public.payout_adjustments USING btree (refund_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "03ad6d7533e24781ac6ff7bc0b55a58cf9011081184eec1e08f07d8f8f4439ff",
+   "identity": "index:public.payout_adjustments.payout_adjustments_refund_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "e6e58b0f4664b9fb3dbe52be5e9f17a8700e80d0a71bc1ad0298b786aacc7937",
+   "identity": "table:public.business_payouts",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.payout_adjustments",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER guard_refund_line_570 BEFORE INSERT OR DELETE OR UPDATE ON payout_adjustments FOR EACH ROW EXECUTE FUNCTION private.guard_refund_line()",
+    "enabled": "O"
+   },
+   "after_sha256": "9bcb6336d421b0fd309728d6bf29d47c8d3da8a69dd104983662a39fe86515e7",
+   "identity": "trigger:public.payout_adjustments.guard_refund_line_570",
+   "operation": "add"
+  }
+ ],
+ "migration": "570_refund_settlement_line.sql",
+ "migration_sha256": "96937d6c9a43812e0ed77396af1f99a49ae753a5938e62fc92bb335adc6244db",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

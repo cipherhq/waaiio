@@ -41,6 +41,8 @@ vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => sharedStore,
 vi.mock('@/lib/otp-phone-token', () => ({
   verifyPhoneOtp: (phone: string, code: string, challenge: string) => verifyPhoneOtp(phone, code, challenge),
 }));
+const logAdminAudit = vi.fn(async (_entry: Record<string, unknown>) => ({}));
+vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: (entry: Record<string, unknown>) => logAdminAudit(entry) }));
 vi.mock('@/lib/logger', () => {
   const ctx = { error: vi.fn(), info: vi.fn(), warn: vi.fn() };
   return { logger: { ...ctx, withContext: () => ctx } };
@@ -88,6 +90,12 @@ describe('POST /api/account/password', () => {
     // The check uses a throwaway client that never stores a session.
     expect(throwawayClient.mock.calls[0][2]).toEqual({ auth: { persistSession: false, autoRefreshToken: false } });
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
+    // The audit row is written by the server, after the change.
+    expect(logAdminAudit).toHaveBeenCalledWith(expect.objectContaining({
+      actorId: 'user-1', action: 'password_changed', entityType: 'profile', entityId: 'user-1',
+      details: { method: 'current_password' },
+    }));
+    expect(updateUser.mock.invocationCallOrder[0]).toBeLessThan(logAdminAudit.mock.invocationCallOrder[0]);
   });
 
   it('wrong current password: refused with 403 and the password is NOT changed', async () => {
@@ -96,6 +104,7 @@ describe('POST /api/account/password', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'Current password is incorrect.' });
     expect(updateUser).not.toHaveBeenCalled();
+    expect(logAdminAudit).not.toHaveBeenCalled();
   });
 
   it('empty current password: refused with 400, nothing checked or changed', async () => {

@@ -64,10 +64,20 @@ const CATALOG: Record<string, Entry> = {
     marker: /await recheckPassword\(\{/,
     tests: 'payout-reauth-captcha',
   },
+  'lib/security/verify-password.ts': {
+    how: 'route mode: recheckPassword (helper, no session kept) for the email change and bank-transfer account routes; throwaway check only before route mode',
+    marker: /const rechecked = await recheckPassword\(/,
+    tests: 'account-security-routes, bank-accounts-route, bank-account-password-ui',
+  },
   'app/api/auth/otp/verify/route.ts': {
     how: 'route mode: one-time sign-in, no password (C1 A); temporary password only before route mode',
     marker: /if \(signinRouteReady\(\)\) \{[\s\S]*oneTimeSignIn\(/,
     tests: 'otp-verify-captcha',
+  },
+  'components/dashboard/BankChangeConfirmModal.tsx': {
+    how: 'route mode: the bank-account WhatsApp-code request and the password alternative each send a pass',
+    marker: /routeMode \? passes\.take\(\) : \[\]/,
+    tests: 'bank-account-password-ui',
   },
   'app/dashboard/claim-credit/page.tsx': {
     how: 'route mode: code request sends a pass; the current-password check sends its own pass',

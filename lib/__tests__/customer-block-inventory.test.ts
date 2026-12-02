@@ -56,7 +56,7 @@ const ALWAYS = [
   'app/api/contracts/submit/route.ts',
   'app/api/waivers/sign/route.ts',
   'app/api/auth/email-otp/route.ts',
-  'app/api/auth/session-bind/route.ts',
+  'lib/security/session-bind.ts', // new-device sign-in notice to the account holder (moved from the session-bind route)
   'app/api/account/route.ts',
   'app/api/email/send/route.ts',
 ];
@@ -101,6 +101,7 @@ const NOT_CUSTOMERS = [
   'lib/channels/own-number-notice.ts', // own number S2a: shop owner's code, and the notice to their old address
   'app/api/admin/signin-recovery/route.ts', // #1175 W13, W14: merchant/admin sign-in recovery notices
   'lib/auth/two-step-rollout.ts', // #1175 W12: two-step rollout notice to merchants
+  'app/api/dashboard/bank-account/route.ts', // bank-transfer account changed notice to the business owner
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];

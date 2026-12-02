@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { verifyPhoneOtp } from '@/lib/otp-phone-token';
 import { logger } from '@/lib/logger';
+import { logAdminAudit } from '@/lib/admin-audit';
+import { requestIp } from '@/lib/security/verify-password';
 import { recheckPassword } from '@/lib/auth/password-recheck';
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
 import { signinRouteReady } from '@/lib/auth/signin-config';
@@ -22,6 +24,7 @@ import { phoneConfirmedBeforeSignIn } from '@/lib/auth/phone-confirmed-before-si
  *    phone supplied by the browser.
  * Attempts are limited per user. The new-password rule is the shared one
  * (lib/password-policy.ts, #1175 F6), the same as the Settings form.
+ * The audit row is written here, not by the browser.
  */
 
 const MAX_ATTEMPTS = 5;
@@ -122,6 +125,15 @@ export async function POST(request: NextRequest) {
     logger.withContext({ op: 'account.password', userId: user.id }).warn('[ACCOUNT] password update refused');
     return NextResponse.json({ error: weakPasswordMessage(updateError) ?? (updateError.message || 'Failed to update password.') }, { status: 400 });
   }
+
+  await logAdminAudit({
+    actorId: user.id,
+    action: 'password_changed',
+    entityType: 'profile',
+    entityId: user.id,
+    details: { method: typeof otpCode === 'string' && otpCode.length > 0 ? 'whatsapp_code' : 'current_password' },
+    ipAddress: requestIp(request),
+  });
 
   return NextResponse.json({ success: true });
 }

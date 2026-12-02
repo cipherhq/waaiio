@@ -9,7 +9,7 @@ import { createSecurityEvent } from '@/lib/security/create-security-event';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { signinRouteReady } from '@/lib/auth/signin-config';
-import { oneTimeSignIn } from '@/lib/auth/one-time-signin';
+import { oneTimeSignIn, phoneAlreadyConfirmed } from '@/lib/auth/one-time-signin';
 
 export async function POST(request: NextRequest) {
   try {
@@ -132,11 +132,14 @@ export async function POST(request: NextRequest) {
 
       if (existingProfile) {
         userId = existingProfile.id;
-        // Update user password to allow sign-in
+        // Update user password to allow sign-in. The phone is confirmed only
+        // when it isn't already this number, confirmed: re-confirming would
+        // move phone_confirmed_at to now on every sign-in.
         const tempPassword = generatePhonePassword(phone);
+        const { data: authBefore } = await serviceClient.auth.admin.getUserById(userId);
         await serviceClient.auth.admin.updateUserById(userId, {
           password: tempPassword,
-          phone_confirm: true,
+          ...(phoneAlreadyConfirmed(authBefore?.user, phone) ? {} : { phone, phone_confirm: true }),
         });
 
         // Sign in using the server client (sets cookies)

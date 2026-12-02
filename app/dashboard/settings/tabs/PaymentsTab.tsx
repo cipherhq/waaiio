@@ -10,6 +10,7 @@ import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 import { t } from '@/lib/dashboard-i18n';
 import { SETUP_AVAILABLE_GATEWAYS } from '@/lib/payments/gateway-resolver';
+import { BankChangeConfirmModal, type BankChangeConfirmation } from '@/components/dashboard/BankChangeConfirmModal';
 
 interface DeliveryZone {
   id?: string;
@@ -72,6 +73,8 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  // Bank account changes need a WhatsApp code or the owner's password, checked on the server.
+  const [bankReAuth, setBankReAuth] = useState<'save' | 'delete' | null>(null);
 
   // Form state
   const [bankName, setBankName] = useState('');
@@ -129,13 +132,14 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     return Object.keys(errs).length === 0;
   }
 
-  async function handleSave() {
-    if (!validate()) return;
+  // Returns an error message for the password modal, or null when done.
+  async function handleSave(confirmation: BankChangeConfirmation): Promise<string | null> {
+    if (!validate()) return null;
     setSaving(true);
     try {
-      if (bankAccount) {
+      const res = bankAccount
         // PUT — update existing
-        const res = await fetch('/api/dashboard/bank-account', {
+        ? await fetch('/api/dashboard/bank-account', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -143,18 +147,11 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
             bank_name: bankName,
             account_number: accountNumber,
             account_name: accountName.trim(),
+            ...confirmation,
           }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setBankAccount(data.account);
-          setEditing(false);
-          setSaved(true);
-          setTimeout(() => setSaved(false), 2000);
-        }
-      } else {
+        })
         // POST — create new
-        const res = await fetch('/api/dashboard/bank-account', {
+        : await fetch('/api/dashboard/bank-account', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -162,41 +159,49 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
             bank_name: bankName,
             account_number: accountNumber,
             account_name: accountName.trim(),
+            ...confirmation,
           }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          setBankAccount(data.account);
-          setEditing(false);
-          setSaved(true);
-          setTimeout(() => setSaved(false), 2000);
-        }
+      if (res.ok) {
+        const data = await res.json();
+        setBankAccount(data.account);
+        setEditing(false);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+        return null;
       }
+      const data = await res.json().catch(() => ({}));
+      return data.error || 'Could not save the bank account. Please try again.';
     } catch {
-      // network error
+      return 'Could not save the bank account. Please try again.';
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleDelete() {
-    if (!bankAccount) return;
+  async function handleDelete(confirmation: BankChangeConfirmation): Promise<string | null> {
+    if (!bankAccount) return null;
     setDeleting(true);
     try {
       const res = await fetch(`/api/dashboard/bank-account?id=${bankAccount.id}&business_id=${business.id}`, {
         method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(confirmation),
       });
-      if (res.ok) {
-        setBankAccount(null);
-        setBankName('');
-        setAccountNumber('');
-        setAccountName('');
-        setBankEnabled(true);
-        setEditing(false);
-        setErrors({});
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return data.error || 'Could not delete the bank account. Please try again.';
       }
+      setBankAccount(null);
+      setBankName('');
+      setAccountNumber('');
+      setAccountName('');
+      setBankEnabled(true);
+      setEditing(false);
+      setErrors({});
+      return null;
     } catch {
-      // network error
+      return 'Could not delete the bank account. Please try again.';
     } finally {
       setDeleting(false);
     }
@@ -313,7 +318,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
                         Edit
                       </button>
                       <button
-                        onClick={handleDelete}
+                        onClick={() => setBankReAuth('delete')}
                         disabled={deleting}
                         className="rounded-lg border border-red-200 px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
                       >
@@ -396,7 +401,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
                   {/* Action buttons */}
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={handleSave}
+                      onClick={() => { if (validate()) setBankReAuth('save'); }}
                       disabled={saving}
                       className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
                     >
@@ -426,6 +431,12 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
           </div>
         </div>
       )}
+      <BankChangeConfirmModal
+        open={bankReAuth !== null}
+        title={bankReAuth === 'delete' ? 'Confirm Bank Account Removal' : 'Confirm Bank Account Change'}
+        onClose={() => setBankReAuth(null)}
+        submit={confirmation => (bankReAuth === 'delete' ? handleDelete(confirmation) : handleSave(confirmation))}
+      />
     </div>
   );
 }
