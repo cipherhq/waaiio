@@ -42,6 +42,9 @@ export const COUNTRY_AMOUNT_HELP: Record<string, string> = {
     'Minimum earnings before a business receives an automatic payout, in local currency.',
 };
 
+/** Approved words (W18) shown under the minimum payout editor in Admin. */
+export const MINIMUM_PAYOUT_UNITS_HELP = 'Whole units, not cents. 25 means $25.';
+
 /** All keys that use the country-amount format */
 export const COUNTRY_AMOUNT_KEYS = Object.keys(COUNTRY_AMOUNT_COUNTRIES);
 
