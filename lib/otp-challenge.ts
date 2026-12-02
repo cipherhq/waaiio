@@ -60,6 +60,16 @@ function hmacHash(value: string): string {
   return createHmac('sha256', getOtpSecret()).update(value).digest('hex');
 }
 
+/** A new 6-digit code. */
+export const newOtpCode = (): string => String(randomInt(100000, 999999));
+
+/**
+ * Keyed hash of a code kept outside phone_otp_challenges. The purpose is part of the hash, so a code for one
+ * purpose or id never matches another.
+ */
+export const otpCodeHash = (purpose: string, id: string, code: string): string =>
+  hmacHash(`waaiio:${purpose}:v1:${id}:${code}`);
+
 /** Timing-safe comparison of two hex strings. */
 function safeCompare(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -87,7 +97,7 @@ export async function generateOtpChallenge(
   channel: OtpChannel,
   identifier: string,
 ): Promise<{ code: string; challengeId: string }> {
-  const code = String(randomInt(100000, 999999));
+  const code = newOtpCode();
   const challengeId = randomBytes(32).toString('hex'); // 256-bit opaque ID
   const expiresAt = new Date(Date.now() + OTP_TTL_MS).toISOString();
 

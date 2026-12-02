@@ -1,8 +1,0 @@
-## 2026-12-01 — Minimum payout is in whole units ($25, not $2,500)
-
-- **What changed:** the code fallback for `minimum_payout` is now whole currency units: NG 5000, US 25, GB 20, CA 25, GH 50 (was US 2500, GB 2000, CA 2500, which the payout handlers read as $2,500, £2,000 and CA$2,500). The type comment in `lib/platformSettings.ts` no longer says "$25 = 2500". Admin Platform Settings shows the approved help line "Whole units, not cents. 25 means $25." (W18) under the minimum payout editor only; the string lives in `shared/country-amounts.ts` (`MINIMUM_PAYOUT_UNITS_HELP`).
-- **Files:** `lib/platformSettings.ts`, `shared/country-amounts.ts`, `admin/src/pages/PlatformSettings.tsx`.
-- **Owner decisions:** refund fix plan r7, step 1 (B3, F24, W18), approved 2026-12-01.
-- **Not changed:** no migration; applied migration 217 is untouched; the stored `minimum_payout` row is not changed by this PR. A stored row always wins over the fallback, so payouts keep using the stored value until an admin changes it in Platform Settings (step-up) on staging and production. The payout handlers (`app/api/admin/payouts/generate/route.ts`, `app/api/cron/auto-payout/route.ts`) are unchanged: they already compare in whole units. Unlisted countries still use 5000.
-- **Tests:** `lib/__tests__/minimum-payout.test.ts` (generate and auto-payout handlers with the real settings loader: exactly the minimum is paid, just below waits, for all five countries; stored row wins), `admin/src/__tests__/minimum-payout-help.test.tsx` (rendered W18 help).
-- **Could break:** only where no `minimum_payout` row is stored: US, GB and CA shops with $25 to $2,499 (or £20 to £1,999) owed now get a payout instead of waiting.
