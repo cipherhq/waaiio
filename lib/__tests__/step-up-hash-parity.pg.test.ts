@@ -63,7 +63,7 @@ async function shop(): Promise<string> {
     VALUES ($1::uuid, $2, 'Parity shop', 'parity-' || $1::text, '1 St', 'Lagos', '+2348000000573', 'active', 'free', 'NG', 'platform_managed')`, [id, admin]);
   return id;
 }
-/** A shop owing 97,000 with a refund of 1,234.50 waiting for approval and a withheld payout of 95,400. */
+/** A shop owing 97,000 (realized) with a refund of 1,234.50 waiting for approval and a withheld payout of 95,400. */
 async function world() {
   // The reviewed owner step adds the approver (here, so the tests fail, not skip, before M573).
   await q(`INSERT INTO public.platform_owner_approvers (admin_user_id, added_by) VALUES ($1, 'test owner step') ON CONFLICT DO NOTHING`, [admin]);
@@ -77,6 +77,11 @@ async function world() {
   }
   await q(`INSERT INTO public.business_payouts (business_id, period_start, period_end, covered_from, covered_to, gross_amount, platform_fee, net_amount, status, currency)
     VALUES ($1, '2026-11-02', '2026-11-08', '2026-11-02T00:00:00Z', '2026-11-09T00:00:00Z', 190800, 0, 190800, 'paid', 'NGN')`, [sh]);
+  // A realized debt to write off: the second paid-out sale refunded in full by an admin (owes 97,000).
+  const done = randomUUID();
+  await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, initiated_by_role, dispatched_at, gateway_refund_reference)
+    VALUES ($1::uuid, $2, $3, 100000, 'provider_success_unfinalized', 'paystack', 'full', $4, 'admin', now(), 'rf-' || $1::text)`, [done, sales[1], sh, admin]);
+  await asService('SELECT public.finalize_refund_execution($1) AS r', [done]);
   const waiting = randomUUID();
   await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
     VALUES ($1::uuid, $2, $3, 1234.50, 'pending', 'paystack', 'partial', $4)`, [waiting, sales[0], sh, admin]);

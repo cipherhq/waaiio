@@ -1466,7 +1466,7 @@
      }
     ],
     "arguments": "p_write_off_id uuid, p_decision text, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text",
-    "body_sha256": "f9dfa6ba6025b9c670eea51372314bc5ea07c756d3dcab834799cd744d0062ee",
+    "body_sha256": "9af327b1fb457504925226b185f8e610cc59ab962703cc4a8fd4f46b6e9febfd",
     "config": [
      "search_path=\"\""
     ],
@@ -1480,7 +1480,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "1cf9da16edbe41fbd540cd885fb9c09fc70882585e2725b6e06de080cfbd2111",
+   "after_sha256": "9f802e85b6aeba844b3134ddd070f81b05c005e6f030c4c7b128678590300b97",
    "identity": "function:private.decide_debt_write_off(p_write_off_id uuid, p_decision text, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text)",
    "operation": "add"
   },
@@ -1629,7 +1629,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_currency text, p_amount numeric, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
-    "body_sha256": "460d906b349356559f33995475b6e44e7f63e1fe0536a74dd78436ceab03d3a6",
+    "body_sha256": "e5619ef2c14a64b5d762409fe614b372e0fd63f0ed49916546ee4d4cbaa03b61",
     "config": [
      "search_path=\"\""
     ],
@@ -1643,7 +1643,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "7fe9c7ba0f3d21333eaafda11705b17d8983c609e35ce6482b68aed9baad36ff",
+   "after_sha256": "2c1b95ed5006f3e62f583bd71c5f8b7ad472c78cb2b10e08066fc87d47e12240",
    "identity": "function:private.prepare_debt_write_off(p_business_id uuid, p_currency text, p_amount numeric, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -1786,7 +1786,7 @@
      }
     ],
     "arguments": "p_payment_id uuid",
-    "body_sha256": "41ad908bcbbeb260bc5f3d30df0e095ec4148de8d28465f8b374f6bbb8b410d2",
+    "body_sha256": "ec0e7a987b7641f76029c9cd92343facbf1a279b9bea868c33538b352aee2ab3",
     "config": [
      "search_path=\"\""
     ],
@@ -1800,7 +1800,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "9bb9cfc21a3a07f835a01d7ac40ea586d5e47806f25dd8a6afe18bdb67dea315",
+   "after_sha256": "0736d9b88c4e21f4ae2f923feb2b63bf79891b8291c7999e603e698a73d855af",
    "identity": "function:private.sale_paid_out(p_payment_id uuid)",
    "operation": "add"
   },
@@ -2568,7 +2568,7 @@
   }
  ],
  "migration": "573_refund_approval_withheld_write_offs.sql",
- "migration_sha256": "37612611569b1dbb55959025325bf0fb79b952ef24381fe76e04dd74e0172e01",
+ "migration_sha256": "ce5adcec24eb586b9d630f1bb47ea5a523be18c4b32a214199a64c39b1e5f4a1",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

@@ -129,6 +129,31 @@ describe('AT-37a prepare and approve', () => {
     expect(await fails(prepare(sh, 100, staff, '  '))).toMatch(/reason_required/);
   });
 
+  it('only realized debt can be written off: a refund still unfinished or waiting, or withheld money, is left out', async () => {
+    const sh = await owingShop();
+    // A second paid-out sale with a refund still pending at the provider: the debt view says 194,000, realized is 97,000.
+    const pay = randomUUID();
+    await sale(sh, pay, '2026-11-10T10:00:00Z');
+    await q(`INSERT INTO public.business_payouts (business_id, period_start, period_end, covered_from, covered_to, gross_amount, platform_fee, net_amount, status, currency)
+      VALUES ($1, '2026-11-09', '2026-11-15', '2026-11-09T00:00:00Z', '2026-11-16T00:00:00Z', 95400, 0, 95400, 'paid', 'NGN')`, [sh]);
+    await q(`INSERT INTO public.refunds (payment_id, business_id, amount, status, gateway, refund_type, initiated_by, initiated_by_role, dispatched_at)
+      VALUES ($1, $2, 100000, 'provider_pending', 'paystack', 'full', $3, 'admin', now())`, [pay, sh, staff]);
+    const f = (await asService<{ r: Record<string, number> }>(`SELECT public.svc_payout_figures($1, 'NGN') AS r`, [sh]))[0].r;
+    expect({ owed: f.owed_now, debt_view: f.debt_view }).toEqual({ owed: -197000, debt_view: -194000 });
+    expect(await fails(prepare(sh, 97000.01))).toMatch(/more_than_debt/);
+    const id = (await prepare(sh, 97000)).write_off_id as string;
+    // Withheld money is not debt either: withholding a later payout does not let more be written off.
+    const sh2 = await owingShop();
+    await sale(sh2, randomUUID(), '2026-11-24T10:00:00Z');
+    const [p] = await q(`INSERT INTO public.business_payouts (business_id, period_start, period_end, covered_from, covered_to, gross_amount, platform_fee, net_amount, status, currency)
+      VALUES ($1, '2026-11-23', '2026-11-29', '2026-11-23T00:00:00Z', '2026-11-30T00:00:00Z', 95400, 0, 95400, 'pending', 'NGN') RETURNING id`, [sh2]);
+    await asService('SELECT public.svc_reject_payout_choice($1, $2, true, $3)', [p.id, 'Fraud check', staff]);
+    expect(await owed(sh2)).toBe(-97000); // 95,400 of it is withheld money, not debt
+    expect(await fails(prepare(sh2, 1600.01))).toMatch(/more_than_debt/);
+    expect((await prepare(sh2, 1600)).state).toBe('prepared');
+    void id;
+  });
+
   it('only an admin on the Owner approver list approves or declines', async () => {
     const sh = await owingShop();
     const id = (await prepare(sh, 1000)).write_off_id as string;

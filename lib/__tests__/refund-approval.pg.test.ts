@@ -304,6 +304,31 @@ describe('AT-34a the Owner fee rule (B34) and the payout boundary (CTO 2026-12-0
     expect((await figures(sh)).debt_view).toBe(-2570);
   });
 
+  it('a sale paid through money carried forward (its own week rejected to pay later, paid in a later payout) counts as paid out: waits', async () => {
+    const sh = await shop(); const s = await sale(sh);
+    await payout(sh, 'rejected', 95400);
+    await sale(sh, { at: '2026-11-10T10:00:00Z' });
+    await payout(sh, 'paid', 190800, WEEK2); // pays week 2 and the money carried from week 1
+    await sale(sh, { at: '2026-11-17T10:00:00Z' });
+    const id = await refund(s, 100000);
+    expect(await claim(id)).toEqual({ claimed: false, awaiting_approval: true });
+    expect((await figures(sh)).debt_view).toBe(-1600);
+  });
+
+  it('a payout created while a refund is pending and paid after it finishes is still the boundary: that fee is not counted again', async () => {
+    const sh = await shop(); const x = await sale(sh); const v = await sale(sh);
+    const pendingX = await sentPending(x, 100000);
+    const p = await payout(sh, 'pending', 93800);
+    await finish(pendingX);
+    await q(`UPDATE public.business_payouts SET status = 'paid' WHERE id = $1`, [p]);
+    expect((await figures(sh)).owed_now).toBe(0);
+    await finish(await refund(v, 1000, { role: 'admin' }));
+    const y = await sale(sh, { at: '2026-11-10T10:00:00Z' });
+    const id = await refund(y, 100000);
+    expect(await claim(id)).toEqual({ claimed: false, awaiting_approval: true });
+    expect((await figures(sh)).debt_view).toBe(-2570);
+  });
+
   it('withheld money is a boundary: a fee absorbed before a withheld payout is not counted (owes 2,570, waits)', async () => {
     const sh = await shop(); const x = await sale(sh); const z = await sale(sh);
     await finish(await refund(x, 100000, { role: 'admin' }));

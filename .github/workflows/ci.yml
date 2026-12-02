@@ -5022,7 +5022,7 @@ jobs:
           test -f lib/__tests__/refund-approval.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_approval_test
           npx vitest run lib/__tests__/refund-approval.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-approval.json
-          node -e "const r=require('./refund-approval.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 27 passed, 0 skipped');process.exit(1)}console.log('Refund approval: 27 passed, 0 skipped')"
+          node -e "const r=require('./refund-approval.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund approval: 29 passed, 0 skipped')"
       - name: "Step-up hash parity (M573, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5061,7 +5061,7 @@ jobs:
           test -f lib/__tests__/write-off.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_write_off_test
           npx vitest run lib/__tests__/write-off.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=write-off.json
-          node -e "const r=require('./write-off.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Debt write-offs: 10 passed, 0 skipped')"
+          node -e "const r=require('./write-off.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Debt write-offs: 11 passed, 0 skipped')"
       - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

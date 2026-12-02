@@ -27,9 +27,10 @@
 --
 -- Write-offs. New table debt_write_offs and payout_adjustments.write_off_id
 -- (a fourth line source). An admin prepares a write-off up to the shop's
--- debt; only an admin on the new platform_owner_approvers list approves or
--- declines it; the preparer or an approver may cancel it. Approval
--- re-checks the debt and writes one line. Each step consumes its step-up
+-- realized debt (unfinished refunds and withheld money left out); only
+-- an admin on the new platform_owner_approvers list approves or declines
+-- it; the preparer or an approver may cancel it. Approval re-checks the
+-- realized debt and writes one line. Each step consumes its step-up
 -- inside the function.
 --
 -- Email marks. New table payout_email_marks: one debt email per refund
@@ -526,8 +527,9 @@ END
 $function$;
 
 -- ── 9. The refund gate ──
--- A sale counts as paid out when its fee row falls inside a payout whose
--- money has left or is leaving.
+-- A sale counts as paid out when its fee row is before the cut of a payout
+-- whose money has left or is leaving: each payout pays what was owed up to
+-- its cut, money carried forward from an earlier payout included.
 CREATE OR REPLACE FUNCTION private.sale_paid_out(p_payment_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -542,7 +544,6 @@ SELECT EXISTS (
     JOIN public.business_payouts b ON b.business_id = f.business_id AND b.currency = pay.currency
    WHERE f.payment_id = p_payment_id AND f.is_direct_transfer = false
      AND (b.status IN ('paid', 'processing', 'review_required') OR (b.status = 'approved' AND b.transfer_method IS NOT NULL))
-     AND f.created_at >= COALESCE(b.covered_from, (b.period_start::timestamp AT TIME ZONE 'UTC'))
      AND f.created_at < COALESCE(b.covered_to, ((b.period_end + 1)::timestamp AT TIME ZONE 'UTC')))
 $function$;
 
@@ -770,7 +771,7 @@ CREATE OR REPLACE FUNCTION private.prepare_debt_write_off(p_business_id uuid, p_
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
--- M573: prepare a debt write-off (up to the shop's debt).
+-- M573: prepare a debt write-off (up to the shop's realized debt).
 DECLARE f jsonb; v_debt numeric; v_id uuid; v_reason text := btrim(COALESCE(p_reason, ''));
 BEGIN
   IF p_business_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$' THEN RAISE EXCEPTION 'write_off_refused: invalid_request'; END IF;
@@ -779,7 +780,9 @@ BEGIN
   PERFORM accounting_private.accounting_business_lock(p_business_id);
   f := private.payout_figures(p_business_id, p_currency);
   IF f ? 'refused' THEN RAISE EXCEPTION 'write_off_refused: %', f->>'refused'; END IF;
-  v_debt := greatest(0, -(f->>'debt_view')::numeric);
+  -- Only debt already realized: unfinished, waiting and reported refunds and
+  -- withheld money may still go away, so they are left out.
+  v_debt := greatest(0, -((f->>'owed_now')::numeric + (f->>'hold_back')::numeric + (f->>'withheld')::numeric));
   IF p_amount > v_debt THEN RAISE EXCEPTION 'write_off_refused: more_than_debt'; END IF;
   PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'debt_writeoff_prepare', p_business_id::text,
     '{"amount":' || to_json(to_char(p_amount, 'FM999999999999990.00'))::text || ',"currency":' || to_json(p_currency)::text
@@ -826,7 +829,7 @@ BEGIN
   IF p_decision = 'approve' THEN
     f := private.payout_figures(w.business_id, w.currency);
     IF f ? 'refused' THEN RAISE EXCEPTION 'write_off_refused: %', f->>'refused'; END IF;
-    v_debt := greatest(0, -(f->>'debt_view')::numeric);
+    v_debt := greatest(0, -((f->>'owed_now')::numeric + (f->>'hold_back')::numeric + (f->>'withheld')::numeric));
     IF v_debt < w.amount THEN RAISE EXCEPTION 'write_off_refused: debt_smaller'; END IF;
   END IF;
   UPDATE public.debt_write_offs
