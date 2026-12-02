@@ -2520,6 +2520,12 @@
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
       "privilege": "REFERENCES"
      },
      {
@@ -2547,7 +2553,7 @@
     "rls": true,
     "view": null
    },
-   "after_sha256": "3a992beda6057f2c44dee1056a2592ca576bc73016d266c260c3e089bcf64838",
+   "after_sha256": "4dcb65cd541deb5118430d1bd0588d07c51747569069f4711e54f7afb34edb1d",
    "identity": "table:public.refunds",
    "operation": "modify"
   },
