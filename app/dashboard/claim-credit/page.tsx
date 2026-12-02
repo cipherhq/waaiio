@@ -12,7 +12,8 @@ import { formatCurrencyCode, type CountryCode } from '@/lib/constants';
 /**
  * "Verify your phone number to claim your free messaging credit"
  * (Owner decision 2026-11-07). Sign-up stays smooth; this step comes after,
- * like adding a bank account.
+ * like adding a bank account. Saving the number also needs the current
+ * password (checked on the server before the code is used).
  */
 
 interface Status {
@@ -36,13 +37,17 @@ function verifiedWithoutCreditMessage(reason: string | undefined): string {
 
 export default function ClaimCreditPage() {
   // #1175 F1 (Q1 A): the claim-credit code request has the sign-in bot check in route mode.
-  const { routeMode } = useSigninRouteMode();
+  const { routeMode, forwardCaptcha } = useSigninRouteMode();
   const codeCheck = useBotPasses(1, routeMode === true);
+  // The current password is checked before the number is saved, with the
+  // same bot check as the Settings password re-check.
+  const passwordCheck = useBotPasses(forwardCaptcha ? 2 : 1, routeMode === true);
   const business = useBusiness();
   const [status, setStatus] = useState<Status | null>(null);
   const [step, setStep] = useState<Step>('phone');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [pinId, setPinId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -107,13 +112,20 @@ export default function ClaimCreditPage() {
   async function verifyCode(e: React.FormEvent) {
     e.preventDefault();
     if (otp.length !== 6) return;
+    if (!currentPassword) { setError('Please enter your current password.'); return; }
+    if (routeMode === null || !passwordCheck.ready) return;
     setLoading(true);
     setError('');
     try {
+      const [captchaToken, forwardCaptchaToken] = passwordCheck.take();
       const res = await fetch('/api/trial-credit/claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, phone, otp, pin_id: pinId }),
+        body: JSON.stringify({
+          business_id: business.id, phone, otp, pin_id: pinId, current_password: currentPassword,
+          ...(captchaToken ? { captchaToken } : {}),
+          ...(forwardCaptchaToken ? { forwardCaptchaToken } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -124,9 +136,11 @@ export default function ClaimCreditPage() {
           setOtp('');
           setPinId('');
         }
+        setCurrentPassword('');
         setError(data.message || 'Could not verify your number. Please try again.');
         return;
       }
+      setCurrentPassword('');
       setDoneMessage(data.credited
         ? `Your free messaging credit${amount ? ` of ${amount}` : ''} has been added.`
         : verifiedWithoutCreditMessage(data.reason));
@@ -175,16 +189,30 @@ export default function ClaimCreditPage() {
               <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Code</label>
               <OtpInput value={otp} onChange={setOtp} />
             </div>
+            <div>
+              <label htmlFor="claim-current-password" className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Current Password</label>
+              <input
+                id="claim-current-password"
+                type="password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={e => setCurrentPassword(e.target.value)}
+                placeholder="Enter current password"
+                disabled={loading}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+              />
+            </div>
+            {passwordCheck.checks}
             <button
               type="submit"
-              disabled={otp.length !== 6 || loading}
+              disabled={otp.length !== 6 || !currentPassword || loading || routeMode === null || !passwordCheck.ready}
               className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
             >
               {loading ? 'Verifying...' : 'Verify & claim'}
             </button>
             <button
               type="button"
-              onClick={() => { setStep('phone'); setOtp(''); setError(''); }}
+              onClick={() => { setStep('phone'); setOtp(''); setCurrentPassword(''); setError(''); }}
               className="w-full text-sm text-gray-500 hover:text-gray-700"
             >
               Use a different number

@@ -102,6 +102,7 @@ const NOT_CUSTOMERS = [
   'app/api/admin/signin-recovery/route.ts', // #1175 W13, W14: merchant/admin sign-in recovery notices
   'lib/auth/two-step-rollout.ts', // #1175 W12: two-step rollout notice to merchants
   'app/api/dashboard/bank-account/route.ts', // bank-transfer account changed notice to the business owner
+  'lib/trial-credit/phone-added-notice.ts', // phone number added to the owner's login (credit claim)
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];

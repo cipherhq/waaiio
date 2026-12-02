@@ -14,8 +14,12 @@ let otpResult: { valid: boolean; reason?: string };
 let updateResult: { error: { message: string } | null };
 let limitedResponse: Response | null;
 let sharedStore: object | null = null;
+/** The session's sign-in time, as the verified token's `amr` claim gives it (whole seconds). */
+let claimsResult: { data: { claims?: unknown } | null; error: unknown };
+const SIGNED_IN_AT = Date.parse('2026-12-01T10:00:00Z') / 1000;
 
 const getUser = vi.fn(async () => getUserResult);
+const getClaims = vi.fn(async () => claimsResult);
 const updateUser = vi.fn(async (_attrs: { password: string }) => updateResult);
 const signInWithPassword = vi.fn(async (_creds: Record<string, string>) => signInResult);
 const signOut = vi.fn(async (_opts?: unknown) => ({ error: null }));
@@ -26,7 +30,7 @@ const rateLimit = vi.fn(async (_key: string, _max: number, _win: number) => limi
 const verifyPhoneOtp = vi.fn(async (_phone: string, _code: string, _challenge: string) => otpResult);
 
 vi.mock('@/lib/supabase/server', () => ({
-  createClient: async () => ({ auth: { getUser, updateUser } }),
+  createClient: async () => ({ auth: { getUser, updateUser, getClaims } }),
 }));
 vi.mock('@supabase/supabase-js', () => ({
   createClient: (url: string, key: string, opts: unknown) => throwawayClient(url, key, opts),
@@ -63,6 +67,7 @@ beforeEach(() => {
   limitedResponse = null;
   otpResult = { valid: true };
   sharedStore = null;
+  claimsResult = { data: { claims: { amr: [{ method: 'otp', timestamp: SIGNED_IN_AT }] } }, error: null };
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -252,6 +257,53 @@ describe('POST /api/account/password', () => {
       const res = await POST(req({ otpCode: '123456', challengeId: 'chal-1', newPassword: 'new-secret' }));
       expect(res.status).toBe(429);
       expect(verifyPhoneOtp).not.toHaveBeenCalled();
+    });
+
+    describe('the phone must have been confirmed before this session signed in', () => {
+      const NO_PHONE = 'Your account has no confirmed WhatsApp number. Use your current password instead.';
+
+      it('phone confirmed after this session signed in: 400, the code is not checked and the password is NOT changed', async () => {
+        getUserResult = { data: { user: { ...codeUser, phone_confirmed_at: '2026-12-01T10:05:00Z' } }, error: null };
+        const res = await POST(req({ otpCode: '123456', challengeId: 'chal-1', newPassword: 'new-secret' }));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: NO_PHONE });
+        expect(verifyPhoneOtp).not.toHaveBeenCalled();
+        expect(updateUser).not.toHaveBeenCalled();
+      });
+
+      it('phone confirmed in the same second as the sign-in (WhatsApp-code sign-in): the code is accepted', async () => {
+        getUserResult = { data: { user: { ...codeUser, phone_confirmed_at: '2026-12-01T10:00:00.700Z' } }, error: null };
+        const res = await POST(req({ otpCode: '123456', challengeId: 'chal-1', newPassword: 'new-secret' }));
+        expect(res.status).toBe(200);
+        expect(updateUser).toHaveBeenCalledWith({ password: 'new-secret' });
+      });
+
+      it('with two-step sign-in, the first sign-in time counts, not the later two-step time', async () => {
+        claimsResult = { data: { claims: { amr: [{ method: 'totp', timestamp: SIGNED_IN_AT + 600 }, { method: 'password', timestamp: SIGNED_IN_AT }] } }, error: null };
+        getUserResult = { data: { user: { ...codeUser, phone_confirmed_at: '2026-12-01T10:05:00Z' } }, error: null };
+        const res = await POST(req({ otpCode: '123456', challengeId: 'chal-1', newPassword: 'new-secret' }));
+        expect(res.status).toBe(400);
+        expect(updateUser).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the token cannot be read', { data: null, error: { message: 'bad jwt' } }],
+        ['the token has no sign-in times', { data: { claims: {} }, error: null }],
+      ])('%s: fails closed with 400, nothing checked or changed', async (_label, claims) => {
+        claimsResult = claims;
+        getUserResult = { data: { user: codeUser }, error: null };
+        const res = await POST(req({ otpCode: '123456', challengeId: 'chal-1', newPassword: 'new-secret' }));
+        expect(res.status).toBe(400);
+        expect(verifyPhoneOtp).not.toHaveBeenCalled();
+        expect(updateUser).not.toHaveBeenCalled();
+      });
+
+      it('the current password still works for that account', async () => {
+        getUserResult = { data: { user: { id: 'user-1', email: 'owner@example.com', phone: '2348031234567', phone_confirmed_at: '2026-12-01T10:05:00Z' } }, error: null };
+        const res = await POST(req({ currentPassword: 'old-secret', newPassword: 'new-secret' }));
+        expect(res.status).toBe(200);
+        expect(updateUser).toHaveBeenCalledWith({ password: 'new-secret' });
+      });
     });
   });
 });

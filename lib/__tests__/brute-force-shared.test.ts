@@ -227,9 +227,16 @@ vi.mock('@/lib/signup-gate', () => ({ isSignupOpen: async () => true }));
 vi.mock('@/lib/channels/meta-cloud', () => ({ MetaCloudService: class {} }));
 vi.mock('@/lib/channels/staging-whatsapp-routing', () => ({ isStagingWhatsAppRouting: () => false, loadStagingDesignatedChannel: vi.fn() }));
 vi.mock('@/lib/api-auth', () => ({
-  authenticateRequest: async () => ({ user: { id: 'user-1' }, businessId: 'biz-1', service: {} }),
+  // A login that already has a confirmed phone needs no password here, so
+  // these tests count wrong codes only.
+  authenticateRequest: async () => ({
+    user: { id: 'user-1' },
+    businessId: 'biz-1',
+    service: { auth: { admin: { getUserById: async () => ({ data: { user: { id: 'user-1', phone: '2340000000000', phone_confirmed_at: '2026-11-01T00:00:00Z' } }, error: null }) } } },
+  }),
 }));
 vi.mock('@/lib/trial-credit/verified-phone', () => ({
+  digitsOf: (phone: string | null | undefined) => (phone || '').replace(/\D/g, ''),
   isConnectedWaaiioNumber: async () => false,
   attachVerifiedPhone: vi.fn(async () => ({ ok: true })),
 }));
