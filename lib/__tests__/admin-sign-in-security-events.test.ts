@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   verifyStepUp: vi.fn(),
 }));
 
-vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: mocks.requirePlatformAdmin }));
+vi.mock('@/lib/admin-auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/admin-auth')>()),
+  requirePlatformAdmin: mocks.requirePlatformAdmin,
+}));
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({ auth: { getUser: mocks.getUser } }),
 }));
@@ -53,7 +56,7 @@ describe('POST /api/admin/security/sign-in', () => {
       userId: 'admin-1', eventType: 'security.admin_sign_in', ip: '198.51.100.7',
     }));
     expect(mocks.bindSession).toHaveBeenCalledWith(expect.objectContaining({
-      userId: 'admin-1', sessionId: 'sess-1', email: 'admin@example.com',
+      userId: 'admin-1', sessionId: 'sess-1',
       newDeviceEventType: 'security.admin_new_device_sign_in',
     }));
   });

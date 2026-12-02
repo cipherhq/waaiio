@@ -120,6 +120,15 @@ describe('POST /api/account/mfa', () => {
     expect(body.session).toEqual({ access_token: 'new-access', refresh_token: 'new-refresh' });
   });
 
+  it('disable: a refused removal shows only the approved words, never the provider message', async () => {
+    mocks.unenroll.mockResolvedValue({ error: { message: 'AAL2 required (raw provider text)' } });
+    const { POST } = await import('@/app/api/account/mfa/route');
+    const res = await POST(post('/api/account/mfa', { action: 'disable', factorId: 'factor-1', code: '123456' }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Failed to turn off two-step sign-in.' });
+    expect(mocks.logAdminAudit).not.toHaveBeenCalled();
+  });
+
   it('disable: a code is required', async () => {
     const { POST } = await import('@/app/api/account/mfa/route');
     const res = await POST(post('/api/account/mfa', { action: 'disable', factorId: 'factor-1' }));

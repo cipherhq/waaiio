@@ -378,7 +378,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
       });
       const result = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setMfaError(result.error || 'Failed to disable MFA.');
+        setMfaError(result.error || 'Failed to turn off two-step sign-in.');
         setMfaUnenrolling(false);
         return;
       }

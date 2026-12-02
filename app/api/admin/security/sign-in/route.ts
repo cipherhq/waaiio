@@ -1,12 +1,10 @@
 import { type NextRequest } from 'next/server';
-import { requirePlatformAdmin } from '@/lib/admin-auth';
+import { isPlatformAdminRole, requirePlatformAdmin } from '@/lib/admin-auth';
 import { adminPreflight, adminRequestIp, adminResponder, readJsonObject } from '@/lib/admin-route';
 import { createSecurityEvent } from '@/lib/security/create-security-event';
 import { bindSession } from '@/lib/security/session-bind';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { createServiceClient } from '@/lib/supabase/service';
-
-const PLATFORM_ROLES = ['admin', 'support', 'finance', 'operations'];
 
 export async function OPTIONS(request: NextRequest) {
   return adminPreflight(request);
@@ -45,7 +43,6 @@ export async function POST(request: NextRequest) {
       ip: ip || 'unknown',
       userAgent,
       country: request.headers.get('x-vercel-ip-country') || undefined,
-      email: admin.email,
       newDeviceEventType: 'security.admin_new_device_sign_in',
     });
     return respond({ logged: true });
@@ -57,7 +54,7 @@ export async function POST(request: NextRequest) {
     if (!token) return respond({ error: 'Unauthorized' }, 401);
     const { data } = await createServiceClient().auth.getUser(token);
     const user = data?.user;
-    if (!user || !PLATFORM_ROLES.includes(String(user.app_metadata?.role))) {
+    if (!user || !isPlatformAdminRole(user.app_metadata?.role)) {
       return respond({ error: 'Unauthorized' }, 403);
     }
     const limited = await rateLimitResponseAsync(`admin-code-failed:${user.id}`, 30, 15 * 60 * 1000);

@@ -10,7 +10,7 @@ import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 import { t } from '@/lib/dashboard-i18n';
 import { SETUP_AVAILABLE_GATEWAYS } from '@/lib/payments/gateway-resolver';
-import { ReAuthModal } from '@/components/dashboard/ReAuthModal';
+import { BankChangeConfirmModal, type BankChangeConfirmation } from '@/components/dashboard/BankChangeConfirmModal';
 
 interface DeliveryZone {
   id?: string;
@@ -73,7 +73,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  // Bank account changes need the owner's password, checked on the server.
+  // Bank account changes need a WhatsApp code or the owner's password, checked on the server.
   const [bankReAuth, setBankReAuth] = useState<'save' | 'delete' | null>(null);
 
   // Form state
@@ -132,10 +132,8 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     return Object.keys(errs).length === 0;
   }
 
-  type BotPasses = { captchaToken?: string; forwardCaptchaToken?: string };
-
   // Returns an error message for the password modal, or null when done.
-  async function handleSave(password: string, passes: BotPasses): Promise<string | null> {
+  async function handleSave(confirmation: BankChangeConfirmation): Promise<string | null> {
     if (!validate()) return null;
     setSaving(true);
     try {
@@ -149,8 +147,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
             bank_name: bankName,
             account_number: accountNumber,
             account_name: accountName.trim(),
-            password,
-            ...passes,
+            ...confirmation,
           }),
         })
         // POST — create new
@@ -162,8 +159,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
             bank_name: bankName,
             account_number: accountNumber,
             account_name: accountName.trim(),
-            password,
-            ...passes,
+            ...confirmation,
           }),
         });
       if (res.ok) {
@@ -183,14 +179,14 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     }
   }
 
-  async function handleDelete(password: string, passes: BotPasses): Promise<string | null> {
+  async function handleDelete(confirmation: BankChangeConfirmation): Promise<string | null> {
     if (!bankAccount) return null;
     setDeleting(true);
     try {
       const res = await fetch(`/api/dashboard/bank-account?id=${bankAccount.id}&business_id=${business.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password, ...passes }),
+        body: JSON.stringify(confirmation),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -435,13 +431,11 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
           </div>
         </div>
       )}
-      <ReAuthModal
+      <BankChangeConfirmModal
         open={bankReAuth !== null}
         title={bankReAuth === 'delete' ? 'Confirm Bank Account Removal' : 'Confirm Bank Account Change'}
-        description="Customers pay into this account. Enter your password to confirm. We'll email you about this change."
         onClose={() => setBankReAuth(null)}
-        onConfirm={() => {}}
-        verifyOnServer={(password, passes) => (bankReAuth === 'delete' ? handleDelete(password, passes) : handleSave(password, passes))}
+        submit={confirmation => (bankReAuth === 'delete' ? handleDelete(confirmation) : handleSave(confirmation))}
       />
     </div>
   );

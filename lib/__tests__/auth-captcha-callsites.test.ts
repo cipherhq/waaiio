@@ -74,6 +74,11 @@ const CATALOG: Record<string, Entry> = {
     marker: /if \(signinRouteReady\(\)\) \{[\s\S]*oneTimeSignIn\(/,
     tests: 'otp-verify-captcha',
   },
+  'components/dashboard/BankChangeConfirmModal.tsx': {
+    how: 'route mode: the bank-account WhatsApp-code request and the password alternative each send a pass',
+    marker: /routeMode \? passes\.take\(\) : \[\]/,
+    tests: 'bank-account-password-ui',
+  },
   'app/dashboard/claim-credit/page.tsx': {
     how: 'route mode: code request sends a pass',
     marker: /codeCheck\.take\(\)/,

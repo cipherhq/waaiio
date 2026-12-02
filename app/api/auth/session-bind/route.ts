@@ -34,7 +34,6 @@ export async function POST(request: NextRequest) {
       ip,
       userAgent,
       country,
-      email: user.email,
     });
 
     return NextResponse.json({ success: true });

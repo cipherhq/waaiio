@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 /**
- * Saving the direct bank-transfer account asks for the owner's password and
- * sends it to the server; a wrong password keeps the prompt open.
+ * Saving the direct bank-transfer account asks the owner to confirm it is
+ * them: a WhatsApp code when the account has a confirmed phone (Owner
+ * 2026-12-02), otherwise (or on request) the password. The server checks it;
+ * a wrong answer keeps the box open.
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +12,13 @@ import { PaymentsTab } from '@/app/dashboard/settings/tabs/PaymentsTab';
 import type { SettingsTabProps } from '@/app/dashboard/settings/tabs/types';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: [], error: null }) }) }) }) }) }));
+const authUser = vi.hoisted(() => ({ current: null as null | { phone: string; phone_confirmed_at: string | null } }));
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => ({
+    auth: { getUser: async () => ({ data: { user: authUser.current } }) },
+    from: () => ({ select: () => ({ eq: () => ({ order: async () => ({ data: [], error: null }) }) }) }),
+  }),
+}));
 
 const request = vi.fn();
 const props: SettingsTabProps = {
@@ -35,6 +43,7 @@ async function fillForm() {
 }
 
 beforeEach(() => {
+  authUser.current = null;
   request.mockReset();
   vi.stubGlobal('fetch', request);
 });
@@ -77,5 +86,69 @@ describe('bank transfer account password prompt', () => {
 
     expect(await screen.findByText('Incorrect password')).toBeTruthy();
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+describe('bank transfer account WhatsApp code (Owner 2026-12-02)', () => {
+  function serverWith(bankResponse: { ok: boolean; status: number; body: unknown }) {
+    request.mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url === '/api/auth/otp/send') return { ok: true, status: 200, json: async () => ({ pin_id: 'pin-1' }) };
+      if (url === '/api/dashboard/bank-account' && options?.method === 'POST') {
+        return { ok: bankResponse.ok, status: bankResponse.status, json: async () => bankResponse.body };
+      }
+      return { ok: true, status: 200, json: async () => ({ accounts: [], credentials: [], zones: [] }) };
+    });
+  }
+
+  it('with a confirmed phone, the code is the main way: send code, enter it, confirm', async () => {
+    authUser.current = { phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z' };
+    serverWith({ ok: true, status: 201, body: { account: { id: 'a1', bank_name: 'GTBank', account_number: '0123456789', account_name: 'Shop Owner' } } });
+    await fillForm();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Send code' }));
+    expect(await screen.findByText('Code sent to WhatsApp •••• 5678.')).toBeTruthy();
+    const sent = request.mock.calls.find(([url]) => url === '/api/auth/otp/send');
+    expect(JSON.parse(String(sent![1].body))).toEqual({ phone: '+2348012345678' });
+
+    fireEvent.change(screen.getByPlaceholderText('Enter the 6-digit code'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(bankPosts()).toHaveLength(1));
+    const body = JSON.parse(String(bankPosts()[0][1].body));
+    expect(body).toMatchObject({ otpCode: '123456', challengeId: 'pin-1' });
+    expect(body).not.toHaveProperty('password');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a wrong code keeps the box open with the server message', async () => {
+    authUser.current = { phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z' };
+    serverWith({ ok: false, status: 403, body: { error: 'That code is incorrect or has expired.' } });
+    await fillForm();
+    fireEvent.click(await screen.findByRole('button', { name: 'Send code' }));
+    await screen.findByText('Code sent to WhatsApp •••• 5678.');
+    fireEvent.change(screen.getByPlaceholderText('Enter the 6-digit code'), { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('That code is incorrect or has expired.')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('the owner can switch to the password instead', async () => {
+    authUser.current = { phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z' };
+    serverWith({ ok: true, status: 201, body: { account: { id: 'a1', bank_name: 'GTBank', account_number: '0123456789', account_name: 'Shop Owner' } } });
+    await fillForm();
+    fireEvent.click(await screen.findByRole('button', { name: 'Use my current password instead' }));
+    fireEvent.change(screen.getByPlaceholderText('Enter your password'), { target: { value: 'owner-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(bankPosts()).toHaveLength(1));
+    expect(JSON.parse(String(bankPosts()[0][1].body))).toMatchObject({ password: 'owner-password' });
+    expect(request.mock.calls.some(([url]) => url === '/api/auth/otp/send')).toBe(false);
+  });
+
+  it('cancel closes the box and sends nothing', async () => {
+    authUser.current = { phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z' };
+    serverWith({ ok: true, status: 201, body: {} });
+    await fillForm();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bankPosts()).toHaveLength(0);
   });
 });

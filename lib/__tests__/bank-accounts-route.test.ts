@@ -109,6 +109,8 @@ vi.mock('@/lib/security/verify-password', () => ({
 vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: (...args: unknown[]) => mockAudit(...args) }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: (...args: unknown[]) => mockSendEmail(...args) }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: vi.fn(async () => null) }));
+const mockVerifyPhoneOtp = vi.fn();
+vi.mock('@/lib/otp-phone-token', () => ({ verifyPhoneOtp: (...args: unknown[]) => mockVerifyPhoneOtp(...args) }));
 
 vi.mock('@/lib/logger', () => ({
   logger: {
@@ -128,7 +130,10 @@ beforeEach(() => {
   mockSendEmail.mockResolvedValue({});
 });
 
-const OWNER = { id: OWNER_ID, email: 'owner@example.com' };
+const OWNER = {
+  id: OWNER_ID, email: 'owner@example.com', email_confirmed_at: '2026-01-01T00:00:00Z',
+  phone: '2348012345678', phone_confirmed_at: '2026-01-01T00:00:00Z',
+};
 
 // Dynamically import the route handler after mocks are set
 async function importRoute() {
@@ -357,5 +362,83 @@ describe('Bank account route: owner password, audit and email', () => {
       details: expect.objectContaining({ account_last4: '4321' }),
     }));
     expect(mockSendEmail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Bank account route: WhatsApp code (Owner 2026-12-02) and notice address', () => {
+  function postReq(extra: Record<string, unknown>) {
+    return new NextRequest('http://localhost/api/dashboard/bank-account', {
+      method: 'POST',
+      body: JSON.stringify({ business_id: BIZ_ID, bank_name: 'Owner Bank', account_number: '1234567890', account_name: 'Owner Account', ...extra }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  beforeEach(() => {
+    mockMaybeSingle.mockResolvedValue({ data: { id: BIZ_ID, name: 'Owner Shop', subscription_tier: 'growth', country_code: 'NG' } });
+    mockVerifyPhoneOtp.mockResolvedValue({ valid: true });
+  });
+
+  it('a correct WhatsApp code to the confirmed phone confirms the change; no password is checked', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(201);
+    expect(mockVerifyPhoneOtp).toHaveBeenCalledWith('+2348012345678', '123456', 'pin-1');
+    expect(mockVerifyPassword).not.toHaveBeenCalled();
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'bank_transfer_account_added', details: expect.objectContaining({ method: 'whatsapp_code' }),
+    }));
+  });
+
+  it('a wrong or expired code changes nothing', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
+    mockVerifyPhoneOtp.mockResolvedValue({ valid: false, reason: 'mismatch' });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '000000', challengeId: 'pin-1' }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe('That code is incorrect or has expired.');
+    expect(mockServiceInsert).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it('a code without a confirmed phone, or without a requested code, is refused', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, phone_confirmed_at: null } } });
+    const { POST } = await importRoute();
+    const noPhone = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(noPhone.status).toBe(400);
+    expect((await noPhone.json()).error).toBe('Your account has no confirmed WhatsApp number. Use your current password instead.');
+
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
+    const noChallenge = await POST(postReq({ otpCode: '123456' }));
+    expect(noChallenge.status).toBe(400);
+    expect((await noChallenge.json()).error).toBe('Please request a new code.');
+    expect(mockVerifyPhoneOtp).not.toHaveBeenCalled();
+    expect(mockServiceInsert).not.toHaveBeenCalled();
+  });
+
+  it('the password stays an alternative and is recorded as such', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ password: 'owner-password' }));
+    expect(res.status).toBe(201);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ method: 'password' }) }));
+  });
+
+  it('never emails the WhatsApp-sign-in placeholder address', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, email: '2348012345678@phone.waaiio.com' } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(201);
+    expect(mockAudit).toHaveBeenCalled();
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  it('never emails an unconfirmed address', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, email_confirmed_at: null } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(201);
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 });

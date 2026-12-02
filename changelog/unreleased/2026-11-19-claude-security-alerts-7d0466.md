@@ -5,12 +5,16 @@
   - **Email change** goes to a new `POST /api/account/email`. It checks the password on the server first, through the same #1175 re-check (bot pass, pause, count) in route mode.
   - **Two-step sign-in:** turning it on or off goes to a new `POST /api/account/mfa`. Turning it off now needs a current 6-digit code.
   - The password, email and two-step routes write the audit row themselves. `/api/account/audit` now accepts only `consent_updated` from the browser.
-  - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner's password (same re-check), is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
-  - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it.
-  - **Session record fix:** sign-ins are now actually recorded in `security_sessions`. The old upsert on `session_id` could not use the only unique index, which is partial (`WHERE is_active`, M201), so the write failed silently. It is now an insert, and a repeat of the same session refreshes its active row.
+  - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner to confirm it is them, is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
+    - Owner 2026-12-02: the main way to confirm is a WhatsApp code to the account's confirmed phone (same check and wording as Settings > change password). The password is the alternative (same re-check).
+    - The audit records which way was used.
+  - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it. Both notices go only to a real, confirmed email address, never to the WhatsApp-sign-in placeholder address.
+  - **Session record fix:** sign-ins are now actually recorded in `security_sessions`. The old upsert on `session_id` could not use the only unique index, which is partial (`WHERE is_active`, M201), so the write failed silently. It is now an insert, and a repeat of the same session refreshes its active row (scoped to the user).
+  - **Older sign-in checks:** "Login from new device or location" and "Multiple active sessions" are recorded as security events only. Owner 2026-12-02: they stay off the merchant dashboard and admin Alerts until they are reworked with approved wording. Event records no longer carry a session-token fragment.
   - **Admin console:** sign-ins and wrong sign-in codes are logged through a new `POST /api/admin/security/sign-in`. Wrong step-up codes are also logged as security events.
 - **Files:**
   - New routes: `app/api/account/email/route.ts`, `app/api/account/mfa/route.ts`, `app/api/admin/security/sign-in/route.ts`.
+  - New UI and libraries: `components/dashboard/BankChangeConfirmModal.tsx`, `lib/security/notice-address.ts`.
   - Changed routes: `app/api/account/password/route.ts`, `app/api/account/audit/route.ts`, `app/api/dashboard/bank-account/route.ts`, `app/api/auth/session-bind/route.ts`, `app/api/admin/step-up/verify/route.ts`.
   - Libraries: `lib/security/session-bind.ts`, `lib/security/verify-password.ts` (new), `lib/email/templates.ts`.
   - UI: `components/dashboard/ReAuthModal.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `app/dashboard/settings/tabs/PaymentsTab.tsx`, `admin/src/pages/Login.tsx`.
@@ -25,7 +29,8 @@
   - `security_sessions.user_agent_hash` is now stored without version numbers. Older raw hashes are still accepted as known devices.
   - No migration, no auth setting change, no payment or payout routing change.
 - **What could break:**
-  - Because sessions are now recorded, the existing checks in `bindSession` start to fire. Merchants' dashboard alerts may show "Login from new device or location" and "Multiple active sessions" (two addresses within 30 minutes, for example phone data and Wi-Fi).
+  - Merchants with no confirmed WhatsApp number confirm bank-transfer account changes with their password only.
+  - A phone-only merchant with no real email gets no email notice for bank or sign-in changes.
   - Each owner gets one "new sign-in" email the first time they sign in after a browser update past the old raw hash.
   - Two-step changes now return a refreshed session that the browser adopts. If that fails, the user may need to sign in again.
   - The bank-transfer account form now cannot be saved without the password, which is the intended change.

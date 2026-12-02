@@ -2,6 +2,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { createSecurityEvent } from './create-security-event';
 import { sendEmail } from '@/lib/email/client';
 import { newDeviceSignInEmail } from '@/lib/email/templates';
+import { noticeEmailFor } from './notice-address';
 import { logger } from '@/lib/logger';
 
 /** How far back a device counts as "seen before" for the sign-in email. */
@@ -31,8 +32,6 @@ interface BindSessionParams {
   ip: string;
   userAgent: string;
   country?: string;
-  /** Sign-in email address, when the caller already has it. */
-  email?: string | null;
   /** Event type to record when the device is new (admin sign-ins use their own). */
   newDeviceEventType?: string;
 }
@@ -46,6 +45,9 @@ export interface BindSessionResult {
  * Called after successful authentication (email login, OTP verify, admin console).
  * Emails the user only when the sign-in comes from a device not seen in the
  * last 90 days; a first-ever sign-in is not emailed.
+ * The older "new IP + device" and "several sessions" checks are recorded as
+ * security events only. They are kept off the merchant dashboard and admin
+ * Alerts until they are reworked with approved wording (Owner 2026-12-02).
  */
 export async function bindSession(params: BindSessionParams): Promise<BindSessionResult> {
   const { userId, sessionId, ip, userAgent, country } = params;
@@ -69,6 +71,7 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
         .select('user_agent_hash')
         .eq('user_id', userId)
         .gte('created_at', since)
+        .order('created_at', { ascending: false })
         .limit(500),
       supabase
         .from('security_sessions')
@@ -99,6 +102,7 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
         .from('security_sessions')
         .update({ ip_address: ip, user_agent_hash: uaHash, country: country || null, last_seen_at: sessionRow.last_seen_at })
         .eq('session_id', sessionId)
+        .eq('user_id', userId)
         .eq('is_active', true);
     } else if (insertError) {
       logger.error('[SECURITY] Session record insert failed:', insertError.message);
@@ -117,6 +121,7 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
       .eq('user_id', userId)
       .eq('is_active', true)
       .neq('session_id', sessionId)
+      .order('created_at', { ascending: false })
       .limit(20);
 
     const knownIPs = new Set(previousSessions?.map(s => s.ip_address) || []);
@@ -124,17 +129,14 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
 
     // If user has previous sessions and this IP+UA combo is new, flag it
     if (previousSessions && previousSessions.length > 0 && !knownIPs.has(ip) && !knownUAs.has(uaHash) && !knownUAs.has(rawUaHash)) {
-      // Look up user's business for the alert
-      const businessId = await getUserBusinessId(supabase, userId);
-
+      // Recorded only: no businessId, so no dashboard alert (Owner 2026-12-02).
       await createSecurityEvent({
         userId,
-        businessId: businessId || undefined,
         eventType: 'security.suspicious_login',
         severity: 'warning',
         ip,
         userAgent,
-        metadata: { country, session_id: sessionId },
+        metadata: { country },
       });
     }
 
@@ -150,11 +152,9 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
     if (activeSessions && activeSessions.length >= 2) {
       const uniqueIPs = new Set(activeSessions.map(s => s.ip_address));
       if (uniqueIPs.size >= 2) {
-        const businessId = await getUserBusinessId(supabase, userId);
-
+        // Recorded only: no businessId, so no dashboard alert (Owner 2026-12-02).
         await createSecurityEvent({
           userId,
-          businessId: businessId || undefined,
           eventType: 'security.concurrent_sessions',
           severity: 'critical',
           ip,
@@ -176,7 +176,7 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
         severity: 'info',
         ip,
         userAgent,
-        metadata: { country, session_id: sessionId },
+        metadata: { country },
       });
       await sendNewDeviceEmail(supabase, params);
     }
@@ -192,11 +192,9 @@ async function sendNewDeviceEmail(
   params: BindSessionParams,
 ): Promise<void> {
   try {
-    let email = params.email || null;
-    if (!email) {
-      const { data } = await supabase.auth.admin.getUserById(params.userId);
-      email = data?.user?.email || null;
-    }
+    // Only a real, confirmed address; never the WhatsApp-sign-in placeholder.
+    const { data } = await supabase.auth.admin.getUserById(params.userId);
+    const email = noticeEmailFor(data?.user);
     if (!email) return;
 
     const { data: profile } = await supabase
@@ -249,14 +247,4 @@ export async function revokeSession(sessionId: string, reason: string): Promise<
   } catch {
     // Silent
   }
-}
-
-async function getUserBusinessId(supabase: ReturnType<typeof createServiceClient>, userId: string): Promise<string | null> {
-  const { data } = await supabase
-    .from('businesses')
-    .select('id')
-    .eq('owner_id', userId)
-    .limit(1)
-    .maybeSingle();
-  return data?.id || null;
 }

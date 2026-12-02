@@ -47,10 +47,10 @@ beforeEach(() => {
 });
 
 describe('POST /api/auth/session-bind', () => {
-  // The new-sign-in email is sent by bindSession, and only for a new device
-  // (covered in lib/security/__tests__/session-bind-new-device.test.ts). The
-  // route passes the verified email and sends nothing itself.
-  it('valid user: records the session with the verified email; the route sends no email itself', async () => {
+  // The new-sign-in email is sent by bindSession, only for a new device and
+  // only to a real, confirmed address it reads itself (covered in
+  // lib/security/__tests__/session-bind-new-device.test.ts). The route sends nothing.
+  it('valid user: records the session for the getUser() user; the route sends no email itself', async () => {
     const res = await POST(req());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ success: true });
@@ -61,7 +61,6 @@ describe('POST /api/auth/session-bind', () => {
       ip: '203.0.113.5',
       userAgent: 'Mozilla Mobile',
       country: 'NG',
-      email: 'verified@example.com',
     });
     expect(sendEmail).not.toHaveBeenCalled();
   });
@@ -91,7 +90,6 @@ describe('POST /api/auth/session-bind', () => {
     expect(res.status).toBe(200);
     expect(bindSession).toHaveBeenCalledTimes(1);
     expect(bindSession.mock.calls[0][0].userId).toBe('user-verified');
-    expect(bindSession.mock.calls[0][0].email).toBe('verified@example.com');
     const allArgs = JSON.stringify([bindSession.mock.calls, profileEq.mock.calls, sendEmail.mock.calls]);
     expect(allArgs).not.toContain('cookie-user');
     expect(allArgs).not.toContain('cookie@example.com');

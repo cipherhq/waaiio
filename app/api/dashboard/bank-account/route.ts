@@ -7,19 +7,61 @@ import { sendEmail } from '@/lib/email/client';
 import { bankTransferAccountChangedEmail } from '@/lib/email/templates';
 import { verifyUserPassword, requestIp } from '@/lib/security/verify-password';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
+import { verifyPhoneOtp } from '@/lib/otp-phone-token';
+import { noticeEmailFor } from '@/lib/security/notice-address';
+
+type ConfirmBody = {
+  password?: unknown;
+  otpCode?: unknown;
+  challengeId?: unknown;
+  captchaToken?: unknown;
+  forwardCaptchaToken?: unknown;
+} | null;
+
+type OwnerUser = {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  phone?: string | null;
+  phone_confirmed_at?: string | null;
+};
 
 /**
- * Customers pay into these accounts, so every change needs the owner's
- * password (checked here), is audited here, and emails the owner.
- * Returns an error response, or null when the password is correct.
+ * Customers pay into these accounts, so every change needs the owner to
+ * confirm it is them (checked here), is audited here, and emails the owner.
+ * Owner 2026-12-02: a WhatsApp code to the account's confirmed phone is the
+ * main way (same check and wording as /api/account/password); the password
+ * is the alternative. Returns an error response, or null when confirmed.
  */
-async function requireOwnerPassword(
+const confirmMethod = (body: ConfirmBody): 'whatsapp_code' | 'password' =>
+  typeof body?.otpCode === 'string' && body.otpCode.length > 0 ? 'whatsapp_code' : 'password';
+
+async function requireOwnerConfirmation(
   request: NextRequest,
-  user: { id: string; email?: string | null },
-  body: { password?: unknown; captchaToken?: unknown; forwardCaptchaToken?: unknown } | null,
+  user: OwnerUser,
+  body: ConfirmBody,
 ): Promise<Response | null> {
   const limited = await rateLimitResponseAsync(`bank-account-password:${user.id}`, 10, 15 * 60 * 1000);
   if (limited) return limited;
+
+  const otpCode = body?.otpCode;
+  if (typeof otpCode === 'string' && otpCode.length > 0) {
+    // Only the phone confirmed on this account counts, never one from the browser.
+    const challengeId = body?.challengeId;
+    if (typeof challengeId !== 'string' || challengeId.length === 0) {
+      return NextResponse.json({ error: 'Please request a new code.' }, { status: 400 });
+    }
+    const digits = (user.phone || '').replace(/\D/g, '');
+    if (!digits || !user.phone_confirmed_at) {
+      return NextResponse.json({ error: 'Your account has no confirmed WhatsApp number. Use your current password instead.' }, { status: 400 });
+    }
+    const result = await verifyPhoneOtp(`+${digits}`, otpCode.trim(), challengeId);
+    if (!result.valid) {
+      return NextResponse.json({ error: 'That code is incorrect or has expired.' }, { status: 403 });
+    }
+    return null;
+  }
+
   const password = body?.password;
   if (typeof password !== 'string' || !password) {
     return NextResponse.json({ error: 'Password required for bank account changes' }, { status: 403 });
@@ -43,11 +85,12 @@ async function requireOwnerPassword(
 
 async function recordBankAccountChange(
   request: NextRequest,
-  user: { id: string; email?: string | null },
+  user: OwnerUser,
   business: { id: string; name?: string | null },
   change: 'added' | 'updated' | 'removed',
   account: { account_number?: string | null; bank_name?: string | null } | null,
   accountId: string,
+  method: 'whatsapp_code' | 'password',
 ): Promise<void> {
   const last4 = account?.account_number ? String(account.account_number).slice(-4) : null;
   await logAdminAudit({
@@ -55,12 +98,14 @@ async function recordBankAccountChange(
     action: `bank_transfer_account_${change}`,
     entityType: 'business_bank_account',
     entityId: accountId,
-    details: { business_id: business.id, account_last4: last4, bank_name: account?.bank_name ?? null },
+    details: { business_id: business.id, account_last4: last4, bank_name: account?.bank_name ?? null, method },
     ipAddress: requestIp(request),
   });
-  if (user.email) {
+  // Only a real, confirmed address; never the WhatsApp-sign-in placeholder.
+  const to = noticeEmailFor(user);
+  if (to) {
     const mail = bankTransferAccountChangedEmail(business.name || 'your business', change, last4);
-    sendEmail({ to: user.email, subject: mail.subject, html: mail.html })
+    sendEmail({ to, subject: mail.subject, html: mail.html })
       .catch(err => logger.error('[BANK_ACCOUNT] Owner notification email error:', err));
   }
 }
@@ -176,7 +221,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: errors.join('; ') }, { status: 400 });
     }
 
-    const passwordFailure = await requireOwnerPassword(request, user, body);
+    const passwordFailure = await requireOwnerConfirmation(request, user, body);
     if (passwordFailure) return passwordFailure;
 
     const service = createServiceClient();
@@ -209,7 +254,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to add bank account' }, { status: 500 });
     }
 
-    await recordBankAccountChange(request, user, business, 'added', account, account.id);
+    await recordBankAccountChange(request, user, business, 'added', account, account.id, confirmMethod(body));
 
     return NextResponse.json({ account }, { status: 201 });
   } catch (err) {
@@ -283,7 +328,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: errors.join('; ') }, { status: 400 });
     }
 
-    const passwordFailure = await requireOwnerPassword(request, user, body);
+    const passwordFailure = await requireOwnerConfirmation(request, user, body);
     if (passwordFailure) return passwordFailure;
 
     // If setting is_default=true, unset other defaults for this business
@@ -320,7 +365,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to update bank account' }, { status: 500 });
     }
 
-    await recordBankAccountChange(request, user, business, 'updated', updated, id);
+    await recordBankAccountChange(request, user, business, 'updated', updated, id, confirmMethod(body));
 
     return NextResponse.json({ account: updated });
   } catch (err) {
@@ -359,8 +404,8 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Business not found or access denied' }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => null) as { password?: unknown } | null;
-    const passwordFailure = await requireOwnerPassword(request, user, body);
+    const body = await request.json().catch(() => null) as ConfirmBody;
+    const passwordFailure = await requireOwnerConfirmation(request, user, body);
     if (passwordFailure) return passwordFailure;
 
     const service = createServiceClient();
@@ -377,7 +422,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (removed && removed.length > 0) {
-      await recordBankAccountChange(request, user, business, 'removed', removed[0], accountId);
+      await recordBankAccountChange(request, user, business, 'removed', removed[0], accountId, confirmMethod(body));
     }
 
     return NextResponse.json({ success: true });

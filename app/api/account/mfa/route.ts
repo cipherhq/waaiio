@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
 
     if (action === 'disable') {
       const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId });
-      if (unenrollError) return NextResponse.json({ error: unenrollError.message || 'Failed to turn off two-step sign-in.' }, { status: 400 });
+      if (unenrollError) return NextResponse.json({ error: 'Failed to turn off two-step sign-in.' }, { status: 400 });
     }
 
     await logAdminAudit({
