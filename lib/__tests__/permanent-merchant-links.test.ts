@@ -295,14 +295,14 @@ describe('GET /m/[businessId]', () => {
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(), error: null } };
     await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
     const chSelect = selectCalls.find(s => s.startsWith('whatsapp_channels:'));
-    expect(chSelect).toBe('whatsapp_channels:id, channel_type, is_active, connection_status, country_code, business_id, phone_number');
+    expect(chSelect).toBe('whatsapp_channels:id, channel_type, connection_method, is_active, connection_status, country_code, business_id, phone_number');
   });
 
   it('business select is exact minimal projection', async () => {
     mockResults = { businesses: { data: mkBusiness(CH_DED), error: null }, whatsapp_channels: { data: dedCh(), error: null } };
     await baseGET(req(`/m/${BIZ_ID}`), ctx({ businessId: BIZ_ID }));
     const bizSelect = selectCalls.find(s => s.startsWith('businesses:'));
-    expect(bizSelect).toBe('businesses:id, country_code, status, messaging_suspended, bot_code, assigned_channel_id, whatsapp_channel_id');
+    expect(bizSelect).toBe('businesses:id, name, country_code, status, messaging_suspended, bot_code, assigned_channel_id, whatsapp_channel_id');
   });
 });
 

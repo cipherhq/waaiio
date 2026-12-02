@@ -18,6 +18,10 @@ const m = vi.hoisted(() => ({ service: null as unknown }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn(), addBreadcrumb: vi.fn(), setTag: vi.fn(), withScope: vi.fn() }));
 
+// Read once when lib/encryption loads, so set before any import below. An own number's key is stored encrypted (S3).
+vi.stubEnv('TOKEN_ENCRYPTION_KEY', 'ab'.repeat(32));
+const { encryptToken } = await import('@/lib/encryption');
+
 const pool = new pg.Pool({ connectionString: URL, max: 30 });
 const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
 const one = async <T>(sql: string, args: unknown[] = []) => Object.values((await q(sql, args))[0] ?? {})[0] as T;
@@ -79,7 +83,7 @@ async function makeShop(over: Record<string, unknown> = {}): Promise<Shop> {
 async function connect(shop: Shop): Promise<Channel> {
   const digits = digitsOf(), pid = `pid${digits}`;
   const attempt = await rpc<string>('own_number_start_attempt', { p_business_id: shop.id, p_owner_id: shop.owner, p_phone_number: `+${digits}`,
-    p_phone_number_id: pid, p_waba_id: 'waba', p_meta_access_token: 'ownkey', p_meta_token_expires_at: new Date(Date.now() + 5e9).toISOString(), p_registration_pin: 'pin' });
+    p_phone_number_id: pid, p_waba_id: 'waba', p_meta_access_token: encryptToken('ownkey'), p_meta_token_expires_at: new Date(Date.now() + 5e9).toISOString(), p_registration_pin: 'pin' });
   await q(`UPDATE whatsapp_channel_candidates SET status = 'ready' WHERE id = $1`, [attempt]);
   const out = await rpc<{ channel_id: string }>('own_number_connect', { p_attempt_id: attempt, p_business_id: shop.id, p_owner_id: shop.owner });
   return { id: out.channel_id, pid, digits };
