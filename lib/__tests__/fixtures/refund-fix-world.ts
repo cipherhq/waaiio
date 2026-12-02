@@ -41,9 +41,9 @@ export function fetchStub() {
 
 /**
  * Supabase's hosted default privileges on tables that the replay creates before
- * the oracle switches them on (production has them). Where M570 is installed,
- * its grant changes are applied again afterwards, as production applies M570
- * on top of the hosted grants.
+ * the oracle switches them on (production has them). Where M570 and M571 are
+ * installed, their grant changes are applied again afterwards, as production
+ * applies them on top of the hosted grants.
  */
 export async function hostedGrants(pool: pg.Pool) {
   await pool.query(`GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO service_role;
@@ -56,6 +56,18 @@ export async function hostedGrants(pool: pg.Pool) {
       GRANT SELECT ON public.payout_adjustments TO service_role;
       GRANT UPDATE (applied_to_payout_id) ON public.payout_adjustments TO service_role;
       REVOKE INSERT ON public.business_payouts FROM service_role;`);
+  }
+  // M571: service_role updates payouts on the earlier columns only, never the marks.
+  const [m571] = (await pool.query(`SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.business_payouts'::regclass
+    AND attname = 'stopped_by_refund_id' AND NOT attisdropped) AS present`)).rows;
+  if (m571.present) {
+    await pool.query(`DO $g$ DECLARE v text; BEGIN
+      SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO v FROM pg_attribute
+       WHERE attrelid = 'public.business_payouts'::regclass AND attnum > 0 AND NOT attisdropped
+         AND attname NOT IN ('stopped_by_refund_id', 'hold_reason');
+      REVOKE UPDATE ON public.business_payouts FROM service_role;
+      EXECUTE format('GRANT UPDATE (%s) ON public.business_payouts TO service_role', v);
+    END $g$;`);
   }
 }
 

@@ -30,25 +30,32 @@ VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'FIN-002 Test', 'fin002-test',
 INSERT INTO payout_accounts (id, business_id, gateway, bank_name, account_name, bank_code, account_number, is_active, verified_at)
 VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'paystack', 'Test Bank', 'Test', '058', '0123456789', true, NOW());
 
+-- A Waaiio-held sale behind the payouts (M571: a payout is claimed only within
+-- what the shop is owed, 95,400 here; the payouts below add up to 18,800).
+INSERT INTO payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, gateway_fee)
+VALUES ('22222222-2222-2222-2222-222222222222', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 100000, 'NGN', 'paystack', 'fin002-sale', 'success', NOW(), 1600);
+INSERT INTO platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier)
+VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', false, 100000, 3, 0, 3000, 1600, false, 'free');
+
 -- Test payout 1: for concurrent claims
-INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status)
+INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, currency)
 VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-        '2024-01-01', '2024-01-07', 10000, 500, 100, 9400, 'pending');
+        '2024-01-01', '2024-01-07', 10000, 500, 100, 9400, 'pending', 'NGN');
 
 -- Test payout 2: for stale-token tests
-INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status)
+INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, currency)
 VALUES ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-        '2024-01-08', '2024-01-14', 5000, 250, 50, 4700, 'pending');
+        '2024-01-08', '2024-01-14', 5000, 250, 50, 4700, 'pending', 'NGN');
 
 -- Test payout 3: for manual completion
-INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status)
+INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, currency)
 VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-        '2024-01-15', '2024-01-21', 3000, 150, 30, 2820, 'pending');
+        '2024-01-15', '2024-01-21', 3000, 150, 30, 2820, 'pending', 'NGN');
 
 -- Test payout 4: for review_required reclaim test
-INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status)
+INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, currency)
 VALUES ('11111111-1111-1111-1111-111111111111', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-        '2024-01-22', '2024-01-28', 2000, 100, 20, 1880, 'pending');
+        '2024-01-22', '2024-01-28', 2000, 100, 20, 1880, 'pending', 'NGN');
 
 \echo '=== FIN-002 Database Tests ==='
 \echo ''
@@ -395,6 +402,11 @@ END $$;
 -- ── Cleanup ──
 DELETE FROM business_payouts WHERE business_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 DELETE FROM payout_accounts WHERE business_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+-- Test data only: fee rows cannot be deleted by the app (M500 provenance guard).
+ALTER TABLE platform_fees DISABLE TRIGGER guard_accounting_fee_provenance;
+DELETE FROM platform_fees WHERE business_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+ALTER TABLE platform_fees ENABLE TRIGGER guard_accounting_fee_provenance;
+DELETE FROM payments WHERE business_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 DELETE FROM businesses WHERE id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 DELETE FROM profiles WHERE id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 ALTER TABLE auth.users DISABLE TRIGGER ALL;
