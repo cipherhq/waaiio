@@ -99,8 +99,9 @@ export async function findLatestSavedCardPaymentIdForPhone(
   const phoneN = canonPhone.slice(1);
   type Candidate = { id: string; created_at: string };
   const candidates: Candidate[] = [];
-  const onlyShop = <T extends { eq: (column: string, value: string) => T }>(query: T): T =>
-    businessId ? query.eq('business_id', businessId) : query;
+  // Unconstrained generic: a structural bound on the Supabase builder type is too deep for tsc.
+  const onlyShop = <T,>(query: T): T =>
+    businessId ? (query as unknown as { eq(column: string, value: string): T }).eq('business_id', businessId) : query;
 
   // F3: Find newest successful PAYMENT by payments.created_at across ALL
   // customer-bound entities in each family (not newest entity).
