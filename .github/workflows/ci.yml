@@ -4970,7 +4970,7 @@ jobs:
           test -f lib/__tests__/payout-figures.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_figures_test
           npx vitest run lib/__tests__/payout-figures.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-figures.json
-          node -e "const r=require('./payout-figures.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 26 passed, 0 skipped');process.exit(1)}console.log('Payout figures: 26 passed, 0 skipped')"
+          node -e "const r=require('./payout-figures.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Payout figures: 28 passed, 0 skipped')"
       - name: "Payout lock order, two sessions (M571, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

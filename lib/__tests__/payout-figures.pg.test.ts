@@ -328,6 +328,63 @@ describe('AT-17 refusals, each with its reason (F29, N7)', () => {
       .rejects.toThrow(/currency_reconciliation_required:fees|payout_figures_refused: old_records/);
     expect(await row(pending)).toMatchObject({ status: 'pending', stopped_by: null });
   });
+
+  /** A pending payout and an approved manual-bank payout for later claim and confirm attempts. */
+  async function claimable(sh: string) {
+    const pending = await payout(sh, { status: 'pending', net: 1000 });
+    const manual = await payout(sh, { status: 'approved', net: 1000, method: 'manual_bank', from: `${WEEK[2]}T00:00:00Z`, to: weekEnd(2) });
+    return { pending, manual };
+  }
+
+  it('a deferred refund exception: deferred_refunds; claim returns no payout and confirm refuses with that reason (an accounting hold is left to the hold guard)', async () => {
+    const sh = await shop();
+    const s = await sale(sh);
+    const { pending, manual } = await claimable(sh);
+    // An ended hold whose enrolled payment's refund was settled through the exception path.
+    const refund = randomUUID();
+    await q(`INSERT INTO public.merchant_accounting_holds (business_id, evidence_sha256, active) VALUES ($1, repeat('e', 64), false)`, [sh]);
+    await q(`INSERT INTO public.legacy_refund_accounting_membership (payment_id, business_id, payment_amount, evidence_sha256) VALUES ($1, $2, 100000, repeat('f', 64))`, [s.id, sh]);
+    await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at)
+      VALUES ($1, $2, $3, 1000, 'success', 'paystack', 'partial', $4, now())`, [refund, s.id, sh, owner]);
+    await q(`INSERT INTO public.refund_accounting_exceptions (refund_id, payment_id, business_id, amount, currency, provider_evidence, membership_evidence_sha256, hold_epoch)
+      VALUES ($1, $2, $3, 1000, 'NGN', '{}'::jsonb, repeat('f', 64), 1)`, [refund, s.id, sh]);
+    expect(await figures(sh)).toEqual({ refused: 'deferred_refunds' });
+    expect(await asService(`SELECT * FROM public.claim_payout_for_transfer($1, 'paystack_transfer', NULL)`, [pending])).toEqual([]);
+    await expect(asService(`SELECT * FROM public.confirm_manual_settlement($1, 'BANK-3', true, $2)`, [manual, owner]))
+      .rejects.toThrow(/payout_figures_refused: deferred_refunds/);
+    expect(await row(pending)).toMatchObject({ status: 'pending', stopped_by: null });
+    expect(await row(manual)).toMatchObject({ status: 'approved', stopped_by: null });
+
+    // For comparison, an active accounting hold is left to the existing hold guard (as before M571).
+    const held = await shop();
+    await sale(held);
+    const h = await claimable(held);
+    await q(`INSERT INTO public.merchant_accounting_holds (business_id, evidence_sha256) VALUES ($1, repeat('9', 64))`, [held]);
+    expect(await figures(held)).toEqual({ refused: 'accounting_hold' });
+    // The hold guard forbids a claim token on a held shop's payout, and any approved payout becoming paid.
+    await expect(asService(`SELECT * FROM public.claim_payout_for_transfer($1, 'paystack_transfer', NULL)`, [h.pending]))
+      .rejects.toThrow(/^merchant_accounting_prior_authority_mismatch$/);
+    await expect(asService(`SELECT * FROM public.confirm_manual_settlement($1, 'BANK-5', true, $2)`, [h.manual, owner]))
+      .rejects.toThrow(/^merchant_accounting_held$/);
+  });
+
+  it('a settlement line with no currency: old_records; claim returns no payout and confirm refuses', async () => {
+    const sh = await shop();
+    await sale(sh);
+    const { pending, manual } = await claimable(sh);
+    const old = await payout(sh, { status: 'rejected', net: 1, from: `${WEEK[3]}T00:00:00Z`, to: weekEnd(3) });
+    // An older line from before currencies were required (M500's provenance guard refuses it today).
+    await q('ALTER TABLE public.payout_adjustments DISABLE TRIGGER guard_accounting_adjustment_provenance');
+    try {
+      await q(`INSERT INTO public.payout_adjustments (business_id, payout_id, amount, reason, currency) VALUES ($1, $2, -1, 'older line', NULL)`, [sh, old]);
+    } finally { await q('ALTER TABLE public.payout_adjustments ENABLE TRIGGER guard_accounting_adjustment_provenance'); }
+    expect(await figures(sh)).toEqual({ refused: 'old_records' });
+    expect(await asService(`SELECT * FROM public.claim_payout_for_transfer($1, 'paystack_transfer', NULL)`, [pending])).toEqual([]);
+    await expect(asService(`SELECT * FROM public.confirm_manual_settlement($1, 'BANK-4', true, $2)`, [manual, owner]))
+      .rejects.toThrow(/currency_reconciliation_required:adjustments|payout_figures_refused: old_records/);
+    expect(await row(pending)).toMatchObject({ status: 'pending', stopped_by: null });
+  });
+
 });
 
 describe('AT-22a debt over weeks (F60, A11)', () => {
