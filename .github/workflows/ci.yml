@@ -1132,7 +1132,7 @@ jobs:
           if ! echo "$OUTPUT" | grep -q "passed"; then echo "❌ No Migration 311 DB tests passed."; exit 1; fi
           echo "✅ Migration 311 reseller payout integrity DB tests complete — zero skips, zero failures."
 
-      - name: "Migration 575 reseller payout cents tests (real PostgreSQL 17)"
+      - name: "Migration 575 reseller payout cents tests (real PostgreSQL 15)"
         env:
           PGHOST: localhost
           PGPORT: 5432
