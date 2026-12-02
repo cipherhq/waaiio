@@ -16,6 +16,10 @@
 
 export const UNKNOWN_CURRENCY = 'UNKNOWN';
 
+/** Shown to the admin (preview and server refusal) when a payout period is not all in one known currency. */
+export const MIXED_CURRENCY_PAYOUT_MESSAGE =
+  'This period has commission in more than one currency, or a fee whose currency is unknown. A payout can only be in one currency, so it cannot be created for this period.';
+
 /** Currency code -> amount in major units, exact to the cent. */
 export type CurrencyTotals = Record<string, number>;
 

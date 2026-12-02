@@ -9,7 +9,7 @@ import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { SummaryCard } from '@/components/SummaryCard';
 import { fmtDate, fmtCurrency } from '@/lib/formatters';
 import {
-  type CurrencyTotals, UNKNOWN_CURRENCY, feeRowCurrency, formatTotals, normalizeCurrency,
+  type CurrencyTotals, MIXED_CURRENCY_PAYOUT_MESSAGE, UNKNOWN_CURRENCY, feeRowCurrency, formatTotals, normalizeCurrency,
   sumByCurrency, totalsEntries,
 } from '@shared/reseller-money';
 import { Wallet, Plus, Search, AlertCircle, CheckCircle, XCircle, DollarSign, FileText } from 'lucide-react';
@@ -741,9 +741,7 @@ export default function ResellerPayouts() {
                   <span className="font-medium text-gray-900">{fmtTotals(genGrossCommission)}</span>
                 </div>
                 {genMixedCurrency ? (
-                  <p role="alert" className="text-sm text-red-600">
-                    This period has commission in more than one currency, or a fee whose currency is unknown. A payout can only be in one currency, so it cannot be created for this period.
-                  </p>
+                  <p role="alert" className="text-sm text-red-600">{MIXED_CURRENCY_PAYOUT_MESSAGE}</p>
                 ) : genCurrency && (
                   <>
                     <div className="flex justify-between">
