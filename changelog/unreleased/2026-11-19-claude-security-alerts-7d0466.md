@@ -8,6 +8,7 @@
   - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner to confirm it is them, is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
     - Owner 2026-12-02: the main way to confirm is a WhatsApp code to the account's confirmed phone (same check and wording as Settings > change password). The password is the alternative (same re-check).
     - The audit records which way was used.
+    - A WhatsApp code counts only from a phone confirmed before the current session signed in (read from the session's sign-in time). Otherwise the box asks for the password, with the existing message "Your account has no confirmed WhatsApp number. Use your current password instead."
     - The confirm box says "We'll email you about this change." only when the merchant has a real, confirmed email (Owner 2026-12-02).
     - `PLACEHOLDER_EMAIL_DOMAIN` now lives in the browser-safe `lib/security/notice-address.ts`, and `lib/auth/signin-pause-notice.ts` re-exports it.
   - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it. Both notices go only to a real, confirmed email address, never to the WhatsApp-sign-in placeholder address.

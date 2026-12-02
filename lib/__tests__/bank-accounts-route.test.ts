@@ -16,6 +16,8 @@ const OWNER_ID = 'owner-user-id-001';
 const BIZ_ID = 'biz-id-001';
 
 const mockGetUser = vi.fn();
+// Session sign-in time (amr) defaults to now: the fixture phone was confirmed long before.
+const mockGetClaims = vi.fn();
 const mockSelect = vi.fn();
 const mockEq = vi.fn();
 const mockMaybeSingle = vi.fn();
@@ -23,7 +25,7 @@ const mockMaybeSingle = vi.fn();
 // Browser-side supabase mock (for auth + ownership check)
 vi.mock('@/lib/supabase/server', () => ({
   createClient: vi.fn().mockResolvedValue({
-    auth: { getUser: () => mockGetUser() },
+    auth: { getUser: () => mockGetUser(), getClaims: () => mockGetClaims() },
     from: () => ({
       select: (...args: any[]) => {
         mockSelect(...args);
@@ -126,6 +128,7 @@ beforeEach(() => {
   // Default: service client select chain returns no row
   mockServiceMaybeSingle.mockResolvedValue({ data: null, error: null });
   mockVerifyPassword.mockResolvedValue({ ok: true });
+  mockGetClaims.mockResolvedValue({ data: { claims: { amr: [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) }] } }, error: null });
   mockAudit.mockResolvedValue({});
   mockSendEmail.mockResolvedValue({});
 });
@@ -440,5 +443,46 @@ describe('Bank account route: WhatsApp code (Owner 2026-12-02) and notice addres
     const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
     expect(res.status).toBe(201);
     expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  // Bank change: a code counts only from a phone confirmed before this sign-in.
+  it('a phone confirmed after this session signed in needs the password instead', async () => {
+    const signedIn = Date.parse('2026-06-01T10:00:00Z');
+    mockGetClaims.mockResolvedValue({ data: { claims: { amr: [
+      { method: 'password', timestamp: signedIn / 1000 },
+      { method: 'totp', timestamp: signedIn / 1000 + 60 },
+    ] } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, phone_confirmed_at: '2026-06-01T10:05:00Z' } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('Your account has no confirmed WhatsApp number. Use your current password instead.');
+    expect(mockVerifyPhoneOtp).not.toHaveBeenCalled();
+    expect(mockServiceInsert).not.toHaveBeenCalled();
+    expect(mockAudit).not.toHaveBeenCalled();
+
+    // The password still works for the same session.
+    const viaPassword = await POST(postReq({ password: 'owner-password' }));
+    expect(viaPassword.status).toBe(201);
+  });
+
+  it('a phone confirmed before this session signed in is accepted', async () => {
+    const signedIn = Date.parse('2026-06-01T10:00:00Z');
+    mockGetClaims.mockResolvedValue({ data: { claims: { amr: [{ method: 'otp', timestamp: signedIn / 1000 }] } }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: { ...OWNER, phone_confirmed_at: '2026-06-01T09:59:00Z' } } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(201);
+    expect(mockVerifyPhoneOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it('when the sign-in time cannot be read, the code is not accepted', async () => {
+    mockGetClaims.mockResolvedValue({ data: { claims: {} }, error: null });
+    mockGetUser.mockResolvedValue({ data: { user: OWNER } });
+    const { POST } = await importRoute();
+    const res = await POST(postReq({ otpCode: '123456', challengeId: 'pin-1' }));
+    expect(res.status).toBe(400);
+    expect(mockVerifyPhoneOtp).not.toHaveBeenCalled();
+    expect(mockServiceInsert).not.toHaveBeenCalled();
   });
 });
