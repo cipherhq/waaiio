@@ -63,6 +63,9 @@ export async function handleSaveCard(
   session: BotSession | null,
   getProfile: () => Promise<{ id: string } | null>,
   bindBusiness?: (businessId: string) => void,
+  /** The shop whose chat is open: only its payments may be used (Owner 2026-12-01). */
+  openBusinessId?: string | null,
+  chooseChat?: import('@/lib/payments/saved-card-offer').ChooseCardPinChat,
 ): Promise<void> {
   const { canonicalSavedCardPhone } = await import('@/lib/payments/saved-card-compat');
   const phoneP = canonicalSavedCardPhone(from);
@@ -71,7 +74,7 @@ export async function handleSaveCard(
     return;
   }
   // E3/F4: Customer-bound latest-payment locator — profile lookup owned by locator
-  const paymentId = await findLatestSavedCardPaymentIdForPhone(supabase, phoneP);
+  const paymentId = await findLatestSavedCardPaymentIdForPhone(supabase, phoneP, openBusinessId || null);
   if (!paymentId) {
     await sendText(from, 'No recent payment found. Make a payment first, then type *save card*.');
     return;
@@ -79,7 +82,7 @@ export async function handleSaveCard(
 
   // D1: Delegate ALL authority/eligibility/session logic to the shared exact-payment helper
   const { startSavedCardFromPaymentId } = await import('@/lib/payments/saved-card-offer');
-  await startSavedCardFromPaymentId(supabase, sendText, from, session, paymentId, bindBusiness);
+  await startSavedCardFromPaymentId(supabase, sendText, from, session, paymentId, bindBusiness, chooseChat);
 }
 
 /**
@@ -90,10 +93,15 @@ export async function handleSaveCard(
 export async function findLatestSavedCardPaymentIdForPhone(
   supabase: SupabaseClient,
   canonPhone: string,
+  /** When given, only this shop's payments. */
+  businessId: string | null = null,
 ): Promise<string | null> {
   const phoneN = canonPhone.slice(1);
   type Candidate = { id: string; created_at: string };
   const candidates: Candidate[] = [];
+  // Unconstrained generic: a structural bound on the Supabase builder type is too deep for tsc.
+  const onlyShop = <T,>(query: T): T =>
+    businessId ? (query as unknown as { eq(column: string, value: string): T }).eq('business_id', businessId) : query;
 
   // F3: Find newest successful PAYMENT by payments.created_at across ALL
   // customer-bound entities in each family (not newest entity).
@@ -110,8 +118,8 @@ export async function findLatestSavedCardPaymentIdForPhone(
 
     // Step 2: Find the newest successful payment across ALL those entities
     const entityIds = entities.map(e => e.id);
-    const { data: pay, error: payErr } = await supabase.from('payments')
-      .select('id, created_at').in(paymentFk, entityIds).eq('status', 'success')
+    const { data: pay, error: payErr } = await onlyShop(supabase.from('payments')
+      .select('id, created_at').in(paymentFk, entityIds).eq('status', 'success'))
       .order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (payErr) { logger.warn(`[SAVE-CARD-LOCATOR] ${entityTable} payment read error`, payErr.message); return 'error'; }
     return pay as Candidate || 'absent';
@@ -141,8 +149,8 @@ export async function findLatestSavedCardPaymentIdForPhone(
     if (donations && donations.length > 0) {
       const donationPayIds = donations.map(d => d.payment_id).filter(Boolean);
       if (donationPayIds.length > 0) {
-        const { data: pay, error: payErr } = await supabase.from('payments')
-          .select('id, created_at').in('id', donationPayIds).eq('status', 'success')
+        const { data: pay, error: payErr } = await onlyShop(supabase.from('payments')
+          .select('id, created_at').in('id', donationPayIds).eq('status', 'success'))
           .order('created_at', { ascending: false }).limit(1).maybeSingle();
         if (payErr) { logger.warn('[SAVE-CARD-LOCATOR] donation payment read error', payErr.message); return null; }
         if (pay) candidates.push(pay as Candidate);
@@ -158,8 +166,8 @@ export async function findLatestSavedCardPaymentIdForPhone(
       .limit(1).maybeSingle();
     if (profileErr) { logger.warn('[SAVE-CARD-LOCATOR] profile read error', profileErr.message); return null; }
     if (profile?.id) {
-      const { data: pay, error: payErr } = await supabase.from('payments')
-        .select('id, created_at').eq('user_id', profile.id).eq('status', 'success')
+      const { data: pay, error: payErr } = await onlyShop(supabase.from('payments')
+        .select('id, created_at').eq('user_id', profile.id).eq('status', 'success'))
         .order('created_at', { ascending: false }).limit(1).maybeSingle();
       if (payErr) { logger.warn('[SAVE-CARD-LOCATOR] user payment read error', payErr.message); return null; }
       if (pay) candidates.push(pay as Candidate);

@@ -10,9 +10,17 @@ import { bindSession } from '@/lib/security/session-bind';
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
+    // Identify the user with getUser(), which checks the token with Supabase Auth.
+    // getSession() only reads the cookie, so it is used for the access token alone.
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
+    }
+
     const { data: { session } } = await supabase.auth.getSession();
 
-    if (!session?.user) {
+    if (!session?.access_token) {
       return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
     }
 
@@ -21,12 +29,12 @@ export async function POST(request: NextRequest) {
     const country = request.headers.get('x-vercel-ip-country') || undefined;
 
     await bindSession({
-      userId: session.user.id,
+      userId: user.id,
       sessionId: session.access_token.slice(-32),
       ip,
       userAgent,
       country,
-      email: session.user.email,
+      email: user.email,
     });
 
     return NextResponse.json({ success: true });

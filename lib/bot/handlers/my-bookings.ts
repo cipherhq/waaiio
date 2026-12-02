@@ -9,6 +9,8 @@ import { handleTransactionDocument } from './transaction-docs';
 import { routeToMyAccountMenu } from './my-account-menu';
 import { formatDisplayDate } from '@/lib/bot/format-date';
 import { bookingHistoryStatus, bookingHistoryPages, mergeBookingHistory } from '../booking-history-status';
+import { clearPreBookingQuestionState } from '../flows/shared/capability-transition';
+import { preBookingTypeFromBooking } from '@/lib/bookings/pre-booking-answers';
 
 /**
  * Show and navigate the user's bookings, tickets, and reservations.
@@ -571,7 +573,7 @@ export async function handleModifyBooking(
     // Fetch booking details to populate session for rescheduling
     const { data: booking } = await supabase
       .from('bookings')
-      .select('id, business_id, service_id, party_size, status, flow_type, services (id, name, price, deposit_amount)')
+      .select('id, business_id, service_id, appointment_id, class_session_id, party_size, status, flow_type, services (id, name, price, deposit_amount, is_class)')
       .eq('id', bookingId)
       .eq('user_id', session.user_id!)
       .single();
@@ -606,7 +608,7 @@ export async function handleModifyBooking(
       return;
     }
 
-    const svc = booking.services as unknown as { id: string; name: string; price: number; deposit_amount: number } | null;
+    const svc = booking.services as unknown as { id: string; name: string; price: number; deposit_amount: number; is_class?: boolean | null } | null;
 
     // Update session to restart scheduling from date selection
     const sessionData: Record<string, unknown> = {
@@ -615,6 +617,14 @@ export async function handleModifyBooking(
       active_capability: 'scheduling',
       party_size: booking.party_size || 1,
     };
+    // #1180: the questions are asked again for this booking's own type, so any
+    // question progress left in the session is cleared first.
+    clearPreBookingQuestionState(sessionData);
+    sessionData._pbq_booking_type = preBookingTypeFromBooking({
+      appointment_id: (booking as { appointment_id?: string | null }).appointment_id,
+      class_session_id: (booking as { class_session_id?: string | null }).class_session_id,
+      is_class: svc?.is_class,
+    });
     if (svc) {
       sessionData.service_id = svc.id;
       sessionData.service_name = svc.name;

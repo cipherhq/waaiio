@@ -25,7 +25,7 @@ const H = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => H.db }));
-vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'k' }));
+vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => null, rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'k' }));
 vi.mock('@/lib/logger', () => {
   const l = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   return { logger: { ...l, withContext: () => l } };

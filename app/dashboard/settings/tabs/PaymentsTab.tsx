@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { formatCurrency } from '@/lib/constants';
 import { getCountry } from '@/lib/countries';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 import { t } from '@/lib/dashboard-i18n';
 import { SETUP_AVAILABLE_GATEWAYS } from '@/lib/payments/gateway-resolver';
@@ -131,8 +132,10 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     return Object.keys(errs).length === 0;
   }
 
+  type BotPasses = { captchaToken?: string; forwardCaptchaToken?: string };
+
   // Returns an error message for the password modal, or null when done.
-  async function handleSave(password: string): Promise<string | null> {
+  async function handleSave(password: string, passes: BotPasses): Promise<string | null> {
     if (!validate()) return null;
     setSaving(true);
     try {
@@ -147,6 +150,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
             account_number: accountNumber,
             account_name: accountName.trim(),
             password,
+            ...passes,
           }),
         })
         // POST — create new
@@ -159,6 +163,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
             account_number: accountNumber,
             account_name: accountName.trim(),
             password,
+            ...passes,
           }),
         });
       if (res.ok) {
@@ -178,14 +183,14 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     }
   }
 
-  async function handleDelete(password: string): Promise<string | null> {
+  async function handleDelete(password: string, passes: BotPasses): Promise<string | null> {
     if (!bankAccount) return null;
     setDeleting(true);
     try {
       const res = await fetch(`/api/dashboard/bank-account?id=${bankAccount.id}&business_id=${business.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password, ...passes }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -212,16 +217,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     setBankEnabled(newVal);
     try {
       // Store toggle in business metadata since bank_accounts table uses is_active for soft-delete
-      const supabase = createClient();
-      const { error } = await supabase
-        .from('businesses')
-        .update({
-          metadata: {
-            ...(business.metadata as Record<string, unknown> || {}),
-            bank_transfer_enabled: newVal,
-          },
-        })
-        .eq('id', business.id);
+      const { error } = await saveBusinessMetadata(business.id, { set: { bank_transfer_enabled: newVal } });
       if (error) throw error;
     } catch {
       setBankEnabled(!newVal); // revert on failure
@@ -445,7 +441,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
         description="Customers pay into this account. Enter your password to confirm. We'll email you about this change."
         onClose={() => setBankReAuth(null)}
         onConfirm={() => {}}
-        verifyOnServer={password => (bankReAuth === 'delete' ? handleDelete(password) : handleSave(password))}
+        verifyOnServer={(password, passes) => (bankReAuth === 'delete' ? handleDelete(password, passes) : handleSave(password, passes))}
       />
     </div>
   );
@@ -680,7 +676,7 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
           const res = await fetch('/api/payouts/resolve', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gateway: 'paystack', bank_code: paystackBankCode, account_number: cleaned }),
+            body: JSON.stringify({ business_id: business.id, gateway: 'paystack', bank_code: paystackBankCode, account_number: cleaned }),
           });
           const data = await res.json();
           if (res.ok && data.account_name) {
@@ -1330,18 +1326,13 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
             <button
               onClick={async () => {
                 setSaving(true);
-                const supabase = createClient();
-                const { error } = await supabase
-                  .from('businesses')
-                  .update({
-                    metadata: {
-                      ...meta,
-                      require_terms_before_payment: requireTerms,
-                      terms_text: termsText.trim() || null,
-                      max_payment_amount: maxPaymentAmount,
-                    },
-                  })
-                  .eq('id', business.id);
+                const { error } = await saveBusinessMetadata(business.id, {
+                  set: {
+                    require_terms_before_payment: requireTerms,
+                    terms_text: termsText.trim() || null,
+                    max_payment_amount: maxPaymentAmount,
+                  },
+                });
                 setSaving(false);
                 if (error) return;
                 setSaved(true);
@@ -1546,18 +1537,13 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
             <button
               onClick={async () => {
                 setSaving(true);
-                const supabase = createClient();
-                const { error } = await supabase
-                  .from('businesses')
-                  .update({
-                    metadata: {
-                      ...meta,
-                      shipping_mode: shippingMode,
-                      default_shipping_fee: defaultShippingFee,
-                      min_order_amount: minOrderAmount || 0,
-                    },
-                  })
-                  .eq('id', business.id);
+                const { error } = await saveBusinessMetadata(business.id, {
+                  set: {
+                    shipping_mode: shippingMode,
+                    default_shipping_fee: defaultShippingFee,
+                    min_order_amount: minOrderAmount || 0,
+                  },
+                });
                 setSaving(false);
                 if (error) return;
                 setSaved(true);

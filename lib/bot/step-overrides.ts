@@ -7,13 +7,32 @@ export interface StepOverride {
   branchConditions: BranchCondition[] | null;
 }
 
-export interface BranchCondition {
-  condition: {
-    field: string;
-    op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'not_contains';
-    value: string | number;
-  };
-  next_step: string;
+type BranchOperator = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'not_contains';
+
+/**
+ * A saved branch rule in `bot_step_overrides.branch_conditions`.
+ * The flow editor (app/dashboard/flow-editor) saves the flat shape. The nested
+ * shape is the older one this module was first written for; both are accepted.
+ */
+export type BranchCondition =
+  | { field: string; operator: BranchOperator; value: string | number; targetStepId: string }
+  | { condition: { field: string; op: BranchOperator; value: string | number }; next_step: string };
+
+const BRANCH_OPERATORS = new Set<string>(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'not_contains']);
+
+/** Read one saved rule in either shape. Returns null for anything malformed. */
+function normalizeBranch(raw: unknown): { field: string; op: BranchOperator; value: unknown; target: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const nested = r.condition && typeof r.condition === 'object' ? r.condition as Record<string, unknown> : null;
+  const field = nested ? nested.field : r.field;
+  const op = nested ? nested.op : r.operator;
+  const value = nested ? nested.value : r.value;
+  const target = nested ? r.next_step : r.targetStepId;
+  if (typeof field !== 'string' || !field.trim()) return null;
+  if (typeof target !== 'string' || !target.trim()) return null;
+  if (typeof op !== 'string' || !BRANCH_OPERATORS.has(op)) return null;
+  return { field, op: op as BranchOperator, value, target };
 }
 
 type OverrideMap = Map<string, StepOverride>;
@@ -67,15 +86,21 @@ export async function loadOverrides(
 
 /**
  * Evaluate branch conditions against session data.
- * Returns the next_step if any condition matches, null otherwise.
+ * Returns the target step of the first matching rule, or null so the caller
+ * falls through to the step's own next(). Malformed rules, rules with an empty
+ * field or target, and rules whose target fails `isValidTarget` are skipped.
  */
 export function evaluateBranchConditions(
-  conditions: BranchCondition[],
+  conditions: unknown,
   sessionData: Record<string, unknown>,
+  isValidTarget: (stepId: string) => boolean = () => true,
 ): string | null {
-  for (const branch of conditions) {
-    const { field, op, value } = branch.condition;
-    const actual = sessionData[field];
+  if (!Array.isArray(conditions)) return null;
+  for (const raw of conditions) {
+    const branch = normalizeBranch(raw);
+    if (!branch) continue;
+    const { field, op, value, target } = branch;
+    const actual = sessionData?.[field];
     if (actual === undefined || actual === null) continue;
 
     let matches = false;
@@ -106,7 +131,7 @@ export function evaluateBranchConditions(
         break;
     }
 
-    if (matches) return branch.next_step;
+    if (matches && isValidTarget(target)) return target;
   }
   return null;
 }

@@ -1,3 +1,1486 @@
+## 2026-12-01 — Welcome-back order message is spaced out, with emojis
+
+- **What changed (Owner-approved text, 2026-12-01):** the message a returning customer gets about their last order is now spaced over several lines, with the shop name in bold and one "•" line per item (up to two, "×qty" when more than one, then "• + N more"), instead of one block of text. With no date it says "🛍️ Last time:". When no item names can be read, the order-reference wording is kept, spaced the same way.
+- **Names:** in the shop and item names, WhatsApp formatting characters (`*`, `_`, `~`, backtick) and line breaks become a single space, so a name cannot break the bold or the layout. An item name with nothing left counts as unnamed ("+ N more"). Item names still stop at 40 characters; shop names are shown in full (the database allows 200), and an emoji is never cut in half. The message always fits the 1024-character limit.
+- **Files:** `lib/bot/welcome-back-wording.ts` (`buildLastOrderGreeting`).
+- **Unchanged:** the buttons, which customers get the message, the `repeat_last_order` flow, the booking, table and giving rebook texts. The message is still inline English and is not sent through a translator.
+- **Tests:** `lib/bot/__tests__/welcome-back-last-purchase.test.ts`, `lib/bot/__tests__/language-picker.test.ts` (exact texts).
+- **Could break:** a name that uses `_`, `*`, `~` or a backtick on purpose shows a space there in this message only.
+
+## 2026-12-01 — Stripe's fee is recorded on payments Waaiio holds
+
+- **What changed:** Stripe's fee was read by the webhook but never stored, so every payment held in Waaiio's Stripe account recorded a fee of 0 and the payout left it out. Every path that finishes a Stripe payment (webhook, "I've paid", success page, saved card, reconciliation) now reads the fee from Stripe and stores it before the finalization claim seals it (`lib/payments/stripe-held-fee.ts`, `lib/payments/reconcile.ts`, `lib/payments/authority.ts`; the webhook's own unused lookup is removed).
+- **Owner decisions (2026-12-01):** Waaiio-held checkouts and saved cards ask Stripe to capture at once (`capture_method=automatic`), because Stripe's default can report the fee up to an hour later; a fee charged in another currency is converted with Stripe's own exchange rate, to the cent. If Stripe's figures do not prove the fee, 0 is recorded and a warning with the payment id is logged.
+- **Retries across the deploy:** a retry of a checkout opened before this change repeats the original request under the same Stripe key, so it gets the same checkout, never a second one (`lib/payments/stripe.ts`).
+- **Not changed:** Connect, destination charges and merchants' own Stripe keys (no capture setting, no Stripe fee recorded), split amounts, Waaiio's fee, refunds, fees already sealed, Paystack. No migration. Payments already recorded with 0 are not backfilled.
+- **Tests:** `lib/__tests__/stripe-held-fee.pg.test.ts` (real webhook route and claim functions on PostgreSQL), `lib/payments/__tests__/stripe-held-fee.test.ts`.
+- **Could break:** payouts for Stripe payments are now lower by Stripe's fee. After a rollback, retrying a checkout opened with the new setting gives no link until Stripe forgets its key (about 24 hours). Recurring Stripe payments and dispute fees still record no Stripe fee.
+
+## 2026-12-01 — Sentry ignores an error from Instagram's in-app browser
+
+- **What:** visitors who open our pages inside Instagram on an iPhone can trigger "undefined is not an object (evaluating 'window.webkit.messageHandlers')". The code that fails is not in our source, the page or its scripts; it very likely comes from a script Instagram adds. The browser Sentry config now drops errors whose text contains `window.webkit.messageHandlers`. Owner approved, 2026-12-01.
+- **Files:** `sentry.client.config.ts`, `lib/__tests__/sentry-inapp-browser-filter.test.ts` (new).
+- **Unchanged:** every other browser error, the server and edge configs, and what Sentry collects.
+- **What could break:** if our own code ever uses that bridge, its errors would be hidden; a test fails if it does.
+
+## 2026-12-01 — The secret scan no longer stops on fingerprints and short sample keys, and knows more Stripe keys
+
+- **What:** the secret scan has 23 patterns instead of 20. Two are more exact: a Twilio account ID is matched when it stands alone, in any letter case (a longer hexadecimal text, a fingerprint, is not one), and a payment test key from 20 characters after its prefix, underscores included. Three are new: Stripe restricted live keys (`rk_live`), restricted test keys (`rk_test`, from 20 characters) and organisation keys (`sk_org`, from 20 characters). Owner approved, 2026-12-01.
+- **Unchanged:** `sk_live` keys, every other pattern, the exemptions, and how the scan reads a change.
+- **Files:** `.husky/pre-commit`, `lib/__tests__/secret-scan-hook.test.ts`, `lib/__tests__/secret-scanner-migration-json.test.ts`.
+- **What could break:** of the last 200 changes on main, 12 would be reported instead of 44. Every line that is no longer reported holds only a fingerprint or a short sample key. The new patterns report nothing in the tree or in those changes.
+
+## 2026-12-01 — Secret scan no longer stops on a fingerprint in the release lock
+
+- **What:** the pre-commit secret scan treated a `predicted_sha256` in `scripts/release-v3/lock.json` as a Twilio account ID (the fingerprint starts with "ac" and the scan ignores case), so branches could not merge main. A line that is exactly `"predicted_sha256": "<64 lower-case hex characters>"` in that one file is now skipped. Owner approved, 2026-12-01.
+- **Unchanged:** every secret pattern, every other file, every other key in that file, and the CI "Secret scanning" job.
+- **Files:** `scripts/filter-secret-scan-false-positives.mjs`, `lib/__tests__/secret-scanner-migration-json.test.ts`.
+- **What could break:** a real secret written as exactly that key and 64 lower-case hex characters in the release lock would not be caught by the hook.
+
+## 2026-12-01 — The secret scan before each commit reads every added line and stops the commit if it cannot finish
+
+- **What:** the pre-commit secret scan now reads every line a commit adds, whatever the line starts with or contains and whatever kind of file it is in (renamed files, files with NUL bytes, UTF-16, files marked binary, the hook folder). All 20 patterns match what they name (private keys, `password`, `passwd`, `pwd`, `secret_key`, `api_key`, `auth_token` and `Bearer` included). File names come from git's own structure, so a fingerprint exemption counts only in its own file. The result no longer depends on a person's git settings or on which shell runs the hook. If git, Node or the filter fails, the commit is blocked. The `.env` check also covers renamed files and special file names. The hook no longer suggests skipping it; it says how to reword a line or propose a narrow exemption. Owner approved, 2026-12-01.
+- **Unchanged:** the fingerprint exemptions (none added, none wider) and the CI "Secret scanning" job.
+- **Files:** `.husky/pre-commit`, `scripts/filter-secret-scan-false-positives.mjs`, `lib/__tests__/secret-scan-hook.test.ts` (new), `lib/__tests__/secret-scanner-migration-json.test.ts`.
+- **What could break:** lines that passed before can now be stopped, mostly fixed sample passwords and keys in tests (9 lines in 9 of the last 200 changes on main). Build such a value at runtime. A commit is now also blocked when Node is not installed.
+
+## 2026-12-01 — GitHub scans every pull request for secrets, without showing what it finds
+
+- **What:** the CI job "Secret scanning" now also reads the lines a pull request adds, with the same 23 patterns and the same filter as the pre-commit hook. It reads every commit of the pull request (a value added and removed again is still public), what was written while merging, and the merge result. The scanner is taken from main, so a pull request is not checked by its own version of it. It reports file, line number, kind of secret, length and commit, never the value. If the scan does not finish, the job fails. Owner approved, 2026-12-01.
+- **Unchanged:** the job's name, rights and first scan, the 23 patterns and the exemptions. The pre-commit hook works as before; text on both sides of a NUL byte is no longer read as one word only.
+- **Files:** `.github/workflows/ci.yml`, `scripts/secret-scan-pr.mjs` (new), `scripts/filter-secret-scan-false-positives.mjs` (a masked output mode, NUL bytes), `lib/__tests__/secret-scan-pr.test.ts` (new), `lib/__tests__/secret-scan-hook.test.ts`.
+- **What could break:** a pull request with a line that looks like a secret cannot be merged until the line is gone from its commits or an exemption is on main. An exemption works from the next pull request on. A push to main and a manual run are not scanned by this step.
+
+## 2026-12-01 — Saved-card prompt flow and logging
+
+- **What changed (Owner decisions, 2026-12-01):**
+  - While a chat waits for a saved card's Waaiio PIN (the three card PIN steps, or a payment step that asked for it), the next message is used by that step only: the chat log keeps `[hidden]` instead of it, and keyword, shop-code, promo, Custom Flow, understanding/AI, default reply and message rules do not read it. "cancel", "pay_new" and the other cancel words still work.
+  - Shared number: four digits sent while another shop's card PIN question (from the last 24 hours) is unanswered are answered by Waaiio instead of the open chat, and not kept. Waaiio answers with the approved words and a "Set my PIN for {shop}" button (and "Message {open shop}" when another chat is open). The button opens that shop's PIN chat, made again if it ran out, then asks. "Message {shop}" leaves the open chat as it is and lets the next message reach it.
+  - Shared number: a Stripe PIN question is typed into the chat only when that shop's PIN chat is the one open there, or none is open (it is then opened); otherwise the button comes first. The Stripe create-PIN question uses the approved words with the shop's name. Save/Replace taps and typed "save card" with no shop chat open open the shop's PIN chat first.
+  - Typed "save card" uses only a payment at the shop whose chat is open.
+  - Stripe "Replace card" is not changed here; it follows as a separate change.
+  - The activation retry job treats an expired PIN chat as missing and makes it again.
+  - Session clean-up (weekly route and the `session-cleanup` edge function) keeps a card PIN step updated in the last 24 hours open, so the shared-number answer above still applies; it is closed on a later run. A PIN chat that was ended (cancel, admin end or block) no longer counts, and "Set my PIN" opens nothing for a shop that blocked the customer. The edge function change takes effect only when it is deployed.
+  - Review follow-up: the bot's own look-up of a customer's chat (`getActiveSession`, `getActiveSessionForBusiness`) closes expired chats with the same 24-hour card PIN exception as the clean-up jobs. A shop that blocked the customer, has messaging suspended, or cannot be read gets no PIN chat opened on the shared number by "Set my PIN", Save/Replace taps, typed "save card" or the Stripe PIN question (taps and typed "save card" then send nothing; the Stripe question becomes the button). A `blocked_phones` read error now counts as blocked everywhere the bot checks blocks.
+- **Files:** `lib/bot/card-pin-guard.ts` (new), `lib/bot/handlers/card-pin-chat.ts` (new), `lib/bot/bot.service.ts`, `lib/bot/flows/executor.ts`, `lib/bot/bot-helpers.ts`, `lib/bot/handlers/global-queries.ts`, `lib/bot/handlers/saved-cards.ts`, `lib/payments/saved-card-offer.ts`, `app/api/cron/saved-card-activation-retry/route.ts`, `app/api/cron/cleanup-sessions/route.ts`, `supabase/functions/session-cleanup/index.ts`.
+- **Own numbers:** by design, the PIN-step protection (the chat log mark and the skipped keyword, shop-code, promo, Custom Flow, understanding/AI, default-reply and rule handling) and typed "save card" using only the open shop's payments apply on own numbers too. Only the four-digit answer, the two buttons and the PIN chat choice are for the shared number only. The own-number moved-shop rules are unchanged.
+- **Unchanged:** Paystack saving and replacing in the right chat, PIN rules and storage, payment custody and routing, "I've Paid", no migration.
+- **Tests:** `lib/bot/__tests__/card-pin-guard.test.ts`, `lib/bot/__tests__/bot-helpers-card-pin-expiry.test.ts`, `lib/__tests__/saved-card-prompt-routing-db.test.ts` (real PostgreSQL; needs its own CI step).
+- **Could break:** a customer answering another shop with exactly four digits within 24 hours of an unanswered card PIN question must tap "Message {shop}" and send it again. WhatsApp cuts button titles at 20 characters, so long shop names are shortened in "Set my PIN for …".
+
+## 2026-12-01 — Minimum payout is in whole units ($25, not $2,500)
+
+- **What changed:** the code fallback for `minimum_payout` is now whole currency units: NG 5000, US 25, GB 20, CA 25, GH 50 (was US 2500, GB 2000, CA 2500, which the payout handlers read as $2,500, £2,000 and CA$2,500). The type comment in `lib/platformSettings.ts` no longer says "$25 = 2500". Admin Platform Settings shows the approved help line "Whole units, not cents. 25 means $25." (W18) under the minimum payout editor only; the string lives in `shared/country-amounts.ts` (`MINIMUM_PAYOUT_UNITS_HELP`).
+- **Files:** `lib/platformSettings.ts`, `shared/country-amounts.ts`, `admin/src/pages/PlatformSettings.tsx`.
+- **Owner decisions:** refund fix plan r7, step 1 (B3, F24, W18), approved 2026-12-01.
+- **Not changed:** no migration; applied migration 217 is untouched; the stored `minimum_payout` row is not changed by this PR. A stored row always wins over the fallback, so payouts keep using the stored value until an admin changes it in Platform Settings (step-up) on staging and production. The payout handlers (`app/api/admin/payouts/generate/route.ts`, `app/api/cron/auto-payout/route.ts`) are unchanged: they already compare in whole units. Unlisted countries still use 5000.
+- **Tests:** `lib/__tests__/minimum-payout.test.ts` (generate and auto-payout handlers with the real settings loader: exactly the minimum is paid, just below waits, for all five countries; stored row wins), `admin/src/__tests__/minimum-payout-help.test.tsx` (rendered W18 help).
+- **Could break:** only where no `minimum_payout` row is stored: US, GB and CA shops with $25 to $2,499 (or £20 to £1,999) owed now get a payout instead of waiting.
+
+## 2026-12-01 — Own number, slice S2b: the shared number and chats after a shop connects
+
+- **What changed (M567, `567_shared_conversation_after_connect.sql`):** `get_shared_conversation` also returns the chat that was going on when the shop connected its own number: same session, sender, shop and shared number as today's rule, the shop's latest `own_number_audit` 'connect' row made from that same shared number, started before it, for at most 24 hours after it. The answer gains `moved`. `select_shared_conversation` is not changed, so no new chat can be bound. Attributes, owner and grants are M493's (checked in the file and against both release locks).
+- **Reply on the shared number (`lib/channels/own-number-moved.ts`, `lib/bot/bot.service.ts`):** a shop whose own number is connected gets one fixed text: "*{Shop}* now has its own WhatsApp number. Message them here: {link}" (Owner-approved, O15; the permanent `/m/<CODE>` link, no wa.me). If that number is blocked (`own_number_health`) or not connected: "{Shop}'s WhatsApp isn't working right now. Please try again later." Checked as soon as a shop is known and before any session is made: code, capability and giving links, connect/switch, name, directory and suggestion picks, past shops, View Options / My orders, go back, waitlist yes, typed loyalty / subscriptions / invoices when the bot picks the shop itself, starting over inside the 24 hours, and a connect that happens while the message is handled. The "Your business selection changed" loop and its leftover sessions are gone for these shops.
+- **Always Waaiio's message:** platform scope, set immediately before the send; never billed to the shop, never refused by its credit, its suspension or the customer's daily limit.
+- **At most once per customer and shop in any 24 hours** (`own_number_take`; the key is an HMAC, no phone stored; taken before the send; refuses on error). A second time is silent and logged. Blocked phones are silent, suspended shops keep today's text, suspended customers get only the neutral reply.
+- **Old buttons and lists:** the reply is given only when the tap is provably the moved shop's: Meta says which message was tapped, and that shop sent it (`message_send_attempts`), or the button names the shop or one of its payments. It must also be the shop last chosen on that number. Everything else (another shop's message, Waaiio's, a message Meta does not name, a record that cannot be read) is answered as if nothing had moved, except another shop's next-steps and card buttons (see "In a 24-hour chat"). So the silence of the 24-hour limit can only follow a tap that is the moved shop's. Waaiio's own directory, picker, STOP and account-list buttons, the updates questions (their own answer comes first) and the Stripe "Not now" never get it.
+- **One chat, two numbers:** on a shop's own number, a chat that started on another number is ended and a new one starts there. Only dedicated numbers, only when both numbers are recorded and differ. The card menu and a waitlist "yes" on the shared number do not resume the chat on the own number. A waitlist "yes" still ends the customer's newest chat anywhere, and by code an accepted Save Card offer handled on the shared number can still replace the customer's chat there (both as before; the second is for a later slice).
+- **In a 24-hour chat** View Options, My bookings, My orders, My giving, the card menu and "Done" of another shop are that shop's, as on main after a connect. Save/Replace card taps are refused as before, as in any open chat. While that chat is at a card step, another shop's card menu and "Done" are refused too, and its View Options, My bookings, My orders and My giving buttons go to that chat as in any open chat. While the last-chosen shop has moved, the card menu of another shop that can be chosen on that number opens like View Options (chosen there), so its taps reach it. A shop that cannot be chosen there (or is itself at a card step) keeps main's answer when no chat is open; in the 24-hour chat a suspended shop keeps main's text, one that moved too gets its own reply, and any other is refused, because the 24-hour chat would get the taps in that menu.
+- **STOP, START:** unchanged on both numbers (tested).
+- **Not changed:** payments, fees, payouts, refunds, both custody routes, confirmation files, resolver, charging functions, connect routes, `select_shared_conversation`, HOLD_FLAGS. Nothing for leave, change or retirement.
+- **Mode off:** M567 finds nothing without a connect row. Ordinary shops: 12 steps (code, reply, Hi, start over, old View Options and My bookings, go back, directory, name, waitlist yes with two open chats, card menu, unknown words) and the typed loyalty / subscriptions / invoices make as many calls as on main (reads of process-wide caches left out, they depend on time). One extra read remains in other re-entries that load a chat that is not the bound one (the directory's connect command, or a chat with no recorded number). The reply also answers for a shop that already has a working dedicated number today (any connection method), which got the loop before. The session rule acts on every dedicated number when a chat's recorded number differs.
+- **Apply order:** M564, M565, then M567, staging then production, straight after merge, before this app code. M567 refuses to run without M565. Before M565 this app code answers "Business selection is temporarily unavailable" for a shop with its own dedicated number (its health record cannot be read); ordinary shops are fine. The current app works unchanged with it (it ignores `moved`).
+- **Rollback:** `docs/ops/567-shared-conversation-after-connect-rollback.sql` (M493 body). After any shop has connected, do not revert the app part: fix forward, or first move those shops to the shared number with the support way out.
+- **Tests:** `shared-conversation-after-connect-567-db.test.ts` (104, real PostgreSQL, with and without M430), `own-number-shared-bot-db.test.ts` (622, the real signed webhook, channel lookup, bot, sender and `own_number_connect` on real PostgreSQL); both are steps in the PostgreSQL 17 catalog-oracle CI job with exact counts and zero skips. On main `7a33233b1`'s app code with M493, 501 of the 622 fail; on `c384b897c` 153; on `1a2267557` (round 4) 220. Helper `helpers/pg-supabase.ts`.
+- **What could break:** a dedicated-number customer whose open chat carries another number's id starts over once. That includes a staff chat from before the connect: when the customer writes to the own number the bot answers with its menu, staff are not told, and the conversation record stays open (r5 4.5 ends the chat; accepted for launch, see Owner answers). `findReturningCustomerBusinesses` rows now carry `wa_method`.
+
+### Deviations from r5
+
+1. M3's admin action list is not here (r5 amendment 1 drops the override it was for).
+2. The blocked text is also used when the own number is not active or not connected, not only when its health row says blocked: the link would not open a working number.
+3. The moved and blocked texts share one 24-hour limit.
+4. `get_shared_conversation` returns `moved`, so an old button needs no extra read; r5 did not name it.
+5. "Menu", "Cancel", "Restart" and "Start over" in a 24-hour chat restart it like "Hi", so they also end that chat with the reply.
+6. One extra read in the rare re-entries named under "Mode off", and one when an ordinary shop's selection is lost or the call fails (r5: none for shops that never moved).
+7. The pre-commit secret scan matched part of the migration's SHA-256. A comment in the migration was reworded so the hash changed; the scan then passed and was not skipped.
+
+### Owner answers (2026-12-01)
+
+- Shops off the shared number with no number of their own keep today's text.
+- Staff chats on a move stay as built for launch; a staff note is a follow-up (amendment 1, 29).
+- The `own_number_counters` clean-up goes in S7's migration (amendment 1, 33).
+- The blocked text is approved.
+
+### Known and not changed here
+
+- After 24 hours a Save Card tap for the moved shop's own payment on the shared number gets the reply, or silence. Save Card and Done buttons of a moved shop that is not the one last chosen act as before; its card menu gets the reply.
+- Typing "my account", "loyalty", "invoices", "my subscriptions" or "queue" inside a chat that is still going on ends that chat as before (the bot starts its own account chat, without a recorded number).
+- A shop off the shared number with no dedicated number of its own (legacy) still gets "Your business selection changed": no approved words.
+- A follow-up consent tap (`txupdates_`) of a moved shop on the shared number works: Yes is recorded and the next-steps menu is sent, inside and after the 24 hours. RSVP, quote and ticket taps act as before.
+- Booking, ticket, stay and order rows and Back, tapped on a shared number with no shop chat open, go to the directory search, as on main. In a 24-hour chat other old taps of another shop (a directory pick, a menu choice) act as in any open chat.
+- The bot opens an ordinary shop's menu without choosing it on that number after a waitlist "yes" or "Back to menu" (main too): taps in it go to Waaiio's search, which offers the shop again.
+- A next-steps button of a shop that is no longer available, tapped in a 24-hour chat, ends that chat and shows the directory.
+- `own_number_counters` rows are not deleted yet: S7's migration, before opening to everyone.
+
+## 2026-12-01 — Working files off the Desktop; two Claude reviewers
+
+- **What changed:** `CLAUDE.md` now keeps worktrees only in `.claude/worktrees` and says Waaiio files are never written to `~/Desktop`; private reports, reviews and plans go in `~/Documents/Waaiio-work`. The reviewers of record are two independent Claude reviewers, A and B, replacing the 2026-11-14 Codex pair; a Codex security check may be added but never replaces a reviewer. Updated in `CLAUDE.md`, `WAAIIO_ENGINEERING_OPERATING_ORDER.md`, `RELEASE_GATE_V2.md`, `AGENTS.md`, `docs/RELEASE_V3_GATE.md` and `changelog/README.md`.
+- **Why:** two Owner decisions of 2026-12-01.
+- **Not changed:** both reviewers are still required on the exact SHA, the Owner keeps merge and deploy authority, and release tooling that counts `Release-Review-Record` lines is unchanged. Docs only; no code, test or CI change.
+
+## 2026-12-01 — The follow-up recovery function no longer sends two prompts to the same chat in one call
+
+- **Why.** Since #1223 a newer transaction may end an older unanswered prompt. Within one call of `recoverTransactionFollowups` (cron `saved-card-activation-retry`, every 15 minutes) an older transaction could send its Save Card offer or updates question and, in the same second, the newer one ended it and sent its own. The first prompt was dead when it arrived. Found by both reviewers of #1223. Owner: "surgical fixes".
+- **Change.** `lib/bot/transaction-followups.ts` only, no migration. A queued transaction is skipped for that call when another row of its chat now shows a prompt that went out, or is going out, during the call. The next call may take over. A newest payment that was refunded while queued no longer holds back the one before it.
+- **Unchanged.** The order in which rows are handled, menus included; payment-time (webhook) and free-booking takeover; "hi"; PIN steps; consent; saved cards; suspension (#1103); abandoned card steps (#1070); single transactions. An owner that sent nothing in the call never holds the chat.
+- **Tests.** `lib/__tests__/followup-superseded-prompt-db.test.ts` 40 to 84 (18 fail without the fix), real PostgreSQL. CI: job "Catalog oracle (PostgreSQL 17)", step "Newer transaction takes over from an unanswered follow-up"; exact count updated. Also covers test gaps the reviewers listed.
+- **Limits.** The same cron request runs the "Card saved" recovery first; it can send the updates question for an older transaction, and the follow-up recovery may then end it. That already existed and is not changed here. Two webhooks seconds apart still behave as in #1223.
+- **What could break.** When an older prompt goes out in a call, the newer transaction gets its own up to 15 minutes later, and the older prompt, if still unanswered, ends then without its own menu (before, it ended at once).
+
+## 2026-12-01 — Demo form test waits for the widget to be removed
+
+- **What:** `lib/__tests__/demo-form-turnstile-ui.test.tsx` checked that the old bot-check widget was removed as soon as "Request received!" showed. React runs that cleanup just after, so the check sometimes failed in CI (PR 1222 and one run on main, 2026-12-01). It now waits for it. Test only; the form is unchanged.
+- **What could break:** nothing in the app.
+
+## 2026-11-30 — Own number, slice S3: keys, resolver, health, blocked page, key job
+
+- **No migration.** Uses `own_number_health`, `own_number_take` and `own_number_notice_addresses` (M565). Without M565 (production today) the health parts do nothing and report nothing. Not tied to the env switch or the database mode: a connected shop is checked while the switch is off; with no own number the daily job makes one read more.
+- **One key helper** (`lib/channels/channel-key.ts`). Own number = a dedicated `embedded_signup` row: its own encrypted key or nothing, strict in every environment; never the platform key, never the stored text. Shared, `waaiio_hosted` and older rows send exactly as before. Four readers that handed the stored text to Meta now use it: templates GET, templates/provision, catalog/sync, cron/catalog-sync. The fifth (`chat-timeout`) is an edge function: S5. An unreadable key answers the routes' existing error words.
+- **Resolver.** A `transfer` shop with no usable own channel resolves to nothing and is logged; `null`, `coexist`, `own_phone` keep their fallback (r5). An own number without a usable key is nothing for sending; messages still come in (STOP is recorded) and its sender refuses every send. A dedicated row without a shop is refused in both directions. `resolveByChannelIdForBusiness` refuses another shop's dedicated row even if this shop's record points to it. If the shop cannot be read, nothing (before: an arbitrary shared number). These answers are not cached.
+- **Sending on an own number** reads the row once more right before each message: left, erased, given to another shop or unreadable = refused, a reservation is released; a key replaced by Reconnect is used at once (thread 4753215407). Shared and `waaiio_hosted` sends: the same 10 statements as before (test); own number: 11.
+- **Health.** Daily, in `refresh-meta-tokens`, every own number (pages of 100, random order, at most 60 seconds of asking; what is not reached is reported): number readable with its own key, Meta's number status, Waaiio still subscribed. Only a clear no blocks (key ended, permission gone, account locked, banned, deleted, disconnected or migrated number, Waaiio removed, key missing or unreadable). A timeout, limit, 5xx, payment problem or odd answer changes nothing. Also: three different customers in 24 hours failing on the same key with a permanent code (10, 190, 200-299, 368, 131005, 131031, 131045, 133010), counted in the database. Nothing is moved; `is_active` and `connection_status` are not written.
+- **Safety limit (Owner, 2026-12-01; AMENDMENT-1 points 27 and 28).** Meta is asked about all numbers first. When two or more owners fail and they are at least half, or more than 3 and more than a quarter, the failing numbers are **held**: not marked, link open, owner not emailed, Waaiio told. Counted once: one owner, or shops on one Meta account (also through a third shop); numbers not blocked before, with a clear answer. A key that ended on its stored date is the shop's own and never counted.
+- **A hold ends after 24 hours.** Its beginning is written per number in `own_number_health` (status `ok`, reason `held`, `since`), so restarts and gaps in the job change nothing, a Reconnect does not restart it, and other numbers joining do not lengthen it. A number still failing then is marked and its owner emailed. An owner held in the last 7 days is no evidence alone, so one owner cannot start hold after hold. The half hour in 23.5 hours is for a job that starts a little earlier the next day.
+- **Holds until fixed only** when Meta refuses our app (codes 3, 101) for two owners and answers well for nobody, or our encryption setting is malformed or opens no stored key (two owners, keys of the right form). Nothing is recorded for the held numbers then, so no 24 hours run.
+- **During any hold** repaired shops are cleared and key-ending emails of working numbers go out. A block younger than 24 hours waits for its email; older ones go.
+- **The alert** goes out once a day per kind, is tried again when refused (at most 5 times), and lists the shops in the row of the approved Waaiio email, at most 50.
+- **Failing live sends:** at most 3 owners (a shared Meta account is one) in 24 hours, one place per number per 24 hours whatever its key. The next one takes back the send-failure marks of the last 24 hours (not blocks the daily check found itself) and holds them and itself for 24 hours; a mark still being written takes itself back. After that a number that still fails is marked.
+- **Cleared by** a key refresh (M565) or the next daily check that finds it working. A block from failing sends also needs Meta's `CONNECTED` and 20 quiet hours (BC3).
+- **Races.** Every health write is conditional on the row as read and on the stored key the finding used, checked before and after writing.
+- **Key job.** Never touches own numbers. Other rows are written only if active, still not an own number, key still there, and neither time column moved (the key itself is not put in the request address). Calls to Meta have an 8 second limit. Keys ending first go first; renewal starts nothing new after 120 seconds and reports what it skipped, so the check always gets its time (the job may run 300 seconds). Without the app secret the job still answers 500 and reports it, but own numbers are checked; without the app id nothing runs, as before.
+- **Emails** (approved by the Owner 2026-12-01; a shop that Reconnect would refuse, not active or messaging paused, reads "Please contact Waaiio support." instead of the Reconnect sentence, and its key-ending subject is "Your WhatsApp number needs attention"): blocked (owner and Waaiio), key ending at 14, 7 and 1 days (owner). Once to each address, marked after the provider accepted it, else tried the next day.
+- **`/m/<CODE>`**, its action, campaign and giving links, and so every QR code: Waaiio page "{Shop}'s WhatsApp isn't working right now. Please try again later." while an own number is blocked (503, no-store, no number shown). Unreadable or not judged: opens the number. The dashboard's direct link is empty while blocked.
+- **Not changed:** bot, shared chat, payments, fees, payouts, both custody routes, message charging and stamping, `meta-cloud.ts`, connect routes, migrations.
+- **Tests:** `own-number-health-db.test.ts` (real handlers on real PostgreSQL, with and without M565, 184) and `own-number-keys.test.ts` (95): one CI step, exact count 279, zero skips. 175 single-change mutations. Changed expectations: `channel-authority.test.ts` (assigned foreign number now refused), `permanent-merchant-links.test.ts` (two selected columns), `own-number-shared-bot-db.test.ts` (S2b; its own number's key is now stored encrypted, as S3 requires: 622 of 622).
+- **What could break:** shops counted below. An own-number key is no longer renewed by the job: its owner must Reconnect (S2) before it ends.
+
+### Before release (Owner-approved production counts, not run)
+1. Active shops by `wa_method` with no active channel behind either pointer and no active dedicated row; `transfer` ones now resolve to nothing.
+2. Active dedicated rows by `connection_method`: null key; key not in three parts; `embedded_signup` with an end time in the past, within 14 days, or null.
+3. Dedicated active rows with no shop (inbound now refused).
+4. Shops whose pointer is another shop's dedicated row.
+5. `embedded_signup` rows that do not decrypt (needs the app key; a one-off script on the server).
+6. Phone ids used by more than one active row.
+
+### Deviations
+1. "Skip retired rows": the app has no read on `own_number_retirements`; a retired row is inactive and an own number, and the job and the send check skip both.
+2. Only failures Meta answers at once are counted. Later failures arrive by webhook and are not (r5: unverified).
+3. "14, 7, 1" are steps: a missed day is caught up; the email says the real number of days.
+4. An end time in the past does not block on its own; Meta's answer does.
+5. `restricted`, `flagged` and rate-limited numbers are not blocked: they still send.
+6. Waaiio's alert goes to support@waaiio.com (Owner, 2026-12-01) and to failure reports.
+
+7. Release Gate rule CH-001 still reads "country shared → any shared"; that no longer holds for `transfer` shops (r5, section 7). CTO to update the wording; not edited here.
+
+### For later slices
+- S2b: same words in the shared reply. S4: places that hand out the number directly (directory, check-in, property, RSVP, join-event, form link, payment-success, partner events) and the owner card. S5: `chat-timeout`. S6: receipts under a pass. S7: after leaving, a warm server's cached own number refuses to send for up to 5 minutes; drop it once.
+- Rollback after any shop has connected: do not revert this slice (the old job overwrites merchant keys, the old resolver falls back to the platform key). Fix forward, or move those shops to shared first (BC2).
+
+## 2026-11-30 — Payment links say when they are paid, closed or timed out (slice 1, switched off)
+
+- **What changed:** a tapped `waaiio.com/api/pay` link now looks at the payment and at what it pays for. If it is paid, paid another way, refunded, closed or timed out, a small page says so and the provider page does not open. Otherwise it opens exactly as before. Off until the `platform_settings` key `pay_link_states` is `true`; missing, off or unreadable is the previous behaviour.
+- **Files:** `app/api/pay/route.ts`; new `lib/payments/pay-link-state.ts` (which state) and `lib/payments/pay-link-state-page.ts` (the words and the page); `.github/workflows/ci.yml` (one database test step).
+- **Rules:** only the payment's own records and the real balance decide. Where Waaiio is not certain, or a read fails, the customer gets the general page approved on 2026-11-29. A campaign is never the paid thing, so one donor's payment never affects another donor's link. Same on Waaiio's and the merchant's own gateway.
+- **Not changed:** links that do not go through this gate, checkout host list, Paystack access-code and Stripe fallbacks, request limit, payment creation, webhooks, confirmation, fees, settlement, refunds, the payment return page. No migration, no time limit, no writes, no new provider call.
+- **Words:** approved by the Owner on 2026-11-30, with one change to the Stripe timed-out text. The late and review texts of late payments are not included.
+- **Tests:** `lib/__tests__/pay-link-states.test.ts`, `pay-link-state-page.test.ts`, `pay-link-states-db.test.ts` (real PostgreSQL). `pay-link-exact-id.test.ts` and `payment-short-link-hardening-467.test.ts` now allow for the setting read.
+- **What could break:** with the switch on, each tap makes a few more database reads, and a link whose order, booking, stay or invoice records disagree shows the general page instead of opening. Turning the switch on in production is a data change with its own approval.
+
+## 2026-12-01 — Release lock: measured corrections for M566 table permissions
+
+- **What changed:** one measured correction per environment in `scripts/release-v3/lock.json`, for `table:public.customer_subscriptions` (M566). The lock also records the read-only readings of both environments after M564–M566 (`lock.observed.measured_corrections_2026_12_01`). `docs/RELEASE_V3_GATE.md` adds the "Fifth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
+- **Why:** M566 takes away browser writes and leaves the SELECT grants already on the table, which the replay does not model (same cause as M549 and M558). In both databases browser roles can only read the table, under RLS. With the corrections, production (7395 objects, `366da3d0…`) and staging (7416, `dda447d0…`) equal the lock plus reviewed deltas through M566 exactly.
+- **What it affects:** only Release V3 prepare admission. No schema, data or app change.
+- **What could break:** nothing at runtime. A later lock re-bootstrap past M566 drops these entries, and a correction naming a migration that is not admitted fails closed.
+
+## 2026-12-01 — Recurring records are written only by the service role
+
+- **What changed:** migration 566 limits writes on `customer_subscriptions` to the service role, in the same way as M558 did for other tables. Reads are unchanged. `app/api/recurring/manage/route.ts` now resumes only a paused plan and pauses only an active one, checked before any provider call, with the admin page's wording; a resume is saved only if the plan is still paused.
+- **Owner decisions (2026-12-01):** the resume check is in this change; a paused plan whose customer asked to cancel can still be resumed, as before.
+- **Not changed:** cancel (any status, repeat cancel included), dashboard buttons, customer bot, web link, admin actions, sign-up, renewals, fees, refunds, custody routes, rows. No app path used a browser session to write this table.
+- **Tests:** `lib/__tests__/recurring-record-writes-566.pg.test.ts` (security-acl-tests), `recurring-record-writes-566-db.test.ts` (Catalog oracle, exact count 11), `recurring-record-writers-566.test.ts`, `app/api/recurring/__tests__/manage-status.test.ts`, `app/dashboard/recurring/__tests__/recurring-page.test.tsx`.
+- **Release:** the migration can be applied before or after the app. Table grants differ per environment, so a read-only measurement and a `lock.json` entry may be needed after each apply, as for M558.
+- **What could break:** anything that writes this table with a browser session (none found). A stale dashboard page can now show a refusal instead of changing a plan.
+
+## 2026-12-01 — A newer payment or booking is no longer blocked by an ignored Save Card offer
+
+- **Owner decision, 2026-12-01:** fix before this release, "surgical fixes". Owner rule: every bot transaction ends with a next-steps menu.
+- **Cause.** Only one follow-up may own a chat (M534 unique index). A customer ignored a Save Card offer, then opened the shop by its link and paid again. The old follow-up stayed `card_active` with its offer `sent`, so the new one was refused ("Blocked by another follow-up on this conversation") at payment time and in every recovery run. The customer got no Save Card offer and no menu. Only typing hi, hello, menu or directory cleared it.
+- **Change.** `lib/bot/transaction-followups.ts` only, no migration. When a claim is refused, the newest transaction in that chat ends the older one's unanswered prompt through the existing hi-dismissal (`dismissTransactionFollowups`, now able to act on one follow-up), then tries its claim once more. It works at payment time, in the recovery cron, for free transactions, and across shops on a shared number. "Older" means paid earlier (`payments.paid_at`), or enrolled earlier for a free transaction.
+- **Unchanged.** A live card PIN step, an accepted offer within its 5 minutes, an offer not yet sent or being sent, a card being saved, consent being recorded, and a send in progress (2 minutes) all keep the chat. Suspension (#1103), consent, saved cards, fees and payment routing are untouched. Nothing is sent again.
+- **Tests.** New `lib/__tests__/followup-superseded-prompt-db.test.ts` (40 tests, real PostgreSQL with every migration; 17 fail without the fix). CI: job "Catalog oracle (PostgreSQL 17)", step "Newer transaction takes over from an unanswered follow-up". `abandoned-card-step-1070.test.ts`: rows now have `created_at`; the sent/ambiguous "still holds" case resumes the old payment only; a committed-offer case was added.
+- **What could break.** The customer gets the newest transaction's offer or menu and not the older one's. Tapping a button on the older prompt afterwards does nothing, as already happens after "hi".
+
+## 2026-12-01 — Paystack's fee is recorded to the kobo
+
+- **What changed:** Paystack's fee was rounded to a whole unit before it was recorded (25750 kobo became 258 instead of 257.50), so a payout could be up to 50 kobo out either way. New payments record the exact fee (`lib/payments/provider-adapters.ts`, `lib/payments/authority.ts`). The columns and the claim RPC already take two decimals (M529), so there is no migration.
+- **Payments already sealed at the rounded fee keep it.** If one is replayed with the exact fee, the claim is sent once more with the rounded value, only when the stored value is exactly that. Any other difference is still `fee_conflict`.
+- **Owner decision (2026-12-01):** fix the rounding before the release; new payments only, historical rows are not rewritten.
+- **Not changed:** Waaiio's fee, custody on both routes, split amounts, refunds, Financials, and the Stripe, Flutterwave, PayPal and Square fee paths.
+- **Tests:** `lib/payments/__tests__/verified-fee-persistence-762.test.ts`, `lib/payments/__tests__/provider-adapters.test.ts`, `lib/tax/__tests__/precision-db.test.ts`.
+- **Could break:** code from before this change rejects (`fee_conflict`) a payment sealed at a fraction and not yet finished, so check for those before rolling back (query in the PR). The payment is picked up again by the 4-hourly reconciliation once this code is live.
+
+## 2026-11-30 — Payment links use a 22-character code
+
+- **What changed:** new `/api/pay?ref=` links carry the payment's id as a 22-character code (letters and digits, case-sensitive) instead of the 36-character id. All three places that create these links use it: new checkouts and reused pending checkouts (`lib/bot/flows/shared/payment.ts`) and Stripe recurring setup (`lib/bot/flows/payment.flow.ts`). `app/api/pay/route.ts` opens both forms. The encode and decode are in `lib/payments/pay-link-code.ts`.
+- **Owner decision (2026-11-30):** 22-character code; links sent since Release 6 (36 characters) keep working.
+- **Format:** the id's 128 bits in base 62, always 22 characters. It has no `-` or `_`, so WhatsApp formatting and link detection have nothing to change. Each id has exactly one code; any other length, character or out-of-range value sends no lookup.
+- **Not changed:** exact match on payment id and pending status, 302 redirects, checkout host allow-list, Paystack access-code and Stripe fallbacks, the request limit, error logging, `result.reference` ("I've paid"), both custody routes, webhooks. No migration.
+- **Tests:** `lib/payments/__tests__/pay-link-code.test.ts` (new) and `lib/__tests__/pay-link-exact-id.test.ts`; existing suites updated for the new link format.
+- **What could break:** after a revert, links already sent with a 22-character code do not open, so keep the decode in the route when reverting.
+
+## 2026-11-30 — Save Card offer is a free service reply, not marketing
+
+- **Owner decision, 2026-11-30**: change only the Save Card message's label, applying the 2026-11-16 rule (#1075) that plain, non-template replies are free.
+- **Cause.** The Save/Replace card offer after a Paystack payment was sent as `marketing` (#722). It was priced at the marketing rate, so a business without messaging credit had it refused before sending, and the customer saw no offer and no next-steps menu.
+- **Change.** `lib/payments/saved-card-offer.ts`: the offer's `messageCategory` goes from `marketing` to `service`. Nothing else changes: offer eligibility, buttons, PIN, retries, fees and payment routing are untouched.
+- **Affects.** The category is only read by the messaging price lookup. Campaigns, templates, invites and SMS keep their own categories and prices. The unused stand-alone recurring offer message is unchanged.
+- **Tests.** `lib/__tests__/p0-saved-card-offer-behavioral.test.ts` asserts `service` for both Save and Replace; comment updated in `post-payment-message-category-721.test.ts`.
+- **What could break.** The offer costs whatever the configured service rate is, so it is free only where that rate is 0. A send refused for another reason (for example suspended messaging) still holds the follow-up, as before.
+
+## 2026-11-30 — Paystack-split payments are recorded as merchant-held
+
+- **What changed:** when Waaiio sends Paystack a merchant subaccount, the payment stores `metadata.provider_split`, before the provider call where a row exists first (`lib/bot/flows/shared/payment.ts`, `lib/payments/charge-saved.ts`, helper `lib/payments/provider-split.ts`). A payment with that proof is recorded with `is_direct_transfer = true` (`lib/payments/process-success.ts`), so balances and payouts leave it out. Custody is read from the payment, never from the merchant's current settings. Checkouts opened before this release are recognised from their stored subaccount.
+- **Merchant Financials:** Waaiio's fee on these payments stays in the fee total, so the fee and net figures do not move (`app/dashboard/financials/page.tsx`).
+- **Owner decision (2026-11-30):** a new refund of a Paystack-split payment is refused when it would leave Waaiio's account; the merchant refunds the customer directly. A refund already sent to Paystack follows its existing path and nothing new is sent. Merchants on direct split keep their record-only refund (`lib/payments/refund-handler.ts`).
+- **Not changed:** split amounts, fees, `fee_basis`, `payment_origin`, payments Waaiio holds (including pay-links and unsplit saved cards), own-key, Connect, Stripe, Flutterwave, fee rows for direct split (none), both custody routes. No migration.
+- **Tests:** `lib/payments/__tests__/split-custody.test.ts`, `split-refund-block.test.ts`, `split-payout-handlers.test.ts`, `components/dashboard/__tests__/refund-modal-split.test.tsx` (new); `app/dashboard/financials/__tests__/direct-split-plan-rate.test.tsx`; `lib/tax/__tests__/purchase-lifecycle.pg.test.ts` (now 14 tests, exact count checked in `.github/workflows/ci.yml`).
+- **Known limits:** rows recorded before this release are not changed. For a merchant on an accounting hold, refunding the held part of an invoice that also has a split part stops at finalization for manual review (tested). If a merchant leaves direct split during a refund request, the refused refund stays as a pending record.
+- **What could break:** the platform-fee invoice job would bill these rows, so it must stay off. A revert ignores the stored proof, so payouts for these merchants must be checked first.
+
+## 2026-11-30 — Own number, slice S2a: the owner confirms their email
+
+- **What changed:** a signed-in shop owner can ask for a 6-digit code at their account email and enter it. Only then is `own_number_notice_prove` called (M565), with the email the code went to and the id of the sending row. New `app/api/account/notice-email/route.ts` (state, send, verify), `lib/channels/own-number-notice.ts`, `components/whatsapp/NoticeEmailStep.tsx`.
+- **No migration.** The existing one-time codes are reused (`lib/otp-challenge.ts`, M246 and M423) on their own channel `own_notice`: only a keyed hash is kept, bound to the owner id and exact email (trimmed, lower case), 5 minutes, 5 tries, used once in one conditional update. `verifyOtpChallenge` now also returns the row id. Codes only, no links, so mail scanners have nothing to open.
+- **Limits** (`own_number_take`, keys hold only the owner id): 3 codes per 10 minutes and 10 a day; 10 tries per 10 minutes and 30 a day. A limit that cannot be read refuses.
+- **Off by default:** the route answers 503 unless `ENABLE_OWN_NUMBER_CONNECT` is exactly `true`. It does not need the connect mode (the mode cannot open for one shop before its owner has an address) and does not read the broad channel switch.
+- **Screen:** on the WhatsApp connect page only. Under "Coming soon" whenever the env switch is on (`connection-status` adds `email_step`), with the Facebook choice still hidden; and above the Facebook choice once connecting is available, which appears only after the email is confirmed. Nothing new with the env switch off. Settings gets nothing: r5 and Owner decisions ask on the connect page. Any failed read keeps the Facebook choice hidden.
+- **Changed account email:** `own_number_notice_sync` runs on confirm, when the connect page is opened, after a sign-in link (`/auth/callback`, only with the env switch on, waits one second at most, sends nothing, never fails the sign-in) and daily in `api/cron/cleanup`. The old address is emailed, and `own_number_notice_old_told` is called only when the provider returned a message id. A failure is reported and tried again the next day. The daily run starts at a random owner and wraps around, gives up on one email after 8 seconds and one owner after 10, stops inside 40 seconds, and reports once. A send given up on may still arrive; it is sent again the next day.
+- **Cleanup:** the daily cleanup job removes codes that expired over an hour ago.
+- **Placeholder and unconfirmed accounts:** `@phone.waaiio.com` gets no code. Supabase's "confirmed" mark is not read; the code is the proof.
+- **Not changed:** migrations, connect routes, connect mode, bot, payments, fees, charging, HOLD_FLAGS.
+- **Tests:** `own-number-notice-email-db.test.ts` (real handlers on real PostgreSQL, 49, step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips), `own-number-notice-email.test.ts` (callers, sign-in link, daily job), `own-number-connect-page.test.tsx` (rendered). `auth-callback-437.test.ts` source patterns follow the new `{ data, error }`.
+- **Apply order:** M564, then M565, before this is released. Without M565 the daily cleanup reports one failure a day (the rest of the job still runs) and the route answers 503; the sign-in link is not affected while the env switch is off.
+- **What could break:** with the env switch on, a sign-in link makes one more database call (one second at most).
+- **Words:** all sentences in the words file approved by the Owner, 2026-11-30. Corrections to that file: it said "not pushed" (PR #1215 is pushed); sentence 17 ("Only the shop owner can do this.") is a route answer the page shows only if a send is refused, a refused read shows sentence 10; "Unauthorized" (the answer used across the app) can show if the session ends while the page is open, and was missing from the list.
+
+### Deviations
+1. The route needs only the env switch, not the connect mode: the database refuses `one_shop` until that owner has an address.
+2. If storing fails after the code was used, the route tries once more with the same id, then asks for a new code (S1b: the same id may be tried again).
+3. A finished email change has no certain moment in the app, so the sync runs on the sign-in link if it reaches `/auth/callback`, on opening the connect page, and daily.
+4. `auth-callback-437.test.ts`: two source patterns expect `{ data, error }`.
+5. The sign-up step (S1b step 4), connect emails and the server check at connect are not in this slice.
+6. Old rows in the limits table are not removed: `service_role` has no DELETE. The keys hold no email or phone.
+
+### Questions and answers (Owner, 2026-11-30)
+1. **How does the test shop's owner confirm before the test?** Show the step under "Coming soon" whenever the env switch is on. Done here.
+2. **Owners who sign in with WhatsApp only** may not be able to add an email in Settings (it asks for a password, and Supabase may ask the placeholder mailbox to approve): to be checked on staging later.
+3. **An old address the provider always refuses** never starts the 7 days: a support path before opening; not decided here.
+4. **Draft sentences:** all approved.
+
+### Not changed on purpose
+- The Settings email change still sends no return address. Pointing its link at `/auth/callback` is not safe: with approval by both mailboxes the first link carries no code, and a link opened in another browser cannot finish the code exchange. Both would show "Invalid confirmation link" at `/login` although the change worked. The page and the daily job cover it.
+
+### For later slices
+- Connect and refresh emails, the server check of `notice_email_required` at connect, and the sign-up step.
+
+## 2026-11-30 — Own number, slice S2: connect and refresh routes, page and emails
+
+- **What changed:** `discover` and `callback` now use the M565 functions (`own_number_precheck`, `_start_attempt`, `_connect`, `_refresh`, `_take`). **Off by default:** a first connect needs `ENABLE_OWN_NUMBER_CONNECT` exactly `true` and the database mode open for that shop; a missing, unknown, unreadable or ended mode is off. The old broad switch is no longer read by `callback`.
+- **No migration.** Needs M564 and M565 applied before release.
+- **Order (C1 to C5):** origin, sign-in, owner, shop and switch, limits; only then is the one-use Meta sign-in used. Then Meta is read, the attempt is stored (number free, digits only, encrypted key and PIN), the number is registered, the app is subscribed and read back, the number is still listed, then connect. Attempt steps are conditional on the status before.
+- **PIN and key (C7, C8):** a failed or stopped attempt of the same shop and phone id gives its PIN to the next one. "Registered" is recorded before the Meta call, so a crash or timeout keeps the PIN; a definite no erases it; a wrong PIN is erased everywhere for that shop and phone id. A failed attempt loses its key at once. `registerPhoneNumber` keeps Meta's code, never its text.
+- **Safe answers (C9, C14):** one table of codes and words (`lib/channels/own-number-connect.ts`); a unique violation becomes `number_in_use`; nothing from Meta or the database reaches the browser, the attempt row or the log. Limit words only on Meta's own limit codes. Meta publishes no code for the weekly limit, so no weekly words exist.
+- **Limits (C10):** 5 sign-ins and 5 confirms a minute per owner, 10 starts (and 10 refreshes) a day per shop, 3 registrations a day per number (keyed hash). All by `own_number_take`; unreadable refuses. The older per-address guard stays in front.
+- **Refresh:** a shop with its own number may always renew its Meta key (env and mode off too, r5 section 3). Only the same account id, phone id and digits; otherwise the new key is dropped and nothing is stored. No profile, templates, allowance or invite. Registers again only when Meta says the number is not registered, with the stored PIN.
+- **Emails (C13):** to the proved address, and to the account email if different. An `own_number_notice_due` audit row is written **before** the database connects or refreshes; if it cannot be written, nothing is changed. The daily job decides from the database whether an unsettled one took effect (connect: the attempt is gone and the number exists; refresh: the stored key is the new one): yes is emailed, no is closed, unclear is reported each day. Each accepted address has its own row, so a refused address does not repeat the other; a `closed` row ends it. At most 4 sends per address and notice, also when the audit table fails; a failed record is reported. No email address, full number or key in the audit.
+- **Sending right:** `discover` keeps only Meta accounts for which the key has `whatsapp_business_messaging`; otherwise `meta_no_messaging` and nothing is stored, so a key that cannot send never replaces one that can.
+- **Status and page:** `connection-status` adds `refresh`, `refusal`, and for an attempt `own`, `attempt`, `retry_at`; a read that fails answers 503 (an unreadable mode row is "off"; an unreadable pre-check is 503 with the env on and "off" with it off, so the app works before M565). A connected shop that is paused or not active sees why. Switching shop starts the page over. The page has a state for each case; a failed status shows "Something went wrong" instead of "Coming soon". "Connect a Different Number" and the coexistence card are gone (change is S7; two choices only, O1, O7).
+- **Events:** `whatsapp.connect_completed` and `connect_failed` are sent again (first connect only).
+- **Closed:** nothing but `own_number_connect` promotes an own-number attempt. `add-number/finish` stays on the old switch and refuses an attempt that has an M565 side row.
+- **Daily clean-up** (`cron/cleanup`, together with the notice check, 15 and 20 second limits): keys of ended and failed attempts, PINs of Embedded Signup attempts 30 days after the failure, ended Meta sign-ins. Open attempts without a side row are counted and reported, never changed. They run beside the older steps, so an error there no longer skips them.
+- **Not changed:** migrations, promote, bot, shared chat, payments, fees, payouts, custody, charging, HOLD_FLAGS, the two-step routes.
+- **Tests:** `own-number-connect-routes-db.test.ts` (real handlers, real PostgreSQL, 288, production-like and staging-like promote bodies, Meta stubbed at fetch; step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips; includes the database tests the S1b review asked for), `own-number-connect-gate.test.ts`, `own-number-connect-page.test.tsx`. The old callback tests in `channel-candidate-routes.test.ts` are replaced by the first file.
+- **What could break:** with the switch off, a connected Embedded Signup shop now sees "Reconnect" (r5: always). `callback` no longer answers `STEP_UP_REQUIRED`. `connection-status` makes one more database call.
+
+- **Words:** all approved by the Owner, 2026-11-30, exactly as drafted (words file). No sentence was added by the review fixes.
+
+### Before release
+- M564 and M565 applied.
+- **Count active `embedded_signup` rows on production (also rows with a null key or no shop) before release; if any exist, S3 (refresh-meta-tokens must skip own numbers) ships first.** Refresh is live at release with both switches off and has no overall stop, only suspension per shop.
+- Count old open attempts: each is reported every day until cleared.
+
+### Deviations (review A and B of PR #1217)
+1. Counters (`own_number_counters`) are not cleaned: the app has no DELETE right (M565), so it needs a migration. Keys hold owner ids, shop ids and keyed hashes only. A: next migration.
+2. Weekly-limit words are not written (no known Meta code). A: right.
+3. Refresh works with env and mode off (r5: always). A: code right, release wording added above. Owner: yes, Reconnect shows for existing own-number shops.
+4. "10 starts a day" counts Meta sign-ins (`discover`), so an abandoned one counts; refresh has its own 10. A: stricter, accepted.
+5. The daily job erases keys on every failed Embedded Signup attempt, old ones included. A: accepted; PIN clean-up is now limited to Embedded Signup too.
+6. Email records are in `admin_audit_logs`, because the app cannot read `own_number_audit` and no other table exists without a migration.
+7. "Connect a Different Number" and the coexistence card are gone from the page. B: the coexistence readiness route stays.
+8. The older per-address guard stays in front of the database limits.
+9. The mocked callback tests are removed or adapted. B: each has a live replacement.
+10. The email proof at sign-up (S1b list, step 4) is not built; owners are asked on the connect page. Listed below.
+11. No test for the row lock in `own_number_notice_prove` (S1b review B): the later UPDATE waits anyway.
+12. `escapeHtml` of the sign-in pause notice and `within` of the notice email are exported and reused. A: accepted.
+
+### Questions and answers
+1. Draft words: Owner approved all, 2026-11-30.
+2. Reconnect with the switch off: Owner yes; A: do not change the code, state the release condition (above).
+3. Counter clean-up in the next migration: A yes.
+4. S3 order: before any real connect, and before release if a production count finds an active own row.
+5. Real Meta (open, live test): `subscribed_apps` read-back, register codes and PIN reuse, `platform_type`, accounts listed for the messaging right, v4 configuration and key life. Unknown shapes refuse.
+
+### For later slices
+- S2b: shared chat. S3: refresh-meta-tokens, daily Meta check. S7: leave, change, connect again (today refused with support words).
+- Sign-up email step; counter clean-up migration.
+
+## 2026-11-30 — Own number, slice S1b: database records and the connect and refresh functions
+
+- **What changed:** M565 (`565_own_number_objects.sql`) adds the own-number switch row (`off`, `one_shop` with a shop and an end time of at most 2 hours, `everyone`; starts `off`), the attempt side table, the number block and audit, the health record, the notice address and its proofs, the limits counter, and `own_number_connect` / `own_number_refresh`. Nothing in the app calls them yet.
+- **Connect:** locks shop, attempt, number, channel and switch row, re-checks everything, then calls the existing `promote_channel_candidate`. A refused promote rolls everything back, and so does a switch window or attempt that ended while promote waited. First connect only.
+- **Refresh:** new Meta key for the same connected number. Not stopped by the switch, and never needs a notice address. Never overwrites a key that was refreshed or erased since, or a retired row.
+- **Owner decisions 2026-11-30:** (1) a shop owner with no notice address cannot connect; precheck, start and connect refuse with `notice_email_required`. App text, in S2: "Add and confirm an email first, so we can tell you if your number changes." (2) An address counts only if Waaiio proved it: the owner entered a code or opened a link that Waaiio sent to exactly that email. Supabase's "confirmed" mark is not proof. (3) The first address is stored at once. The 7-day wait for changing a stored address stays.
+- **Proof:** `own_number_notice_prove(owner, email, 'code' or 'link', proof id)`. The email must be the account email now (case and outer spaces ignored) and not the phone-code placeholder (`@phone.waaiio.com`). Each proof id counts once; the same call again changes nothing. No code is stored, and no email goes to the audit or the proof list. Nothing is filled from existing accounts: **every existing owner confirms an email once before connecting.**
+- **Changing it:** a new account email must be proved first, then the old address is told, then 7 days. A different email starts over with its own proof and its own 7 days.
+- **Switch:** `one_shop` is refused until that shop's owner has an address. `everyone` and `off` need none (every connect checks its own owner).
+- **Not changed:** `promote_channel_candidate`, `whatsapp_channels` and its constraints, the columns, grants and policies of every other table, HOLD_FLAGS, the old broad flag, app routes, screens, messages, charging, payments, fees, payouts, both custody routes. No M430 or M496 dependency.
+- **Apply order:** M564, then M565, staging then production, straight after merge (a merged but unapplied migration stops every release). The current app works unchanged with it.
+- **Lock at apply:** the foreign keys briefly take SHARE ROW EXCLUSIVE on `auth.users` and `whatsapp_channel_candidates`; sign-ins that write wait. Apply at a quiet time. The rollback takes ACCESS EXCLUSIVE on both.
+- **Rollback:** `docs/ops/565-own-number-objects-rollback.sql` (refuses once a shop has connected; it deletes proved addresses).
+- **Tests:** `lib/__tests__/own-number-objects-565-db.test.ts` (real PostgreSQL, 440 tests: the suite runs on a database without M430 and on one with M430 and staging's promote body; step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips).
+- **What could break:** nothing with the switch off, apart from the short wait at apply. Later code must keep the lock order (shop, attempt, number, channel, switch row).
+
+### Deviations from r5
+
+Reviewer notes below are from the reviews of earlier heads (A: accepted at `cb914fcb6`; B: accepted except item 6 and changes requested at `cb914fcb6`, because "confirmed" is not proof). This head needs a new review of item 6. Schema placement and the smaller set still need CTO sign-off.
+
+1. **Smaller M2.** Not here: step-ups, factor-seen, overrides, alert keys, reply-dedup table (`own_number_take` can serve it), retire, leave, change and way-out functions and the way-out catalog assertion. r5 said three migrations; there will be more, and each stops releases until applied. Reviewers: accept.
+2. **First connect only.** Connecting again and changing answer `step_up_required`; any step-up id is refused. Reviewers: accept; the later migration must repeat `search_path` and security (DB-002).
+3. **`one_shop` lasts at most 2 hours**, not 3 (review B, BC1). Reviewers: accept.
+4. **Any other row with the same digits or Meta phone id blocks, active or not**, at start and at connect (r5's in-lock rule said active rows). A retired, inactive row is governed by its 30-day block. Reviewers: accept; include such rows in the count before opening.
+5. **Refresh also needs the same Meta account id** (review A condition 1); it does not need the shop's pointer or change `connection_status`, and it clears a blocked mark (BC3). Reviewers: accept; S3's check must mark it again.
+6. **Notice address:** r5 C13 filled it from the account email; now only a proof stores it, there is no fill, and a first connect without one is refused (Owner decisions above; r5 allowed it with a support alert). The 7 days start when the old address was told; the new address must be proved before that. Reviewer B asked for proof (option A); not reviewed yet in this form.
+7. **Refusals are raised as `own_number:<code>`**; precheck returns a result. Reviewers: no objection; S2 must also map the raw unique error (23505) of a row written at the same moment and must not log its detail (C9).
+
+### Open questions and answers
+
+1. **Old stuck attempts with no side row** answer `attempt_in_progress` for ever. Reviewers: no change here. Count them before opening and clear with Owner OK; S2 handles them, and needs a job that erases the key of an expired attempt nobody restarts.
+2. **Should `everyone` wait for the notice fill?** The reviewers said yes. There is no fill any more, so this falls away: each connect needs that owner's proved address.
+3. **C8's 30-day PIN deletion has no job.** S2 or S3, no migration needed, before opening. Also remove old counter rows and use keys that do not hold a phone number.
+
+### For later slices (listed, not built)
+
+- **S2 must build the proof (before opening):**
+  1. Send: for a signed-in shop owner, a one-time code or link to their current account email, from a server route. Keep only a hash of it, with owner, exact email (trimmed, lower case), expiry, tries left and used time. Short life, few tries, limits by `own_number_take` on keys that hold no email or phone.
+  2. Check: same signed-in owner, not expired, not used, mark it used in one conditional update. A link must be opened by that signed-in owner and confirmed with a button, so mail scanners cannot use it.
+  3. Then call `own_number_notice_prove(owner, the email the code was sent to, 'code' or 'link', the sending row's id)`. If the call fails, the same id may be tried again.
+  4. Sign-up: the same step for new merchants who give an email (email stays optional); without it they can use Waaiio and are asked on the connect page. Existing owners, owners whose account has no email, and owners who take over a shop do the same step there once.
+  5. Email change: run `own_number_notice_sync` after every account email change and daily. `prove_new`: ask for proof. `tell_old`: email the old address, then call `own_number_notice_old_told` only after the provider accepted it. Emails created by the app as already confirmed, and emails typed in WhatsApp, are never proof.
+  6. Show the text above for `notice_email_required`; connect emails go to the stored address, and to the account email if different.
+- S2: erase the key when failing an attempt; record `registered` with the Meta call; accept only digits as Meta phone and account ids; a source test that only the wrapper calls promote, and that only the checked route calls `own_number_notice_prove`.
+- S7: take the same number locks when retiring.
+
+## 2026-11-30 — Own number, slice S1: the database decides who pays for a WhatsApp message
+
+- **What changed:** M564 (`564_message_attempt_payer.sql`) adds `message_send_attempts.payer`, a guard on it, and one block in `check_or_authorize_send`. A message sent on a shop's own Meta account (dedicated `embedded_signup` row, own key, same shop, same phone id) is not charged to the shop's Waaiio credit. A dedicated row of another shop, or a different phone id, is refused (`channel_mismatch`). Everything else is decided as before.
+- **App:** `lib/channels/channel-resolver.ts` gives each sender the channel it was built from and `lib/channels/message-sender.ts` records `channel_id` and `phone_number_id` on every attempt. Callers cannot choose them.
+- **Payer is NULL** for shared numbers, `waaiio_hosted`, SMS, merchant alerts, gate off, no config and all older rows: Waaiio pays Meta and charging is as today. A `merchant` row can never be reserved or charged (CHECK) and its payer and channel cannot change.
+- **Not changed:** prices, `authorize_message_send`, settlement, webhook, payments, fees, payouts, both custody routes, screens, bot flows, `chat-timeout` (still charged until S5 stamps its channel id), `direct-route` platform sends (Waaiio pays).
+- **Apply order:** staging, then production, straight after merge (a merged but unapplied migration stops every release). The old app works unchanged with it. Rollback: `docs/ops/564-message-attempt-payer-rollback.sql` (read its header).
+- **Tests:** `lib/__tests__/own-number-payer-564-db.test.ts` (real PostgreSQL, 60 tests, new step in the PostgreSQL 17 catalog-oracle CI job), `lib/channels/__tests__/own-number-payer-stamp.test.ts`.
+- **What could break:** with the messaging gate on and the new app, a send for one shop on another shop's dedicated number, or with a different phone id, is now refused (`channel_mismatch`).
+- **Before the app release (production counts, with Owner approval; not run here):** dedicated rows by method, key and null shop; `businesses` channel pointers (`assigned_channel_id`, `whatsapp_channel_id`) to another shop's dedicated row; dedicated rows whose phone id is empty or differs from the one the app sends with (duplicated or changed ids); existing `embedded_signup` rows that hold a key, which stop being charged at once even with connecting off. Decide each row's handling first.
+- **Out of scope of S1:** P8 (leaving `payer='merchant'` out of spend screens, usage caps and low-balance notices), stamping in the direct-route helper (platform number, Waaiio pays), and a P2 trigger cost figure (only a rough local timing was taken, with no visible difference).
+
+## 2026-11-30 — Own WhatsApp number is off until it works: connect refused, old routes removed
+
+- **Owner decision, 2026-11-30:** approved own-number plan (r5), slice S0 only. No migration, payment or bot flow change.
+- **Switch.** New `lib/channels/own-number-connect.ts`: `ENABLE_OWN_NUMBER_CONNECT` must be exactly `true` and the connect mode must be open. The mode is `off` in code until its database row exists, so the env var alone turns nothing on. It does not read `ENABLE_CHANNEL_ALLOCATION_OPERATIONS`; `HOLD_FLAGS` is unchanged.
+- **Gates.** `POST /api/auth/facebook/discover` answers 503 after the sign-in check and before any lookup or Meta call. `GET /api/whatsapp/connection-status` adds `available`. The connect page shows "Coming soon" unless that is `true`; a failed status call counts as unavailable. The Facebook button is hidden and its script is not loaded. `callback` is unchanged.
+- **Removed (410):** `POST /api/whatsapp/add-number`, `POST /api/whatsapp/embedded-signup`, `POST /api/channels/request`, and the typed-number screens that called the first. `add-number/finish` and step-up stay behind the old switch.
+- **Words not changed here.** Page, sign-up, help and admin wording moves to the later slice that ties it to the switch (Owner, 2026-11-30: trim S0). Until then some pages still say an own number can be connected.
+- **Tests.** New `lib/__tests__/own-number-connect-gate.test.ts` and `own-number-connect-page.test.tsx`. Tests that covered only the removed route code were removed or updated.
+- **What could break:** `whatsapp.connect_completed` / `connect_failed` events were sent only by the removed sign-up route, so nothing sends them now. `NEXT_PUBLIC_WHATSAPP_DIRECT_ONBOARDING_ENABLED` is no longer read. Links elsewhere (sign-up, checklist, Account settings, admin email) still open the connect page, which says "Coming soon".
+
+## 2026-11-30 — Small dependency security update (no major versions)
+
+- **Why:** clears most of GitHub's open Dependabot alerts with the smallest non-major steps. Owner asked 2026-11-30. Only `package.json`, `package-lock.json`, `admin/package.json` and `admin/package-lock.json` change; no app code.
+- **Root:** vite 8.3.0 to 8.3.3 (brings rolldown 1.2.8 to 1.2.19), vitest and `@vitest/*` 4.1.10 to 4.1.12, fast-uri 3.1.8 to 3.1.9, postcss-selector-parser 6.1.4 to 6.1.5, simple-git 4.0.1 to 4.0.2 (its only change is pinning `@simple-git/argv-parser` 2.0.1), and the copy of glob in the Sentry build plugin 13.0.6 to 13.0.7.
+- **Admin:** vite 6.4.3 to 6.4.5, vitest and `@vitest/*` 4.1.11 to 4.1.12, fast-uri 3.1.9, undici 7.29.1 to 7.30.1, jsondiffpatch 0.6.0 to 0.7.6 (same scoped override as root), postcss-selector-parser 6.1.2 to 6.1.5, simple-git 4.0.2.
+- **Moved along with vitest in both (dev only):** chai 6.2.2 to 6.3.0, tinyrainbow to 3.2.0.
+- **Not changed:** ai 4 and esbuild 0.20.2 (both through `@antiwork/shortest`), glob 10 and minimatch 9/10 have no same-major fix. CI's audit step and `@antiwork/shortest` are untouched.
+- **Tests:** full root and admin test suites, type check and both builds compared with the base commit.
+- **Could break:** test and build tools only. Nothing in the changed set is called by app code at run time.
+
+## 2026-11-29 — Detty December landing page for ads
+
+- **What changed:** new public page `/detty` that matches the December ad and sends people to the existing sign-up form (`/get-started`). No Meta Pixel or other ad tracking was added.
+- **Files:** `app/(marketing)/detty/page.tsx`, `lib/__tests__/detty-landing.test.tsx`.
+- **Affects:** only the new page. It is noindex and not in the sitemap or menus; no existing page, sign-up step, bot, payment or database code changed.
+- **What could break:** if sign-up is closed (`signup_open` off), its buttons lead to `/launch`, as every sign-up link does. The page says Starter has no monthly fee; change the wording if that plan rule ever changes.
+
+## 2026-11-29 — Payment return page: ticket button rules
+
+- **What changed (`app/payment-success/page.tsx`):** the "View Your Tickets" button is shown only when the buyer returns with the Stripe checkout session id. For other payment returns it is hidden for now (Owner decision 2026-11-29). Tickets still go out by email as before.
+- **Not changed:** how the payment is found, confirmation on return, Return to WhatsApp, ticket links already sent, QR scanning, both custody routes, webhooks. No migration.
+- **Tests:** `lib/__tests__/payment-return-page.test.tsx` (real page and resolver).
+- **What could break:** web ticket buyers on Paystack, Flutterwave, PayPal and Square do not see the button and use the emailed tickets.
+
+## 2026-11-29 — Clear page when a payment link does not open
+
+- **What changed (`app/payment-success/page.tsx`):** `/payment-success?error=link-expired` now says "This payment link is no longer available" with "If you've already paid, please don't pay again. Check your WhatsApp chat, or ask there for help or a new link." (Owner-approved wording, 2026-11-29). It has no tick, no WhatsApp link, and its title no longer says the payment succeeded.
+- A return that carries a reference is always handled as a payment return, even if `error` is also present.
+- **Not changed:** every other visit to the page, the white-label footer rule, confirmation on return, webhooks. No migration.
+- **Tests:** `lib/__tests__/payment-link-unavailable-page.test.tsx`.
+- **What could break:** nothing known.
+
+## 2026-11-29 — Payment links resolve by payment id
+
+- **What changed:** `/api/pay?ref=` links now carry the payment's own id and open exactly that payment while it is pending. All three places that create these links use it: new checkouts and reused pending checkouts (`lib/bot/flows/shared/payment.ts`) and Stripe recurring setup (`lib/bot/flows/payment.flow.ts`). Unused code removed. A link that does not open redirects to `/payment-success?error=link-expired`; what that page says is a separate change.
+- **Recurring setup:** the link is sent, and the subscription recorded, only after its payment row is saved. Otherwise the customer gets the existing "try again or cancel" message.
+- **Owner decision (2026-11-29):** links sent before this release stop opening. The customer asks in the WhatsApp chat for a new one. A reference that is not a payment id sends no lookup. A failed lookup is logged by error code only and the link does not open.
+- **Not changed:** 302 redirects, checkout host allow-list, Paystack access-code and Stripe fallbacks, the request limit, `result.reference` ("I've paid"), channel persistence, both custody routes, webhooks. No migration.
+- **Tests:** `lib/__tests__/pay-link-exact-id.test.ts` (real route, producers and Supabase client; asserts the requests sent; recurring setup whose payment row is not saved). Four existing suites updated for the new link format.
+- **What could break:** links sent before the release do not open. After a revert, links already sent with an id do not open, so keep the id lookup when reverting.
+
+## 2026-11-29 — Settings saves no longer undo alert switches or checklist skips (businesses.metadata merge)
+
+**What changed:**
+- **The bug** (reviewer-b on PR #1198): dashboard screens saved the whole `businesses.metadata` object from the copy loaded with the page. A stale copy (another tab, another device, or a server write after page load such as the first WhatsApp alert agreement setting `notification_preferences`, or a checklist Skip writing `onboarding_checklist`) overwrote every newer key.
+- **New owner-only route** `app/api/business/metadata/route.ts` (POST `{ business_id, set?, unset? }`): it checks ownership with `authenticateRequest`, rejects cross-origin and non-JSON requests, and allows only the listed top-level keys the owner's screens already saved. Server-managed keys such as `onboarding_checklist` are refused. It merges with a compare-and-swap on `businesses.updated_at`, up to 3 attempts. A concurrent write is re-read and kept, never overwritten.
+- **New helper** `lib/business-metadata/merge.ts` (`mergeBusinessMetadata`, `OWNER_EDITABLE_METADATA_KEYS`). It uses the same pattern as the onboarding checklist route and `mergeBookingMetadata`.
+- **New browser helper** `lib/business-metadata/save.ts` (`saveBusinessMetadata`). It returns `{ error }`, so each screen keeps its existing success and failure handling and wording.
+- **Screens switched to send only their own keys:**
+  - Settings → Notifications (`notification_preferences`)
+  - Settings → Features: queue, ordering, and daily reply limit (blank removes `customer_daily_reply_limit`)
+  - Settings → Business: time format and booking settings
+  - Settings → Payments: bank transfer switch, checkout settings and shipping
+  - Waitlist auto-notify, Referrals settings and Loyalty settings (`app/dashboard/{waitlist,referrals,loyalty}/page.tsx`)
+- **Server:** `app/api/queue/toggle-pause/route.ts` now flips `queue_paused` through `mergeBusinessMetadata`, decided on the re-read metadata. Its notifications and response are unchanged.
+- **Not changed:** `app/api/onboarding/checklist/route.ts` already had compare-and-swap. The SQL alert functions (M562/M563) use an atomic `jsonb_set`. No migration, RLS, trigger or grant change. Owners keep exactly the access they had (RLS `owner_id = auth.uid()`). No wording or UI change.
+- **Tests:**
+  - `lib/__tests__/business-metadata-merge-route.test.ts`: real handler, real ownership check, real compare-and-swap. Covers 401, 403 not-owner, 400 unknown or server-managed key, cross-origin, concurrent write preserved, persistent conflict leaves data unchanged, and toggle-pause preserving a concurrent write.
+  - `lib/__tests__/business-metadata-tab-saves.test.tsx`: each screen rendered and saved; the body holds only its keys and there is no direct `businesses` write.
+  - `business-tab-pre-booking-types`, `business-tab-special-requests-table-only` and `p1-queue-toggle-pause-route` now read the save from the new route. Their assertions are unchanged.
+
+**What it affects:** every merchant dashboard save listed above, and pausing or resuming the queue.
+
+**What could break:**
+- A save now fails, with the screen's existing error handling, if three concurrent writes in a row race it.
+- An admin impersonating a business now gets a failed save instead of a silent no-op, because RLS never let admins write `businesses`.
+- `notification_preferences` is still saved as one whole value from the screen's state. An alert default set by the first WhatsApp agreement after the Notifications screen loaded is replaced when that screen is saved. This matches the switches the merchant saw.
+- A new dashboard screen that saves a metadata key must add the key to `OWNER_EDITABLE_METADATA_KEYS`.
+
+## 2026-11-29 — Welcome-back message names the last order by its items and date
+
+- **What changed (Owner decision 2026-11-29, "Items + date"):** a returning customer whose last purchase was an order now sees "Welcome back to Simi Scents! Order again? Last time: Oud Royale ×2 and Vanilla Musk (29 Nov). You'll confirm current items and prices before ordering." instead of the order reference code. Up to two product names are shown (×qty only when more than one), then "+ N more"; names longer than 40 characters are shortened with "…"; the date is day + short month in the business timezone. If no item names can be read, the old reference-code text is sent unchanged. A rebook of a table reservation (flow_type `table_reservation`) that reaches the quick-rebook message shows "📋 Table for 7 (29 Nov)" instead of the service name; appointments, services and stays (flow_type `reservation`) keep their name.
+- **Files:** `lib/bot/customer-intelligence.ts` (`getCustomerHistory` now also reads the last order's `order_items` by that order id, product names only from this business's `products`, and the business timezone; it also returns `lastPartySize` from `bookings.party_size`; any failure here leaves the order as before), `lib/bot/welcome-back-wording.ts` (new; pure wording helpers `buildLastOrderGreeting`, `describeTableRebook`, `formatShortDate`), `lib/bot/bot.service.ts` (the two greeting bodies use the helpers).
+- **Unchanged:** buttons (Review last order / Business menu / Search directory; quick_rebook), which branch fires, the `repeat_last_order` flow, localisation (the order body stays an inline English string as before; the rebook body still goes through `translateBotResponse`).
+- **Note:** bot-made table reservations (`book_table_atomic`, flow_type `table_reservation`) have no service id, so today they get the plain welcome-back text, not the quick-rebook message; "Table for N" shows only for a reservation booking that has a service.
+- **Tests:** `lib/bot/__tests__/welcome-back-last-purchase.test.ts` (new), `lib/bot/__tests__/language-picker.test.ts` (three BotService.handleMessage cases).
+- **What could break:** two or three extra small reads (businesses, order_items, products) when a returning customer has an order; a slow read only delays the greeting, and an error falls back to the old text.
+
+## 2026-11-29 — Merchants see when a name is too long for WhatsApp lists
+
+- **What changed:** a small counter now appears under the name fields the bot shows as a WhatsApp list row title (24 characters). Under or at the limit it reads "18 / 24 — fits in WhatsApp lists"; over it, it reads `32 / 24 — WhatsApp will show "Sunday Special: Jollof…". Shorten to fit.`, showing the exact shortened name the bot will send. It never blocks saving (Owner request 2026-11-29, after a staging dish "Sunday Special: Jollof Rice & Chicken" was cut off). Wording is proposed for Owner approval in the PR.
+- **Files:** `components/dashboard/WhatsAppTitleHint.tsx` (new shared hint; `previewTitle` uses the bot's own `truncTitle` from `lib/bot/utils/truncate.ts`, or the `slice(0, 23) + '…'` cut the booking-service and table lists use), and the fields: product name (`app/dashboard/products/components/ProductForm.tsx`), new product category (`CategoryField.tsx`), weekly-menu dish names (`WeeklyMenuUpload.tsx`), service name (`app/dashboard/services/page.tsx`), giving category name (`app/dashboard/giving/page.tsx`), event name and new ticket type name (`app/dashboard/events/page.tsx`), ticket type edit name (`app/dashboard/events/TicketTypeEditForm.tsx`), table / seating name (`app/dashboard/seating/page.tsx`). Each input points at its hint with `aria-describedby`; the hint is `aria-live="polite"`, has dark-mode colours and wraps on mobile.
+- **Counting:** the saved (trimmed) name's string length, the same count the bot compares with 24, so "fits" means the bot will not shorten it.
+- **Tests:** `components/dashboard/__tests__/whatsapp-title-hint.test.tsx` (hint, product name, category, ticket type edit), `app/dashboard/__tests__/whatsapp-title-hint-pages.test.tsx` (services, giving, seating, events, weekly menu pages), `lib/bot/flows/__tests__/whatsapp-title-hint-parity.test.ts` (runs the real bot list steps — booking services, tables, giving, events, products, product categories — and checks the row title equals the hint's preview).
+- **What it affects:** dashboard forms only. No bot, API, database or save behaviour changes.
+- **Not covered (later if wanted):** product and service add-on names, variant option values, staff, locations and delivery zone names, seating packages, and custom flow names (a menu of up to 3 items uses 20-character buttons, more uses 24-character list rows, so the limit depends on the menu).
+- **What could break:** nothing saved changes. If the bot's shortening rules change, the parity test fails until the hint is updated.
+
+## 2026-11-29 — "switch simi" now suggests businesses whose name contains the word
+
+- **What changed:** typing `switch <name>` or `connect <name>` with part of a business name (e.g. "switch simi" for "Simi Scents") now shows "Which business did you mean?" with that business. Before, the name search found it but the spelling check (built for typos) rejected it because the typed word was much shorter than the full name, and the bot replied that no business had that name.
+- **Files:** `lib/bot/handlers/bot-code-detection.ts` (`detectBotCodeWithSuggestions` takes an optional `partialNameFallback`; when every business the name search found fails the spelling check, they are offered as suggestions, using words of 3+ letters, the same rule as the existing step 8 fallback), `lib/bot/bot.service.ts` (the switch/connect command passes the option; the private wrapper forwards it).
+- **Tests:** `lib/bot/__tests__/switch-partial-name-suggestions.test.ts` (new; real detection code on an executable fake database), `lib/__tests__/s1-botservice-real-handleMessage.test.ts` (switch passes the option).
+- **Directory visibility (Owner decision 2026-11-29):** hiding a business from the directory (merchant `discovery_enabled=false` or admin `directory_hidden`) only keeps it off the /directory page; customers can still shop there. So switch/connect offers a hidden business to everyone by partial name ("switch simi" → Simi Scents, which is hidden on staging). This is a deliberate change from the #1083 rule for this command only; the bot's general directory search and the /directory page still leave hidden businesses out. Messaging-suspended businesses are never offered (#1083).
+- **Language requests are left alone (#1194):** "switch to french", "switch back to english" and the other `parseLanguagePreferenceIntent` patterns do not turn on the partial-name fallback, so a business like "French Bakery" never takes over a language switch; the flow handles the language change as before.
+- **What it affects:** only the switch/connect command. An exact bot code still enters the business directly; a name nobody has still gets the same reply; inactive businesses are never suggested. Ordinary first messages (e.g. "salon") are unchanged, so category and directory searches are not affected.
+- **What could break:** a switch/connect inside an active business flow that names part of another business now shows the suggestion picker instead of being passed to the flow. That is the existing rule for any suggestion match.
+
+## 2026-11-29 — Release lock: staging measured corrections for M562 and M563 table permissions
+
+- **What changed:** two staging-only measured corrections in `scripts/release-v3/lock.json`, for `table:public.merchant_alert_agreements` (M562) and `table:public.merchant_alert_settings` (M563). The lock also records the read-only readings of both environments after M562–M563 (`lock.observed.measured_corrections_2026_11_29`). `docs/RELEASE_V3_GATE.md` adds the "Fourth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
+- **Why:** both migrations revoke only client roles and grant the server role SELECT, INSERT, UPDATE. Staging's default server-role grants differ from production's, which the replay models, so on staging the two tables end with the server role's read/add/change rights only, not the predicted full rights. This is the same cause as M547/M556/M559. Production equals the lock plus reviewed deltas through M563 exactly (7287 objects, `da2f11ee…`). With the two corrections, staging equals them too (7308, `33cca217…`).
+- **What it affects:** only Release V3 prepare admission for staging. No schema, data or app change.
+- **What could break:** nothing at runtime. A later lock re-bootstrap past M563 drops these entries, and a correction naming a migration that is not admitted fails closed.
+
+## 2026-11-29 — Product category pick list, "Always available", and no repeated category name on WhatsApp
+
+**What changed:**
+- **Category pick list** (new `app/dashboard/products/components/CategoryField.tsx`, used by `ProductForm.tsx`): the product form's Category is now a dropdown of the business's existing categories (sorted, with blanks and repeats removed), plus "No category" and "+ Add new category". "Add new" opens a text box, with a "Choose an existing category instead" link back. A typed name that matches an existing category, ignoring case and spaces, uses the existing spelling, so "oils" does not create a second "Oils" in the bot menu. A business with no categories yet types the first one directly. A saved category that is not in the list stays selectable. Saving is unchanged: the page still stores `category?.trim() || null`.
+- **"Always available"** (`AvailabilityFields.tsx`, `WeeklyMenuUpload.tsx` chip): the "Every day" button now reads "Always available", and the hint reads "Customers can order this any day. Pick days to limit it." Behaviour and stored values (M555 `available_days` null = every day) are unchanged. The weekly-menu review headings ("Every day this week") are unchanged.
+- **WhatsApp category list** (`lib/bot/flows/ordering.flow.ts`, `browse_category_items`): the category name showed twice, once as the list heading and again in bold as the message's first line. The message now leaves it out, unless the heading had to shorten it (over 24 characters), in which case the full name still appears. The cart line and "Select an item:" are unchanged.
+- Tests: new `lib/__tests__/product-category-field.test.tsx`; `ordering-list-limits.test.ts` has a new "category item list heading" block; `product-availability-form-555.test.tsx` uses the new wording.
+
+**What it affects:** the merchant product form (add and edit), the weekly menu upload's day chip, and the WhatsApp category item list. No database, API, payment or other flow change.
+
+**What could break:** the Category box is now a dropdown, so any test or script that typed into it as a text input must pick an option or choose "+ Add new category" first. The category list comes from the products already loaded on the Products page, as the old suggestions did.
+
+## 2026-11-29 — Faster sign-up and the alerts checklist, slice 3 (#1193 r5, Q6 = A, Q9b = A)
+
+**What changed:**
+- **Shorter web sign-up** (`app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/StepDetails.tsx`, `app/get-started/steps/types.ts`; F22, F27):
+  - The flow is now category → details → alerts → success.
+  - Choosing a category goes straight to details with the category's free defaults. There is no features or plan step, and every web sign-up starts free with the existing 14-day trial through `/api/onboarding/verify`.
+  - Details no longer asks street address, state or zip; city stays.
+  - Back from details goes to category.
+  - A `?plan=` from the pricing page is no longer preselected.
+  - A saved draft on the old features or plan step resumes at details. The draft is cleared on the alerts step and never saved or restored there (`hooks/useOnboardingPersistence.ts`).
+- **Register route** (`app/api/onboarding/register/route.ts`): requires name, city, phone and category. The address is optional (stored as `''`, since the column is NOT NULL); a non-text address gets 400. Admin-assisted onboarding is unchanged and still requires its fields.
+- **Optional alerts step** (new `app/get-started/steps/StepAlerts.tsx`; F23, W6):
+  - Says email alerts are on and free.
+  - Offers "Turn on WhatsApp alerts", using the same server-checked card as Settings and showing the exact price; or W13 when WhatsApp alerts are unavailable.
+  - Offers "Email only", which is saved on the server, and "Skip for now". None blocks sign-up.
+- **Dashboard checklist** (`components/dashboard/OnboardingChecklist.tsx`; F24, F25, F26, W7): new items after the existing ones:
+  - "Set up your alerts", with Set up, Email only and Skip. It is done when "Email only" was chosen or an active WhatsApp alert agreement exists and WhatsApp alerts are not switched off (Q18 keeps agreements while off).
+  - "Add your business address": done when an address is saved.
+  - "Choose your plan": done on a paid plan.
+  - "Fine-tune your features" and "Personalise your bot greeting": done only by Skip, because r5 gives no other done signal.
+
+  Each has its own Skip. Skips and "Email only" are stored on the server in `businesses.metadata.onboarding_checklist` (new owner-only route `app/api/onboarding/checklist/route.ts`, which merges with a compare-and-swap on `businesses.updated_at` so a concurrent metadata write is re-read, never overwritten; helpers `lib/onboarding/checklist.ts`). After a save the dashboard layout is refreshed so Settings screens that save the whole metadata object keep the choice, so they hold on every device. Skipped items are hidden and do not block "all complete". Businesses made through the WhatsApp-Flow onboarding see the same items.
+- **Empty address on customer screens**: a code survey showed every customer-facing address display already hides an empty address (booking form, JSON-LD, calendar invites, bot "where" answers, FAQ, business knowledge, custom flows, Facebook profile). No code change was needed.
+- **Tests:**
+  - `app/get-started/steps/__tests__/short-signup.test.tsx` (rendered wizard and real hook)
+  - `app/api/onboarding/__tests__/register-short.test.ts` (route handler)
+  - `components/dashboard/__tests__/onboarding-checklist-alerts.test.tsx` (rendered checklist, alerts step, details step, checklist route)
+  - The wizard tests that walked the removed features and plan steps now assert the new flow: `onboarding-wizard-pricing-lifecycle`, `onboarding-free-defaults-component`, `onboarding-navigation`, `address-forms-751`. Existing checklist count tests mark the new items as skipped so their counts still hold.
+
+**What it affects:** new web sign-ups and the overview checklist. There are no SQL, payment, fee or bot changes.
+
+**What could break:**
+- Merchants can no longer pay for a plan during sign-up; they upgrade from "Choose your plan" afterwards.
+- A pricing outage no longer blocks a free sign-up, because the details step never shows prices.
+- Old businesses see the new checklist items until done or skipped, unless their checklist was already dismissed on that device (the existing dismiss is still per device).
+
+## 2026-11-29 — Paid WhatsApp merchant alerts, slice 2: merchant screens, notices and one switch for everyone (#1193 r5, Q18)
+
+**What changed:**
+- **Settings → WhatsApp alerts** (new `components/dashboard/WhatsAppAlertsCard.tsx`, used by `app/dashboard/settings/tabs/FeaturesTab.tsx`): replaces the old free switch and "Free tier: 50/month" copy. Shows the exact live price (W14, W1), the not-charged note while billing is off (W15) and the agreement tick (W2). The switch only works after the tick, and a double click sends one request. Once on, it shows W18 and this month's alerts, the amount charged, the balance and a Top up link (W9/F13). It also has the price-rise confirm banner (W16), the price-drop note (W17), the confirm banner for merchants who had the old WhatsApp setting on (W12), STOP status (W10), the confirmation link for a typed number, and "not available" (W13). Settings no longer writes `whatsapp_config.notify_whatsapp_*` from the browser.
+- **Team recipients** (`components/dashboard/MerchantNotificationRecipients.tsx`): adding a staff WhatsApp number needs the W2b tick at the exact price, a number that replied STOP shows W10, and the owner's own number is managed in the card above. `RECIPIENT_FIELDS` adds `stopped_at`, `is_owner`.
+- **Settings → Notifications** (`NotificationsTab.tsx`, `lib/bot/flows/shared/notifications.ts`): new "Subscriptions and Memberships" switch (F11).
+- **One-time notices** (new `lib/merchant-notifications/alert-notices.ts`): a dashboard alert and an email, once per episode, for each of these:
+  - balance ran out (W4)
+  - spending limit reached (W4b)
+  - number now a bot number (W11)
+  - price rise (W16)
+  - old WhatsApp setting needs confirming (W12, on the first owner alert)
+
+  Raised from `lib/merchant-notifications/delivery.ts` and `lib/bot/flows/shared/notify-owner.ts`. Simultaneous refusals create one notice (deterministic `alerts.id`).
+- **Owner welcome** (`lib/bot/merchant-alert-optin.ts`): the owner confirming their own number through the link gets W3; staff replies unchanged.
+- **Low balance** (`lib/messaging/low-balance-alerts.ts`): with WhatsApp alerts on, the warning says alerts use this balance (W5) and the estimate uses the utility rate (F21).
+- **M563** (`supabase/migrations/563_merchant_alerts_pause_all.sql`, Q18 = A): switching WhatsApp alerts off now stops every number of the business (owner and staff), keeps them listed with their agreements, and the owner's own tick switches them back on (a business with staff numbers only uses "Turn WhatsApp alerts back on for your team", route action `resume`). New `merchant_alert_settings` table; `svc_merchant_alerts_off`, `svc_record_merchant_alert_agreement` and `svc_fence_merchant_alert` re-stated in full. Registry: `docs/MIGRATION_REGISTRY.md`.
+- **Agreement route** (`app/api/settings/whatsapp-alerts/route.ts`): GET also returns pause state, price change, this month's stats (charged total paged past the 1,000-row API limit), the number of active WhatsApp numbers, the old-setting banner state and the proven sign-in phone; POST adds `resume`.
+- **Tests:**
+  - `app/dashboard/settings/tabs/__tests__/whatsapp-alerts-cost-notice.test.tsx` (rendered UI)
+  - `lib/__tests__/merchant-alert-notices-1193.test.ts`
+  - `lib/__tests__/merchant-alerts-563-db.test.ts` (real PostgreSQL, new CI step in Migration shard B)
+  - updated: `merchant-alerts-562-db.test.ts`, `merchant-notifications-811.test.tsx`, `alert-number-validation.test.ts`
+
+**What it affects:** Settings (Features and Notifications tabs), team recipients, the success step's recipients panel, owner alert delivery notices, the owner link-confirmation reply and low-balance warnings. No payment, fee, payout, refund or settlement change; `authorize_message_send` unchanged.
+
+**What could break:**
+- Switching WhatsApp alerts off now pauses staff numbers too (Q18).
+- A staff WhatsApp number cannot be added without the tick.
+- The old `notify_whatsapp_*` columns are no longer written by Settings.
+- M563 must be applied before this code is deployed.
+- Slice 1 and slice 2 must be released together.
+
+## 2026-11-29 — Paid WhatsApp merchant alerts, slice 1: delivery and charging (#1193 r5)
+
+**What changed:**
+- **M562** (`supabase/migrations/562_merchant_alert_agreements.sql`): server-recorded payment agreement per business and WhatsApp number (`merchant_alert_agreements`); the owner's own number as a #511 recipient (`is_owner`); one paid WhatsApp alert per business event per recipient (`event_key`, unique index), filled by a classifier trigger for WhatsApp rows the #511 capture writes (routine renewal payments are skipped for WhatsApp; ticket sales go under Payments). #511 email rows keep their M511 behaviour; a new paid subscription alerts once (trigger on `customer_subscriptions`); nine `svc_*` service-role functions (price, agreement, alerts off, enqueue, claim, fence, recovery and two maps). The new fence checks the agreement, live price ≤ agreed price, that the number is not a bot number, the business-wide switch and the recipient's box. No monthly cap and no allowance use for paid alerts. Registry: `docs/MIGRATION_REGISTRY.md`.
+- **Delivery** (`lib/merchant-notifications/delivery.ts`): uses the new fence; pins the checked price on the send (`lib/channels/message-sender.ts`, `lib/channels/attempt-recording.ts`); billing refusals are stored as `insufficient_balance`, `spend_cap_reached`, `price_changed` or `billing_refused` (failed, never resent) instead of `provider_outcome_unknown`; the checked config version, cost and currency are pinned on the attempt, so any change before authorization is refused uncharged; all four template params are cleaned for Meta.
+- **Owner alerts** (`lib/bot/flows/shared/notify-owner.ts`): no free-form WhatsApp owner text or images any more, and no 50/month counter. Orders, bookings, reservations, ticket sales, invoice payments, donations and other payments come from the #511 queue; price requests (inquiry), queue check-ins, refund requests (`lib/bot/handlers/refund-request.ts`), low stock (`app/api/cron/low-stock-alerts/route.ts`) and failed customer renewals (`lib/payments/notify-charge-failed.ts`) queue the approved template through `lib/merchant-notifications/alerts.ts`. Feedback, poll, survey, RSVP, keyword and contract notices are email only. The owner's email alerts are unchanged. Extra #511 email recipients (off today) now follow the business-wide switches and the Q16 boxes (ticket sales under Payments) and also get subscription, failed-renewal and refund-request alerts (F2).
+- **Other owner messages (Q17 = B, Owner 2026-11-29):** price accepted is a paid new-order alert keyed to its order (`lib/bot/handlers/quote-response.ts`); a live-chat request is a paid new-inquiry alert, owner only, default off (`lib/bot/handoff.service.ts`); price declined and contract declined (`app/api/contracts/decline/route.ts`) are email + dashboard only. The merchant's own automation rule "notify owner" is unchanged.
+- **Agreement API** (new `app/api/settings/whatsapp-alerts/route.ts`, `lib/merchant-notifications/agreements.ts`): switch the owner's alerts on (tick, exact live price, bot-number refusal, OTP-proven sign-in phone verified at once, otherwise the #511 link) or off. `app/api/settings/merchant-notifications/route.ts`: a WhatsApp recipient needs the W2b tick first; removing one ends its agreement.
+- Tests: `lib/__tests__/merchant-alerts-562-db.test.ts` (real PostgreSQL, new CI step in Migration shard B), `lib/bot/flows/__tests__/owner-alert-template.test.ts`, `app/api/settings/__tests__/alert-number-validation.test.ts`, `lib/__tests__/merchant-notifications-delivery-811.test.ts` (updated).
+
+**What it affects:** every owner WhatsApp alert, the #511 delivery queue, the low-stock cron, the failed-renewal hook and the recipients route. No customer message, payment, fee, payout, refund or settlement change; `authorize_message_send` is unchanged.
+
+**What could break:** after deploy, owners stop receiving free-form WhatsApp alerts. They get WhatsApp alerts again only after they agree to the price (slice 2 UI) and while `MERCHANT_NOTIFICATIONS_ENABLED` is on; email continues. Bank-transfer proof uploads, invoice link opens and bookings awaiting approval no longer send a WhatsApp alert (F12/F31: only confirmed or paid events). M562 must be applied before this code is deployed.
+
+## 2026-11-29 — WhatsApp pre-filled messages read as a friendly sentence with the code at the end
+
+- **What changed (Owner decision 2026-11-29, "Friendly + code at end"):** the message WhatsApp pre-fills when someone taps a Waaiio click-to-chat link no longer starts with a raw code.
+  - Merchant alert confirmation: `Hi Waaiio! Please send {Business}'s sale, payment, appointment and booking alerts to this number. Reply STOP to unsubscribe. (Code: K7P2QX)`. The WhatsApp code is now 6 characters from an unambiguous alphabet (no 0/O/1/I/L). Email confirmation links keep the 43-character token.
+  - Party/event RSVP: `Hi! I'd like to RSVP to {party or event name}. (Ref: {token})`. Token unchanged (24 hex characters, bearer invite).
+  - Native WhatsApp forms: `Hi! I'd like to fill in {form title}. (Ref: {token})`. Token unchanged.
+- **Why a 6-character alert code is safe:** `consume_merchant_notification_invitation` (M511, not redefined since) only accepts a WhatsApp invitation from the invited number on the invited channel before the 48-hour expiry (M512). A code typed from any other number is refused with no change. Stored and compared as a SHA-256 hash, as before. `token_hash` is UNIQUE, so a code that was ever used before fails with 23505; the whole RPC rolls back and a fresh code is tried (up to 5 times). No migration.
+- **Old links keep working:** the parsers accept both the new text and the old `WAAIIO ALERTS <token>`, `RSVP <token>` and `waaiio_form:<token>` texts.
+- **Parsing rules:** the message must start with the fixed greeting and end with the labelled code; only the final `(Code: …)` / `(Ref: …)` is read and its alphabet and length are checked. Names are put on one line (control characters, newlines and Unicode line separators become spaces; invisible formatting characters such as zero-width spaces and bidi marks are removed, but emoji/script joiners U+200C/U+200D are kept; length is cut by whole characters so an emoji is never split; a trailing full stop is dropped so the sentence doesn't end with "..") and capped, so a name holding a fake code cannot change the code that is read.
+- **Files:** `lib/whatsapp/prefill-messages.ts` (new: builders and parsers, no Node APIs so client pages can use it), `lib/merchant-notifications/enrollment.ts` (6-character WhatsApp code, collision retry, friendly text), `lib/bot/merchant-alert-optin.ts` (new parser), `components/dashboard/MerchantNotificationRecipients.tsx` (the dashboard's WhatsApp-link safety check accepts the new text; before, it only accepted links starting `WAAIIO ALERTS`), `app/rsvp/[token]/page.tsx` and `app/join-event/[id]/page.tsx` (friendly RSVP text), `lib/bot/bot.service.ts` (RSVP token from the new parser; handler order unchanged), `app/forms/whatsapp/[token]/route.ts` (reads the form title for the text), `lib/whatsapp-forms/webhook.ts` (form entry via the new parser).
+- **Tests:** `lib/__tests__/friendly-prefill-messages.test.ts` (new), `lib/__tests__/merchant-notification-enrollment.test.ts` (code length/alphabet, hash only, collision retry and cap, sender binding, wrong number/expired, ordinary text ignored), `lib/__tests__/party-questions-botservice-489.test.ts` (real BotService: new and old RSVP text), `lib/__tests__/native-form-http-591.test.ts` (signed webhook opens the form from the new text; link text), `components/dashboard/__tests__/merchant-notifications-811.test.tsx` (rendered link and QR with the new text). Contract doc `docs/contracts/811-merchant-notifications.md` updated.
+- **What it affects:** only the text of these three pre-filled messages and how the bot reads them. English only, as before.
+- **What could break:** a customer who edits the pre-filled text so that it no longer starts with the greeting or no longer ends with the code gets the ordinary bot reply instead. A merchant confirmation that was edited this way can be re-sent from settings.
+
+## 2026-11-29 — WhatsApp bot: "Change language" menu row, switches that stick, and a clear notice for languages a business does not offer
+
+**What changed** (Owner decisions 2026-11-29: "Menu option + remember", "Clear notice, once"):
+- **"🌐 Change language" row** (`lib/bot/flows/capability-selection.flow.ts`, `select_capability`): the main menu shows it as the last row when the business replies in 2 or more languages. The offered languages come from the new `FlowContext.offeredLanguages`, which `executor.ts` sets from the live entitlement. Tapping it (`change_language`, handled in `lib/bot/bot.service.ts` just before the `lang_pick_` handler) opens the same picker as a first visit. The existing `lang_pick_` handler then saves the choice and shows the menu again. If the business no longer offers other languages, the customer gets the notice instead.
+- **Switches stick for that business:**
+  - Accepting or declining the bot's own language offer ("Yes, {language}" / "English is fine", the `lang_yes`/`lang_no` handler) also saves the choice for this business.
+  - A typed switch confirmed with YES (`executor.ts`, e.g. "English", "switch to Yoruba") now also saves the choice for this business (`customer_profiles.preferred_language`, the row the picker already wrote) via the new `saveBusinessLanguage`.
+  - On a new conversation, `bot.service.ts` now reads that per-business choice first. If the business still offers it, the session starts in it, written in the session's first insert. It wins over the customer-wide preference ("You previously chose …" offer), which is then not shown.
+  - A detected language in the first message still wins, as before.
+  - A picker choice clears any language confirmation still waiting (`_pending_language_switch`, `_pending_language`), so the next menu tap is not caught by it.
+- **Clear notice when a language isn't offered** (new `lib/bot/language-offer.ts`: `offeredLanguages`, `notOfferedNotice`):
+  - An English-only business: "Sorry, {Business} only replies in English for now."
+  - Otherwise: "Sorry, {language} isn't available at {Business}. You can chat in {languages}."
+  - It never mentions the business's plan.
+  - It replaces "{language} is not available for this business right now." for a typed switch request, a confirmed switch, and a stale picker tap.
+  - It is also sent once per chat (`_lang_not_offered_notice`) when a customer writes in a language the business does not offer (deterministic detector, no AI cost). Marker words that are also everyday English or names ("im", "comment", "Ina", "Omo", …) are ignored for this notice only (`clearlyWrittenIn`). The message is then handled as usual. It is skipped on free-text steps (names, addresses, notes). A new conversation's opening message gets the same check in `bot.service.ts` before the first step is shown.
+- New copy (`flow-localization.ts`): `lang.change_row` (registered as a list and button title), `lang.not_offered_english`, `lang.not_offered` (placeholders registered), in all 8 languages. Pidgin, Yoruba, Igbo, French and Spanish have draft wording pending review; Hausa and Twi use English.
+- Tests:
+  - `pidgin-executor-switching.test.ts` (z1–z6)
+  - `language-picker.test.ts`: the menu row handler, per-business precedence, free-tier notice, and a reworded saved-language test now that the language is in the first session write
+  - `capability-menu-correctness.test.ts`: "change language row"
+
+**What it affects:** the WhatsApp bot's main menu (businesses with 2+ languages get one more row, so a 3-option menu becomes a list), language switching, and what returning customers see first. No database schema change: `customer_profiles.preferred_language` already exists (M445).
+
+**What could break:**
+- A returning customer with a per-business saved language no longer gets the "You previously chose …" offer at that business.
+- The once-per-chat notice uses keyword markers. English look-alike words are ignored, but an unusual English message could still show the notice once.
+- Menus that were exactly 3 buttons become a list at multi-language businesses.
+
+## 2026-11-28 — Faster WhatsApp ordering: quantity buttons and Today's Menu first
+
+**What changed:**
+- **Quantity buttons** (`lib/bot/flows/ordering.flow.ts`, `select_quantity`): the "How many?" question now comes with reply buttons for the three smallest allowed quantities. That is 1 · 2 · 3, or the minimum order and the two numbers after it. The buttons never go above the stock left (counting what is already in the cart). With nothing left, the question is plain text as before. Each button id is the bare number, so a tap reaches `validate()` exactly like typing it. Typed quantities, including entity extraction, are unchanged.
+- **Today's Menu first** (`browse_catalog`): when some, but not all, of what is on sale today is day-limited (weekly menu, M555 `available_days` / `available_from` / `available_until`, business timezone), the customer first sees a "Today's Menu" list of those items, with a "See full menu" row. That row opens the usual category or catalog view, unchanged. A new cart offers Today's Menu again. Items limited only by a date range (for example a seasonal dish) count as day-limited too, per the approved rule. The Today's Menu list pages past 10 rows like the other lists.
+- New copy (`lib/bot/flows/flow-localization.ts`): `ordering.todays_menu`, `ordering.todays_menu_body`, `ordering.todays_menu_button`, `ordering.see_full_menu`, `ordering.see_full_menu_desc`, in all 8 languages and registered for the title-length and placeholder checks. Customers get English plus draft Pidgin, Yoruba and Igbo wording (pending review). Hausa, Twi, French and Spanish are not certified, so they get English, as for all their other copy.
+- The product photo at "How many?" is sent once per item (`_qty_image_shown`), so a retry after a mistyped quantity sends only the error and the buttons, not the photo again. Adding an item also resets the Today's Menu page in all-at-once mode, where the catalog page is already reset.
+- Tests: `lib/__tests__/ordering-qty-buttons-todays-menu.test.ts` (real FlowExecutor). `ordering-product-gallery.test.ts` AC3 now expects the question as a buttons message.
+
+**What it affects:** the WhatsApp ordering flow only. Nothing else changes: shops with no day-limited item on sale today, shops where every item on sale today is day-limited, and lists narrowed by a named dish all keep the usual view. Quick-add, add-ons, checkout, payment and the next-steps menu are untouched.
+
+**What could break:** after a wrong typed quantity, the executor now re-sends the question with its buttons (it re-sends interactive prompts on an error), but not the photo. Session keys `_today_menu_shown`, `_today_page`, `_full_menu` and `_qty_image_shown` are new. If they were missing, the customer would only see Today's Menu again, never a wrong item.
+
+## 2026-11-28 — Stronger sign-in protection, slice 5a: sign-in recovery for admins and merchants (#1175)
+
+**What changed:**
+- **M560** (`supabase/migrations/560_admin_step_up_signin_actions.sql`, CHECK only, same shape as M553) adds the step-up actions `signin_pause_clear`, `mfa_factor_remove` and `two_step_rollout`. No table, column, function, grant or RLS change. Applying it to staging or production needs separate Owner approval, before this app code is deployed.
+- **Merchant "Lost your phone?"** (`/login/lost-phone`, W17; F17, D2 A):
+  - A signed-in merchant with an authenticator sends a request.
+  - Waaiio sends a WhatsApp code (W15, the authentication template) to the business's registered phone, and a one-time link (W16, 30 minutes) to a real, confirmed account email.
+  - The merchant types the code on the page. The link page (`/two-step/confirm`) only shows the "Yes, remove it" button; the press confirms it.
+  - Requests live in the shared store for 24 hours, and the link is stored only as a hash.
+  - The merchant can send the request again ("Send a new code and link"). The new request replaces the old one, so the old code and link stop working.
+  - The code and the link are each confirmed with their own one-time store key, so confirming one never undoes the other, and the link works once even if pressed twice.
+  - Waaiio admin accounts cannot use this page.
+- **Admin "Sign-in help" page** (admin site `/signin-help`, admin role only):
+  - Clear a merchant's or another admin's sign-in pause (F16, W14).
+  - Remove a lost authenticator (F17, W13). This works only when the WhatsApp code and the email link are both confirmed. A merchant with no email needs the code, plus the admin's call to the registered number and a recent-activity confirmation (Q16).
+  - Each action needs a fresh step-up bound to the operation. Removing an authenticator always needs an authenticator code.
+  - Removing an authenticator is refused for any Waaiio admin account (F17 covers merchants only).
+  - If a notice cannot be sent, the change still stands and the admin is told to tell the owner themselves.
+  - The audit record is written before the change and stores only that the checks were done. The owner is notified. An admin can never act on their own account.
+  - After removal, the two-step reminder comes back so the merchant sets two-step up again.
+- **Shared WhatsApp sender:** `lib/auth/platform-whatsapp.ts` now sends both the sign-in pause notice and these notices from the platform number (Waaiio pays, platform scope).
+
+**Files:**
+- New:
+  - `supabase/migrations/560_admin_step_up_signin_actions.sql`
+  - `lib/auth/{two-step-recovery,recovery-messages,platform-whatsapp}.ts`
+  - `app/api/auth/two-step-recovery/route.ts`, `app/api/admin/signin-recovery/route.ts`
+  - `app/(auth)/login/lost-phone/page.tsx`, `app/(auth)/two-step/confirm/page.tsx`
+  - `admin/src/pages/SigninRecovery.tsx`
+- Changed:
+  - `lib/admin-step-up.ts`, `app/api/admin/step-up/prepare/route.ts`, `lib/admin-passkey.ts`
+  - `lib/auth/signin-pause-notice.ts`
+  - `admin/src/{routes.tsx,lib/permissions.ts,components/AdminSidebar.tsx}`
+  - `lib/admin-auth.ts` (exports `isPlatformAdminRole`)
+  - `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml` (new PG test), `supabase/catalog-deltas/560_admin_step_up_signin_actions.json` (from the PostgreSQL 17 oracle)
+- Tests:
+  - `lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts`
+  - `lib/__tests__/admin-signin-recovery.test.ts`
+  - `lib/__tests__/lost-phone-ui.test.tsx`
+  - `admin/src/__tests__/signin-recovery-ui.test.tsx`
+  - helper `fake-upstash` (sets, string values)
+
+**Affects:** admins (a new page) and merchants who have lost an authenticator. The two-step code step itself is not asked for yet; that is slice 5b, which stays off until the Owner sets the start date. Payments, webhooks, cron and customer pages are not affected.
+
+**Owner steps:**
+- Apply M560: staging first, then production, each separately approved.
+- Approve the WhatsApp templates `waaiio_signin_pause_cleared` (W14) and `waaiio_two_step_removed` (W13), each with one date parameter (§3.1 step 5).
+- Approve the new wording listed in the PR.
+
+**What could break:** if M560 is not applied, the new step-up actions are refused by the database, so these admin actions fail closed. Recovery requests need the shared store (§3.1 step 3).
+
+## 2026-11-28 — Stronger sign-in protection, slice 5b: two-step code step, reminder and rollout (#1175)
+
+**What changed:**
+- **Two-step code step (F11, S9, W10):** from the start date, a merchant with a verified authenticator app whose session is below aal2 is asked for the 6-digit code before the dashboard opens. This applies after a password sign-in and after a WhatsApp-code sign-in.
+  - Dashboard pages redirect to `/login/two-step` (new page, with a "Lost your phone?" link and Sign Out).
+  - `/api` requests answer 403 `two_step_required`. The same check runs again in `authenticateRequest`.
+  - The only exempt routes are the sign-in, code, session-record and lost-phone routes, listed in one constant (`lib/auth/two-step-gate.ts`). A catalog test checks it against every route under `app/api`.
+  - Requests with no signed-in user (webhooks, cron, WhatsApp, customers) are never affected. Admin-site behaviour is unchanged.
+- **Start date (S21):** read from `platform_settings.two_step_start_date` with the service client, cached for 30 seconds.
+  - An absent key means off.
+  - A failed read keeps the last known value; with none known, the code step is on (fails closed).
+  - Only the new admin rollout route can set or clear it; the general settings route refuses the key.
+- **Rollout job (S21, W12):** on the admin Sign-in help page, "Send notice and set start date" (fresh step-up, `two_step_rollout`) sends W12 by email and WhatsApp to every merchant with an authenticator.
+  - It then sets the start date to 12:00 UTC, 7 days later.
+  - Each business owner is read with `getUserById`, because the admin user list carries no factors.
+  - One audit row per merchant (`two_step_notice_sent`) records who was told, so a rerun tells nobody twice and never moves the date.
+  - If nobody could be reached, the start date is not set.
+  - "Clear start date" turns the code step off.
+- **W8 reminder (F12):** merchants without two-step see a dismissible dashboard reminder linking to Settings > Account. The dismissal is stored in `user_metadata` as a UI preference only (D4); a test checks nothing else reads it.
+- **Phone-only password change (D5):** in route mode, an account with no email changes its password with a WhatsApp code only. The server refuses the current-password path, and Settings shows only the code option.
+- **Pause screen (Owner, 2026-11-28):** under the W2 message on `/login`, two new buttons:
+  - "Reset my password" opens `/forgot-password` with the email filled in. It is passed in session storage, never the URL.
+  - "Sign in with a WhatsApp code" switches to the phone tab.
+- **M561** (`supabase/migrations/561_business_phone_changed_at.sql`) adds `businesses.phone_changed_at`, set by a plain BEFORE UPDATE OF phone trigger only when the phone really changes, never on INSERT. Existing rows stay NULL ("not known"). The M508 column guard is restated with the new column, so no client can set it, and the stamp trigger fires after the guard. No grant, policy or RLS change. Applying it to staging or production needs separate Owner approval, before any deploy of #1188 or this slice.
+- **Admin phone-change warning (Owner 2026-11-28, CTO option A):** each lost-authenticator request on the Sign-in help page shows when the business phone last changed, or "not known".
+  - Within `PHONE_CHANGE_WARNING_DAYS` (7, to be confirmed with the Owner), it shows a warning.
+  - A no-email request then also needs "Did a fresh identity check after the phone change". The server enforces it, the step-up binds it, and the audit stores it as a boolean.
+- **Admin page accessibility:** each "Remove two-step" button is described by its row's account.
+- **Runbook:** `docs/runbooks/signin-protection-rollout.md`, the staging run sheet and undo order for §3.1 steps 1–11 (B5).
+
+**Files:**
+- New:
+  - `supabase/migrations/561_business_phone_changed_at.sql`
+  - `lib/auth/{two-step-gate,two-step-messages,two-step-reminder,two-step-rollout,reset-email-handoff}.ts`
+  - `app/(auth)/login/two-step/page.tsx`
+  - `app/api/admin/two-step-rollout/route.ts`
+  - `components/dashboard/TwoStepReminder.tsx`
+  - `docs/runbooks/signin-protection-rollout.md`
+- Changed:
+  - `middleware.ts`, `lib/api-auth.ts`, `lib/platformSettings.ts`
+  - `app/api/admin/platform-settings/route.ts`
+  - `app/(auth)/login/page.tsx`, `app/(auth)/forgot-password/page.tsx`
+  - `app/api/account/password/route.ts`, `app/dashboard/settings/tabs/AccountTab.tsx`
+  - `app/dashboard/layout.tsx`
+  - `admin/src/pages/SigninRecovery.tsx`, `app/api/admin/signin-recovery/route.ts`, `lib/auth/two-step-recovery.ts`
+  - `docs/MIGRATION_REGISTRY.md`, `.github/workflows/ci.yml` (new PG test)
+- Tests:
+  - New: `business-phone-changed-at-561.pg`, `merchant-aal-gates`, `merchant-mfa-signin`, `mfa-rollout-notice`, `mfa-reminder-ui`, `phone-only-password-ui`.
+  - Extended: `admin-signin-recovery`, `account-password-route`, admin `signin-recovery-ui`, and the `auth-captcha-callsites` and `customer-block-inventory` catalogs.
+
+**Affects:** merchants with an authenticator app, only from the start date set at §3.1 step 11. Merchants without one see the W8 reminder. One migration (M561), which needs no data change. Payments, webhooks, cron and customer pages are not affected.
+
+**What could break:**
+- If M561 is not applied, the Sign-in help list cannot read `phone_changed_at` and answers "unavailable", and removing an authenticator fails without changing anything.
+- A merchant with an authenticator who has lost it cannot open the dashboard after the start date until an admin finishes their lost-phone request (5a).
+- If the settings database is unreachable on a server that never read the start date, that server asks merchants with an authenticator for the code (fail closed).
+
+## 2026-11-28 — Special requests asked only for table and section reservations
+
+- The WhatsApp booking question "Any special requests?" (Settings → Business → Special Requests) is now asked only for table and section reservations, and only when the merchant has switched it on. Appointments, classes and other scheduling bookings never see it, even with the switch on, the older `require_special_requests` flag, or a flow-editor "Require" override on the step. File: `lib/bot/flows/scheduling.flow.ts` (`collect_guest_names.next()` routes non-table bookings past the step; `special_requests.skipIf()` checks `_is_table_reservation`).
+- An answer left in the session from an earlier table booking is cleared for a later non-table booking, so it is not saved on the wrong booking.
+- Settings → Business → Special Requests now says "Asked only for table and section reservations" and shows OFF when the merchant never saved it, matching the bot (before, it showed ON while the bot did not ask, and saving untouched turned it on). The switch now has an accessible name and switch role. File: `app/dashboard/settings/tabs/BusinessTab.tsx`.
+- Owner request and decisions 2026-11-28 (stays question and party RSVP dietary question unchanged).
+- Tests: `app/dashboard/settings/tabs/__tests__/business-tab-special-requests-table-only.test.tsx` (rendered Settings: label, OFF when never saved, legacy flag, save keeps off / stores on); `lib/__tests__/special-requests-table-only.test.ts` (real FlowExecutor + real scheduling flow: table and section asked when on, skipped when off or never saved, answer saved; appointment never asked with switch on, legacy flag or Require override).
+- Could break: a non-table scheduling merchant who relied on special requests no longer gets them; saved answers on past bookings are unchanged. A merchant whose switch was never saved now sees it OFF; nothing changes for their customers. The stays/property flow's own special-requests question and merchant-typed pre-booking questions are not changed.
+
+## 2026-11-28 — Stronger sign-in protection, slice 3: Waaiio sign-in route, pause and notices (#1175)
+
+**What changed:**
+- New route `/api/auth/sign-in` for merchant email sign-in (`/login`) and admin sign-in (admin site `/login`). It runs these steps in order:
+  1. checks the sign-in bot pass itself, with the sign-in widget's secret (fail closed);
+  2. checks the account's pause;
+  3. signs in with a single-purpose Supabase client, using the secret API key and the person's address from Vercel's trusted header in `Sb-Forwarded-For`;
+  4. counts wrong passwords.
+- **Pause:** 5 wrong passwords within 15 minutes pause password sign-in for that account for 15 minutes, and the page shows W2.
+  - One notice goes out per pause: W5 by email, or W11 on WhatsApp (template `waaiio_signin_paused`) for accounts with no real email.
+  - A failed notice send is retried by the next attempt during the pause, at most 3 times per pause.
+  - An email with no account gets no notice.
+  - 20 wrong passwords from one address within 15 minutes give W6 for that address for 15 minutes. Supabase's own rate-limit answer is also shown as W6.
+- **Store:** pause state is kept only in the shared store, under keyed hashes. A brief store outage lets sign-in continue without the pause and alerts Sentry.
+- **Reset:** a successful password reset ends the pause, through `/api/auth/sign-in/clear-pause` (C4).
+- **Modes:**
+  - Merchant mode accepts JSON from the main-site origin only and writes the session into cookies.
+  - Admin mode accepts allow-listed admin origins only (no localhost in production), sets no main-site cookie, and returns the session. The admin two-step and passkey steps then run unchanged.
+  - Every response is no-store.
+- **Pages:** both sign-in pages show the bot check (new `components/auth/SignInBotCheck.tsx`, plus its admin twin). The button stays disabled until the check passes. A failed check (including one that fails on its first try) or an expired one shows W1. A check that does not load, or a fresh pass that does not arrive within 10 seconds of a submit, shows W9 with "Try again".
+- **Code limits from slice 1:** their store keys become keyed hashes once `SUPABASE_SECRET_KEY` exists.
+
+**Route mode** is on only when all of these settings exist on that environment:
+- `NEXT_PUBLIC_SIGNIN_TURNSTILE_SITE_KEY` (and `VITE_SIGNIN_TURNSTILE_SITE_KEY` for the admin build);
+- `SIGNIN_TURNSTILE_SECRET_KEY`;
+- `SUPABASE_SECRET_KEY`;
+- the Upstash store.
+
+These are #1175 §3.1 steps 2, 3 and 4. Until they all exist, both pages keep today's direct sign-in. `SIGNIN_CAPTCHA_FORWARD=true` turns on the S5 fallback, which forwards a second pass to Supabase.
+
+**Files:**
+- New: `app/api/auth/sign-in/route.ts`, `app/api/auth/sign-in/clear-pause/route.ts`, `lib/auth/{signin-config,signin-pause,signin-pause-notice,password-signin,signin-messages}.ts`, `components/auth/SignInBotCheck.tsx`, `admin/src/lib/signinRoute.ts`, `admin/src/components/SignInBotCheck.tsx`.
+- Changed: `app/(auth)/login/page.tsx`, `app/(auth)/reset-password/page.tsx`, `admin/src/pages/Login.tsx`, `app/form/[token]/TurnstileWidget.tsx` (optional `action` prop, default unchanged), `lib/onboarding/auth-user.ts` (adds `findAuthUserByEmail`), `lib/brute-force.ts`, `.env.example`, `admin/.env.example`.
+- Tests: `signin-route-pause`, `signin-route-origin`, `pause-clear-route`, `pause-notify`, `signin-captcha-ui`, `admin/src/__tests__/login-captcha-ui`, plus helper `lib/__tests__/helpers/fake-upstash.ts`.
+
+**Affects:** merchant email sign-in and admin sign-in, once route mode is on. WhatsApp-code sign-in, sign-up, forgot password, activation, claim-credit, the Settings re-check and payouts move in slice 4. Customers, payments, webhooks, cron and WhatsApp routing are not affected.
+
+**What could break:**
+- Whether Supabase skips its own bot check for requests made with the secret key, and whether it accepts `Sb-Forwarded-For`, are UNVERIFIED. Both are checked on staging before §3.1 step 7.
+- The W11 template must be approved (step 5) before WhatsApp pause notices can be delivered.
+
+## 2026-11-28 — Stronger sign-in protection, slice 4: bot check and route on the remaining sign-in paths (#1175)
+
+**What changed (route mode only, i.e. once #1175 §3.1 steps 2, 3 and 4 exist):**
+
+- **Sign-up** (`/get-started`): one press now makes two checked calls, and each gets its own fresh pass without the person doing anything (F1).
+  - The existing-account check goes through `/api/auth/sign-in`, so it counts toward a pause (F8).
+  - Supabase sign-up gets the second pass as `captchaToken`.
+  - On staging, the sign-in after the staging account is created goes through the route with the second pass.
+- **Forgot password:** the reset request sends its pass as `captchaToken`.
+- **WhatsApp-code request:** `/api/auth/otp/send` requires a sign-in pass before a code is sent (Q1 A). This covers the login phone tab, claim-credit and the Settings change-password code.
+- **WhatsApp-code sign-in** (`/api/auth/otp/verify`): no temporary password any more. The account is signed in with a server-issued one-time sign-in (admin magic-link token, verified on the cookie client, C1 A). A password pause does not stop it (F5), and the account's own password is left as it is. The signed-in account must be the one the confirmed-phone rule selected (otherwise it is signed out and refused). An account's email is used only when it is confirmed; otherwise the account moves to its phone email as before, and a failed move stops the sign-in.
+- **Password re-checks** (F4):
+  - These go through the shared helper: the Settings re-check box (new route mode `recheck`), payout set-up and disconnect, and Settings change-password with the current password.
+  - The pass, the pause and the count all apply.
+  - No new session is kept, so the current session and its two-step level are unchanged (S9).
+  - They are refused with W2 during a pause.
+- **Activation:** the page shows the check, and `/api/onboarding/activate-admin-invite` verifies the pass.
+- **W6** is now "Too many attempts. Please wait a few minutes and try again." (Owner, 2026-11-28).
+- A notice-retry counter left without an expiry gets one.
+
+**Before route mode** every path keeps today's behaviour, including the WhatsApp-code temporary password.
+
+**Files:**
+- New: `lib/auth/{password-recheck,one-time-signin,signin-bot-pass}.ts`, `components/auth/{useSigninRouteMode.ts,BotPasses.tsx}`.
+- Changed pages: `app/(auth)/login/page.tsx`, `app/(auth)/forgot-password/page.tsx`, `app/activate/page.tsx`, `app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/{StepAuth.tsx,types.ts}`, `app/dashboard/claim-credit/page.tsx`, `app/dashboard/payouts/page.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `components/dashboard/ReAuthModal.tsx`.
+- Changed routes: `app/api/auth/sign-in/route.ts`, `app/api/auth/otp/send/route.ts`, `app/api/auth/otp/verify/route.ts`, `app/api/payouts/{setup,disconnect}/route.ts`, `app/api/account/password/route.ts`, `app/api/onboarding/activate-admin-invite/route.ts`.
+- Changed helpers: `lib/auth/{password-signin,signin-pause,signin-messages}.ts`.
+- New tests: `signup-captcha-two-calls`, `otp-verify-captcha`, `payout-reauth-captcha`, `reauth-aal-keep`, `signin-other-pages-ui`, `auth-captcha-callsites`, plus helper `lib/__tests__/helpers/fake-turnstile.ts`.
+- Existing tests: rate-limit mocks gained `getSharedRedis` (the routes now ask it whether route mode is on).
+
+**Affects:** merchant sign-up, password reset requests, WhatsApp-code sign-in and code requests, claim-credit, activation, the Settings re-check and change-password, and payout set-up and disconnect, all in route mode. Customer pages, payments, webhooks and cron are not affected.
+
+**What could break:** `generateLink` and `verifyOtp` with a magic-link token on the cookie client is UNVERIFIED on staging. It must be checked there before §3.1 step 7, alongside Supabase skipping its own check for the secret key.
+
+## 2026-11-28 — Pre-booking questions on the website booking page (#1180, slice 2 of 2)
+
+- The public booking page (`/b/{slug}`) now asks the business's pre-booking questions on the Details step, under the heading "Questions from {business name}", with the same per-type rule as the WhatsApp bot: Services, Classes or Appointments, decided by one shared helper on the page and on the server. Required questions have the red `*`, optional ones say "(optional)"; answers are multi-line, up to 4,096 characters. Continue is blocked while a required question is empty ("Please answer this question."). Typed answers are kept on Back and on a failed submit; picking another item keeps only the answers that still apply. With no question that applies, the page is unchanged. Files: `app/b/[slug]/BookingForm.tsx`, `app/b/[slug]/page.tsx`.
+- The page reads only the questions key of the business metadata on the server and passes the browser only id, question, required and applies_to (`businesses_public` is unchanged). Services now carry `is_class` so class questions apply to class items.
+- `POST /api/bookings/public/create` accepts `answers` and `required_shown`. It works out the item's type itself and refuses with 409 `questions_changed` ("{business name} has just updated its booking questions. Please refresh the page and fill in the form again.", shown with a "Refresh page" button) only when a required question that applies is one the page did not show as required; nothing is created then. Every required question that applies must have a non-blank answer, and answers are at most 4,096 characters (400 with the question id; the page returns to Details and shows it under that question). Answers to deleted or non-applying questions are ignored. Answers are merged into `bookings.metadata.custom_answers` (same shape as the bot) after the slot and amount checks; a failed save keeps the booking. File: `app/api/bookings/public/create/route.ts`.
+- Shared helpers added to `lib/bookings/pre-booking-answers.ts` (`publicPreBookingQuestions`, `preBookingTypeForWebItem`, `checkWebPreBookingAnswers`).
+- No migration, grant, policy, new endpoint or payment change. Rate limit, email code check and customer block on the route are unchanged.
+- Tests: `app/api/bookings/__tests__/public-create-pre-booking.test.ts` (route handler), `app/b/[slug]/__tests__/booking-form-pre-booking.test.tsx` (rendered form), `app/b/[slug]/__tests__/page-pre-booking-questions.test.tsx` (page props).
+- Could break: a booking page that was already open at release, for an item that now has a required question, shows the refresh message once (accepted by the Owner). A merchant changing a question from optional to required while a customer fills in the form makes that customer refresh.
+
+## 2026-11-28 — Pre-booking questions per booking type: Settings and WhatsApp bot (#1180, slice 1 of 2)
+
+- Settings → Bot & Booking → Pre-Booking Questions: each question now has "Ask for:" with "All booking types" (default) or "Only these:" and ticks for Services, Classes, Appointments and Tables & Sections. Only the types the business has turned on are shown, under the business's own bot-menu name when set. With one type or none, no choice is shown. Saving "Only these" with nothing ticked is refused ("Pick at least one booking type, or choose All booking types."). Ticks for a type that is turned off are kept. "All booking types" is saved with no `applies_to`, exactly like questions saved before. File: `app/dashboard/settings/tabs/BusinessTab.tsx`.
+- New shared rule in `lib/bookings/pre-booking-answers.ts`: optional `applies_to` on each question (missing or null = every type), plus the booking-type helpers used by Settings and the bot (the website slice will use the same helpers).
+- WhatsApp bot: only the questions that apply to the booking's type are asked, and "(n/m)" counts only those. When none apply, the customer goes straight on and the question step is not opened, so a flow-editor "Require" row cannot stall them. File: `lib/bot/flows/scheduling.flow.ts` (`pre_booking_questions`, `collect_guest_names.next()`, `special_requests.next()`).
+- Reschedule from "my bookings": question progress left in the session is cleared, the booking type is read from the booking row (appointment, class session or class service, else services), and the questions are asked again. After the new time is saved, the answers given replace the booking's saved answers as a whole set (a skipped question ends with no answer). If no question was asked, the old answers stay. If the reschedule fails, nothing is written; if only the answer save fails, the new time stands and the failure is logged. Files: `lib/bot/handlers/my-bookings.ts`, `lib/bot/flows/scheduling.flow.ts` (reschedule branch, reuses `mergeBookingMetadata` from #1183), `lib/bot/flows/shared/capability-transition.ts` (two new session keys cleared with the others).
+- No migration, grant, policy or payment change. Dashboard reschedule, display, CSV export, owner alert, Special Requests (#1179), the stays question and RSVP "Ask Dietary" are unchanged.
+- Tests: `lib/bookings/__tests__/pre-booking-answers.test.ts` (extended), `app/dashboard/settings/tabs/__tests__/business-tab-pre-booking-types.test.tsx` (rendered Settings), `lib/bot/flows/__tests__/pre-booking-questions-by-type.test.ts` (real FlowExecutor per type), `lib/bot/__tests__/reschedule-pre-booking-answers.test.ts` (handler + real FlowExecutor reschedule), `lib/__tests__/dashboard-reschedule-keeps-answers-1180.test.ts`, `lib/__tests__/owner-alert-applicable-answers-1180.test.ts` (owner alert), `app/dashboard/reservations/__tests__/pre-booking-answers.test.tsx` (extended).
+- Could break: a merchant who limits a question to some types stops seeing it asked for the others (intended). A customer rescheduling now has their saved answers replaced by the new ones. Website bookings are not changed in this slice (they still ask no questions).
+
+## 2026-11-28 — Flow editor branch rules work in the bot
+
+- The bot now reads branch rules the way the dashboard flow editor saves them (`{ field, operator, value, targetStepId }`) and still reads the older nested shape (`{ condition: { field, op, value }, next_step }`). Before, any rule saved by the editor made the step throw after the customer's reply was saved, so the customer stayed stuck on that step. File: `lib/bot/step-overrides.ts` (`evaluateBranchConditions`, `BranchCondition` type).
+- Malformed rules, rules with an empty field or target, and unknown operators are skipped instead of throwing. A rule only jumps to a target that is a real step of the flow the rule was saved for; anything else falls through to the step's normal next step, so a bad target can no longer end the session or leave the flow. File: `lib/bot/flows/executor.ts` (branch evaluation before `step.next()`).
+- No change to the flow editor page or the database. Production had no saved rules, so no data change was needed.
+- Tests: `lib/bot/__tests__/step-overrides-branch-conditions.test.ts` (both shapes, every operator, malformed rows, empty field/target, unknown target, null or missing session values); `lib/__tests__/executor-branch-conditions.test.ts` (real FlowExecutor + real scheduling flow, rules loaded through `loadOverrides` from a mock Supabase: editor rule routes to its target, no-match / malformed / unknown or other-flow target fall through to the default next step without throwing or ending the session).
+- Could break: a merchant rule whose target is a step id from a different flow no longer jumps there (it falls through to the normal next step). Rules are evaluated against the flow whose overrides were loaded for the current step.
+
+## 2026-11-28 — Reviews step no longer wipes a booking's saved details
+
+- When Reviews (`feedback`) was on, the step that runs after a booking completes replaced the whole `bookings.metadata` with `{ feedback_requested, completed_at }`. That erased the customer's pre-booking answers (`custom_answers`), a table booking's `duration_minutes`, the price/promo record (`scheduling_authority_604`) and the table offer (`table_offer`). It now merges its two keys into the existing metadata. File: `lib/bot/flows/shared/post-completion.ts` (new `mergeBookingMetadata`).
+- The merge reads `metadata, updated_at`, writes the merged object only where `updated_at` is unchanged (the `update_bookings_updated_at` trigger moves it on every update), and retries up to 3 times, so a write landing in between is not lost. No migration.
+- Affects every caller of `handlePostCompletion` with a booking: WhatsApp scheduling and reservation flows, paid-booking confirmation (`send-confirmation.ts`, `feedback_marker` effect), check-out status change, and external bookings. The order path (`orders`) is unchanged. Reviews behaviour itself (what is written, when the review request is sent) is unchanged.
+- Found by the #1180 requirements investigation (Q8); Owner approved "Fix it first" on 2026-11-28.
+- Tests: `lib/__tests__/post-completion-feedback-metadata-merge.test.ts` (real `handlePostCompletion`, stateful bookings fake: saved details survive on the bot and paid paths, a concurrent write survives, the Reviews marker is still written, Reviews off / queue reference / order path unchanged). 4 of its 7 tests fail at the previous code.
+- Could break: if three writes in a row land between the read and the update, the Reviews marker is not written and a warning is logged (as for any failed marker write before). Details already erased from past bookings cannot be recovered by this change.
+
+## 2026-11-27 — Stronger sign-in protection, slice 1: shared counting for code limits (#1175)
+
+**What changed:**
+- `lib/brute-force.ts` counts wrong-code attempts in the shared Upstash store when it is configured, so every server sees the same counts.
+  - Without the store, it counts per server as before.
+  - If the store is unreachable, it falls back per server and alerts Sentry. A lock recorded on this server while the store refused writes is still enforced when the store serves reads again.
+- Merchant sign-in codes, customer checkout codes and contract-signing codes are now counted separately. Before, one address count was shared by all three.
+- The numbers are unchanged: 5 failures give a 15-minute wait, and 20 per address give 30 minutes.
+- Store keys hold a hash, never a phone number, email or token.
+- Lock log lines no longer include the identifier.
+- `checkBruteForce`, `recordFailure` and `clearFailures` are now async and take a scope.
+- `lib/rate-limit.ts` exports `getSharedRedis()`.
+- `verifyTurnstileToken` gains an optional `{ secret }` option for a later sign-in widget. When it is given, only that secret is used, even if it is unset (it never falls back to the forms secret). Public forms and demo-request are unchanged.
+- New `lib/security/firewall-exclusions.ts` is the planned firewall path list, with a catalog test against `app/api`.
+
+**Files:**
+- `lib/brute-force.ts`, `lib/rate-limit.ts`, `lib/security/turnstile.ts`, `lib/security/firewall-exclusions.ts`.
+- `app/api/auth/otp/send`, `app/api/auth/otp/verify`, `app/api/auth/email-otp`, `app/api/contracts/otp/verify`, `app/api/trial-credit/claim`.
+- Tests: `lib/__tests__/brute-force-shared.test.ts`, `lib/__tests__/firewall-exclusions-list.test.ts`, `lib/__tests__/turnstile-secret-override.test.ts`; `trial-credit-claim.test.ts` mock signature.
+
+**Affects:** merchant WhatsApp-code sign-in, the claim-credit code, customer booking and ticket email codes, and contract-signing codes. All responses and messages are the same.
+
+**Owner step:** none to deploy. Counts become shared once the Upstash store is connected (#1175 §3.1 step 3).
+
+**What could break:** a caller that forgets `await` would read a Promise as "not blocked". All five callers await, and `tsc` checks the type. An Upstash outage logs and alerts but never blocks a request.
+
+## 2026-11-27 — Stronger sign-in protection, slice 2: stronger new passwords (#1175)
+
+**What changed:**
+- New merchant passwords need at least 8 characters (was 6). Each page states the rule before the merchant types: "Use at least 8 characters." (W3).
+- When Supabase refuses a password that appears on breach lists, the page shows W4 in plain words instead of the raw error.
+- The rule and its wording live in one file, `lib/password-policy.ts`, used by every place a merchant sets a password:
+  - sign-up;
+  - staging sign-up;
+  - set new password;
+  - account activation;
+  - Settings > change password, both the form and `/api/account/password` (on top of #1176);
+  - WhatsApp onboarding.
+- **WhatsApp onboarding (Q13 A):**
+  - The Flow's owner-details "Next" now asks Waaiio to check the length, and stays on that screen with W3 if the password is too short. The Flow now also declares `data_api_version` and `routing_model`, which endpoint Flows need.
+  - At the end, a new account whose password is refused gets a WhatsApp message (W3, or W4 for a breach-list refusal) with a link to finish at waaiio.com/get-started. No account is created.
+  - An existing auth account keeps today's path. Whether an account exists is decided by the auth record, not the profile row. A breach-list refusal never attaches the business to an existing profile.
+- The sign-up and Settings password error boxes are now announced to screen readers (`role="alert"`).
+- Existing passwords are untouched (F7): sign-in, WhatsApp-code sign-in, and the existing-account check on sign-up all still accept older, shorter passwords.
+
+**Files:**
+- New: `lib/password-policy.ts`.
+- Pages: `app/(auth)/reset-password/page.tsx`, `app/activate/page.tsx`, `app/get-started/OnboardingWizard.tsx`, `app/get-started/steps/StepAuth.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`.
+- Routes: `app/api/account/password/route.ts`, `app/api/auth/staging-signup/route.ts`, `app/api/whatsapp/flow-callback/onboarding.ts`, `app/api/whatsapp/flow-data/onboarding.ts`.
+- Flow: `lib/whatsapp-flows/onboarding-flow.json`.
+- New tests: `password-policy-ui`, `password-policy-routes`, `flow-onboarding-password`.
+- Updated tests for the new wording: `account-tab-password-change`, `staging-signup-route-449`, `staging-signup-invite-wizard`.
+
+**Affects:** merchants choosing a new password. Customers, payments, webhooks, cron and WhatsApp routing are not affected.
+
+**Owner steps (after this is live):**
+- Republish the onboarding Flow to Meta (#1175 §3.1 step 5). Until then the published Flow has no screen check, and a short password is caught at the end instead.
+- Set the Supabase minimum to 8 and turn on leaked-password protection (§3.1 step 8). Until then Supabase accepts 6 or more, so only Waaiio's 8-character check applies, and breach-list refusals do not happen yet.
+
+**What could break:**
+- The Flow JSON change has not been checked by Meta's Flow validator yet. Republish it on staging first.
+- A merchant who types a 6–7 character password on sign-up for a new email now sees W3 instead of an account being created. That is intended.
+
+## 2026-11-27 — Settings: confirm it's you before changing the password
+
+- **What changed:**
+  - Settings > Change Password now goes through a new `POST /api/account/password` route, which confirms it's really the account owner before setting the new password.
+  - The owner confirms in one of two ways (Owner decision 2026-11-27):
+    - **Current password:** checked with a throwaway sign-in (the same pattern as payout setup), so the user's own session is not rotated.
+    - **WhatsApp code:** for accounts with a confirmed WhatsApp number, "Use a WhatsApp code instead" sends a code with the existing login code system. The route checks it against the account's own confirmed number, never a number sent by the browser. This is for people who sign in with a WhatsApp code, because that sign-in sets the account password to a random value.
+  - Attempts are limited to 5 per user per 15 minutes.
+  - A wrong password shows "Current password is incorrect." If Supabase can't check the password (for example it's busy), the message asks the user to try again instead of saying the password is wrong.
+  - The 6-character minimum is unchanged.
+- **Files:**
+  - `app/api/account/password/route.ts` (new)
+  - `app/dashboard/settings/tabs/AccountTab.tsx`
+  - `lib/__tests__/account-password-route.test.ts` (new)
+  - `app/dashboard/settings/tabs/__tests__/account-tab-password-change.test.tsx` (new)
+- **What it affects:** Only the Settings password change. Sign-in, WhatsApp-code sign-in, forgot password, reset password and email change are unchanged.
+- **What could break:** Each WhatsApp code sent is a paid message, the same as a login code. Supabase sign-in limits for the account also apply to the password check.
+
+## 2026-11-27 — Internal template routes: accept the service token in the Authorization header only
+
+**What changed**
+- `GET /api/whatsapp/templates/check`, `GET /api/admin/template-status` and `GET /api/admin/provision-templates` now read the internal service token only from `Authorization: Bearer <INTERNAL_API_TOKEN>`. A `?token=` query value is ignored.
+- `templates/check` no longer accepts `CRON_SECRET` as a `?token=` value. Its existing cron path (`Authorization: Bearer <CRON_SECRET>` via `verifyCronAuth`) and admin-session fallback are unchanged, as are the cron and admin paths on the other two routes.
+- All three compare the token in constant time and refuse it when `INTERNAL_API_TOKEN` is unset or empty.
+
+**Files**
+- `lib/cron-auth.ts`: new `hasBearerSecret(request, secret)` helper (constant-time `Authorization: Bearer` check, false for an empty secret). `verifyCronAuth` now uses it; its behaviour is unchanged.
+- `app/api/whatsapp/templates/check/route.ts`, `app/api/admin/template-status/route.ts`, `app/api/admin/provision-templates/route.ts`: use `hasBearerSecret` instead of reading `?token=`.
+- `lib/__tests__/template-routes-header-auth.test.ts`: new handler-level tests for the three routes.
+- `lib/__tests__/admin-role-escalation.test.ts`: template-check test 1 now sends the token in the header.
+
+**What it affects**
+- No caller in this repository uses these routes. Anyone calling them by hand with `?token=` must send the `Authorization: Bearer` header instead.
+
+**What could break**
+- A manual or external caller still using `?token=` gets 401/403 until it switches to the header.
+
+## 2026-11-27 — session-bind: identify the user with getUser()
+
+- **What changed:** `POST /api/auth/session-bind` now takes the user's id and email from `supabase.auth.getUser()`, which checks the token with Supabase Auth, instead of from the cookie session returned by `getSession()`. `getSession()` is still read, but only for the access token that `security_sessions.session_id` is derived from. If `getUser()` returns no user or an error, the route returns the same 401 `Not authenticated` as before and writes nothing and sends no email.
+- **Files:** `app/api/auth/session-bind/route.ts`; new handler test `lib/__tests__/session-bind-route.test.ts`.
+- **Affects:** the session record, `profiles.last_login_at`, login alerts, and the "New login" email sent after email/password sign-in on `/login` (the only caller). Responses are unchanged.
+- **What could break:** each call now makes one extra request to Supabase Auth. A sign-in whose token Supabase Auth rejects is no longer recorded and gets no login email. The login page ignores this call's result, so sign-in itself is unaffected.
+
+## 2026-11-27 — Release lock: measured corrections for M558 and M559
+
+- **What changed:** The release lock gains five measured corrections. In both environments, `table:public.growth_pricing` and `table:public.keyword_campaign_responses` (M558) end with different table grants from the replay's prediction, because the replay does not model each environment's earlier grants (as with M549). On staging only, `table:public.customer_email_blocks` (M559) differs because staging's default server-role grants differ from production's (as with M547). The lock also records the measured catalogs (production 7231 objects, staging 7252).
+- **Files:** `scripts/release-v3/lock.json`, `scripts/__tests__/release-v3-admission.test.ts`, `docs/RELEASE_V3_GATE.md`.
+- **What it affects:** Only the catalog check in the next Release V3 prepare. There is no app, database or setting change.
+- **What could break:** A wrong value makes prepare stop (fail closed). Every other catalog object must still match exactly.
+
+## 2026-11-27 — Public booking: match existing customers by verified email only
+
+- **What changed:** In the public web booking route, the guest is matched to an existing customer profile by the OTP-verified email. The phone typed on the form is only used to reuse a profile that already has that same email (ignoring letter case). If the phone belongs to a profile with a different email, or with no email, the guest is treated as new under the verified email (the same new-guest path used today), and the existing profile is not changed. The route no longer writes an email onto a profile it found by phone (Owner decision 2026-11-27, "keep separate"; same rule as the event ticket purchase route, #1162).
+- **Files:** `app/api/bookings/public/create/route.ts`, `app/api/bookings/__tests__/public-create-guest-profile-match.test.ts` (new handler-level tests with a mocked Supabase client; runs in the CI "Main App" job, "Run tests" step).
+- **What it affects:** Only which profile a public web booking is recorded under. Prices, deposits, tax, fees, payment routing and the booking RPC arguments other than the user id are unchanged. Booking confirmations and reminders use the booking's own guest phone and email, so they are unchanged. Matching by verified email, and brand-new guests, behave as before.
+- **What could break:** A customer who first used WhatsApp (profile with phone but no email, or another email) and then books on the web with a different email now gets a separate profile. The WhatsApp "my bookings" list, and its cancel and reschedule actions, look bookings up by profile id, so that web booking is listed and managed under the new profile, not the WhatsApp one. A rare existing limit now applies to more guests: if an account already exists for the verified email but no profile row stores that exact lower-case email, account creation fails and the guest sees "Failed to create account". A profile whose email differs only in letter case is reused but its email is no longer rewritten to lowercase.
+
+## 2026-11-27 — Restrict growth_pricing and keyword_campaign_responses writes to service role (least privilege)
+
+- **What changed:** New migration M558. On `public.growth_pricing` the two write policies (`growth_pricing_service_insert`, `growth_pricing_service_update`) are recreated `TO service_role` with the same conditions. On `public.keyword_campaign_responses` the `service_insert_responses` policy is recreated `TO service_role`. INSERT, UPDATE, DELETE and TRUNCATE on both tables are revoked from PUBLIC, anon and authenticated, and service_role keeps SELECT, INSERT, UPDATE and DELETE. SELECT grants and SELECT policies are not touched (`growth_pricing_admin_select` from M439, `owners_read_responses` from M203). The migration ends with a self-check that fails if an API role can still write or a write policy still names public, anon or authenticated.
+- **Files:** `supabase/migrations/558_growth_pricing_service_role_writes.sql`, `lib/__tests__/service-role-writes-558.pg.test.ts` (real PostgreSQL, two starting grant states, applied twice), `.github/workflows/ci.yml` (test listed in the security-acl-tests `.pg.test.ts` step and excluded from the unit run, like the other `.pg.test.ts` files).
+- **What it affects:** Only who may write these two tables. The only app writer is the WhatsApp bot keyword handler (`lib/bot/handlers/keyword-actions.ts`), which uses the service-role client from the Meta webhook. `growth_pricing` has no app or admin-panel writer. Admin reads of `growth_pricing` and business-owner reads of their own keyword responses (dashboard routes under `app/api/keyword-campaigns/`) are unchanged.
+- **What could break:** A future browser-side write to either table would now be refused; such writes must go through a server route using the service role. The Release V3 catalog check will see the new policy roles and table grants once M558 is applied.
+
+## 2026-11-27 — CI: stop the "tuple concurrently updated" flake in the parallel .pg.test.ts job
+
+- **What changed:** Twelve `.pg.test.ts` files ran `ALTER ROLE service_role BYPASSRLS` on every setup, even when the role already had it. Roles belong to the whole PostgreSQL cluster, not to each test database, so when several files start at the same time they rewrite the same `pg_authid` row and one of them fails at random with `XX000: tuple concurrently updated` (runs 46003209846 and 46008845394 on main, 2026-11-27). Each file now only runs the `ALTER ROLE` when `service_role` does not already have `BYPASSRLS`, the same pattern files 521 and 523 already use. In CI the provisioning step creates `service_role` with `BYPASSRLS`, so no file writes that row any more. The parallel CI step also now fails early, with the file and line, if a file adds an unconditional `ALTER ROLE` on `service_role`, `anon` or `authenticated`.
+- **Files:** `lib/__tests__/{705-api-key-issuance,api-key-dml-lockdown-520,profile-consent-preferences-515,seating-resource-gallery-516,form-sends-517,party-tables-grants-519,resellers-own-record-read-only-524,customer-message-guards-536,customer-suspensions-547,admin-whatsapp-broadcasts-548,admin-access-tightening-549,service-role-writes-558}.pg.test.ts` (one line each), `.github/workflows/ci.yml` (guard in the "P0 security ACL tests (disposable PG)" job, "Run .pg.test.ts files in parallel with isolated databases" step).
+- **What it affects:** Test setup and CI only. No assertion, test, migration or app code changed; each test still makes sure `service_role` has `BYPASSRLS` before it runs, still fails (not skips) without a database, and the same files and test counts run.
+- **What could break:** A new `.pg.test.ts` that copies the old unconditional `ALTER ROLE` line will fail the CI guard until it uses the `IF NOT (SELECT rolbypassrls ...)` form. `lib/tax/__tests__/sql-calculation-authority.pg.test.ts` keeps its unconditional line because it runs alone in another job.
+
+## 2026-11-27 — Payout account-name lookup: business owners only, rate limited, audited
+
+- **What changed:** `POST /api/payouts/resolve` (bank account holder-name lookup) now needs a `business_id` the signed-in user owns (same `owner_id` rule as `/api/payouts/setup`; others get 403), allows 10 lookups per user per hour through the shared limiter in `lib/rate-limit.ts` (Upstash when configured, otherwise the existing per-instance in-memory fallback; over the limit returns 429 "Too many requests. Please try again later." without calling the provider), and records each provider lookup in `audit_log` (action `payout_account_lookup`: user, business, bank code, last 4 digits of the account number only, ok/fail, time). Owner decision 2026-11-27. The provider call and the response shape are unchanged.
+- **Files:** `app/api/payouts/resolve/route.ts`; `lib/audit/log.ts` (new `payout_account_lookup` action; `logAudit` now returns the insert error so callers can log it, existing caller unaffected); callers `app/dashboard/payouts/page.tsx` and `app/dashboard/settings/tabs/PaymentsTab.tsx` now send `business_id`; tests `lib/__tests__/payout-resolve-owner-limit.test.ts` (new), `lib/__tests__/payout-setup-hardening.test.ts`, `lib/__tests__/payout-test-bank-staging.test.ts`, `app/dashboard/payouts/__tests__/flutterwave-setup-availability-762.test.tsx` (updated for the business id and the audit entry).
+- **What it affects:** Only the account-name lookup step of payout and Paystack connect setup in the dashboard. No payout, settlement, fee, split or routing logic changed. No migration (`audit_log` already exists with a service-role insert grant).
+- **What could break:** Team members who are not the owner can no longer look up account names (they already could not save payout details). An owner who types more than 10 account numbers in an hour sees the "Too many requests" message until the window passes. Without Upstash the limit is per server instance. If the audit insert fails the lookup still succeeds and the failure is written to the server log.
+
+## 2026-11-27 — Guest ticket purchase: match existing customers by verified email only
+
+- **What changed:** In the web event ticket purchase route, the buyer is matched to an existing customer profile by the OTP-verified email. The phone typed on the form is only used to reuse a profile that already has that same email (ignoring letter case). If the phone belongs to a profile with a different email, or with no email, the buyer is treated as a new guest under the verified email (the same new-buyer path used today), and the existing profile is not changed. The route no longer writes an email onto a profile it found by phone (Owner decision 2026-11-27, "keep separate").
+- **Files:** `app/api/events/purchase/route.ts`, `app/api/events/__tests__/purchase-guest-profile-match.test.ts` (new handler-level tests with a mocked Supabase client; runs in the CI "Main App" job, "Run tests" step).
+- **What it affects:** Only which profile a web ticket purchase is recorded under. Amounts, fees, payment routing, the purchase RPC arguments other than the user id, and ticket delivery (which uses the booking's verified email) are unchanged. Matching by verified email, and brand-new buyers, behave as before.
+- **What could break:** A customer who first used WhatsApp (profile with phone but no email, or another email) and then buys on the web with a different email now gets a separate profile, and anything keyed on the profile id (for example payment records) sits under that new profile. Tickets still store the typed phone, so the WhatsApp "my bookings" list, which looks tickets up by phone, is unchanged. A profile whose email differs only in letter case is reused but its email is no longer rewritten to lowercase.
+
+## 2026-11-27 — Extend customer blocking to email: website checkouts (#1166, slice 3 of 4)
+
+- **What changed:** The website now refuses a blocked phone or a blocked email before anything is created or charged (#1166 r7 F9–F14, F11, S1(b), S5, Q9; Owner approval 2026-11-27).
+  - **The message:** every refusal is the same neutral one, "This service isn't available. If you think this is a mistake, contact support@waaiio.com". It is sent as HTTP 403 with code `customer_unavailable` and never says which detail matched. Each refusal logs `customer_block.refused` with the route, business and the kind of match, never the phone or email.
+  - **Where it applies:**
+    - the email code step (`/api/auth/email-otp`): no code is created or sent;
+    - public booking and before-booking intake;
+    - event ticket purchase;
+    - donation, pay link and public recurring setup;
+    - WhatsApp Flow booking completion, by phone, which gets the WhatsApp reply once per 24 hours through the business's channel;
+    - form submission, invite opt-in requests, check-in and waiver signing (Q7 C).
+  - **Still allowed:** RSVPs and intake answers by link (Q7 C, Q14 A), and everything else the merchant creates or sends (Q4 A). Every form submission is refused, including a form the merchant sent (Q15 revised A, Owner 2026-11-27).
+  - **If the check cannot be read:** the request goes through and the error is reported (Q10 A).
+  - **Proof mark:** a booking or ticket made after an email code now records `bookings.email_verified_at`. The admin list uses it for "Proved with a code". If the mark cannot be saved, this is logged and the checkout still succeeds.
+  - **WhatsApp reply (Q9 A):** the WhatsApp neutral reply now ends with the same support line. It stays in English for every language.
+  - **Admin page fixes:**
+    - no stale "Loading emails…" when the unblock dialog opens while a lookup is still running;
+    - the reason is counted in characters on the page, as the server counts it.
+- **Files:**
+  - Routes: `app/api/auth/email-otp`, `bookings/public/create`, `bookings/public/intake`, `events/purchase`, `campaigns/[id]/donate`, `pay-link/pay`, `recurring/setup`, `whatsapp/flow-callback`, `forms/submit`, `invite-optin`, `checkin`, `waivers/sign`.
+  - Libraries: `lib/customer-block.ts` (refusal response, business-country helper), `lib/customer-email-proof.ts` (new), `lib/customer-suspension.ts` (reply text).
+  - Admin: `admin/src/pages/WhatsAppCustomers.tsx`.
+  - Tests: `lib/__tests__/customer-block-web-routes.test.ts`, `lib/__tests__/customer-block-pages.test.tsx`, `lib/__tests__/customer-block-money-guard.test.ts`, `admin/src/__tests__/customers-email-block.test.tsx`.
+- **What it affects:** Customers whose phone or email an admin has blocked can no longer start a booking, ticket purchase, donation, pay-link payment, recurring setup, form, invite request, check-in or waiver on the website. Each route makes one extra read of the two block tables before its first write. None of the following change: payments already made, confirmations, webhooks, fees, refunds, payouts and settlement. A guard test checks that money code does not read the block.
+- **What could break:** a route whose phone is in a local format with no business country can only be matched by its digits. A database problem with the block tables lets checkouts through and is reported in Sentry under area `customer_block`.
+
+## 2026-11-27 — Extend customer blocking to email: customer email sends (#1166, slice 4 of 4)
+
+- **What changed:** Waaiio's reminder, marketing, invite and follow-up emails (the S9 skip list) no longer go to a blocked email. When the send has a blocked phone, its email copy is skipped too (#1166 r7 F15, F16, F21, F22; Owner approval 2026-11-27).
+  - **Sends covered:**
+    - booking, reservation and event reminders, including email-only reminders;
+    - overdue-invoice reminders (the invoice's stored phone is also checked, F16);
+    - balance reminders and subscription setup reminders;
+    - broadcast email copies and native-form email broadcasts;
+    - event and party invite emails (fallback and listed emails);
+    - waitlist "a spot opened";
+    - after-booking intake links;
+    - party follow-up emails.
+  - **What the merchant sees** is exactly what they see when the customer has not given email consent: invites fall back to SMS or the share link (`needs_optin`), broadcast copies are left out, native-form broadcasts count the email as skipped, and the party preview shows the same reason as missing consent. Nothing is specific to a block (Q3 A).
+  - **Unchanged:** money and transactional emails still go to a blocked email (F17). These are payment confirmations, receipts, tickets, invoices, payment requests, bank-transfer outcomes, charge-failed notices, contract and waiver copies, booking changes and account emails. So do emails to merchants and staff (F18).
+  - **If the block cannot be read,** a skip-list email is skipped and reported (fails closed, as #1103's sends do).
+  - **SMS fallback (Q16 A, Owner 2026-11-27):** a blocked email counts exactly as no email, so a clear phone still gets the SMS fallback when WhatsApp fails; a blocked phone gets no SMS, as today. The invite route follows the same rule.
+  - **Nothing is replayed** after an unblock (F21).
+  - **Mechanism:** `sendOrEmail` has a new opt-in `emailBlock` option, set only by skip-list callers. `customerEmailSendBlocked` now reads a stored local-format phone in the business country when the caller passes it.
+- **Files:**
+  - Library: `lib/channels/send-or-email.ts`, `lib/customer-block.ts`.
+  - Cron routes: `app/api/cron/reminders`, `cron/balance-reminder`, `cron/subscription-reminders`.
+  - Other routes: `app/api/broadcasts/send`, `events/invite`, `waitlist/notify`.
+  - Send logic: `lib/whatsapp-forms/email-broadcast.ts`, `lib/intake/send.ts`, `lib/parties/reminder-preview.ts`.
+  - New tests: `lib/__tests__/customer-email-block-sends.test.ts`, `customer-email-block-invites.test.ts`, and `customer-block-inventory.test.ts` (every email-sending file must be classified; the block modules are never imported by browser code).
+  - Extended tests: `intake-send-963.test.ts`, `party-reminders-preview-490.test.ts`, and seeded RSVP/intake tests in `customer-block-web-routes.test.ts`.
+- **What it affects:** customers whose email (or phone) an admin has blocked stop receiving skip-list emails. Each such send makes one or two extra indexed reads.
+- **What could break:**
+  - A new email send must be added to the inventory guard as "skip" or "always". Until it is, CI fails on purpose.
+  - A database problem with the block tables stops skip-list emails while it lasts, and is reported under Sentry area `customer_block`.
+
+## 2026-11-27 — Extend customer blocking to email: storage and shared check (#1166, slice 1 of 4)
+
+- **What changed:** New migration M559 and a shared server-side check, the base for extending customer blocking (#1103) to email and website checkout (#1166 r7, Owner approval 2026-11-27).
+  - M559 adds `public.customer_email_blocks`. It has one row per blocked email, stored trimmed and lower-cased, unique. Each row records the reason (3–500 characters), who blocked it, when, and optionally the canonical phone it was blocked with. There is no foreign key to `customer_suspensions`, so unblocking a phone never removes an email block. Access: RLS deny-all, service_role only.
+  - M559 adds a nullable `public.bookings.email_verified_at`. A trigger (`private.bookings_email_verified_at_guard`, SECURITY INVOKER, empty `search_path`) refuses any real change to it by a database role other than service_role. Owners' other booking updates are unaffected.
+  - M559 adds `public.svc_set_customer_block(...)` (SECURITY INVOKER, service_role only). It blocks or unblocks a phone and any number of emails in one transaction, with one `admin_audit_logs` row per changed item. `svc_set_customer_suspension` (M547) is unchanged. The migration ends with a self-check.
+  - New `lib/customer-block.ts`, which only reads:
+    - `webCheckoutBlocked` lets the request through on a read error and reports it.
+    - `customerEmailSendBlocked` skips the send on a read error.
+    - Logs `customer_block.refused` and `customer_block.email_skipped` without the phone or email.
+  - `lookupKey` is now exported from `lib/customer-suspension.ts`, and `report-failure` gains the `customer_block` area.
+- **Files:** `supabase/migrations/559_customer_email_blocks.sql`, `lib/customer-block.ts`, `lib/customer-suspension.ts`, `lib/observability/report-failure.ts`, `lib/__tests__/customer-email-blocks-559.pg.test.ts` (real PostgreSQL, applied twice), `lib/__tests__/customer-block-helper.test.ts`, `.github/workflows/ci.yml` (PG test in the security-acl-tests step, excluded from the unit run), `docs/MIGRATION_REGISTRY.md`.
+- **What it affects:** Nothing at runtime yet. No route, admin page or email send calls the new check. Slices 2–4 wire it into the admin page, website checkouts and customer emails. Payments, refunds, payouts, settlement and payment confirmations do not read it.
+- **What could break:** M559 must be applied before the app code of slices 2–4 is deployed. The email-send check skips on a read error, so without the table every email on the skip list would be skipped. Once M559 is applied, the Release V3 catalog check will see the new table, column, trigger and function.
+
+## 2026-11-27 — Extend customer blocking to email: admin block and unblock (#1166, slice 2 of 4)
+
+- **What changed:** On the admin Customers page, blocking a customer can now also block their emails (#1166 r7 F1–F8, S3, S4, Owner approval 2026-11-27).
+  - The block dialog lists candidate emails, none ticked by default. Each shows where it came from ("Account", "Proved with a code", "Website", "Booking added by the business", "Booking from the business's booking system", "Booking (source not recorded)") and when it was last seen. Emails already blocked cannot be ticked. The admin can also add an email by hand ("Added by you").
+  - Confirming blocks the number and the ticked emails in one change, behind one step-up bound to the number, the reason and the exact set of emails. The confirm button says "Block number", "Block number and N emails" or "Block N emails".
+  - A customer with no usable number, and the new "Block an email" action on the list, can block emails on their own.
+  - The list of suspended numbers now also shows blocked emails, with a type column (Number / Email). Each email has its own "Unblock" with its own step-up.
+  - Unsuspending a number lists its blocked emails, none ticked, and unblocks only the ticked ones. A blocked customer's detail shows their blocked emails.
+  - Adding emails for an already-blocked number links them to that number without touching the number: an email-only change with a bound `linkPhone`.
+  - New admin-only route `GET /api/admin/customers/suspension/candidates`. `POST /api/admin/customers/suspension` accepts `emails` and calls `svc_set_customer_block` (M559). A request without `emails` (an admin panel from before this change) keeps the #1103 phone-only behaviour unchanged. The GET response adds `emailBlocks`.
+- **Files:** `app/api/admin/customers/suspension/route.ts`, `app/api/admin/customers/suspension/candidates/route.ts`, `lib/customer-email-candidates.ts`, `admin/src/pages/WhatsAppCustomers.tsx`, tests `lib/__tests__/customer-email-block-route.test.ts`, `lib/__tests__/customer-email-block-candidates.test.ts`, `admin/src/__tests__/customers-email-block.test.tsx`, `admin/src/__tests__/customers-suspension-1103.test.tsx` (updated for the new buttons and the emails binding), `lib/__tests__/helpers/memory-db.ts` (supports `col.not.is.null` inside `or()`).
+- **What it affects:** Only the admin Customers page and its two admin routes. Support can see blocked emails but cannot change them, as with numbers. Blocking an email has no effect on checkouts or emails yet; slices 3 and 4 add that. Payments, refunds, payouts and settlement do not read it.
+- **What could break:** M559 must be applied before this is deployed. Without it, the list read and every email change fail with an error, while phone-only changes from an older admin panel still work. Older admin panels keep working with the #1103 phone-only binding until the admin panel is redeployed.
+
+## 2026-11-26 — Requirements skill: evidence-backed requirements before code
+
+**What changed:** Owner design 2026-11-26. New project skill `requirements` writes one requirements document per feature, in the feature's GitHub issue, before any code is written. It has Business (B), Functional (F) and System (S) requirements with IDs, out of scope, open questions as PRODUCT DECISION NEEDED cards, and an acceptance ledger mapping each ID to a planned test.
+- Evidence rules: every claim about current behaviour cites file:line, a migration or a live read-only query; anything else is marked UNVERIFIED. Tool order: Graphify (commitSha must equal the recorded `main` SHA), then Serena, then grep/read; Supabase MCP SELECT-only for the live schema.
+- Never guess product behaviour (Owner instruction 2026-11-26): any product gap not settled by code, docs or a recorded Owner decision becomes a numbered PRODUCT DECISION NEEDED card; affected lines are marked `BLOCKED ON Q<n>`; reviewers reject assumptions; Owner approval waits until every card is answered and recorded with the Owner's words and date.
+- The S section includes an overlap check against open PRs and recent merges (`gh pr list` + `gh pr diff --name-only`).
+- Gate: two independent read-only Claude reviewers (req-reviewer-a business/functional, req-reviewer-b system/security) post `Requirements-Review-Record` lines; then the Owner approves B and F through the coordinator; only then may implementation start. The implementation PR lists the IDs it covers.
+- Owner approval of B and F is not merge, migration, deploy or provider authorization. Security-sensitive requirements go in a private advisory. The code-impact part points to the `preflight-check` skill. Production schema reads need the user's OK first.
+- Full process applies to new features, money, migrations, auth and cross-capability bot changes. Small bug fixes keep CLAUDE.md's one-paragraph implementation contract.
+
+**Files:** `.claude/skills/requirements/SKILL.md`, `.claude/skills/requirements/TEMPLATE.md`, and a two-line pointer in `CLAUDE.md` under "Lean implementation discipline", habit 1, which records the new gate as an Owner-approved exception (2026-11-26) to that section's "no new reviewer or serial approval round".
+
+**Affects:** process only. No app code, migration, money routing or user-facing behaviour changes.
+
+**What could break:** nothing at runtime.
+
+## 2026-11-26 — Release lock: re-certify the 2026-11-19 merchant redeploy, and a staging correction for M556
+
+- **What changed:**
+  - The `recertified` entry in the release lock now names release deploy run 44568946884 at `15d8e3cd`, with the production merchant deployment that serves today. That deployment is the same-SHA Vercel redeploy made after the Owner added the SMS sender setting on 2026-11-19. The admin deployment is unchanged. This entry replaces the old one for release #4, which no longer applied.
+  - The lock also gains one staging-only measured correction, for `table:public.menu_photo_reads` (M556). Staging's default server-role grants differ from production's, as with M547. The lock records the measured catalogs as well.
+- **Files:** `scripts/release-v3/lock.json`, `scripts/__tests__/release-v3-admission.test.ts`, `docs/RELEASE_V3_GATE.md`.
+- **What it affects:** Only the certified baseline and the staging catalog check in the next Release V3 prepare. There is no app, database or setting change.
+- **What could break:** A wrong value makes prepare stop (fail closed). The `recertified` entry stops applying once a newer release deploys.
+
+## 2026-11-26 — Fix main build: duplicate `metadata` field on the reservations page
+
+**What changed:** `Booking` in `app/dashboard/reservations/page.tsx` declared `metadata` twice: once typed for the M557 table offer (#1152) and once as `Record<string, unknown>` for pre-booking answers (#1151). Each PR built on its own, but together `next build` fails with "Duplicate identifier 'metadata'". The second, looser declaration is removed. The pre-booking answers are still read through `bookingCustomAnswers()` and `<PreBookingAnswers>`, which both take `unknown`, so nothing else changes.
+
+**Files:** `app/dashboard/reservations/page.tsx` (one type line removed, comment updated).
+
+**Affects:** Type checking only. The query, rendering, CSV export and table-offer display are unchanged.
+
+**What could break:** Nothing at runtime. Code that later reads other `metadata` keys on `Booking` must go through a helper that accepts `unknown`, or widen the M557 type.
+
+## 2026-11-26 — Email question in the WhatsApp bot is optional everywhere
+
+**What changed:** Owner decision 2026-11-26. The three bot steps that ask a customer for an email now ask "📧 Want a copy by email? Type your email or tap *Skip*." and show a **Skip** button (id `skip_email`, title from `booking.skip`). The three steps are ordering, booking (scheduling) and reservation `collect_email`. A Skip tap, or a typed "skip", saves no email and moves on to the next step:
+- ordering goes to `review_order_summary`. Before this change, ordering required a valid email and had no way to skip;
+- scheduling goes to `create_booking`;
+- reservation goes to `create_reservation`.
+
+A skip also sets `email` and `customer_email` to null in the session. An email carried over from another business's session therefore never reaches this business's booking, reservation or order summary. Before this change, `reuseStoreCustomerEmail` refused such an email, but a skip left it in the session.
+
+A valid email is still saved to the business's customer profile, as before. A returning customer's saved email for the same business is still reused without asking (`reuseStoreCustomerEmail`).
+
+**Copy:** `booking.collect_email`, `ordering.collect_email`, `booking.invalid_email` and `ordering.invalid_email` are rewritten in en, pcm, yo, ig, ha, tw, fr and es. Each language names its own Skip button title. Reservation used hard-coded English; it now uses the same `booking.*` copy.
+
+**Files:**
+- `lib/bot/flows/ordering.flow.ts`, `scheduling.flow.ts`, `reservation.flow.ts` (`collect_email` prompt and validate);
+- `lib/bot/flows/flow-localization.ts` (copy);
+- `lib/bot/__tests__/bot-latency-batch1.golden.json` (recorded booking prompt);
+- tests: new `lib/__tests__/email-optional-skip.test.ts`, plus case 1D in `lib/__tests__/phase-2d-stage3-runtime.test.ts`.
+
+**Affects:**
+- Customer email is optional for every bot checkout, and payments do not need it. The ordering checkout never passes the email to a provider. Paystack and Stripe use the internal phone alias, Flutterwave uses its phone-based fallback, and Square omits `buyer_email`.
+- Every downstream customer-email send already checks for an address:
+  - the direct-transfer order email (`customer_order_email`, via `findCustomerEmail`);
+  - the booking confirmation email (`guest_email`);
+  - `sendOrEmail`;
+  - the order summary line.
+- Owner notifications go to the owner's email, not the customer's.
+- No money routing, fee or custody change.
+
+**What could break:**
+- A customer who skips gets no confirmation email, only WhatsApp, as intended.
+- A customer who types a translated word for "skip" instead of tapping the button gets the "not a valid email" reply with the Skip button again.
+
+## 2026-11-25 — Reset per-booking question state between bookings
+
+**What changed:** The answers a customer gives to a business's pre-booking questions, and the bot's position in those questions, now belong to one booking only. They are cleared whenever a new booking starts in the same chat:
+- on every capability selection or switch, including picking the same capability again (`clearStaleCapabilityState`);
+- when the capability menu auto-selects a business's only capability;
+- when the saved-card "Menu" button returns the customer to the capability menu.
+
+Before this, a new booking in the same session could skip the questions and be saved with the earlier booking's answers in `bookings.metadata.custom_answers`.
+
+**Files:** `lib/bot/flows/shared/capability-transition.ts` (new `clearPreBookingQuestionState`, called from `clearStaleCapabilityState`), `lib/bot/flows/capability-selection.flow.ts` (single-capability auto-select), `lib/bot/bot.service.ts` (saved-card Menu), new test `lib/bot/__tests__/pbq-session-reset.test.ts`.
+
+**Affects:** The scheduling flow's `pre_booking_questions` step (session keys `_pbq_answers`, `_pbq_index`) and the answers saved on new bookings. No other session keys and no other flows are touched. Within one booking, the answers are kept exactly as before.
+
+**What could break:** A customer who starts a new booking is asked the business's questions again, as intended. Any future path that returns to an earlier booking step through the capability menu would also start the questions again.
+
+## 2026-11-24 — Big shop catalogs no longer break the WhatsApp order menu, and every product can be reached
+
+**What changed:** WhatsApp lists allow at most 10 rows in total. A shop with more than 10 products in several categories (staging: Simi Scents, 22 products) got a 17-row list, and Meta refused it (131009, Sentry JAVASCRIPT-NEXTJS-B/C). Products past the 10th in one category could never be reached. Owner decision 2026-11-24: keep all 22 products, fix the bug.
+- Opening the shop: when the catalog has more than 10 products in more than one category, the bot shows the category list first, the same list as "browse by category" mode. With one category, products come in pages with a "More Options →" row and a "← Previous" row. These reuse the existing `nav.more_options` / `nav.previous_page` copy that the main menu pages already use.
+- Inside a category: every product is now listed through pages. Before, only the first 9 were listed. "Back to categories" stays at the top of every page.
+- More than 10 categories: the category list is paged the same way.
+- "Add more items or checkout" after adding to the cart, and the cart list: Checkout stays at the top of every page. Up to 9 products are listed beside it, the same as before. A bigger catalog lists its categories (several categories) or pages its products (one category).
+- Products with no category, listed under "Menu", now open correctly from the category list. Before, tapping "Menu" showed nothing, because the bot searched for products whose category is literally "Menu".
+- Backstop in the Meta sender: a list that still has more than 10 rows, or duplicate row ids, is cut to fit and logged as an error, so Meta no longer refuses it. Paging is the fix. The backstop only catches a future caller that forgets to page.
+
+**Files:** `lib/bot/flows/shared/list-pages.ts` (new paging helper), `lib/bot/flows/ordering.flow.ts` (`browse_catalog`, `browse_category_items`, `add_to_cart`, `continue_or_checkout`), `lib/channels/meta-cloud.ts` (`sendList` backstop), `lib/bot/flows/__tests__/ordering-list-limits.test.ts` (new).
+
+**Affects:** The ordering bot for shops with more than 10 products in a list. Shops with 9 or fewer products see exactly the same lists as before. At exactly 10 products, three lists change:
+- A category with exactly 10 products now shows 8 plus "More". Before, it listed 9 and hid the 10th.
+- With one category, the "add more items or checkout" list and the cart list now show Checkout, 8 products and "More". Before, they showed Checkout and 9 products, and the 10th was hidden.
+- With several categories, those two lists now show Checkout and the categories. Before, they had 11 rows, which Meta refused.
+
+The first list of a 10-product shop with several categories is still the plain list of products, as before. Browse-by-category mode after adding to the cart still uses its two buttons. No change to the cart, prices, checkout or payment.
+
+**What could break:** Known limit, not changed: the shop and cart lists read a shop's first 100 products, as before. A shop with more than 100 products cannot reach the rest from those lists. The category view filters by category in the database, so it reads up to 100 products per category. New session keys `_browse_page`, `_category_page` and `_cart_page` hold the page numbers. A page number past the end shows the last page. Tapping a "More" row from an older list moves the current list one page on, which is harmless. Not changed: variant and add-on lists with more than 10 options. They never exceed 10 rows, but options past the 10th are still hidden, as before.
+
+## 2026-11-23 — Upload this week's menu (weekly menus, part 2)
+
+- **Owner decisions 2026-11-23.** A food vendor photographs this week's menu, Ace reads the dishes and their days, she reviews them and saves once. Menu photo reads have their own daily limit per business (Free 1, Pro 5, Premium 10; the feature trial uses Premium), separate from the Ace setup allowance, resetting at midnight in the business's timezone. Every dish saves as a menu item (product). Saving a new weekly menu hides the previous weekly-menu dishes from customers (not deleted); everyday items are untouched.
+- **Change:**
+  - Migration `supabase/migrations/556_weekly_menu_upload.sql`: `products.weekly_menu_week` (Monday of the week a weekly-menu save put the dish on; NULL = ordinary item; CHECK Monday; partial index); `menu_photo_reads` table (RLS on, service_role only); `consume_menu_photo_read` (atomic count-or-refuse against the day's limit) and `save_weekly_menu` (one transaction, one save at a time per business: brings back an earlier weekly dish with the same name or adds a new one, skips names that are ordinary items, gives every dish this week's Mon–Sun dates and its days, then sets `is_active = false` on every other weekly-menu dish). Both SECURITY INVOKER, `search_path = ''`, EXECUTE for service_role only.
+  - `lib/ai-setup/image-catalog.ts`: new Ace image mode `weekly_menu` (prompt asks for each dish's weekdays, never guessed; every item is a product; `parseWeekdays`). The `menu` and `product_photo` modes are unchanged.
+  - `app/api/ai-setup/parse-image/route.ts`: in `weekly_menu` mode the read counts against the daily menu read limit (`consume_menu_photo_read`) instead of the Ace setup allowance, and the reply includes `reads_left`. Same pinned model, 4MB cap, image checks and 10/hour rate limit. Other modes unchanged.
+  - `lib/products/weekly-menu.ts` (limits, "today" for the business, save validation) and `app/api/products/weekly-menu/route.ts` (GET reads left + this week's dates; POST saves the confirmed dishes).
+  - Dashboard: "Upload this week's menu" button on Products (`ProductList.tsx`) opens `WeeklyMenuUpload.tsx`: "N of M menu reads left today", "upload again tomorrow" when used up (upgrade hint on Free), review grouped by day with name / price / day chips / remove / "+ Add a dish", a missing price blocks Save, one "Save menu". `page.tsx`: saving an item as every day with no dates clears `weekly_menu_week`, so later weekly saves leave it alone.
+- **Tests:** `lib/__tests__/weekly-menu-upload-556.test.ts` (route handlers, Lagos midnight, tier limits incl. trial, Setup Guide mode unchanged, save validation), `lib/__tests__/weekly-menu-upload-556-form.test.tsx` (rendered screen), `lib/__tests__/weekly-menu-upload-556.pg.test.ts` (real PostgreSQL: ACLs, limit incl. 12 concurrent reads, save / bring back / skip / hide / same-week replace / atomic refusal / tenant scope / idempotent re-apply).
+- **Could break:** M556 must be applied (after M555) before this code is deployed; without it the upload screen cannot load reads and the product save fails on `weekly_menu_week`. A read is counted once the photo passes the checks, even if Ace then fails or finds nothing (same rule as Ace setup). Dishes always get this week's dates (Mon–Sun), so a menu saved on Sunday only shows on Sunday. An ordinary item with the same name as a dish (even one switched off or limited to some days) is skipped, not changed; the screen names it and says to edit that item. A hidden dish brought back by hand needs new dates in its product form (or comes back automatically when a later weekly menu lists it).
+
+## 2026-11-23 — Menu items on sale only on certain days (weekly menus, part 1)
+
+- **Owner decision 2026-11-23 ("build it").** A food vendor sells standard items every day plus a weekly menu with different dishes per weekday. Customers must only see today's dishes plus the standard items.
+- **Change:**
+  - Migration `supabase/migrations/555_product_day_availability.sql` (+ catalog delta): `products.available_days` (ISO weekdays 1 = Mon … 7 = Sun; NULL/empty = every day), `available_from` / `available_until` (dates; NULL = no limit), CHECKs for days 1..7 and from ≤ until. No grant, RLS, policy or trigger change. Existing items get NULL = every day, so they behave exactly as before.
+  - `lib/products/availability.ts` (pure rules, labels, save normalisation) and `lib/products/availability-today.ts` ("today" in the business timezone: `businesses.timezone` when it fits the country, else the country default; NG = Africa/Lagos). The business is looked up only when an item has a limit, so menus without limits make no extra query.
+  - Customer-facing filtering: bot ordering lists (`browse_catalog`, `browse_category_items`, both all-at-once lists in `lib/bot/flows/ordering.flow.ts`), smart product matching (`lib/bot/smart-intent.ts`), the AI business knowledge menu (`lib/bot/business-knowledge.ts`), the "Order" option in the capability menu (`lib/bot/flows/capability-selection.flow.ts`, now hidden when nothing is on sale today), "reorder" (`lib/bot/handlers/global-queries.ts`, a dish not on sale today counts as unavailable), and WhatsApp catalog sync (`app/api/catalog/sync`, `app/api/cron/catalog-sync`: items not on sale today are synced as out of stock).
+  - Not filtered, on purpose: checkout (`review_order_summary`) does not re-check days, so an order started before midnight still completes; selecting an item by its list button; Custom Flow product sources (the same function serves the merchant's flow editor and readiness check).
+  - Dashboard: product form gets "Days available" chips (Every day, Mon–Sun) and optional From/Until dates (`app/dashboard/products/components/AvailabilityFields.tsx`, `ProductForm.tsx`, `page.tsx`); the product list shows a small label such as "Mon, Tue" or "this week" (`ProductList.tsx`). Merchants still see every item.
+- **Tests:** `lib/__tests__/weekly-menu-availability-555.test.ts` (rules, Lagos midnight boundary, ordering lists, category top-10, checkout keeps a rolled-over cart item, capability menu, smart matching), `lib/__tests__/product-availability-form-555.test.tsx` (rendered form), `lib/__tests__/product-day-availability-555.pg.test.ts` (real PostgreSQL).
+- **Could break:** the app reads and writes the new columns, so M555 must be applied before this code is deployed; without it product lists and the product save fail. A US/CA business whose stored timezone does not fit its country uses America/New_York / America/Toronto for "today". The WhatsApp catalog cron runs every 6 hours (00:30 UTC first), so the catalog can show yesterday's dishes for up to ~1.5 hours after Lagos midnight; an order placed from the native WhatsApp catalog cart (`create_catalog_order_atomic`) is not checked against the days, so in that window yesterday's dish can still be ordered there. The Order option checks at most 500 active products.
+
+## 2026-11-23 — Table minimum spend and bottle packages, part 1 (M557 + Seating form)
+
+- **Owner decision 2026-11-23 ("go").** Nightclubs sell VIP tables with a minimum spend and bottle packages. Each table can now have an optional minimum spend, up to 9 bottle packages (name, what's included, price), and a choice of what the customer pays now: deposit only (as today) or pay in full now (the package price, or the minimum spend if no package).
+- **Change:**
+  - Migration `supabase/migrations/557_table_minimum_spend_packages.sql`:
+    - `seating_resources` gains `minimum_spend`, `payment_mode` and `packages`, plus CHECKs and the trigger `private.seating_packages_valid` (SECURITY INVOKER).
+    - `book_table_atomic` is re-created with four optional parameters. The old 18-argument signature is dropped and EXECUTE stays service_role only.
+    - The function works out the amount to pay now from the locked table row. It saves that amount for every caller that passes an expected amount or a package, and refuses changed terms (`deposit_changed`) or another table's package (`package_unavailable`).
+    - The booking stores the offer in `bookings.metadata.table_offer`.
+    - No RLS, policy or grant change.
+  - `app/dashboard/seating/page.tsx`:
+    - The Seating form gets a "Minimum spend & bottle packages (optional)" section and the "What the customer pays now" choice. "Pay in full now" is only available once there is a minimum spend or a package.
+    - It warns, without blocking, when a package costs less than the minimum spend.
+    - Each table card shows the minimum spend and the package count.
+  - CI: `.github/workflows/ci.yml` excludes the new real-PostgreSQL test from Main App. The test is required in the P0 disposable-PG job, which enforces zero skips. `docs/MIGRATION_REGISTRY.md` records M557.
+- **Tests:**
+  - `lib/__tests__/table-packages-557.pg.test.ts` (real PostgreSQL) covers:
+    - old and new callers;
+    - every amount rule;
+    - changed terms;
+    - cross-business packages;
+    - retries;
+    - package checks;
+    - final-state grants and RLS;
+    - re-applying the migration.
+  - `lib/__tests__/table-packages-form-557.test.tsx` renders the real Seating form.
+- **Affects:** tables with no minimum spend and no packages book exactly as before: same deposit, total, status and metadata. The WhatsApp customer step comes in part 2 (bot "Choose a package" step, amount and confirmation).
+- **Could break:**
+  - M557 must be applied before this code is deployed. Without it, saving a table fails because the new columns are missing.
+  - Do not release this part without part 2. Until the bot passes the new parameters, `book_table_atomic` refuses (fails closed) any table set to "pay in full now" for a customer, because the old bot would charge only the deposit. Deposit-only tables with packages still book, but the customer is not yet asked for a package.
+  - Release tooling records `book_table_atomic` by its full signature (`scripts/full-release-catalog-contracts.json`, release-v3 lock catalogs). The signature change shows up as one function dropped and one added in the catalog delta.
+
+## 2026-11-23 — Table minimum spend and bottle packages, part 2 (WhatsApp step, amount, confirmations, dashboard)
+
+- **Owner decision 2026-11-23 ("go").** Customers book a VIP table in this order: table, date, time, party size, then a new "Choose a package" step, then pay the deposit or the full amount. The confirmation names the package, and the venue sees it on the booking. Q1–Q4 use the coordinator-recommended defaults, which the Owner accepted by deferral.
+- **Change:**
+  - `lib/bot/flows/table-reservation.flow.ts`:
+    - Reads `minimum_spend`, `payment_mode` and `packages` (M557, part 1).
+    - The table list row adds "₦X minimum spend" when the table has one.
+    - The offer is kept in the session.
+  - `lib/bot/flows/shared/table-offer.ts` (new): the rules for the amount to pay now, plus the package and minimum-spend lines. The amount follows M557's `book_table_atomic`:
+    - pay in full: the package price, else the minimum spend, else the deposit;
+    - deposit only: the deposit.
+  - `lib/bot/flows/scheduling.flow.ts`:
+    - New step `select_table_package`, between party size and guest names. It lists up to 9 packages with their prices, then "No package", described as "Minimum spend ₦X" or "Just the table". It is skipped for other bookings and for tables without packages.
+    - The summary, the payment messages ("Payment" rather than "Deposit" when paying in full) and the instant confirmation name the package, the minimum spend and "The rest is paid at the venue".
+    - `create_booking` passes the package and the expected amount, minimum spend and package price to `book_table_atomic`. A `package_unavailable` refusal gets the existing "terms have been updated" message.
+  - `lib/payments/send-confirmation.ts`: the paid confirmation of a table booking adds the package and minimum-spend lines from `bookings.metadata.table_offer`. The amount, fee, custody and delivery code are unchanged.
+  - `app/dashboard/reservations/page.tsx`: the booking details show a "Package" panel (package, what's included, minimum spend, paid in full or deposit). `metadata` is added to the bookings query.
+  - `lib/bot/flows/shared/capability-transition.ts`: leaving a table reservation clears the new session keys.
+- **Tests:**
+  - `lib/__tests__/table-packages-bot-557.test.ts`:
+    - the list row;
+    - the step order, skips, list and WhatsApp limits;
+    - every amount combination;
+    - refused packages;
+    - the summary;
+    - `create_booking` RPC terms, payment amount, message wording, instant confirmation and changed terms;
+    - helpers and session clean-up.
+  - `lib/payments/__tests__/table-package-confirmation-557.test.ts`: runs the real `sendProactiveConfirmation` and captures the WhatsApp text.
+  - `lib/__tests__/table-reservation-730-dashboard.test.tsx`: one new rendered case for the Package panel.
+- **Affects:**
+  - Tables without a minimum spend or packages book with the same amount and messages as before. They now also pass `p_expected_payable` (equal to the deposit) and NULL package terms.
+  - The payment pipeline is unchanged. The amount charged is the one `book_table_atomic` commits, so the Waaiio fee, both custody routes and refunds (on `total_amount`, the amount paid) apply to it as to any booking payment.
+- **Could break:**
+  - Needs M557 (part 1) applied first, and must ship with part 1.
+  - Before paying a booking it already created (payment retry), the bot re-reads the committed amount and package for tables with an offer. If they don't match the current choice, it charges nothing and asks the customer to contact the business.
+  - A customer who goes back and picks another package after the booking was created gets that message. Their own pending booking holds the table until it expires, as with any other change of selection.
+  - The package list is read from the table when the customer picks it. If the venue changes a price before the customer pays, the booking is refused with "terms have been updated".
+
+## 2026-11-23 — Owners now see customers' pre-booking answers; optional questions get a Skip button
+
+**What changed:** Answers to the business's own pre-booking questions (Settings → Business, saved in `bookings.metadata.custom_answers`) were stored but never shown anywhere. They now appear as "Question: Answer" lines:
+- in the booking detail panel on the Bookings page and in the Calendar booking details, next to Special Requests;
+- as a "Pre-booking Answers" column in the Bookings CSV export;
+- in the owner's new-booking email (escaped) and WhatsApp alert (each answer capped at 300 characters), for bookings confirmed in the bot without a deposit. Bookings with a deposit notify the owner later from the payment confirmation (`lib/payments/send-confirmation.ts`), which this change does not touch, so those alerts do not carry the answers yet; the dashboard still shows them.
+Labels come from the business's current questions, matched by id. An answer to a question that was since deleted keeps the label "Earlier question" and is never dropped.
+In the bot, an optional question now shows a "Skip" reply button (the existing localized `booking.skip` title) instead of the "_Type *skip*_" hint; typing "skip" still works and a skipped question still stores nothing. A required question can no longer be passed by typing "skip" (it gets the same "Please answer this question to continue." as an empty reply). A question longer than a WhatsApp button body allows (1024 characters) keeps the old text hint.
+How answers are stored is unchanged.
+
+**Files:** `lib/bookings/pre-booking-answers.ts` (new shared labelling helper), `components/dashboard/PreBookingAnswers.tsx` (new), `app/dashboard/reservations/page.tsx`, `app/dashboard/calendar/page.tsx`, `lib/bot/flows/scheduling.flow.ts` (`pre_booking_questions` step and the owner notify call), `lib/bot/flows/shared/notify-owner.ts`, `lib/email/templates.ts` (`newBookingOwnerEmail`). Tests: `lib/bot/flows/__tests__/pre-booking-questions.test.ts`, `lib/__tests__/intake-create-booking-963.test.ts` (create_booking → notifier wiring), `lib/bot/flows/shared/__tests__/notify-owner-pre-booking-answers.test.ts`, `app/dashboard/reservations/__tests__/pre-booking-answers.test.tsx`, `lib/bookings/__tests__/pre-booking-answers.test.ts`.
+
+**Affects:** Scheduling/appointment and table bookings made through the bot; Bookings and Calendar dashboard pages; owner new-booking notifications.
+
+**What could break:** The Bookings and Calendar booking queries now also select `bookings.metadata` (already readable by the owner under existing RLS). A customer who used to type "skip" on a required question must now answer it.
+
+## 2026-11-23 — Admin platform settings save no longer fails on the audit write
+
+- **Owner approved the fix 2026-11-23 ("Yes, fix it").** Saving a non-commercial platform setting on admin-staging (`customer_daily_reply_limit`) showed "Failed to save setting". The value was saved, but the audit row was not written and the route returned 500. The staging log said `invalid input syntax for type uuid: "customer_daily_reply_limit"`.
+- **Cause:** `app/api/admin/platform-settings/route.ts` passed the setting key (text) as `entityId` to `logAdminAudit`. `admin_audit_logs.entity_id` is a UUID column (M010; no later migration changes it).
+- **Change:** PUT, POST and DELETE in that route now record `entity_id` null. The key is still in `details.key`, so the audit row still says which setting changed. This matches `/api/admin/audit`, which keeps non-UUID identifiers in `details`. A failed audit write still fails the request. No migration. The commercial-config routes and `/api/admin/platform-settings/fee-bank` are not changed.
+- **Tests:** `lib/__tests__/platform-settings-audit-entity.test.ts` (real handlers and real `logAdminAudit`; PUT/POST/DELETE succeed with entity_id null and the key in details; a failed audit still returns 500; commercial and fee-bank keys still refused). `lib/__tests__/platform-settings-audit-entity.pg.test.ts` (real PostgreSQL with `admin_audit_logs` from M010 and `platform_settings` from M012 on disk; the old string key is rejected, the new rows are accepted). Both fail on the old code with 500.
+- **Could break:** nothing reads `entity_id` for `entity_type = 'platform_setting'` rows; anyone filtering those rows should use `details->>'key'`.
+
+## 2026-11-23 — Harden party invite RSVP lookup on the public join page
+
+- **Change:** `POST /api/invite-optin` (`app/api/invite-optin/route.ts`, the public join-event page's sign-up) now returns an RSVP link and code only for an invite it creates in that same request.
+  - When the phone is already on the guest list, the response is `{ success, already_invited, whatsapp_sent }`. The invite's RSVP link is re-sent only to the phone on the list over WhatsApp, for every RSVP status. Guests who already replied now get it too, so they can change their answer (Owner decision 2026-11-23).
+  - Invite messages are capped at 3 per recipient (phone or email) per event/party per 24 hours, using the shared limiter.
+  - The route's per-address limit is now 5 requests per 10 minutes (was 10 per minute).
+- **Page:** `app/join-event/[id]/page.tsx`. A guest already on the list sees "You're on the list!" and "We've sent your RSVP link to your WhatsApp. Open it there to reply or change your answer.", without RSVP buttons. If the message could not be sent, the page shows "Check your WhatsApp for your RSVP link." instead. New guests see the same screen as before.
+- **Unchanged:** the new-guest path (invite created, WhatsApp/email sent, own RSVP link and WhatsApp button returned), international phone storage and legacy-phone adoption, the host dashboard invite route, and bot RSVP handling.
+- **Tests:**
+  - `lib/__tests__/invite-optin-rsvp-lookup.test.ts` (route: new guest, existing guest for every status, send caps, per-address limit)
+  - `lib/__tests__/join-event-optin-ui.test.tsx` (rendered success screen)
+  - `lib/__tests__/rsvp-whatsapp-delivery.test.ts` (limiter mock updated)
+- **Could break:**
+  - A guest already on the list no longer gets RSVP buttons on the page. After 3 sends in 24 hours they must use the message already in WhatsApp or ask the host.
+  - A shared office or venue network signing up more than 5 guests in 10 minutes from one address gets "Too many requests" for a few minutes.
+  - When the shared limiter (Upstash) is not configured, the send cap is per server instance.
+
+## 2026-11-23 — CI: give `next build` a 6 GB heap so the type check stops running out of memory
+
+- **Why:** push-to-main CI failed on `5e861ab74` (run 45213753537) and `e5e733da1` (run 45217418097), and PR #1147 failed the same way on `294d267` (run 45238128876) after passing on the same SHA (run 45234963610). In every failure all tests passed, then `npx next build` compiled fine and died in "Linting and checking validity of types": `Mark-Compact (reduce) 4075 -> 4053 MB … FATAL ERROR: Ineffective mark-compacts near heap limit … JavaScript heap out of memory`, then `Next.js build worker exited with code: null and signal: SIGABRT`. Passing and failing runs use the same runner image (`ubuntu-26.04`, 20261116.202.1), so the app's type check now needs about the 4096 MB cap and tips over it on some runs. Not a code error.
+- **Change:** `.github/workflows/ci.yml` — `NODE_OPTIONS: --max-old-space-size=4096` → `6144` on both `npx next build` steps (Main App "Build", Playwright "Build application"). No job, step, check or test is removed, skipped or weakened. GitHub's standard Linux runner for public repositories has 16 GB of RAM, so 6 GB of heap leaves room for the rest of the job.
+- **Affects:** CI only. No app code, Vercel build or production behaviour changes.
+- **Could break:** nothing expected; if the type check keeps growing it could reach the new cap later, and the same OOM line would show it. `scripts/reduced-release-gate.mjs` still runs its build with 4096 and is not changed here.
+
+## 2026-11-20 — "My bookings" after a finished payment opens your history, not the business picker
+
+**What changed:** Owner bug 2026-11-20 (staging, TestBiz saved-card booking). After payment the chat closes, and the "My bookings / My tickets / My orders / My giving" next-steps button then sent the customer to the past-business picker and then "no business found". The button now names its business and the list it opens (`pc_history:<bookings|orders|giving>:<businessId>`), following the View Options pattern from 2026-11-18. When it's tapped with no chat open, the business is checked against this number's own past businesses, and the reply is sent as that business. The existing typed "my bookings" / "my orders" / "my giving" view then opens, looked up from this number's own profile and never from the button. A business this customer never used, or an older bare `pc_history` button, still goes to the picker, as before.
+
+**Files:** `lib/bot/flows/shared/navigation.ts` (`historyPostback`, parser), `lib/bot/flows/executor.ts` (button ids), `lib/bot/bot.service.ts` (`resumeStaleNextSteps` and its two call sites), tests `lib/__tests__/stale-next-steps-button.test.ts` and `lib/__tests__/updates-optin-executor-menu.test.ts`.
+
+**Affects:** Only the "My …" next-steps button. With a chat still open, the id is reduced to `pc_history` and the in-chat handler runs unchanged. View Options, Book again and Done are unchanged.
+
+**What could break:** Anything that compares this button's id with the literal `pc_history` before `parseViewOptionsPostback` runs.
+
+**Known gap (not fixed here):** On the shared number, typing "my bookings" / "my orders" with no chat open still sends nothing, because no business is bound to the reply and the send guard refuses it.
+
+## 2026-11-20 — Bookings cancellation test no longer fails on its fixture date
+
+**What changed:** `app/dashboard/reservations/__tests__/cancellation.test.tsx` used a fixed booking date of 2026-11-20. On that day the Bookings page correctly lists the booking twice, once in "Today's Schedule" and once in the table, so `getByText('Guest one')` found two elements and all 5 tests failed on every branch, main included. The fixture dates are now 30 and 31 days after the current date. Test-only change: no app code.
+
+**Files:** `app/dashboard/reservations/__tests__/cancellation.test.tsx`.
+
+**Affects:** CI "Main App (lint, test, build)" on 2026-11-20. It unblocks #1144.
+
+**What could break:** Nothing in the app. The test now depends on the system clock, but it can never land on today.
+
+## 2026-11-19 — Modern rounded QR codes everywhere (Owner request)
+
+- **Change:** every QR code Waaiio draws now has the look the Owner asked for. Modules are rounded and join into smooth shapes, the finder "eyes" are rounded, and thin corner brackets sit outside the quiet zone. The encoded content of every QR is byte-for-byte unchanged.
+- **One renderer:**
+  - `shared/styled-qr.ts` turns a QR matrix into SVG/canvas geometry and has no imports.
+  - `lib/qr/styled-qr.ts` encodes with the existing `qrcode` package (browser, Node, edge).
+  - `lib/qr/styled-qr-png.ts` makes server PNGs (sharp).
+  - `components/ui/StyledQRCode.tsx` is the main-app component, and `admin/src/components/StyledQRCode.tsx` is the admin copy (admin now depends on `qrcode` 1.5.4).
+- **Replaced:**
+  - dashboard home, events, giving, QR page (plain code and poster preview), scan-to-pay, waivers, contracts, parties, keyword campaigns, property check-in;
+  - onboarding success, the merchant alert confirmation, the launch page and the site announcement modal;
+  - ticket PDF, contract PDF and signature page, and the ticket share image;
+  - admin Platform Campaigns and WhatsApp Assistance.
+- **Scannability rules:**
+  - error correction stays at each page's level (M or H, never lower);
+  - the quiet zone is at least 4 modules;
+  - downloads are print resolution: 1024px PNG (1200px for scan-to-pay and waivers, up from 600, and up from 120–512px elsewhere).
+- **Ticket share image (`app/api/tickets/image/route.tsx`):** the QR is now drawn locally. Before, it came from `api.qrserver.com`, so the ticket code no longer goes to a third party.
+- **Layout:** the keyword-campaign thumbnail grows from 56px plus 4px padding to 72px with no padding (+8px), so its long link still scans on 2× screens. The ticket PDF and ticket image QR now fill their white box, which is the same size as before.
+- **Tests:**
+  - `lib/qr/__tests__/styled-qr-decode.test.ts` renders every page's payload shape, level and size, every style variant and the PDF/PNG/data-URL outputs, then decodes each with jsQR and with the dashboard scanner's zxing build, asserting the exact string;
+  - `components/ui/__tests__/StyledQRCode*.test.tsx` decodes the real React markup and checks the canvas contract;
+  - `admin/src/__tests__/styled-qr-code.test.tsx` checks the admin copy draws the same geometry.
+  - Tests that mocked `qrcode.react` or checked its import were updated.
+  - `jsqr` 1.4.0 was added as a dev dependency.
+- **Could break:**
+  - At the same on-screen size the code itself is a little smaller, because the quiet zone and frame are now drawn inside the box. The smallest dashboard thumbnails are only scannable on 2× (retina/phone) screens, as before.
+  - `qrcode.react` is no longer used by any page but is still installed (removal left for later).
+
+## 2026-11-19 — Release gate: measured corrections for M547/M549 table permissions
+
+- **What changed:** The Release V3 gate can now accept a reviewed, measured correction for one catalog object in one environment. A correction applies only while its migration is admitted, and only if the gate's prediction still equals the recorded value. `lock.json` records 2 corrections for production and 3 for staging (`admin_role_permissions`, `business_bank_accounts`, plus staging `customer_suspensions`), with the measured catalog aggregates. Owner decision 2026-11-19 (option A), after prepare run 44537217990 stopped.
+- **Files:** `scripts/release-v3/admission.mjs`, `scripts/release-v3/lock.json`, `scripts/__tests__/release-v3-admission.test.ts`, `docs/RELEASE_V3_GATE.md`.
+- **What it affects:** Only Release V3 prepare and deploy database admission. No app code, migration or database change.
+- **What could break:** A wrong correction would make prepare stop (fail closed), never pass silently. Every other object still has to match exactly. A future lock re-bootstrap must remove these entries; a stale entry stops the gate.
+
+## 2026-11-19 — Faster bot replies, Batch 1: fewer repeated lookups, same replies
+
+- **Why:** the Owner asked for any seconds or milliseconds that can be saved per bot step (2026-11-19). Staging measurements showed:
+  - Vercel (iad1) and Supabase (us-east-1) are already in the same region;
+  - every bot query runs in 0.1–4 ms inside the database;
+  - the time goes on the number of sequential calls, about 40 ms each;
+  - one real message made 43 calls in a row, several of them repeats.
+  Batch 1 was approved by the Owner as "same bot replies".
+- **What changed:**
+  - `lib/bot/bot.service.ts`:
+    - removed the `businesses.whatsapp_phone_number_id` lookup. That column does not exist on staging or production (checked 2026-11-19), so the lookup always failed and found nothing.
+    - the suspension check is skipped when the webhook already ran it for this message (`markSuspensionGated()`). Other entries still check.
+    - a number tap reuses the pending-STOP session read instead of repeating the identical query.
+    - the business's wording overrides start loading as soon as the business is known.
+  - `lib/bot/ai-config-reader.ts` (new), plus `bot.service.ts`, `flows/executor.ts` and `canonical-understanding.ts`: `ai_conversation_config` (languages and conversation config) is read at most once per business per message instead of up to five times. The executor's language read now runs alongside its other start-up checks.
+  - `app/api/webhook/meta-cloud/route.ts`: tells the bot the suspension gate already ran.
+  - `lib/bot/translate.ts`:
+    - the translation feature flag (a remote PostHog call) is checked only for text that may actually be translated, i.e. after the short-text and nothing-to-translate skips.
+    - a "yes" answer for a language is reused for 60 seconds. A "no" is not reused, because the flag client also returns "no" when PostHog fails.
+  - `lib/bot/outbound-localizer.ts`: the parts of one list or buttons message are translated together instead of one after another. The same text appearing twice in one message is translated once, so both places read the same.
+  - `lib/bot/flows/scheduling.flow.ts`:
+    - the time list's independent reads run together;
+    - class "spots left" counts run together;
+    - `select_service`'s prompt reuses the services list its `skipIf` read in the same step.
+- **Measured** (old vs new code, real `BotService.handleMessage`, 40 ms per database call, median of 3 runs, WhatsApp send excluded):
+
+  | Message | Old | New | Calls (old → new) |
+  |---|---|---|---|
+  | Menu tap | 944 ms | 801 ms | 26 → 24 |
+  | Number tap | 836 ms | 678 ms | 25 → 22 |
+  | Typed answer | 829 ms | 748 ms | 25 → 24 |
+  | Free text | 859 ms | 733 ms | 26 → 24 |
+  | Shared number | 1173 ms | 1081 ms | 34 → 32 |
+
+  Translated (non-English) messages also save one remote flag call per string, and a list's four main parts no longer wait for each other.
+- **Affects:** the bot's per-message lookups and outbound translation. Replies, flows, payments, consent, billing and sending are unchanged. Every scenario's replies equal those recorded from the old code (`lib/bot/__tests__/bot-latency-batch1.golden.json`, recorded at 6a94fabc8).
+- **Could break:**
+  - the suspension status is now read once per webhook message instead of twice. If that one read fails, the message goes through, as #1103 designed (fail-open); before, a second read could still have blocked it;
+  - turning the translation flag off now takes effect within 60 seconds instead of immediately;
+  - a business's language settings changed in the middle of handling one message are picked up on the next message.
+- **Tests:**
+  - New: `lib/bot/__tests__/bot-latency-batch1.test.ts`, `lib/bot/__tests__/bot-latency-batch1-botservice.test.ts`.
+  - `acc-180-promo-behavioral`, `s1-botservice-real-handleMessage` and `stale-null-session` used to fake the missing column. They now follow production: the webhook supplies the business, or bot-code detection returns an exact match. The ACC-180 dedicated-number test now asserts the lookup is never made.
+  - The webhook tests' BotService mocks gained `markSuspensionGated`.
+
 ## 2026-11-19 — Messaging config save keeps currencies with no listed country
 
 - **Problem:** in admin Countries → Messaging Financial Controls, **Save Messaging Config** failed with "GHS: Spend Cap is required…" when the saved config still held a currency (here GHS) whose market is no longer in the country list. The form only builds rows for currencies of listed countries, so that currency was missing from the payload and the dropped-currency guard refused the save. This blocked setting the Service Replies Rate to 0.

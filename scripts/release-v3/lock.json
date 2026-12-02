@@ -47,6 +47,27 @@
     "migration": "549_admin_access_tightening",
     "predicted_sha256": "b87a8bf767b1806fc9e403dd54412077f562c402a47d51526635d3dacb131738",
     "reason": "M549 revokes and grants on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment), so the live result differs from the reviewed prediction. Measured read-only 2026-11-19 after M547-M554; Owner decision 2026-11-19 (option A)."
+   },
+   {
+    "identity": "table:public.growth_pricing",
+    "measured_sha256": "c092d308366f46eefd089b6a3a8a77a00527482bedbe0d3dde9606481e29c738",
+    "migration": "558_growth_pricing_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M558 revokes and grants on tables whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment), so the live result differs from the reviewed prediction (same cause as M549). Measured read-only 2026-11-27 after M558-M559."
+   },
+   {
+    "identity": "table:public.keyword_campaign_responses",
+    "measured_sha256": "c092d308366f46eefd089b6a3a8a77a00527482bedbe0d3dde9606481e29c738",
+    "migration": "558_growth_pricing_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M558 revokes and grants on tables whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment), so the live result differs from the reviewed prediction (same cause as M549). Measured read-only 2026-11-27 after M558-M559."
+   },
+   {
+    "identity": "table:public.customer_subscriptions",
+    "measured_sha256": "c9d17c4ef2c9db5c628c71ea497b4386cf2abc4e093cb1910ba5e24b1bd7d5f6",
+    "migration": "566_recurring_record_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M566 revokes writes and keeps SELECT on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment; same cause as M549 and M558). Production keeps SELECT and MAINTAIN for anon and authenticated, under RLS, and every right for the server role. Measured read-only 2026-12-01 after M564-M566."
    }
   ],
   "staging": [
@@ -70,6 +91,55 @@
     "migration": "547_customer_suspensions",
     "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
     "reason": "M547 revokes only client roles; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction. Measured read-only 2026-11-19; Owner decision 2026-11-19 (option A)."
+   },
+   {
+    "identity": "table:public.menu_photo_reads",
+    "measured_sha256": "f2fe515ce7cb36576c0b89be5cb24ceaab7d8875f00cfe8dd3cab3149c1d08de",
+    "migration": "556_weekly_menu_upload",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M556 revokes only client roles; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547). Measured read-only 2026-11-26."
+   },
+   {
+    "identity": "table:public.growth_pricing",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "558_growth_pricing_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M558 revokes and grants on tables whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment), so the live result differs from the reviewed prediction (same cause as M549). Measured read-only 2026-11-27 after M558-M559."
+   },
+   {
+    "identity": "table:public.keyword_campaign_responses",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "558_growth_pricing_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M558 revokes and grants on tables whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment), so the live result differs from the reviewed prediction (same cause as M549). Measured read-only 2026-11-27 after M558-M559."
+   },
+   {
+    "identity": "table:public.customer_email_blocks",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "559_customer_email_blocks",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M559 revokes only client roles; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547). Measured read-only 2026-11-27."
+   },
+   {
+    "identity": "table:public.merchant_alert_agreements",
+    "measured_sha256": "9336a00bf165a649fce5f8f405e38dbd2e4fa55e18aec2fdd376337d4d37b413",
+    "migration": "562_merchant_alert_agreements",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M562/M563 revoke only client roles and grant the server role SELECT, INSERT, UPDATE; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547/M559). Measured read-only 2026-11-29 after M562-M563."
+   },
+   {
+    "identity": "table:public.merchant_alert_settings",
+    "measured_sha256": "9336a00bf165a649fce5f8f405e38dbd2e4fa55e18aec2fdd376337d4d37b413",
+    "migration": "563_merchant_alerts_pause_all",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M562/M563 revoke only client roles and grant the server role SELECT, INSERT, UPDATE; staging's default grants for the server role differ from production's, which the replay models, so staging's result differs from the reviewed prediction (same cause as M547/M559). Measured read-only 2026-11-29 after M562-M563."
+   },
+   {
+    "identity": "table:public.customer_subscriptions",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "566_recurring_record_service_role_writes",
+    "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "reason": "M566 revokes writes and keeps SELECT on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment; same cause as M549 and M558). Staging keeps SELECT for authenticated, under RLS, and SELECT, INSERT, UPDATE, DELETE for the server role. Measured read-only 2026-12-01 after M564-M566."
    }
   ]
  },
@@ -133,6 +203,58 @@
     "through": "554_paystack_plan_expiry_authority"
    }
   },
+  "measured_corrections_2026_11_26": {
+   "method": "read-only catalog-v3.sql aggregate via the Supabase connector as postgres; staging after M555-M557, production after M554 (M555-M557 not yet applied there)",
+   "production": {
+    "count": 7184,
+    "sha256": "370dce7176b029b543bf3f9884ce5c17ca039efb39c215dcd1a88fc818c869bb",
+    "through": "554_paystack_plan_expiry_authority"
+   },
+   "staging": {
+    "count": 7231,
+    "sha256": "4b83d3ac8b83bfef9fecaf3a0f39e1ddc70773ab5154c17f19e6d3c8194803b0",
+    "through": "557_table_minimum_spend_packages"
+   }
+  },
+  "measured_corrections_2026_11_27": {
+   "method": "read-only catalog-v3.sql aggregate via the Supabase connector as postgres, after M558-M559 were applied to both environments",
+   "production": {
+    "count": 7231,
+    "sha256": "32486490fa25e96860a1e54631a4c81792a8417491515a034a6d8e05e550e6d6",
+    "through": "559_customer_email_blocks"
+   },
+   "staging": {
+    "count": 7252,
+    "sha256": "171bdeb05c64ce27f1b8011cad57d0d58b398619f33c2b9bf1126a088661e1fb",
+    "through": "559_customer_email_blocks"
+   }
+  },
+  "measured_corrections_2026_11_29": {
+   "method": "read-only catalog-v3.sql aggregate via the Supabase connector as postgres, after M562-M563 were applied to both environments",
+   "production": {
+    "count": 7287,
+    "sha256": "da2f11eebcfae21596f53c75ccb8bf9309c9041c4ae49811ea81f3a05a026949",
+    "through": "563_merchant_alerts_pause_all"
+   },
+   "staging": {
+    "count": 7308,
+    "sha256": "33cca2172f28e4a3f03307cf831ca4a940ed1b519347f6bb90dd3a03922361b7",
+    "through": "563_merchant_alerts_pause_all"
+   }
+  },
+  "measured_corrections_2026_12_01": {
+   "method": "read-only catalog-v3.sql per-type aggregates via the Supabase connector as postgres, after M564-M566 were applied to both environments; every type equals lock + deltas + corrections, and the total is computed from that equal map",
+   "production": {
+    "count": 7395,
+    "sha256": "366da3d0619ee9a0e0eeb9ed29d17ba09e5c905a9b3b9c3939fa7caf66f0f9e7",
+    "through": "566_recurring_record_service_role_writes"
+   },
+   "staging": {
+    "count": 7416,
+    "sha256": "dda447d0b6e1e9a6229cf44ffb52c243b6399d5871672c18fce9fc51f2b9f7f4",
+    "through": "566_recurring_record_service_role_writes"
+   }
+  },
   "method": "authorized Supabase connector, read-only SELECT",
   "staging_813_teardown": {
    "decision": "Owner 2026-11-04: #813 option A (renumber above the lock to 511-513), staging plan S1 (undo and re-apply)",
@@ -193,11 +315,11 @@
   }
  },
  "recertified": {
-  "admin_deployment_sha256": "73dbe116c8dd8e00ee75f76b0e8f99c7af763c61e19113f261d093d59b5308d2",
-  "after_deploy_run": 42136027063,
-  "merchant_deployment_sha256": "bc8a500582053572c39dbbfb411e03ae9a5c7d74f5da28574b8ebb741b287881",
-  "reason": "Owner 2026-11-07: production merchant redeployed by CLI at 466e0691 on 2026-11-06 03:28 UTC (dpl_9jdnT2Lx...) after the Owner changed the Stripe keys; same code as release #4, admin unchanged.",
-  "sha": "466e0691459cef44b104b51f0542da52a402129e"
+  "admin_deployment_sha256": "ac9b0c04dcdac042508ae817a83af39a5ab2280e4d28edc85d082d5fba15728f",
+  "after_deploy_run": 44568946884,
+  "merchant_deployment_sha256": "b35011dd4191cb61cba975a956d5d8b8075ba3ce5d88ff5d7b605f965e54f2bc",
+  "reason": "Owner 2026-11-19: production merchant redeployed at 15d8e3cd (Vercel redeploy, dpl_EGAw1UE9...) after the Owner added the BULKSMS sender env; same code as release deploy run 44568946884, admin unchanged.",
+  "sha": "15d8e3cd6c8d636bffb044a1cb5a924e909577dc"
  },
  "reviewed_prs": {
   "844": "2a91ec57404aac66144ac209da122fdfaaeee883",

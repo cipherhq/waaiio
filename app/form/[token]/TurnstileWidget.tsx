@@ -68,9 +68,11 @@ interface Props {
   onError: () => void;
   /** Bump this number to get a new token (tokens are single-use; the page drops a sent one). */
   resetSignal: number;
+  /** Turnstile action label; defaults to the public form's. */
+  action?: string;
 }
 
-export function TurnstileWidget({ siteKey, onToken, onError, resetSignal }: Props) {
+export function TurnstileWidget({ siteKey, onToken, onError, resetSignal, action = 'form_submit' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetIdRef = useRef<string | null>(null);
   const callbacks = useRef({ onToken, onError });
@@ -88,7 +90,7 @@ export function TurnstileWidget({ siteKey, onToken, onError, resetSignal }: Prop
         if (cancelled || !api || !containerRef.current) return;
         widgetIdRef.current = api.render(containerRef.current, {
           sitekey: siteKey,
-          action: 'form_submit',
+          action,
           appearance: 'interaction-only',
           callback: (token: string) => callbacks.current.onToken(token),
           'expired-callback': () => callbacks.current.onToken(''),
@@ -107,7 +109,7 @@ export function TurnstileWidget({ siteKey, onToken, onError, resetSignal }: Prop
       if (api && widgetIdRef.current) api.remove(widgetIdRef.current);
       widgetIdRef.current = null;
     };
-  }, [siteKey]);
+  }, [siteKey, action]);
 
   useEffect(() => {
     if (resetSignal === 0) return;

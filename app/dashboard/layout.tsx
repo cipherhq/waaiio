@@ -6,6 +6,8 @@ import { DashboardProvider } from '@/components/dashboard/DashboardProvider';
 import { Sidebar } from '@/components/dashboard/Sidebar';
 import { ImpersonationBanner } from '@/components/dashboard/ImpersonationBanner';
 import { AlertBanner } from '@/components/dashboard/AlertBanner';
+import { TwoStepReminder } from '@/components/dashboard/TwoStepReminder';
+import { shouldShowTwoStepReminder } from '@/lib/auth/two-step-reminder';
 import { FloatingHelp } from '@/components/dashboard/FloatingHelp';
 import { Copilot } from '@/components/dashboard/Copilot';
 import { NotificationBell } from '@/components/dashboard/NotificationBell';
@@ -260,6 +262,8 @@ export default async function DashboardLayout({
         <IdleTimeout />
         <main className="flex-1 overflow-y-auto md:ml-64">
           <AlertBanner />
+          {/* #1175 F12: W8, the owner's own session only (never while impersonating). */}
+          {shouldShowTwoStepReminder(user) && <TwoStepReminder />}
           <div id="main-content" className="relative mx-auto max-w-7xl px-4 pt-16 pb-6 md:pt-6 md:pb-6 sm:px-6 lg:px-8 dark:text-gray-100">
             <div className="mb-2 flex h-8 items-center justify-end md:absolute md:right-6 md:top-4 md:mb-0">
               <NotificationBell />

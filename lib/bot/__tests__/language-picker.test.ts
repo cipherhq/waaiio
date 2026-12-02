@@ -169,7 +169,8 @@ function createTableMock(config: {
     // Override insert: it captures the data AND returns a chain whose .select().single()
     // returns a synthetic session object built from the inserted data.
     chain.insert = vi.fn((data: Record<string, unknown>) => {
-      insertTracker.push({ table: 'bot_sessions', data });
+      // A copy: the bot later changes the same object, so a copy shows what was first written.
+      insertTracker.push({ table: 'bot_sessions', data: structuredClone(data) });
       const syntheticSession = {
         id: 'session-new-' + Math.random().toString(36).slice(2, 8),
         ...data,
@@ -492,7 +493,7 @@ describe('Language picker — customer_profiles.preferred_language suppression',
 // ═══════════════════════════════════════════════════════
 
 describe('Language picker — entitlement refusal', () => {
-  it('lang_pick_pcm on free-tier business (no pcm entitlement) sends lang.not_available', async () => {
+  it('lang_pick_pcm on free-tier business (no pcm entitlement) says the business only replies in English', async () => {
     const sender = createCaptureSender();
     // Active session exists (picker was shown), but business is free tier
     const session = {
@@ -523,12 +524,10 @@ describe('Language picker — entitlement refusal', () => {
 
     const msgs = sender.getMessages();
     const textMsgs = msgs.filter(m => m.type === 'text');
-    // Should receive a "not available" refusal
-    const refusalSent = textMsgs.some(m =>
-      m.text?.toLowerCase().includes('not available') ||
-      m.text?.toLowerCase().includes('not yet available'),
-    );
+    // Owner 2026-11-29: a clear notice naming the business, never its plan
+    const refusalSent = textMsgs.some(m => /only replies in English for now\./.test(m.text || ''));
     expect(refusalSent).toBe(true);
+    expect(textMsgs.some(m => /plan|upgrade/i.test(m.text || ''))).toBe(false);
   });
 });
 
@@ -1567,7 +1566,10 @@ describe('Remembered language activation — customer_profiles.preferred_languag
     expect(langActivationCas).toBeUndefined();
   });
 
-  it('CAS failure during saved-language activation: logs warning, greeting still uses saved language', async () => {
+  it('saved language is part of the new session from the start (no separate activation write that could fail)', async () => {
+    // Owner 2026-11-29: the per-business saved pick is read before the session
+    // is created and goes into its first write, so a later CAS conflict can no
+    // longer leave the customer in the wrong language.
     const sender = createCaptureSender();
     const insertTracker: Array<{ table: string; data: Record<string, unknown> }> = [];
     const rpcTracker: Array<{ fn: string; args: Record<string, unknown> }> = [];
@@ -1580,58 +1582,16 @@ describe('Remembered language activation — customer_profiles.preferred_languag
       insertTracker,
       rpcTracker,
     });
-
-    // Override rpc to make the saved-language CAS call fail
-    const originalRpc = supabase.rpc;
-    let savedLangCasHit = false;
-    supabase.rpc = vi.fn((fn: string, args?: Record<string, unknown>) => {
-      rpcTracker.push({ fn, args: args || {} });
-      if (fn === 'get_bot_context') {
-        return originalRpc(fn, args);
-      }
-      if (fn === 'update_session_cas') {
-        // If this is the saved-language activation CAS (has _detected_language=pcm)
-        if ((args as any)?.p_session_data?._detected_language === 'pcm' && !savedLangCasHit) {
-          savedLangCasHit = true;
-          return Promise.resolve({
-            data: { success: false, reason: 'version_conflict' },
-            error: null,
-          });
-        }
-        // All other CAS calls succeed
-        return Promise.resolve({
-          data: { success: true, version: ((args as any)?.p_expected_version || 0) + 1 },
-          error: null,
-        });
-      }
-      return Promise.resolve({ data: null, error: null });
-    });
-
-    // Sentry mock is module-level; check that captureMessage was called
     const Sentry = await import('@sentry/nextjs');
+    vi.mocked(Sentry.captureMessage).mockClear();
 
     const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
     await bot.handleMessage(PHONE, 'Hello', 'text', undefined, BIZ_ID);
 
-    // CAS failed but language should still be set in-memory
-    expect(savedLangCasHit).toBe(true);
-
-    // Sentry.captureMessage should have been called with the warning
-    expect(Sentry.captureMessage).toHaveBeenCalledWith(
-      'Saved-language CAS conflict',
-      expect.objectContaining({ level: 'warning' }),
-    );
-
-    // The greeting should still use the saved language (pcm) in memory
-    // Check session insert — _detected_language should be pcm
     const sessionInsert = insertTracker.find(i => i.table === 'bot_sessions');
-    // The session was created before the CAS call, so _detected_language
-    // is set in-memory by the code. Check the CAS call args had it.
-    const langCasCall = rpcTracker.find(
-      r => r.fn === 'update_session_cas' &&
-        (r.args as any)?.p_session_data?._detected_language === 'pcm',
-    );
-    expect(langCasCall).toBeDefined();
+    expect(sessionInsert).toBeDefined();
+    expect((sessionInsert!.data.session_data as Record<string, unknown>)._detected_language).toBe('pcm');
+    expect(Sentry.captureMessage).not.toHaveBeenCalledWith('Saved-language CAS conflict', expect.anything());
   });
 });
 
@@ -1725,5 +1685,237 @@ describe('Language picker — business overrides applied', () => {
     expect(pickerList!.body).toContain('Please choose your preferred language:');
     // Default button label
     expect(pickerList!.buttonLabel).toBe('Choose Language');
+  });
+});
+
+// ═══════════════════════════════════════════════════════
+// Owner 2026-11-29: "Change language" menu row and per-business saved pick
+// ═══════════════════════════════════════════════════════
+
+describe('Change language menu row (change_language)', () => {
+  function activeSession() {
+    return {
+      id: 'session-change', user_id: null, phone: PHONE, business_id: BIZ_ID,
+      current_step: 'select_capability', session_data: {}, status: 'active', version: 1,
+    };
+  }
+
+  it('opens the language picker with every language the business offers', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: activeSession(),
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'change_language', 'interactive', undefined, BIZ_ID);
+
+    const picker = sender.getMessages().find(m => m.type === 'list');
+    expect(picker?.items?.map(i => i.postbackText)).toEqual(['lang_pick_pcm', 'lang_pick_en']);
+  });
+
+  it('a business that only replies in English gets the clear notice instead of a picker', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: activeSession(),
+      business: makeBusiness({ subscription_tier: 'free' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'change_language', 'interactive', undefined, BIZ_ID);
+
+    const msgs = sender.getMessages();
+    expect(msgs.find(m => m.type === 'list')).toBeUndefined();
+    expect(msgs.some(m => /only replies in English for now\./.test(m.text || ''))).toBe(true);
+  });
+});
+
+describe('Per-business saved language wins over the customer-wide preference', () => {
+  it('English saved at this business: no "You previously chose Pidgin" offer, session starts in English', async () => {
+    const sender = createCaptureSender();
+    const insertTracker: Array<{ table: string; data: Record<string, unknown> }> = [];
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      customerProfileLanguage: 'en',
+      insertTracker,
+    });
+    vi.resetModules();
+    vi.doMock('@/lib/bot/language-preference', async () => {
+      const actual = await vi.importActual<typeof import('@/lib/bot/language-preference')>('@/lib/bot/language-preference');
+      return { ...actual, readPreferredResponseLanguage: vi.fn().mockResolvedValue('pcm'), writePreferredResponseLanguage: vi.fn().mockResolvedValue(undefined) };
+    });
+    try {
+      const { BotService: FreshBotService } = await import('../bot.service');
+      const bot = new FreshBotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+      await bot.handleMessage(PHONE, 'Hello', 'text', undefined, BIZ_ID);
+    } finally {
+      vi.doUnmock('@/lib/bot/language-preference');
+    }
+
+    const texts = sender.getMessages().map(m => m.text || m.body || '');
+    expect(texts.some(t => /previously chose/i.test(t))).toBe(false);
+    const sessionInsert = insertTracker.find(i => i.table === 'bot_sessions');
+    expect((sessionInsert!.data.session_data as Record<string, unknown>)._detected_language).toBe('en');
+  });
+});
+
+describe('Accepting or declining a language offer sticks for this business', () => {
+  function offeredSession() {
+    return {
+      id: 'session-offer', user_id: null, phone: PHONE, business_id: BIZ_ID,
+      current_step: 'select_capability', session_data: { _pending_language: 'pcm', _pending_language_source: 'remembered' },
+      status: 'active', version: 1,
+    };
+  }
+
+  it('"Yes, Pidgin" saves Pidgin for this business', async () => {
+    const upsertTracker: Array<{ table: string; data: unknown }> = [];
+    const supabase = createTableMock({
+      activeSession: offeredSession(),
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      upsertTracker,
+    });
+    const bot = new BotService(supabase, createCaptureSender(), createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'lang_yes', 'interactive', undefined, BIZ_ID);
+    expect(upsertTracker.filter(u => u.table === 'customer_profiles').map(u => (u.data as Record<string, unknown>).preferred_language)).toEqual(['pcm']);
+  });
+
+  it('"English is fine" saves English for this business', async () => {
+    const upsertTracker: Array<{ table: string; data: unknown }> = [];
+    const supabase = createTableMock({
+      activeSession: offeredSession(),
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      upsertTracker,
+    });
+    const bot = new BotService(supabase, createCaptureSender(), createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'lang_no', 'interactive', undefined, BIZ_ID);
+    expect(upsertTracker.filter(u => u.table === 'customer_profiles').map(u => (u.data as Record<string, unknown>).preferred_language)).toEqual(['en']);
+  });
+});
+
+describe('Codex review follow-ups (#1194)', () => {
+  it('an opening message in a language the business does not offer gets the notice, then the usual greeting', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ subscription_tier: 'free' }),
+      capabilities: [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'bawo ni, mo fe book', 'text', undefined, BIZ_ID);
+    const texts = sender.getMessages().map(m => m.text || m.body || '');
+    expect(texts.filter(t => /only replies in English for now\./.test(t))).toHaveLength(1);
+    expect(texts.length).toBeGreaterThan(1);
+  });
+
+  it('an English opening message gets no notice', async () => {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ subscription_tier: 'free' }),
+      capabilities: [{ capability: 'scheduling', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en'],
+    });
+    const bot = new BotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'Hi, im looking to book', 'text', undefined, BIZ_ID);
+    expect(sender.getMessages().some(m => /only replies in English/.test(m.text || ''))).toBe(false);
+  });
+
+  it('a picker choice clears a language confirmation still waiting', async () => {
+    const rpcTracker: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const supabase = createTableMock({
+      activeSession: {
+        id: 'session-pending', user_id: null, phone: PHONE, business_id: BIZ_ID,
+        current_step: 'select_capability', status: 'active', version: 1,
+        session_data: { _pending_language_switch: { language: 'pcm', persistent: false } },
+      },
+      business: makeBusiness({ subscription_tier: 'growth' }),
+      capabilities: [{ capability: 'ordering', is_enabled: true, sort_order: 0 }],
+      enabledLanguages: ['en', 'pcm'],
+      rpcTracker,
+    });
+    const bot = new BotService(supabase, createCaptureSender(), createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'lang_pick_en', 'interactive', undefined, BIZ_ID);
+    const setLang = rpcTracker.find(r => r.fn === 'update_session_cas'
+      && (r.args as any)?.p_session_data?._detected_language === 'en');
+    expect(setLang).toBeDefined();
+    expect((setLang!.args as any).p_session_data._pending_language_switch).toBeUndefined();
+  });
+});
+
+// Owner decision 2026-11-29: the welcome-back message names the last purchase
+// (items + date, "Table for N") instead of its reference code. Buttons unchanged.
+// Order text spaced with emojis, Owner-approved 2026-12-01.
+describe('Returning-customer greeting names the last purchase (handleMessage)', () => {
+  const baseHistory = {
+    isReturning: true, totalVisits: 3, totalSpent: 0, lastVisitDate: null, ltvTier: 'regular' as const,
+    lastServiceId: null, lastServiceName: null, lastFlowType: null, favoriteServiceId: null,
+    favoriteServiceName: null, daysSinceLastVisit: null, loyaltyPoints: null, lastTransactionAt: null,
+  };
+
+  async function greet(history: Record<string, unknown>, capability: string) {
+    const sender = createCaptureSender();
+    const supabase = createTableMock({
+      activeSession: null,
+      business: makeBusiness({ name: 'Simi Scents' }),
+      capabilities: [{ capability, is_enabled: true, sort_order: 0 }],
+      translationOverrides: [],
+    });
+    // Import both from the current module registry: an earlier test calls vi.resetModules().
+    const ci = await import('@/lib/bot/customer-intelligence');
+    const { BotService: CurrentBotService } = await import('../bot.service');
+    vi.spyOn(ci, 'getCustomerHistory').mockResolvedValue({ ...baseHistory, ...history } as any);
+    const bot = new CurrentBotService(supabase, sender, createMockStandalone(), createMockIntelligence());
+    await bot.handleMessage(PHONE, 'Hello', 'text', undefined, BIZ_ID);
+    vi.mocked(ci.getCustomerHistory).mockRestore();
+    return sender.getMessages();
+  }
+
+  it('order: names items with ×qty and the date; same buttons as before', async () => {
+    const msgs = await greet({
+      lastOrder: { id: 'o1', reference_code: 'WA-OR-3845', created_at: '2026-11-29T09:00:00Z', localDate: '2026-11-29', itemCount: 3,
+        items: [{ name: 'Oud Royale', quantity: 2 }, { name: 'Vanilla Musk', quantity: 1 }, { name: 'Gift Box', quantity: 1 }] },
+    }, 'ordering');
+    const greeting = msgs.find(m => (m.body || '').startsWith('👋 Welcome back to *Simi Scents*!'));
+    expect(greeting?.body).toBe("👋 Welcome back to *Simi Scents*!\n\n🛍️ Last time (29 Nov):\n• Oud Royale ×2\n• Vanilla Musk\n• + 1 more\n\nWould you like to order again? ✨\nYou'll confirm current items and prices before ordering.");
+    expect(greeting?.body).not.toContain('WA-OR-3845');
+    expect(JSON.stringify(greeting)).toContain('repeat_last_order');
+    expect(JSON.stringify(greeting)).toContain('Review last order');
+    expect(JSON.stringify(greeting)).toContain('browse_menu');
+  });
+
+  it('order with no readable items keeps the reference-code text', async () => {
+    const msgs = await greet({ lastOrder: { id: 'o1', reference_code: 'WA-OR-3845', created_at: '2026-11-29T09:00:00Z', items: [] } }, 'ordering');
+    const all = msgs.map(m => m.text || m.body || '').join('\n');
+    expect(all).toContain("👋 Welcome back to *Simi Scents*!\n\nReview your last order (WA-OR-3845, 2026-11-29) again?\n\nYou'll confirm current items and prices before ordering.");
+  });
+
+  it('table reservation rebook shows "Table for N (date)"; service rebook keeps the service name', async () => {
+    const table = await greet({ lastServiceId: 'svc-1', lastServiceName: 'VIP Booth', lastFlowType: 'table_reservation', lastPartySize: 7, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const tableText = table.map(m => m.text || m.body || '').join('\n');
+    expect(tableText).toContain('📋 Table for 7 (29 Nov)');
+    expect(JSON.stringify(table)).toContain('quick_rebook');
+
+    const svc = await greet({ lastServiceId: 'svc-2', lastServiceName: 'Hair appointment', lastFlowType: 'scheduling', lastPartySize: 1, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const svcText = svc.map(m => m.text || m.body || '').join('\n');
+    expect(svcText).toContain('📋 Hair appointment');
+    expect(svcText).not.toContain('Table for');
+  });
+
+  it('stay rebook (flow_type reservation) keeps the apartment name, never "Table for"', async () => {
+    const stay = await greet({ lastServiceId: 'svc-3', lastServiceName: 'Lekki Studio', lastFlowType: 'reservation', lastPartySize: 2, lastVisitDate: '2026-11-29' }, 'scheduling');
+    const stayText = stay.map(m => m.text || m.body || '').join('\n');
+    expect(stayText).toContain('📋 Lekki Studio');
+    expect(stayText).not.toContain('Table for');
   });
 });

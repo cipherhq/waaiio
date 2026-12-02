@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { rsvpPrefillText } from '@/lib/whatsapp/prefill-messages';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { type CountryCode } from '@/lib/constants';
 import { isWhiteLabel } from '@/lib/whitelabel';
@@ -33,7 +34,7 @@ export default function PublicInvitePage() {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ whatsapp_sent: boolean; rsvp_url: string; already_invited?: boolean; invite_token?: string; wa_number?: string; email_sent?: boolean } | null>(null);
+  const [result, setResult] = useState<{ whatsapp_sent: boolean; rsvp_url?: string; already_invited?: boolean; invite_token?: string; wa_number?: string; email_sent?: boolean } | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -133,7 +134,11 @@ export default function PublicInvitePage() {
             {result.already_invited ? "You're on the list!" : "You're in!"}
           </h1>
           <p className="mt-2 text-gray-600">
-            RSVP on WhatsApp to confirm your attendance.
+            {!result.already_invited
+              ? 'RSVP on WhatsApp to confirm your attendance.'
+              : result.whatsapp_sent
+                ? "We've sent your RSVP link to your WhatsApp. Open it there to reply or change your answer."
+                : 'Check your WhatsApp for your RSVP link.'}
             {result.email_sent && ' We also sent the details to your email.'}
           </p>
 
@@ -147,7 +152,7 @@ export default function PublicInvitePage() {
           {/* Click-to-WhatsApp RSVP — the key CTA */}
           {result.wa_number && result.invite_token && (
             <a
-              href={`https://wa.me/${result.wa_number}?text=${encodeURIComponent(`RSVP ${result.invite_token}`)}`}
+              href={`https://wa.me/${result.wa_number}?text=${encodeURIComponent(rsvpPrefillText(event.name, result.invite_token))}`}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-whatsapp py-3.5 text-sm font-bold text-white shadow-lg hover:bg-whatsapp/85"
@@ -157,13 +162,15 @@ export default function PublicInvitePage() {
             </a>
           )}
 
-          {/* Fallback: web RSVP */}
-          <a
-            href={result.rsvp_url}
-            className="mt-3 block w-full rounded-xl border border-gray-200 py-3 text-center text-sm font-medium text-gray-600 hover:bg-gray-50"
-          >
-            Or RSVP on Web
-          </a>
+          {/* Fallback: web RSVP (only for an invite created by this request) */}
+          {result.rsvp_url && (
+            <a
+              href={result.rsvp_url}
+              className="mt-3 block w-full rounded-xl border border-gray-200 py-3 text-center text-sm font-medium text-gray-600 hover:bg-gray-50"
+            >
+              Or RSVP on Web
+            </a>
+          )}
 
           {!isWhiteLabel(event?.subscription_tier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>

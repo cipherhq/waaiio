@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 
 interface ReAuthModalProps {
   open: boolean;
@@ -10,19 +12,37 @@ interface ReAuthModalProps {
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
   /**
-   * When set, the password is sent to this server action instead of being
-   * checked in the browser. Return an error message to keep the modal open,
-   * or null on success.
+   * When set, the password (and, in route mode, the bot passes) is sent to
+   * this server action, which checks it and makes the change. Return an
+   * error message to keep the modal open, or null on success.
    */
-  verifyOnServer?: (password: string) => Promise<string | null>;
+  verifyOnServer?: (password: string, passes: { captchaToken?: string; forwardCaptchaToken?: string }) => Promise<string | null>;
 }
 
 export function ReAuthModal({ open, title, description, onConfirm, onClose, verifyOnServer }: ReAuthModalProps) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [verifying, setVerifying] = useState(false);
+  // #1175 F4: in route mode the re-check goes through Waaiio's sign-in route
+  // (bot check, pause, count) and sets no new session, so the current session
+  // and its two-step level stay as they are (S9).
+  const { routeMode, forwardCaptcha } = useSigninRouteMode();
+  const passes = useBotPasses(forwardCaptcha ? 2 : 1, open && routeMode === true);
 
   if (!open) return null;
+
+  const verifyThroughRoute = async (): Promise<boolean> => {
+    const [captchaToken, forwardCaptchaToken] = passes.take();
+    const res = await fetch('/api/auth/sign-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'recheck', password, captchaToken, forwardCaptchaToken: forwardCaptchaToken || undefined }),
+    });
+    if (res.ok) return true;
+    const data = await res.json().catch(() => ({})) as { message?: string };
+    setError(data.message || 'Something went wrong. Please try again.');
+    return false;
+  };
 
   const handleVerify = async () => {
     setError('');
@@ -33,12 +53,19 @@ export function ReAuthModal({ open, title, description, onConfirm, onClose, veri
     setVerifying(true);
     try {
       if (verifyOnServer) {
-        const serverError = await verifyOnServer(password);
-        if (serverError) {
-          setError(serverError);
-          setVerifying(false);
-          return;
-        }
+        const [captchaToken, forwardCaptchaToken] = routeMode ? passes.take() : [];
+        const serverError = await verifyOnServer(password, {
+          captchaToken: captchaToken || undefined,
+          forwardCaptchaToken: forwardCaptchaToken || undefined,
+        });
+        if (serverError) { setError(serverError); setVerifying(false); return; }
+        setPassword('');
+        onClose();
+        return;
+      }
+      if (routeMode) {
+        if (!(await verifyThroughRoute())) { setVerifying(false); return; }
+        await onConfirm();
         setPassword('');
         onClose();
         return;
@@ -88,21 +115,23 @@ export function ReAuthModal({ open, title, description, onConfirm, onClose, veri
             type="password"
             value={password}
             onChange={(e) => { setPassword(e.target.value); setError(''); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') handleVerify(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && routeMode !== null && passes.ready) handleVerify(); }}
             placeholder="Enter your password"
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-white"
             autoFocus
           />
         </div>
 
+        {routeMode && <div className="mt-4">{passes.checks}</div>}
+
         {error && (
-          <p className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>
+          <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</p>
         )}
 
         <div className="mt-6 flex gap-3">
           <button
             onClick={handleVerify}
-            disabled={verifying || !password.trim()}
+            disabled={verifying || !password.trim() || routeMode === null || !passes.ready}
             className="flex-1 rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {verifying ? 'Verifying...' : 'Confirm'}

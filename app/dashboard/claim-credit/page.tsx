@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { OtpInput } from '@/components/auth/OtpInput';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 import { formatCurrencyCode, type CountryCode } from '@/lib/constants';
 
 /**
@@ -33,6 +35,9 @@ function verifiedWithoutCreditMessage(reason: string | undefined): string {
 }
 
 export default function ClaimCreditPage() {
+  // #1175 F1 (Q1 A): the claim-credit code request has the sign-in bot check in route mode.
+  const { routeMode } = useSigninRouteMode();
+  const codeCheck = useBotPasses(1, routeMode === true);
   const business = useBusiness();
   const [status, setStatus] = useState<Status | null>(null);
   const [step, setStep] = useState<Step>('phone');
@@ -70,7 +75,7 @@ export default function ClaimCreditPage() {
 
   async function sendCode(e: React.FormEvent) {
     e.preventDefault();
-    if (!phone) return;
+    if (!phone || routeMode === null || !codeCheck.ready) return;
     setLoading(true);
     setError('');
     try {
@@ -82,10 +87,11 @@ export default function ClaimCreditPage() {
       const checkData = await check.json();
       if (!check.ok) { setError(checkData.message || 'Please check the number and try again.'); return; }
 
+      const [captchaToken] = codeCheck.take();
       const res = await fetch('/api/auth/otp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify(captchaToken ? { phone, captchaToken } : { phone }),
       });
       const data = await res.json();
       if (!res.ok) { setError(data.message || 'Could not send the code. Please try again.'); return; }
@@ -149,9 +155,10 @@ export default function ClaimCreditPage() {
               <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">Phone number</label>
               <PhoneInput value={phone} onChange={setPhone} countryCode={(business.country_code || 'NG') as CountryCode} disabled={loading} />
             </div>
+            {codeCheck.checks}
             <button
               type="submit"
-              disabled={!phone || loading}
+              disabled={!phone || loading || routeMode === null || !codeCheck.ready}
               className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
             >
               {loading ? 'Sending code...' : 'Send code on WhatsApp'}

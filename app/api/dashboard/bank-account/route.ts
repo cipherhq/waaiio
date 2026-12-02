@@ -14,16 +14,29 @@ import { rateLimitResponseAsync } from '@/lib/rate-limit';
  * Returns an error response, or null when the password is correct.
  */
 async function requireOwnerPassword(
+  request: NextRequest,
   user: { id: string; email?: string | null },
-  password: unknown,
+  body: { password?: unknown; captchaToken?: unknown; forwardCaptchaToken?: unknown } | null,
 ): Promise<Response | null> {
   const limited = await rateLimitResponseAsync(`bank-account-password:${user.id}`, 10, 15 * 60 * 1000);
   if (limited) return limited;
+  const password = body?.password;
   if (typeof password !== 'string' || !password) {
     return NextResponse.json({ error: 'Password required for bank account changes' }, { status: 403 });
   }
-  if (!user.email || !(await verifyUserPassword(user.email, password))) {
+  if (!user.email) {
     return NextResponse.json({ error: 'Incorrect password' }, { status: 403 });
+  }
+  const checked = await verifyUserPassword({
+    email: user.email,
+    password,
+    captchaToken: body?.captchaToken,
+    forwardCaptchaToken: body?.forwardCaptchaToken,
+    headers: request.headers,
+    wrongPasswordMessage: 'Incorrect password',
+  });
+  if (!checked.ok) {
+    return NextResponse.json({ error: checked.message, code: checked.code }, { status: checked.status });
   }
   return null;
 }
@@ -111,7 +124,7 @@ export async function POST(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { business_id, bank_name, account_number, account_name, bank_code, password } = body;
+    const { business_id, bank_name, account_number, account_name, bank_code } = body;
 
     if (!business_id) {
       return NextResponse.json({ error: 'business_id is required' }, { status: 400 });
@@ -163,7 +176,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: errors.join('; ') }, { status: 400 });
     }
 
-    const passwordFailure = await requireOwnerPassword(user, password);
+    const passwordFailure = await requireOwnerPassword(request, user, body);
     if (passwordFailure) return passwordFailure;
 
     const service = createServiceClient();
@@ -216,7 +229,7 @@ export async function PUT(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { id, bank_name, account_number, account_name, bank_code, is_default, password } = body;
+    const { id, bank_name, account_number, account_name, bank_code, is_default } = body;
 
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 });
@@ -270,7 +283,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: errors.join('; ') }, { status: 400 });
     }
 
-    const passwordFailure = await requireOwnerPassword(user, password);
+    const passwordFailure = await requireOwnerPassword(request, user, body);
     if (passwordFailure) return passwordFailure;
 
     // If setting is_default=true, unset other defaults for this business
@@ -346,8 +359,8 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Business not found or access denied' }, { status: 403 });
     }
 
-    const body = await request.json().catch(() => ({})) as { password?: unknown };
-    const passwordFailure = await requireOwnerPassword(user, body?.password);
+    const body = await request.json().catch(() => null) as { password?: unknown } | null;
+    const passwordFailure = await requireOwnerPassword(request, user, body);
     if (passwordFailure) return passwordFailure;
 
     const service = createServiceClient();

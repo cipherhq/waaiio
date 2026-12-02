@@ -113,11 +113,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: `Maximum number of businesses reached (${settings.max_businesses_per_user}). Contact support to increase.` }, { status: 400 });
     }
 
-    if (!name || !city || !address || !phone || !category) {
+    // #1193 Q6 = A / Q9b = A: street address, state and zip are optional "finish later" items; a
+    // business without one stores an empty address (NOT NULL), which customer displays hide.
+    if (!name || !city || !phone || !category) {
       return NextResponse.json(
-        { message: 'Missing required fields: name, city, address, phone, category' },
+        { message: 'Missing required fields: name, city, phone, category' },
         { status: 400 },
       );
+    }
+    if (address != null && typeof address !== 'string') {
+      return NextResponse.json({ message: 'Invalid address' }, { status: 400 });
     }
 
     let countryCode: CountryCode;
@@ -134,7 +139,7 @@ export async function POST(request: NextRequest) {
     let business: Awaited<ReturnType<typeof provisionPendingBusiness>>;
     try {
       business = await provisionPendingBusiness(service, {
-        ownerId: user.id, name, city, state, zipCode: zip_code, address, phone,
+        ownerId: user.id, name, city, state, zipCode: zip_code, address: typeof address === 'string' ? address.trim() : '', phone,
         category, countryCode, customBotCode, botAlias: bot_alias, botGreeting: bot_greeting,
         capabilities: capabilities as CapabilityId[] | undefined,
         firstName: first_name ? String(first_name) : undefined,

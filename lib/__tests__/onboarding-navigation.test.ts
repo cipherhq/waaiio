@@ -107,7 +107,8 @@ describe('StepDetails — Back navigation (executable)', () => {
     setStep.mockClear();
   });
 
-  it('Back button calls setStep("plan"), not "category"', async () => {
+  // #1193 F22/F27 (Q6 = A): features and plan are no longer sign-up steps, so Details goes back to Category.
+  it('Back button calls setStep("category")', async () => {
     const { StepDetails } = await import('@/app/get-started/steps/StepDetails');
     // Call the component function directly to get the rendered React tree
     const element = StepDetails({
@@ -128,8 +129,8 @@ describe('StepDetails — Back navigation (executable)', () => {
     const backClick = findButtonWithLabel(element, 'Back');
     expect(backClick).not.toBeNull();
     backClick!();
-    expect(setStep).toHaveBeenCalledWith('plan');
-    expect(capturedStep).toBe('plan');
+    expect(setStep).toHaveBeenCalledWith('category');
+    expect(capturedStep).toBe('category');
   });
 });
 
@@ -179,19 +180,4 @@ describe('StepPlan — navigation (executable)', () => {
   });
 });
 
-describe('Restored draft — Plan step entry', () => {
-  it('restoreDraft with step="plan" sets step to plan (then Details Back returns to plan)', () => {
-    // The restoreDraft function calls setStep(draft.step)
-    // For a plan draft: step is 'plan', user sees plan, clicks through to details.
-    // Details Back returns to the plan choice.
-    // This is intentional: after going Back from Details, user can revise the plan.
-    const setStep = vi.fn();
-    // Simulate restoreDraft
-    const draft = { step: 'plan' as const };
-    setStep(draft.step);
-    expect(setStep).toHaveBeenCalledWith('plan');
-    // From plan, user can go to details (StepPlan Continue → details)
-    // From details, Back goes to plan
-    // This is the documented behavior — Details Back is fixed at 'plan'
-  });
-});
+// #1193: draft restore of the removed features/plan steps is proven in app/get-started/steps/__tests__/short-signup.test.tsx.

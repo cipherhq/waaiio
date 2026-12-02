@@ -1,4 +1,6 @@
 import { bookingHistoryStatus, bookingHistoryPages, mergeBookingHistory } from '../booking-history-status';
+import { AVAILABILITY_COLUMNS, type ProductAvailability } from '@/lib/products/availability';
+import { filterAvailableToday } from '@/lib/products/availability-today';
 import { FLOW_START_PREFIX, publishedFlowChoices, rememberFlowMenu, resolveFlowMenuSelection, type PublishedFlowChoice } from '../custom-flow/menu';
 import { isSharedConversation, DIRECTORY_ACTION } from './shared/navigation';
 import type { FlowDefinition, FlowStepConfig, FlowContext, PromptMessage, ValidationResult } from './types';
@@ -12,6 +14,7 @@ import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { getCategoryLabels } from '@/lib/categoryConfig';
 import { getUserFacingCapabilities } from '@/lib/bot/handlers/flow-routing';
 import { getFlowCopy } from './flow-localization';
+import { CHANGE_LANGUAGE_POSTBACK } from '@/lib/bot/language-offer';
 import { updatesOptInRowFor, updatesAccountRowFor, askUpdatesOptIn, UPDATES_ACCOUNT_POSTBACK } from '@/lib/bot/customer-updates-optin';
 
 /** WhatsApp list messages show at most 10 rows (meta-cloud sendList keeps the first 10). */
@@ -81,8 +84,13 @@ async function loadCapabilityMenuData(
     const checks = await Promise.all(userFacing.map(async (cap): Promise<[CapabilityId, boolean]> => {
       switch (cap) {
         case 'ordering': {
-          const { count } = await ctx.supabase.from('products').select('id', { count: 'exact', head: true })
-            .eq('business_id', businessId).eq('is_active', true).is('deleted_at', null);
+          // M555: ordering shows only when something is on sale today.
+          const { data, count } = await ctx.supabase.from('products').select(AVAILABILITY_COLUMNS, { count: 'exact' })
+            .eq('business_id', businessId).eq('is_active', true).is('deleted_at', null).limit(500);
+          if (Array.isArray(data) && data.length > 0) {
+            const onSale = await filterAvailableToday(ctx.supabase, businessId, data as ProductAvailability[], ctx.business?.country_code);
+            return [cap, onSale.length > 0];
+          }
           return [cap, (count || 0) > 0];
         }
         case 'giving': {
@@ -202,6 +210,9 @@ const selectCapabilityStep: FlowStepConfig = {
 
     // Exactly one renderable capability → auto-select and skip the menu
     if (customFlows.length === 0 && userFacing.length === 1 && !await isSharedConversation(ctx.supabase, ctx.session.session_data) && !ctx.session.session_data._customer_history) {
+      // A new booking starts here without a menu selection
+      const { clearPreBookingQuestionState } = await import('./shared/capability-transition');
+      clearPreBookingQuestionState(ctx.session.session_data);
       ctx.session.session_data.active_capability = userFacing[0];
       // Send greeting as standalone text since capability menu is skipped
       const greeting = ctx.session.session_data._greeting as string | undefined;
@@ -321,6 +332,12 @@ const selectCapabilityStep: FlowStepConfig = {
     }
     // Append after every existing option, including the unchanged opt-in offer.
     for (const flow of customFlows) capItems.push({ id: `${FLOW_START_PREFIX}${flow.id}`, title: flow.name, postbackText: `${FLOW_START_PREFIX}${flow.id}` });
+    // Owner 2026-11-29: businesses that reply in 2+ languages get a last row
+    // to change language; bot.service answers it with the language picker.
+    if (capItems.length > 0 && (ctx.offeredLanguages?.length || 0) >= 2) {
+      capItems.push({ id: CHANGE_LANGUAGE_POSTBACK, title: getFlowCopy(ctx.copyLang, 'lang.change_row'), postbackText: CHANGE_LANGUAGE_POSTBACK });
+    }
+
     delete ctx.session.session_data._custom_flow_menu;
     const rememberPage = (ids: string[]) => {
       if (customFlows.length && ctx.business) rememberFlowMenu(ctx.session, ctx.business.id, ids);

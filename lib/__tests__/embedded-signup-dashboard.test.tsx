@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz-1', name: 'Merchant', country_code: 'US' }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
-vi.mock('@/components/auth/PhoneInput', () => ({ PhoneInput: () => <input aria-label="Direct phone" /> }));
 import ConnectWhatsAppPage from '@/app/dashboard/whatsapp/connect/page';
+// An upper bound, not a sleep: every wait ends as soon as its element is there.
+configure({ asyncUtilTimeout: 4000 });
 const fetchMock = vi.fn();
 let loginResponse: object;
 let callbackStatus: number;
@@ -19,8 +20,8 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID', 'config-1');
   vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
-    if (url.includes('connection-status')) return Response.json({ active_channel: null, candidate: null });
-    if (url.includes('readiness')) return Response.json({ message: 'Not enabled' });
+    if (url.includes('connection-status')) return Response.json({ available: true, active_channel: null, candidate: null });
+    if (url.endsWith('/notice-email')) return Response.json({ state: 'confirmed', email: 'owner@test.example' });
     if (url.endsWith('/discover')) return Response.json({ connection_id: 'handle-1', wabas: accounts });
     if (url.endsWith('/callback')) return Response.json(callbackStatus === 200
       ? { connection_status: 'active', phone_number: '+15550000001' }
@@ -30,8 +31,10 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); document.getElementById('facebook-jssdk')?.remove(); vi.unstubAllEnvs(); });
 async function openMeta() {
-  render(<ConnectWhatsAppPage />);
-  fireEvent.click(await screen.findByRole('button', { name: /Connect via Facebook/ }));
+  // The page's own reads (status, then the owner's email) finish one after the other.
+  await act(async () => { render(<ConnectWhatsAppPage />); });
+  await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain('/api/account/notice-email'));
+  fireEvent.click(await screen.findByText('Connect via Facebook'));
   act(() => {
     window.FB = { init: vi.fn(), login: (callback: (response: object) => void) => callback(loginResponse) };
     window.fbAsyncInit();
@@ -63,13 +66,12 @@ it('provider rejection stays recoverable and does not display success', async ()
   fireEvent.change(await screen.findByLabelText('WhatsApp account'), { target: { value: 'account-1' } });
   fireEvent.change(screen.getByLabelText('WhatsApp number'), { target: { value: 'phone-2' } });
   fireEvent.click(screen.getByRole('button', { name: 'Connect selected number' }));
-  await screen.findByText(/Registration failed.*Reconnect with Meta/);
+  await screen.findByText('Registration failed');
   expect(screen.queryByText('WhatsApp Connected!')).toBeNull();
   await waitFor(() => expect((screen.getByRole('button', { name: 'Connect with Facebook' }) as HTMLButtonElement).disabled).toBe(false));
 });
 
-it('hides direct OTP when disabled but retains Embedded Signup', async () => {
-  vi.stubEnv('NEXT_PUBLIC_WHATSAPP_DIRECT_ONBOARDING_ENABLED', 'false');
+it('offers no typed-number path', async () => {
   await openMeta();
   expect(screen.queryByRole('button', { name: /Enter Phone Number/ })).toBeNull();
   await screen.findByLabelText('WhatsApp account');

@@ -13,14 +13,14 @@ import { safeLogErrorContext } from '@/lib/errors';
 import type { VerifiedPaymentResult, VerifiedGatewayFee, PaymentProviderName } from './authority';
 import { normalizePaystackCardAuthorization } from './paystack-card-authorization';
 
-/** Paystack reports minor units; storage retains the existing INTEGER major-unit policy. */
+/** Paystack reports minor units; storage is major units to two decimals (M529), so keep the exact fee. */
 export function normalizePaystackGatewayFee(raw: unknown): VerifiedGatewayFee {
   if (raw === undefined) return { version: 1, supplied: false };
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0) {
     throw new Error('invalid_paystack_gateway_fee');
   }
-  const value = Math.round(raw / 100);
-  if (!Number.isSafeInteger(value) || value > 2147483647) {
+  const value = Math.round(raw) / 100;
+  if (value > 2147483647) {
     throw new Error('invalid_paystack_gateway_fee');
   }
   return { version: 1, supplied: true, value };

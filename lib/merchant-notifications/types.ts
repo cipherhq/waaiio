@@ -21,3 +21,14 @@ export interface MerchantNotificationDelivery {
   source_table: string; source_id: string; claim_token: string;
   payload: { title: string; reference: string; detail: string };
 }
+/** #1193: version of the cost notice and agreement wording (W1/W2/W2b) a merchant ticked. */
+export const MERCHANT_ALERT_NOTICE_VERSION = 'merchant-alerts-paid-v1';
+
+/** "₦13.00": the exact configured value in the business currency, never minor units (#1193 W1). */
+export function formatAlertPrice(minor: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(minor / 100);
+  } catch {
+    return `${currency} ${(minor / 100).toFixed(2)}`;
+  }
+}

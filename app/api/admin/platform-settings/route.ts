@@ -3,6 +3,7 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { isFeeBankSettingKey } from '@/lib/fee-bank-setting';
+import { TWO_STEP_START_KEY } from '@/lib/platformSettings';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,14 @@ export const dynamic = 'force-dynamic';
 function feeBankProtected() {
   return NextResponse.json(
     { error: 'The platform fee bank account is changed from its own protected screen.', code: 'fee_bank_protected' },
+    { status: 403 },
+  );
+}
+
+/** #1175 S21: the two-step start date is set and cleared only by the step-up protected rollout route. */
+function twoStepProtected() {
+  return NextResponse.json(
+    { error: 'The two-step start date is changed from the Sign-in help page.', code: 'two_step_protected' },
     { status: 403 },
   );
 }
@@ -57,6 +66,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: 'key must be a non-empty string' }, { status: 400 });
   }
   if (isFeeBankSettingKey(key)) return feeBankProtected();
+  if (key === TWO_STEP_START_KEY) return twoStepProtected();
   if (COMMERCIAL_KEYS.has(key)) {
     return NextResponse.json(
       { error: 'Commercial config keys must be updated via save_commercial_config RPC' },
@@ -87,7 +97,8 @@ export async function PUT(request: NextRequest) {
     actorId: admin.userId,
     action: 'update_platform_setting',
     entityType: 'platform_setting',
-    entityId: key,
+    // entity_id is a UUID column; the setting key is recorded in details.
+    entityId: null,
     details: { key, new_value: value },
   });
   if (auditError) {
@@ -118,6 +129,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'key must be a non-empty string' }, { status: 400 });
   }
   if (isFeeBankSettingKey(key)) return feeBankProtected();
+  if (key === TWO_STEP_START_KEY) return twoStepProtected();
   if (COMMERCIAL_KEYS.has(key)) {
     return NextResponse.json(
       { error: 'Commercial config keys must be created via save_commercial_config RPC' },
@@ -148,7 +160,8 @@ export async function POST(request: NextRequest) {
     actorId: admin.userId,
     action: 'create_platform_setting',
     entityType: 'platform_setting',
-    entityId: key,
+    // entity_id is a UUID column; the setting key is recorded in details.
+    entityId: null,
     details: { key, value, description: typeof description === 'string' ? description : null },
   });
   if (auditError) {
@@ -179,6 +192,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'key must be a non-empty string' }, { status: 400 });
   }
   if (isFeeBankSettingKey(key)) return feeBankProtected();
+  if (key === TWO_STEP_START_KEY) return twoStepProtected();
   if (COMMERCIAL_KEYS.has(key)) {
     return NextResponse.json(
       { error: 'Commercial config keys cannot be deleted' },
@@ -203,7 +217,8 @@ export async function DELETE(request: NextRequest) {
     actorId: admin.userId,
     action: 'delete_platform_setting',
     entityType: 'platform_setting',
-    entityId: key,
+    // entity_id is a UUID column; the setting key is recorded in details.
+    entityId: null,
     details: { key },
   });
   if (auditError) {

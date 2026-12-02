@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService, type CreateTemplateInput } from '@/lib/channels/meta-cloud';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { adminCorsHeaders } from '@/lib/admin-cors';
+import { channelAccessToken, isOwnNumber } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
 
 // Shared admin-origin allowlist (includes admin-staging; unknown origins get no valid header).
@@ -71,7 +72,7 @@ export async function GET(request: NextRequest) {
       const service = createServiceClient();
       const { data: channel, error: channelError } = await service
         .from('whatsapp_channels')
-        .select('waba_id, meta_access_token')
+        .select('waba_id, meta_access_token, channel_type, connection_method')
         .eq('business_id', businessId)
         .eq('provider', 'meta_cloud')
         .eq('is_active', true)
@@ -84,8 +85,13 @@ export async function GET(request: NextRequest) {
       }
 
       let meta: MetaCloudService;
-      if (channel?.waba_id && channel?.meta_access_token) {
-        meta = new MetaCloudService({ accessToken: channel.meta_access_token, phoneNumberId: '', wabaId: channel.waba_id });
+      if (channel?.waba_id && (channel.meta_access_token || isOwnNumber(channel))) {
+        const accessToken = channelAccessToken(channel);
+        if (!accessToken) {
+          logger.error('[TEMPLATES] GET channel key unusable');
+          return jsonWithCors({ message: 'Failed to look up channel' }, { status: 500 }, origin);
+        }
+        meta = new MetaCloudService({ accessToken, phoneNumberId: '', wabaId: channel.waba_id });
       } else {
         // No dedicated channel — read-only shared WABA view (owner can see available templates)
         meta = new MetaCloudService();

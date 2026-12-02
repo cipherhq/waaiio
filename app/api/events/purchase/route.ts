@@ -5,6 +5,8 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { verifyOtpToken } from '@/lib/otp-token';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
+import { markBookingEmailVerified } from '@/lib/customer-email-proof';
 
 export async function POST(request: NextRequest) {
   // Rate limit: 10/min per IP
@@ -84,6 +86,13 @@ export async function POST(request: NextRequest) {
     payment_gateway: string | null;
   };
 
+  // #1166: a blocked phone or email is refused before anything is created or charged.
+  if (await webCheckoutBlocked(supabase, {
+    route: 'events/purchase', businessId: business.id, phone: guestPhone, email: verifiedEmail, countryCode: business.country_code,
+  })) {
+    return customerBlockedResponse();
+  }
+
   // Check max_per_order
   const maxAllowed = event.max_per_order || 10;
   if (quantity > maxAllowed) {
@@ -140,17 +149,23 @@ export async function POST(request: NextRequest) {
     .limit(1)
     .maybeSingle();
 
-  // If not found by email, try phone
+  // If not found by email, try phone. The phone is typed by the buyer and is
+  // not verified, so a phone match is only reused when that profile already
+  // has the verified email (e.g. stored with different letter case). Otherwise
+  // the buyer is treated as a new guest under the verified email, and the
+  // existing profile is left untouched (Owner decision 2026-11-27).
   const { data: byPhone } = !byEmail && phoneClean
-    ? await supabase.from('profiles').select('id').eq('phone', phoneClean).limit(1).maybeSingle()
+    ? await supabase.from('profiles').select('id, email').eq('phone', phoneClean).limit(1).maybeSingle()
     : { data: null };
+  const byPhoneSameEmail =
+    byPhone && typeof byPhone.email === 'string' && byPhone.email.toLowerCase().trim() === emailLower
+      ? byPhone
+      : null;
 
   if (byEmail) {
     userId = byEmail.id;
-  } else if (byPhone) {
-    userId = byPhone.id;
-    // Update their email since we verified it
-    await supabase.from('profiles').update({ email: emailLower }).eq('id', byPhone.id);
+  } else if (byPhoneSameEmail) {
+    userId = byPhoneSameEmail.id;
   } else {
     // Create new auth user
     const nameParts = guestName.trim().split(/\s+/);
@@ -222,6 +237,9 @@ export async function POST(request: NextRequest) {
 
   const bookingId = row.booking_id;
   const referenceCode = row.reference_code;
+
+  // #1166 S1(b): the guest email on this booking was proved with a code.
+  await markBookingEmailVerified(supabase, bookingId, 'events/purchase');
 
   // 4. If free event, return success immediately
   if (totalAmount <= 0) {

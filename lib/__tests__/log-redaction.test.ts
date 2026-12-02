@@ -235,7 +235,6 @@ describe('Corrected logging paths (structural)', () => {
   const paystackCode = readFileSync('lib/payments/paystack.ts', 'utf-8');
   const squareCode = readFileSync('lib/payments/square.ts', 'utf-8');
   const paypalCode = readFileSync('lib/payments/paypal.ts', 'utf-8');
-  const embeddedSignup = readFileSync('app/api/whatsapp/embedded-signup/route.ts', 'utf-8');
   const sendConfirmation = readFileSync('lib/payments/send-confirmation.ts', 'utf-8');
   const notifyFailed = readFileSync('lib/payments/notify-charge-failed.ts', 'utf-8');
   const bulksms = readFileSync('lib/sms/bulksms-ng.ts', 'utf-8');
@@ -253,10 +252,6 @@ describe('Corrected logging paths (structural)', () => {
     expect(paypalCode).toContain('safeProviderError');
   });
 
-  it('embedded-signup preserves original response body', () => {
-    expect(embeddedSignup).toContain("JSON.stringify(tokenData).slice(0, 200)");
-  });
-
   it('send-confirmation does not log email/phone in logger calls', () => {
     expect(sendConfirmation.match(/logger\.\w+\(`[^`]*\$\{guestEmail\}/g) || []).toHaveLength(0);
     expect(sendConfirmation.match(/logger\.\w+\(`[^`]*\$\{donorEmail\}/g) || []).toHaveLength(0);
@@ -271,17 +266,6 @@ describe('Corrected logging paths (structural)', () => {
     expect(refundRoute).not.toContain('await import');
     expect(refundRoute).toContain('logger.withContext');
     expect(refundRoute).toContain('safeLogErrorContext(error)');
-  });
-
-  it('embedded-signup uses safeProviderError and safeLogErrorContext for logging', () => {
-    expect(embeddedSignup).toContain('safeProviderError(tokenData)');
-    expect(embeddedSignup).not.toMatch(/logger.*tokenData\.error/);
-    expect(embeddedSignup).toContain("import { safeLogErrorContext } from '@/lib/errors'");
-    expect(embeddedSignup).toContain("safeLogErrorContext");
-    // No raw error objects passed to logger
-    expect(embeddedSignup).not.toMatch(/logger\.\w+\([^)]*,\s*(exchangeErr|channelError|err|error)\s*\)/);
-    // No displayNumber in success log
-    expect(embeddedSignup).not.toMatch(/logger.*displayNumber/);
   });
 
   it('square-callback uses safeProviderError and safeLogErrorContext for logging', () => {

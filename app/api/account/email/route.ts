@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     const limited = await rateLimitResponseAsync(`account-email:${user.id}`, 5, 15 * 60 * 1000);
     if (limited) return limited;
 
-    const body = await request.json().catch(() => null) as { password?: unknown; newEmail?: unknown } | null;
+    const body = await request.json().catch(() => null) as { password?: unknown; newEmail?: unknown; captchaToken?: unknown; forwardCaptchaToken?: unknown } | null;
     const password = typeof body?.password === 'string' ? body.password : '';
     const newEmail = typeof body?.newEmail === 'string' ? body.newEmail.trim() : '';
 
@@ -32,8 +32,16 @@ export async function POST(request: NextRequest) {
     if (!EMAIL_RE.test(newEmail)) return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 });
     if (!user.email) return NextResponse.json({ error: 'Your account has no email address.' }, { status: 400 });
 
-    if (!(await verifyUserPassword(user.email, password))) {
-      return NextResponse.json({ error: 'Incorrect password. Please try again.' }, { status: 403 });
+    const checked = await verifyUserPassword({
+      email: user.email,
+      password,
+      captchaToken: body?.captchaToken,
+      forwardCaptchaToken: body?.forwardCaptchaToken,
+      headers: request.headers,
+      wrongPasswordMessage: 'Incorrect password. Please try again.',
+    });
+    if (!checked.ok) {
+      return NextResponse.json({ error: checked.message, code: checked.code }, { status: checked.status });
     }
 
     const { error } = await supabase.auth.updateUser({ email: newEmail });

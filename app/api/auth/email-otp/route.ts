@@ -5,6 +5,8 @@ import { checkBruteForce, recordFailure, clearFailures } from '@/lib/brute-force
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { generateOtpChallenge, verifyOtpChallenge } from '@/lib/otp-challenge';
+import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
+import { createServiceClient } from '@/lib/supabase/service';
 
 export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -26,7 +28,7 @@ async function handleSend(request: NextRequest) {
 
     // Brute force: check IP-level block before proceeding
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    const ipCheck = checkBruteForce(`ip:${ip}`);
+    const ipCheck = await checkBruteForce('customer', `ip:${ip}`);
     if (ipCheck.blocked) {
       return NextResponse.json({ error: 'Too many attempts. Please try again later.' }, { status: 429 });
     }
@@ -36,6 +38,11 @@ async function handleSend(request: NextRequest) {
     if (emailLimit) return emailLimit;
     const ipLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'email-otp'), 10, 600_000);
     if (ipLimit) return ipLimit;
+
+    // #1166 F13: no code is created or sent for a blocked email.
+    if (await webCheckoutBlocked(createServiceClient(), { route: 'auth/email-otp', email: emailLower })) {
+      return customerBlockedResponse();
+    }
 
     // Generate challenge — hashed storage, atomic consume, failed-attempt tracking
     const { code, challengeId } = await generateOtpChallenge('email', emailLower);
@@ -76,11 +83,11 @@ async function handleVerify(request: NextRequest) {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
 
     // Brute force: check both email-level and IP-level blocks (defense-in-depth)
-    const emailBf = checkBruteForce(`otp:${emailLower}`);
+    const emailBf = await checkBruteForce('customer', `otp:${emailLower}`);
     if (emailBf.blocked) {
       return NextResponse.json({ error: 'Too many failed attempts. Please try again later.' }, { status: 429 });
     }
-    const ipBf = checkBruteForce(`ip:${ip}`);
+    const ipBf = await checkBruteForce('customer', `ip:${ip}`);
     if (ipBf.blocked) {
       return NextResponse.json({ error: 'Too many attempts. Please try again later.' }, { status: 429 });
     }
@@ -95,8 +102,8 @@ async function handleVerify(request: NextRequest) {
 
     if (!result.valid) {
       // Record brute force failure for both email and IP (defense-in-depth)
-      recordFailure(`otp:${emailLower}`);
-      recordFailure(`ip:${ip}`);
+      await recordFailure('customer', `otp:${emailLower}`);
+      await recordFailure('customer', `ip:${ip}`);
 
       const errorMap: Record<string, string> = {
         invalid_challenge: 'No code found. Request a new one.',
@@ -115,8 +122,8 @@ async function handleVerify(request: NextRequest) {
     }
 
     // Verified — clear brute force records
-    clearFailures(`otp:${emailLower}`);
-    clearFailures(`ip:${ip}`);
+    await clearFailures('customer', `otp:${emailLower}`);
+    await clearFailures('customer', `ip:${ip}`);
 
     // Generate HMAC token proving this email was verified (valid 15 min)
     const { createHmac } = await import('crypto');

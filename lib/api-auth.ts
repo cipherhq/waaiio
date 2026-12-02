@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { createServiceClient } from '@/lib/supabase/service';
 import { resolveBusinessRole } from '@/lib/capabilities/resolve-role';
+import { TWO_STEP_REQUIRED_CODE, sessionNeedsTwoStep } from '@/lib/auth/two-step-gate';
 
 /**
  * Authenticate an API request and optionally verify business ownership.
@@ -53,6 +54,11 @@ export async function authenticateRequest(
 
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  // #1175 S9: the same code-step check as middleware, as a second line.
+  if (await sessionNeedsTwoStep(supabase, user)) {
+    return NextResponse.json({ error: 'Two-step sign-in required', code: TWO_STEP_REQUIRED_CODE }, { status: 403 });
   }
 
   const service = createServiceClient();

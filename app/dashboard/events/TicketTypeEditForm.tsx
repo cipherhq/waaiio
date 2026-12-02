@@ -1,6 +1,7 @@
 'use client';
 
 import type { TicketTierEditable } from '@/lib/events/ticket-tier-edit';
+import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface Props {
   draft: TicketTierEditable;
@@ -19,10 +20,14 @@ export function TicketTypeEditForm({ draft, onChange, onSave, onCancel, saved, m
     <section className="mb-4 rounded-xl border border-brand/30 bg-gray-50 p-4" aria-label="Edit ticket type">
       <h4 className="mb-3 text-sm font-semibold text-gray-900">Edit ticket type</h4>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-medium text-gray-700">Name
-          <input type="text" maxLength={100} value={draft.name} onChange={e => change({ name: e.target.value })}
-            className="mt-1 w-full rounded-lg border border-gray-200 bg-white p-2 text-sm" />
-        </label>
+        <div>
+          <label className="text-xs font-medium text-gray-700">Name
+            <input type="text" maxLength={100} value={draft.name} onChange={e => change({ name: e.target.value })}
+              aria-describedby="edit-ticket-type-hint"
+              className="mt-1 w-full rounded-lg border border-gray-200 bg-white p-2 text-sm" />
+          </label>
+          <WhatsAppTitleHint id="edit-ticket-type-hint" value={draft.name} />
+        </div>
         <label className="text-xs font-medium text-gray-700">Future ticket price
           <input type="number" min={0} step={1} value={draft.price} onChange={e => change({ price: Number(e.target.value) })}
             className="mt-1 w-full rounded-lg border border-gray-200 bg-white p-2 text-sm" />

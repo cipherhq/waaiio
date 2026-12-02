@@ -457,3 +457,95 @@ Reserved by the coordinator 2026-11-18 after checking main through M551 (SMS #11
 | 554 | paystack_plan_expiry_authority | claude/admin-subscription-actions-d9e81b | Reserved; not applied |
 
 Reserved by the coordinator 2026-11-19 after checking main through M552 (M551 SMS and M552 stays merged) and local worktree migration filenames. User decision 2026-11-19 ("Add Paystack expiry", #1135 review B2). Re-creates `expire_subscription_with_authority` (M381, its only definition) with one added CASE line for `paystack`; signature, SECURITY DEFINER, `search_path = public, pg_temp` and service_role-only EXECUTE unchanged. Must apply after M381. Applying it to staging or production needs separate Owner approval and CTO sign-off.
+
+### Reservation — menu item day availability (weekly menus)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 555 | product_day_availability | claude/weekly-menu-201146 | Reserved; not applied |
+
+Reserved 2026-11-23 after checking main through M554, the open PRs (#1144, #1145: no migration) and local worktree migration filenames. Owner decision 2026-11-23 ("build it": standard items every day plus a weekly menu with different dishes per weekday). Adds `public.products.available_days` (smallint[] of ISO weekdays 1–7, NULL/empty = every day), `available_from` and `available_until` (date, NULL = no limit), with CHECKs `products_available_days_valid` (days within 1..7) and `products_available_dates_order` (from ≤ until). No function, grant, RLS, policy or trigger change; existing rows get NULL (every day). Applying it to staging or production needs separate Owner approval, and it must be applied before the app code that reads these columns is deployed.
+
+### Reservation — weekly menu upload (weekly menus part 2)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 556 | weekly_menu_upload | claude/weekly-menu-upload | Reserved; not applied |
+
+Reserved 2026-11-23 after checking main through M555 (#1146 merged), the open PRs (none with a migration) and local worktree migration filenames. Owner decisions 2026-11-23 (menu photo upload read by Ace: own daily read limit Free 1 / Pro 5 / Premium 10; review before save; every dish is a product; "2A" a new weekly menu hides the previous weekly-menu dishes, never deletes; everyday items untouched). Adds `public.products.weekly_menu_week` (date, a Monday; NULL = ordinary item) with CHECK `products_weekly_menu_week_monday` and partial index `idx_products_weekly_menu`; table `public.menu_photo_reads` (business_id, read_date, read_count; RLS on, no policy, no anon/authenticated grant); functions `public.consume_menu_photo_read(uuid, date, integer)` and `public.save_weekly_menu(uuid, date, jsonb)`, both SECURITY INVOKER with `search_path = ''` and EXECUTE for service_role only. No existing function, policy, trigger or grant changes. Must apply after M555. Applying it to staging or production needs separate Owner approval, and it must be applied before the app code that uses it is deployed.
+
+### Reservation — table minimum spend and bottle packages
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 557 | table_minimum_spend_packages | claude/table-packages-m557 | Reserved; not applied |
+
+Reserved 2026-11-23 after checking main through M555, open PR #1147 (M556 weekly menu upload), the other open PRs (#1148, #1149: no migration) and local worktree migration filenames. Owner decision 2026-11-23 ("go": minimum spend and bottle packages for club VIP tables). Adds `public.seating_resources.minimum_spend` (integer, NULL = none, CHECK 1..999999999), `payment_mode` (text NOT NULL DEFAULT 'deposit', CHECK 'deposit'/'full', and 'full' only with a minimum spend or a package) and `packages` (jsonb NOT NULL DEFAULT '[]', at most 9 `{id, name, includes, price}` entries, checked by the trigger `private.seating_packages_valid`, SECURITY INVOKER, no API-role EXECUTE). Re-creates `public.book_table_atomic` (last defined by M542) with four optional parameters (`p_package_id`, `p_expected_payable`, `p_expected_minimum_spend`, `p_expected_package_price`): the old 18-argument signature is dropped, SECURITY INVOKER and no SET clause are kept, EXECUTE stays service_role only. It computes the amount to pay now from the locked table row and commits it for every caller that passes an expected amount or a package, refuses changed terms (`deposit_changed`) or an unknown package (`package_unavailable`), and stores the offer in `bookings.metadata.table_offer`. No RLS, policy or grant change on `seating_resources`; existing rows keep NULL / 'deposit' / '[]' and book exactly as before. Must apply after M542 and before the app code that reads these columns; applying it to staging or production needs separate Owner approval.
+
+### Reservation — customer email blocks
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 559 | customer_email_blocks | claude/customer-block-email-web-7afd0d | Reserved; not applied |
+
+Reserved by the coordinator 2026-11-27 after checking main through M558 and the open PRs (#1167: no migration). #1166 r7, Owner approval 2026-11-27 (extend customer blocking to email and website checkout). Adds `public.customer_email_blocks` (RLS deny-all, service_role only, lower-cased unique email, optional canonical phone without a foreign key), `public.bookings.email_verified_at` (timestamptz NULL) guarded by trigger `bookings_email_verified_at_guard` → `private.bookings_email_verified_at_guard()` (SECURITY INVOKER, `search_path = ''`, no API-role EXECUTE; only service_role may set or change the value), and `public.svc_set_customer_block(uuid, text, text, text[], text[], text, text)` (SECURITY INVOKER, `search_path = public, pg_temp`, EXECUTE for service_role only). `svc_set_customer_suspension` (M547) and the step-up CHECK (M553) are unchanged. Must apply after M547, and before the app code of #1166 slices 2–4 is deployed. Applying it to staging or production needs separate Owner approval.
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 560 | admin_step_up_signin_actions | claude/signin-protection-two-step | Reserved; not applied |
+
+Reserved by the coordinator 2026-11-28 (CTO decision D1 for #1175 slice 5) after checking main through M559. None of M554–M559 redefines the step-up CHECK; M553 is its last definition, so M560 carries every M553 value and must apply after M553 (any later migration that redefines the CHECK must include the three new values). #1175 r9, Owner approval 2026-11-27 (stronger sign-in protection: admin clears a sign-in pause, admin removes a lost authenticator, two-step rollout job). Adds only `signin_pause_clear`, `mfa_factor_remove` and `two_step_rollout` to the cumulative `admin_step_up_authorizations_action_type_check`; no table, column, function, grant, RLS policy or trigger changes. Applying it to staging or production needs separate Owner approval, and it must be applied before the app code that uses these actions is deployed.
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 561 | business_phone_changed_at | claude/signin-protection-two-step-5b | Reserved; not applied |
+
+Reserved by the coordinator 2026-11-28 (CTO decision on #1175 slice 5b item 2, option A) after checking main through M560. Adds `businesses.phone_changed_at` (timestamptz, NULL = not known) and a plain SECURITY INVOKER BEFORE UPDATE OF phone trigger, `trg_stamp_business_phone_changed_at`, which stamps it only when the phone really changes (never on INSERT). Restates `guard_server_managed_columns` (last defined in M508, body unchanged) with `phone_changed_at` added, so no client can set it. The stamp trigger fires after the guard by name order. No grant, policy or RLS change. Any later migration that redefines `guard_server_managed_columns` must keep `phone_changed_at`. Applying it to staging or production needs separate Owner approval, before any deploy of #1188 or slice 5b.
+
+### Reservation — paid WhatsApp merchant alerts
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 562 | merchant_alert_agreements | claude/merchant-alerts-1193-s1 | Reserved; not applied |
+
+Reserved 2026-11-29 after checking main through M561 (39f1c437b), every remote branch (no 562–569 file) and the open PR #1194 (no migration). #1193 r5, Owner approval 2026-11-29 (paid WhatsApp merchant alerts, slice 1). Adds `public.merchant_alert_agreements` (server-recorded tick: business, number, own/other, user, notice version, exact price and currency, gate state; RLS on, owner SELECT only, writes service_role only), `merchant_notification_recipients.is_owner` (one active owner recipient per business), `merchant_notification_deliveries.alert_kind` / `event_key` with a unique (recipient, channel, event_key) index for one alert per business event, a SECURITY INVOKER BEFORE INSERT classifier trigger (skips routine renewal payments; ticket sales go under Payments), SECURITY DEFINER triggers `private.capture_subscription_signup_alert()` on `customer_subscriptions` and `private.capture_ticket_sale_payments_box()` on `bookings` (search_path '', no API-role EXECUTE, writes never fail), and nine `public.svc_*` SECURITY INVOKER functions (`search_path = public, pg_temp`, EXECUTE service_role only): price, record agreement, alerts off, box and switch maps, enqueue, claim, paid-alert fence (agreement, live price ≤ agreed, bot-number refusal, business switch, recipient box; no monthly cap or allowance) and pre-emission recovery. Widens two deliveries CHECKs (`event` + 'owner_only', `source_table` + 'alert_events'). No M511–M513 function, no payment, fee, refund, settlement or `authorize_message_send` change. Must apply before the app code that calls the new functions; applying it to staging or production needs separate Owner approval.
+
+### Reservation — WhatsApp alerts switch-off for everyone
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 563 | merchant_alerts_pause_all | claude/merchant-alerts-1193-s2 | Reserved; not applied |
+
+Reserved 2026-11-29 after checking main through M562 (ff684cc81 / 61259baa7), every remote branch (no 563–569 file) and open PRs (none). #1193 Q18 = A (Owner 2026-11-29, "Stop everyone's"): adds `public.merchant_alert_settings` (business_id PK, paused_at; RLS on, owner SELECT only, writes service_role only) and re-states, with every attribute (SECURITY INVOKER, `search_path = public, pg_temp`, EXECUTE service_role only; DB-002), `svc_merchant_alerts_off` (now pauses every WhatsApp number of the business; nothing revoked), `svc_record_merchant_alert_agreement` (the owner's own tick clears the pause) and `svc_fence_merchant_alert` (paused → suppressed `alerts_off`). No SECURITY DEFINER, no payment, fee, refund, settlement or `authorize_message_send` change. Must apply after M562 and before the slice 2 app code; applying it to staging or production needs separate Owner approval.
+
+### Reservation — own-number message payer
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 564 | message_attempt_payer | claude/own-number-s1 | Reserved; not applied |
+
+Reserved 2026-11-30 after checking main through M563 (64618e692), every local and remote branch and worktree (no 564–579 file) and the open PR #1211 (no migration). Own-number plan r5 section 5, slice S1 (M1 payer), Owner approval 2026-11-30. Adds `message_send_attempts.payer` (text NULL = Waaiio pays; `'merchant'` = the shop's own Meta account pays, with a CHECK that such a row stays `pending_authorization`, so it can never be reserved or charged), `private.message_attempt_payer_guard()` (SECURITY INVOKER, `search_path = ''`, no API-role EXECUTE) on two BEFORE INSERT / BEFORE UPDATE triggers (payer NULL at insert; set only by the owner of `check_or_authorize_send`; payer, `channel_id` and `phone_number_id` frozen once set), and restates `check_or_authorize_send` (last defined in M371; SECURITY DEFINER, `search_path = ''`, service_role only) with one added block: own-number sends are not charged, a dedicated-row mismatch is denied, everything else runs the M371 statements. No GRANT, REVOKE, RLS or policy change on the table; `authorize_message_send`, settlement, pricing, payments and payouts unchanged. No other migration is required first; it must be applied before the own-number connect opens. Rollback: `docs/ops/564-message-attempt-payer-rollback.sql`. Applying it to staging or production needs separate Owner approval, staging first, straight after its merge (an unapplied merged migration stops every release). The next own-number migrations (M2, M3 of r5) are not reserved.
+
+### Reservation — own-number objects
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 565 | own_number_objects | claude/own-number-s1b | Reserved; not applied |
+
+Reserved 2026-11-30 after checking main through M564 (7d414b285) and every local and remote branch and worktree (no 565–579 file), and open PRs (no other migration). Own-number plan r5 sections 3, 6.1, 10 and 12, slice S1b (M2 objects), Owner approval 2026-11-30. Adds eight tables (`own_number_connect_mode`, `_attempts`, `_retirements`, `_audit`, `_health`, `_notice_proofs`, `_notice_addresses`, `_counters`; RLS on, no policy, all rights revoked from PUBLIC, anon, authenticated and service_role, then only: service_role SELECT on mode, attempts and notice addresses, SELECT/INSERT/UPDATE on health), eight `public.own_number_*` functions (SECURITY DEFINER, `search_path = ''`, EXECUTE service_role only: precheck, start_attempt, connect, refresh, take, notice_prove, notice_sync, notice_old_told) and five `private.own_number_*` functions (SECURITY INVOKER, `search_path = ''`, no app-role EXECUTE; `own_number_set_mode` is for the database owner). The mode starts `off` and nothing calls the functions yet. `promote_channel_candidate` is called, never restated (its body differs between production and staging); no change to `whatsapp_channels`, `whatsapp_channel_candidates`, `businesses`, HOLD_FLAGS, payments or charging; no M430 or M496 dependency. Not included, for later migrations: step-ups, factor-seen, overrides (S7b), retire, leave, change and way-out functions (S7), alert keys and reply dedup tables, `get_shared_conversation` (M3). The catalog delta was generated on PostgreSQL 16 and converted (MAINTAIN on owner table rights); the same conversion reproduced all 57 committed deltas byte for byte; the PostgreSQL 17 CI oracle is the authority. Owner decisions 2026-11-30: a notice address counts only after the owner proved it to Waaiio by a code or link sent to exactly that email; nothing is filled from existing accounts; without one the owner cannot connect (`notice_email_required`); refresh does not ask for one; no wait after a first address. `one_shop` needs that owner's address. At apply, foreign keys briefly take SHARE ROW EXCLUSIVE on `auth.users` and `whatsapp_channel_candidates`: apply at a quiet time. Rollback: `docs/ops/565-own-number-objects-rollback.sql` (refuses once used). Applying it to staging or production needs separate Owner approval, staging first, straight after its merge. M3 of r5 is not reserved.
+
+### Reservation — recurring record service-role writes
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 566 | recurring_record_service_role_writes | claude/recurring-record-access | Reserved; not applied |
+
+Reserved 2026-12-01 after checking main through M565 (1248ee2ec), every local and remote branch and worktree (no other 566–579 file) and open PRs (#1216, no migration). Owner approval 2026-12-01. Same shape as M558: limits writes on `public.customer_subscriptions` to the service role; reads, rows, columns, functions and triggers unchanged. Depends on M017. Forward-only; can be applied before or after the app.
+
+### Reservation — chats after a shop connects its own number
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 567 | shared_conversation_after_connect | claude/own-number-s2b | Reserved; not applied |
+
+Reserved by the coordinator 2026-11-30 (566 belongs to #1218). Own-number plan r5 section 4 item 1, slice S2b (M3 without the admin action list, which comes with S7b), Owner approval 2026-11-30. Restates only `public.get_shared_conversation(text, uuid)` (last defined in M493; SECURITY DEFINER, `search_path = public`, plpgsql, volatile; owner and grants unchanged, EXECUTE service_role only; DB-002 checked in the file and against both release locks): the bound session of a shop that connected its own number is also returned when it started on that same shared number before the shop's latest `own_number_audit` 'connect' row, for at most 24 hours after that row; and the answer gains `moved`. `select_shared_conversation` is not changed, so no new chat can be bound. No table, column, policy, grant, payment or charging change. Must apply after M565 (the file refuses without it) and before the S2b app code is deployed; the current app works unchanged with it. Rollback: `docs/ops/567-shared-conversation-after-connect-rollback.sql`. Applying it to staging or production needs separate Owner approval, staging first, straight after its merge.

@@ -78,6 +78,7 @@ const navSections: { label: string; items: NavItem[] }[] = [
       { icon: Users, label: 'Users', path: '/users', roles: ADMIN_PERMISSIONS['users'] },
       { icon: Contact, label: 'Customers', path: '/customers', roles: ADMIN_PERMISSIONS['customers'] },
       { icon: ShieldCheck, label: 'Admin Team', path: '/admin-team', roles: ADMIN_PERMISSIONS['admin-team'] },
+      { icon: KeyRound, label: 'Sign-in help', path: '/signin-help', roles: ADMIN_PERMISSIONS['signin-help'] },
     ],
   },
   {

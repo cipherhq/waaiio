@@ -1,4 +1,6 @@
-import { hasMerchantNotificationIntent, hasStoppedMerchantNotifications } from '@/lib/merchant-notifications/compatibility';
+import { hasMerchantNotificationIntent } from '@/lib/merchant-notifications/compatibility';
+import { queueMerchantAlert, type InlineMerchantAlert } from '@/lib/merchant-notifications/alerts';
+import { raiseMerchantAlertNotice } from '@/lib/merchant-notifications/alert-notices';
 import { isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
@@ -7,13 +9,7 @@ import { newOrderEmail, newBookingOwnerEmail } from '@/lib/email/templates';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { shouldNotify, type NotificationType } from './notifications';
-
-// ── Notification tier limits ──
-const WHATSAPP_NOTIFY_LIMITS: Record<string, number> = {
-  free: 50,       // 50 WhatsApp notifications/month
-  growth: 999999, // Unlimited
-  business: 999999,
-};
+import type { PreBookingAnswerLine } from '@/lib/bookings/pre-booking-answers';
 
 interface OwnerInfo {
   ownerEmail: string | null;
@@ -22,8 +18,6 @@ interface OwnerInfo {
   // Notification preferences (from whatsapp_config)
   notifyEmail: boolean;
   notifySound: boolean;
-  notifyWhatsApp: boolean;
-  notifyWhatsAppPhone: string | null;
   // Business metadata (for per-type notification_preferences)
   businessMetadata: Record<string, unknown> | null;
 }
@@ -66,66 +60,38 @@ async function fetchOwnerInfo(supabase: SupabaseClient, businessId: string): Pro
 
   const isDedicated = biz.wa_method && biz.wa_method !== 'shared';
 
-  // Load notification preferences
+  // Load notification preferences. WhatsApp owner alerts no longer read these columns:
+  // they are paid template alerts sent only with a server-recorded agreement (#1193 S9).
   const { data: config } = await supabase
     .from('whatsapp_config')
-    .select('notify_email_enabled, notify_sound_enabled, notify_whatsapp_enabled, notify_whatsapp_phone, notify_monthly_count, notify_month_reset')
+    .select('notify_email_enabled, notify_sound_enabled, notify_whatsapp_enabled, notify_whatsapp_phone')
     .eq('business_id', businessId)
     .maybeSingle();
 
   const notifyEmail = config?.notify_email_enabled !== false; // default true
   const notifySound = config?.notify_sound_enabled !== false; // default true
 
-  // WhatsApp notification: check if enabled + within monthly limit
-  let notifyWhatsApp = false;
-  let notifyWhatsAppPhone: string | null = config?.notify_whatsapp_phone || null;
-
-  if (config?.notify_whatsapp_enabled && notifyWhatsAppPhone && notifyWhatsAppPhone.length >= 10
-      && !await hasStoppedMerchantNotifications(supabase, businessId, notifyWhatsAppPhone)) {
-    if (isMerchantNotificationsEnabled()) {
-      // Reserve only immediately before an actual legacy send, after durable-intent checks.
-      notifyWhatsApp = true;
-    } else {
-      const tier = (biz.subscription_tier as string) || 'free';
-      const limit = WHATSAPP_NOTIFY_LIMITS[tier] || 50;
-      const now = new Date();
-      const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-      const lastReset = config.notify_month_reset;
-      let monthlyCount = config.notify_monthly_count || 0;
-
-      // Reset counter if new month
-      if (!lastReset || lastReset < currentMonth) {
-        monthlyCount = 0;
-        await supabase
-          .from('whatsapp_config')
-          .update({ notify_monthly_count: 0, notify_month_reset: currentMonth })
-          .eq('business_id', businessId);
-      }
-
-      if (monthlyCount < limit) {
-        notifyWhatsApp = true;
-        // Increment counter
-        await supabase
-          .from('whatsapp_config')
-          .update({ notify_monthly_count: monthlyCount + 1 })
-          .eq('business_id', businessId);
-      } else {
-        logger.debug(`[NOTIFY] WhatsApp limit reached for business ${businessId}: ${monthlyCount}/${limit}`);
-      }
-    }
+  // F28 / Q7 = A: a merchant who had the old WhatsApp alerts on gets no paid alert until they
+  // confirm, and is told once (W12 dashboard alert + email) the first time an alert would have gone.
+  if (config?.notify_whatsapp_enabled && config.notify_whatsapp_phone && isMerchantNotificationsEnabled()) {
+    void askExistingOptInToConfirm(supabase, businessId, config.notify_whatsapp_phone as string);
   }
 
   const businessMetadata = (biz.metadata as Record<string, unknown>) || null;
 
-  return { ownerEmail, ownerPhone, isDedicated, notifyEmail, notifySound, notifyWhatsApp, notifyWhatsAppPhone, businessMetadata };
+  return { ownerEmail, ownerPhone, isDedicated, notifyEmail, notifySound, businessMetadata };
 }
 
-async function reserveLegacyWhatsApp(supabase: SupabaseClient, businessId: string): Promise<boolean> {
-  if (!isMerchantNotificationsEnabled()) return true;
+async function askExistingOptInToConfirm(supabase: SupabaseClient, businessId: string, phone: string): Promise<void> {
   try {
-    const result = await supabase.rpc('reserve_merchant_notification_allowance', { p_business_id: businessId });
-    return !result.error && result.data === true;
-  } catch { return false; }
+    const { data: agreement } = await supabase.from('merchant_alert_agreements').select('id')
+      .eq('business_id', businessId).eq('kind', 'own').is('revoked_at', null).limit(1).maybeSingle();
+    if (agreement) return;
+    const { data: price } = await supabase.rpc('svc_merchant_alert_price', { p_business_id: businessId });
+    await raiseMerchantAlertNotice(supabase, businessId, 'existing_confirm', {
+      number: phone, newPrice: price?.available ? { minor: price.cost_minor, currency: price.currency } : undefined,
+    });
+  } catch { /* best effort: email alerts continue either way */ }
 }
 
 interface CartItem {
@@ -150,12 +116,12 @@ interface NotifyOwnerOpts {
 }
 
 export async function notifyOwnerNewOrder(opts: NotifyOwnerOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, referenceCode, customerName, items, totalAmount, deliveryAddress } = opts;
+  const { supabase, businessId, businessName, countryCode, referenceCode, customerName, items, totalAmount, deliveryAddress } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone, businessMetadata } = ownerInfo;
+  const { ownerEmail, notifyEmail, businessMetadata } = ownerInfo;
   const notifType: NotificationType = 'new_order';
   const cc = countryCode || 'NG';
   const formattedTotal = formatCurrency(totalAmount, cc);
@@ -177,40 +143,8 @@ export async function notifyOwnerNewOrder(opts: NotifyOwnerOpts): Promise<void> 
     );
   }
 
-  // Send WhatsApp (if enabled + within limit + preference allows)
-  if (notifyWhatsApp && notifyWhatsAppPhone && shouldNotify(businessMetadata, notifType, 'whatsapp') && !await hasMerchantNotificationIntent(supabase, { businessId, channel: 'whatsapp', address: notifyWhatsAppPhone, event: 'sale', reference: referenceCode, sourceTable: 'orders' }) && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const itemLines = items.map(i => {
-      const label = i.variant_label ? `${i.name} (${i.variant_label})` : i.name;
-      return `  • ${label} x${i.quantity}`;
-    }).join('\n');
-
-    const lines = [
-      `📦 *New Order!*`,
-      '',
-      `🔑 Ref: *${referenceCode}*`,
-      `👤 Customer: ${customerName}`,
-      '',
-      `📋 *Items:*`,
-      itemLines,
-      '',
-      `💰 Total: *${formattedTotal}*`,
-    ];
-
-    if (opts.paymentPending) {
-      lines.push(`⏳ *Awaiting Payment*`);
-    }
-
-    if (deliveryAddress) {
-      lines.push(`📍 Delivery: ${deliveryAddress}`);
-    }
-
-    lines.push('', `Open your dashboard to manage this order.`);
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] WhatsApp error:', err),
-    );
-  }
+  // WhatsApp: the #511 queue captures this event from the database and sends the approved
+  // utility template to the owner's confirmed number and extra recipients (#1193 Q9 = A, F9, F31).
 }
 
 interface CustomOrderData {
@@ -233,15 +167,17 @@ interface NotifyQuoteOpts {
   estimatedSubtotal: number;
   deliveryZoneName?: string;
   customOrderData?: CustomOrderData;
+  /** quote_requests.id: one inquiry alert per request (#1193 F31). */
+  quoteId?: string;
 }
 
 export async function notifyOwnerNewQuoteRequest(opts: NotifyQuoteOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, customerName, items, addons, estimatedSubtotal, deliveryZoneName, customOrderData } = opts;
+  const { supabase, businessId, businessName, countryCode, customerName, items, addons, estimatedSubtotal, deliveryZoneName, customOrderData } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone } = ownerInfo;
+  const { ownerEmail, notifyEmail } = ownerInfo;
   const cc = countryCode || 'NG';
   const formattedTotal = formatCurrency(estimatedSubtotal, cc);
   const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/orders/quotes`;
@@ -283,70 +219,15 @@ export async function notifyOwnerNewQuoteRequest(opts: NotifyQuoteOpts): Promise
     }).catch(err => logger.error('[NOTIFY-OWNER] Quote email error:', err));
   }
 
-  // Send WhatsApp (if enabled + within monthly limit)
-  if (notifyWhatsApp && notifyWhatsAppPhone && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const itemLines = items.map(i => {
-      const label = i.variant_label ? `${i.name} (${i.variant_label})` : i.name;
-      return `  • ${label} x${i.quantity}`;
-    }).join('\n');
-
-    const lines = [
-      `📋 *New Price Request*`,
-      '',
-      `👤 ${customerName}`,
-      '',
-      `📦 *Items:*`,
-      itemLines,
-    ];
-
-    if (addons && addons.length > 0) {
-      lines.push('', '🔧 *Add-ons:*');
-      for (const a of addons) {
-        lines.push(`  + ${a.name}: ${formatCurrency(a.price * (a.quantity || 1), cc)}`);
-      }
-    }
-
-    if (deliveryZoneName) {
-      lines.push(`🚚 Zone: ${deliveryZoneName}`);
-    }
-
-    // Custom order details
-    if (customOrderData) {
-      lines.push('', '🎨 *Custom Order Details:*');
-      if (customOrderData.style_photo_url) lines.push('📸 Style photo attached');
-      if (customOrderData.measurements && Object.keys(customOrderData.measurements).length > 0) {
-        lines.push('📏 Measurements:');
-        for (const [field, value] of Object.entries(customOrderData.measurements)) {
-          lines.push(`  • ${field}: ${value}`);
-        }
-      }
-      if (customOrderData.design_notes) lines.push(`✍️ Notes: ${customOrderData.design_notes}`);
-      if (customOrderData.deadline) lines.push(`📅 Deadline: ${customOrderData.deadline}`);
-    }
-
-    lines.push('', `💰 Estimated: *${formattedTotal}*`);
-    lines.push('', `Open your dashboard to respond with a price.`);
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Quote WhatsApp error:', err),
-    );
-
-    // Send style photo as separate image message if available
-    if (customOrderData?.style_photo_url) {
-      let styleUrl = customOrderData.style_photo_url;
-      // WhatsApp doesn't support WebP — convert via proxy
-      if (styleUrl.toLowerCase().endsWith('.webp')) {
-        const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
-        styleUrl = `${appUrl}/api/images/convert?url=${encodeURIComponent(styleUrl)}`;
-      }
-      sender.sendImage({
-        to: phone,
-        imageUrl: styleUrl,
-        caption: `Style reference from ${customerName}`,
-        messageCategory: 'service',
-      }).catch(err => logger.error('[NOTIFY-OWNER] Style photo send error:', err));
-    }
+  // WhatsApp (#1193 F9, F12 item 10): a price request is a new inquiry. Paid template alert to
+  // the owner only, sent only if the owner switched inquiries on for WhatsApp.
+  if (opts.quoteId) {
+    await queueMerchantAlert(supabase, {
+      businessId, kind: 'new_inquiry', eventKey: `quote:${opts.quoteId}`,
+      title: customOrderData ? 'New custom order request' : 'New price request',
+      reference: customerName || 'A customer',
+      detail: `Estimated ${formattedTotal}. Open your dashboard to respond with a price.`,
+    });
   }
 }
 
@@ -363,15 +244,18 @@ interface NotifyBookingOpts {
   quantity: number;
   quantityLabel: string;
   amount?: number;
+  /** The customer's pre-booking answers, already labelled (see lib/bookings/pre-booking-answers). */
+  preBookingAnswers?: PreBookingAnswerLine[];
 }
 
 export async function notifyOwnerNewBooking(opts: NotifyBookingOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, referenceCode, customerName, date, time, quantity, quantityLabel, amount } = opts;
+  const { supabase, businessId, businessName, countryCode, referenceCode, customerName, date, time, quantity, quantityLabel, amount } = opts;
+  const preBookingAnswers = opts.preBookingAnswers || [];
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone, businessMetadata } = ownerInfo;
+  const { ownerEmail, notifyEmail, businessMetadata } = ownerInfo;
   const notifType: NotificationType = 'new_booking';
   const cc = countryCode || 'NG';
   const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/reservations`;
@@ -386,6 +270,7 @@ export async function notifyOwnerNewBooking(opts: NotifyBookingOpts): Promise<vo
       quantity,
       quantityLabel,
       amount: amount ? formatCurrency(amount, cc) : undefined,
+      preBookingAnswers,
       dashboardUrl,
     });
     sendEmail({ to: ownerEmail, subject, html }).catch(err =>
@@ -393,28 +278,8 @@ export async function notifyOwnerNewBooking(opts: NotifyBookingOpts): Promise<vo
     );
   }
 
-  // Send WhatsApp (if enabled + within monthly limit + preference allows)
-  if (notifyWhatsApp && notifyWhatsAppPhone && shouldNotify(businessMetadata, notifType, 'whatsapp') && !await hasMerchantNotificationIntent(supabase, { businessId, channel: 'whatsapp', address: notifyWhatsAppPhone, event: 'booking', reference: referenceCode }) && !await hasMerchantNotificationIntent(supabase, { businessId, channel: 'whatsapp', address: notifyWhatsAppPhone, event: 'appointment', reference: referenceCode }) && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const lines = [
-      `📅 *New Booking!*`,
-      '',
-      `🔑 Ref: *${referenceCode}*`,
-      `👤 Customer: ${customerName}`,
-      `📆 ${date} at ${time}`,
-      `👥 ${quantity} ${quantityLabel}`,
-    ];
-
-    if (amount) {
-      lines.push(`💰 Amount: *${formatCurrency(amount, cc)}*`);
-    }
-
-    lines.push('', `Open your dashboard to manage this booking.`);
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Booking WhatsApp error:', err),
-    );
-  }
+  // WhatsApp: the #511 queue captures this event from the database and sends the approved
+  // utility template to the owner's confirmed number and extra recipients (#1193 Q9 = A, F9, F31).
 }
 
 // ── Ticket Sale ──
@@ -434,12 +299,12 @@ interface NotifyTicketSaleOpts {
 }
 
 export async function notifyOwnerNewTicketSale(opts: NotifyTicketSaleOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, referenceCode, customerName, eventName, quantity, ticketTypeName, totalAmount } = opts;
+  const { supabase, businessId, businessName, countryCode, referenceCode, customerName, eventName, quantity, ticketTypeName, totalAmount } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone } = ownerInfo;
+  const { ownerEmail, notifyEmail } = ownerInfo;
   const cc = countryCode || 'NG';
   const formattedTotal = formatCurrency(totalAmount, cc);
   const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/tickets`;
@@ -462,25 +327,8 @@ export async function notifyOwnerNewTicketSale(opts: NotifyTicketSaleOpts): Prom
     }).catch(err => logger.error('[NOTIFY-OWNER] Ticket sale email error:', err));
   }
 
-  // Send WhatsApp (if enabled + within monthly limit)
-  if (notifyWhatsApp && notifyWhatsAppPhone && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const lines = [
-      `🎫 *New Ticket Sale!*`,
-      '',
-      `🔑 Ref: *${referenceCode}*`,
-      `🎪 Event: ${eventName}`,
-      `👤 Customer: ${customerName}`,
-      `🎟️ ${ticketLabel}`,
-      `💰 Total: *${formattedTotal}*`,
-      '',
-      `Open your dashboard to view ticket sales.`,
-    ];
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Ticket sale WhatsApp error:', err),
-    );
-  }
+  // WhatsApp: the #511 queue captures this event from the database and sends the approved
+  // utility template to the owner's confirmed number and extra recipients (#1193 Q9 = A, F9, F31).
 }
 
 // ── Donation ──
@@ -499,12 +347,12 @@ interface NotifyDonationOpts {
 }
 
 export async function notifyOwnerNewDonation(opts: NotifyDonationOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, referenceCode, donorName, amount, campaignTitle } = opts;
+  const { supabase, businessId, businessName, countryCode, referenceCode, donorName, amount, campaignTitle } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone } = ownerInfo;
+  const { ownerEmail, notifyEmail } = ownerInfo;
   const cc = countryCode || 'NG';
   const formattedAmount = formatCurrency(amount, cc);
   const displayName = donorName || 'Anonymous';
@@ -526,22 +374,8 @@ export async function notifyOwnerNewDonation(opts: NotifyDonationOpts): Promise<
     }).catch(err => logger.error('[NOTIFY-OWNER] Donation email error:', err));
   }
 
-  // Send WhatsApp (if enabled + within monthly limit)
-  if (notifyWhatsApp && notifyWhatsAppPhone && (!opts.paymentId || !await hasMerchantNotificationIntent(supabase, { businessId, channel: 'whatsapp', address: notifyWhatsAppPhone, event: 'payment', sourceTable: 'payments', sourceId: opts.paymentId })) && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const lines = [
-      `🙏 *New Donation!*`,
-      '',
-      `👤 Donor: ${displayName}`,
-      `💰 Amount: *${formattedAmount}*`,
-      campaignTitle ? `📋 Campaign: ${campaignTitle}` : '',
-      `🔑 Ref: *${referenceCode}*`,
-    ].filter(Boolean);
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Donation WhatsApp error:', err),
-    );
-  }
+  // WhatsApp: the #511 queue captures this event from the database and sends the approved
+  // utility template to the owner's confirmed number and extra recipients (#1193 Q9 = A, F9, F31).
 }
 
 // ── Payment (tithes, fees, general) ──
@@ -560,12 +394,12 @@ interface NotifyPaymentOpts {
 }
 
 export async function notifyOwnerNewPayment(opts: NotifyPaymentOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, referenceCode, customerName, amount, categoryName } = opts;
+  const { supabase, businessId, businessName, countryCode, referenceCode, customerName, amount, categoryName } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone, businessMetadata } = ownerInfo;
+  const { ownerEmail, notifyEmail, businessMetadata } = ownerInfo;
   const notifType: NotificationType = 'payment_received';
   const cc = countryCode || 'NG';
   const formattedAmount = formatCurrency(amount, cc);
@@ -587,22 +421,8 @@ export async function notifyOwnerNewPayment(opts: NotifyPaymentOpts): Promise<vo
     }).catch(err => logger.error('[NOTIFY-OWNER] Payment email error:', err));
   }
 
-  // Send WhatsApp (if enabled + within monthly limit + preference allows)
-  if (notifyWhatsApp && notifyWhatsAppPhone && shouldNotify(businessMetadata, notifType, 'whatsapp') && !await hasMerchantNotificationIntent(supabase, { businessId, channel: 'whatsapp', address: notifyWhatsAppPhone, event: 'payment', reference: referenceCode, sourceTable: 'payments', sourceId: opts.paymentId }) && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const lines = [
-      `💳 *New Payment!*`,
-      '',
-      `👤 Customer: ${customerName}`,
-      `💰 Amount: *${formattedAmount}*`,
-      `📋 Category: ${categoryName}`,
-      `🔑 Ref: *${referenceCode}*`,
-    ];
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Payment WhatsApp error:', err),
-    );
-  }
+  // WhatsApp: the #511 queue captures this event from the database and sends the approved
+  // utility template to the owner's confirmed number and extra recipients (#1193 Q9 = A, F9, F31).
 }
 
 // ── Invoice Payment ──
@@ -621,12 +441,12 @@ interface NotifyInvoicePaymentOpts {
 }
 
 export async function notifyOwnerNewInvoicePayment(opts: NotifyInvoicePaymentOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, countryCode, referenceCode, customerName, amount, invoiceNumber } = opts;
+  const { supabase, businessId, businessName, countryCode, referenceCode, customerName, amount, invoiceNumber } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone } = ownerInfo;
+  const { ownerEmail, notifyEmail } = ownerInfo;
   const cc = countryCode || 'NG';
   const formattedAmount = formatCurrency(amount, cc);
   const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/invoices`;
@@ -647,22 +467,8 @@ export async function notifyOwnerNewInvoicePayment(opts: NotifyInvoicePaymentOpt
     }).catch(err => logger.error('[NOTIFY-OWNER] Invoice payment email error:', err));
   }
 
-  // Send WhatsApp (if enabled + within monthly limit)
-  if (notifyWhatsApp && notifyWhatsAppPhone && (!opts.paymentId || !await hasMerchantNotificationIntent(supabase, { businessId, channel: 'whatsapp', address: notifyWhatsAppPhone, event: 'payment', sourceTable: 'payments', sourceId: opts.paymentId })) && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const lines = [
-      `🧾 *Invoice Paid!*`,
-      '',
-      `👤 Customer: ${customerName}`,
-      `💰 Amount: *${formattedAmount}*`,
-      `📋 Invoice: ${invoiceNumber}`,
-      `🔑 Ref: *${referenceCode}*`,
-    ];
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Invoice payment WhatsApp error:', err),
-    );
-  }
+  // WhatsApp: the #511 queue captures this event from the database and sends the approved
+  // utility template to the owner's confirmed number and extra recipients (#1193 Q9 = A, F9, F31).
 }
 
 // ── Queue Check-in ──
@@ -674,15 +480,17 @@ interface NotifyQueueCheckinOpts {
   businessName: string;
   customerName: string;
   queueNumber: number;
+  /** queue_entries.id: one check-in alert per entry (#1193 F31). */
+  entryId?: string;
 }
 
 export async function notifyOwnerNewQueueCheckin(opts: NotifyQueueCheckinOpts): Promise<void> {
-  const { supabase, sender, businessId, businessName, customerName, queueNumber } = opts;
+  const { supabase, businessId, businessName, customerName, queueNumber } = opts;
 
   const ownerInfo = await fetchOwnerInfo(supabase, businessId);
   if (!ownerInfo) return;
 
-  const { ownerEmail, notifyEmail, notifyWhatsApp, notifyWhatsAppPhone } = ownerInfo;
+  const { ownerEmail, notifyEmail } = ownerInfo;
   const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/queue`;
 
   // Send email (if enabled)
@@ -699,21 +507,14 @@ export async function notifyOwnerNewQueueCheckin(opts: NotifyQueueCheckinOpts): 
     }).catch(err => logger.error('[NOTIFY-OWNER] Queue checkin email error:', err));
   }
 
-  // Send WhatsApp (if enabled + within monthly limit)
-  if (notifyWhatsApp && notifyWhatsAppPhone && await reserveLegacyWhatsApp(supabase, businessId)) {
-    const lines = [
-      `📋 *New Queue Check-in!*`,
-      '',
-      `👤 Customer: ${customerName}`,
-      `🔢 Queue #${queueNumber}`,
-      '',
-      `Open your dashboard to manage the queue.`,
-    ];
-
-    const phone = notifyWhatsAppPhone.startsWith('+') ? notifyWhatsAppPhone.slice(1) : notifyWhatsAppPhone;
-    sender.sendText({ to: phone, text: lines.join('\n'), messageCategory: 'service' }).catch(err =>
-      logger.error('[NOTIFY-OWNER] Queue checkin WhatsApp error:', err),
-    );
+  // WhatsApp (#1193 F9, F12 item 10): paid template alert to the owner only, sent only if the
+  // owner switched queue check-ins on for WhatsApp.
+  if (opts.entryId) {
+    await queueMerchantAlert(supabase, {
+      businessId, kind: 'new_queue_checkin', eventKey: `queue:${opts.entryId}`,
+      title: 'New queue check-in', reference: `#${queueNumber}`,
+      detail: `${customerName || 'A customer'} checked in. Open your dashboard to manage the queue.`,
+    });
   }
 }
 
@@ -728,7 +529,9 @@ export async function notifyOwnerGeneric(opts: {
   businessId: string;
   subject: string;
   emailHtml: string;
+  /** Kept for callers; no longer sent (free-form WhatsApp owner alerts were removed, #1193 F29). */
   whatsappText: string;
+  whatsappAlert?: Omit<InlineMerchantAlert, 'businessId'>;
 }): Promise<void> {
   try {
     const info = await fetchOwnerInfo(opts.supabase, opts.businessId);
@@ -741,12 +544,10 @@ export async function notifyOwnerGeneric(opts: {
       );
     }
 
-    // WhatsApp
-    if (info.notifyWhatsApp && info.notifyWhatsAppPhone && opts.sender && await reserveLegacyWhatsApp(opts.supabase, opts.businessId)) {
-      const phone = info.notifyWhatsAppPhone.startsWith('+') ? info.notifyWhatsAppPhone.slice(1) : info.notifyWhatsAppPhone;
-      opts.sender.sendText({ to: phone, text: opts.whatsappText, messageCategory: 'service' }).catch(err =>
-        logger.error('[NOTIFY-OWNER] Generic WhatsApp error:', err),
-      );
+    // WhatsApp (#1193 F9, F12): only events on the approved list get a paid template alert
+    // (today: refund requests). Other generic notices are email only; never free text (F29).
+    if (opts.whatsappAlert) {
+      await queueMerchantAlert(opts.supabase, { businessId: opts.businessId, ...opts.whatsappAlert });
     }
   } catch (err) {
     logger.error('[NOTIFY-OWNER] Generic notify error:', err);

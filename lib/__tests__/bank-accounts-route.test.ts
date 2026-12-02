@@ -123,7 +123,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Default: service client select chain returns no row
   mockServiceMaybeSingle.mockResolvedValue({ data: null, error: null });
-  mockVerifyPassword.mockResolvedValue(true);
+  mockVerifyPassword.mockResolvedValue({ ok: true });
   mockAudit.mockResolvedValue({});
   mockSendEmail.mockResolvedValue({});
 });
@@ -280,11 +280,11 @@ describe('Bank account route: owner password, audit and email', () => {
   });
 
   it('POST with a wrong password is refused and writes nothing', async () => {
-    mockVerifyPassword.mockResolvedValue(false);
+    mockVerifyPassword.mockResolvedValue({ ok: false, status: 403, code: 'invalid_credentials', message: 'Incorrect password' });
     const { POST } = await importRoute();
     const res = await POST(postReq({ password: 'wrong' }));
     expect(res.status).toBe(403);
-    expect(mockVerifyPassword).toHaveBeenCalledWith('owner@example.com', 'wrong');
+    expect(mockVerifyPassword).toHaveBeenCalledWith(expect.objectContaining({ email: 'owner@example.com', password: 'wrong' }));
     expect(mockServiceInsert).not.toHaveBeenCalled();
     expect(mockAudit).not.toHaveBeenCalled();
   });
@@ -308,7 +308,7 @@ describe('Bank account route: owner password, audit and email', () => {
   });
 
   it('PUT with a wrong password is refused before any update', async () => {
-    mockVerifyPassword.mockResolvedValue(false);
+    mockVerifyPassword.mockResolvedValue({ ok: false, status: 403, code: 'invalid_credentials', message: 'Incorrect password' });
     mockServiceMaybeSingle.mockResolvedValue({ data: { id: 'acct-id', business_id: BIZ_ID } });
     const { PUT } = await importRoute();
     const res = await PUT(new NextRequest('http://localhost/api/dashboard/bank-account', {

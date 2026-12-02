@@ -62,8 +62,13 @@ vi.mock('@/lib/supabase/service', () => ({
               data: state.bizData,
               error: state.bizData ? null : { message: 'not found' },
             }),
+            // mergeBusinessMetadata reads metadata + updated_at, then writes guarded by updated_at.
+            maybeSingle: () => Promise.resolve({
+              data: state.bizData ? { metadata: state.bizData.metadata, updated_at: '2026-11-29T10:00:00Z' } : null,
+              error: null,
+            }),
           }) }),
-          update: () => ({ eq: () => Promise.resolve({ error: null }) }),
+          update: () => ({ eq: () => ({ eq: () => ({ select: () => Promise.resolve({ data: [{ id: 'biz-001' }], error: null }) }) }) }),
         };
       }
       if (table === 'queue_reopen_subscriptions') {

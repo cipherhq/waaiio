@@ -20,13 +20,13 @@ async function denied(sql:string,args:unknown[]=[],pattern?:RegExp){
  expect(error).toBeTruthy();if(pattern)expect(String(error)).toMatch(pattern);
 }
 /** SQL transport adapter only: production fee calculation is not mocked. */
-function feeClient():SupabaseClient {
+function feeClient(conn:Client=db):SupabaseClient {
  const ident=(text:string)=>{if(!/^[a-z_][a-z_0-9]*$/.test(text))throw Error('Unexpected identifier');return '"'+text+'"';};
  return {from:(table:string)=>{
   let cols='*',insert:Record<string,unknown>|undefined;const filters:Array<[string,unknown]>=[];
   const execute=async()=>{try{
-   if(insert){const entries=Object.entries(insert);await db.query(`INSERT INTO public.${ident(table)} (${entries.map(([k])=>ident(k)).join(',')}) VALUES (${entries.map((_,i)=>'$'+(i+1)).join(',')})`,entries.map(([,v])=>v));return{data:null,error:null};}
-   const rows=(await db.query(`SELECT ${cols==='*'?'*':cols.split(',').map(c=>ident(c.trim())).join(',')} FROM public.${ident(table)} WHERE ${filters.map(([k],i)=>ident(k)+'=$'+(i+1)).join(' AND ')||'true'}`,filters.map(([,v])=>v))).rows;
+   if(insert){const entries=Object.entries(insert);await conn.query(`INSERT INTO public.${ident(table)} (${entries.map(([k])=>ident(k)).join(',')}) VALUES (${entries.map((_,i)=>'$'+(i+1)).join(',')})`,entries.map(([,v])=>v));return{data:null,error:null};}
+   const rows=(await conn.query(`SELECT ${cols==='*'?'*':cols.split(',').map(c=>ident(c.trim())).join(',')} FROM public.${ident(table)} WHERE ${filters.map(([k],i)=>ident(k)+'=$'+(i+1)).join(' AND ')||'true'}`,filters.map(([,v])=>v))).rows;
    return{data:rows[0]??null,error:null};
   }catch(error){return{data:null,error};}};
   const chain:any={select:(value:string)=>{cols=value;return chain;},eq:(key:string,value:unknown)=>{filters.push([key,value]);return chain;},single:execute,maybeSingle:execute,insert:(row:Record<string,unknown>)=>{insert=row;return chain;},then:(resolve:unknown,reject:unknown)=>execute().then(resolve as never,reject as never)};return chain;
@@ -61,6 +61,7 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
  it.each([
   {name:'platform partial before settlement',routing:'platform',mode:'partial',settled:false,waived:false},
   {name:'BYO partial refund excludes held custody',routing:'byo',mode:'partial',settled:false,waived:false},
+  {name:'Paystack split to the merchant excludes held custody',routing:'platform',mode:'partial',settled:false,waived:false,split:true},
   {name:'platform full before settlement',routing:'platform',mode:'full',settled:false,waived:false},
   {name:'platform partial after settlement',routing:'platform',mode:'partial',settled:true,waived:false},
   {name:'platform full after settlement',routing:'platform',mode:'full',settled:true,waived:false},
@@ -72,6 +73,8 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
  ] as const)('$name',async scenario=>{
   const {routing,mode,settled,waived}=scenario;
   const concurrent='concurrent' in scenario && scenario.concurrent;
+  const split='split' in scenario && scenario.split;
+  const merchantHeld=routing==='byo'||split;
   await db.query('BEGIN');
   try{
    const owner=randomUUID(),business=randomUUID(),product=randomUUID(),session=randomUUID(),config=randomUUID();
@@ -89,7 +92,7 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    const order=await value('SELECT create_order_atomic(p_bot_session_id:=$1,p_business_id:=$2,p_user_id:=$3,p_items:=$4,p_validate_products:=true,p_expected_total:=215,p_total_amount:=215,p_expected_tax_snapshot:=$5) result',[session,business,owner,JSON.stringify(items),JSON.stringify(quote.tax_snapshot)]);
    expect(order.created).toBe(true);expect(Number((await one('SELECT stock_quantity FROM products WHERE id=$1',[product])).stock_quantity)).toBe(8);
    const basis={payment_routing:routing,tier:'free',is_in_trial:false,custom_fee_percentage:null,custom_fee_flat:null};
-   const intent={business_id:business,user_id:owner,order_id:order.order_id,amount:215,currency:'NGN',gateway:'paystack',gateway_reference:'tax-lifecycle-'+randomUUID(),fee_policy_version:1,config_version_id:config,transaction_category:'ordering',fee_basis:basis,metadata:{payment_origin:routing}};
+   const intent={business_id:business,user_id:owner,order_id:order.order_id,amount:215,currency:'NGN',gateway:'paystack',gateway_reference:'tax-lifecycle-'+randomUUID(),fee_policy_version:1,config_version_id:config,transaction_category:'ordering',fee_basis:basis,metadata:{payment_origin:routing,...(split&&{provider_split:'paystack_subaccount'})}};
    await denied('SELECT reserve_merchant_tax_payment_980($1)',[JSON.stringify({...intent,business_id:randomUUID()})],/tax_source_business_mismatch/);
    const reserved=await value('SELECT reserve_merchant_tax_payment_980($1) result',[JSON.stringify(intent)]);const payment=reserved.payment;
    expect(payment.tax_allocation).toMatchObject({netAmount:20000,taxAmount:1500,grossAmount:21500});
@@ -101,9 +104,28 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    const claimed=await value("SELECT claim_payment_finalization_with_verified_fee($1,'paystack',$2,215,'NGN',true,3) result",[payment.id,intent.gateway_reference]);
    expect(claimed.claimed).toBe(true);
    const {recordPlatformFee}=await import('@/lib/payments/process-success');
-   await recordPlatformFee(feeClient(),{paymentId:payment.id,orderId:order.order_id,businessId:business,paymentAmount:215,gatewayFee:3,paymentRouting:routing,feePolicyVersion:1,configVersionId:config,transactionCategory:'ordering',feeBasis:basis});
+   // The custody proof must survive the SQL reservation and finalization claim.
+   const {isPaystackProviderSplit}=await import('@/lib/payments/provider-split');
+   const providerSplit=isPaystackProviderSplit(await one('SELECT gateway,metadata FROM payments WHERE id=$1',[payment.id]));
+   expect(providerSplit).toBe(Boolean(split));
+   await recordPlatformFee(feeClient(),{paymentId:payment.id,orderId:order.order_id,businessId:business,paymentAmount:215,gatewayFee:3,paymentRouting:routing,providerSplit,feePolicyVersion:1,configVersionId:config,transactionCategory:'ordering',feeBasis:basis});
    const row=await one('SELECT transaction_amount,fee_total,gateway_fee,is_direct_transfer,waived FROM platform_fees WHERE payment_id=$1',[payment.id]);
-   expect(row).toMatchObject({transaction_amount:'215.00',fee_total:'20.00',gateway_fee:'3.00',is_direct_transfer:routing==='byo',waived:false});
+   expect(row).toMatchObject({transaction_amount:'215.00',fee_total:'20.00',gateway_fee:'3.00',is_direct_transfer:merchantHeld,waived:false});
+   if(split){
+    // The merchant's own browser session can read exactly the fields the
+    // Financials page uses, and no other business's. Supabase's default table
+    // grants are restored for this check only (rolled back); RLS is the migrated one.
+    const readAs=async(user:string)=>{
+     await db.query('SAVEPOINT merchant_read; RESET ROLE; GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated');
+     await db.query("SELECT set_config('request.jwt.claims',$1,true),set_config('request.jwt.claim.sub',$2,true)",[JSON.stringify({sub:user,role:'authenticated'}),user]);
+     await db.query('SET LOCAL ROLE authenticated');
+     const rows=(await db.query("SELECT f.fee_total,f.is_direct_transfer,p.gateway,p.metadata->>'provider_split' provider_split FROM platform_fees f JOIN payments p ON p.id=f.payment_id WHERE f.business_id=$1",[business])).rows;
+     await db.query('ROLLBACK TO SAVEPOINT merchant_read; RELEASE SAVEPOINT merchant_read');
+     return rows;
+    };
+    expect(await readAs(owner)).toEqual([{fee_total:'20.00',is_direct_transfer:true,gateway:'paystack',provider_split:'paystack_subaccount'}]);
+    expect(await readAs(randomUUID())).toEqual([]);
+   }
    const completed=await value('SELECT complete_payment_finalization($1,$2) result',[payment.id,claimed.claim_token]);expect(completed.completed).toBe(true);
    if(waived){
     // Explicit approved-fee-waiver fixture, not a test of automatic trial policy.
@@ -133,8 +155,8 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
    }
    const after=await one('SELECT transaction_amount,fee_total,gateway_fee FROM platform_fees WHERE payment_id=$1',[payment.id]);
    const projection=await value("SELECT tax_refund_payout_projection_980($1,'NGN') result",[business]);
-   let expectedAvailable=routing==='byo'||settled||mode!=='partial'?0:waived?104.5:94.5;
-   if(routing==='byo'){
+   let expectedAvailable=merchantHeld||settled||mode!=='partial'?0:waived?104.5:94.5;
+   if(merchantHeld){
     expect(projection).toEqual({affected:false});
     expect(Number((await one('SELECT count(*) FROM payout_adjustments WHERE business_id=$1 AND tax_refund_id IS NOT NULL',[business])).count)).toBe(0);
    }else{
@@ -213,5 +235,59 @@ describe.skipIf(!url)('full-schema taxed purchase lifecycle',()=>{
     expect(Number((await one("SELECT count(*) FROM admin_audit_logs WHERE entity_id=$1 AND action='confirm_payout_settlement'",[payout])).count)).toBe(1);
    }
   }finally{await db.query('ROLLBACK; RESET ROLE');}
+ },30000);
+ /** Committed fixture in the dedicated disposable database. */
+ async function merchant(){
+  const owner=randomUUID(),business=randomUUID(),invoice=randomUUID();
+  await db.query("INSERT INTO auth.users(id,email) VALUES($1,$2)",[owner,owner+'@example.test']);
+  await db.query("INSERT INTO businesses(id,owner_id,name,slug,address,city,phone,country_code,status,category,payout_mode) VALUES($1,$2,'Split custody',($1::uuid)::text,'Test address','Test city','15550000001','NG','active','salon','platform_managed')",[business,owner]);
+  await db.query("INSERT INTO invoices(id,business_id,customer_name,total_amount) VALUES($1,$2,'Customer',200)",[invoice,business]);
+  const pay=async(split:boolean)=>{
+   const id=randomUUID();
+   await db.query("INSERT INTO payments(id,business_id,user_id,invoice_id,amount,currency,gateway,gateway_reference,status,metadata) VALUES($1,$2,$3,$4,100,'NGN','paystack',$5,'success',$6)",[id,business,owner,invoice,'split-'+id,JSON.stringify({payment_origin:'platform',...(split&&{provider_split:'paystack_subaccount'})})]);
+   return id;
+  };
+  const record=async(id:string,conn:Client=db)=>{
+   const {recordPlatformFee}=await import('@/lib/payments/process-success');
+   const {isPaystackProviderSplit}=await import('@/lib/payments/provider-split');
+   const row=(await conn.query('SELECT gateway,metadata FROM payments WHERE id=$1',[id])).rows[0];
+   await recordPlatformFee(feeClient(conn),{paymentId:id,invoiceId:invoice,businessId:business,paymentAmount:100,gatewayFee:3,paymentRouting:'platform',providerSplit:isPaystackProviderSplit(row)});
+  };
+  return{owner,business,pay,record};
+ }
+ it('webhook and I\'ve Paid racing record one merchant-held row, owed nothing; another business is unaffected',async()=>{
+  const a=await merchant(),b=await merchant();
+  const split=await a.pay(true),held=await b.pay(false);
+  const peers=[new Client({connectionString:url}),new Client({connectionString:url})];
+  try{
+   await Promise.all(peers.map(peer=>peer.connect()));
+   await Promise.all(peers.map(peer=>a.record(split,peer)));
+  }finally{await Promise.all(peers.map(peer=>peer.end()));}
+  await b.record(held);
+  const rows=async(business:string)=>(await db.query('SELECT payment_id,is_direct_transfer FROM platform_fees WHERE business_id=$1',[business])).rows;
+  expect(await rows(a.business)).toEqual([{payment_id:split,is_direct_transfer:true}]);
+  expect(await rows(b.business)).toEqual([{payment_id:held,is_direct_transfer:false}]);
+  // The settlement authority itself refuses to pay the split merchant anything.
+  const settle=async(m:{business:string;owner:string})=>{
+   const payout=randomUUID();
+   await db.query("INSERT INTO business_payouts(id,business_id,period_start,period_end,gross_amount,platform_fee,gateway_fee,net_amount,currency,status,transfer_method) VALUES($1,$2,current_date,current_date,1,0,0,1,'NGN','approved','manual_bank')",[payout,m.business]);
+   return db.query("SELECT confirm_manual_settlement($1,'fixture',true,$2)",[payout,m.owner]);
+  };
+  await expect(settle(a)).rejects.toThrow(/insufficient_balance/);
+  await settle(b);
+ },30000);
+ it('known limit: on an accounting hold, a held refund on an invoice that also has a split part needs manual finalization',async()=>{
+  const finalize=async(withSplit:boolean,withHold:boolean)=>{
+   const m=await merchant();const held=await m.pay(false);await m.record(held);
+   if(withSplit)await m.record(await m.pay(true));
+   const refund=randomUUID();
+   await db.query("INSERT INTO refunds(id,payment_id,business_id,amount,status,gateway,refund_type,is_direct_split,initiated_by,initiated_by_role) VALUES($1,$2,$3,100,'provider_success_unfinalized','paystack','full',false,$4,'business')",[refund,held,m.business,m.owner]);
+   if(withHold)await db.query('INSERT INTO merchant_accounting_holds(business_id,evidence_sha256) VALUES($1,$2)',[m.business,'1'.repeat(64)]);
+   return(await db.query('SELECT finalize_refund_execution($1) result',[refund])).rows[0].result.finalized;
+  };
+  expect(await finalize(true,false)).toBe(true);
+  expect(await finalize(false,true)).toBe(true);
+  // Fails closed and stays provider_success_unfinalized. The hold itself stops payouts meanwhile.
+  await expect(finalize(true,true)).rejects.toThrow(/refund_strict_linked_proof_required/);
  },30000);
 });

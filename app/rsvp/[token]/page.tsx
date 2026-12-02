@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { rsvpPrefillText } from '@/lib/whatsapp/prefill-messages';
 import { currentAnswers, validateAnswers, type PartyQuestion, type PartyAnswers } from '@/lib/parties/rsvp-questions';
 
 interface EventOrPartyDetails {
@@ -424,7 +425,7 @@ export default function RSVPPage() {
           {/* WhatsApp deep link to business bot */}
           {waNumber && (
             <a
-              href={`https://wa.me/${waNumber}?text=${encodeURIComponent(`RSVP ${token}`)}`}
+              href={`https://wa.me/${waNumber}?text=${encodeURIComponent(rsvpPrefillText(event.name, String(token)))}`}
               target="_blank"
               rel="noopener noreferrer"
               className="mt-4 inline-flex items-center gap-2 rounded-xl bg-whatsapp px-6 py-3 text-sm font-semibold text-white hover:bg-whatsapp/85"

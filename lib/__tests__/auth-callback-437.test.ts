@@ -31,13 +31,13 @@ describe('Auth callback route correctness (#437)', () => {
 
   it('checks exchangeCodeForSession error before redirecting', () => {
     // Must destructure { error } from the result
-    expect(callbackSrc).toMatch(/const\s*\{\s*error\s*\}\s*=\s*await\s+supabase\.auth\.exchangeCodeForSession/);
+    expect(callbackSrc).toMatch(/const\s*\{\s*data,\s*error\s*\}\s*=\s*await\s+supabase\.auth\.exchangeCodeForSession/);
     // Must check the error
     expect(callbackSrc).toMatch(/if\s*\(\s*error\s*\)/);
   });
 
   it('checks verifyOtp error before redirecting', () => {
-    expect(callbackSrc).toMatch(/const\s*\{\s*error\s*\}\s*=\s*await\s+supabase\.auth\.verifyOtp/);
+    expect(callbackSrc).toMatch(/const\s*\{\s*data,\s*error\s*\}\s*=\s*await\s+supabase\.auth\.verifyOtp/);
   });
 
   it('redirects to /login with error message on failed code exchange', () => {

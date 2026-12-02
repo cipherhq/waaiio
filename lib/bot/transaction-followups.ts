@@ -35,6 +35,8 @@ export interface TransactionFollowupRow {
   includes_waaiio: boolean | null;
   claim_token: string | null;
   claim_until: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface StartTransactionFollowup {
@@ -51,11 +53,13 @@ export interface StartTransactionFollowup {
   awaitingConfirmation?: boolean;
 }
 
-async function transition(db: SupabaseClient, row: Pick<TransactionFollowupRow, 'id' | 'state'>, state: State,
+async function transition(db: SupabaseClient, row: TransactionFollowupRow, state: State,
   extra: Partial<TransactionFollowupRow> = {}): Promise<TransactionFollowupRow | null> {
-  const { data, error } = await db.from(TABLE)
+  const apply = async () => db.from(TABLE)
     .update({ ...extra, state, updated_at: new Date().toISOString() })
     .eq('id', row.id).eq('state', row.state).select('*').maybeSingle();
+  let { data, error } = await apply();
+  if (error?.code === '23505' && await retireOlderUnansweredPrompt(db, row)) ({ data, error } = await apply());
   // Another completion owns this conversation. Leave this one queued.
   if (error?.code === '23505') {
     logger.warn('[TRANSACTION-FOLLOWUP] Blocked by another follow-up on this conversation', {
@@ -68,14 +72,48 @@ async function transition(db: SupabaseClient, row: Pick<TransactionFollowupRow, 
 }
 
 /**
+ * The newest completed transaction does not wait behind an older one's
+ * unanswered prompt: the older one ends as it does when the customer types
+ * "hi". A live PIN step, a send in progress and any doubt keep it.
+ * Returns true when the claim is worth one more try.
+ */
+async function retireOlderUnansweredPrompt(db: SupabaseClient, row: TransactionFollowupRow): Promise<boolean> {
+  try {
+    if (await hasActivePin(db, row)) return false;
+    const { data, error } = await db.from(TABLE).select('*').eq('phone', row.phone).eq('channel_id', row.channel_id)
+      .in('state', ['waiting_card', 'ready', 'card_active', 'optin_sending', 'awaiting_optin', 'menu_sending']);
+    if (error) throw new Error(`transaction_followup_conversation:${error.code}`);
+    const rows = (data || []) as TransactionFollowupRow[];
+    const { data: payments, error: paymentError } = await db.from('payments').select('id,paid_at,status')
+      .in('id', rows.flatMap(other => other.payment_id || []));
+    if (paymentError) throw new Error(`transaction_followup_paid_at:${paymentError.code}`);
+    // A payment confirmed late completed when it was paid, not when it was enrolled.
+    const completedAt = (other: TransactionFollowupRow) =>
+      Date.parse(payments?.find(payment => payment.id === other.payment_id)?.paid_at || other.created_at);
+    const queued = ['waiting_card', 'ready'];
+    const owner = rows.find(other => !queued.includes(other.state));
+    if (!owner || !(completedAt(owner) < completedAt(row))) return false;
+    // A refunded payment never gets a prompt, so it holds nothing back while queued.
+    if (rows.some(other => queued.includes(other.state) && completedAt(other) > completedAt(row)
+      && payments?.find(payment => payment.id === other.payment_id)?.status !== 'refunded')) return false;
+    // A send still in progress: one Meta call (8-second limit); two minutes matches the other send leases.
+    if (owner.state.endsWith('_sending') && !(Date.now() - Date.parse(owner.updated_at) > 120_000)) return false;
+    await dismissTransactionFollowups(db, { from: row.phone, channelId: row.channel_id, only: owner });
+    return true;
+  } catch (err) {
+    logger.warn('[TRANSACTION-FOLLOWUP] Could not retire an older follow-up', { followupId: row.id, err: String(err) });
+    return false;
+  }
+}
+
+/**
  * #1103: a suspended customer gets no after-payment follow-up (saved-card or
  * recurring offer, updates opt-in, next-steps menu). The payment confirmation
  * is sent before any follow-up and is untouched. Returns true when the caller
  * must stop: a suspended customer's follow-up is retired; an unreadable status
  * leaves it for the recovery cron (fails closed).
  */
-async function stopFollowupForSuspendedCustomer(db: SupabaseClient,
-  row: Pick<TransactionFollowupRow, 'id' | 'state' | 'phone'>): Promise<boolean> {
+async function stopFollowupForSuspendedCustomer(db: SupabaseClient, row: TransactionFollowupRow): Promise<boolean> {
   const status = await proactiveSuspensionStatus(db, row.phone);
   if (status === 'clear') return false;
   if (status === 'suspended' && row.state !== 'done') await transition(db, row, 'done');
@@ -306,19 +344,45 @@ export async function handleTransactionFollowupTap(db: SupabaseClient, input: {
   return true;
 }
 
+/**
+ * True when one of these rows, all read before this recovery run acted, now shows
+ * a prompt (or is sending one) that the run did not start with. The same run must
+ * not retire it: the customer would get it dead. The next run may.
+ */
+async function promptWentOut(db: SupabaseClient, rows: TransactionFollowupRow[], outBefore: Set<string>): Promise<boolean> {
+  const { data, error } = await db.from(TABLE).select('state,payment_id').in('id', rows.map(row => row.id))
+    .in('state', ['card_active', 'optin_sending', 'awaiting_optin', 'menu_sending']);
+  if (error) throw new Error(`transaction_followup_recovery_chat:${error.code}`);
+  // Recovery never reads a row already in one of the other states, so it got there during this run.
+  if (data?.some(row => row.state !== 'card_active')) return true;
+  const { data: offers, error: offerError } = await db.from('payment_saved_card_offers').select('payment_id')
+    .in('payment_id', (data || []).flatMap(row => row.payment_id || [])).in('state', ['sending', 'sent', 'ambiguous']);
+  if (offerError) throw new Error(`transaction_followup_recovery_offer:${offerError.code}`);
+  return !!offers?.some(offer => !outBefore.has(offer.payment_id));
+}
+
 /** Retry only proven non-emission stages. Sending states never expire into another send. */
 export async function recoverTransactionFollowups(db: SupabaseClient, limit = 50): Promise<void> {
   const { data, error } = await db.from(TABLE).select('*')
     .in('state', ['waiting_card', 'card_active', 'card_resolved', 'ready', 'consent_pending', 'consent_recording', 'menu_ready'])
     .order('updated_at', { ascending: true }).limit(limit);
   if (error) throw new Error(`transaction_followup_recovery:${error.code}`);
-  for (const row of (data || []) as TransactionFollowupRow[]) {
+  const rows = (data || []) as TransactionFollowupRow[];
+  const { data: outOffers, error: outError } = await db.from('payment_saved_card_offers').select('payment_id')
+    .in('payment_id', rows.flatMap(row => row.payment_id || [])).in('state', ['sent', 'ambiguous']);
+  // Unreadable: no older offer is retired by this run.
+  if (outError) logger.warn('[TRANSACTION-FOLLOWUP] Recovery could not read card offers', { code: outError.code });
+  const outBefore = new Set((outOffers || []).map(offer => offer.payment_id));
+  for (const row of rows) {
     try {
       // Rotate inspected work to the back even when it is legitimately waiting
       // for a card answer/eligibility lookup, so it cannot monopolize the batch.
       const { error: touchError } = await db.from(TABLE).update({ updated_at: new Date().toISOString() })
         .eq('id', row.id).eq('state', row.state);
       if (touchError) throw new Error('transaction_followup_recovery_touch');
+      const chat = ['waiting_card', 'ready'].includes(row.state)
+        ? rows.filter(other => other.id !== row.id && other.phone === row.phone && other.channel_id === row.channel_id) : [];
+      if (chat.length && await promptWentOut(db, chat, outBefore)) continue;
       if (['waiting_card', 'card_active'].includes(row.state) && row.payment_id) {
         const { resumePaidTransactionFollowup } = await import('@/lib/payments/transaction-followup');
         await resumePaidTransactionFollowup(db, row.payment_id);
@@ -333,6 +397,8 @@ export async function recoverTransactionFollowups(db: SupabaseClient, limit = 50
 /** Explicit navigation abandons a prior unanswered prompt; it never grants consent or resends it. */
 export async function dismissTransactionFollowups(db: SupabaseClient, input: {
   from: string; destinationPhone?: string; channelId?: string;
+  /** Dismiss this follow-up alone, while it is still in this state. */
+  only?: Pick<TransactionFollowupRow, 'id' | 'state'>;
 }): Promise<void> {
   const phone = canonicalSavedCardPhone(input.from);
   if (!phone) return;
@@ -340,14 +406,17 @@ export async function dismissTransactionFollowups(db: SupabaseClient, input: {
     ? await new ChannelResolver(db).resolveByPhoneNumberId(input.destinationPhone) : null;
   const channelId = input.channelId || incoming?.channel.id;
   if (!channelId) return;
-  const { error } = await db.from(TABLE).update({ state: 'done', updated_at: new Date().toISOString() })
+  let dismissal = db.from(TABLE).update({ state: 'done', updated_at: new Date().toISOString() })
     .eq('phone', phone).eq('channel_id', channelId)
     .in('state', ['optin_sending', 'awaiting_optin', 'menu_sending']);
+  if (input.only) dismissal = dismissal.eq('id', input.only.id).eq('state', input.only.state);
+  const { error } = await dismissal;
   if (error) throw new Error(`transaction_followup_dismiss:${error.code}`);
   const { data: cards, error: cardError } = await db.from(TABLE).select('*').eq('phone', phone)
     .eq('channel_id', channelId).in('state', ['waiting_card', 'card_active']);
   if (cardError) throw new Error(`transaction_followup_dismiss_cards:${cardError.code}`);
   for (const row of (cards || []) as TransactionFollowupRow[]) {
+    if (input.only && row.id !== input.only.id) continue;
     if (row.state === 'waiting_card') {
       // No card send owns the conversation yet; CAS races its claim safely.
       await transition(db, row, 'done');

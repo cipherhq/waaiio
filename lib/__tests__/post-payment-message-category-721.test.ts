@@ -5,7 +5,8 @@
  *
  * Free-form transactional sends use 'service' (correct rate for service-window
  * messages; Meta rejects out-of-window free-form sends regardless of category).
- * Engagement CTAs (saved-card offer, recurring offer) use 'marketing'.
+ * The saved-card offer is one of these 'service' sends (#1075). The unused
+ * stand-alone recurring offer message keeps 'marketing'.
  * Template sends resolve category from Meta API per WABA (not static map).
  *
  * This is a structural assertion — it reads source files and verifies every

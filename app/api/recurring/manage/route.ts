@@ -4,6 +4,9 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { logger } from '@/lib/logger';
 
+// Same rule as RECURRING_FROM in lib/admin-subscription-actions.ts; cancel is accepted from any status.
+const ALLOWED_FROM: Record<string, string> = { pause: 'active', resume: 'paused' };
+
 /**
  * POST /api/recurring/manage
  * Pause, resume, or cancel a customer subscription.
@@ -12,6 +15,9 @@ import { logger } from '@/lib/logger';
  * IMPORTANT: DB status is updated ONLY after provider success.
  * If the provider call fails, the local status is NOT changed
  * to avoid local/provider state divergence.
+ *
+ * Resume is only for a paused plan and pause only for an active one, checked
+ * before any provider call.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -50,6 +56,14 @@ export async function POST(request: NextRequest) {
       businessId: sub.business_id, userId: user.id, capability: 'recurring', action: 'manage_existing',
     });
     if (!guard.allowed) return NextResponse.json(guard.denial, { status: guard.status });
+
+    const requiredStatus = ALLOWED_FROM[action];
+    if (requiredStatus && sub.status !== requiredStatus) {
+      return NextResponse.json({
+        error: `This recurring payment is ${String(sub.status).replace(/_/g, ' ')}, so it cannot be ${action}d.`,
+        code: 'INVALID_STATUS',
+      }, { status: 409 });
+    }
 
     const now = new Date().toISOString();
 
@@ -141,10 +155,31 @@ export async function POST(request: NextRequest) {
       updates.cancelled_at = now;
     }
 
-    await service
-      .from('customer_subscriptions')
-      .update(updates)
-      .eq('id', subscriptionId);
+    if (action === 'resume') {
+      // A plan cancelled while the provider call ran must not become active again.
+      const { data: resumed, error: resumeError } = await service
+        .from('customer_subscriptions')
+        .update(updates)
+        .eq('id', subscriptionId)
+        .eq('status', 'paused')
+        .select('id');
+      if (resumeError) throw resumeError;
+      if (!resumed?.length) {
+        const providerCalled = sub.gateway === 'paystack' || sub.gateway === 'stripe';
+        logger.error('[RECURRING] Plan changed during resume — local status NOT changed', { subscriptionId, gateway: sub.gateway });
+        return NextResponse.json({
+          error: providerCalled
+            ? 'The payment provider was updated, but this record changed meanwhile. Refresh to see it.'
+            : 'This payment changed meanwhile. Refresh before trying again.',
+          code: 'STATUS_CHANGED',
+        }, { status: 409 });
+      }
+    } else {
+      await service
+        .from('customer_subscriptions')
+        .update(updates)
+        .eq('id', subscriptionId);
+    }
 
     logger.info(`[RECURRING] Subscription ${subscriptionId} ${action}d via gateway ${sub.gateway}`);
 

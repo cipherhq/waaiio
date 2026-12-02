@@ -53,12 +53,12 @@ describe('AccountTab security changes go through the server', () => {
       : { ok: true, status: 200, json: async () => ({}) });
     render(<AccountTab {...props} />);
     fireEvent.change(screen.getByPlaceholderText('Enter current password'), { target: { value: 'old-pass' } });
-    fireEvent.change(screen.getByPlaceholderText('Min 6 characters'), { target: { value: 'new-pass-1' } });
-    fireEvent.change(screen.getByPlaceholderText('Re-enter new password'), { target: { value: 'new-pass-1' } });
+    fireEvent.change(screen.getByPlaceholderText('Min 8 characters'), { target: { value: 'new-pass-123' } });
+    fireEvent.change(screen.getByPlaceholderText('Re-enter new password'), { target: { value: 'new-pass-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Update Password' }));
 
     expect(await screen.findByText('Current password is incorrect.')).toBeTruthy();
-    expect(JSON.parse(String(calls('/api/account/password')[0][1].body))).toEqual({ currentPassword: 'old-pass', newPassword: 'new-pass-1' });
+    expect(JSON.parse(String(calls('/api/account/password')[0][1].body))).toEqual({ currentPassword: 'old-pass', newPassword: 'new-pass-123' });
     expect(mocks.updateUser).not.toHaveBeenCalled();
     expect(calls('/api/account/audit')).toHaveLength(0);
   });

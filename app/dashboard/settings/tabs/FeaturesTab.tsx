@@ -1,10 +1,10 @@
 'use client';
 
 import { MerchantNotificationRecipients } from '@/components/dashboard/MerchantNotificationRecipients';
+import { WhatsAppAlertsCard } from '@/components/dashboard/WhatsAppAlertsCard';
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { PhoneInput } from '@/components/auth/PhoneInput';
-import type { CountryCode } from '@/lib/constants';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
@@ -63,9 +63,6 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
   // Notification preferences state
   const [notifEmailEnabled, setNotifEmailEnabled] = useState(true);
   const [notifSoundEnabled, setNotifSoundEnabled] = useState(true);
-  const [notifWhatsAppEnabled, setNotifWhatsAppEnabled] = useState(false);
-  const [notifWhatsAppPhone, setNotifWhatsAppPhone] = useState('');
-  const [notifMonthlyCount, setNotifMonthlyCount] = useState(0);
   const [balanceReminders, setBalanceReminders] = useState(true);
   const [includePayLinks, setIncludePayLinks] = useState(true);
   const [notifSaving, setNotifSaving] = useState(false);
@@ -112,15 +109,12 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
       const supabase = createClient();
       const { data } = await supabase
         .from('whatsapp_config')
-        .select('notify_email_enabled, notify_sound_enabled, notify_whatsapp_enabled, notify_whatsapp_phone, notify_monthly_count, send_balance_reminders, include_payment_links')
+        .select('notify_email_enabled, notify_sound_enabled, send_balance_reminders, include_payment_links')
         .eq('business_id', business.id)
         .maybeSingle();
       if (data) {
         setNotifEmailEnabled(data.notify_email_enabled !== false);
         setNotifSoundEnabled(data.notify_sound_enabled !== false);
-        setNotifWhatsAppEnabled(data.notify_whatsapp_enabled ?? false);
-        setNotifWhatsAppPhone(data.notify_whatsapp_phone || '');
-        setNotifMonthlyCount(data.notify_monthly_count || 0);
         setBalanceReminders(data.send_balance_reminders !== false);
         setIncludePayLinks(data.include_payment_links !== false);
       }
@@ -231,18 +225,13 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
             <button
               onClick={async () => {
                 setSaving(true);
-                const supabase = createClient();
-                const { error } = await supabase
-                  .from('businesses')
-                  .update({
-                    metadata: {
-                      ...meta,
-                      queue_avg_service_minutes: queueAvgMinutes,
-                      queue_notify_staff: queueNotifyStaff,
-                      queue_paused: queuePaused,
-                    },
-                  })
-                  .eq('id', business.id);
+                const { error } = await saveBusinessMetadata(business.id, {
+                  set: {
+                    queue_avg_service_minutes: queueAvgMinutes,
+                    queue_notify_staff: queueNotifyStaff,
+                    queue_paused: queuePaused,
+                  },
+                });
                 setSaving(false);
                 if (error) return;
                 setSaved(true);
@@ -390,30 +379,25 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
               <button
                 onClick={async () => {
                   setSaving(true);
-                  const supabase = createClient();
                   const measurementFields = customMeasurementFields
                     .split('\n')
                     .map(f => f.trim())
                     .filter(f => f.length > 0);
-                  const { error } = await supabase
-                    .from('businesses')
-                    .update({
-                      metadata: {
-                        ...meta,
-                        ordering_quick_add: orderingQuickAdd,
-                        ordering_browse_by_category: orderingBrowseByCategory,
-                        logistics_mode: logisticsMode,
-                        custom_order_mode: customOrderMode,
-                        custom_order_config: {
-                          deposit_percentage: customDepositPct,
-                          measurement_fields: measurementFields,
-                          require_style_photo: customRequirePhoto,
-                          require_measurements: customRequireMeasurements,
-                          require_deadline: customRequireDeadline,
-                        },
+                  const { error } = await saveBusinessMetadata(business.id, {
+                    set: {
+                      ordering_quick_add: orderingQuickAdd,
+                      ordering_browse_by_category: orderingBrowseByCategory,
+                      logistics_mode: logisticsMode,
+                      custom_order_mode: customOrderMode,
+                      custom_order_config: {
+                        deposit_percentage: customDepositPct,
+                        measurement_fields: measurementFields,
+                        require_style_photo: customRequirePhoto,
+                        require_measurements: customRequireMeasurements,
+                        require_deadline: customRequireDeadline,
                       },
-                    })
-                    .eq('id', business.id);
+                    },
+                  });
                   setSaving(false);
                   if (error) return;
                   setSaved(true);
@@ -736,11 +720,9 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                         return;
                       }
                       setProtectionSaving(true);
-                      const supabase = createClient();
-                      const nextMeta: Record<string, unknown> = { ...meta };
-                      if (parsed === null) delete nextMeta.customer_daily_reply_limit;
-                      else nextMeta.customer_daily_reply_limit = parsed;
-                      const { error } = await supabase.from('businesses').update({ metadata: nextMeta }).eq('id', business.id);
+                      const { error } = await saveBusinessMetadata(business.id, parsed === null
+                        ? { unset: ['customer_daily_reply_limit'] }
+                        : { set: { customer_daily_reply_limit: parsed } });
                       setProtectionSaving(false);
                       if (error) { setProtectionError('Could not save. Please try again.'); return; }
                       setProtectionSaved(true);
@@ -828,46 +810,8 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                 </div>
               )}
 
-              {/* WhatsApp */}
-              <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-700/30">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-gray-900 dark:text-gray-100">WhatsApp notifications</p>
-                    <p className="text-xs text-gray-500">
-                      Get a WhatsApp message on your personal phone for every sale.
-                      {business.subscription_tier === 'free' ? ' Free tier: 50/month.' : ' Unlimited on your plan.'}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => setNotifWhatsAppEnabled(!notifWhatsAppEnabled)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${notifWhatsAppEnabled ? 'bg-whatsapp' : 'bg-gray-300'}`}
-                  >
-                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${notifWhatsAppEnabled ? 'translate-x-6' : 'translate-x-1'}`} />
-                  </button>
-                </div>
-
-                {notifWhatsAppEnabled && (
-                  <div className="mt-4 space-y-3">
-                    <div>
-                      <label className="text-xs font-medium text-gray-700 dark:text-gray-300">Your personal WhatsApp number</label>
-                      <p className="text-[11px] text-gray-400 mb-1">This must be different from your bot number. We&apos;ll send sale alerts here.</p>
-                      <PhoneInput
-                        value={notifWhatsAppPhone}
-                        onChange={setNotifWhatsAppPhone}
-                        countryCode={(business.country_code || 'US') as CountryCode}
-                      />
-                    </div>
-                    {business.subscription_tier === 'free' && (
-                      <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2">
-                        <p className="text-xs text-amber-700 dark:text-amber-400">
-                          {notifMonthlyCount}/50 WhatsApp notifications used this month.
-                          {notifMonthlyCount >= 45 && ' Running low — upgrade for unlimited.'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+              {/* WhatsApp alerts (#1193): paid, opt-in, switched on and off on the server */}
+              <WhatsAppAlertsCard businessId={business.id} businessName={business.name} />
             </div>
 
             {/* Save Button */}
@@ -880,8 +824,6 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
                     business_id: business.id,
                     notify_email_enabled: notifEmailEnabled,
                     notify_sound_enabled: notifSoundEnabled,
-                    notify_whatsapp_enabled: notifWhatsAppEnabled,
-                    notify_whatsapp_phone: notifWhatsAppPhone.trim() || null,
                     send_balance_reminders: balanceReminders,
                     include_payment_links: includePayLinks,
                   }, { onConflict: 'business_id' });
@@ -905,7 +847,7 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
           <div className="rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20 p-4">
             <p className="text-xs text-blue-700 dark:text-blue-400">
               Dashboard notifications (the bell icon) are always on and free. Email and sound are also free.
-              WhatsApp notifications use your plan&apos;s message quota — Free plan gets 50/month, Pro and Premium plans get unlimited.
+              WhatsApp alerts are optional and charged per alert from your messaging balance.
             </p>
           </div>
         </div>

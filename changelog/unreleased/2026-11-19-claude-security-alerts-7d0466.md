@@ -1,21 +1,24 @@
 ## 2026-11-19 — Account changes are checked and recorded on the server
 
-- **What changed:** Owner request 2026-11-19 ("safety first").
-  - **Password change** in Settings now goes to a new `POST /api/account/password`. It checks the current password on the server first.
-  - **Email change** goes to a new `POST /api/account/email`. It checks the password on the server first.
+- **What changed:** Owner request 2026-11-19 ("safety first"). Builds on the #1175 sign-in protection already on main.
+  - **Password change** (`/api/account/password`, from #1176/#1175): the route now writes the audit row itself after the change, recording only the method used.
+  - **Email change** goes to a new `POST /api/account/email`. It checks the password on the server first, through the same #1175 re-check (bot pass, pause, count) in route mode.
   - **Two-step sign-in:** turning it on or off goes to a new `POST /api/account/mfa`. Turning it off now needs a current 6-digit code.
-  - These three routes write the audit row themselves. `/api/account/audit` now accepts only `consent_updated` from the browser.
-  - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner's password, is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
+  - The password, email and two-step routes write the audit row themselves. `/api/account/audit` now accepts only `consent_updated` from the browser.
+  - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner's password (same re-check), is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
   - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins, and is never sent for a first-ever sign-in.
   - **Admin console:** sign-ins and wrong sign-in codes are logged through a new `POST /api/admin/security/sign-in`. Wrong step-up codes are also logged as security events.
 - **Files:**
-  - New routes: `app/api/account/password/route.ts`, `app/api/account/email/route.ts`, `app/api/account/mfa/route.ts`, `app/api/admin/security/sign-in/route.ts`.
-  - Changed: `app/api/account/audit/route.ts`, `app/api/dashboard/bank-account/route.ts`, `app/api/auth/session-bind/route.ts`, `app/api/admin/step-up/verify/route.ts`.
+  - New routes: `app/api/account/email/route.ts`, `app/api/account/mfa/route.ts`, `app/api/admin/security/sign-in/route.ts`.
+  - Changed routes: `app/api/account/password/route.ts`, `app/api/account/audit/route.ts`, `app/api/dashboard/bank-account/route.ts`, `app/api/auth/session-bind/route.ts`, `app/api/admin/step-up/verify/route.ts`.
   - Libraries: `lib/security/session-bind.ts`, `lib/security/verify-password.ts` (new), `lib/email/templates.ts`.
   - UI: `components/dashboard/ReAuthModal.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `app/dashboard/settings/tabs/PaymentsTab.tsx`, `admin/src/pages/Login.tsx`.
-  - Tests: 6 new test files.
+  - Tests:
+    - 6 new files.
+    - Extended: `account-password-route`, `bank-accounts-route`.
+    - Catalogs: `auth-captcha-callsites` and `customer-block-inventory` (new call sites classified).
 - **What it affects:**
-  - Merchant Settings: password, email, two-step and the bank-transfer account form now ask for a password or code where they didn't before.
+  - Merchant Settings: email, two-step and the bank-transfer account form now ask for a password or code where they didn't before.
   - The admin console sign-in.
   - Login emails.
   - `security_sessions.user_agent_hash` is now stored without version numbers. Older raw hashes are still accepted as known devices.

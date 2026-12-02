@@ -325,7 +325,7 @@ describe('Executable: OTP send route channel-failure continuation', () => {
     }));
 
     // Mock rate-limits as allowed
-    vi.doMock('@/lib/rate-limit', () => ({
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
       rateLimitResponseAsync: vi.fn().mockResolvedValue(null),
       getRateLimitKey: vi.fn().mockReturnValue('otp-send:127.0.0.1'),
     }));

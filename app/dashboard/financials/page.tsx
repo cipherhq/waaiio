@@ -7,6 +7,7 @@ import { formatCurrency, type CountryCode, getLocale, PRICING_TIERS, type Subscr
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import { PageHelp } from '@/components/dashboard/PageHelp';
+import { hasPaystackSplitEvidence } from '@/lib/payments/provider-split';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 
@@ -94,7 +95,7 @@ export default function FinancialsPage() {
         }),
         supabase
           .from('platform_fees')
-          .select('fee_total, is_direct_transfer')
+          .select('fee_total, is_direct_transfer, payments(gateway, provider_split:metadata->>provider_split, payment_origin:metadata->>payment_origin, provider_account_id:metadata->>provider_account_id)')
           .eq('business_id', business.id)
           .eq('waived', false)
           .is('refunded_at', null),
@@ -122,8 +123,13 @@ export default function FinancialsPage() {
       }
 
       if (!isDirectSplit) {
-        // Exclude direct-transfer fees: platform never held those funds (fail-closed: null excluded)
-        setPlatformFees((feesRes.data || []).filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.fee_total || 0), 0));
+        // Exclude direct-transfer fees: platform never held those funds (fail-closed: null excluded).
+        // Paystack-split payments still paid Waaiio's fee, so their fee stays in the total.
+        const feeRows = (feesRes.data || []) as unknown as Array<{
+          fee_total: number; is_direct_transfer: boolean | null; payments: Parameters<typeof hasPaystackSplitEvidence>[0];
+        }>;
+        setPlatformFees(feeRows.filter(f => f.is_direct_transfer === false
+          || (f.is_direct_transfer === true && hasPaystackSplitEvidence(f.payments))).reduce((s, f) => s + Number(f.fee_total || 0), 0));
       }
       setPendingPayouts((payoutsRes.data || []).reduce((s, p) => s + Number(p.net_amount || 0), 0));
       setTotalRefunds((refundsRes.data || []).reduce((s, r) => s + Number(r.amount || 0), 0));

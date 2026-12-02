@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { notifyOwnerGeneric } from '@/lib/bot/flows/shared/notify-owner';
+import { createNotification } from '@/lib/bot/flows/shared/notifications';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 
@@ -108,37 +109,17 @@ export async function POST(request: NextRequest) {
 
 
 
-    // Notify business owner
-    const { data: biz } = await supabase
-      .from('businesses')
-      .select('name, phone, country_code')
-      .eq('id', contract.business_id)
-      .single();
-
-    if (biz?.phone) {
-      try {
-        const signerLabel = contract.signer_name || 'The signer';
-        const reasonText = reason ? ` Reason: ${reason}` : '';
-        const ownerMsg = `${signerLabel} has declined "${contract.title}".${reasonText}`;
-        const ownerPhone = biz.phone.replace(/\D/g, '');
-
-        const resolver = new ChannelResolver(supabase);
-        const resolved =
-          (await resolver.resolveByBusinessId(contract.business_id)) ||
-          (await resolver.getSharedChannelForCountry(biz.country_code || 'NG'));
-
-        if (resolved) {
-          try {
-            await resolved.sender.sendText({ to: ownerPhone, text: ownerMsg });
-          } catch (chErr) {
-            logger.warn('Owner decline notification failed:', chErr);
-          }
-        } else {
-          logger.warn(`[CONTRACT-DECLINE] No WhatsApp channel configured for business ${contract.business_id}. Notification NOT delivered.`);
-        }
-      } catch (msgErr) {
-        logger.warn('Failed to send decline notification to owner:', msgErr);
-      }
+    // Notify business owner: email + dashboard only, no WhatsApp (#1193 Q17 = A, Owner 2026-11-29).
+    try {
+      const signerLabel = contract.signer_name || 'The signer';
+      const reasonText = reason ? ` Reason: ${reason}` : '';
+      const ownerMsg = `${signerLabel} has declined "${contract.title}".${reasonText}`;
+      await createNotification(supabase, { businessId: contract.business_id, type: 'contract_declined', channel: 'system',
+        subject: 'Contract declined', body: ownerMsg, metadata: { contract_id: contract.id } });
+      await notifyOwnerGeneric({ supabase, businessId: contract.business_id, subject: `Contract declined — ${contract.title}`,
+        emailHtml: `<p>${escapeHtml(ownerMsg)}</p>`, whatsappText: ownerMsg });
+    } catch (msgErr) {
+      logger.warn('Failed to send decline notification to owner:', msgErr);
     }
 
     return NextResponse.json({ success: true });
@@ -147,3 +128,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));

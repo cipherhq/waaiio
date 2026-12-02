@@ -62,50 +62,11 @@ beforeEach(() => {
   });
 });
 
-describe('POST /api/account/password', () => {
-  it('rejects a wrong current password without changing anything', async () => {
-    mocks.verifyUserPassword.mockResolvedValue(false);
-    const { POST } = await import('@/app/api/account/password/route');
-    const res = await POST(post('/api/account/password', { currentPassword: 'wrong', newPassword: 'newpass123' }));
-    expect(res.status).toBe(403);
-    expect(mocks.verifyUserPassword).toHaveBeenCalledWith('owner@example.com', 'wrong');
-    expect(mocks.updateUser).not.toHaveBeenCalled();
-    expect(mocks.logAdminAudit).not.toHaveBeenCalled();
-    expect(mocks.createSecurityEvent).toHaveBeenCalledWith(expect.objectContaining({
-      userId: 'user-1', eventType: 'security.password_change_rejected',
-    }));
-  });
-
-  it('changes the password and writes the audit row on the server', async () => {
-    mocks.verifyUserPassword.mockResolvedValue(true);
-    const { POST } = await import('@/app/api/account/password/route');
-    const res = await POST(post('/api/account/password', { currentPassword: 'right', newPassword: 'newpass123' }));
-    expect(res.status).toBe(200);
-    expect(mocks.updateUser).toHaveBeenCalledWith({ password: 'newpass123' });
-    expect(mocks.logAdminAudit).toHaveBeenCalledWith(expect.objectContaining({
-      actorId: 'user-1', action: 'password_changed', ipAddress: '203.0.113.9',
-    }));
-  });
-
-  it('requires a current password and a long enough new one', async () => {
-    const { POST } = await import('@/app/api/account/password/route');
-    expect((await POST(post('/api/account/password', { newPassword: 'newpass123' }))).status).toBe(400);
-    expect((await POST(post('/api/account/password', { currentPassword: 'x', newPassword: '123' }))).status).toBe(400);
-    expect(mocks.verifyUserPassword).not.toHaveBeenCalled();
-    expect(mocks.updateUser).not.toHaveBeenCalled();
-  });
-
-  it('refuses a signed-out request', async () => {
-    mocks.user = null;
-    const { POST } = await import('@/app/api/account/password/route');
-    const res = await POST(post('/api/account/password', { currentPassword: 'a', newPassword: 'newpass123' }));
-    expect(res.status).toBe(401);
-  });
-});
+// POST /api/account/password is covered in account-password-route.test.ts.
 
 describe('POST /api/account/email', () => {
   it('rejects a wrong password without starting the change', async () => {
-    mocks.verifyUserPassword.mockResolvedValue(false);
+    mocks.verifyUserPassword.mockResolvedValue({ ok: false, status: 403, code: 'invalid_credentials', message: 'Incorrect password. Please try again.' });
     const { POST } = await import('@/app/api/account/email/route');
     const res = await POST(post('/api/account/email', { password: 'wrong', newEmail: 'new@example.com' }));
     expect(res.status).toBe(403);
@@ -114,10 +75,13 @@ describe('POST /api/account/email', () => {
   });
 
   it('starts the change and audits it on the server', async () => {
-    mocks.verifyUserPassword.mockResolvedValue(true);
+    mocks.verifyUserPassword.mockResolvedValue({ ok: true });
     const { POST } = await import('@/app/api/account/email/route');
-    const res = await POST(post('/api/account/email', { password: 'right', newEmail: ' new@example.com ' }));
+    const res = await POST(post('/api/account/email', { password: 'right', newEmail: ' new@example.com ', captchaToken: 'pass-1' }));
     expect(res.status).toBe(200);
+    expect(mocks.verifyUserPassword).toHaveBeenCalledWith(expect.objectContaining({
+      email: 'owner@example.com', password: 'right', captchaToken: 'pass-1',
+    }));
     expect(mocks.updateUser).toHaveBeenCalledWith({ email: 'new@example.com' });
     expect(mocks.logAdminAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'email_changed', details: { new_email: 'new@example.com' },

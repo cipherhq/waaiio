@@ -1,7 +1,8 @@
 import type { MessageSender } from '@/lib/channels/message-sender';
 import { createServiceClient } from '@/lib/supabase/service';
 import { hashInvitation, missingSchema, normalizeAddress } from '@/lib/merchant-notifications/enrollment';
-import { isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
+import { formatAlertPrice, isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/types';
+import { parseAlertConfirmation } from '@/lib/whatsapp/prefill-messages';
 
 /** Called only by the signature-verified Meta transport, never BotService recursion. */
 export async function handleMerchantAlertOptIn(input: {
@@ -26,14 +27,34 @@ export async function handleMerchantAlertOptIn(input: {
     }
     return false;
   }
-  const match = /^WAAIIO ALERTS ([A-Za-z0-9_-]{43})(?:\n[^\r\n]{1,300})?$/i.exec(text);
-  if (!match) return false;
+  // New friendly "Hi Waaiio! … (Code: K7P2QX)" and the old "WAAIIO ALERTS <token>" links.
+  const code = parseAlertConfirmation(text);
+  if (!code) return false;
   if (!isMerchantNotificationsEnabled()) return true;
-  const {data,error} = await db.rpc('consume_merchant_notification_invitation',{p_token_hash:hashInvitation(match[1]),p_channel:'whatsapp',p_address:address,p_channel_id:channel.id});
-  await input.sendReply(!error && data?.verified
+  const {data,error} = await db.rpc('consume_merchant_notification_invitation',{p_token_hash:hashInvitation(code),p_channel:'whatsapp',p_address:address,p_channel_id:channel.id});
+  const verified = !error && data?.verified;
+  const ownerWelcome = verified && data?.recipient_id ? await ownerWelcomeText(db, data.recipient_id as string) : null;
+  await input.sendReply(ownerWelcome ?? (verified
     ? 'Business notifications are now enabled for this number. Reply STOP at any time to stop these alerts.'
-    : 'This invitation is invalid, expired, or intended for another number. Ask the business owner for a new invitation.');
+    : 'This invitation is invalid, expired, or intended for another number. Ask the business owner for a new invitation.'));
   return true;
+}
+
+/**
+ * #1193 F8b / W3 (Q3b = A): the owner's own number confirmed through the link gets the welcome as
+ * the reply (the tap opened the 24-hour window, so no template is needed). Staff replies unchanged.
+ */
+async function ownerWelcomeText(db: ReturnType<typeof createServiceClient>, recipientId: string): Promise<string | null> {
+  try {
+    const { data: recipient } = await db.from('merchant_notification_recipients').select('business_id, is_owner').eq('id', recipientId).maybeSingle();
+    if (!recipient?.is_owner) return null;
+    const [{ data: business }, { data: price }] = await Promise.all([
+      db.from('businesses').select('name').eq('id', recipient.business_id).maybeSingle(),
+      db.rpc('svc_merchant_alert_price', { p_business_id: recipient.business_id }),
+    ]);
+    if (!business?.name || !price?.available) return null;
+    return `Waaiio alerts are on for ${business.name}. We'll message this number about new orders, bookings and payments. Each alert costs ${formatAlertPrice(price.cost_minor, price.currency)} from your messaging balance. Reply STOP to stop these alerts.`;
+  } catch { return null; }
 }
 
 /** Tenantless control reply; never clear a sender binding or fall back to business text. */

@@ -1,13 +1,14 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 import { sendEmail } from '@/lib/email/client';
 import { MERCHANT_NOTIFICATION_EVENTS, isMerchantNotificationsEnabled } from './types';
+import { ALERT_CODE_ALPHABET, ALERT_CODE_LENGTH, alertConfirmationText } from '@/lib/whatsapp/prefill-messages';
 
 type Database = ReturnType<typeof createServiceClient>;
-export const RECIPIENT_FIELDS = 'id,business_id,label,channel,address,events,enabled,verified_at,revoked_at,created_at,whatsapp_channel_id';
+export const RECIPIENT_FIELDS = 'id,business_id,label,channel,address,events,enabled,verified_at,revoked_at,created_at,whatsapp_channel_id,stopped_at,is_owner';
 export class EnrollmentError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
@@ -50,6 +51,17 @@ export function validateLabel(value: unknown): string {
   return value.trim();
 }
 export const hashInvitation = (token: string) => createHash('sha256').update(token).digest('hex');
+/**
+ * Short WhatsApp confirmation code (Owner decision 2026-11-29). Safe to be short because
+ * consume_merchant_notification_invitation (M511) only accepts it from the invited number on the
+ * invited channel within 48 hours. Email links keep the 43-character bearer token.
+ */
+export function newAlertCode(): string {
+  let code = '';
+  for (let i = 0; i < ALERT_CODE_LENGTH; i++) code += ALERT_CODE_ALPHABET[randomInt(ALERT_CODE_ALPHABET.length)];
+  return code;
+}
+const ALERT_CODE_ATTEMPTS = 5;
 export function validToken(value: unknown): value is string { return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value); }
 export function missingSchema(error: { code?: string } | null) { return !!error && ['42P01','PGRST205','PGRST202'].includes(error.code || ''); }
 export async function sharedChannel(db: Database, businessId: string) {
@@ -102,14 +114,22 @@ export async function issueInvitation(db: Database, businessId: string, recipien
   if (recipient.channel === 'email' && !process.env.RESEND_API_KEY) throw new EnrollmentError('Email notifications are not configured.',503);
   const business = await db.from('businesses').select('name').eq('id', businessId).maybeSingle();
   if (business.error || !business.data?.name) throw new EnrollmentError('Business details are unavailable.',503);
-  const businessName = String(business.data.name).replace(/[\x00-\x1f]/g,' ').slice(0,120);
+  // Cut by code point: a split emoji (lone surrogate) would make encodeURIComponent throw.
+  const businessName = Array.from(String(business.data.name).replace(/[\x00-\x1f]/g,' ')).slice(0,120).join('');
   const escapedName = businessName.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
   const emailOrigin = recipient.channel === 'email' ? confirmationOrigin() : null;
-  const token = randomBytes(32).toString('base64url');
-  const issued = await db.rpc('issue_merchant_notification_invitation', {p_recipient_id:recipientId,p_business_id:businessId,p_token_hash:hashInvitation(token),p_channel_id:channel?.id || null});
+  // token_hash is UNIQUE across all invitations, so a short code that was used before fails with
+  // 23505. The whole RPC then rolls back (no rate-limit row, no replaced invitation); try a fresh code.
+  const issue = (candidate: string) => db.rpc('issue_merchant_notification_invitation', {p_recipient_id:recipientId,p_business_id:businessId,p_token_hash:hashInvitation(candidate),p_channel_id:channel?.id || null});
+  let token = channel ? newAlertCode() : randomBytes(32).toString('base64url');
+  let issued = await issue(token);
+  for (let attempt = 1; channel && issued.error?.code === '23505' && attempt < ALERT_CODE_ATTEMPTS; attempt++) {
+    token = newAlertCode();
+    issued = await issue(token);
+  }
   if (issued.error) throw issued.error;
   if (!issued.data?.issued) throw new EnrollmentError('Please wait before sending another confirmation.',429);
-  if (channel) return { url:`https://wa.me/${channel.phone_number.replace(/\D/g,'')}?text=${encodeURIComponent(`WAAIIO ALERTS ${token}\nI agree to receive business sale, payment, appointment and booking alerts for ${businessName}. Reply STOP to unsubscribe.`)}`, expires_at:issued.data.expires_at };
+  if (channel) return { url:`https://wa.me/${channel.phone_number.replace(/\D/g,'')}?text=${encodeURIComponent(alertConfirmationText(businessName, token))}`, expires_at:issued.data.expires_at };
   const url = `${emailOrigin}/notifications/confirm#token=${token}`;
   const sent = await sendEmail({to:recipient.address,subject:'Confirm Waaiio business notifications',html:`<p>You have been invited to receive sale, payment, appointment or booking notifications for <strong>${escapedName}</strong> on Waaiio.</p><p>Confirm only if you want these notifications.</p><p><a href="${url}">Review and confirm notifications</a></p><p>This link expires in 48 hours. If you did not expect this invitation, ignore it.</p>`,noRetry:true});
   if (!sent.success || !('id' in sent) || !sent.id) throw new EnrollmentError('Confirmation email was not accepted. Please try again later.',503);
