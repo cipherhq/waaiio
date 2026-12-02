@@ -161,6 +161,8 @@ interface GlobalQueryParams {
   handleMessage: (from: string, text: string, messageType: string, destinationPhone?: string, preResolvedBusinessId?: string) => Promise<void>;
   /** Own number: this shop was found by the query itself, on a shared number, and has moved; the customer was answered. */
   shopMoved?: (shop: { id: string; wa_method?: string | null }) => Promise<boolean>;
+  /** Typed "save card": the shop whose chat is open (only its payments), and, with none open on a shared number, how to open the shop's PIN chat. */
+  saveCard?: { openBusinessId: string | null; chooseChat?: import('@/lib/payments/saved-card-offer').ChooseCardPinChat };
 }
 
 /**
@@ -347,7 +349,8 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
 
   // ── Save Card (consent-based) ──
   if (isSaveCardQuery(text)) {
-    await handleSaveCard(supabase, sendText, from, session, getProfile);
+    await handleSaveCard(supabase, sendText, from, session, getProfile, undefined,
+      params.saveCard?.openBusinessId ?? session?.business_id ?? null, params.saveCard?.chooseChat);
     return { handled: true, session };
   }
 

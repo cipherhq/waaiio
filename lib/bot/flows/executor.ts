@@ -40,6 +40,7 @@ import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { logDropoff } from '@/lib/bot/flow-analytics';
 import { FlowExecutionCollector, createScopedSender, generateExecutionId } from './instrumentation';
 import { flushExecutionAnalytics } from './analytics-flush';
+import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 
 // Steps where users type arbitrary text (names, addresses, codes, PINs).
 // Navigation words like "back" should NOT be intercepted on these steps.
@@ -353,9 +354,11 @@ export class FlowExecutor {
       return;
     }
 
-    // Log user input to conversation_log (cap at 100 entries to prevent JSONB bloat)
+    // Log user input to conversation_log (cap at 100 entries to prevent JSONB bloat).
+    // While a saved-card PIN is expected the message is never kept, only a mark.
     if (!session.conversation_log) session.conversation_log = [];
-    session.conversation_log.push({ role: 'user', content: input, timestamp: new Date().toISOString() });
+    const loggedInput = isAwaitingCardPin(session) ? CARD_PIN_LOG_MASK : input;
+    session.conversation_log.push({ role: 'user', content: loggedInput, timestamp: new Date().toISOString() });
     if (session.conversation_log.length > 100) {
       session.conversation_log = session.conversation_log.slice(-100);
     }
