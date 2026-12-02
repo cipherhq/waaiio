@@ -255,7 +255,7 @@ A release SHA is **certified** only when ALL of the following are recorded on Gi
 
 1. **Exact SHA** — the full 40-character commit hash on protected `main`
 2. **CI evidence** — all required jobs green on that exact SHA (not a prior commit)
-3. **CTO review** — both assigned independent Codex reviewers (Operating Order "Roles") posted `READY FOR MERGE` or equivalent on the exact SHA
+3. **CTO review** — both independent Claude reviewers, A and B (Operating Order "Roles") posted `READY FOR MERGE` or equivalent on the exact SHA
 4. **Owner authorization** — explicit merge authorization recorded
 5. **Migration reconciliation** — all migrations in the SHA are applied to production and verified
 6. **Deployment verification** — Vercel deployment is `READY`, aliases are correct, HTTP smoke check passes
