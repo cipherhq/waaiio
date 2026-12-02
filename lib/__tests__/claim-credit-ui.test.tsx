@@ -124,10 +124,11 @@ describe('/dashboard/claim-credit page', () => {
     expect(state.calls.find(c => c.body?.check)?.body).toEqual({ business_id: BIZ, phone: '+2348012345678', check: true });
     expect(state.calls.find(c => c.url === '/api/auth/otp/send')?.body).toEqual({ phone: '+2348012345678' });
     fireEvent.change(screen.getByLabelText('code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'old-secret' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify & claim' }));
     expect(await screen.findByText(`Your free messaging credit of ${AMOUNT.replace(/\s/g, ' ')} has been added.`)).toBeTruthy();
     expect(state.calls.find(c => c.url === '/api/trial-credit/claim' && !c.body?.check)?.body)
-      .toEqual({ business_id: BIZ, phone: '+2348012345678', otp: '123456', pin_id: 'pin-1' });
+      .toEqual({ business_id: BIZ, phone: '+2348012345678', otp: '123456', pin_id: 'pin-1', current_password: 'old-secret' });
   });
 
   it('a connected Waaiio number is refused before any code is sent', async () => {
@@ -142,6 +143,7 @@ describe('/dashboard/claim-credit page', () => {
     await enterPhoneAndSend();
     await screen.findByText(/We sent a 6-digit code/);
     fireEvent.change(screen.getByLabelText('code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'old-secret' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify & claim' }));
     expect(await screen.findByText('Phone verified. Your free credit will be added automatically when message billing starts.')).toBeTruthy();
   });
@@ -155,6 +157,7 @@ describe('/dashboard/claim-credit page', () => {
     await enterPhoneAndSend();
     await screen.findByText(/We sent a 6-digit code/);
     fireEvent.change(screen.getByLabelText('code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'old-secret' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify & claim' }));
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.getByRole('button', { name: 'Send code on WhatsApp' })).toBeTruthy();
@@ -166,9 +169,34 @@ describe('/dashboard/claim-credit page', () => {
     await enterPhoneAndSend();
     await screen.findByText(/We sent a 6-digit code/);
     fireEvent.change(screen.getByLabelText('code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'old-secret' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify & claim' }));
     expect((await screen.findByRole('alert')).textContent).toContain('wrong or has expired');
     expect(screen.getByRole('button', { name: 'Verify & claim' })).toBeTruthy();
+  });
+
+  it('the number is saved only with the current password: the button waits for it', async () => {
+    await enterPhoneAndSend();
+    await screen.findByText(/We sent a 6-digit code/);
+    fireEvent.change(screen.getByLabelText('code'), { target: { value: '123456' } });
+    const verify = screen.getByRole('button', { name: 'Verify & claim' }) as HTMLButtonElement;
+    expect(verify.disabled).toBe(true);
+    expect((screen.getByLabelText('Current Password') as HTMLInputElement).type).toBe('password');
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'old-secret' } });
+    expect(verify.disabled).toBe(false);
+  });
+
+  it('a wrong current password keeps the code step and the code, and shows the server message', async () => {
+    state.responses['/api/trial-credit/claim'] = { status: 403, body: { code: 'invalid_credentials', message: 'Current password is incorrect.' } };
+    await enterPhoneAndSend();
+    await screen.findByText(/We sent a 6-digit code/);
+    fireEvent.change(screen.getByLabelText('code'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText('Current Password'), { target: { value: 'wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & claim' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Current password is incorrect.');
+    expect(screen.getByRole('button', { name: 'Verify & claim' })).toBeTruthy();
+    expect((screen.getByLabelText('code') as HTMLInputElement).value).toBe('123456');
+    expect((screen.getByLabelText('Current Password') as HTMLInputElement).value).toBe('');
   });
 
   it('verified, but the credit was used on another of the owner\'s businesses: no false promise', async () => {

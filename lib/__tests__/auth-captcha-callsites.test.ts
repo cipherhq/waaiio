@@ -70,9 +70,14 @@ const CATALOG: Record<string, Entry> = {
     tests: 'otp-verify-captcha',
   },
   'app/dashboard/claim-credit/page.tsx': {
-    how: 'route mode: code request sends a pass',
-    marker: /codeCheck\.take\(\)/,
-    tests: 'signin-other-pages-ui',
+    how: 'route mode: code request sends a pass; the current-password check sends its own pass',
+    marker: /codeCheck\.take\(\)[\s\S]*passwordCheck\.take\(\)/,
+    tests: 'signin-other-pages-ui, claim-credit-ui',
+  },
+  'app/api/trial-credit/claim/route.ts': {
+    how: 'route mode: recheckPassword for the current password; throwaway check only before route mode',
+    marker: /await recheckPassword\(\{/,
+    tests: 'trial-credit-claim',
   },
   'app/dashboard/settings/tabs/AccountTab.tsx': {
     how: 'route mode: code request and current-password change send a pass',
