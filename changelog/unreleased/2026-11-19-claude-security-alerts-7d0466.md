@@ -6,7 +6,8 @@
   - **Two-step sign-in:** turning it on or off goes to a new `POST /api/account/mfa`. Turning it off now needs a current 6-digit code.
   - The password, email and two-step routes write the audit row themselves. `/api/account/audit` now accepts only `consent_updated` from the browser.
   - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner's password (same re-check), is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
-  - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins, and is never sent for a first-ever sign-in.
+  - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it.
+  - **Session record fix:** sign-ins are now actually recorded in `security_sessions`. The old upsert on `session_id` could not use the only unique index, which is partial (`WHERE is_active`, M201), so the write failed silently. It is now an insert, and a repeat of the same session refreshes its active row.
   - **Admin console:** sign-ins and wrong sign-in codes are logged through a new `POST /api/admin/security/sign-in`. Wrong step-up codes are also logged as security events.
 - **Files:**
   - New routes: `app/api/account/email/route.ts`, `app/api/account/mfa/route.ts`, `app/api/admin/security/sign-in/route.ts`.
@@ -24,6 +25,7 @@
   - `security_sessions.user_agent_hash` is now stored without version numbers. Older raw hashes are still accepted as known devices.
   - No migration, no auth setting change, no payment or payout routing change.
 - **What could break:**
+  - Because sessions are now recorded, the existing checks in `bindSession` start to fire. Merchants' dashboard alerts may show "Login from new device or location" and "Multiple active sessions" (two addresses within 30 minutes, for example phone data and Wi-Fi).
   - Each owner gets one "new sign-in" email the first time they sign in after a browser update past the old raw hash.
   - Two-step changes now return a refreshed session that the browser adopts. If that fails, the user may need to sign in again.
   - The bank-transfer account form now cannot be saved without the password, which is the intended change.

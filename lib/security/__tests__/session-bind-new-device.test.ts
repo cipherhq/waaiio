@@ -5,22 +5,44 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createHash } from 'node:crypto';
 
 const mocks = vi.hoisted(() => ({
+  /** Sessions in the last 90 days. */
   history: [] as Array<{ user_agent_hash: string }>,
+  /** Sessions older than 90 days (only seen by the "ever signed in" read). */
+  older: [] as Array<{ user_agent_hash: string }>,
+  insertError: null as { code: string; message: string } | null,
+  inserts: [] as Array<Record<string, unknown>>,
+  updates: [] as Array<Record<string, unknown>>,
   sendEmail: vi.fn(),
   createSecurityEvent: vi.fn(),
   getUserById: vi.fn(),
 }));
 
-// Minimal query builder: every chain resolves to the configured rows.
+// Minimal query builder. On security_sessions a read with a date filter
+// (gte) sees the last 90 days; a read without one sees every session.
 function builder(table: string) {
-  const rows = table === 'security_sessions' ? mocks.history : [];
-  const result = { data: rows, error: null };
+  let dated = false;
+  let result: { data: unknown; error: unknown } | null = null;
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'neq', 'gte', 'limit', 'update', 'upsert', 'in']) {
+  for (const m of ['select', 'eq', 'neq', 'limit', 'in']) {
     chain[m] = () => chain;
   }
+  chain.gte = () => { dated = true; return chain; };
+  chain.update = (row: Record<string, unknown>) => {
+    if (table === 'security_sessions') mocks.updates.push(row);
+    return chain;
+  };
+  chain.insert = (row: Record<string, unknown>) => {
+    if (table === 'security_sessions') mocks.inserts.push(row);
+    result = { data: null, error: table === 'security_sessions' ? mocks.insertError : null };
+    return chain;
+  };
+  chain.upsert = () => { throw new Error('security_sessions must not be upserted on session_id (partial unique index)'); };
   chain.maybeSingle = async () => ({ data: table === 'profiles' ? { first_name: '<b>Ada</b>' } : null, error: null });
-  chain.then = (resolve: (v: unknown) => unknown) => resolve(result);
+  chain.then = (resolve: (v: unknown) => unknown) => {
+    if (result) return resolve(result);
+    const rows = table === 'security_sessions' ? (dated ? mocks.history : [...mocks.history, ...mocks.older]) : [];
+    return resolve({ data: rows, error: null });
+  };
   return chain;
 }
 
@@ -48,6 +70,10 @@ function bind(userAgent: string, email: string | null = 'owner@example.com') {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.history = [];
+  mocks.older = [];
+  mocks.insertError = null;
+  mocks.inserts = [];
+  mocks.updates = [];
   mocks.sendEmail.mockResolvedValue({});
 });
 
@@ -107,5 +133,26 @@ describe('bindSession new-device email', () => {
     mocks.history = [{ user_agent_hash: sha(normalizeUserAgent(CHROME_131)) }];
     mocks.sendEmail.mockRejectedValue(new Error('Resend down'));
     await expect(bind(IPHONE)).resolves.toEqual({ newDevice: true });
+  });
+
+  it('emails a returning account whose last sign-in was more than 90 days ago, on any device', async () => {
+    mocks.older = [{ user_agent_hash: sha(normalizeUserAgent(CHROME_131)) }];
+    const result = await bind(CHROME_131);
+    expect(result.newDevice).toBe(true);
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('records the session with an insert (the session_id index is partial)', async () => {
+    await bind(CHROME_131);
+    expect(mocks.inserts).toEqual([expect.objectContaining({
+      session_id: 's-new', user_id: 'user-1', user_agent_hash: sha(normalizeUserAgent(CHROME_131)), is_active: true,
+    })]);
+    expect(mocks.updates.filter(u => 'user_agent_hash' in u)).toHaveLength(0);
+  });
+
+  it('refreshes the active row when the same session is recorded again', async () => {
+    mocks.insertError = { code: '23505', message: 'duplicate key value violates unique constraint' };
+    await bind(CHROME_131);
+    expect(mocks.updates).toContainEqual(expect.objectContaining({ ip_address: '203.0.113.9', user_agent_hash: sha(normalizeUserAgent(CHROME_131)) }));
   });
 });

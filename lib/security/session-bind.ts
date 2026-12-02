@@ -59,29 +59,50 @@ export async function bindSession(params: BindSessionParams): Promise<BindSessio
     const rawUaHash = await sha256(userAgent);
 
     // 0. Has this user signed in from this device before? (checked before the
-    //    new row is written so the current sign-in never counts itself)
+    //    new row is written so the current sign-in never counts itself).
+    //    Only a first-ever sign-in is exempt: an account whose last sign-in
+    //    was more than 90 days ago still gets the notice on any device.
     const since = new Date(Date.now() - KNOWN_DEVICE_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const { data: history } = await supabase
-      .from('security_sessions')
-      .select('user_agent_hash')
-      .eq('user_id', userId)
-      .gte('created_at', since)
-      .limit(500);
-    newDevice = !!history && history.length > 0
-      && !history.some(h => h.user_agent_hash === uaHash || h.user_agent_hash === rawUaHash);
+    const [{ data: recent, error: recentError }, { data: earlier, error: earlierError }] = await Promise.all([
+      supabase
+        .from('security_sessions')
+        .select('user_agent_hash')
+        .eq('user_id', userId)
+        .gte('created_at', since)
+        .limit(500),
+      supabase
+        .from('security_sessions')
+        .select('id')
+        .eq('user_id', userId)
+        .limit(1),
+    ]);
+    const signedInBefore = !earlierError && !!earlier && earlier.length > 0;
+    const knownDevice = !recentError && !!recent
+      && recent.some(h => h.user_agent_hash === uaHash || h.user_agent_hash === rawUaHash);
+    newDevice = signedInBefore && !recentError && !knownDevice;
 
-    // 1. Insert or update session record
-    await supabase
-      .from('security_sessions')
-      .upsert({
-        session_id: sessionId,
-        user_id: userId,
-        ip_address: ip,
-        user_agent_hash: uaHash,
-        country: country || null,
-        last_seen_at: new Date().toISOString(),
-        is_active: true,
-      }, { onConflict: 'session_id' });
+    // 1. Record the session. The only unique index on session_id is partial
+    //    (WHERE is_active, M201), which an upsert on session_id cannot target,
+    //    so insert, and refresh the active row if this session is already there.
+    const sessionRow = {
+      session_id: sessionId,
+      user_id: userId,
+      ip_address: ip,
+      user_agent_hash: uaHash,
+      country: country || null,
+      last_seen_at: new Date().toISOString(),
+      is_active: true,
+    };
+    const { error: insertError } = await supabase.from('security_sessions').insert(sessionRow);
+    if (insertError?.code === '23505') {
+      await supabase
+        .from('security_sessions')
+        .update({ ip_address: ip, user_agent_hash: uaHash, country: country || null, last_seen_at: sessionRow.last_seen_at })
+        .eq('session_id', sessionId)
+        .eq('is_active', true);
+    } else if (insertError) {
+      logger.error('[SECURITY] Session record insert failed:', insertError.message);
+    }
 
     // 2. Update last_login_at on profile
     await supabase
