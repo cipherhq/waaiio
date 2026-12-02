@@ -16,7 +16,7 @@
   - UI: `components/dashboard/ReAuthModal.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `app/dashboard/settings/tabs/PaymentsTab.tsx`, `admin/src/pages/Login.tsx`.
   - Tests:
     - 6 new files.
-    - Extended: `account-password-route`, `bank-accounts-route`.
+    - Extended: `account-password-route`, `bank-accounts-route`, `session-bind-route` (the route no longer sends the email itself).
     - Catalogs: `auth-captcha-callsites` and `customer-block-inventory` (new call sites classified).
 - **What it affects:**
   - Merchant Settings: email, two-step and the bank-transfer account form now ask for a password or code where they didn't before.
