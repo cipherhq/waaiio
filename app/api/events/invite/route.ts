@@ -8,9 +8,11 @@ import { sendWithTemplate } from '@/lib/channels/send-with-template';
 import { checkOptInBatch } from '@/lib/security/check-optin';
 import { formatDisplayDate, formatDisplayTime } from '@/lib/bot/format-date';
 import { logger } from '@/lib/logger';
-import { sendSms, isSmsEligible } from '@/lib/sms/bulksms-ng';
+import { isSmsEligible } from '@/lib/sms/bulksms-ng';
+import { sendBusinessSms } from '@/lib/sms/send';
 import { sendColdPartyInvite, coldInviteBlocked } from '@/lib/parties/cold-invite';
 import { toInviteGuestPhone, inviteGuestPhoneVariants, adoptExistingInvite } from '@/lib/parties/invite-phone';
+import { customerEmailSendBlocked } from '@/lib/customer-block';
 
 const RATE_LIMIT_MAP = new Map<string, { count: number; resetAt: number }>();
 const RATE_LIMIT_MAX = 50;
@@ -27,6 +29,12 @@ function checkRateLimit(userId: string): boolean {
   entry.count++;
   return true;
 }
+
+/**
+ * SMS invites are charged to the business's messaging credit (#1131). One SMS
+ * per invite per minute, so a double click or retry never sends twice.
+ */
+const smsInviteKey = (inviteId: string) => `invite:${inviteId}:${new Date().toISOString().slice(0, 16)}`;
 
 export async function POST(request: NextRequest) {
   const body = await request.json();
@@ -310,9 +318,14 @@ export async function POST(request: NextRequest) {
         // email/SMS/link fallbacks below still apply.
         results.push({ phone, status: isResend ? 'resent' : 'sent', note: 'WhatsApp invite with Yes / Maybe / No buttons' });
       } else if (!isOptedIn) {
-        // Not opted in — try email fallback, otherwise return share link
-        const guestEmail = emails?.[i]?.trim();
-        if (guestEmail && guestEmail.includes('@')) {
+        // Not opted in — try email fallback, otherwise return share link.
+        // #1166 F15/F16/F22: a blocked email, or a blocked phone's email copy, is
+        // treated as no email; the merchant gets the same SMS/share-link result.
+        const typedEmail = emails?.[i]?.trim();
+        const guestEmail = typedEmail && typedEmail.includes('@')
+          && !(await customerEmailSendBlocked(service, { send: 'event_invite_email', businessId, email: typedEmail, phone, countryCode: business?.country_code }))
+          ? typedEmail : undefined;
+        if (guestEmail) {
           // Send email invite with RSVP + WhatsApp opt-in link
           try {
             const { sendEmail } = await import('@/lib/email/client');
@@ -349,8 +362,8 @@ export async function POST(request: NextRequest) {
             // Email failed — try SMS for NG/GH
             if (isSmsEligible(phone)) {
               const smsMsg = `You're invited to ${inviteTarget.name}! RSVP: ${inviteLink}`;
-              const smsRes = await sendSms({ to: phone, message: smsMsg, from: (hostName || 'Waaiio').slice(0, 11) });
-              if (smsRes.sent) {
+              const smsRes = await sendBusinessSms(service, { businessId, phone, text: smsMsg, purpose: 'invite', idempotencyKey: smsInviteKey(invite.id) });
+              if (smsRes.status === 'sent') {
                 results.push({ phone, status: 'sms_sent', note: 'Email failed — invite sent via SMS' });
               } else {
                 results.push({ phone, status: 'needs_optin', note: 'Share the invite link with this guest.', error: inviteLink });
@@ -371,8 +384,8 @@ export async function POST(request: NextRequest) {
             `RSVP: ${inviteLink}`,
           ].filter(Boolean).join('\n');
 
-          const smsResult = await sendSms({ to: phone, message: smsMessage, from: (hostName || business?.name || 'Waaiio').slice(0, 11) });
-          if (smsResult.sent) {
+          const smsResult = await sendBusinessSms(service, { businessId, phone, text: smsMessage, purpose: 'invite', idempotencyKey: smsInviteKey(invite.id) });
+          if (smsResult.status === 'sent') {
             results.push({ phone, status: 'sms_sent', note: 'Guest not on WhatsApp or email — invite sent via SMS' });
           } else {
             results.push({
@@ -407,8 +420,14 @@ export async function POST(request: NextRequest) {
       const dateStr = formatInviteDate(inviteTarget.date, 'en', business?.country_code || 'NG');
       const timeStr = formatInviteTime(inviteTarget.time, 'en', business?.country_code || 'NG');
 
-      for (const email of emails.slice(0, 50)) {
+      for (const [idx, email] of emails.slice(0, 50).entries()) {
         if (!email || !email.includes('@')) continue;
+        // #1166 F15/F16: no invite email to a blocked address, nor to the guest
+        // whose phone (same position in the list) is blocked.
+        if (await customerEmailSendBlocked(service, {
+          send: 'event_invite_listed_email', businessId, email,
+          phone: phones[idx] ? toInviteGuestPhone(phones[idx], business?.country_code) : null, countryCode: business?.country_code,
+        })) continue;
 
         // Find the invite for the first phone (link email to same invite)
         const firstPhone = phones[0] ? toInviteGuestPhone(phones[0], business?.country_code) : '';

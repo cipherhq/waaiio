@@ -68,6 +68,44 @@ function generateReferralCode(): string {
   return code;
 }
 
+const BOOKING_METADATA_MERGE_ATTEMPTS = 3;
+
+/**
+ * Merge `patch` into bookings.metadata without erasing other keys (pre-booking
+ * answers, table duration, price authority, table offer). The write only lands if
+ * the row's updated_at is unchanged since the read (the update_bookings_updated_at
+ * trigger moves it on every update), so a concurrent write is retried, never lost.
+ * Exported for tests.
+ */
+export async function mergeBookingMetadata(
+  supabase: SupabaseClient,
+  bookingId: string,
+  patch: Record<string, unknown>,
+): Promise<void> {
+  for (let attempt = 0; attempt < BOOKING_METADATA_MERGE_ATTEMPTS; attempt++) {
+    const { data: row, error: readError } = await supabase
+      .from('bookings')
+      .select('metadata, updated_at')
+      .eq('id', bookingId)
+      .maybeSingle();
+    if (readError) throw new Error(`feedback_marker_read_failed:${readError.message}`);
+    if (!row) return; // No such booking: same outcome as the old zero-row update.
+
+    const current = (row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata))
+      ? row.metadata as Record<string, unknown>
+      : {};
+    const { data: updated, error: updateError } = await supabase
+      .from('bookings')
+      .update({ metadata: { ...current, ...patch } })
+      .eq('id', bookingId)
+      .eq('updated_at', row.updated_at)
+      .select('id');
+    if (updateError) throw new Error(`feedback_marker_update_failed:${updateError.message}`);
+    if (Array.isArray(updated) && updated.length > 0) return;
+  }
+  throw new Error('feedback_marker_update_conflict');
+}
+
 /**
  * Called after any service is completed (queue, booking, order).
  * Checks enabled capabilities and triggers loyalty, feedback, and referral actions.
@@ -438,10 +476,15 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
   if (referenceId && capabilities.includes('feedback')) {
     try {
       const table = serviceType === 'order' ? 'orders' : 'bookings';
+      const feedbackMarker = { feedback_requested: false, completed_at: new Date().toISOString() };
       const markFeedback = async () => {
+        if (table === 'bookings') {
+          await mergeBookingMetadata(supabase, referenceId, feedbackMarker);
+          return;
+        }
         const { error } = await supabase
           .from(table)
-          .update({ metadata: { feedback_requested: false, completed_at: new Date().toISOString() } })
+          .update({ metadata: feedbackMarker })
           .eq('id', referenceId);
         if (error) throw new Error(`feedback_marker_update_failed:${error.message}`);
       };

@@ -1,5 +1,5 @@
 import { checkoutProgress, forwardCheckoutProgress, withCheckoutReply, type CheckoutProgress } from '@/lib/messaging/checkout-reply-progress';
-import { isSharedConversation, DIRECTORY_ACTION, transactionNextSteps, viewOptionsPostback } from './shared/navigation';
+import { isSharedConversation, DIRECTORY_ACTION, transactionNextSteps, viewOptionsPostback, historyPostback, type HistoryKind } from './shared/navigation';
 import { redactPrivateLinkPath } from '@/lib/sentry-redact';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import * as Sentry from '@sentry/nextjs';
@@ -8,7 +8,9 @@ import { translateBotResponse, type TranslationContext } from '@/lib/bot/transla
 import { localizeMessage } from '@/lib/bot/outbound-localizer';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { paymentNextStepsMenuSent } from '@/lib/payments/next-steps-menu';
-import { getEffectiveLanguages, loadBusinessLanguages, type LanguageEntitlement } from '@/lib/bot/language-policy';
+import { getEffectiveLanguages, type LanguageEntitlement } from '@/lib/bot/language-policy';
+import { offeredLanguages, notOfferedNotice, clearlyWrittenIn, saveBusinessLanguage } from '@/lib/bot/language-offer';
+import { createAiConfigReader, type AiConfigReader } from '@/lib/bot/ai-config-reader';
 import type { SupportedLanguage } from '@/lib/bot/languages';
 import { CERTIFIED_LANGUAGES } from '@/lib/bot/languages';
 import {
@@ -38,6 +40,7 @@ import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { logDropoff } from '@/lib/bot/flow-analytics';
 import { FlowExecutionCollector, createScopedSender, generateExecutionId } from './instrumentation';
 import { flushExecutionAnalytics } from './analytics-flush';
+import { CARD_PIN_LOG_MASK, isAwaitingCardPin } from '@/lib/bot/card-pin-guard';
 
 // Steps where users type arbitrary text (names, addresses, codes, PINs).
 // Navigation words like "back" should NOT be intercepted on these steps.
@@ -68,6 +71,8 @@ export class FlowExecutor {
     private readonly sender: MessageSender,
     private readonly standalone: StandaloneService,
     private readonly intelligence: BotIntelligenceService,
+    /** ai_conversation_config read once per business for the inbound message (bot latency 2026-11-19). */
+    private readonly aiConfig: AiConfigReader = createAiConfigReader(supabase),
   ) {}
 
   /**
@@ -195,18 +200,15 @@ export class FlowExecutor {
 
     // Resolve language entitlement once per execute() — before any translation call.
     // Must precede step-not-found error path which also needs translation.
-    const configuredLangs = session.business_id
-      ? await loadBusinessLanguages(this.supabase, session.business_id)
-      : null;
+    // Bot latency 2026-11-19: the read starts now and is awaited together with the
+    // prechecks below, which do not depend on it.
+    const configuredLangsPromise = session.business_id
+      ? this.aiConfig.languages(session.business_id)
+      : Promise.resolve(null);
     const tier = business?.subscription_tier || 'free';
-    const entitlement = getEffectiveLanguages(tier, configuredLangs);
-    const translationCtx: TranslationContext = {
-      entitlement,
-      businessId: session.business_id || '',
-      supabase: this.supabase,
-    };
 
     if (!step) {
+      const entitlement = getEffectiveLanguages(tier, await configuredLangsPromise);
       Sentry.captureMessage('Flow step not found', { level: 'warning', extra: { stepId, flowType, sessionId: session.id } });
       const errLang = this.resolveCopyLang(session, entitlement);
       const errMsg = getFlowCopy(errLang, 'error.generic');
@@ -255,9 +257,15 @@ export class FlowExecutor {
       );
     }
 
-    // Wait for all required prechecks (not last_active_at)
-    await Promise.all(prechecks);
+    // Wait for all required prechecks (not last_active_at) and the language read
+    const [configuredLangs] = await Promise.all([configuredLangsPromise, ...prechecks]);
     _fmark('prechecks_done');
+    const entitlement = getEffectiveLanguages(tier, configuredLangs);
+    const translationCtx: TranslationContext = {
+      entitlement,
+      businessId: session.business_id || '',
+      supabase: this.supabase,
+    };
 
     // Check conversation limit result
     if (!convLimitResult.allowed) {
@@ -285,6 +293,7 @@ export class FlowExecutor {
         return translateBotResponse(text, currentLang, translationCtx);
       },
       copyLang: this.resolveCopyLang(session, entitlement),
+      offeredLanguages: offeredLanguages(entitlement),
       currentCanonical, // CAS-004: ephemeral, not persisted
     };
 
@@ -345,9 +354,11 @@ export class FlowExecutor {
       return;
     }
 
-    // Log user input to conversation_log (cap at 100 entries to prevent JSONB bloat)
+    // Log user input to conversation_log (cap at 100 entries to prevent JSONB bloat).
+    // While a saved-card PIN is expected the message is never kept, only a mark.
     if (!session.conversation_log) session.conversation_log = [];
-    session.conversation_log.push({ role: 'user', content: input, timestamp: new Date().toISOString() });
+    const loggedInput = isAwaitingCardPin(session) ? CARD_PIN_LOG_MASK : input;
+    session.conversation_log.push({ role: 'user', content: loggedInput, timestamp: new Date().toISOString() });
     if (session.conversation_log.length > 100) {
       session.conversation_log = session.conversation_log.slice(-100);
     }
@@ -399,9 +410,9 @@ export class FlowExecutor {
             if (!await this.casUpdateSession(session, {
               current_step: session.current_step, session_data: session.session_data,
             })) return;
-            const { getLanguageName } = await import('@/lib/bot/languages');
-            await this.sendText(from, fillFlowCopy(currentLang, 'lang.not_available', {
-              langName: getLanguageName(targetLang),
+            await this.sendText(from, notOfferedNotice({
+              copyLang: currentLang, requested: targetLang,
+              businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
             }), scopedSender);
             return;
           }
@@ -409,6 +420,9 @@ export class FlowExecutor {
           if (!await this.casUpdateSession(session, {
             current_step: session.current_step, session_data: session.session_data,
           })) return;
+          // Owner 2026-11-29: a switch also becomes this business's saved pick,
+          // so the next visit opens in the same language.
+          await saveBusinessLanguage(this.supabase, session.business_id, from, targetLang);
           if (session.user_id && pendingLanguage.persistent) {
             try {
               await writePreferredResponseLanguage(this.supabase as never, session.user_id, targetLang);
@@ -561,8 +575,9 @@ export class FlowExecutor {
         && entitlement.allowedLanguages.includes(targetLang)
         && (targetLang === 'en' || entitlement.translationAllowed);
       if (!allowed) {
-        await this.sendText(from, fillFlowCopy(currentLang, 'lang.not_available', {
-          langName: getLanguageName(targetLang),
+        await this.sendText(from, notOfferedNotice({
+          copyLang: currentLang, requested: targetLang,
+          businessName: business?.name || '', offered: ctx.offeredLanguages || ['en'],
         }), scopedSender);
         const retryMsgs = await step.prompt(ctx);
         await this.sendMessages(from, retryMsgs, session, translationCtx, scopedSender);
@@ -579,6 +594,25 @@ export class FlowExecutor {
         langName: getLanguageName(targetLang),
       }), scopedSender);
       return;
+    }
+
+    // Owner 2026-11-29: a customer writing in a language this business does
+    // not offer is told once per chat which languages it replies in, then the
+    // message is handled as usual. Skipped on free-text answers (names,
+    // addresses, notes), where a stray word could look like another language.
+    if (business && !session.session_data._lang_not_offered_notice && !FREE_TEXT_STEPS.includes(stepId)) {
+      const writtenIn = clearlyWrittenIn(input);
+      const offered = ctx.offeredLanguages || ['en'];
+      if (writtenIn && writtenIn !== 'en' && !offered.includes(writtenIn)) {
+        session.session_data._lang_not_offered_notice = true;
+        if (!await this.casUpdateSession(session, {
+          current_step: session.current_step, session_data: session.session_data,
+        })) return;
+        await this.sendText(from, notOfferedNotice({
+          copyLang: this.resolveCopyLang(session, entitlement), requested: writtenIn,
+          businessName: business.name, offered,
+        }), scopedSender);
+      }
     }
 
     // Global escalation escape hatch: "talk to human" works at any step
@@ -785,7 +819,7 @@ export class FlowExecutor {
               // Check entitlement for static copy
               const langEntitlement = getEffectiveLanguages(
                 business?.subscription_tier || 'free',
-                await loadBusinessLanguages(this.supabase, session.business_id!),
+                await this.aiConfig.languages(session.business_id!),
               );
               const copyLang = effectiveLang && langEntitlement.allowedLanguages.includes(effectiveLang)
                 ? effectiveLang : 'en';
@@ -833,7 +867,7 @@ export class FlowExecutor {
       const effectiveLang = session.session_data._detected_language as string | undefined;
       const langEntitlement = getEffectiveLanguages(
         business?.subscription_tier || 'free',
-        await loadBusinessLanguages(this.supabase, session.business_id!),
+        await this.aiConfig.languages(session.business_id!),
       );
       const copyLang = effectiveLang && langEntitlement.allowedLanguages.includes(effectiveLang)
         ? effectiveLang : 'en';
@@ -892,7 +926,11 @@ export class FlowExecutor {
     // ── Branch conditions: check override-based branching before default next() ──
     let nextStepId: string | null = null;
     if (override?.branchConditions && override.branchConditions.length > 0) {
-      nextStepId = evaluateBranchConditions(override.branchConditions, session.session_data);
+      // Only jump to a real step of the flow these overrides belong to; anything
+      // else falls through to step.next() instead of ending the session.
+      const branchFlow = getExtendedFlowDefinition(resolvedFlowType);
+      nextStepId = evaluateBranchConditions(override.branchConditions, session.session_data,
+        target => !!branchFlow?.steps.some(s => s.id === target));
     }
     // Fall through to default next() if no branch matched
     if (!nextStepId) {
@@ -1339,37 +1377,38 @@ export class FlowExecutor {
     let buttons: Array<{ id: string; title: string }>;
     // Names the business, so a tap after this session expires can go back to it.
     const viewOptions = viewOptionsPostback('pc_options', session.business_id || ctx.business?.id);
+    const history = (kind: HistoryKind) => historyPostback(kind, session.business_id || ctx.business?.id);
 
     const cl = ctx.copyLang;
     if (cap === 'giving' || cap === 'crowdfunding') {
       buttons = [
         { id: 'pc_again', title: getFlowCopy(cl, 'post.give_again') },
-        { id: 'pc_history', title: getFlowCopy(cl, 'post.my_giving') },
+        { id: history('giving'), title: getFlowCopy(cl, 'post.my_giving') },
         { id: viewOptions, title: getFlowCopy(cl, 'nav.view_options') },
       ];
     } else if (cap === 'ticketing') {
       buttons = [
         { id: 'pc_again', title: getFlowCopy(cl, 'post.buy_more_tickets') },
-        { id: 'pc_history', title: getFlowCopy(cl, 'post.my_tickets') },
+        { id: history('bookings'), title: getFlowCopy(cl, 'post.my_tickets') },
         { id: viewOptions, title: getFlowCopy(cl, 'nav.view_options') },
       ];
     } else if (cap === 'ordering') {
       buttons = [
         { id: 'pc_again', title: getFlowCopy(cl, 'post.order_again') },
-        { id: 'pc_history', title: getFlowCopy(cl, 'account.my_orders') },
+        { id: history('orders'), title: getFlowCopy(cl, 'account.my_orders') },
         { id: viewOptions, title: getFlowCopy(cl, 'nav.view_options') },
       ];
     } else if (cap === 'reservation') {
       buttons = [
         { id: 'pc_again', title: getFlowCopy(cl, 'post.book_again') },
-        { id: 'pc_history', title: getFlowCopy(cl, 'post.my_bookings') },
+        { id: history('bookings'), title: getFlowCopy(cl, 'post.my_bookings') },
         { id: viewOptions, title: getFlowCopy(cl, 'nav.view_options') },
       ];
     } else {
       // scheduling, appointment, payment, default
       buttons = [
         { id: 'pc_again', title: getFlowCopy(cl, 'post.book_again') },
-        { id: 'pc_history', title: getFlowCopy(cl, 'post.my_bookings') },
+        { id: history('bookings'), title: getFlowCopy(cl, 'post.my_bookings') },
         { id: viewOptions, title: getFlowCopy(cl, 'nav.view_options') },
       ];
     }

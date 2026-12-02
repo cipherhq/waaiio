@@ -1,20 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
+import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
 /**
- * Tests the path-scoped SHA-256 checksum exemption used in secret scanning.
- *
- * The pre-commit hook pipes git diff through scripts/filter-secret-scan-false-positives.mjs
- * which exempts only lines where:
- * 1. The current file is docs/migrations/*.json or docs/migrations/evidence/*.json (path-scoped)
- * 2. The line is a JSON property with key "checksum", "local_checksum", "evidence_digest", "production_evidence_digest", or "repair_evidence_digest"
- * 3. The value is exactly a 64-character lowercase hex string
- *
- * All other files are fully scanned with no exemptions.
+ * Tests the fingerprint (SHA-256) exemptions of scripts/filter-secret-scan-false-positives.mjs,
+ * which the pre-commit hook runs on the staged diff. The list of exemptions is in that script's
+ * header. The hook itself is tested in secret-scan-hook.test.ts.
  */
 
-// The exact regex used in the filter script for exemptions
+// A shorter form of the filter script's checksum exemption (the script allows more keys)
 const EXEMPTION_KEY_REGEX = /^\+\s*"(checksum|local_checksum|evidence_digest|production_evidence_digest|repair_evidence_digest)"\s*:\s*"[0-9a-f]{64}"\s*,?\s*$/;
 const MIGRATION_JSON_PATH = /^docs\/migrations\/(evidence\/)?[^/]+\.json$/;
 
@@ -367,6 +362,65 @@ describe('Secret scanner migration JSON exemption', () => {
       const output = runFilter(diff, TWILIO_SID_PATTERN);
       // lib/some-file.ts is NOT in the shaProseFileRegex
       expect(output).not.toBe('');
+    });
+  });
+
+  describe('Release lock predicted_sha256 exemption', () => {
+    // The hook's own pattern list, so a value caught by any of them is tested as the hook sees it, and
+    // a wide one that also matches a bare fingerprint, so the exemption is what decides.
+    const hook = readFileSync('.husky/pre-commit', 'utf-8');
+    const ALL_PATTERNS = [...hook.split('SECRET_PATTERNS=(')[1].split('\n)')[0].matchAll(/^\s*'(.*)'$/gm)].map(m => m[1]).concat('AC[0-9a-f]{32}').join('|');
+    const LOCK = 'scripts/release-v3/lock.json';
+    const filter = (file: string, line: string) =>
+      execFileSync('node', [SCRIPT_PATH, ALL_PATTERNS], { input: buildDiff(file, [line]), encoding: 'utf-8' }).trim();
+
+    it('reads the hook pattern list', () => {
+      expect(ALL_PATTERNS).toContain('AC[0-9a-f]{32}');
+      expect(ALL_PATTERNS.split('|').length).toBeGreaterThanOrEqual(20);
+    });
+
+    it.each([',', ''])('exempts predicted_sha256 in the release lock (ending "%s")', end => {
+      expect(filter(LOCK, `    "predicted_sha256": "${EXEMPT_CHECKSUM}"${end}`)).toBe('');
+    });
+
+    it.each([
+      'scripts/release-v3/other.json', 'scripts/release-v3/sub/lock.json', 'scripts/release-v3/lock.json.ts',
+      'x/scripts/release-v3/lock.json', 'scripts/release-v3/LOCK.json', 'scripts/release-v3/lockXjson', 'lock.json', 'package.json', 'lib/a.ts',
+      'docs/migrations/manifest.json', 'CHANGELOG.md',
+    ])('still reports it in %s', file => {
+      expect(filter(file, `    "predicted_sha256": "${EXEMPT_CHECKSUM}",`)).toContain(file);
+    });
+
+    it.each([
+      'measured_sha256', 'sha256', 'manifest_sha256', 'report_sha256', 'new_digest', 'checksum', 'auth_token',
+      'my_predicted_sha256', 'predicted_sha256_x', 'Predicted_sha256',
+    ])('still reports the key %s in the release lock', key => {
+      expect(filter(LOCK, `    "${key}": "${EXEMPT_CHECKSUM}",`)).toContain(LOCK);
+    });
+
+    it.each([
+      ['a Twilio ID alone', `"predicted_sha256": "${FAKE_TWILIO_SID}",`],
+      ['letters that are not hex', `"predicted_sha256": "${EXEMPT_CHECKSUM.slice(0, 63)}g",`],
+      ['a value and a + before it', `"${FAKE_TWILIO_SID}" + "predicted_sha256": "${EXEMPT_CHECKSUM}",`],
+      ['63 characters', `"predicted_sha256": "${EXEMPT_CHECKSUM.slice(0, 63)}",`],
+      ['65 characters', `"predicted_sha256": "${EXEMPT_CHECKSUM}0",`],
+      ['upper case', `"predicted_sha256": "${EXEMPT_CHECKSUM.toUpperCase()}",`],
+      ['a second value on the line', `"predicted_sha256": "${EXEMPT_CHECKSUM}", "note": "${FAKE_TWILIO_SID}"`],
+      ['a value before it', `"note": "${FAKE_TWILIO_SID}", "predicted_sha256": "${EXEMPT_CHECKSUM}"`],
+      ['a trailing comment', `"predicted_sha256": "${EXEMPT_CHECKSUM}", // ${FAKE_TWILIO_SID}`],
+      ['a Stripe key', `"predicted_sha256": "${'sk_' + 'live_'}${EXEMPT_CHECKSUM}",`],
+      ['a GitHub token', `"predicted_sha256": "${'gh' + 'p_'}${EXEMPT_CHECKSUM}",`],
+    ])('still reports %s in the release lock', (_, line) => {
+      expect(filter(LOCK, `    ${line}`)).toContain(LOCK);
+    });
+
+    it('still reports the next file in the same diff', () => {
+      const line = `    "predicted_sha256": "${EXEMPT_CHECKSUM}",`;
+      const out = execFileSync('node', [SCRIPT_PATH, ALL_PATTERNS], {
+        input: buildDiff(LOCK, [line]) + buildDiff('lib/a.json', [line]), encoding: 'utf-8',
+      }).trim().split('\n');
+      expect(out).toHaveLength(1);
+      expect(out[0]).toContain('lib/a.json');
     });
   });
 });

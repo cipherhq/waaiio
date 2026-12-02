@@ -10,6 +10,7 @@ import { authorizeAndFinalize, resumeSuccessfulPaymentFinalization, type Verifie
 import { processSuccessfulPayment } from '../process-success';
 import { processPaystackChargeSuccess } from '../webhook-handler';
 import { normalizePaystackGatewayFee } from '../provider-adapters';
+import { computePlatformHeldTotals } from '../payable-fees';
 
 const boundary = vi.hoisted(() => ({
   confirm: vi.fn(), terminalize: vi.fn(), fetch: vi.fn(),
@@ -47,7 +48,7 @@ function fixture() {
     let operation='select'; let values:Row={}; let one=false; let selection='';
     const run=async()=>{
       if(table==='payments'&&state.lookupFailure) return {data:null,error:{message:'lookup unavailable'}};
-      if(table==='payments'&&state.rereadFailure&&selection.includes('gateway_fee_claim_sealed_at')) return {data:null,error:{message:'reread unavailable'}};
+      if(table==='payments'&&state.rereadFailure&&selection.includes('verified_gateway_fee')) return {data:null,error:{message:'reread unavailable'}};
       const rows=(tables[table]||[]).filter(row=>filters.every(filter=>filter(row)));
       if(operation==='update') {
         state.writes.push({table,values:{...values}});
@@ -59,8 +60,9 @@ function fixture() {
         if(table==='platform_fees') {
           state.feeAttempts++;
           if(state.feeError) return {data:null,error:{message:'fee storage unavailable'}};
-          if(!Number.isInteger(values.gateway_fee)||values.gateway_fee<0||values.gateway_fee>2147483647)
-            return {data:null,error:{message:'invalid integer fee'}};
+          // platform_fees.gateway_fee is numeric(20,2) since M529.
+          if(Number(Number(values.gateway_fee).toFixed(2))!==values.gateway_fee||values.gateway_fee<0||values.gateway_fee>2147483647)
+            return {data:null,error:{message:'invalid fee'}};
           if(tables.platform_fees.some(row=>row.payment_id===values.payment_id))
             return {data:null,error:{message:'duplicate unique payment',code:'23505'}};
         }
@@ -145,22 +147,22 @@ describe('verified fee actual reconciliation and insertion',()=>{
     boundary.fetch.mockResolvedValue({ok:true,json:async()=>({data:{status:'success',amount:500000,currency:'NGN',fees:750}})});
     const result=await reconcilePayment(f.sb,f.payment.id,'ive_paid');
     expect(result.lifecycle?.status).toBe('completed');
-    expect(f.payment.gateway_fee).toBe(8);
+    expect(f.payment.gateway_fee).toBe(7.5);
     expect(f.tables.platform_fees).toHaveLength(1);
-    expect(f.tables.platform_fees[0]).toMatchObject({payment_id:f.payment.id,gateway_fee:8,fee_total:150,is_direct_transfer:false});
+    expect(f.tables.platform_fees[0]).toMatchObject({payment_id:f.payment.id,gateway_fee:7.5,fee_total:150,is_direct_transfer:false});
     expect(await webhook(f)).toBe('already_finalized');
     expect(f.state.feeAttempts).toBe(1);
   });
   it('webhook first uses the same normalization, without standalone fee update',async()=>{
     const f=fixture();expect(await webhook(f)).toBe('finalized');
-    expect(f.tables.platform_fees[0].gateway_fee).toBe(8);
+    expect(f.tables.platform_fees[0].gateway_fee).toBe(7.5);
     expect(f.state.writes.filter(w=>w.table==='payments').every(w=>!('gateway_fee' in w.values))).toBe(true);
     expect((await through(f)).lifecycle?.stages.businessFinalized).toBe(true);
     expect(f.state.feeAttempts).toBe(1);
   });
-  it.each([0,49,50,750])('propagates supplied %s through actual integer insert',async raw=>{
+  it.each([0,1,49,50,750])('propagates supplied %s through the actual insert',async raw=>{
     const f=fixture();await through(f,verified(raw));
-    const value=Math.round(raw/100);
+    const value=raw/100;
     expect(f.payment.verified_gateway_fee).toBe(value);
     expect(f.tables.platform_fees[0].gateway_fee).toBe(value);
   });
@@ -173,7 +175,7 @@ describe('verified fee actual reconciliation and insertion',()=>{
   });
   it.each([null,undefined,{}, {version:2,supplied:true,value:8},{version:1,supplied:'yes',value:8},
     {version:1,supplied:true},{version:1,supplied:false,value:0},{version:1,supplied:true,value:-1},
-    {version:1,supplied:true,value:1.5},{version:1,supplied:true,value:2147483648}])('present malformed envelope never falls back: %j',async envelope=>{
+    {version:1,supplied:true,value:1.005},{version:1,supplied:true,value:NaN},{version:1,supplied:true,value:'1.50'},{version:1,supplied:true,value:2147483648}])('present malformed envelope never falls back: %j',async envelope=>{
     const f=fixture();const v={...verified(),verifiedGatewayFee:envelope} as unknown as VerifiedPaymentResult;
     const result=await authorizeAndFinalize(f.sb,v,processSuccessfulPayment,boundary.confirm);
     expect(result.reason).toContain('invalid_gateway_fee');
@@ -208,18 +210,18 @@ describe('verified fee actual reconciliation and insertion',()=>{
     const f=fixture();f.state.claimFailure=true;const v=verified();v.verifiedGatewayFee={version:1,supplied:false};
     await through(f,v);expect(f.payment.status).toBe('success');expect(f.payment.gateway_fee_claim_sealed_at).toBeNull();
     f.state.claimFailure=false;expect((await through(f)).lifecycle?.status).toBe('completed');
-    expect(f.tables.platform_fees[0].gateway_fee).toBe(8);
+    expect(f.tables.platform_fees[0].gateway_fee).toBe(7.5);
   });
   it('serializes supplied worker before the absent worker reaches claim',async()=>{
     const f=fixture();const absent=verified();absent.verifiedGatewayFee={version:1,supplied:false};
     f.state.beforeClaim=async()=>{expect((await through(f)).lifecycle?.status).toBe('completed');};
-    await through(f,absent);expect(f.tables.platform_fees).toHaveLength(1);expect(f.tables.platform_fees[0].gateway_fee).toBe(8);
+    await through(f,absent);expect(f.tables.platform_fees).toHaveLength(1);expect(f.tables.platform_fees[0].gateway_fee).toBe(7.5);
   });
   it('fee insertion failure prevents completion and confirmation; identical retry recovers',async()=>{
     const f=fixture();f.state.feeError=true;
     expect((await through(f)).lifecycle?.reason).toBe('critical_effects_failed');
     expect(f.payment.finalization_completed_at).toBeNull();expect(boundary.confirm).not.toHaveBeenCalled();
-    expect(f.payment.gateway_fee_claim_snapshot).toBe(8);
+    expect(f.payment.gateway_fee_claim_snapshot).toBe(7.5);
     f.state.feeError=false;expect((await through(f)).lifecycle?.status).toBe('completed');
     expect(f.tables.platform_fees).toHaveLength(1);
   });
@@ -228,13 +230,13 @@ describe('verified fee actual reconciliation and insertion',()=>{
     expect(f.tables.platform_fees).toHaveLength(1);expect(f.payment.finalization_completed_at).toBeNull();
     expect((await through(f,verified(900))).lifecycle?.reason).toBe('fee_conflict');
     f.state.spendFailure=false;expect((await through(f)).lifecycle?.status).toBe('completed');
-    expect(f.tables.platform_fees).toHaveLength(1);expect(f.tables.platform_fees[0].gateway_fee).toBe(8);
+    expect(f.tables.platform_fees).toHaveLength(1);expect(f.tables.platform_fees[0].gateway_fee).toBe(7.5);
   });
   it.each([false,true])('lost response reread (failure=%s) never borrows token or executes effects',async rereadFailure=>{
     const f=fixture();f.state.lostResponse=true;f.state.rereadFailure=rereadFailure;
     const result=await through(f);
     expect(result.lifecycle?.status).toBe(rereadFailure?'retryable_failed':'processing');
-    expect(f.payment.gateway_fee_claim_snapshot).toBe(8);expect(f.tables.platform_fees).toHaveLength(0);
+    expect(f.payment.gateway_fee_claim_snapshot).toBe(7.5);expect(f.tables.platform_fees).toHaveLength(0);
     expect(boundary.confirm).not.toHaveBeenCalled();
     expect(f.state.calls.filter(c=>c.name==='complete_payment_finalization')).toHaveLength(0);
   });
@@ -260,7 +262,7 @@ describe('verified fee actual reconciliation and insertion',()=>{
   ] as const)('preserves actual pinned policy: %s',async(_name,basis,total,direct)=>{
     const f=fixture();Object.assign(f.payment.fee_basis,basis);
     expect((await through(f)).lifecycle?.status).toBe('completed');
-    expect(f.tables.platform_fees[0]).toMatchObject({fee_total:total,gateway_fee:8,is_direct_transfer:direct});
+    expect(f.tables.platform_fees[0]).toMatchObject({fee_total:total,gateway_fee:7.5,is_direct_transfer:direct});
   });
   it('preserves direct_split exemption without a platform-fee insert',async()=>{
     const f=fixture();f.tables.businesses[0].payout_mode='direct_split';
@@ -273,5 +275,51 @@ describe('verified fee actual reconciliation and insertion',()=>{
     expect(result.status).toBe('completed');
     expect(f.state.calls[0].name).toBe('claim_payment_finalization');
     expect(f.tables.platform_fees[0]).toMatchObject({gateway_fee:0,fee_total:0,is_direct_transfer:true});
+  });
+  it.each([['platform-held','platform',false],['own-gateway split','byo',true]] as const)(
+    'records the exact Paystack fee in kobo (%s)',async(_name,routing,direct)=>{
+    const f=fixture();f.payment.fee_basis.payment_routing=routing;
+    boundary.fetch.mockResolvedValue({ok:true,json:async()=>({data:{status:'success',amount:500000,currency:'NGN',fees:25750}})});
+    expect((await reconcilePayment(f.sb,f.payment.id,'ive_paid')).lifecycle?.status).toBe('completed');
+    expect(f.payment).toMatchObject({gateway_fee:257.5,verified_gateway_fee:257.5,gateway_fee_claim_snapshot:257.5});
+    expect(f.tables.platform_fees[0]).toMatchObject({gateway_fee:257.5,fee_total:150,is_direct_transfer:direct});
+    expect(await webhook(f,25750)).toBe('already_finalized');expect(f.state.feeAttempts).toBe(1);
+  });
+  const seal=(f:ReturnType<typeof fixture>,fee:number)=>Object.assign(f.payment,{status:'success',gateway_fee:fee,
+    verified_gateway_fee:fee,gateway_fee_claim_snapshot:fee,gateway_fee_claim_sealed_at:'2026-11-30T00:00:00Z'});
+  it.each(['ive_paid','payment_success','saved_card','cron','webhook'] as const)(
+    '%s: an exact replay of a fee sealed at the old whole unit finishes with the sealed fee',async source=>{
+    const f=fixture();seal(f,258);
+    boundary.fetch.mockResolvedValue({ok:true,json:async()=>({data:{status:'success',amount:500000,currency:'NGN',fees:25750}})});
+    if(source==='webhook') expect(await webhook(f,25750)).toBe('finalized');
+    else expect((await reconcilePayment(f.sb,f.payment.id,source)).lifecycle?.status).toBe('completed');
+    expect(f.payment).toMatchObject({gateway_fee:258,verified_gateway_fee:258,gateway_fee_claim_snapshot:258});
+    expect(f.tables.platform_fees).toHaveLength(1);expect(f.tables.platform_fees[0].gateway_fee).toBe(258);
+    expect(await webhook(f,25750)).toBe('already_finalized');expect(f.state.feeAttempts).toBe(1);
+  });
+  it.each([[258,25900],[258,25749-100],[257.5,25800],[257.5,25751],[257.5,25849]])(
+    'a genuine conflict (sealed %s, provider %s kobo) is still rejected without effects',async(sealedFee,kobo)=>{
+    const f=fixture();seal(f,sealedFee);
+    expect((await through(f,verified(kobo))).lifecycle).toMatchObject({status:'rejected',reason:'fee_conflict'});
+    expect(f.state.calls.filter(c=>c.name.startsWith('claim_'))).toHaveLength(1);
+    expect(f.payment.verified_gateway_fee).toBe(sealedFee);expect(f.tables.platform_fees).toHaveLength(0);
+  });
+  it.each([25750,49])('never retries %s kobo when nothing is sealed, so a rounded value cannot become a new observation',async kobo=>{
+    const f=fixture();const claims:Row[]=[];const real=f.sb.rpc;
+    f.sb.rpc=((name:string,args:Row)=>name.startsWith('claim_')?(claims.push(args),Promise.resolve(
+      {data:{claimed:false,reason:'legacy_fee_reconciliation_required'},error:null})):real(name,args as never)) as never;
+    expect((await through(f,verified(kobo))).lifecycle?.reason).toBe('legacy_fee_reconciliation_required');
+    expect(claims.map(c=>c.p_gateway_fee)).toEqual([kobo/100]);
+  });
+  it('stays retryable, without effects, when the sealed fee cannot be read',async()=>{
+    const f=fixture();seal(f,258);f.state.rereadFailure=true;
+    expect((await through(f,verified(25750))).lifecycle?.status).toBe('retryable_failed');
+    expect(f.tables.platform_fees).toHaveLength(0);expect(boundary.confirm).not.toHaveBeenCalled();
+  });
+  it('payout totals stay exact when old whole-unit and new kobo rows are mixed',()=>{
+    const row=(gateway_fee:number,is_direct_transfer=false)=>({transaction_amount:10000,fee_total:150.25,gateway_fee,waived:false,is_direct_transfer,currency:'NGN'});
+    const totals=computePlatformHeldTotals([row(258),row(257.5),row(0.49),row(257.5,true)],'NGN');
+    expect(totals).toMatchObject({gross:30000,totalFees:450.75,gatewayFees:515.99});
+    expect(Math.round(totals.netAvailable*100)).toBe(2903326);
   });
 });

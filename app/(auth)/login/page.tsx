@@ -7,9 +7,16 @@ import { PhoneInput } from '@/components/auth/PhoneInput';
 import { OtpInput } from '@/components/auth/OtpInput';
 import { createClient } from '@/lib/supabase/client';
 import { getPostHogClient } from '@/lib/posthog/client';
+import { SignInBotCheck, signinSiteKey } from '@/components/auth/SignInBotCheck';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
+import { NEW_PAUSE_RESET_BUTTON, NEW_PAUSE_WHATSAPP_BUTTON } from '@/lib/auth/two-step-messages';
+import { RESET_EMAIL_HANDOFF_KEY } from '@/lib/auth/reset-email-handoff';
 
 type Step = 'phone' | 'otp';
 type AuthMode = 'phone' | 'email';
+
+const INVALID_LOGIN_MESSAGE = 'Invalid email or password. If you signed up recently, check your email for a confirmation link — it may be in your Spam or Junk folder.';
 
 function LoginForm() {
   const router = useRouter();
@@ -27,15 +34,78 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(searchParams.get('error') || '');
+  // W2: the account's password sign-in is paused (#1175 F8); offer the ways back in.
+  const [paused, setPaused] = useState(false);
+  const { routeMode, forwardCaptcha } = useSigninRouteMode();
+  const [checkToken, setCheckToken] = useState('');
+  const [forwardToken, setForwardToken] = useState('');
+  const [checkReset, setCheckReset] = useState(0);
+  const checkReady = routeMode === false || (routeMode === true && !!checkToken && (!forwardCaptcha || !!forwardToken));
+  // #1175 F5 (Q1 A): the WhatsApp-code request has its own check.
+  const phoneCheck = useBotPasses(1, routeMode === true);
+
+  async function afterSignIn(userId: string | undefined) {
+    getPostHogClient()?.capture('login_success', { method: 'email' });
+
+    // Record session for security tracking (non-blocking)
+    fetch('/api/auth/session-bind', { method: 'POST' }).catch(() => {});
+
+    // If user has no business yet, send them to onboarding
+    if (userId) {
+      const supabase = createClient();
+      const { count } = await supabase
+        .from('businesses')
+        .select('id', { count: 'exact', head: true })
+        .eq('owner_id', userId);
+      if (count === 0) {
+        router.push('/get-started');
+        router.refresh();
+        return;
+      }
+    }
+
+    router.push(redirect);
+    router.refresh();
+  }
+
+  async function handleRouteLogin() {
+    const sentToken = checkToken;
+    const sentForward = forwardToken;
+    // A pass works once: drop it and get a fresh one, whatever the answer.
+    setCheckToken('');
+    setForwardToken('');
+    setCheckReset(n => n + 1);
+    const res = await fetch('/api/auth/sign-in', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'merchant', email, password, captchaToken: sentToken, forwardCaptchaToken: sentForward || undefined }),
+    });
+    const data = await res.json().catch(() => ({})) as { code?: string; message?: string; user?: { id: string } };
+    if (!res.ok) {
+      const code = data.code || 'unavailable';
+      setPaused(code === 'paused');
+      setError(code === 'invalid_credentials' ? INVALID_LOGIN_MESSAGE : (data.message || 'Something went wrong. Please try again.'));
+      // Keep the wrong-password reason the same as the direct path (B4 measure).
+      getPostHogClient()?.capture('login_failed', { reason: code === 'invalid_credentials' ? 'Invalid login credentials' : code });
+      return;
+    }
+    await afterSignIn(data.user?.id);
+  }
 
   async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
-    if (!email || !password) return;
+    if (!email || !password || !checkReady) return;
 
     setLoading(true);
     setError('');
+    setPaused(false);
 
     try {
+      if (routeMode) {
+        await handleRouteLogin();
+        return;
+      }
+
       const supabase = createClient();
       const { data: signInData, error: signInError } = await supabase.auth.signInWithPassword({
         email,
@@ -44,7 +114,7 @@ function LoginForm() {
 
       if (signInError) {
         if (signInError.message.includes('Invalid login credentials')) {
-          setError('Invalid email or password. If you signed up recently, check your email for a confirmation link — it may be in your Spam or Junk folder.');
+          setError(INVALID_LOGIN_MESSAGE);
         } else if (signInError.message.includes('Email not confirmed')) {
           setError('Please check your email (including Spam/Junk folders) and click the confirmation link before signing in.');
         } else if (signInError.message.includes('rate limit')) {
@@ -56,26 +126,7 @@ function LoginForm() {
         return;
       }
 
-      getPostHogClient()?.capture('login_success', { method: 'email' });
-
-      // Record session for security tracking (non-blocking)
-      fetch('/api/auth/session-bind', { method: 'POST' }).catch(() => {});
-
-      // If user has no business yet, send them to onboarding
-      if (signInData.user) {
-        const { count } = await supabase
-          .from('businesses')
-          .select('id', { count: 'exact', head: true })
-          .eq('owner_id', signInData.user.id);
-        if (count === 0) {
-          router.push('/get-started');
-          router.refresh();
-          return;
-        }
-      }
-
-      router.push(redirect);
-      router.refresh();
+      await afterSignIn(signInData.user?.id);
     } catch {
       setError('Network error. Please try again.');
     } finally {
@@ -83,18 +134,32 @@ function LoginForm() {
     }
   }
 
+  // The email goes to the reset page in this tab's session storage, never in the URL.
+  function resetPassword() {
+    try { sessionStorage.setItem(RESET_EMAIL_HANDOFF_KEY, email); } catch { /* storage off: the reset page starts empty */ }
+    router.push('/forgot-password');
+  }
+
+  function switchToWhatsAppCode() {
+    setPaused(false);
+    setError('');
+    setAuthMode('phone');
+    setStep('phone');
+  }
+
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!phone) return;
+    if (!phone || routeMode === null || !phoneCheck.ready) return;
 
     setLoading(true);
     setError('');
 
     try {
+      const [captchaToken] = phoneCheck.take();
       const res = await fetch('/api/auth/otp/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify(captchaToken ? { phone, captchaToken } : { phone }),
       });
 
       const data = await res.json();
@@ -159,7 +224,7 @@ function LoginForm() {
       <div className="mt-4 flex rounded-lg bg-gray-100 p-1">
         <button
           type="button"
-          onClick={() => { setAuthMode('email'); setError(''); }}
+          onClick={() => { setAuthMode('email'); setError(''); setPaused(false); }}
           className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
             authMode === 'email'
               ? 'bg-white text-gray-900 shadow-sm'
@@ -170,7 +235,7 @@ function LoginForm() {
         </button>
         <button
           type="button"
-          onClick={() => { setAuthMode('phone'); setStep('phone'); setError(''); }}
+          onClick={() => { setAuthMode('phone'); setStep('phone'); setError(''); setPaused(false); }}
           className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
             authMode === 'phone'
               ? 'bg-white text-gray-900 shadow-sm'
@@ -182,8 +247,26 @@ function LoginForm() {
       </div>
 
       {error && (
-        <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+        <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+      {paused && authMode === 'email' && (
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            onClick={resetPassword}
+            className="flex-1 rounded-lg border border-brand py-2.5 text-sm font-semibold text-brand transition hover:bg-brand-50"
+          >
+            {NEW_PAUSE_RESET_BUTTON}
+          </button>
+          <button
+            type="button"
+            onClick={switchToWhatsAppCode}
+            className="flex-1 rounded-lg border border-gray-300 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-50"
+          >
+            {NEW_PAUSE_WHATSAPP_BUTTON}
+          </button>
         </div>
       )}
 
@@ -224,9 +307,17 @@ function LoginForm() {
               </button>
             </div>
           </div>
+          {routeMode && (
+            <>
+              <SignInBotCheck siteKey={signinSiteKey()} onToken={setCheckToken} resetSignal={checkReset} />
+              {forwardCaptcha && (
+                <SignInBotCheck siteKey={signinSiteKey()} onToken={setForwardToken} resetSignal={checkReset} />
+              )}
+            </>
+          )}
           <button
             type="submit"
-            disabled={!email || !password || loading}
+            disabled={!email || !password || loading || !checkReady}
             className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
           >
             {loading ? 'Signing in...' : 'Sign In'}
@@ -244,9 +335,10 @@ function LoginForm() {
                   countryCode="US"
                 />
               </div>
+              {phoneCheck.checks}
               <button
                 type="submit"
-                disabled={!phone || loading}
+                disabled={!phone || loading || routeMode === null || !phoneCheck.ready}
                 className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
               >
                 {loading ? 'Sending OTP...' : 'Send OTP'}

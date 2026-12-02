@@ -5,6 +5,7 @@ import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 import { createServiceClient } from '@/lib/supabase/service';
 import { checkBruteForce } from '@/lib/brute-force';
+import { checkSigninBotPass } from '@/lib/auth/signin-bot-pass';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -17,7 +18,8 @@ const OTP_TEMPLATE_LANGUAGE = 'en_US';
 
 export async function POST(request: NextRequest) {
   try {
-    const { phone } = await request.json();
+    const body = await request.json();
+    const { phone } = body;
 
     if (!phone || !PHONE_REGEX.test(phone)) {
       return NextResponse.json(
@@ -26,9 +28,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // #1175 F1/F5 (Q1 A): in route mode a sign-in bot pass is required
+    // before a code is sent (each code is a paid message). Before route mode,
+    // no pass is asked for, as today.
+    const pass = await checkSigninBotPass(body.captchaToken);
+    if (!pass.ok) return NextResponse.json({ message: pass.message }, { status: pass.status });
+
     // Brute force: check IP-level block before sending OTP
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    const ipCheck = checkBruteForce(`ip:${ip}`);
+    const ipCheck = await checkBruteForce('merchant', `ip:${ip}`);
     if (ipCheck.blocked) {
       return NextResponse.json(
         { message: 'Too many attempts. Please try again later.' },

@@ -9,9 +9,9 @@
  * 3. Successful pricing → features step shows exact DB fixture prices/fees, progression enabled
  * 4. Successful pricing → clicking Continue reaches details step with DB-derived CTA
  *
- * The wizard flow is: auth → category → features → plan → details → success.
- * The features step is the first pricing-dependent boundary (shows tier prices).
- * The details step shows the pay CTA with the plan price.
+ * #1193 F22/F27 (Q6 = A): the web flow is auth → category → details → alerts → success.
+ * Features and plan are no longer sign-up steps; every web sign-up is free + trial, so the
+ * details step never needs pricing, and constants prices must never appear.
  */
 
 import { describe, it, expect, vi, afterEach , beforeEach} from 'vitest';
@@ -158,27 +158,16 @@ async function renderWizardOnCategoryStep() {
   return container;
 }
 
-async function navigateCategoryToFeatures(container: HTMLElement) {
-  // Click "Collect payments" group — must exist
+async function navigateCategoryToDetails(container: HTMLElement) {
   const groupBtn = findButton(container, /Collect payments/);
   await act(async () => { groupBtn.click(); });
-
-  // After clicking a group, sub-categories appear. Click the first one (e.g., "Parking")
   await waitFor(() => {
     findButton(container, /Parking|School fees|Bills|Churches|Markets/);
   }, { timeout: 2000 });
-
   const subCatBtn = findButton(container, /Parking|School fees|Bills|Churches|Markets/);
   await act(async () => { subCatBtn.click(); });
-
-  // Wizard should now be on features step — either the real content or the pricing gate
-  // Both prove we navigated past category. Wait for either to appear.
-  await waitFor(() => {
-    const text = container.textContent || '';
-    const onFeaturesStep = text.includes("what we\u2019ll set up") || text.includes("what we'll set up") ||
-                           text.includes('Pricing temporarily unavailable') || text.includes('Loading pricing');
-    if (!onFeaturesStep) throw new Error('Not on features step yet');
-  }, { timeout: 2000 });
+  // #1193: category goes straight to details (no features or plan step).
+  await waitFor(() => assertTextPresent(container, 'First Name'), { timeout: 2000 });
 }
 
 // ─── Tests ───
@@ -198,92 +187,39 @@ describe('OnboardingWizard — pricing lifecycle proof', () => {
     });
   });
 
-  it('failed pricing (503) → features step shows "Pricing temporarily unavailable", no constants prices', async () => {
-    setupFetch('fail-503');
-    const container = await renderWizardOnCategoryStep();
-    await navigateCategoryToFeatures(container);
+  for (const mode of ['fail-503', 'malformed-200'] as const) {
+    it(`${mode} pricing → free sign-up still reaches details with the free CTA, no constants prices or fees`, async () => {
+      setupFetch(mode);
+      const container = await renderWizardOnCategoryStep();
+      await navigateCategoryToDetails(container);
+      assertTextPresent(container, 'Start Free Trial');
+      assertTextAbsent(container, "what we\u2019ll set up");
+      assertTextAbsent(container, 'Choose your plan');
+      assertTextAbsent(container, '\u20A620,000');
+      assertTextAbsent(container, '\u20A660,000');
+      assertTextAbsent(container, '2.5%');
+      assertTextAbsent(container, '1.5%');
+    });
+  }
 
-    // Non-conditional: features step must show the pricing-unavailable gate
-    await waitFor(() => assertTextPresent(container, 'Pricing temporarily unavailable'), { timeout: 2000 });
-
-    // No constants NG prices anywhere
-    assertTextAbsent(container, '\u20A620,000');
-    assertTextAbsent(container, '\u20A660,000');
-    // No constants fee percentages
-    assertTextAbsent(container, '2.5%');
-    assertTextAbsent(container, '1.5%');
-  });
-
-  it('malformed 200 → features step shows "Pricing temporarily unavailable"', async () => {
-    setupFetch('malformed-200');
-    const container = await renderWizardOnCategoryStep();
-    await navigateCategoryToFeatures(container);
-
-    // Non-conditional: malformed projection → fail-closed
-    await waitFor(() => assertTextPresent(container, 'Pricing temporarily unavailable'), { timeout: 2000 });
-
-    assertTextAbsent(container, '\u20A620,000');
-    assertTextAbsent(container, '\u20A660,000');
-  });
-
-  it('successful pricing \u2192 features step renders with DB-derived pricing, not constants', async () => {
+  it('successful pricing → category goes straight to details with the free-plan CTA; no features or plan step', async () => {
     setupFetch('success');
     const container = await renderWizardOnCategoryStep();
-    await navigateCategoryToFeatures(container);
-
-    // Non-conditional: features step must render the real component, NOT the pricing gate
-    await waitFor(() => assertTextPresent(container, 'set up for you'), { timeout: 2000 });
-
-    const text = container.textContent || '';
-    // Must NOT show "Pricing temporarily unavailable"
+    await navigateCategoryToDetails(container);
+    assertTextPresent(container, 'Start Free Trial');
     assertTextAbsent(container, 'Pricing temporarily unavailable');
-
-    // #341: onboarding defaults are now free-tier only, so parking starts on the free plan.
-    // The free-plan fee percentage from the DB fixture must appear.
-    // DB fixture free fee (3%) must appear
-    expect(text).toContain('3%');
-    // Constants NG business price (₦60,000) must NOT appear
-    expect(text).not.toContain('\u20A660,000');
+    assertTextAbsent(container, 'Choose your plan');
+    assertTextAbsent(container, 'Pay \u20A6');
+    expect(container.textContent).not.toContain('\u20A660,000');
   });
 
-  it('successful pricing \u2192 Continue reaches details with free-plan CTA + progression enabled', async () => {
+  it('F27: no paid plan can be chosen during sign-up; Back from details returns to category', async () => {
     setupFetch('success');
     const container = await renderWizardOnCategoryStep();
-    await navigateCategoryToFeatures(container);
-
-    // Non-conditional: features step real content must be present
-    await waitFor(() => assertTextPresent(container, 'set up for you'), { timeout: 2000 });
-
-    // Click the Continue/Start button to advance to details step
-    const continueBtn = findButton(container, /Continue to plans/);
-    await act(async () => { continueBtn.click(); });
-    await waitFor(() => assertTextPresent(container, 'Choose your plan'));
-    expect(container.textContent).toContain('3% + ₦200 Waaiio fee');
-    await act(async () => { findButton(container, /Start free — upgrade later/).click(); });
-
-    // Non-conditional: must arrive at details step (has First Name form field)
-    await waitFor(() => assertTextPresent(container, 'First Name'), { timeout: 2000 });
-
-    const text = container.textContent || '';
-
-    // #341: parking category now defaults to free-tier capabilities only.
-    // Details step should show "Start Free Trial" (no paid pricing CTA).
-    expect(text).toContain('Start Free Trial');
-  });
-
-  it('free-feature customer can choose the paid plan for its fee and reach paid details', async () => {
-    setupFetch('success');
-    const container = await renderWizardOnCategoryStep();
-    await navigateCategoryToFeatures(container);
-    await act(async () => { findButton(container, /Continue to plans/).click(); });
-    await waitFor(() => assertTextPresent(container, 'Choose your plan'));
-    await act(async () => { findButton(container, /^Premium/).click(); });
-    await act(async () => { findButton(container, /Continue with/).click(); });
-    await waitFor(() => assertTextPresent(container, 'First Name'));
-    expect(container.textContent).toContain('Pay ₦70,000/mo');
+    await navigateCategoryToDetails(container);
+    expect(Array.from(container.querySelectorAll('button')).some(b => /^Premium|Continue with/.test(b.textContent || ''))).toBe(false);
     await act(async () => { findButton(container, /^Back$/).click(); });
-    await waitFor(() => assertTextPresent(container, 'Choose your plan'));
-    expect(findButton(container, /^Premium/).getAttribute('aria-pressed')).toBe('true');
+    await waitFor(() => assertTextPresent(container, 'Which country are you in'));
   });
 
   it('stale ?billing=annual URL: real wizard verify request emits billing_interval=month', async () => {

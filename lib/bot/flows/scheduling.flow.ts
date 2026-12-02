@@ -18,9 +18,10 @@ import type { ChargeOutcome } from '@/lib/payments/saved-payment-adapter';
 import { safeButtons } from './shared/safe-interactive';
 import { createNotification } from './shared/notifications';
 import { getConfirmationMessage } from './shared/templates';
-import { handlePostCompletion } from './shared/post-completion';
+import { handlePostCompletion, mergeBookingMetadata } from './shared/post-completion';
 import { getTermsPrompt, getBusinessTermsUrl } from './shared/terms';
 import { notifyOwnerNewBooking, notifyOwnerNewPayment } from './shared/notify-owner';
+import { preBookingAnswerLines, applicablePreBookingQuestions, preBookingTypeFromSession, isRequiredPreBookingQuestion, type PreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import { analyzeReceipt, receiptMatchesExpected } from '@/lib/bot/receipt-ocr';
 import { parseIvePaidInput, isIvePaidInput } from '@/lib/bot/flows/shared/ive-paid-input';
 import { checkBankTransferEligibility, createPendingTransfer, formatBankTransferBlock, submitTransferProof, BANK_ONLY_BUTTONS } from './shared/bank-transfer';
@@ -37,6 +38,7 @@ import { parseTypedDate, isCalendarDate } from './shared/typed-date';
 import { matchBookForAnswer } from './shared/book-for-answer';
 import { openTimesOnDate, tableTimeInsideBusinessHours, type OpenTime, type SlotBookingRow } from './shared/slot-availability';
 import { seatingGalleryMessages } from './table-reservation.flow';
+import { tableOffer, tableOfferLines, tablePayableNow, tablePaysInFull } from './shared/table-offer';
 import {
   beforeBookingMessage, deliverAfterBookingIntake, hasAnsweredBefore, intakeState, isIntakeEntitled,
   linkIntakeToBooking, loadUsableForm, openBeforeBookingIntake, syncIntakeExpiry, toE164,
@@ -259,6 +261,46 @@ interface OpenTimesInputs {
   localNow?: BusinessLocalNow | null;
 }
 
+/**
+ * Services the select_service list offers: active, not giving, not deleted, in
+ * sort order, class or non-class by the active capability, and only the
+ * smart-intent matches when there are any.
+ */
+async function readSelectableServices(ctx: FlowContext, activeCap: string | undefined, matchedIds: string[] | undefined) {
+  let query = ctx.supabase
+    .from('services')
+    .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
+    .eq('business_id', ctx.business!.id)
+    .eq('is_active', true)
+    .neq('service_type', 'giving')
+    .is('deleted_at', null)
+    .order('sort_order');
+
+  // Separate class vs normal service paths
+  if (activeCap === 'class_booking') {
+    query = query.eq('is_class', true);
+  } else {
+    query = query.or('is_class.is.null,is_class.eq.false');
+  }
+
+  // If smart intent matched multiple services, only show those
+  if (matchedIds && matchedIds.length > 0) {
+    query = query.in('id', matchedIds);
+  }
+
+  const { data } = await query;
+  return data;
+}
+
+/**
+ * Bot latency 2026-11-19: select_service's skipIf reads the same services list its
+ * prompt shows, in the same execute() (same ctx). The prompt takes it from here.
+ */
+const servicesReadBySkipIf = new WeakMap<FlowContext, {
+  classPath: boolean;
+  services: NonNullable<Awaited<ReturnType<typeof readSelectableServices>>>;
+}>();
+
 /** Bookings needed to judge one date: that date, and the dates either side for tables (M510). */
 function slotBookingRange(ctx: FlowContext, dateStr: string): [string, string] {
   return ctx.session.session_data._is_table_reservation === true
@@ -270,14 +312,17 @@ function slotBookingRange(ctx: FlowContext, dateStr: string): [string, string] {
 async function openTimesForDate(ctx: FlowContext, dateStr: string, inputs: OpenTimesInputs = {}): Promise<OpenTime[]> {
   const d = ctx.session.session_data;
   const isTableRes = d._is_table_reservation === true;
-  const staffSchedule = inputs.staffSchedule !== undefined ? inputs.staffSchedule : await loadStaffSchedule(ctx);
-  const localNow = inputs.localNow !== undefined ? inputs.localNow : (isTableRes ? await resolveBusinessLocalNow(ctx) : null);
-  const rows = inputs.rows ?? await fetchSlotBookings(ctx, ...slotBookingRange(ctx, dateStr));
+  // Bot latency 2026-11-19: these reads are independent, so they run together.
+  const [staffSchedule, localNow, rows, seatingHolds] = await Promise.all([
+    inputs.staffSchedule !== undefined ? inputs.staffSchedule : loadStaffSchedule(ctx),
+    inputs.localNow !== undefined ? inputs.localNow : (isTableRes ? resolveBusinessLocalNow(ctx) : null),
+    inputs.rows ?? fetchSlotBookings(ctx, ...slotBookingRange(ctx, dateStr)),
+    isTableRes && d.seating_resource_id
+      ? loadSeatingHolds(ctx.supabase, ctx.business!.id, d.seating_resource_id as string,
+        `${dateStr}T00:00:00`, `${addDaysToDateStr(dateStr, 2)}T00:00:00`)
+      : [],
+  ]);
   const slots = candidateTimes(ctx, dateStr, staffSchedule, localNow, inputs.pref, inputs.extraTime);
-  const seatingHolds = isTableRes && d.seating_resource_id
-    ? await loadSeatingHolds(ctx.supabase, ctx.business!.id, d.seating_resource_id as string,
-      `${dateStr}T00:00:00`, `${addDaysToDateStr(dateStr, 2)}T00:00:00`)
-    : [];
   return openTimesOnDate(slots, rows, {
     date: dateStr,
     isTable: isTableRes,
@@ -302,9 +347,12 @@ async function openTimesForDate(ctx: FlowContext, dateStr: string, inputs: OpenT
 async function checkTimeOpen(ctx: FlowContext, dateStr: string, time: string): Promise<'open' | 'taken' | 'not_offered'> {
   const isTableRes = ctx.session.session_data._is_table_reservation === true;
   const pref = ctx.session.session_data._time_preference as string | undefined;
-  const staffSchedule = await loadStaffSchedule(ctx);
-  const localNow = isTableRes ? await resolveBusinessLocalNow(ctx) : null;
-  const rows = await fetchSlotBookings(ctx, ...slotBookingRange(ctx, dateStr));
+  // Bot latency 2026-11-19: these reads are independent, so they run together.
+  const [staffSchedule, localNow, rows] = await Promise.all([
+    loadStaffSchedule(ctx),
+    isTableRes ? resolveBusinessLocalNow(ctx) : null,
+    fetchSlotBookings(ctx, ...slotBookingRange(ctx, dateStr)),
+  ]);
   const runs: OpenTimesInputs[] = [{ extraTime: time }, ...(pref ? [{ pref }] : [])];
   for (const run of runs) {
     const open = await openTimesForDate(ctx, dateStr, { ...run, rows, staffSchedule, localNow });
@@ -358,6 +406,29 @@ async function dateHasRoom(ctx: FlowContext, dateStr: string, rows: SlotBookingR
 
 /** Times a final claim may be refused in one session before the old "Send Hi" message (no loop). */
 const MAX_SLOT_TAKEN_RETRIES = 2;
+/** Postback id of the Skip button on optional pre-booking questions. */
+const PBQ_SKIP_ID = 'pbq_skip';
+
+/**
+ * The business's pre-booking questions that apply to this booking's type
+ * (#1180). skipIf, prompt, validate, next and the steps that lead in all use
+ * this one list, so the counter and the position always agree.
+ */
+function applicableBookingQuestions(ctx: FlowContext): PreBookingQuestion[] {
+  const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
+  return applicablePreBookingQuestions(meta.pre_booking_questions, preBookingTypeFromSession(ctx.session.session_data));
+}
+
+/**
+ * Step after guest names / special requests: the questions when one is still
+ * to be asked, otherwise straight to the intake form. Not opening the question
+ * step at all means a flow-editor "Require" row on it cannot stall the
+ * customer when nothing applies (#1180 S9).
+ */
+function stepAfterGuestDetails(ctx: FlowContext): 'pre_booking_questions' | 'intake_form' {
+  const idx = (ctx.session.session_data._pbq_index as number) || 0;
+  return idx < applicableBookingQuestions(ctx).length ? 'pre_booking_questions' : 'intake_form';
+}
 
 /**
  * create_booking was reached while a new time is still to be picked and
@@ -778,30 +849,15 @@ export const schedulingFlow: FlowDefinition = {
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
         if (!ctx.business) return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'error.generic') }];
 
-        let query = ctx.supabase
-          .from('services')
-          .select('id, name, price, price_is_variable, duration_minutes, buffer_minutes, max_capacity, auto_approve, billing_type, recurring_interval, available_days, available_from, available_to, requires_staff, staff_ids, allow_staff_selection, metadata, is_class, class_schedule')
-          .eq('business_id', ctx.business.id)
-          .eq('is_active', true)
-          .neq('service_type', 'giving')
-          .is('deleted_at', null)
-          .order('sort_order');
-
-        // Separate class vs normal service paths
+        // Bot latency 2026-11-19: skipIf just read this business's services for the
+        // same message; reuse that list (same filters and order) instead of reading again.
         const activeCap = ctx.session.session_data.active_capability as string | undefined;
-        if (activeCap === 'class_booking') {
-          query = query.eq('is_class', true);
-        } else {
-          query = query.or('is_class.is.null,is_class.eq.false');
-        }
-
-        // If smart intent matched multiple services, only show those
         const matchedIds = ctx.session.session_data._matched_service_ids as string[] | undefined;
-        if (matchedIds && matchedIds.length > 0) {
-          query = query.in('id', matchedIds);
-        }
-
-        const { data: services } = await query;
+        const skipRead = servicesReadBySkipIf.get(ctx);
+        servicesReadBySkipIf.delete(ctx);
+        const services = skipRead && skipRead.classPath === (activeCap === 'class_booking')
+          ? (matchedIds && matchedIds.length > 0 ? skipRead.services.filter(s => matchedIds.includes(s.id)) : skipRead.services)
+          : await readSelectableServices(ctx, activeCap, matchedIds);
 
         if (!services || services.length === 0) {
           return [{ type: 'text' as const, text: getFlowCopy(ctx.copyLang, 'booking.no_services') }];
@@ -815,17 +871,19 @@ export const schedulingFlow: FlowDefinition = {
           const futureDate = new Date();
           futureDate.setDate(futureDate.getDate() + 14);
           const futureDateStr = futureDate.toISOString().split('T')[0];
-          for (const cs of classServices) {
-            const { count } = await ctx.supabase
-              .from('bookings')
-              .select('id', { count: 'exact', head: true })
-              .eq('business_id', ctx.business.id)
-              .eq('service_id', cs.id)
-              .in('status', ['confirmed', 'pending', 'in_progress'])
-              .gte('date', todayStr)
-              .lte('date', futureDateStr);
-            spotsMap.set(cs.id, Math.max(0, (cs.max_capacity || 1) - (count || 0)));
-          }
+          // Bot latency 2026-11-19: one count per class, run together instead of one by one.
+          const businessId = ctx.business.id;
+          const counts = await Promise.all(classServices.map(cs => ctx.supabase
+            .from('bookings')
+            .select('id', { count: 'exact', head: true })
+            .eq('business_id', businessId)
+            .eq('service_id', cs.id)
+            .in('status', ['confirmed', 'pending', 'in_progress'])
+            .gte('date', todayStr)
+            .lte('date', futureDateStr)));
+          classServices.forEach((cs, i) => {
+            spotsMap.set(cs.id, Math.max(0, (cs.max_capacity || 1) - (counts[i].count || 0)));
+          });
         }
 
         const labels = getCategoryLabels(ctx.business.category);
@@ -1011,6 +1069,7 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         // Owner decision: the customer always picks the service, even when there is only one
+        servicesReadBySkipIf.set(ctx, { classPath: skipActiveCap === 'class_booking', services });
         return false;
       },
     },
@@ -2383,8 +2442,67 @@ export const schedulingFlow: FlowDefinition = {
           delete ctx.session.session_data._seating_reselect_time;
           return 'select_time';
         }
-        return 'collect_guest_names';
+        return 'select_table_package';
       },
+    },
+
+    // ── Choose a package (tables with bottle packages, M557, Owner decision 2026-11-23) ──
+    {
+      id: 'select_table_package',
+      async skipIf(ctx: FlowContext) {
+        const d = ctx.session.session_data;
+        if (d._is_table_reservation !== true) return true;
+        const offer = tableOffer(d);
+        if (offer.packages.length > 0) return false;
+        // No packages: nothing to choose. A minimum spend paid in full is still the
+        // amount to show; tables without an offer keep their values untouched.
+        d._seating_package_id = null;
+        if (offer.hasOffer) d.service_price = d.service_deposit = tablePayableNow(offer);
+        return true;
+      },
+      async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+        const d = ctx.session.session_data;
+        const offer = tableOffer(d);
+        const cc = (ctx.business?.country_code || 'NG') as CountryCode;
+        // WhatsApp lists have 10 rows: up to 9 packages (M557) plus "No package".
+        const items = offer.packages.slice(0, 9).map(p => buildListItem({
+          name: p.name,
+          detail: [formatCurrency(p.price, cc), p.includes].filter(Boolean).join(' · '),
+          postbackText: `tpkg:${p.id}`,
+        }));
+        items.push({
+          title: 'No package',
+          description: offer.minimumSpend !== null ? `Minimum spend ${formatCurrency(offer.minimumSpend, cc)}` : 'Just the table',
+          postbackText: 'tpkg:none',
+        });
+        const payNote = tablePaysInFull(offer)
+          ? 'You pay for your choice in full when you book.'
+          : offer.deposit > 0
+            ? `You pay a ${formatCurrency(offer.deposit, cc)} deposit now and the rest at the venue.`
+            : 'You pay at the venue.';
+        return [{
+          type: 'list',
+          title: 'Choose a package',
+          body: `Choose a package for ${(d.seating_resource_name as string) || 'your table'}.\n\n${payNote}`,
+          buttonLabel: 'View packages',
+          items,
+        }];
+      },
+      async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const d = ctx.session.session_data;
+        const offer = tableOffer(d);
+        const text = input.trim();
+        let packageId: string | null | undefined;
+        if (text === 'tpkg:none' || /^(no package|none|no)$/i.test(text)) packageId = null;
+        else if (text.startsWith('tpkg:')) packageId = offer.packages.find(p => p.id === text.slice(5))?.id;
+        else packageId = offer.packages.find(p => p.name.toLowerCase() === text.toLowerCase())?.id;
+        if (packageId === undefined) {
+          return { valid: false, errorMessage: 'Please tap one of the packages above, or "No package".' };
+        }
+        const amount = tablePayableNow(tableOffer({ ...d, _seating_package_id: packageId }));
+        return { valid: true, data: { _seating_package_id: packageId, service_price: amount, service_deposit: amount } };
+      },
+      async next() { return 'collect_guest_names'; },
     },
 
     // ── Collect Guest Names (group bookings) ──
@@ -2446,7 +2564,16 @@ export const schedulingFlow: FlowDefinition = {
         const guestList = names.map(name => ({ name }));
         return { valid: true, data: { guest_list: guestList } };
       },
-      async next() { return 'special_requests'; },
+      async next(ctx: FlowContext) {
+        // Special requests are asked only for table and section reservations
+        // (Owner 2026-11-28). Other bookings go straight past the step, so a
+        // flow-editor "Require" override on it cannot ask them either.
+        if (ctx.session.session_data._is_table_reservation !== true) {
+          ctx.session.session_data.special_requests = '';
+          return stepAfterGuestDetails(ctx);
+        }
+        return 'special_requests';
+      },
     },
 
     // ── Special Requests ──
@@ -2479,6 +2606,11 @@ export const schedulingFlow: FlowDefinition = {
       },
       async skipIf(ctx: FlowContext) {
         const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
+        // Only table and section reservations are asked (Owner 2026-11-28).
+        if (ctx.session.session_data._is_table_reservation !== true) {
+          ctx.session.session_data.special_requests = '';
+          return true;
+        }
         // Skip if business explicitly disabled special requests
         if (meta.special_requests_enabled === false) {
           ctx.session.session_data.special_requests = '';
@@ -2508,51 +2640,65 @@ export const schedulingFlow: FlowDefinition = {
         // Free text input
         return { valid: true, data: { special_requests: input } };
       },
-      async next() { return 'pre_booking_questions'; },
+      async next(ctx: FlowContext) { return stepAfterGuestDetails(ctx); },
     },
 
     // ── Pre-Booking Questions (business-defined, self-looping) ──
+    // Only the questions that apply to this booking's type are asked (#1180).
     {
       id: 'pre_booking_questions',
       async skipIf(ctx: FlowContext) {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string; required?: boolean }> | undefined;
-        if (!questions || questions.length === 0) return true;
+        const questions = applicableBookingQuestions(ctx);
+        if (questions.length === 0) return true;
         // Skip if all questions already answered
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
         return idx >= questions.length;
       },
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string; required?: boolean }>;
+        const questions = applicableBookingQuestions(ctx);
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
-        if (!questions || idx >= questions.length) return [];
+        if (idx >= questions.length) return [];
         const q = questions[idx];
         const progress = questions.length > 1 ? ` (${idx + 1}/${questions.length})` : '';
-        return [{
-          type: 'text',
-          text: `📋 ${q.question}${progress}${q.required === false ? '\n\n_Type *skip* to skip this question_' : ''}`,
-        }];
+        const body = `📋 ${q.question}${progress}`;
+        // Optional questions get a Skip button; typing "skip" still works.
+        // A button body is capped at 1024 characters, so a very long question
+        // keeps the plain-text hint instead.
+        if (!isRequiredPreBookingQuestion(q) && body.length > 1024) {
+          return [{ type: 'text', text: `${body}\n\n_Type *skip* to skip this question_` }];
+        }
+        if (!isRequiredPreBookingQuestion(q)) {
+          return [{
+            type: 'buttons',
+            body,
+            buttons: [{ id: PBQ_SKIP_ID, title: getFlowCopy(ctx.copyLang, 'booking.skip') }],
+          }];
+        }
+        return [{ type: 'text', text: body }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string; required?: boolean }>;
+        const questions = applicableBookingQuestions(ctx);
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
-        if (!questions || idx >= questions.length) return { valid: true, data: {} };
+        if (idx >= questions.length) return { valid: true, data: {} };
         const q = questions[idx];
         const answer = input.trim();
-        if (!answer && q.required !== false) {
+        const isSkip = answer === PBQ_SKIP_ID || answer.toLowerCase() === 'skip';
+        if ((!answer || isSkip) && isRequiredPreBookingQuestion(q)) {
           return { valid: false, errorMessage: 'Please answer this question to continue.' };
         }
-        // Store answer
+        // Store answer (a skipped question stores nothing)
         const answers = (ctx.session.session_data._pbq_answers as Record<string, string>) || {};
-        if (answer.toLowerCase() !== 'skip') {
+        if (!isSkip) {
           answers[q.id] = answer;
         }
-        return { valid: true, data: { _pbq_answers: answers, _pbq_index: idx + 1 } };
+        // _pbq_asked: at least one question was asked in this booking, even if all
+        // were skipped. A reschedule then replaces the saved answers (#1180 F10c).
+        return { valid: true, data: { _pbq_answers: answers, _pbq_index: idx + 1, _pbq_asked: true } };
       },
       async next(ctx: FlowContext) {
-        const questions = (ctx.business?.metadata as Record<string, unknown>)?.pre_booking_questions as Array<{ id: string; question: string }>;
         const idx = (ctx.session.session_data._pbq_index as number) || 0;
         // More questions? Loop back to same step
-        if (questions && idx < questions.length) return 'pre_booking_questions';
+        if (idx < applicableBookingQuestions(ctx).length) return 'pre_booking_questions';
         return 'intake_form';
       },
     },
@@ -2834,8 +2980,10 @@ export const schedulingFlow: FlowDefinition = {
         ];
         // Table reservations show the table the customer chose (service_name is only
         // set from the table after booking, and may hold a stale keyword-matched service).
-        if (d._is_table_reservation === true && d.seating_resource_name) lines.push(`🪑 ${d.seating_resource_name as string}`);
-        else if (d.service_name) lines.push(`📌 ${d.service_name as string}`);
+        if (d._is_table_reservation === true && d.seating_resource_name) {
+          lines.push(`🪑 ${d.seating_resource_name as string}`);
+          lines.push(...tableOfferLines(tableOffer(d), (ctx.business?.country_code || 'NG') as CountryCode));
+        } else if (d.service_name) lines.push(`📌 ${d.service_name as string}`);
         if (d._location_name) lines.push(`📍 Location: ${d._location_name as string}`);
         if (d.staff_name) lines.push(`👤 With: ${d.staff_name as string}`);
 
@@ -3103,15 +3251,18 @@ export const schedulingFlow: FlowDefinition = {
     {
       id: 'collect_email',
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        return [
-          { type: 'text', text: getFlowCopy(ctx.copyLang, 'booking.collect_email') },
-        ];
+        return [{
+          type: 'buttons',
+          body: getFlowCopy(ctx.copyLang, 'booking.collect_email'),
+          buttons: [{ id: 'skip_email', title: getFlowCopy(ctx.copyLang, 'booking.skip') }],
+        }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        if (input.toLowerCase() === 'skip' || input.toLowerCase() === 'skip_email') {
-          return { valid: true };
-        }
         const email = input.trim().toLowerCase();
+        if (email === 'skip' || email === 'skip_email') {
+          // Drop an email carried from another business's session (reuse refused it).
+          return { valid: true, data: { email: null, customer_email: null } };
+        }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || isReservedEmailDomain(email)) {
           return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.invalid_email') };
         }
@@ -3178,6 +3329,24 @@ export const schedulingFlow: FlowDefinition = {
 
           // #963: a pending after-booking form link now lasts until the new start.
           await syncIntakeExpiry(ctx.supabase, ctx.business!.id, rescheduleId);
+
+          // #1180 F10c: questions asked during this reschedule replace the saved
+          // answers as a whole set (a skipped question ends up with no answer).
+          // Nothing asked → the old answers stay. Written only after the new time
+          // is saved; a failed write keeps the new time and the old answers (F10g).
+          if (d._pbq_asked === true) {
+            const asked = applicableBookingQuestions(ctx);
+            const given = (d._pbq_answers as Record<string, string> | undefined) || {};
+            const replacement: Record<string, string> = {};
+            for (const q of asked) {
+              if (typeof given[q.id] === 'string' && given[q.id].trim()) replacement[q.id] = given[q.id];
+            }
+            try {
+              await mergeBookingMetadata(ctx.supabase, rescheduleId, { custom_answers: replacement });
+            } catch (err) {
+              logger.withContext({ op: 'scheduling.reschedule-answers', ...safeLogErrorContext(err) }).error('[SCHEDULING] Saving rescheduled booking answers failed');
+            }
+          }
 
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
           const dateLabel = new Date((d.date as string) + 'T00:00').toLocaleDateString(getLocale(cc), {
@@ -3291,7 +3460,10 @@ export const schedulingFlow: FlowDefinition = {
         if (d._is_table_reservation) {
           // ── Table reservation: FLAT deposit per reservation (Owner decision 2026-10-27) ──
           // Not multiplied by party_size. The resource deposit IS the total payable.
-          const flatDeposit = (d._seating_deposit as number) ?? serviceDeposit ?? 0;
+          // M557: with a minimum spend or packages, the amount to pay now (package price
+          // or minimum spend in full); book_table_atomic re-checks it against the table.
+          const offer = tableOffer(d);
+          const flatDeposit = offer.hasOffer ? tablePayableNow(offer) : ((d._seating_deposit as number) ?? serviceDeposit ?? 0);
           if (prepayMode === 'free' && flatDeposit > 0) {
             // Commercial-policy conflict: business set free prepay but resource has deposit.
             // Fail closed — do not create a booking with inconsistent payment state.
@@ -3442,6 +3614,7 @@ export const schedulingFlow: FlowDefinition = {
 
           if (d._is_table_reservation) {
             // ── Table reservation: use dedicated book_table_atomic RPC ──
+            const tableTerms = tableOffer(d);
             const { data: tableResult, error: tableError } = await ctx.supabase
               .rpc('book_table_atomic' as string, {
                 p_bot_session_id: ctx.session.id,
@@ -3464,6 +3637,11 @@ export const schedulingFlow: FlowDefinition = {
                 // Includes zero — a stale-zero→positive change must be caught.
                 p_expected_deposit: (d._seating_deposit as number) ?? 0,
                 p_expected_duration: (d._seating_duration as number) ?? null,
+                // M557: the offer the customer was shown, checked against the table.
+                p_package_id: tableTerms.selectedPackage?.id ?? null,
+                p_expected_payable: totalDeposit,
+                p_expected_minimum_spend: tableTerms.minimumSpend,
+                p_expected_package_price: tableTerms.selectedPackage?.price ?? null,
               })
               .single() as { data: { booking_id: string; reference_code: string; slot_available: boolean } | null; error: unknown };
 
@@ -3473,7 +3651,7 @@ export const schedulingFlow: FlowDefinition = {
               if (pgError?.message?.includes('party_too_small') || pgError?.message?.includes('party_too_large')) {
                 return [{ type: 'text', text: await ctx.t(`Sorry, that table doesn't accommodate a party of ${partySize}. Send *Hi* to start over.`) }];
               }
-              if (pgError?.message?.includes('deposit_changed') || pgError?.message?.includes('duration_changed')) {
+              if (pgError?.message?.includes('deposit_changed') || pgError?.message?.includes('duration_changed') || pgError?.message?.includes('package_unavailable')) {
                 return [{ type: 'text', text: await ctx.t('The reservation terms have been updated. Send *Hi* to start over with the current pricing.') }];
               }
               if (pgError?.message?.includes('day_unavailable') || pgError?.message?.includes('before_opening') || pgError?.message?.includes('after_closing') || pgError?.message?.includes('past_midnight')) {
@@ -3730,6 +3908,21 @@ export const schedulingFlow: FlowDefinition = {
           d._tax_snapshot = committed.tax_snapshot ?? null;
           confirmedBooking = committed.status === 'confirmed';
         }
+        // M557: a table with a minimum spend or packages pays the amount the database
+        // committed. A reused booking (payment retry) must still match the package and
+        // amount chosen now, or the customer could pay one amount for another booking.
+        if (d._is_table_reservation && tableOffer(d).hasOffer) {
+          const { data: committed, error: committedError } = await ctx.supabase.from('bookings')
+            .select('deposit_amount, total_amount, metadata')
+            .eq('id', booking.id).eq('business_id', ctx.business!.id).eq('bot_session_id', ctx.session.id)
+            .in('status', ['pending', 'confirmed', 'in_progress']).single();
+          const committedPackageId = ((committed?.metadata as { table_offer?: { package?: { id?: string } | null } } | null)?.table_offer?.package?.id) ?? null;
+          if (committedError || !committed || Number(committed.deposit_amount) !== totalDeposit
+              || committedPackageId !== (tableOffer(d).selectedPackage?.id ?? null)) {
+            return [{ type: 'text', text: await ctx.t('Your booking terms could not be verified. Please contact the business before retrying payment.') }];
+          }
+          bookingTotalAmount = Number(committed.total_amount);
+        }
         d.booking_id = booking.id;
         d.reference_code = booking.reference_code;
         d.deposit_amount = totalDeposit;
@@ -3897,9 +4090,10 @@ export const schedulingFlow: FlowDefinition = {
                 `📅 ${dateLabel}`,
                 `🕐 ${d.time as string}`,
                 `👥 ${partySize} ${labels.quantityLabel}`,
+                ...(d._is_table_reservation ? tableOfferLines(tableOffer(d), (ctx.business?.country_code || 'NG') as CountryCode) : []),
                 `🔑 Ref: *${booking.reference_code}*`,
                 '',
-                `💳 *${isPrepay ? 'Payment' : 'Deposit'} Required: ${formatCurrency(totalDeposit, cc2)}*`,
+                `💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? 'Payment' : 'Deposit'} Required: ${formatCurrency(totalDeposit, cc2)}*`,
                 '',
                 getFlowCopy(ctx.copyLang, 'payment.pay_online'),
                 paymentResult.url,
@@ -3938,9 +4132,10 @@ export const schedulingFlow: FlowDefinition = {
                 `📅 ${dateLabel}`,
                 `🕐 ${d.time as string}`,
                 `👥 ${partySize} ${labels.quantityLabel}`,
+                ...(d._is_table_reservation ? tableOfferLines(tableOffer(d), (ctx.business?.country_code || 'NG') as CountryCode) : []),
                 `🔑 Ref: *${booking.reference_code}*`,
                 '',
-                `💳 *${isPrepay ? 'Payment' : 'Deposit'}: ${formatCurrency(totalDeposit, (ctx.business?.country_code || 'NG') as CountryCode)}*`,
+                `💳 *${isPrepay || tablePaysInFull(tableOffer(d)) ? 'Payment' : 'Deposit'}: ${formatCurrency(totalDeposit, (ctx.business?.country_code || 'NG') as CountryCode)}*`,
                 '',
                 getFlowCopy(ctx.copyLang, 'payment.pay_here'),
                 paymentResult.url,
@@ -3985,6 +4180,7 @@ export const schedulingFlow: FlowDefinition = {
               `📅 ${dateLabel}`,
               `🕐 ${d.time as string}`,
               `👥 ${partySize} ${labels.quantityLabel}`,
+              ...(d._is_table_reservation ? tableOfferLines(tableOffer(d), cc2) : []),
               `💰 ${formatCurrency(totalDeposit, cc2)}`,
               `🔑 Ref: *${booking.reference_code}*`,
               '',
@@ -4059,6 +4255,20 @@ export const schedulingFlow: FlowDefinition = {
           });
         }
 
+        // M557: the confirmation names the package and minimum spend (empty without an offer).
+        const offerLines = d._is_table_reservation ? tableOfferLines(tableOffer(d), (ctx.business?.country_code || 'NG') as CountryCode) : [];
+        if (offerLines.length > 0) {
+          // Above the reference line so the footer stays last; a custom template without one
+          // gets them above its "Powered by" footer, or at the end.
+          const refAt = message.indexOf('\n🔑');
+          const footerAt = message.indexOf('\n\n_Powered by');
+          message = refAt >= 0
+            ? `${message.slice(0, refAt)}\n${offerLines.join('\n')}${message.slice(refAt)}`
+            : footerAt >= 0
+              ? `${message.slice(0, footerAt)}\n\n${offerLines.join('\n')}${message.slice(footerAt)}`
+              : `${message}\n\n${offerLines.join('\n')}`;
+        }
+
         // Create notification
         if (ctx.business) {
           await createNotification(ctx.supabase, {
@@ -4086,6 +4296,10 @@ export const schedulingFlow: FlowDefinition = {
             quantity: partySize,
             quantityLabel: labels.quantityLabel,
             amount: totalDeposit > 0 ? totalDeposit : undefined,
+            preBookingAnswers: preBookingAnswerLines(
+              d._pbq_answers,
+              (ctx.business.metadata as Record<string, unknown> | null)?.pre_booking_questions,
+            ),
           }).catch(err => logger.withContext({ op: 'scheduling.owner-notify', ...safeLogErrorContext(err) }).error('[SCHEDULING] Owner notification error'));
 
           // Notify assigned staff member

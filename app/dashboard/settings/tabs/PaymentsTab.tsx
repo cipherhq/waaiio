@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { formatCurrency } from '@/lib/constants';
 import { getCountry } from '@/lib/countries';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import type { SettingsTabProps } from './types';
 import { t } from '@/lib/dashboard-i18n';
 import { SETUP_AVAILABLE_GATEWAYS } from '@/lib/payments/gateway-resolver';
@@ -207,16 +208,7 @@ function BankAccountSection({ business, openSections, toggleSection, saving, set
     setBankEnabled(newVal);
     try {
       // Store toggle in business metadata since bank_accounts table uses is_active for soft-delete
-      const supabase = createClient();
-      const { error } = await supabase
-        .from('businesses')
-        .update({
-          metadata: {
-            ...(business.metadata as Record<string, unknown> || {}),
-            bank_transfer_enabled: newVal,
-          },
-        })
-        .eq('id', business.id);
+      const { error } = await saveBusinessMetadata(business.id, { set: { bank_transfer_enabled: newVal } });
       if (error) throw error;
     } catch {
       setBankEnabled(!newVal); // revert on failure
@@ -667,7 +659,7 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
           const res = await fetch('/api/payouts/resolve', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gateway: 'paystack', bank_code: paystackBankCode, account_number: cleaned }),
+            body: JSON.stringify({ business_id: business.id, gateway: 'paystack', bank_code: paystackBankCode, account_number: cleaned }),
           });
           const data = await res.json();
           if (res.ok && data.account_name) {
@@ -1317,18 +1309,13 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
             <button
               onClick={async () => {
                 setSaving(true);
-                const supabase = createClient();
-                const { error } = await supabase
-                  .from('businesses')
-                  .update({
-                    metadata: {
-                      ...meta,
-                      require_terms_before_payment: requireTerms,
-                      terms_text: termsText.trim() || null,
-                      max_payment_amount: maxPaymentAmount,
-                    },
-                  })
-                  .eq('id', business.id);
+                const { error } = await saveBusinessMetadata(business.id, {
+                  set: {
+                    require_terms_before_payment: requireTerms,
+                    terms_text: termsText.trim() || null,
+                    max_payment_amount: maxPaymentAmount,
+                  },
+                });
                 setSaving(false);
                 if (error) return;
                 setSaved(true);
@@ -1533,18 +1520,13 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
             <button
               onClick={async () => {
                 setSaving(true);
-                const supabase = createClient();
-                const { error } = await supabase
-                  .from('businesses')
-                  .update({
-                    metadata: {
-                      ...meta,
-                      shipping_mode: shippingMode,
-                      default_shipping_fee: defaultShippingFee,
-                      min_order_amount: minOrderAmount || 0,
-                    },
-                  })
-                  .eq('id', business.id);
+                const { error } = await saveBusinessMetadata(business.id, {
+                  set: {
+                    shipping_mode: shippingMode,
+                    default_shipping_fee: defaultShippingFee,
+                    min_order_amount: minOrderAmount || 0,
+                  },
+                });
                 setSaving(false);
                 if (error) return;
                 setSaved(true);

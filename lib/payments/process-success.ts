@@ -11,6 +11,7 @@ import type { FinalizationResult } from './authority';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { supersedeUnusedTransfers } from './stale-transfers';
 import { computeResellerCommission } from '@/shared/reseller-money';
+import { isPaystackProviderSplit } from './provider-split';
 
 interface PaymentRecord {
   id: string;
@@ -61,6 +62,9 @@ export async function processSuccessfulPayment(
     else if (meta.byo === true) paymentRouting = 'byo';
     else if (meta.connect === true) paymentRouting = 'connect';
   }
+
+  // Paystack already paid the merchant's share: the gross must never enter the payout pool.
+  const providerSplit = isPaystackProviderSplit(payment);
 
   // 1. Confirm booking (only if still pending — idempotent)
   if (payment.booking_id) {
@@ -157,6 +161,7 @@ export async function processSuccessfulPayment(
         paymentAmount: payment.amount,
         gatewayFee: payment.gateway_fee,
         paymentRouting,
+        providerSplit,
         feePolicyVersion: payment.fee_policy_version,
         configVersionId: payment.config_version_id,
         transactionCategory: payment.transaction_category,
@@ -237,6 +242,7 @@ export async function processSuccessfulPayment(
         feePolicyVersion: payment.fee_policy_version, configVersionId: payment.config_version_id,
         transactionCategory: payment.transaction_category, feeBasis: payment.fee_basis,
         paymentRouting,
+        providerSplit,
       });
     } catch (err) {
       criticalErrors.push('invoice_payment_failed');
@@ -251,6 +257,7 @@ export async function processSuccessfulPayment(
         feePolicyVersion: payment.fee_policy_version, configVersionId: payment.config_version_id,
         transactionCategory: payment.transaction_category, feeBasis: payment.fee_basis,
         paymentRouting,
+        providerSplit,
       });
     } catch (err) {
       criticalErrors.push('campaign_donation_failed');
@@ -333,6 +340,7 @@ export async function processSuccessfulPayment(
           await recordPlatformFee(supabase, {
             orderId, paymentId: payment.id, paymentAmount: payment.amount, gatewayFee: payment.gateway_fee,
             paymentRouting,
+            providerSplit,
             feePolicyVersion: payment.fee_policy_version, configVersionId: payment.config_version_id,
             transactionCategory: payment.transaction_category, feeBasis: payment.fee_basis,
           });
@@ -494,6 +502,7 @@ export async function processSuccessfulPayment(
           paymentAmount: payment.amount,
           gatewayFee: payment.gateway_fee,
           paymentRouting,
+          providerSplit,
           feePolicyVersion: payment.fee_policy_version, configVersionId: payment.config_version_id,
           transactionCategory: payment.transaction_category, feeBasis: payment.fee_basis,
         });
@@ -596,6 +605,8 @@ export async function recordPlatformFee(
     // Payment routing — determines is_direct_transfer on the platform_fees row.
     // BYO/connect payments are direct transfers (gross never in payout pool).
     paymentRouting?: 'platform' | 'byo' | 'connect';
+    // Paystack split this payment to the merchant: also a direct transfer.
+    providerSplit?: boolean;
     // #264: v1 fee-policy fields (passed from authority.ts for pinned payments)
     feePolicyVersion?: number;
     configVersionId?: string;
@@ -730,7 +741,7 @@ export async function recordPlatformFee(
       }
     }
 
-    const v1IsDirectTransfer = feeBasis.payment_routing === 'byo' || feeBasis.payment_routing === 'connect';
+    const v1IsDirectTransfer = feeBasis.payment_routing === 'byo' || feeBasis.payment_routing === 'connect' || opts.providerSplit === true;
 
     const { error: feeErr } = await supabase.from('platform_fees').insert({
       business_id: businessId,
@@ -799,7 +810,7 @@ export async function recordPlatformFee(
     }
   }
 
-  const legacyIsDirectTransfer = opts.paymentRouting === 'byo' || opts.paymentRouting === 'connect';
+  const legacyIsDirectTransfer = opts.paymentRouting === 'byo' || opts.paymentRouting === 'connect' || opts.providerSplit === true;
 
   // Insert fee — log but don't throw on duplicate (webhook + "I've Paid" race)
   const { error: feeErr } = await supabase.from('platform_fees').insert({
@@ -851,7 +862,7 @@ export async function processInvoicePayment(
   paymentId: string,
   paymentAmount: number,
   gatewayFee?: number,
-  feePolicy?: { feePolicyVersion?: number; configVersionId?: string; transactionCategory?: string; feeBasis?: Record<string, unknown>; paymentRouting?: 'platform' | 'byo' | 'connect' },
+  feePolicy?: { feePolicyVersion?: number; configVersionId?: string; transactionCategory?: string; feeBasis?: Record<string, unknown>; paymentRouting?: 'platform' | 'byo' | 'connect'; providerSplit?: boolean },
 ): Promise<void> {
   // RPC loads and validates payment + invoice from DB internally
   const { data: result, error: rpcError } = await supabase.rpc('apply_invoice_payment', {
@@ -883,6 +894,7 @@ export async function processInvoicePayment(
         paymentAmount: authoritativeAmount,
         gatewayFee,
         paymentRouting: feePolicy?.paymentRouting,
+        providerSplit: feePolicy?.providerSplit,
         feePolicyVersion: feePolicy?.feePolicyVersion, configVersionId: feePolicy?.configVersionId,
         transactionCategory: feePolicy?.transactionCategory, feeBasis: feePolicy?.feeBasis,
       });
@@ -911,7 +923,7 @@ export async function processCampaignDonation(
   campaignId: string,
   amount: number,
   gatewayFee?: number,
-  feePolicy?: { feePolicyVersion?: number; configVersionId?: string; transactionCategory?: string; feeBasis?: Record<string, unknown>; paymentRouting?: 'platform' | 'byo' | 'connect' },
+  feePolicy?: { feePolicyVersion?: number; configVersionId?: string; transactionCategory?: string; feeBasis?: Record<string, unknown>; paymentRouting?: 'platform' | 'byo' | 'connect'; providerSplit?: boolean },
 ): Promise<void> {
   const { data: result, error: rpcError } = await supabase.rpc('apply_campaign_donation', {
     p_campaign_id: campaignId,
@@ -947,6 +959,7 @@ export async function processCampaignDonation(
           paymentAmount: authoritativeAmount,
           gatewayFee,
           paymentRouting: feePolicy?.paymentRouting,
+          providerSplit: feePolicy?.providerSplit,
           feePolicyVersion: feePolicy?.feePolicyVersion, configVersionId: feePolicy?.configVersionId,
           transactionCategory: feePolicy?.transactionCategory, feeBasis: feePolicy?.feeBasis,
         });

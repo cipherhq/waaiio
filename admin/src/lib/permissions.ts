@@ -9,6 +9,8 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'users': ['admin'],
   'customers': ['admin', 'support', 'operations'],
   'admin-team': ['admin'],
+  // #1175 F16, F17: clear sign-in pauses, remove lost authenticators.
+  'signin-help': ['admin'],
 
   // Businesses
   'businesses': ['admin', 'support', 'operations'],

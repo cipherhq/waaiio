@@ -1,25 +1,43 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
+import { RESET_EMAIL_HANDOFF_KEY } from '@/lib/auth/reset-email-handoff';
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  // #1175 F1: in route mode the reset request sends a sign-in bot pass, which
+  // Supabase checks once its own switch is on (§3.1 step 7).
+  const { routeMode } = useSigninRouteMode();
+  const check = useBotPasses(1, routeMode === true);
+
+  // From the sign-in pause message: the email arrives in session storage (read once), never in the URL.
+  useEffect(() => {
+    try {
+      const handed = sessionStorage.getItem(RESET_EMAIL_HANDOFF_KEY);
+      sessionStorage.removeItem(RESET_EMAIL_HANDOFF_KEY);
+      if (handed) setEmail(handed);
+    } catch { /* storage off */ }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!email) return;
+    if (!email || routeMode === null || !check.ready) return;
     setLoading(true);
     setError('');
 
     try {
       const supabase = createClient();
+      const [captchaToken] = check.take();
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+        ...(captchaToken ? { captchaToken } : {}),
       });
 
       if (resetError) {
@@ -73,7 +91,7 @@ export default function ForgotPasswordPage() {
           </p>
 
           {error && (
-            <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>
+            <div role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</div>
           )}
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
@@ -89,9 +107,10 @@ export default function ForgotPasswordPage() {
                 autoComplete="email"
               />
             </div>
+            {check.checks}
             <button
               type="submit"
-              disabled={!email || loading}
+              disabled={!email || loading || routeMode === null || !check.ready}
               className="w-full rounded-lg bg-brand py-3 text-sm font-semibold text-white transition hover:bg-brand-600 disabled:opacity-50"
             >
               {loading ? 'Sending...' : 'Send Reset Link'}

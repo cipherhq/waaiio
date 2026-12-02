@@ -22,6 +22,8 @@ import {
   GateBlockError,
   type AttemptParams,
 } from '@/lib/channels/attempt-recording';
+import { channelAccessToken } from '@/lib/channels/channel-key';
+import { assertOwnNumberLive, noteOwnNumberSendFailure } from '@/lib/channels/own-number-health';
 import { resolveRecipientCountry } from '@/lib/channels/phone-country';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
@@ -240,6 +242,10 @@ export interface MessageSender {
     quickReplyPayloads?: string[];
     noRetry?: boolean;
     messageCategory?: string;
+    /** Merchant alerts (#1193 S12): pin the config version, cost and currency that were checked. */
+    configVersionId?: string;
+    estimatedCostMinor?: number;
+    currencyCode?: string;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendFlow?(msg: {
     noRetry?: boolean;
@@ -285,6 +291,16 @@ export interface MessageSender {
   }): Promise<{ success?: boolean; messageId?: string }>;
 }
 
+/** The channel row a sender was built from. */
+export interface SenderChannel {
+  id: string;
+  phoneNumberId: string;
+  /** Own number only: the stored (encrypted) key this sender uses; null = no usable key, every send is refused. */
+  ownKey?: string | null;
+  /** Own number only: the shop the number belongs to. */
+  shopId?: string;
+}
+
 /**
  * Adapter that wraps MetaCloudService into the MessageSender interface
  * so it conforms to the unified MessageSender interface.
@@ -309,7 +325,12 @@ export class MetaCloudSender implements MessageSender {
   /** #257: Supabase client for attempt recording. Null = recording disabled. */
   private _supabase: SupabaseClient | null;
 
-  constructor(private readonly cloud: MetaCloudService, supabase?: SupabaseClient | null) {
+  /** @param channel The channel row this sender was built from, recorded on every attempt (M564 payer). Never taken from callers. */
+  constructor(
+    private cloud: MetaCloudService,
+    supabase?: SupabaseClient | null,
+    private channel?: SenderChannel,
+  ) {
     this._businessId = '';
     this._supabase = supabase || null;
   }
@@ -323,12 +344,16 @@ export class MetaCloudSender implements MessageSender {
    */
   private async withAttemptAndGuard<T extends { messageId?: string }>(
     providerCall: () => Promise<T>,
-    params: Omit<AttemptParams, 'businessId' | 'attemptScope'> & { recipientPhone: string; messageCategory?: string },
+    params: Omit<AttemptParams, 'businessId' | 'attemptScope' | 'channelId' | 'phoneNumberId'> & { recipientPhone: string; messageCategory?: string },
     /** Platform-scoped sends skip the guard when no business is bound */
     options?: { platformScopeAllowed?: boolean; reportSafePreEmissionFailure?: boolean; payingCustomer?: boolean },
   ): Promise<T> {
     const isPlatform = !this._businessId && options?.platformScopeAllowed;
     const scope: 'business' | 'platform' = isPlatform ? 'platform' : 'business';
+
+    if (this.channel?.ownKey === null) {
+      throw new GateBlockError('Own number has no usable key — zero Meta emission');
+    }
 
     // #261: Business-scoped sends require Supabase client for attempt/financial authority.
     // This is independent of the #257 recording gate — financial authorization cannot
@@ -357,6 +382,8 @@ export class MetaCloudSender implements MessageSender {
           messageCategory: messageCategory || undefined,
           businessId: this._businessId || null,
           attemptScope: scope,
+          channelId: this.channel?.id,
+          phoneNumberId: this.channel?.phoneNumberId,
         })
       : null;
 
@@ -455,6 +482,16 @@ export class MetaCloudSender implements MessageSender {
       }
     }
 
+    // Own number: a warm server may hold the key for minutes after the number was left or the key erased.
+    if (this.channel?.ownKey) {
+      try {
+        await this.useKeyStoredNow(this.channel);
+      } catch (liveErr) {
+        if (wasReserved && attemptId) await settleAttempt(attemptId, 'released');
+        throw liveErr;
+      }
+    }
+
     // 3. Durable pre-emission marker
     // When financially reserved, markSending MUST succeed before emission —
     // the cross-state trigger rejects if the reservation was released by expiry,
@@ -474,6 +511,9 @@ export class MetaCloudSender implements MessageSender {
       return result;
     } catch (err) {
       reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
+      if (this.channel?.ownKey && this._supabase) {
+        await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: err });
+      }
       if (attemptId && this._supabase) {
         if (err instanceof WamidPersistenceError) {
           // Message sent, WAMID persistence failed — already marked needs_reconciliation
@@ -490,6 +530,16 @@ export class MetaCloudSender implements MessageSender {
       }
       throw err;
     }
+  }
+
+  /** Own number: sends go out with the key stored now, or not at all. */
+  private async useKeyStoredNow(channel: SenderChannel): Promise<void> {
+    const { stored, wabaId } = await assertOwnNumberLive(this._supabase, channel.id, channel.shopId);
+    if (stored === channel.ownKey) return;
+    const accessToken = channelAccessToken({ channel_type: 'dedicated', connection_method: 'embedded_signup', meta_access_token: stored });
+    if (!accessToken) throw new GateBlockError('Own number has no usable key — zero Meta emission');
+    this.cloud = new MetaCloudService({ accessToken, phoneNumberId: channel.phoneNumberId, wabaId });
+    this.channel = { ...channel, ownKey: stored };
   }
 
   /** Read-only access to the current business identity for diagnostics/tests. */
@@ -725,6 +775,10 @@ export class MetaCloudSender implements MessageSender {
     /** Skip automatic retry for delivery-critical sends where ambiguous outcomes must not produce duplicate provider POSTs */
     noRetry?: boolean;
     messageCategory?: string;
+    /** Merchant alerts (#1193 S12): the config version, cost and currency that were checked; billing refuses if any changed. */
+    configVersionId?: string;
+    estimatedCostMinor?: number;
+    currencyCode?: string;
   }) {
     const components: Array<{ type: 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [{
       type: 'body' as const,
@@ -743,7 +797,7 @@ export class MetaCloudSender implements MessageSender {
     const templateCall = async () => {
       return this.withAttemptAndGuard(
         () => this.cloud.sendTemplate({ to: msg.to, templateName: msg.templateName, languageCode: msg.languageCode, components }),
-        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory },
+        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory, configVersionId: msg.configVersionId, estimatedCostMinor: msg.estimatedCostMinor, currencyCode: msg.currencyCode },
         {reportSafePreEmissionFailure: msg.reportSafePreEmissionFailure},
       );
     };

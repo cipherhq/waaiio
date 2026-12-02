@@ -163,7 +163,7 @@ describe('OTP send route — authentication template delivery', () => {
 
   function setup(channelHasToken: boolean) {
     vi.doMock('@/lib/brute-force', () => ({ checkBruteForce: vi.fn().mockReturnValue({ blocked: false }) }));
-    vi.doMock('@/lib/rate-limit', () => ({
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null,
       rateLimitResponseAsync: vi.fn().mockResolvedValue(null),
       getRateLimitKey: vi.fn().mockReturnValue('test'),
     }));
@@ -267,7 +267,7 @@ describe('OTP send route — authentication template delivery', () => {
 
   it('complete failure returns generic error without OTP', async () => {
     vi.doMock('@/lib/brute-force', () => ({ checkBruteForce: vi.fn().mockReturnValue({ blocked: false }) }));
-    vi.doMock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: vi.fn().mockResolvedValue(null), getRateLimitKey: vi.fn().mockReturnValue('t') }));
+    vi.doMock('@/lib/rate-limit', () => ({ getSharedRedis: () => null, rateLimitResponseAsync: vi.fn().mockResolvedValue(null), getRateLimitKey: vi.fn().mockReturnValue('t') }));
     vi.doMock('@/lib/otp-phone-token', () => ({ generatePhoneOtp: vi.fn().mockResolvedValue({ code: '654321', challengeId: 'a'.repeat(64) }) }));
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({

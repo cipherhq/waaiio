@@ -67,7 +67,7 @@ vi.mock('@/lib/otp-phone-token', () => ({
   generatePhonePassword: vi.fn(() => 'temp-password'),
 }));
 
-vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: vi.fn(async () => null) }));
+vi.mock('@/lib/rate-limit', () => ({ getSharedRedis: () => null, rateLimitResponseAsync: vi.fn(async () => null) }));
 vi.mock('@/lib/brute-force', () => ({
   checkBruteForce: () => ({ blocked: false }),
   recordFailure: () => ({ locked: false, failures: 1 }),

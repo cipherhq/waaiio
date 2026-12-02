@@ -71,24 +71,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('#751 address form contracts', () => {
-  it('onboarding selection updates existing address/city/state/postcode setters and preserves manual entry', () => {
-    const setAddress = vi.fn(), setCity = vi.fn(), setState = vi.fn(), setZipCode = vi.fn();
+  it('#1193 Q6 = A: onboarding details asks only the city; street address, state and postcode are set later in business settings', () => {
+    const setCity = vi.fn();
     const props = {
       firstName: '', lastName: '', name: '', nameCheckStatus: 'idle', customBotCode: '', botCodeStatus: 'idle',
-      suggestedBotCode: '', address: '', city: '', state: '', zipCode: '', businessPhone: '',
+      suggestedBotCode: '', city: '', businessPhone: '',
       selectedCountry: 'NG', selectedPlan: 'free', waMethod: 'shared', ownPhone: '',
       fbConnecting: false, fbConnected: false, fbSdkReady: false, fbConnectionData: null, discoveredWabas: [],
       agreedToTerms: false, agreedToDataProcessing: false, loading: false, error: '', category: '', categoryInfo: null,
-      localTiers: {}, setAddress, setCity, setState, setZipCode,
+      localTiers: {}, setCity,
     } as unknown as StepDetailsProps;
     render(<StepDetails {...props} />);
-    fireEvent.click(screen.getByText('Choose address'));
-    expect(setAddress).toHaveBeenCalledWith('10 Main Street');
-    expect(setCity).toHaveBeenCalledWith('Lagos');
-    expect(setState).toHaveBeenCalledWith('Lagos State');
-    expect(setZipCode).toHaveBeenCalledWith('100001');
-    fireEvent.change(screen.getByLabelText('Physical address'), { target: { value: 'Manual street' } });
-    expect(setAddress).toHaveBeenLastCalledWith('Manual street');
+    expect(screen.queryByText('Choose address')).toBeNull();
+    expect(screen.queryByLabelText('Physical address')).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('City'), { target: { value: 'Ikeja' } });
+    expect(setCity).toHaveBeenLastCalledWith('Ikeja');
   });
 
   it('event creation saves the selected venue through the existing action', async () => {

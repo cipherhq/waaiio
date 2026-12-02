@@ -15,7 +15,8 @@ export type NotificationType =
   | 'new_ticket_sale'
   | 'new_donation'
   | 'new_invoice_payment'
-  | 'new_queue_checkin';
+  | 'new_queue_checkin'
+  | 'subscription_membership';
 
 export type NotificationChannel = 'whatsapp' | 'email';
 
@@ -31,6 +32,7 @@ export interface NotificationPreferences {
   new_donation?: { whatsapp?: boolean; email?: boolean };
   new_invoice_payment?: { whatsapp?: boolean; email?: boolean };
   new_queue_checkin?: { whatsapp?: boolean; email?: boolean };
+  subscription_membership?: { whatsapp?: boolean; email?: boolean };
 }
 
 /**

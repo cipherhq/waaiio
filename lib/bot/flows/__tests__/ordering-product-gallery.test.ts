@@ -136,7 +136,8 @@ describe('#879 ordering flow sends product gallery photos', () => {
     const msgs = await getStep(orderingFlow, 'select_quantity').prompt(ctx);
 
     expect(images(msgs)).toEqual([MAIN, G1]);
-    expect(msgs[msgs.length - 1].type).toBe('text');
+    // The question comes last, now with 1 · 2 · 3 quick-pick buttons (2026-11-28)
+    expect(msgs[msgs.length - 1].type).toBe('buttons');
   });
 
   it('AC4 once per product: select_quantity after select_variant, and going back, do not repeat the gallery', async () => {

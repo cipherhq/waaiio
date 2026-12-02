@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { PhoneInput } from '@/components/auth/PhoneInput';
-import AddressAutocomplete from '@/components/ui/AddressAutocomplete';
 import { formatCurrency } from '@/lib/constants';
 import type { StepDetailsProps } from './types';
 
@@ -18,14 +17,8 @@ export function StepDetails({
   handleBotCodeChange,
   botCodeStatus,
   suggestedBotCode,
-  address,
-  setAddress,
   city,
   setCity,
-  state,
-  setState,
-  zipCode,
-  setZipCode,
   businessPhone,
   setBusinessPhone,
   selectedCountry,
@@ -137,34 +130,10 @@ export function StepDetails({
             </p>
           )}
         </div>
+        {/* #1193 Q6 = A: street address, state and zip are "finish later" checklist items. */}
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-gray-700">Address *</label>
-          <AddressAutocomplete
-            defaultValue={address}
-            countryCode={selectedCountry}
-            onSelect={(result) => {
-              setAddress(result.address);
-              setCity(result.city);
-              setState(result.state);
-              setZipCode(result.zipCode);
-            }}
-            onManualChange={(val) => setAddress(val)}
-          />
-          <p className="mt-1 text-xs text-gray-400">Start typing to search — city, state, and zip will auto-fill</p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700">City *</label>
-            <input type="text" value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-100" required />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700">State</label>
-            <input type="text" value={state} onChange={(e) => setState(e.target.value)} placeholder="State / Province" className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-100" />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-sm font-medium text-gray-700">Zip Code</label>
-            <input type="text" value={zipCode} onChange={(e) => setZipCode(e.target.value)} placeholder="Zip / Postal" className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-100" />
-          </div>
+          <label className="mb-1.5 block text-sm font-medium text-gray-700">City *</label>
+          <input type="text" value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="w-full rounded-xl border border-gray-300 px-4 py-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-100" required />
         </div>
         <div>
           <label className="mb-1.5 block text-sm font-medium text-gray-700">Phone *</label>
@@ -258,8 +227,8 @@ export function StepDetails({
       </label>
 
       <div className="mt-4 flex gap-3">
-        <button type="button" onClick={() => setStep('plan')} className="rounded-xl border border-gray-300 px-5 py-3.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50">Back</button>
-        <button type="submit" disabled={loading || !agreedToTerms || !agreedToDataProcessing || !firstName || !lastName || !name || !city || !address || !businessPhone || !customBotCode || customBotCode.length < 2 || botCodeStatus === 'taken'} className={`flex-1 rounded-xl py-3.5 text-sm font-bold transition disabled:opacity-50 ${selectedPlan === 'free' ? 'bg-brand text-white hover:bg-brand-600' : 'bg-accent text-gray-900 shadow-lg shadow-accent/20 hover:bg-accent-400'}`}>
+        <button type="button" onClick={() => setStep('category')} className="rounded-xl border border-gray-300 px-5 py-3.5 text-sm font-medium text-gray-600 transition hover:bg-gray-50">Back</button>
+        <button type="submit" disabled={loading || !agreedToTerms || !agreedToDataProcessing || !firstName || !lastName || !name || !city || !businessPhone || !customBotCode || customBotCode.length < 2 || botCodeStatus === 'taken'} className={`flex-1 rounded-xl py-3.5 text-sm font-bold transition disabled:opacity-50 ${selectedPlan === 'free' ? 'bg-brand text-white hover:bg-brand-600' : 'bg-accent text-gray-900 shadow-lg shadow-accent/20 hover:bg-accent-400'}`}>
           {loading ? 'Setting up...' : selectedPlan === 'free' ? 'Start Free Trial' : `Pay ${formatCurrency(localTiers[selectedPlan]?.price as number || 0, selectedCountry)}/mo & Launch`}
         </button>
       </div>

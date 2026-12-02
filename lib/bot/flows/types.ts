@@ -131,6 +131,9 @@ export interface FlowContext {
   /** Deterministic copy language — resolved via canonical effective/certified/entitled
    *  policy. Use with getFlowCopy(ctx.copyLang, key). Added by #561-B. */
   copyLang: string;
+  /** Reply languages this business offers ('en' first), from the live entitlement.
+   *  Two or more → the main menu shows "Change language". Unset in some tests. */
+  offeredLanguages?: string[];
   /** CAS-004: Ephemeral current-message canonical understanding. NOT persisted.
    *  Used by capability-selection to avoid re-classifying the same message. */
   currentCanonical?: import('@/lib/bot/canonical-understanding').CanonicalUnderstanding;

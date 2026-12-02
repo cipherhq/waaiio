@@ -27,10 +27,11 @@ import {
 // ─────────────────────────────────────────────────────────────────────────
 
 vi.mock('@/lib/whatsapp/embedded-signup-session', () => ({
+  assertSignupSessionConfigured: () => {},
   consumeSignupSession: async () => ({ accessToken: 'test-token', tokenExpiresAt: null,
-    accounts: [{ waba_id: 'waba-1', phones: [{ id: 'pn-1' }] }] }),
+    accounts: [{ waba_id: '2001', phones: [{ id: '1001' }] }] }),
 }));
-vi.mock('@/lib/whatsapp/embedded-signup-assets', () => ({ listSignupPhones: async () => [{ id: 'pn-1' }] }));
+vi.mock('@/lib/whatsapp/embedded-signup-assets', () => ({ listSignupPhones: async () => [{ id: '1001' }] }));
 
 const mockGetUser = vi.fn();
 const mockAuthClientFrom = vi.fn();
@@ -39,7 +40,6 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: () => Promise.resolve({ auth: { getUser: mockGetUser }, from: mockAuthClientFrom }),
 }));
 
-let candidateInserts: Record<string, unknown>[] = [];
 let rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 
 // Deep auto-chain for Supabase queries — records eq() calls for predicate verification
@@ -61,15 +61,13 @@ const defaultBiz = {
 };
 
 const mockServiceFrom = vi.fn((table: string) => {
+  if (table === 'own_number_connect_mode') return { select: () => dc({ mode: 'everyone' }) };
   if (table === 'whatsapp_channel_candidates') {
-    return {
-      insert: (data: Record<string, unknown>) => {
-        candidateInserts.push(data);
-        return { select: () => ({ single: () => Promise.resolve({ data: { id: 'cand-test' }, error: null }) }) };
-      },
-      update: () => ({ eq: () => Promise.resolve({ error: null }) }),
-      select: () => dc(null),
-    };
+    const step: Record<string, unknown> = { select: () => Promise.resolve({ data: [{ id: 'cand-592' }], error: null }) };
+    for (const k of ['eq', 'in']) step[k] = () => step;
+    const earlier: Record<string, unknown> = { limit: () => Promise.resolve({ data: [], error: null }) };
+    for (const k of ['eq', 'not', 'order']) earlier[k] = () => earlier;
+    return { update: (_data: Record<string, unknown>) => { return step; }, select: () => earlier };
   }
   if (table === 'whatsapp_channels') return { select: () => dc(null) };
   if (table === 'admin_onboarding_invites') return { select: () => dc(null), update: () => dc(null) };
@@ -79,8 +77,10 @@ const mockServiceFrom = vi.fn((table: string) => {
 
 const mockServiceRpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
   rpcCalls.push({ fn, args });
-  if (fn === 'check_phone_conflict') return { data: { conflict: false }, error: null };
-  if (fn === 'promote_candidate_with_merchant_auth') return { data: { ok: true, channel_id: 'ch-new', action: 'first_connect' }, error: null };
+  if (fn === 'own_number_precheck') return { data: { allowed: true, reason: null } as any, error: null };
+  if (fn === 'own_number_take') return { data: true as any, error: null };
+  if (fn === 'own_number_start_attempt') return { data: 'cand-592' as any, error: null };
+  if (fn === 'own_number_connect') return { data: { ok: true, channel_id: 'ch-new', action: 'first_connect' }, error: null };
   if (fn === 'reconcile_paid_allowance') return { data: null, error: null };
   return { data: null, error: null };
 });
@@ -95,6 +95,7 @@ vi.mock('@/lib/encryption', () => ({
 }));
 
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), info: vi.fn(), debug: vi.fn(), warn: vi.fn() } }));
+vi.mock('@/lib/observability/server-events', () => ({ emitServerEvent: vi.fn() }));
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: vi.fn(() => Promise.resolve(null)), getRateLimitKey: () => 'test' }));
 
 const mockFetch = vi.fn();
@@ -109,7 +110,6 @@ function makeCallbackReq(body: Record<string, unknown>) {
 
 function resetAll() {
   vi.resetAllMocks();
-  candidateInserts = [];
   rpcCalls = [];
   eqCalls = [];
   mockGetUser.mockResolvedValue({ data: { user: { id: 'user-1', email: 't@t.com' } } });
@@ -117,17 +117,18 @@ function resetAll() {
   process.env.META_CLOUD_WABA_ID = 'waba-test';
   process.env.META_CLOUD_ACCESS_TOKEN = 'token-test';
   process.env.META_GRAPH_API_VERSION = 'v22.0';
+  process.env.ENABLE_OWN_NUMBER_CONNECT = 'true';
   process.env.NEXT_PUBLIC_META_APP_ID = 'app-123';
   process.env.META_APP_SECRET = 'secret-456';
   mockFetch.mockImplementation(async (url: string) => {
     if (String(url).includes('register')) return { ok: true, json: async () => ({ success: true }) };
-    if (String(url).includes('subscribed_apps')) return { ok: true, json: async () => ({ success: true }) };
+    if (String(url).includes('subscribed_apps')) return { ok: true, json: async () => ({ success: true, data: [{ whatsapp_business_api_data: { id: 'app-123' } }] }) };
     if (String(url).includes('oauth/access_token')) return { ok: true, json: async () => ({ access_token: 'long-lived-token', expires_in: 3600 }) };
-    if (String(url).includes('debug_token')) return { ok: true, json: async () => ({ data: { granular_scopes: [{ permission: 'whatsapp_business_management', target_ids: ['waba-1'] }] } }) };
-    if (String(url).includes('/phone_numbers')) return { ok: true, json: async () => ({ data: [{ id: 'pn-1', display_phone_number: '+234900', verified_name: 'Test' }] }) };
+    if (String(url).includes('debug_token')) return { ok: true, json: async () => ({ data: { granular_scopes: [{ permission: 'whatsapp_business_management', target_ids: ['2001'] }] } }) };
+    if (String(url).includes('/phone_numbers')) return { ok: true, json: async () => ({ data: [{ id: '1001', display_phone_number: '+2349001234567', verified_name: 'Test' }] }) };
     if (String(url).includes('whatsapp_business_profile')) return { ok: true, json: async () => ({}) };
     // Default phone info
-    return { ok: true, json: async () => ({ display_phone_number: '+234900', verified_name: 'Test', quality_rating: 'GREEN', messaging_limit: 'TIER_1K' }), text: async () => '' };
+    return { ok: true, json: async () => ({ display_phone_number: '+2349001234567', verified_name: 'Test', quality_rating: 'GREEN', messaging_limit: 'TIER_1K' }), text: async () => '' };
   });
 }
 
@@ -243,8 +244,8 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     const res = await POST(makeCallbackReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'coexist',
     }));
 
@@ -256,7 +257,7 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     expect(mockFetch).not.toHaveBeenCalled();
 
     // PROOF: zero candidate INSERTs
-    expect(candidateInserts).toHaveLength(0);
+    expect(rpcCalls.filter(c => c.fn === 'own_number_start_attempt')).toHaveLength(0);
 
     // PROOF: zero service client calls (no DB mutation beyond auth)
     expect(mockServiceFrom).not.toHaveBeenCalled();
@@ -268,14 +269,14 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     const res = await POST(makeCallbackReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'coexistence',
     }));
 
     expect(res.status).toBe(409);
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(candidateInserts).toHaveLength(0);
+    expect(rpcCalls.filter(c => c.fn === 'own_number_start_attempt')).toHaveLength(0);
     expect(mockServiceFrom).not.toHaveBeenCalled();
   });
 
@@ -284,8 +285,8 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     const res = await POST(makeCallbackReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'magicmethod',
     }));
 
@@ -295,7 +296,7 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
 
     // PROOF: zero provider calls
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(candidateInserts).toHaveLength(0);
+    expect(rpcCalls.filter(c => c.fn === 'own_number_start_attempt')).toHaveLength(0);
     expect(mockServiceFrom).not.toHaveBeenCalled();
   });
 
@@ -304,8 +305,8 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     const res = await POST(makeCallbackReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
@@ -316,12 +317,7 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     expect(mockFetch).toHaveBeenCalled();
 
     // PROOF: candidate was inserted (standard flow proceeds)
-    expect(candidateInserts.length).toBeGreaterThan(0);
-    expect(candidateInserts[0]).toMatchObject({
-      business_id: 'biz-1',
-      business_wa_method: 'transfer',
-      connection_source: 'embedded_signup',
-    });
+    expect(rpcCalls.find(c => c.fn === 'own_number_start_attempt')?.args).toMatchObject({ p_business_id: 'biz-1', p_phone_number_id: '1001', p_waba_id: '2001' });
   });
 
   it('missing connection_method defaults to standard transfer behavior (non-regression)', async () => {
@@ -329,8 +325,8 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     const res = await POST(makeCallbackReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       // connection_method intentionally omitted
     }));
 
@@ -341,10 +337,7 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     expect(mockFetch).toHaveBeenCalled();
 
     // Candidate insert uses 'transfer' as default
-    expect(candidateInserts.length).toBeGreaterThan(0);
-    expect(candidateInserts[0]).toMatchObject({
-      business_wa_method: 'transfer',
-    });
+    expect(rpcCalls.some(c => c.fn === 'own_number_start_attempt')).toBe(true);
   });
 
   it('unauthenticated request returns 401 regardless of connection_method', async () => {
@@ -354,14 +347,14 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
     const res = await POST(makeCallbackReq({
       business_id: 'biz-1',
       connection_id: 'session-test',
-      waba_id: 'waba-1',
-      phone_number_id: 'pn-1',
+      waba_id: '2001',
+      phone_number_id: '1001',
       connection_method: 'transfer',
     }));
 
     expect(res.status).toBe(401);
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(candidateInserts).toHaveLength(0);
+    expect(rpcCalls.filter(c => c.fn === 'own_number_start_attempt')).toHaveLength(0);
   });
 
   // Document that server-owned signup nonces and Meta signed FINISH provenance
@@ -373,7 +366,7 @@ describe('#592 Facebook callback — executable coexistence fence', () => {
       business_id: 'biz-1',
       access_token: 'tok',
       waba_id: 'w1',
-      phone_number_id: 'pn-1',
+      phone_number_id: '1001',
       connection_method: 'coexist',
     }));
 

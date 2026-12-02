@@ -23,6 +23,9 @@ import { loadCountries, getCountryList, getCountry, type CountryRow } from '@/li
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilities/types';
 import { useOnboardingPersistence, clearOnboardingDraft, type OnboardingDraft } from '@/hooks/useOnboardingPersistence';
 import { buildMerchantLink, buildShortMerchantLink } from '@/lib/url';
+import { newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
+import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { useBotPasses } from '@/components/auth/BotPasses';
 import type { User } from '@supabase/supabase-js';
 import {
   StepAuth,
@@ -31,6 +34,7 @@ import {
   StepPlan,
   StepDetails,
   StepSuccess,
+  StepAlerts,
 } from './steps';
 import type {
   WizardStep,
@@ -96,6 +100,13 @@ const STEP_PANELS: Record<WizardStep, { title: string; subtitle: string; bullets
     subtitle: 'Fill in your details and we\'ll generate your QR code \u2014 ready to print and stick anywhere.',
     bullets: ['Your unique WhatsApp link', 'Printable QR code sticker', 'Share online or stick on a wall'],
     visual: '\u{1F4CD}',
+  },
+  alerts: {
+    // #1193 W6 (approved wording).
+    title: 'Get told about new orders',
+    subtitle: 'We\'ll email you every new order, booking and payment \u2014 free.',
+    bullets: [],
+    visual: '\u{1F514}',
   },
   success: {
     title: 'Print it. Stick it. You\'re open.',
@@ -227,7 +238,6 @@ function getQueryParam(key: string): string | null {
 function OnboardingWizard() {
   const { isLoaded: isCategoryConfigLoaded } = useCategoryConfig(); // #682: track DB load state
   const router = useRouter();
-  const preselectedPlan = getQueryParam('plan') as SubscriptionTier | null;
   // #270: monthly-only — ignore legacy ?billing=annual query param
   const billingInterval = 'month' as const;
   const successBusinessId = getQueryParam('business_id');
@@ -249,6 +259,16 @@ function OnboardingWizard() {
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  // #1175 F1, S5: in route mode one press makes two checked calls (the
+  // existing-account check through Waaiio's sign-in route, then the new
+  // account), so it needs one fresh pass per call, without the person doing
+  // anything. With the S5 fallback on, each route call needs a second pass.
+  const { routeMode: signinRouteMode, forwardCaptcha } = useSigninRouteMode();
+  const routeCallPasses = forwardCaptcha ? 2 : 1;
+  const signupPasses = useBotPasses(
+    routeCallPasses + (isStagingEmailSignupClient() ? routeCallPasses : 1),
+    signinRouteMode === true,
+  );
   const [emailSent, setEmailSent] = useState(false);
 
   // Country
@@ -367,9 +387,9 @@ function OnboardingWizard() {
   const [selectedPhoneId, setSelectedPhoneId] = useState('');
 
   // Plan & payment
-  const [selectedPlan, setSelectedPlan] = useState<SubscriptionTier>(
-    preselectedPlan && ['growth', 'business'].includes(preselectedPlan) ? preselectedPlan : 'free'
-  );
+  // #1193 F27 / Q6 = A: every web sign-up starts on the free plan with the 14-day trial; choosing a
+  // paid plan is a checklist item ("Choose your plan") that opens the existing upgrade flow.
+  const [selectedPlan, setSelectedPlan] = useState<SubscriptionTier>('free');
   const [businessId, setBusinessId] = useState('');
   const [pendingRetryId, setPendingRetryId] = useState('');
   const [botCode, setBotCode] = useState('');
@@ -382,14 +402,16 @@ function OnboardingWizard() {
 
   // ── Onboarding Persistence ──
   const restoreDraft = useCallback((draft: OnboardingDraft) => {
-    setStep(draft.step);
+    // Steps removed from web sign-up (#1193 Q6 = A) resume at details.
+    setStep(['features', 'plan'].includes(draft.step) ? 'details' : draft.step);
     setSelectedCountry(draft.selectedCountry);
     setCity(draft.city);
     setState(draft.state);
     setZipCode(draft.zipCode);
     setSelectedGroup(draft.selectedGroup);
     setCategory(draft.category as BusinessCategoryKey | '');
-    setSelectedCapabilities(draft.selectedCapabilities);
+    // #1193 F27: web sign-up is free (with the trial), so a draft keeps only free-tier features.
+    setSelectedCapabilities((draft.selectedCapabilities || []).filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
     setName(draft.businessName);
     setFirstName(draft.firstName);
     setLastName(draft.lastName);
@@ -397,7 +419,7 @@ function OnboardingWizard() {
     setBusinessPhone(draft.phone);
     setEmail(draft.email);
     setCustomBotCode(draft.customBotCode);
-    setSelectedPlan(draft.selectedPlan);
+    setSelectedPlan('free'); // #1193 F27: a draft saved with a paid plan before this change starts free too.
     setWaMethod(draft.waMethod);
     if (draft.pendingBusinessId) setPendingRetryId(draft.pendingBusinessId);
     setShowDraftRestored(true);
@@ -476,14 +498,15 @@ function OnboardingWizard() {
       features: 'onboarding_features',
       plan: 'onboarding_plan',
       details: 'onboarding_details',
+      alerts: 'onboarding_alerts',
       success: 'onboarding_success',
     };
     ph.capture(stepMap[step], { step, category: category || undefined, country: selectedCountry });
   }, [step]);
 
-  // Clear draft on successful completion
+  // Clear draft on successful completion (the alerts step comes after the business is verified, #1193)
   useEffect(() => {
-    if (step === 'success') {
+    if (step === 'alerts' || step === 'success') {
       clearOnboardingDraft();
     }
   }, [step]);
@@ -637,25 +660,52 @@ function OnboardingWizard() {
 
   async function handleEmailSignup(e: React.FormEvent) {
     e.preventDefault();
-    if (!email || !password) return;
-    if (password.length < 6) { setError('Password must be at least 6 characters.'); return; }
+    if (!email || !password || signinRouteMode === null || !signupPasses.ready) return;
     setAuthLoading(true);
     setError('');
+    const passes = signinRouteMode ? signupPasses.take() : [];
+    const firstPasses = passes.slice(0, routeCallPasses);
+    const secondPasses = passes.slice(routeCallPasses);
     try {
       const supabase = createClient();
 
+      /** Password sign-in through Waaiio's sign-in route (cookies are set by the route). */
+      const routeSignIn = async (pass: string[]): Promise<{ ok: true } | { ok: false; code: string; message: string }> => {
+        const res = await fetch('/api/auth/sign-in', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'merchant', email, password, captchaToken: pass[0], forwardCaptchaToken: pass[1] || undefined }),
+        });
+        if (res.ok) return { ok: true };
+        const data = await res.json().catch(() => ({})) as { code?: string; message?: string };
+        return { ok: false, code: data.code || 'unavailable', message: data.message || 'Something went wrong. Please try again.' };
+      };
+
       // Check if the user already exists by trying to sign in first
-      const { data: signInData } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInData.session) {
+      let existingUser: User | null = null;
+      if (signinRouteMode) {
+        const checked = await routeSignIn(firstPasses);
+        if (checked.ok) {
+          existingUser = (await supabase.auth.getUser()).data.user;
+        } else if (checked.code !== 'invalid_credentials' && checked.code !== 'email_not_confirmed') {
+          // Paused, too many attempts or a failed check: say so, create nothing.
+          setError(checked.message);
+          return;
+        }
+      } else {
+        const { data: signInData } = await supabase.auth.signInWithPassword({ email, password });
+        if (signInData.session) existingUser = signInData.user;
+      }
+      if (existingUser) {
         // Existing user with correct password — log them in and continue onboarding
-        setUser(signInData.user);
+        setUser(existingUser);
         getPostHogClient()?.capture('login_from_signup', { method: 'email' });
 
         // Check if they already have a business
         const { count } = await supabase
           .from('businesses')
           .select('id', { count: 'exact', head: true })
-          .eq('owner_id', signInData.user!.id);
+          .eq('owner_id', existingUser.id);
         if (count && count > 0) {
           // Already has a business — redirect to dashboard
           window.location.href = '/dashboard';
@@ -664,6 +714,12 @@ function OnboardingWizard() {
         setStep('category');
         return;
       }
+
+      // #1175 F6/F7: the new-password rule applies only when a new account is
+      // created. The existing-account check above keeps working for older,
+      // shorter passwords.
+      const passwordProblem = newPasswordProblem(password);
+      if (passwordProblem) { setError(passwordProblem); return; }
 
       // Dedicated staging creates an immediately usable test account on the
       // server, then signs in with the same email/password. Production never
@@ -681,16 +737,22 @@ function OnboardingWizard() {
           return;
         }
 
-        const { data: stagingSignInData, error: stagingSignInError } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (stagingSignInError || !stagingSignInData.session || !stagingSignInData.user) {
+        let stagingUser: User | null = null;
+        if (signinRouteMode) {
+          if ((await routeSignIn(secondPasses)).ok) stagingUser = (await supabase.auth.getUser()).data.user;
+        } else {
+          const { data: stagingSignInData, error: stagingSignInError } = await supabase.auth.signInWithPassword({
+            email,
+            password,
+          });
+          if (!stagingSignInError && stagingSignInData.session) stagingUser = stagingSignInData.user;
+        }
+        if (!stagingUser) {
           setError('Staging account was created, but sign-in failed. Please try signing in again.');
           return;
         }
 
-        setUser(stagingSignInData.user);
+        setUser(stagingUser);
         getPostHogClient()?.capture('signup_completed', { method: 'email', staging_test_mode: true });
         setStep('category');
         return;
@@ -702,12 +764,16 @@ function OnboardingWizard() {
         password,
         options: {
           emailRedirectTo: `${window.location.origin}/auth/callback?next=/get-started`,
+          // #1175 F1: the second pass of this press, for Supabase's own check.
+          ...(secondPasses[0] ? { captchaToken: secondPasses[0] } : {}),
         },
       });
       if (signUpError) {
         // Friendly error messages
         if (signUpError.message.includes('already registered') || signUpError.message.includes('already been registered')) {
           setError('This email is already registered. Try signing in instead, or use a different email.');
+        } else if (weakPasswordMessage(signUpError)) {
+          setError(weakPasswordMessage(signUpError)!);
         } else if (signUpError.message.includes('rate limit')) {
           setError('Too many attempts. Please wait a few minutes and try again.');
         } else {
@@ -749,11 +815,22 @@ function OnboardingWizard() {
     else setError('Finish creating your business, then connect your number from the dashboard.');
   }
 
+  // #1193 F22 / Q6 = A: category goes straight to details. The plan is free (with the trial) and the
+  // category's default features are kept, limited to the free plan as the old free path did;
+  // "Fine-tune your features" and "Choose your plan" are checklist items.
+  function goFromCategory(next: WizardStep) {
+    if (next !== 'features') { setStep(next); return; }
+    setSelectedPlan('free');
+    setSelectedCapabilities(current => current.filter(capability => (CAPABILITY_TIER_REQUIREMENTS[capability] || 'free') === 'free'));
+    setStep('details');
+  }
+
   // ── Registration Handler ──
 
   async function handleRegister(e: React.FormEvent | React.MouseEvent) {
     e.preventDefault();
-    if (!name || !city || !address || !businessPhone || !category) return;
+    // #1193 Q6 = A: street address, state and zip are "finish later" checklist items.
+    if (!name || !city || !businessPhone || !category) return;
     setLoading(true);
     setError('');
     try {
@@ -804,7 +881,8 @@ function OnboardingWizard() {
         if (verifyData.bot_code) {
           setSuccessData({ bot_code: verifyData.bot_code, business_id: verifyData.business_id });
           setBotCode(verifyData.bot_code);
-          setStep('success');
+          // #1193 F23: optional "Get told about new orders" step, then the success screen.
+          setStep('alerts');
         } else {
           setError(verifyData.message || 'Activation failed');
         }
@@ -900,6 +978,7 @@ function OnboardingWizard() {
     { key: 'auth', label: 'Sign Up' },
     { key: 'category', label: 'Needs' },
     { key: 'details', label: 'Details' },
+    { key: 'alerts', label: 'Alerts' },
     { key: 'success', label: 'Live!' },
   ];
 
@@ -1081,7 +1160,7 @@ function OnboardingWizard() {
             )}
 
             {error && (
-              <div className="mb-6 rounded-xl bg-red-50 border border-red-100 p-4 text-sm text-red-700">
+              <div role="alert" className="mb-6 rounded-xl bg-red-50 border border-red-100 p-4 text-sm text-red-700">
                 {error}
                 <button onClick={() => setError('')} className="ml-2 font-semibold underline">Dismiss</button>
               </div>
@@ -1106,6 +1185,8 @@ function OnboardingWizard() {
                 setEmailSent={setEmailSent}
                 handleEmailSignup={handleEmailSignup}
                 setAuthLoading={setAuthLoading}
+                botChecks={signinRouteMode ? signupPasses.checks : null}
+                checksReady={signinRouteMode !== null && signupPasses.ready}
                 {...(isStagingEmailSignupClient() ? { inviteCode, setInviteCode } : {})}
               />
             )}
@@ -1123,7 +1204,7 @@ function OnboardingWizard() {
                 setCategory={setCategory}
                 setSelectedCapabilities={setSelectedCapabilities}
                 setSelectedPlan={setSelectedPlan}
-                setStep={setStep}
+                setStep={goFromCategory}
                 isCategoryConfigLoaded={isCategoryConfigLoaded}
               />
             )}
@@ -1214,7 +1295,7 @@ function OnboardingWizard() {
                 setStep={setStep}
               />
             ) : step === 'details' ? (
-              <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('plan')} />
+              <PricingLoadingOrUnavailable loading={!pricingUnavailable} onRetry={() => setPricingRetryKey(k => k + 1)} onBack={() => setStep('category')} />
             ) : null}
 
             {/* Persona and Connect steps removed — persona is post-signup, connect is merged into details */}
@@ -1235,6 +1316,11 @@ function OnboardingWizard() {
                 setError={setError}
                 fbConnectionData={fbConnectionData}
               />
+            )}
+
+            {/* ── Optional alerts step (#1193 F23, W6) ── */}
+            {step === 'alerts' && successData && (
+              <StepAlerts businessId={successData.business_id} businessName={name} onDone={() => setStep('success')} />
             )}
           </div>
         </div>
@@ -1319,8 +1405,8 @@ function QRCodeDisplay({ value }: { value: string }) {
   const componentRef = useRef<React.ComponentType<{ value: string; size: number; level: string }> | null>(null);
 
   useEffect(() => {
-    import('qrcode.react').then(mod => {
-      componentRef.current = mod.QRCodeSVG as unknown as React.ComponentType<{ value: string; size: number; level: string }>;
+    import('@/components/ui/StyledQRCode').then(mod => {
+      componentRef.current = mod.StyledQRCode as unknown as React.ComponentType<{ value: string; size: number; level: string }>;
       setLoaded(true);
     }).catch(() => {});
   }, []);

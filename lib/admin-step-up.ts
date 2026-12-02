@@ -50,7 +50,12 @@ export type StepUpAction =
   | 'passkey_approve'
   | 'passkey_remove'
   | 'customer_suspension'
-  | 'admin_broadcast';
+  | 'admin_broadcast'
+  | 'subscription_admin_action'
+  // #1175 F16, F17, S21 (M560)
+  | 'signin_pause_clear'
+  | 'mfa_factor_remove'
+  | 'two_step_rollout';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

@@ -230,7 +230,7 @@ describe('(3) Successful no-BYO platform path', () => {
         // so identity persistence + URL shortening can complete
         return makeChain({
           data: {
-            id: 'pay-v0-001',
+            id: '11111111-1111-4111-8111-111111111111',
             metadata: {},
           },
           error: null,
@@ -272,9 +272,8 @@ describe('(3) Successful no-BYO platform path', () => {
     // Exact returned reference from the shared boundary
     expect(result!.reference).toBe(KNOWN_REFERENCE);
 
-    // URL is the shortened form: {APP_URL}/api/pay?ref={last8chars}
-    const expectedShortRef = KNOWN_REFERENCE.slice(-8);
-    expect(result!.url).toContain(`/api/pay?ref=${expectedShortRef}`);
+    // URL is the shortened form: {APP_URL}/api/pay?ref={22-character code of payments.id}
+    expect(result!.url).toMatch(/\/api\/pay\?ref=0WCfTognyye34UJm92NqYz$/);
 
     // Provider was called with correct args
     const providerArgs = mockGatewayInitialize.mock.calls[0][0];
@@ -525,7 +524,7 @@ describe('(7) V1 dispatched-row + idempotency', () => {
         // 2nd: pending reuse → existing payment found
         return makeChain({
           data: {
-            id: 'existing-pay-001',
+            id: '22222222-2222-4222-8222-222222222222',
             gateway_reference: 'EXISTING-REF-001',
             amount: 5000,
             currency: 'NGN',

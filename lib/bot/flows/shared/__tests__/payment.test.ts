@@ -70,7 +70,7 @@ function createMockSupabase(overrides: Record<string, unknown> = {}) {
         }
         // C. Identity lookup: has eq:gateway_reference → return mock payment record
         if (predicates.has('eq:gateway_reference')) {
-          return Promise.resolve({ data: { id: 'pay-mock', metadata: {} }, error: null });
+          return Promise.resolve({ data: { id: '11111111-1111-4111-8111-111111111111', metadata: {} }, error: null });
         }
       }
       return Promise.resolve({ data: null, error: null });
@@ -203,7 +203,7 @@ describe('initializePayment', () => {
     expect(result).toBeNull();
   });
 
-  it('shortens the checkout URL using the last 8 chars of reference', async () => {
+  it('shortens the checkout URL using the payment id', async () => {
     const gateway = createMockGateway({
       url: 'https://checkout.paystack.com/very-long-checkout-id',
       reference: 'REF-20260509-ABCDEFGH',
@@ -222,7 +222,7 @@ describe('initializePayment', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(result!.url).toBe('https://www.waaiio.com/api/pay?ref=ABCDEFGH');
+    expect(result!.url).toBe('https://www.waaiio.com/api/pay?ref=0WCfTognyye34UJm92NqYz');
   });
 
   it('links payment to campaign for donations', async () => {

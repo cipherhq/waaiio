@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { logger } from '@/lib/logger';
+import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
 
 interface NotifyChargeFailedOpts {
   subscriptionId: string;
@@ -22,6 +23,12 @@ export async function notifyCustomerChargeFailed(
   opts: NotifyChargeFailedOpts,
 ): Promise<void> {
   const { subscriptionId, businessId, customerPhone, amount, currency, serviceId, gateway } = opts;
+
+  // #1193 F12 item 9 (Q15 = A, S11): tell the merchant once per failed renewal. The key is the
+  // subscription plus its count of successful charges, which retries of the same billing period
+  // share (it only moves on a successful charge), so attempts 2 and 3 never alert again.
+  await notifyMerchantRenewalFailed(supabase, subscriptionId, businessId)
+    .catch(err => logger.error('[NOTIFY_CHARGE_FAILED] merchant alert failed:', (err as Error).message));
 
   // Dedup: check if we already sent a failure notification today for this subscription
   const todayStart = new Date();
@@ -98,8 +105,23 @@ export async function notifyCustomerChargeFailed(
         }
       : null,
     businessName,
-    smsFallback: true,
+    smsFallback: { businessId, idempotencyKey: `charge-failed:${subscriptionId}:${new Date().toISOString().slice(0, 10)}`, purpose: 'notice' },
   });
 
   logger.info(`[NOTIFY_CHARGE_FAILED] Sent failure notification for subscription ${subscriptionId} (${gateway})`);
+}
+
+async function notifyMerchantRenewalFailed(supabase: SupabaseClient, subscriptionId: string, businessId: string): Promise<void> {
+  const { data: sub, error } = await supabase.from('customer_subscriptions')
+    .select('id, business_id, charge_count, customer_name')
+    .eq('id', subscriptionId).eq('business_id', businessId).maybeSingle();
+  if (error || !sub) return;
+  await queueMerchantAlert(supabase, {
+    businessId,
+    kind: 'renewal_failed',
+    eventKey: `renewal_failed:${sub.id}:${Number(sub.charge_count) || 0}`,
+    title: 'Subscription payment failed',
+    reference: (sub.customer_name as string | null)?.trim() || 'A customer',
+    detail: 'A customer renewal payment did not go through. View your dashboard for details.',
+  }, { deliverNow: false });
 }

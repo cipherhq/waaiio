@@ -6,9 +6,14 @@ import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { getCategoryByKey } from '@/lib/categoryConfig';
 import { PRICING_TIERS, formatCurrency } from '@/lib/constants';
 import { createClient } from '@/lib/supabase/client';
+import { saveBusinessMetadata } from '@/lib/business-metadata/save';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import PlacesAutocomplete from '@/components/ui/PlacesAutocomplete';
 import type { SettingsTabProps } from './types';
+import { PRE_BOOKING_TYPES, PRE_BOOKING_TYPE_LABELS, type PreBookingQuestion, type PreBookingType } from '@/lib/bookings/pre-booking-answers';
+
+/** Settings refuses "Only these" with nothing ticked (#1180 F5). */
+export const PRE_BOOKING_NO_TYPE_ERROR = 'Pick at least one booking type, or choose All booking types.';
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 const DAY_LABELS: Record<string, string> = {
@@ -71,13 +76,50 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
     (meta.reminder_hours as number[])?.join(', ') || '24, 2'
   );
   const [maxTicketQuantity, setMaxTicketQuantity] = useState<number>((meta.max_ticket_quantity as number) || 10);
-  const [specialRequestsEnabled, setSpecialRequestsEnabled] = useState<boolean>(meta.special_requests_enabled !== false);
+  const [specialRequestsEnabled, setSpecialRequestsEnabled] = useState<boolean>(
+    // Same rule the bot uses: off unless the merchant switched it on (or the older
+    // require_special_requests flag is set and the switch was never turned off).
+    meta.special_requests_enabled === true
+      || (meta.special_requests_enabled !== false && meta.require_special_requests === true)
+  );
   const [specialRequestOptions, setSpecialRequestOptions] = useState<string>(
     ((meta.special_request_options as Array<{ id: string; title: string }>)?.map(o => o.title).join('\n')) || ''
   );
-  const [preBookingQuestions, setPreBookingQuestions] = useState<Array<{ id: string; question: string; required: boolean }>>(
-    (meta.pre_booking_questions as Array<{ id: string; question: string; required: boolean }>) || []
+  const [preBookingQuestions, setPreBookingQuestions] = useState<PreBookingQuestion[]>(
+    (meta.pre_booking_questions as PreBookingQuestion[]) || []
   );
+  // #1180: each question can be limited to some of the booking types the
+  // business uses. With fewer than two such types there is nothing to choose.
+  const preBookingTypes = PRE_BOOKING_TYPES.filter(t => capabilities.includes(t));
+  const showPreBookingTypes = preBookingTypes.length >= 2;
+  const [pbqTypeLabels, setPbqTypeLabels] = useState<Record<string, string>>({});
+  const [pbqError, setPbqError] = useState('');
+  useEffect(() => {
+    if (!showPreBookingTypes) return;
+    let cancelled = false;
+    // The business's own bot-menu names for its booking types, when set.
+    (async () => {
+      const { data } = await createClient()
+        .from('business_capabilities')
+        .select('capability, custom_label')
+        .eq('business_id', business.id)
+        .eq('is_enabled', true);
+      if (cancelled || !Array.isArray(data)) return;
+      const names: Record<string, string> = {};
+      for (const row of data as Array<{ capability: string; custom_label: string | null }>) {
+        if (row.custom_label && row.custom_label.trim()) names[row.capability] = row.custom_label.trim();
+      }
+      setPbqTypeLabels(names);
+    })();
+    return () => { cancelled = true; };
+  }, [business.id, showPreBookingTypes]);
+  const pbqTypeLabel = (t: PreBookingType) => pbqTypeLabels[t] || PRE_BOOKING_TYPE_LABELS[t];
+  const updatePreBookingQuestion = (i: number, patch: Partial<PreBookingQuestion>) => {
+    const updated = [...preBookingQuestions];
+    updated[i] = { ...updated[i], ...patch };
+    setPreBookingQuestions(updated);
+    setPbqError('');
+  };
 
   async function handleSave() {
     // businesses.city is NOT NULL: never send null; ask for it instead (#867).
@@ -551,9 +593,7 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
                     <button
                       key={opt.value}
                       onClick={async () => {
-                        const supabase = (await import('@/lib/supabase/client')).createClient();
-                        const m = (business as unknown as Record<string, unknown>).metadata as Record<string, unknown> || {};
-                        const { error: tfErr } = await supabase.from('businesses').update({ metadata: { ...m, time_format: opt.value } }).eq('id', business.id);
+                        const { error: tfErr } = await saveBusinessMetadata(business.id, { set: { time_format: opt.value } });
                         if (tfErr) { setSaveError('Failed to save time format.'); return; }
                         window.location.reload();
                       }}
@@ -721,9 +761,13 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold text-gray-900">Special Requests</h2>
-                <p className="mt-1 text-xs text-gray-500">Quick-reply options shown to customers before confirming their booking.</p>
+                <p className="mt-1 text-xs text-gray-500">Asked only for table and section reservations. Quick-reply options shown to customers before confirming their booking.</p>
               </div>
               <button
+                type="button"
+                role="switch"
+                aria-checked={specialRequestsEnabled}
+                aria-label="Special Requests"
                 onClick={() => setSpecialRequestsEnabled(!specialRequestsEnabled)}
                 className={`relative h-6 w-11 shrink-0 rounded-full transition ${specialRequestsEnabled ? 'bg-brand' : 'bg-gray-200'}`}
               >
@@ -759,43 +803,85 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
           <div className="rounded-xl border border-gray-100 bg-white p-6">
             <div>
               <h2 className="text-sm font-bold text-gray-900">Pre-Booking Questions</h2>
-              <p className="mt-1 text-xs text-gray-500">Custom questions asked before a booking is confirmed. Answers are saved with the booking.</p>
+              <p className="mt-1 text-xs text-gray-500">{showPreBookingTypes
+                ? 'Custom questions asked before a booking is confirmed. Choose which booking types each question is asked for. Answers are saved with the booking.'
+                : 'Custom questions asked before a booking is confirmed. Answers are saved with the booking.'}</p>
             </div>
             <div className="mt-4 space-y-2">
-              {preBookingQuestions.map((q, i) => (
-                <div key={q.id} className="flex items-center gap-2">
+              {preBookingQuestions.map((q, i) => {
+                const onlyThese = Array.isArray(q.applies_to);
+                return (
+                <div key={q.id} className="space-y-1.5">
+                <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={q.question}
-                    onChange={e => {
-                      const updated = [...preBookingQuestions];
-                      updated[i] = { ...updated[i], question: e.target.value };
-                      setPreBookingQuestions(updated);
-                    }}
+                    onChange={e => updatePreBookingQuestion(i, { question: e.target.value })}
                     placeholder="e.g. Do you have any allergies?"
+                    aria-label={`Question ${i + 1}`}
                     className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand"
                   />
                   <label className="flex items-center gap-1 text-xs text-gray-500 shrink-0">
                     <input
                       type="checkbox"
                       checked={q.required !== false}
-                      onChange={e => {
-                        const updated = [...preBookingQuestions];
-                        updated[i] = { ...updated[i], required: e.target.checked };
-                        setPreBookingQuestions(updated);
-                      }}
+                      onChange={e => updatePreBookingQuestion(i, { required: e.target.checked })}
                       className="rounded border-gray-300 text-brand focus:ring-brand"
                     />
                     Required
                   </label>
                   <button
-                    onClick={() => setPreBookingQuestions(preBookingQuestions.filter((_, j) => j !== i))}
+                    onClick={() => { setPreBookingQuestions(preBookingQuestions.filter((_, j) => j !== i)); setPbqError(''); }}
+                    aria-label={`Remove question ${i + 1}`}
                     className="rounded p-1 text-gray-300 hover:text-red-500 transition"
                   >
                     <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                   </button>
                 </div>
-              ))}
+                {showPreBookingTypes && (
+                  <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1 text-xs text-gray-600">
+                    <legend className="sr-only">Question {i + 1}: ask for</legend>
+                    <span className="font-medium text-gray-700" aria-hidden="true">Ask for:</span>
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="radio"
+                        name={`pbq-applies-${q.id}`}
+                        checked={!onlyThese}
+                        onChange={() => updatePreBookingQuestion(i, { applies_to: null })}
+                        className="border-gray-300 text-brand focus:ring-brand"
+                      />
+                      All booking types
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="radio"
+                        name={`pbq-applies-${q.id}`}
+                        checked={onlyThese}
+                        onChange={() => { if (!onlyThese) updatePreBookingQuestion(i, { applies_to: [] }); }}
+                        className="border-gray-300 text-brand focus:ring-brand"
+                      />
+                      Only these:
+                    </label>
+                    {onlyThese && preBookingTypes.map(t => (
+                      <label key={t} className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={q.applies_to!.includes(t)}
+                          onChange={e => {
+                            // Ticks for types the business has turned off stay saved (#1180 F4a).
+                            const rest = q.applies_to!.filter(x => x !== t);
+                            updatePreBookingQuestion(i, { applies_to: e.target.checked ? [...rest, t] : rest });
+                          }}
+                          className="rounded border-gray-300 text-brand focus:ring-brand"
+                        />
+                        {pbqTypeLabel(t)}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                </div>
+                );
+              })}
               {preBookingQuestions.length < 3 && (
                 <button
                   onClick={() => setPreBookingQuestions([...preBookingQuestions, { id: `q${Date.now()}`, question: '', required: true }])}
@@ -807,12 +893,25 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
               {preBookingQuestions.length === 0 && (
                 <p className="text-xs text-gray-400">No questions yet. Add up to 3 questions that customers answer before booking.</p>
               )}
+              {pbqError && <p role="alert" className="text-xs text-red-600">{pbqError}</p>}
             </div>
           </div>
 
           {/* Save */}
           <button
             onClick={async () => {
+              const keptQuestions = preBookingQuestions.filter(q => q.question.trim());
+              // "Only these" needs at least one ticked type the business uses (#1180 F5).
+              if (showPreBookingTypes && keptQuestions.some(q => Array.isArray(q.applies_to) && !q.applies_to.some(t => preBookingTypes.includes(t)))) {
+                setPbqError(PRE_BOOKING_NO_TYPE_ERROR);
+                return;
+              }
+              setPbqError('');
+              // "All booking types" is stored as no applies_to, like questions saved before #1180.
+              const savedQuestions = keptQuestions.map(q => {
+                const { applies_to, ...rest } = q;
+                return Array.isArray(applies_to) ? { ...rest, applies_to } : rest;
+              });
               setSaving(true);
               const parsedReminders = reminderHours.split(',').map(s => parseInt(s.trim(), 10)).filter(n => !isNaN(n) && n > 0);
               const parsedOptions = specialRequestOptions.trim()
@@ -821,28 +920,21 @@ export function BusinessTab({ business, capabilities, country, curr, saving, set
                     title: title.trim().slice(0, 24),
                   }))
                 : [];
-              const supabase = createClient();
               setSaveError('');
-              const { error: bookErr } = await supabase
-                .from('businesses')
-                .update({
-                  metadata: {
-                    ...meta,
-                    slot_interval_minutes: slotInterval,
-                    max_advance_days: maxAdvanceDays,
-                    max_party_size: maxPartySize,
-                    date_range_days: dateRangeDays,
-                    prepay_mode: prepayMode,
-                    reminder_hours: parsedReminders.length > 0 ? parsedReminders : [24, 2],
-                    max_ticket_quantity: maxTicketQuantity,
-                    special_requests_enabled: specialRequestsEnabled,
-                    special_request_options: parsedOptions.length > 0 ? parsedOptions : null,
-                    pre_booking_questions: preBookingQuestions.filter(q => q.question.trim()).length > 0
-                      ? preBookingQuestions.filter(q => q.question.trim())
-                      : null,
-                  },
-                })
-                .eq('id', business.id);
+              const { error: bookErr } = await saveBusinessMetadata(business.id, {
+                set: {
+                  slot_interval_minutes: slotInterval,
+                  max_advance_days: maxAdvanceDays,
+                  max_party_size: maxPartySize,
+                  date_range_days: dateRangeDays,
+                  prepay_mode: prepayMode,
+                  reminder_hours: parsedReminders.length > 0 ? parsedReminders : [24, 2],
+                  max_ticket_quantity: maxTicketQuantity,
+                  special_requests_enabled: specialRequestsEnabled,
+                  special_request_options: parsedOptions.length > 0 ? parsedOptions : null,
+                  pre_booking_questions: savedQuestions.length > 0 ? savedQuestions : null,
+                },
+              });
               setSaving(false);
               if (bookErr) { setSaveError('Failed to save booking settings.'); return; }
               setSaved(true);

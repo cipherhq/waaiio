@@ -1,13 +1,21 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
+import { logger } from '@/lib/logger';
+import { safeLogErrorContext } from '@/lib/errors';
+import { paymentIdFromRef } from '@/lib/payments/pay-link-code';
+import { payLinkStatesOn, resolvePayLink } from '@/lib/payments/pay-link-state';
+import { payLinkStatePage } from '@/lib/payments/pay-link-state-page';
 
 /**
- * GET /api/pay?ref=XXXX
+ * GET /api/pay?ref=<code>
  *
- * Short payment URL redirect. Looks up the payment by reference code,
+ * Short payment URL redirect. The code is payments.id in 22 characters; links that carry the
+ * 36-character id also open. Looks up the payment by its id,
  * finds the gateway checkout URL, and redirects the customer.
  * Used to shorten long Stripe/Paystack checkout URLs in WhatsApp messages.
+ * While the pay_link_states setting is on, a link that is paid, closed or timed out says so here
+ * instead of opening.
  *
  * All redirects use explicit HTTP 302 (Found) for maximum browser/webview
  * compatibility, especially WhatsApp in-app browser and Nigerian mobile networks.
@@ -22,18 +30,29 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(new URL('/', request.url), 302);
   }
 
-  const supabase = createServiceClient();
-
-  // Look up payment by gateway_reference (full or partial match)
-  const safeRef = ref.replace(/[%_\\]/g, '\\$&');
-  const { data: payment } = await supabase
-    .from('payments')
-    .select('gateway, gateway_reference, metadata')
-    .like('gateway_reference', `%${safeRef}`)
-    .eq('status', 'pending')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // A link opens exactly one payment, by its id, while it is pending
+  let payment: { gateway: string; metadata: unknown } | null = null;
+  const paymentId = paymentIdFromRef(ref);
+  if (paymentId) {
+    const supabase = createServiceClient();
+    if (await payLinkStatesOn(supabase)) {
+      const result = await resolvePayLink(supabase, paymentId);
+      if (result.kind === 'closed') return payLinkStatePage(result);
+      if (result.kind === 'open') payment = result.payment;
+    } else {
+      const { data, error } = await supabase
+        .from('payments')
+        .select('gateway, metadata')
+        .eq('id', paymentId)
+        .eq('status', 'pending')
+        .maybeSingle();
+      if (error) {
+        logger.withContext({ op: 'pay-link.lookup', ...safeLogErrorContext(error) }).error('[PAY-LINK] Payment lookup failed');
+      } else {
+        payment = data;
+      }
+    }
+  }
 
   if (payment) {
     const meta = (payment.metadata || {}) as Record<string, unknown>;
@@ -83,34 +102,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // Fallback: try looking up by booking reference
-  const { data: booking } = await supabase
-    .from('bookings')
-    .select('id, reference_code')
-    .eq('reference_code', ref)
-    .maybeSingle();
-
-  if (booking) {
-    const { data: bookingPayment } = await supabase
-      .from('payments')
-      .select('gateway, gateway_reference, metadata')
-      .eq('booking_id', booking.id)
-      .eq('status', 'pending')
-      .maybeSingle();
-
-    if (bookingPayment?.gateway === 'stripe') {
-      const meta = (bookingPayment.metadata || {}) as Record<string, unknown>;
-      const sid = meta.stripe_session_id as string;
-      if (sid) {
-        const key = process.env.STRIPE_SECRET_KEY || '';
-        const res = await fetch(`https://api.stripe.com/v1/checkout/sessions/${sid}`, {
-          headers: { Authorization: `Bearer ${key}` },
-        });
-        const session = await res.json();
-        if (session.url) return NextResponse.redirect(session.url, 302);
-      }
-    }
-  }
-
-  return NextResponse.redirect(new URL('/payment-success', request.url), 302);
+  return NextResponse.redirect(new URL('/payment-success?error=link-expired', request.url), 302);
 }

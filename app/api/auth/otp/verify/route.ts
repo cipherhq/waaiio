@@ -8,6 +8,8 @@ import { bindSession } from '@/lib/security/session-bind';
 import { createSecurityEvent } from '@/lib/security/create-security-event';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { signinRouteReady } from '@/lib/auth/signin-config';
+import { oneTimeSignIn } from '@/lib/auth/one-time-signin';
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,7 +25,7 @@ export async function POST(request: NextRequest) {
 
     // Brute force: check phone-level and IP-level blocks
     if (phone) {
-      const phoneBf = checkBruteForce(`otp-phone:${phone}`);
+      const phoneBf = await checkBruteForce('merchant', `otp-phone:${phone}`);
       if (phoneBf.blocked) {
         return NextResponse.json(
           { message: 'Too many failed attempts. Please try again later.' },
@@ -31,7 +33,7 @@ export async function POST(request: NextRequest) {
         );
       }
     }
-    const ipBf = checkBruteForce(`ip:${ip}`);
+    const ipBf = await checkBruteForce('merchant', `ip:${ip}`);
     if (ipBf.blocked) {
       return NextResponse.json(
         { message: 'Too many attempts. Please try again later.' },
@@ -50,8 +52,8 @@ export async function POST(request: NextRequest) {
     const result = await verifyPhoneOtp(phone, otp, pin_id);
     if (!result.valid) {
       // Record brute force failure for both phone and IP
-      const phoneLock = recordFailure(`otp-phone:${phone}`);
-      const ipLock = recordFailure(`ip:${ip}`);
+      const phoneLock = await recordFailure('merchant', `otp-phone:${phone}`);
+      const ipLock = await recordFailure('merchant', `ip:${ip}`);
 
       // Create security alert on lockout
       if (phoneLock.locked || ipLock.locked) {
@@ -70,8 +72,8 @@ export async function POST(request: NextRequest) {
     }
 
     // OTP valid — clear brute force records
-    clearFailures(`otp-phone:${phone}`);
-    clearFailures(`ip:${ip}`);
+    await clearFailures('merchant', `otp-phone:${phone}`);
+    await clearFailures('merchant', `ip:${ip}`);
 
     // OTP verified — now find or create the Supabase user and create a session
     const serviceClient = createServiceClient();
@@ -114,94 +116,109 @@ export async function POST(request: NextRequest) {
     let userId: string;
     let isNewUser = false;
 
-    if (existingProfile) {
-      userId = existingProfile.id;
-      // Update user password to allow sign-in
-      const tempPassword = generatePhonePassword(phone);
-      await serviceClient.auth.admin.updateUserById(userId, {
-        password: tempPassword,
-        phone_confirm: true,
+    if (signinRouteReady()) {
+      // #1175 C1 A: no temporary password. The account is signed in with a
+      // server-issued one-time sign-in, which the password pause never counts
+      // (F5) and which needs no bot pass at Supabase.
+      const routed = await oneTimeSignIn(serviceClient, {
+        existingUserId: existingProfile?.id ?? null,
+        phone,
+        phoneEmail,
       });
+      if (!routed.ok) return NextResponse.json({ message: routed.message }, { status: routed.status });
+      userId = routed.userId;
+      isNewUser = routed.isNewUser;
+    } else {
 
-      // Sign in using the server client (sets cookies)
-      const supabase = await createClient();
-      // First we need the user's email to sign in
-      const { data: userData } = await serviceClient.auth.admin.getUserById(userId);
-      const userEmail = userData?.user?.email || phoneEmail;
-
-      // Update email if it was different (e.g., user signed up with real email)
-      // We still need to sign in with whatever email they have
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: userEmail,
-        password: tempPassword,
-      });
-
-      if (signInError) {
-        // If sign-in fails (e.g., email was different), try with phone email
+      if (existingProfile) {
+        userId = existingProfile.id;
+        // Update user password to allow sign-in
+        const tempPassword = generatePhonePassword(phone);
         await serviceClient.auth.admin.updateUserById(userId, {
-          email: phoneEmail,
           password: tempPassword,
-          email_confirm: true,
+          phone_confirm: true,
         });
 
-        const { error: retryError } = await supabase.auth.signInWithPassword({
-          email: phoneEmail,
+        // Sign in using the server client (sets cookies)
+        const supabase = await createClient();
+        // First we need the user's email to sign in
+        const { data: userData } = await serviceClient.auth.admin.getUserById(userId);
+        const userEmail = userData?.user?.email || phoneEmail;
+
+        // Update email if it was different (e.g., user signed up with real email)
+        // We still need to sign in with whatever email they have
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: userEmail,
           password: tempPassword,
         });
 
-        if (retryError) {
-          logger.withContext({ op: 'otp-verify.sign-in-retry', ...safeLogErrorContext(retryError) }).error('[OTP Verify] Sign-in failed after retry');
+        if (signInError) {
+          // If sign-in fails (e.g., email was different), try with phone email
+          await serviceClient.auth.admin.updateUserById(userId, {
+            email: phoneEmail,
+            password: tempPassword,
+            email_confirm: true,
+          });
+
+          const { error: retryError } = await supabase.auth.signInWithPassword({
+            email: phoneEmail,
+            password: tempPassword,
+          });
+
+          if (retryError) {
+            logger.withContext({ op: 'otp-verify.sign-in-retry', ...safeLogErrorContext(retryError) }).error('[OTP Verify] Sign-in failed after retry');
+            return NextResponse.json(
+              { message: 'Authentication failed. Please try again.' },
+              { status: 500 },
+            );
+          }
+        }
+      } else {
+        // New user — create account
+        // Signup gate: block new user creation when signup is closed
+        const { isSignupOpen } = await import('@/lib/signup-gate');
+        if (!(await isSignupOpen())) {
           return NextResponse.json(
-            { message: 'Authentication failed. Please try again.' },
+            { message: 'Public signup is not yet open. Check back at launch.' },
+            { status: 403 },
+          );
+        }
+        isNewUser = true;
+        const tempPassword = generatePhonePassword(phone);
+
+        const { data: newUser, error: createError } = await serviceClient.auth.admin.createUser({
+          email: phoneEmail,
+          password: tempPassword,
+          phone,
+          phone_confirm: true,
+          email_confirm: true,
+          user_metadata: { phone_verified: true },
+        });
+
+        if (createError || !newUser?.user) {
+          logger.withContext({ op: 'otp-verify.create-user', ...safeLogErrorContext(createError) }).error('[OTP Verify] Failed to create user');
+          return NextResponse.json(
+            { message: 'Failed to create account. Please try again.' },
             { status: 500 },
           );
         }
-      }
-    } else {
-      // New user — create account
-      // Signup gate: block new user creation when signup is closed
-      const { isSignupOpen } = await import('@/lib/signup-gate');
-      if (!(await isSignupOpen())) {
-        return NextResponse.json(
-          { message: 'Public signup is not yet open. Check back at launch.' },
-          { status: 403 },
-        );
-      }
-      isNewUser = true;
-      const tempPassword = generatePhonePassword(phone);
 
-      const { data: newUser, error: createError } = await serviceClient.auth.admin.createUser({
-        email: phoneEmail,
-        password: tempPassword,
-        phone,
-        phone_confirm: true,
-        email_confirm: true,
-        user_metadata: { phone_verified: true },
-      });
+        userId = newUser.user.id;
 
-      if (createError || !newUser?.user) {
-        logger.withContext({ op: 'otp-verify.create-user', ...safeLogErrorContext(createError) }).error('[OTP Verify] Failed to create user');
-        return NextResponse.json(
-          { message: 'Failed to create account. Please try again.' },
-          { status: 500 },
-        );
-      }
+        // Sign in using the server client (sets cookies)
+        const supabase = await createClient();
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: phoneEmail,
+          password: tempPassword,
+        });
 
-      userId = newUser.user.id;
-
-      // Sign in using the server client (sets cookies)
-      const supabase = await createClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: phoneEmail,
-        password: tempPassword,
-      });
-
-      if (signInError) {
-        logger.withContext({ op: 'otp-verify.sign-in-after-create', ...safeLogErrorContext(signInError) }).error('[OTP Verify] Sign-in after create failed');
-        return NextResponse.json(
-          { message: 'Account created but sign-in failed. Please try again.' },
-          { status: 500 },
-        );
+        if (signInError) {
+          logger.withContext({ op: 'otp-verify.sign-in-after-create', ...safeLogErrorContext(signInError) }).error('[OTP Verify] Sign-in after create failed');
+          return NextResponse.json(
+            { message: 'Account created but sign-in failed. Please try again.' },
+            { status: 500 },
+          );
+        }
       }
     }
 

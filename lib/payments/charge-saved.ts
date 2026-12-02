@@ -9,6 +9,7 @@ import { observeProvider, logSplitResolved, logSplitMissing } from '@/lib/observ
 import { normalizeError } from '@/lib/errors';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { paystackByoSplit, paystackMerchantSplit } from './paystack-split';
+import { paystackSplitMarker } from './provider-split';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 
@@ -573,6 +574,7 @@ async function chargePaystackAuthorization(
       saved_method: true,
       payment_origin: byoRouting ? 'byo' : 'platform',
       ...(byoRouting && { byo: true, byo_business_id: opts.businessId, provider_connection_id: byoRouting.connectionId }),
+      ...paystackSplitMarker({ gateway: 'paystack', subaccountCode: splitSubaccount, isByo: !!byoRouting }),
       ...(opts.inboundChannelId && { _inbound_channel_id: opts.inboundChannelId }),
       ...(opts.confirmationOrigin && { _confirmation_origin: opts.confirmationOrigin }),
     },

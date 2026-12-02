@@ -26,6 +26,9 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
 import { safeButtons } from './shared/safe-interactive';
 import { isProductAvailable, computeVariantAvailability, getViableAxisValues } from './shared/product-availability';
+import { filterAvailableToday } from '@/lib/products/availability-today';
+import { hasAvailabilityLimit } from '@/lib/products/availability';
+import { pageListRows, isListPageNav, nextListPage, LIST_PAGE_MORE, LIST_PAGE_PREV } from './shared/list-pages';
 
 
 interface OptionGroup {
@@ -129,6 +132,62 @@ async function productGalleryMessages(ctx: FlowContext, shownImageUrl?: string |
   return picked.map(url => ({ type: 'image' as const, imageUrl: url }));
 }
 
+/**
+ * Quantities offered as reply buttons at select_quantity: the minimum and the
+ * two numbers after it (WhatsApp allows 3 reply buttons), never more than the
+ * stock left. Null stock = not tracked = no cap. Empty when nothing can be ordered.
+ */
+export function quantityChoices(minQty: number, available: number | null): number[] {
+  const min = Math.max(1, Math.floor(minQty) || 1);
+  return [min, min + 1, min + 2].filter(n => n <= 9999 && (available === null || n <= available));
+}
+
+type ListRow = { title: string; description?: string; postbackText: string };
+
+/** Row id of "See full menu" on the Today's Menu list. */
+const FULL_MENU_ROW = 'full_menu';
+
+/** "More" / "Previous" rows for a paged list, in the customer's language. */
+function listPageNav(lang: FlowContext['copyLang']): { prev: ListRow; more: ListRow } {
+  return {
+    prev: { title: getFlowCopy(lang, 'nav.previous_page'), description: getFlowCopy(lang, 'nav.previous_desc'), postbackText: LIST_PAGE_PREV },
+    more: { title: getFlowCopy(lang, 'nav.more_options'), description: getFlowCopy(lang, 'nav.more_desc'), postbackText: LIST_PAGE_MORE },
+  };
+}
+
+/**
+ * Rows for the "add more items or checkout" list. Checkout opens every page.
+ * Up to 9 products fit beside it as before; a bigger catalog lists its
+ * categories (several) or pages its products (one), so no list passes
+ * Meta's 10-row limit and every product stays reachable.
+ */
+function addMoreListRows(
+  ctx: FlowContext,
+  products: Array<{ id: string; name: string; price: number; category: string | null; has_variants: boolean | null }>,
+  checkoutItem: ListRow,
+): ListRow[] {
+  const cc = (ctx.business?.country_code || 'NG') as CountryCode;
+  const d = ctx.session.session_data;
+  const productRows = products.map(p => ({
+    title: truncTitle(p.name, 24),
+    description: p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc),
+    postbackText: p.id,
+  }));
+  if (productRows.length <= 9) return [checkoutItem, ...productRows];
+
+  const categoryCounts = new Map<string, number>();
+  for (const p of products) {
+    const cat = p.category || 'Menu';
+    categoryCounts.set(cat, (categoryCounts.get(cat) || 0) + 1);
+  }
+  const rows = categoryCounts.size > 1
+    ? Array.from(categoryCounts, ([cat, n]) => ({ title: truncTitle(cat, 24), description: `${n} item${n !== 1 ? 's' : ''}`, postbackText: `cat:${cat}` }))
+    : productRows;
+  const paged = pageListRows<ListRow>(rows, d._cart_page, { ...listPageNav(ctx.copyLang), fixed: [checkoutItem] });
+  d._cart_page = paged.page;
+  return paged.rows;
+}
+
 export const orderingFlow: FlowDefinition = {
   type: 'ordering',
   steps: [
@@ -147,7 +206,7 @@ export const orderingFlow: FlowDefinition = {
 
         let query = ctx.supabase
           .from('products')
-          .select('id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, image_url, variant_options, min_order_qty')
+          .select('id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, image_url, variant_options, min_order_qty, available_days, available_from, available_until')
           .eq('business_id', ctx.business.id)
           .eq('is_active', true)
           .is('deleted_at', null)
@@ -160,7 +219,9 @@ export const orderingFlow: FlowDefinition = {
           query = query.in('id', matchedIds);
         }
 
-        const { data: rawProducts } = await query;
+        const { data: queriedProducts } = await query;
+        // M555: only items on sale today (business timezone)
+        const rawProducts = await filterAvailableToday(ctx.supabase, ctx.business.id, queriedProducts || [], ctx.business.country_code);
 
         // Build variant availability map for variable products
         const variableProductIds = (rawProducts || []).filter(p => p.has_variants).map(p => p.id);
@@ -195,6 +256,9 @@ export const orderingFlow: FlowDefinition = {
           }
           ctx.session.session_data.cart = [];
           ctx.session.session_data.cart_created_at = Date.now();
+          // A new cart is a new visit: offer Today's Menu again
+          delete ctx.session.session_data._full_menu;
+          delete ctx.session.session_data._today_page;
         }
 
         const cc = (ctx.business.country_code || 'NG') as CountryCode;
@@ -214,6 +278,31 @@ export const orderingFlow: FlowDefinition = {
           return { title: truncTitle(p.name, 24), description: desc, postbackText: p.id };
         };
 
+        // Today's Menu first: when some (not all) of what is on sale today is a
+        // day-limited item (weekly menu, M555), list those first with a
+        // "See full menu" row that opens the usual view below. Shops with no
+        // day-limited item on sale today see exactly the usual view.
+        const d = ctx.session.session_data;
+        const todaysItems = products.filter(hasAvailabilityLimit);
+        if (!d._full_menu && !matchedIds?.length && todaysItems.length > 0 && todaysItems.length < products.length) {
+          const fullMenuRow: ListRow = {
+            title: getFlowCopy(ctx.copyLang, 'ordering.see_full_menu'),
+            description: getFlowCopy(ctx.copyLang, 'ordering.see_full_menu_desc'),
+            postbackText: FULL_MENU_ROW,
+          };
+          const pagedToday = pageListRows<ListRow>(todaysItems.map(formatItem), d._today_page, { ...listPageNav(ctx.copyLang), fixed: [fullMenuRow] });
+          d._today_page = pagedToday.page;
+          d._today_menu_shown = true;
+          return [...cartExpiredNotice, {
+            type: 'list',
+            title: getFlowCopy(ctx.copyLang, 'ordering.todays_menu'),
+            body: fillFlowCopy(ctx.copyLang, 'ordering.todays_menu_body', { businessName: ctx.business.name }),
+            buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.todays_menu_button'),
+            items: pagedToday.rows,
+          }];
+        }
+        delete d._today_menu_shown;
+
         // Group products by category
         const categoryMap = new Map<string, typeof products>();
         for (const p of products) {
@@ -223,54 +312,55 @@ export const orderingFlow: FlowDefinition = {
         }
         const categories = Array.from(categoryMap.entries());
 
-        // Browse-by-category mode: show category list first
-        if (browseByCategory && categories.length > 1) {
+        const nav = listPageNav(ctx.copyLang);
+
+        // Category list first: in browse-by-category mode, and whenever a
+        // multi-category catalog does not fit in one list (Meta: 10 rows total)
+        if (categories.length > 1 && (browseByCategory || products.length > 10)) {
           ctx.session.session_data._category_list = categories.map(([cat, items]) => cat);
+          const paged = pageListRows<ListRow>(categories.map(([cat, items]) => ({
+            title: truncTitle(cat, 24),
+            description: `${items.length} item${items.length !== 1 ? 's' : ''}`,
+            postbackText: `cat:${cat}`,
+          })), ctx.session.session_data._browse_page, nav);
+          ctx.session.session_data._browse_page = paged.page;
           return [...cartExpiredNotice, {
             type: 'list',
             title: getFlowCopy(ctx.copyLang, 'ordering.categories_title'),
             body: fillFlowCopy(ctx.copyLang, 'ordering.welcome_categories', { businessName: ctx.business.name, emoji: '🛍️' }),
             buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.view_categories'),
-            items: categories.slice(0, 10).map(([cat, items]) => ({
-              title: truncTitle(cat, 24),
-              description: `${items.length} item${items.length !== 1 ? 's' : ''}`,
-              postbackText: `cat:${cat}`,
-            })),
+            items: paged.rows,
           }];
         }
 
-        // All-at-once mode: show products with sections
-        const needsSections = categories.length > 1 && products.length > 10;
-
-        if (needsSections) {
-          const sections = categories.slice(0, 10).map(([cat, items]) => ({
-            title: truncTitle(cat, 24),
-            items: items.slice(0, 10).map(formatItem),
-          }));
-
-          return [...cartExpiredNotice, {
-            type: 'list' as const,
-            title: getFlowCopy(ctx.copyLang, 'ordering.our_catalog'),
-            body: fillFlowCopy(ctx.copyLang, 'ordering.welcome', { businessName: ctx.business.name, emoji: '🛍️', noun: getFlowCopy(ctx.copyLang, 'ordering.our_catalog').toLowerCase() }),
-            buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.browse'),
-            items: products.slice(0, 10).map(formatItem),
-            sections,
-          }];
-        }
-
+        // One category (or a catalog that fits): products, paged past 10
+        const paged = pageListRows<ListRow>(products.map(formatItem), ctx.session.session_data._browse_page, nav);
+        ctx.session.session_data._browse_page = paged.page;
         return [...cartExpiredNotice, {
           type: 'list',
           title: getFlowCopy(ctx.copyLang, 'ordering.our_catalog'),
           body: fillFlowCopy(ctx.copyLang, 'ordering.welcome', { businessName: ctx.business.name, emoji: '🛍️', noun: getFlowCopy(ctx.copyLang, 'ordering.our_catalog').toLowerCase() }),
           buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.browse'),
-          items: products.slice(0, 10).map(formatItem),
+          items: paged.rows,
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (isListPageNav(input)) {
+          if (ctx.session.session_data._today_menu_shown) {
+            return { valid: true, data: { _today_page: nextListPage(ctx.session.session_data._today_page, input), _list_page_nav: true } };
+          }
+          return { valid: true, data: { _browse_page: nextListPage(ctx.session.session_data._browse_page, input), _list_page_nav: true } };
+        }
+
+        // "See full menu" on Today's Menu: show the usual view (re-shown via the page-nav route)
+        if (input === FULL_MENU_ROW) {
+          return { valid: true, data: { _full_menu: true, _list_page_nav: true } };
+        }
+
         // Handle category selection in browse-by-category mode
         if (input.startsWith('cat:')) {
           const selectedCat = input.slice(4);
-          return { valid: true, data: { _selected_category: selectedCat } };
+          return { valid: true, data: { _selected_category: selectedCat, _category_page: 0 } };
         }
 
         const { data: product } = await ctx.supabase
@@ -304,6 +394,12 @@ export const orderingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+
+        // "More" / "Previous" — show the other page of this list
+        if (d._list_page_nav) {
+          delete d._list_page_nav;
+          return 'browse_catalog';
+        }
 
         // Smart intent auto-added product to cart → skip to checkout
         if (d._auto_added_to_cart) {
@@ -361,15 +457,21 @@ export const orderingFlow: FlowDefinition = {
         const selectedCat = d._selected_category as string;
         const cc = (ctx.business?.country_code || 'NG') as CountryCode;
 
-        const { data: rawProducts } = await ctx.supabase
+        let catQuery = ctx.supabase
           .from('products')
-          .select('id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants')
+          .select('id, name, price, category, stock_quantity, track_inventory, low_stock_threshold, has_variants, available_days, available_from, available_until')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
-          .eq('category', selectedCat)
-          .is('deleted_at', null)
+          .is('deleted_at', null);
+        // Same grouping as browse_catalog: products with no category are listed under 'Menu'
+        catQuery = selectedCat === 'Menu'
+          ? catQuery.or('category.is.null,category.eq.Menu')
+          : catQuery.eq('category', selectedCat);
+        const { data: queriedCatProducts } = await catQuery
           .order('sort_order')
-          .limit(10);
+          .limit(100);
+        // M555: only items on sale today; every one stays reachable through pages
+        const rawProducts = await filterAvailableToday(ctx.supabase, ctx.business!.id, queriedCatProducts || [], ctx.business?.country_code);
 
         // Variant availability for variable products
         const catVarIds = (rawProducts || []).filter(p => p.has_variants).map(p => p.id);
@@ -399,31 +501,39 @@ export const orderingFlow: FlowDefinition = {
           }];
         }
 
-        const items = [
-          { title: getFlowCopy(ctx.copyLang, 'ordering.back_to_categories'), description: getFlowCopy(ctx.copyLang, 'ordering.browse_other'), postbackText: 'back_to_categories' },
-          ...products.map(p => {
-            let desc = p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc);
-            if (!p.has_variants && p.track_inventory && p.stock_quantity !== null && p.low_stock_threshold && p.stock_quantity <= p.low_stock_threshold) {
-              desc += ` (${p.stock_quantity} left)`;
-            }
-            return { title: truncTitle(p.name, 24), description: desc, postbackText: p.id };
-          }),
-        ];
+        const backRow = { title: getFlowCopy(ctx.copyLang, 'ordering.back_to_categories'), description: getFlowCopy(ctx.copyLang, 'ordering.browse_other'), postbackText: 'back_to_categories' };
+        const paged = pageListRows<ListRow>(products.map(p => {
+          let desc = p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc);
+          if (!p.has_variants && p.track_inventory && p.stock_quantity !== null && p.low_stock_threshold && p.stock_quantity <= p.low_stock_threshold) {
+            desc += ` (${p.stock_quantity} left)`;
+          }
+          return { title: truncTitle(p.name, 24), description: desc, postbackText: p.id };
+        }), d._category_page, { ...listPageNav(ctx.copyLang), fixed: [backRow] });
+        d._category_page = paged.page;
 
         const cart = (d.cart as CartItem[]) || [];
         const cartInfo = cart.length > 0
           ? `\n\n🛒 Cart: ${cart.length} item${cart.length !== 1 ? 's' : ''} — ${formatCurrency(calculateCartTotal(cart), cc)}`
           : '';
 
+        // The list heading already shows the category name, so the message
+        // repeats it only when the heading had to shorten it.
+        const listTitle = truncTitle(selectedCat, 24);
+        const fullName = listTitle === selectedCat ? '' : `*${selectedCat}*`;
+        const bodyLead = [fullName, cartInfo.trim()].filter(Boolean).join('\n\n');
         return [{
           type: 'list',
-          title: truncTitle(selectedCat, 24),
-          body: `*${selectedCat}*${cartInfo}\n\n${getFlowCopy(ctx.copyLang, 'ordering.select_an_item')}`,
+          title: listTitle,
+          body: `${bodyLead ? `${bodyLead}\n\n` : ''}${getFlowCopy(ctx.copyLang, 'ordering.select_an_item')}`,
           buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.view_items'),
-          items: items.slice(0, 10),
+          items: paged.rows,
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        if (isListPageNav(input)) {
+          return { valid: true, data: { _category_page: nextListPage(ctx.session.session_data._category_page, input), _list_page_nav: true } };
+        }
+
         if (input === 'back_to_categories') {
           delete ctx.session.session_data._selected_category;
           return { valid: true, data: { _back_to_categories: true } };
@@ -470,6 +580,12 @@ export const orderingFlow: FlowDefinition = {
 
         if (d._cancel_order) {
           return null;
+        }
+
+        // "More" / "Previous" — show the other page of this category
+        if (d._list_page_nav) {
+          delete d._list_page_nav;
+          return 'browse_category_items';
         }
 
         if (d._back_to_categories) {
@@ -1013,13 +1129,17 @@ export const orderingFlow: FlowDefinition = {
 
         // Send variant image or product image
         const imageUrl = (d.current_variant_image_url as string) || (d.current_product_image_url as string);
-        if (imageUrl) {
+        // Photo once per item: a retry after a mistyped quantity re-sends this
+        // prompt (it has buttons), and must not send the photo again.
+        const imageKey = `${productId}:${variantId || ''}`;
+        if (imageUrl && d._qty_image_shown !== imageKey) {
           messages.push({
             type: 'image',
             imageUrl,
             caption: `${productName}${variantInfo}`,
           });
         }
+        d._qty_image_shown = imageKey;
         messages.push(...await productGalleryMessages(ctx, imageUrl));
 
         const minQty = (d.current_min_order_qty as number) || 1;
@@ -1032,7 +1152,15 @@ export const orderingFlow: FlowDefinition = {
         }
         promptText += '\n\n' + getFlowCopy(ctx.copyLang, 'ordering.how_many');
 
-        messages.push({ type: 'text', text: promptText });
+        // Quick-pick buttons for the three smallest allowed quantities, capped at
+        // what is left in stock. Each button id is the bare number, so a tap
+        // reaches validate() exactly like typing it. Typing any number still works.
+        const choices = quantityChoices(minQty, available);
+        if (choices.length > 0) {
+          messages.push(...safeButtons(promptText, choices.map(n => ({ id: String(n), title: String(n) }))));
+        } else {
+          messages.push({ type: 'text', text: promptText });
+        }
 
         return messages;
       },
@@ -1296,6 +1424,7 @@ export const orderingFlow: FlowDefinition = {
         if (!d.cart_created_at) d.cart_created_at = Date.now();
 
         // Clean up variant + multi-axis + addon session data
+        delete d._qty_image_shown;
         delete d.current_variant_id;
         delete d.current_variant_label;
         delete d.current_product_has_variants;
@@ -1335,14 +1464,16 @@ export const orderingFlow: FlowDefinition = {
         }
 
         // All-at-once mode: show integrated catalog+checkout list
-        const { data: rawProducts } = await ctx.supabase
+        const { data: queriedAaoProducts } = await ctx.supabase
           .from('products')
-          .select('id, name, price, category, has_variants, track_inventory, stock_quantity')
+          .select('id, name, price, category, has_variants, track_inventory, stock_quantity, available_days, available_from, available_until')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
           .is('deleted_at', null)
           .order('sort_order')
           .limit(100);
+        // M555: only items on sale today (business timezone)
+        const rawProducts = await filterAvailableToday(ctx.supabase, ctx.business!.id, queriedAaoProducts || [], ctx.business?.country_code);
 
         const aaoVarIds = (rawProducts || []).filter(p => p.has_variants).map(p => p.id);
         let aaoVarAvail = new Map<string, boolean>();
@@ -1359,48 +1490,10 @@ export const orderingFlow: FlowDefinition = {
         // ACC-008: session_data mutated in-memory; executor persists via CAS
         // Step transition to 'continue_or_checkout' handled by nextAfterPrompt
 
-        // Group by category into sections
-        const catMap = new Map<string, typeof products>();
-        for (const p of products) {
-          const cat = p.category || 'Menu';
-          if (!catMap.has(cat)) catMap.set(cat, []);
-          catMap.get(cat)!.push(p);
-        }
-        const cats = Array.from(catMap.entries());
-        const useSections = cats.length > 1 && products.length > 9;
-
-        const formatProd = (p: typeof products[0]) => ({
-          title: truncTitle(p.name, 24),
-          description: p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc),
-          postbackText: p.id,
-        });
-
-        if (useSections) {
-          const sections = [
-            { title: getFlowCopy(ctx.copyLang, 'ordering.your_order'), items: [checkoutItem] },
-            ...cats.slice(0, 9).map(([cat, items]) => ({
-              title: truncTitle(cat, 24),
-              items: items.slice(0, 10).map(formatProd),
-            })),
-          ];
-
-          return [
-            { type: 'text' as const, text: addedText },
-            {
-              type: 'list' as const,
-              title: getFlowCopy(ctx.copyLang, 'ordering.checkout_confirm'),
-              body: getFlowCopy(ctx.copyLang, 'ordering.add_more_items'),
-              buttonLabel: getFlowCopy(ctx.copyLang, 'nav.view_options'),
-              items: [checkoutItem, ...products.slice(0, 9).map(formatProd)],
-              sections,
-            },
-          ];
-        }
-
-        const listItems = [
-          checkoutItem,
-          ...products.slice(0, 9).map(formatProd),
-        ];
+        // A new item was added: lists start again from their first page
+        delete d._browse_page;
+        delete d._today_page;
+        d._cart_page = 0;
 
         return [
           { type: 'text' as const, text: addedText },
@@ -1409,7 +1502,7 @@ export const orderingFlow: FlowDefinition = {
             title: getFlowCopy(ctx.copyLang, 'ordering.checkout_confirm'),
             body: getFlowCopy(ctx.copyLang, 'ordering.add_more_items'),
             buttonLabel: getFlowCopy(ctx.copyLang, 'nav.view_options'),
-            items: listItems.slice(0, 10),
+            items: addMoreListRows(ctx, products, checkoutItem),
           },
         ];
       },
@@ -1449,14 +1542,16 @@ export const orderingFlow: FlowDefinition = {
         }
 
         // All-at-once mode: product list
-        const { data: rawProducts } = await ctx.supabase
+        const { data: queriedAaoProducts } = await ctx.supabase
           .from('products')
-          .select('id, name, price, category, has_variants, track_inventory, stock_quantity')
+          .select('id, name, price, category, has_variants, track_inventory, stock_quantity, available_days, available_from, available_until')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
           .is('deleted_at', null)
           .order('sort_order')
           .limit(100);
+        // M555: only items on sale today (business timezone)
+        const rawProducts = await filterAvailableToday(ctx.supabase, ctx.business!.id, queriedAaoProducts || [], ctx.business?.country_code);
 
         const cocVarIds = (rawProducts || []).filter(p => p.has_variants).map(p => p.id);
         let cocVarAvail = new Map<string, boolean>();
@@ -1470,59 +1565,12 @@ export const orderingFlow: FlowDefinition = {
 
         const checkoutItem = { title: getFlowCopy(ctx.copyLang, 'ordering.checkout_confirm'), description: fillFlowCopy(ctx.copyLang, 'ordering.total_label', { amount: formatCurrency(total, cc) }).slice(0, 72), postbackText: 'checkout' };
 
-        // Group by category into sections
-        const categoryMap = new Map<string, typeof products>();
-        for (const p of products) {
-          const cat = p.category || 'Menu';
-          if (!categoryMap.has(cat)) categoryMap.set(cat, []);
-          categoryMap.get(cat)!.push(p);
-        }
-
-        const categories = Array.from(categoryMap.entries());
-        const needsSections = categories.length > 1 && products.length > 9;
-
-        if (needsSections) {
-          const sections = [
-            { title: getFlowCopy(ctx.copyLang, 'ordering.your_order'), items: [checkoutItem] },
-            ...categories.slice(0, 9).map(([cat, items]) => ({
-              title: truncTitle(cat, 24),
-              items: items.slice(0, 10).map(p => ({
-                title: truncTitle(p.name, 24),
-                description: p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc),
-                postbackText: p.id,
-              })),
-            })),
-          ];
-
-          return [{
-            type: 'list' as const,
-            title: getFlowCopy(ctx.copyLang, 'ordering.your_cart'),
-            body: `🛒 ${cart.length} item${cart.length !== 1 ? 's' : ''} in cart — ${formatCurrency(total, cc)}\n\n${getFlowCopy(ctx.copyLang, 'ordering.add_more_items')}`,
-            buttonLabel: getFlowCopy(ctx.copyLang, 'nav.view_options'),
-            items: [checkoutItem, ...products.slice(0, 9).map(p => ({
-              title: truncTitle(p.name, 24),
-              description: p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc),
-              postbackText: p.id,
-            }))],
-            sections,
-          }];
-        }
-
-        const listItems = [
-          checkoutItem,
-          ...products.slice(0, 9).map(p => ({
-            title: truncTitle(p.name, 24),
-            description: p.has_variants ? getFlowCopy(ctx.copyLang, 'ordering.multiple_options') : formatCurrency(p.price, cc),
-            postbackText: p.id,
-          })),
-        ];
-
         return [{
           type: 'list',
           title: getFlowCopy(ctx.copyLang, 'ordering.your_cart'),
           body: `🛒 ${cart.length} item${cart.length !== 1 ? 's' : ''} in cart — ${formatCurrency(total, cc)}\n\n${getFlowCopy(ctx.copyLang, 'ordering.add_more_items')}`,
           buttonLabel: getFlowCopy(ctx.copyLang, 'nav.view_options'),
-          items: listItems.slice(0, 10),
+          items: addMoreListRows(ctx, products, checkoutItem),
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
@@ -1530,7 +1578,14 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _action: 'checkout' } };
         }
         if (input === 'browse_more') {
-          return { valid: true, data: { _action: 'browse_more' } };
+          return { valid: true, data: { _action: 'browse_more', _browse_page: 0 } };
+        }
+        if (isListPageNav(input)) {
+          return { valid: true, data: { _action: 'list_page', _cart_page: nextListPage(ctx.session.session_data._cart_page, input) } };
+        }
+        // A category row from a catalog too big for one list
+        if (input.startsWith('cat:')) {
+          return { valid: true, data: { _action: 'category', _selected_category: input.slice(4), _category_page: 0 } };
         }
 
         // Treat as product selection
@@ -1568,6 +1623,8 @@ export const orderingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         if (d._action === 'checkout') return 'apply_promo';
         if (d._action === 'browse_more') return 'browse_catalog';
+        if (d._action === 'list_page') return 'continue_or_checkout';
+        if (d._action === 'category') return 'browse_category_items';
 
         const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
         const quickAdd = meta.ordering_quick_add !== false;
@@ -2116,10 +2173,17 @@ export const orderingFlow: FlowDefinition = {
     {
       id: 'collect_email',
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'ordering.collect_email') }];
+        return [{
+          type: 'buttons',
+          body: getFlowCopy(ctx.copyLang, 'ordering.collect_email'),
+          buttons: [{ id: 'skip_email', title: getFlowCopy(ctx.copyLang, 'booking.skip') }],
+        }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const email = input.trim().toLowerCase();
+        // Email is optional (Owner 2026-11-26): no email is saved and checkout uses the phone.
+        // A skip also drops an email carried from another business's session (reuse refused it).
+        if (email === 'skip' || email === 'skip_email') return { valid: true, data: { customer_email: null, email: null } };
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(email) || isReservedEmailDomain(email)) {
           return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'ordering.invalid_email') };
@@ -2702,6 +2766,7 @@ export const orderingFlow: FlowDefinition = {
             estimatedSubtotal,
             deliveryZoneName: (d.delivery_zone_name as string) || undefined,
             customOrderData: customOrderData || undefined,
+            quoteId: quote?.id,
           }).catch(err => logger.error('[ORDERING] Quote notification error:', err));
         }
 

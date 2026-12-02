@@ -9,6 +9,7 @@ import { notifyOwnerNewPayment } from './shared/notify-owner';
 import { createNotification } from './shared/notifications';
 import { getAuthorization, createPlan as createPaystackPlan, createSubscription as createPaystackSubscription } from '@/lib/payments/paystack-recurring';
 import { createRecurringCheckout } from '@/lib/payments/stripe-recurring';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
 import { getCardToken } from '@/lib/payments/flutterwave-recurring';
 import { checkBankTransferEligibility, createPendingTransfer, formatBankTransferBlock, submitTransferProof, BANK_ONLY_BUTTONS } from './shared/bank-transfer';
 import { awaitTransferProof, bankTransferPaymentPrompt } from './shared/bank-transfer-proof';
@@ -1262,13 +1263,8 @@ export const paymentFlow: FlowDefinition = {
 
           subscriptionCode = checkout.sessionId;
 
-          // For Stripe, send shortened checkout link
-          const appUrl = canonicalPublicOrigin();
-          const shortRef = checkout.sessionId.slice(-12);
-          const shortUrl = `${appUrl}/api/pay?ref=${shortRef}`;
-
           // Save session ID in payments table so /api/pay can resolve it
-          await ctx.supabase.from('payments').insert({
+          const { data: setupPayment, error: setupPaymentError } = await ctx.supabase.from('payments').insert({
             business_id: ctx.business.id,
             booking_id: (d.booking_id as string) || null,
             amount,
@@ -1277,7 +1273,25 @@ export const paymentFlow: FlowDefinition = {
             gateway_reference: checkout.sessionId,
             status: 'pending',
             metadata: { stripe_session_id: checkout.sessionId, type: 'recurring_setup' },
-          });
+          }).select('id').single();
+
+          // Without its row the link cannot open — do not send it or record a subscription.
+          if (setupPaymentError || !setupPayment) {
+            logger.withContext({ op: 'payment.recurring-setup-row', ...safeLogErrorContext(setupPaymentError) })
+              .error('[PAYMENT] Recurring setup payment row not saved');
+            return [{
+              type: 'buttons',
+              body: 'Failed to set up recurring payments. You can try again or cancel.',
+              buttons: [
+                { id: 'retry_recurring', title: 'Try Again' },
+                { id: 'go_back', title: 'Cancel' },
+              ],
+            }];
+          }
+
+          // For Stripe, send shortened checkout link
+          const appUrl = canonicalPublicOrigin();
+          const shortUrl = `${appUrl}/api/pay?ref=${encodePaymentId(setupPayment.id)}`;
 
           await ctx.sender.sendText({
             to: ctx.from,

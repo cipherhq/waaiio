@@ -4,6 +4,7 @@ export { StepFeatures } from './StepFeatures';
 export { StepPlan } from './StepPlan';
 export { StepDetails } from './StepDetails';
 export { StepSuccess } from './StepSuccess';
+export { StepAlerts } from './StepAlerts';
 export type {
   WizardStep,
   AuthSubStep,
