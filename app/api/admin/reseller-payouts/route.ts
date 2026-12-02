@@ -4,6 +4,9 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { consumeStepUpOrPasskeyWaiver, StepUpError } from '@/lib/admin-step-up';
 import { logger } from '@/lib/logger';
 import { logAdminAudit } from '@/lib/admin-audit';
+import {
+  MIXED_CURRENCY_PAYOUT_MESSAGE, UNKNOWN_CURRENCY, feeRowCurrency, sumByCurrency, toCents,
+} from '@/shared/reseller-money';
 
 export const dynamic = 'force-dynamic';
 
@@ -146,7 +149,7 @@ export async function POST(request: NextRequest) {
     // A fee at period_end belongs to the NEXT period, not this one
     const { data: fees, error: feesErr } = await service
       .from('platform_fees')
-      .select('reseller_commission')
+      .select('reseller_commission, payments(currency)')
       .eq('reseller_id', reseller_id)
       .gte('created_at', period_start)
       .lt('created_at', period_end);
@@ -156,7 +159,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to calculate commission' }, { status: 500 });
     }
 
-    const grossCommission = (fees || []).reduce((sum, f) => sum + (f.reseller_commission || 0), 0);
+    // A payout is in one currency (#1108 follow-up). Commission is major units and its
+    // currency is the payment's currency; never add amounts in different currencies, and
+    // never guess a currency. Per-currency payouts need a later migration.
+    const feeRows = fees || [];
+    const byCurrency = sumByCurrency(
+      feeRows.filter(f => toCents(f.reseller_commission) !== 0),
+      feeRowCurrency,
+      f => f.reseller_commission,
+    );
+    const currencies = Object.keys(byCurrency);
+    if (currencies.length > 1 || currencies.includes(UNKNOWN_CURRENCY)) {
+      return NextResponse.json(
+        { error: MIXED_CURRENCY_PAYOUT_MESSAGE, code: 'mixed_currency', currencies },
+        { status: 409 },
+      );
+    }
+    // No commission in the period: nothing to attribute, keep the previous default label.
+    const payoutCurrency = currencies[0] ?? 'USD';
+    const grossCommission = currencies.length === 1 ? byCurrency[payoutCurrency] : 0;
 
     // Determine holdback percentage
     // Default: 10% if reseller created less than 90 days ago, 0% otherwise
@@ -184,7 +205,7 @@ export async function POST(request: NextRequest) {
         holdback,
         deductions: effectiveDeductions,
         net_amount: netAmount,
-        currency: 'USD',
+        currency: payoutCurrency,
         status: 'pending',
         notes: notes || null,
         metadata: {

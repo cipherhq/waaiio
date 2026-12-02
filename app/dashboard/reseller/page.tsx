@@ -6,12 +6,14 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import Link from 'next/link';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
+import { type CurrencyTotals, formatTotals } from '@/shared/reseller-money';
 
 interface ResellerStats {
   total_accounts: number;
   active_accounts: number;
-  revenue_this_month: number;
-  commission_earned: number;
+  // Major units, per currency (#1108 follow-up)
+  revenue_this_month: CurrencyTotals;
+  commission_earned: CurrencyTotals;
   max_sub_accounts: number;
   billing_type: string;
   commission_rate: number;
@@ -59,8 +61,8 @@ export default function ResellerOverviewPage() {
         setStats({
           total_accounts: s?.accounts?.total ?? 0,
           active_accounts: s?.accounts?.active ?? 0,
-          revenue_this_month: s?.revenue?.this_month ?? 0,
-          commission_earned: s?.commission?.total ?? 0,
+          revenue_this_month: s?.revenue?.this_month ?? {},
+          commission_earned: s?.commission?.total ?? {},
           max_sub_accounts: s?.reseller?.max_sub_accounts ?? 50,
           billing_type: s?.reseller?.billing_type ?? 'per_seat',
           commission_rate: s?.reseller?.commission_percentage ?? 0,
@@ -120,15 +122,11 @@ export default function ResellerOverviewPage() {
     );
   }
 
-  function formatCurrency(amount: number) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount / 100);
-  }
-
   function formatCategory(cat: string) {
     return cat.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
   }
 
-  const statCards = [
+  const statCards: { label: string; value: number | CurrencyTotals; format: 'number' | 'currency'; color: string; icon: string }[] = [
     {
       label: 'Total Accounts',
       value: stats?.total_accounts ?? 0,
@@ -145,14 +143,14 @@ export default function ResellerOverviewPage() {
     },
     {
       label: 'Revenue This Month',
-      value: stats?.revenue_this_month ?? 0,
+      value: stats?.revenue_this_month ?? {},
       format: 'currency' as const,
       color: 'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400',
       icon: 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
     },
     {
       label: 'Commission Earned',
-      value: stats?.commission_earned ?? 0,
+      value: stats?.commission_earned ?? {},
       format: 'currency' as const,
       color: 'bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400',
       icon: 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z',
@@ -204,7 +202,7 @@ export default function ResellerOverviewPage() {
               </svg>
             </div>
             <p className="mt-3 text-2xl font-bold text-gray-900 dark:text-gray-100">
-              {card.format === 'currency' ? formatCurrency(card.value) : card.value}
+              {typeof card.value === 'number' ? card.value : formatTotals(card.value)}
             </p>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{card.label}</p>
           </div>
