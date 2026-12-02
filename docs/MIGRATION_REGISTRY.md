@@ -557,6 +557,13 @@ Reserved by the coordinator 2026-11-30 (566 belongs to #1218). Own-number plan r
 | 568 | own_number_step_up | claude/own-number-s7b | Reserved; not applied |
 
 Reserved by the coordinator 2026-12-01; checked again 2026-12-02 against main through M567 (7d22c26f1), every remote branch (no other 568 or 569 file) and open PRs (#1238 uses 570). Own-number plan r5 with Owner amendment 1 (2026-12-01), slice S7b. Adds `public.own_number_step_ups` (RLS on, no policy, no right for any app role, service_role included), two private helpers with no app role (`private.own_number_step_up_state`, `private.own_number_step_up_consume`) and three SECURITY DEFINER functions with `search_path = ''` and EXECUTE for service_role only (`public.own_number_step_up_start`, `_sent`, `_confirm`). Nothing existing is changed; nothing calls `consume` until slice S7. No payment, fee, payout or charging change. Must apply after M565. Rollback: `docs/ops/568-own-number-step-up-rollback.sql`, before the M565 one. Applying it to staging or production needs separate Owner approval, staging first.
+### Reservation — proof by a message before an own number is changed
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 569 | number_change_proof | claude/own-number-s8 | Reserved; not applied |
+
+Reserved by the coordinator 2026-12-01; checked again 2026-12-02 against main through M568 (f0fbcfc78, #1242), every remote branch (no other 569 file) and open PRs (#1238 uses 570). Own-number plan r5 section 6.3 with Owner amendment 1 points 30-32, slice S8. Adds `private.number_change_open` (no app role) and three SECURITY DEFINER functions with `search_path = ''` and EXECUTE for service_role only (`public.number_change_message_seen`, `public.number_change_ready`, `public.number_change_returns`). No table, column, policy or grant is changed, and no existing function; the only write is `own_number_attempts.inbound_seen_at` (M565). Does not need M568. Must apply after M565. Rollback: `docs/ops/569-number-change-proof-rollback.sql`, before the M565 one. Applying it to staging or production needs separate Owner approval, staging first.
 
 ### Reservation — refund settlement line
 

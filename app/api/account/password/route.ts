@@ -10,6 +10,7 @@ import { recheckPassword } from '@/lib/auth/password-recheck';
 import { PASSWORD_MIN_LENGTH, newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
 import { signinRouteReady } from '@/lib/auth/signin-config';
 import { NEW_PHONE_ONLY_USE_CODE } from '@/lib/auth/two-step-messages';
+import { phoneConfirmedBeforeSignIn } from '@/lib/auth/phone-confirmed-before-signin';
 
 /**
  * POST /api/account/password — change the signed-in user's password.
@@ -58,8 +59,10 @@ export async function POST(request: NextRequest) {
     if (typeof challengeId !== 'string' || challengeId.length === 0) {
       return NextResponse.json({ error: 'Please request a new code.' }, { status: 400 });
     }
+    // The phone must have been confirmed before this session signed in;
+    // otherwise the current password is needed.
     const digits = (user.phone || '').replace(/\D/g, '');
-    if (!digits || !user.phone_confirmed_at) {
+    if (!digits || !(await phoneConfirmedBeforeSignIn(supabase, user))) {
       return NextResponse.json({ error: 'Your account has no confirmed WhatsApp number. Use your current password instead.' }, { status: 400 });
     }
     const result = await verifyPhoneOtp(`+${digits}`, otpCode.trim(), challengeId);
