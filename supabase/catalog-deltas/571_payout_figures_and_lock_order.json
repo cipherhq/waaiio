@@ -1058,6 +1058,111 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "p_payout_id uuid, p_claim_token uuid, p_gateway_transfer_code text",
+    "body_sha256": "9ea76414ade7089dd905c61307d502f54288c420958a17bd072ab9b8584ec793",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(submitted_id uuid)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fe653ea2f631714bfbca41cb3be9ba879c003312eb66b7012b248fcee8281d69",
+   "identity": "function:public.mark_payout_provider_submitted(p_payout_id uuid, p_claim_token uuid, p_gateway_transfer_code text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_claim_token uuid",
+    "body_sha256": "df4994e8937855cfecb63e4fe7917f3c69a66d90ad33a2ddfaf5e1107f16655d",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(review_id uuid)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d94c116cc1248f8d78b8c0e67a7733f9f637f3ed4e88af14f557b639f48a2bc2",
+   "identity": "function:public.mark_payout_review_required(p_payout_id uuid, p_claim_token uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_claim_token uuid",
+    "body_sha256": "de7c61837dcb1052d08ffffb1a0ace5914fbc77da96ba420eab519d67c6b8520",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(failed_id uuid)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a45a013e585b164b1e033cccec41ce9ba6286635962be4e2084df065f6ca5c7a",
+   "identity": "function:public.mark_payout_transfer_failed(p_payout_id uuid, p_claim_token uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_payout_id uuid, p_reason text",
     "body_sha256": "9211be4bdc975a1e72b3db6e4c71e58b946092ca6176de2658b8cdcb3045a636",
     "config": [
@@ -1328,7 +1433,7 @@
   }
  ],
  "migration": "571_payout_figures_and_lock_order.sql",
- "migration_sha256": "be186387e85ee8fd5231bfdc823c16c656bc8e06331643915809ad9d525fb965",
+ "migration_sha256": "cf6cf78e854b7fb40bfc83e14e42844b9dc787d4220ab8aada4f7770998080a1",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

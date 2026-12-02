@@ -146,12 +146,15 @@ describe('AT-25b catalog for M571', () => {
       has_schema_privilege('authenticated', 'private', 'USAGE') AS authenticated`)).toEqual({ service: true, anon: false, authenticated: false });
   });
 
-  it('restated functions keep kind, security, search_path, owner and grants (DB-002, DB-001, DB-006); bodies as in the delta, not the M501/M355 pins', async () => {
+  it('restated functions keep kind, security, search_path, owner and grants (DB-002, DB-001, DB-006); bodies as in the delta, not the M292/M355/M501 pins', async () => {
     const restated: [string, boolean, string[], string][] = [
       ['public.claim_refund_dispatch(uuid,uuid)', true, ['search_path=""'], 'a8e9515b536ae964af521c447bbfffed5419f49ac948efca2635deca799107df'],
       ['public.claim_payout_for_transfer(uuid,text,uuid)', true, ['search_path=public, extensions'], 'd2efb99ccc55749cf22e653fc1887fc10c559605a8728cfbdb5c1338c2d54cc9'],
       ['public.confirm_manual_settlement(uuid,text,boolean,uuid)', true, ['search_path=public, extensions'], '6c7f7a3031bdaf66516c414a964b108e3e938b95bd9709aea9509b3fff7b212b'],
       ['public.reject_payout_and_release_adjustments(uuid,text)', false, ['search_path=public, pg_temp'], '1f97fddb1a7f59656bc3f045c3d6a235bd4f596d589c407cfd30663e346baa77'],
+      ['public.mark_payout_provider_submitted(uuid,uuid,text)', true, ['search_path=public'], '955c46d8655af71c4b3ae61652859f82746c787a269540b3a2e53b8005e5cefb'],
+      ['public.mark_payout_transfer_failed(uuid,uuid)', true, ['search_path=public'], 'f804254a89143991b28a12263505385dc48776cdcedce4b7be35c8f73f171463'],
+      ['public.mark_payout_review_required(uuid,uuid)', true, ['search_path=public'], 'd91dccc3dc1200a0a61b66f28e2f4e672de9a7ce75c8f0ac06a9b92cc49cf22b'],
     ];
     for (const [sig, definer, config, oldPin] of restated) {
       const f = await one(FN, [sig]);

@@ -4,13 +4,17 @@
  * catalog oracle's database). Grows in later steps (outside refunds, reject
  * with a choice, release of withheld money).
  *
- * AT-16a, two sessions as service_role: a refund being sent (which may stop
- * payouts) against payout claim, the 2-argument reject, confirm, manual
- * approve, release from hold, the Paystack and Stripe transfer status changes
- * and the three claim-token marks, in both orders. The second session must
- * wait on the shop lock itself (an advisory lock, before any row), there is
- * never a deadlock (40P01), no stale amount is sent, and a refusal keeps the
- * stop. Then each new writer on its own.
+ * AT-16a, two sessions as service_role, each pair in both orders:
+ *  - a refund being sent (which may stop payouts) against payout claim, the
+ *    2-argument reject, confirm, manual approve, release from hold, the
+ *    Paystack and Stripe transfer status changes and the three claim-token
+ *    marks;
+ *  - the claim-token mark that stores the transfer code against claim and
+ *    against the Paystack status change, on the same payout being sent.
+ * In each race the second session waits on the shop lock itself (an advisory
+ * lock, taken before any payout row), no race here ends in a deadlock (40P01),
+ * no stale amount is sent, a refusal keeps the stop, and the transfer code is
+ * kept whenever the mark changed the row. Then each new writer on its own.
  *
  * Fails, never skips, without a disposable local database.
  */
@@ -201,6 +205,33 @@ describe('AT-16a two sessions: a refund being sent against every payout writer, 
       noDeadlock(r.a, r.b);
     }
   });
+});
+
+describe('AT-16a two sessions: the claim-token mark against shop-first writers on the same payout being sent, both orders', () => {
+  const MARK = (w: { payout: string; token: string | null }): [string, unknown[]] =>
+    [`SELECT submitted_id FROM public.mark_payout_provider_submitted($1, $2, 'TRF_KEEP')`, [w.payout, w.token]];
+  const transferCode = async (id: string) => (await q('SELECT gateway_transfer_code AS c, status FROM public.business_payouts WHERE id = $1', [id]))[0];
+  const writers: [string, (payout: string) => [string, unknown[]]][] = [
+    ['claim', payout => [`SELECT * FROM public.claim_payout_for_transfer($1, 'paystack_transfer', NULL)`, [payout]]],
+    ['Paystack transfer success', payout => [`SELECT public.svc_apply_paystack_transfer_status($1, 'transfer.success') AS r`, [payout]]],
+  ];
+  for (const [name, writer] of writers) {
+    it(`mark against ${name}: either order, the second waits on the shop lock, no deadlock, the transfer code is kept when the mark changed the row`, async () => {
+      for (const markFirst of [true, false]) {
+        const w = await world({ status: 'processing', method: 'paystack_transfer', token: true });
+        const r = markFirst ? await race(MARK(w), writer(w.payout)) : await race(writer(w.payout), MARK(w));
+        noDeadlock(r.a, r.b);
+        expect(r.a.ok && r.b.ok).toBe(true);
+        expect(r.waitedOn).toBe('advisory');
+        const mark = (markFirst ? r.a : r.b) as { ok: true; rows: Record<string, unknown>[] };
+        const after = await transferCode(w.payout);
+        if (mark.rows.length === 1) expect(after.c).toBe('TRF_KEEP');
+        // Marked first, the code is stored; a claim never takes a payout being sent, a success marks it paid.
+        if (markFirst) expect(mark.rows).toHaveLength(1);
+        expect(after.status).toBe(name === 'claim' ? 'processing' : 'paid');
+      }
+    });
+  }
 });
 
 describe('S6 writers on their own (service_role through the svc_ wrappers)', () => {

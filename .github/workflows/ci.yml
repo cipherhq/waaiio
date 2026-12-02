@@ -4983,7 +4983,7 @@ jobs:
           test -f lib/__tests__/payout-lock-order.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_lock_order_test
           npx vitest run lib/__tests__/payout-lock-order.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-lock-order.json
-          node -e "const r=require('./payout-lock-order.json');if(r.numTotalTests!==14||r.numPassedTests!==14||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 14 passed, 0 skipped');process.exit(1)}console.log('Payout lock order: 14 passed, 0 skipped')"
+          node -e "const r=require('./payout-lock-order.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Payout lock order: 16 passed, 0 skipped')"
       - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

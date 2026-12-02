@@ -39,6 +39,8 @@
 -- owner-rights function; the public function stays an invoker wrapper), and
 -- new functions for manual approve, release from hold, and the Paystack and
 -- Stripe transfer status changes, each behind a public.svc_* invoker wrapper.
+-- The three claim-token marks (provider submitted, transfer failed, review
+-- required) are restated to take the same lock before their row update.
 -- Claim, approve and release compare the payout with owed now without it,
 -- inside the lock: too much stops it (claim then returns no row); confirm
 -- refuses with payout_exceeds_owed_now.
@@ -342,7 +344,13 @@ BEGIN
       ('public.confirm_manual_settlement(uuid,text,boolean,uuid)',
        '6c7f7a3031bdaf66516c414a964b108e3e938b95bd9709aea9509b3fff7b212b', 'd095e0ca41bddf791a32a8b80cd498b1'),
       ('public.reject_payout_and_release_adjustments(uuid,text)',
-       '1f97fddb1a7f59656bc3f045c3d6a235bd4f596d589c407cfd30663e346baa77', '2b47c48f89a351162652f2d8314176b7')
+       '1f97fddb1a7f59656bc3f045c3d6a235bd4f596d589c407cfd30663e346baa77', '2b47c48f89a351162652f2d8314176b7'),
+      ('public.mark_payout_provider_submitted(uuid,uuid,text)',
+       '955c46d8655af71c4b3ae61652859f82746c787a269540b3a2e53b8005e5cefb', 'ef1042f7ff55d788e8dc88d8d2f14abb'),
+      ('public.mark_payout_transfer_failed(uuid,uuid)',
+       'f804254a89143991b28a12263505385dc48776cdcedce4b7be35c8f73f171463', '822dc1539751804fe7bc4d2d2f8f73e9'),
+      ('public.mark_payout_review_required(uuid,uuid)',
+       'd91dccc3dc1200a0a61b66f28e2f4e672de9a7ce75c8f0ac06a9b92cc49cf22b', 'd0d3826c2fb6f283b63bbc22cc8b9662')
     ) AS t(sig, body_sha, def_md5) LOOP
     IF to_regprocedure(v.sig) IS NULL THEN RAISE EXCEPTION 'M571: % is missing', v.sig; END IF;
     CONTINUE WHEN (SELECT prosrc LIKE '%M571: shop lock first%' FROM pg_proc WHERE oid = to_regprocedure(v.sig));
@@ -359,7 +367,10 @@ SELECT p.oid::regprocedure::text AS sig, p.prokind, p.prosecdef, p.proconfig, p.
 FROM pg_proc p WHERE p.oid IN ('public.claim_refund_dispatch(uuid,uuid)'::regprocedure,
                                'public.claim_payout_for_transfer(uuid,text,uuid)'::regprocedure,
                                'public.confirm_manual_settlement(uuid,text,boolean,uuid)'::regprocedure,
-                               'public.reject_payout_and_release_adjustments(uuid,text)'::regprocedure);
+                               'public.reject_payout_and_release_adjustments(uuid,text)'::regprocedure,
+                               'public.mark_payout_provider_submitted(uuid,uuid,text)'::regprocedure,
+                               'public.mark_payout_transfer_failed(uuid,uuid)'::regprocedure,
+                               'public.mark_payout_review_required(uuid,uuid)'::regprocedure);
 
 -- ── 5. claim_refund_dispatch: shop lock first, stop at sending ──
 CREATE OR REPLACE FUNCTION public.claim_refund_dispatch(p_refund_id uuid, p_recovery_token uuid DEFAULT NULL::uuid)
@@ -727,6 +738,90 @@ BEGIN
 END;
 $function$;
 
+-- ── 8b. Claim-token marks: shop lock first (bodies otherwise unchanged) ──
+CREATE OR REPLACE FUNCTION public.mark_payout_provider_submitted(p_payout_id uuid, p_claim_token uuid, p_gateway_transfer_code text)
+ RETURNS TABLE(submitted_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_business uuid;
+BEGIN
+  IF p_gateway_transfer_code IS NULL OR p_gateway_transfer_code = '' THEN
+    RAISE EXCEPTION 'gateway_transfer_code is required'
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+
+  -- M571: shop lock first, before the payout row (one lock order).
+  SELECT bp.business_id INTO v_business FROM business_payouts bp WHERE bp.id = p_payout_id;
+  IF FOUND THEN
+    PERFORM pg_advisory_xact_lock(hashtext('payout_settle:' || v_business::text));
+  END IF;
+
+  RETURN QUERY
+  UPDATE business_payouts
+  SET
+    gateway_transfer_code = p_gateway_transfer_code,
+    updated_at = NOW()
+  WHERE id = p_payout_id
+    AND claim_token = p_claim_token
+    AND status = 'processing'
+  RETURNING id AS submitted_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.mark_payout_transfer_failed(p_payout_id uuid, p_claim_token uuid)
+ RETURNS TABLE(failed_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_business uuid;
+BEGIN
+  -- M571: shop lock first, before the payout row (one lock order).
+  SELECT bp.business_id INTO v_business FROM business_payouts bp WHERE bp.id = p_payout_id;
+  IF FOUND THEN
+    PERFORM pg_advisory_xact_lock(hashtext('payout_settle:' || v_business::text));
+  END IF;
+
+  RETURN QUERY
+  UPDATE business_payouts
+  SET
+    status = 'failed',
+    updated_at = NOW()
+  WHERE id = p_payout_id
+    AND claim_token = p_claim_token
+    AND status = 'processing'
+  RETURNING id AS failed_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.mark_payout_review_required(p_payout_id uuid, p_claim_token uuid)
+ RETURNS TABLE(review_id uuid)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE v_business uuid;
+BEGIN
+  -- M571: shop lock first, before the payout row (one lock order).
+  SELECT bp.business_id INTO v_business FROM business_payouts bp WHERE bp.id = p_payout_id;
+  IF FOUND THEN
+    PERFORM pg_advisory_xact_lock(hashtext('payout_settle:' || v_business::text));
+  END IF;
+
+  RETURN QUERY
+  UPDATE business_payouts
+  SET
+    status = 'review_required',
+    updated_at = NOW()
+  WHERE id = p_payout_id
+    AND claim_token = p_claim_token
+    AND status = 'processing'
+  RETURNING id AS review_id;
+END;
+$function$;
+
 -- ── 9. New payout writers, shop lock first ──
 CREATE OR REPLACE FUNCTION private.approve_manual_payout(p_payout_id uuid, p_admin_id uuid, p_reference text DEFAULT NULL, p_notes text DEFAULT NULL)
  RETURNS jsonb
@@ -897,7 +992,9 @@ GRANT EXECUTE ON FUNCTION public.svc_payout_figures(uuid,text,uuid), public.svc_
   public.svc_apply_stripe_transfer_status(uuid,bigint,bigint,boolean) TO service_role;
 -- Restated functions keep their grants (checked below).
 REVOKE ALL ON FUNCTION public.claim_refund_dispatch(uuid,uuid), public.claim_payout_for_transfer(uuid,text,uuid),
-  public.confirm_manual_settlement(uuid,text,boolean,uuid), public.reject_payout_and_release_adjustments(uuid,text)
+  public.confirm_manual_settlement(uuid,text,boolean,uuid), public.reject_payout_and_release_adjustments(uuid,text),
+  public.mark_payout_provider_submitted(uuid,uuid,text), public.mark_payout_transfer_failed(uuid,uuid),
+  public.mark_payout_review_required(uuid,uuid)
   FROM PUBLIC, anon, authenticated;
 
 -- ── 11. Attributes of the restated functions (DB-002) ──
@@ -920,7 +1017,9 @@ DO $m571_verify$
 DECLARE v_sig text; v_role text;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY['public.claim_refund_dispatch(uuid,uuid)', 'public.claim_payout_for_transfer(uuid,text,uuid)',
-      'public.confirm_manual_settlement(uuid,text,boolean,uuid)', 'public.reject_payout_and_release_adjustments(uuid,text)'] LOOP
+      'public.confirm_manual_settlement(uuid,text,boolean,uuid)', 'public.reject_payout_and_release_adjustments(uuid,text)',
+      'public.mark_payout_provider_submitted(uuid,uuid,text)', 'public.mark_payout_transfer_failed(uuid,uuid)',
+      'public.mark_payout_review_required(uuid,uuid)'] LOOP
     IF NOT (SELECT prosrc LIKE '%M571: shop lock first%' FROM pg_proc WHERE oid = v_sig::regprocedure) THEN
       RAISE EXCEPTION 'M571 verify: % not restated', v_sig;
     END IF;
