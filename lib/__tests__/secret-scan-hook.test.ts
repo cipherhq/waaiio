@@ -490,3 +490,55 @@ describe('pre-commit hook: a scan that does not finish blocks the commit', { tim
     expect(readFileSync(HOOK, 'utf-8')).not.toContain('no-verify');
   });
 });
+
+describe('pre-commit hook: a merge commit made after resolving a conflict', { timeout: 60_000 }, () => {
+  /** Two branches change the same line of old.txt; stops with the conflict open (the way `git merge` leaves it). */
+  function conflict() {
+    git('checkout', '-q', '-b', 'side');
+    put('old.txt', 'one\nSIDE\nthree\nfour\nfive\nsix\nseven\neight\n');
+    put('side.txt', 'only on the side\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'side', '--no-verify');
+    git('checkout', '-q', '-');
+    put('old.txt', 'one\nMAIN\nthree\nfour\nfive\nsix\nseven\neight\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'main', '--no-verify');
+    expect(() => git('merge', '-q', '--no-verify', 'side')).toThrow();
+  }
+  const mergeCommit = () => {
+    git('add', '-A');
+    const r = spawnSync('git', ['commit', '-q', '--no-edit'], { cwd: repo, env: ENV, encoding: 'utf-8' });
+    return { ok: r.status === 0, out: r.stdout + r.stderr };
+  };
+
+  it('is read and let through without a match', () => {
+    conflict();
+    put('old.txt', 'one\nBOTH\nthree\nfour\nfive\nsix\nseven\neight\n');
+    expectClean(mergeCommit());
+    expect(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')).toHaveLength(3);
+  });
+
+  it('is blocked when the resolution adds a match', () => {
+    conflict();
+    put('old.txt', `one\n${FAKE}\nthree\nfour\nfive\nsix\nseven\neight\n`);
+    const r = mergeCommit();
+    expectFound(r, 'old.txt');
+    expect(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')).toHaveLength(2);
+  });
+
+  it('is blocked when the scan does not finish', () => {
+    conflict();
+    put(FILTER, 'throw new Error("x")\n');
+    put('old.txt', 'one\nBOTH\nthree\nfour\nfive\nsix\nseven\neight\n');
+    const r = mergeCommit();
+    expect(r.out).toContain('secret scan did not finish');
+    expect(r.ok).toBe(false);
+    expect(git('rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')).toHaveLength(2);
+  });
+
+  it('is read through a backslash in the text, as `sh` echo would break it', () => {
+    conflict();
+    put('old.txt', 'one\nconst s = "a\\nb\\\\c\\t";\nthree\nfour\nfive\nsix\nseven\neight\n');
+    expectClean(mergeCommit());
+  });
+});
