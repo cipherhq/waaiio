@@ -41,7 +41,7 @@ export function fetchStub() {
 
 /**
  * Supabase's hosted default privileges on tables that the replay creates before
- * the oracle switches them on (production has them). Where M570 to M572 are
+ * the oracle switches them on (production has them). Where M570 to M573 are
  * installed, their grant changes are applied again afterwards, as production
  * applies them on top of the hosted grants.
  */
@@ -64,7 +64,8 @@ export async function hostedGrants(pool: pg.Pool) {
     await pool.query(`DO $g$ DECLARE v text; BEGIN
       SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO v FROM pg_attribute
        WHERE attrelid = 'public.business_payouts'::regclass AND attnum > 0 AND NOT attisdropped
-         AND attname NOT IN ('stopped_by_refund_id', 'hold_reason', 'stopped_by_outside_event_id', 'one_sum', 'decision_step_up_id');
+         AND attname NOT IN ('stopped_by_refund_id', 'hold_reason', 'stopped_by_outside_event_id', 'one_sum', 'decision_step_up_id',
+                             'withheld_at', 'withheld_by', 'released_at', 'released_by');
       REVOKE UPDATE ON public.business_payouts FROM service_role;
       EXECUTE format('GRANT UPDATE (%s) ON public.business_payouts TO service_role', v);
     END $g$;`);
@@ -74,6 +75,20 @@ export async function hostedGrants(pool: pg.Pool) {
   if (m572.present) {
     await pool.query(`REVOKE ALL ON public.outside_refund_events FROM PUBLIC, anon, authenticated, service_role;
       GRANT SELECT ON public.outside_refund_events TO service_role;`);
+  }
+  // M573: refund approval columns, write-offs, approvers and email marks are written only by functions.
+  const [m573] = (await pool.query(`SELECT to_regclass('public.debt_write_offs') IS NOT NULL AS present`)).rows;
+  if (m573.present) {
+    await pool.query(`REVOKE ALL ON public.platform_owner_approvers, public.debt_write_offs, public.payout_email_marks
+        FROM PUBLIC, anon, authenticated, service_role;
+      GRANT SELECT ON public.platform_owner_approvers, public.debt_write_offs, public.payout_email_marks TO service_role;
+      DO $g$ DECLARE v text; BEGIN
+        SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO v FROM pg_attribute
+         WHERE attrelid = 'public.refunds'::regclass AND attnum > 0 AND NOT attisdropped
+           AND attname NOT IN ('approved_at', 'approved_by', 'decision_step_up_id');
+        REVOKE INSERT, UPDATE ON public.refunds FROM service_role;
+        EXECUTE format('GRANT INSERT (%s), UPDATE (%s) ON public.refunds TO service_role', v, v);
+      END $g$;`);
   }
 }
 

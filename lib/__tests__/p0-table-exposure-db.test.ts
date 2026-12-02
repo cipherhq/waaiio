@@ -469,6 +469,28 @@ describe('P0: Real PostgreSQL authorization tests', () => {
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).toMatch(/permission denied/);
   });
+
+  // ─── M573: write-offs, Owner approvers and email marks (full schema only) ───
+
+  it('23. debt_write_offs, platform_owner_approvers, payout_email_marks: anon and authenticated have no privilege; RLS on with no policy', () => {
+    if (!isFullSchema) return;
+    for (const table of ['debt_write_offs', 'platform_owner_approvers', 'payout_email_marks']) {
+      for (const role of ['anon', 'authenticated']) for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) {
+        expect(runSQL(`SELECT has_table_privilege('${role}', 'public.${table}', '${p}');`).stdout, `${table} ${role} ${p}`).toBe('f');
+      }
+      expect(runSQL(`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.${table}'::regclass;`).stdout, table).toBe('t');
+      expect(runSQL(`SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = '${table}';`).stdout, table).toBe('0');
+    }
+  });
+
+  it('24. debt_write_offs, platform_owner_approvers, payout_email_marks: anon cannot read rows', () => {
+    if (!isFullSchema) return;
+    for (const table of ['debt_write_offs', 'platform_owner_approvers', 'payout_email_marks']) {
+      const result = runSQL(`SELECT count(*) FROM public.${table};`, 'anon');
+      expect(result.exitCode, table).not.toBe(0);
+      expect(result.stderr, table).toMatch(/permission denied/);
+    }
+  });
 });
 
 } // end of if (dbUrl)

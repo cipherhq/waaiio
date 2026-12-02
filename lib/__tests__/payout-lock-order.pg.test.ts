@@ -23,6 +23,13 @@
  * waits only on the event row (it takes no shop lock); the shop-first
  * functions wait on the shop lock; each outcome is the one the order allows.
  *
+ * AT-16c (M573), each pair in both orders: the reject with a choice
+ * (withhold) and the release of withheld money, each against a refund being
+ * sent through the gated claim on the same shop; and the approval of a
+ * waiting refund against its own gated claim. The second session waits on the
+ * shop lock, no race ends in a deadlock, and each outcome is the one the order
+ * allows.
+ *
  * Fails, never skips, without a disposable local database.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -449,6 +456,73 @@ describe('AT-16b two sessions: outside refund events (M572)', () => {
       expect({ other, ownerFirst, a: r.a.ok, b: r.b.ok }).toEqual({ other, ownerFirst, a: true, b: true });
       expect(r.waitedOn).toBe('advisory');
       expect(await state(tax)).toBe('recorded');
+    }
+  });
+});
+
+describe('AT-16c two sessions: reject with a choice, release of withheld money and approval (M573)', () => {
+  const SESSION = 'session-16c';
+  const GATED = (refund: string): [string, unknown[]] => ['SELECT claimed, awaiting_approval FROM public.claim_refund_dispatch($1, NULL, true)', [refund]];
+  const WITHHOLD = (payout: string): [string, unknown[]] => ['SELECT public.svc_reject_payout_choice($1, $2, true, $3) AS r', [payout, 'Fraud check', owner]];
+  const grant = async (action: string, target: string, params: Record<string, unknown>) =>
+    (await q(`INSERT INTO public.admin_step_up_authorizations (admin_user_id, session_id, action_type, target_id, params_hash, verified_at, expires_at)
+      VALUES ($1, $2, $3, $4, $5, now(), now() + interval '5 minutes') RETURNING id`, [owner, SESSION, action, target, hashOperationParams(params)]))[0].id as string;
+  const RELEASE = (payout: string, su: string): [string, unknown[]] => ['SELECT public.svc_release_withheld_payout($1, $2, $3, $4) AS r', [payout, owner, SESSION, su]];
+  const refundStatus = async (id: string) => (await q('SELECT status FROM public.refunds WHERE id = $1', [id]))[0].status;
+  const payoutState = async (id: string) => (await q(`SELECT status, withheld_at IS NOT NULL AS withheld, released_at IS NOT NULL AS released,
+    stopped_by_refund_id FROM public.business_payouts WHERE id = $1`, [id]))[0];
+
+  it('withhold against a refund being sent: refund first stops the payout and withhold is refused; withhold first, the refund waits for approval', async () => {
+    const w = await world({ status: 'pending' });
+    const r1 = await race(GATED(w.refund), WITHHOLD(w.payout));
+    expect(r1.waitedOn).toBe('advisory');
+    expect(r1.a).toEqual({ ok: true, rows: [{ claimed: true, awaiting_approval: false }] });
+    expect(r1.b.ok ? 'ok' : r1.b.message).toMatch(/ineligible_status: rejected/);
+    expect(await payoutState(w.payout)).toEqual({ status: 'rejected', withheld: false, released: false, stopped_by_refund_id: w.refund });
+
+    const v = await world({ status: 'pending' });
+    const r2 = await race(WITHHOLD(v.payout), GATED(v.refund));
+    expect(r2.waitedOn).toBe('advisory');
+    expect(r2.a.ok).toBe(true);
+    expect(r2.b).toEqual({ ok: true, rows: [{ claimed: false, awaiting_approval: true }] });
+    expect(await payoutState(v.payout)).toEqual({ status: 'rejected', withheld: true, released: false, stopped_by_refund_id: null });
+    expect(await refundStatus(v.refund)).toBe('awaiting_approval');
+    noDeadlock(r1.a, r1.b, r2.a, r2.b);
+  });
+
+  it('release against a refund being sent: release first, the refund goes (fee only); refund first, it waits and the release then succeeds', async () => {
+    const w = await world({ status: 'pending' });
+    await q('SELECT public.svc_reject_payout_choice($1, $2, true, $3)', [w.payout, 'Fraud check', owner]);
+    const r1 = await race(RELEASE(w.payout, await grant('payout_release_withheld', w.payout, { amount: '95400.00' })), GATED(w.refund));
+    expect(r1.waitedOn).toBe('advisory');
+    expect(r1.a.ok).toBe(true);
+    expect(r1.b).toEqual({ ok: true, rows: [{ claimed: true, awaiting_approval: false }] });
+
+    const v = await world({ status: 'pending' });
+    await q('SELECT public.svc_reject_payout_choice($1, $2, true, $3)', [v.payout, 'Fraud check', owner]);
+    const r2 = await race(GATED(v.refund), RELEASE(v.payout, await grant('payout_release_withheld', v.payout, { amount: '95400.00' })));
+    expect(r2.waitedOn).toBe('advisory');
+    expect(r2.a).toEqual({ ok: true, rows: [{ claimed: false, awaiting_approval: true }] });
+    expect(r2.b.ok).toBe(true);
+    expect(await payoutState(v.payout)).toMatchObject({ withheld: true, released: true });
+    noDeadlock(r1.a, r1.b, r2.a, r2.b);
+  });
+
+  it('approval against the waiting refund\'s own gated claim: approve first, the claim sends it; claim first, nothing is sent and the approval succeeds', async () => {
+    for (const approveFirst of [true, false]) {
+      const w = await world({ status: 'paid', method: 'manual_bank' });
+      expect((await q('SELECT claimed, awaiting_approval FROM public.claim_refund_dispatch($1, NULL, true)', [w.refund]))[0])
+        .toEqual({ claimed: false, awaiting_approval: true });
+      const su = await grant('refund_debt_approve', w.refund, { amount: '100000.00', decision: 'approve', reason: 'Checked' });
+      const APPROVE: [string, unknown[]] = ['SELECT public.svc_decide_waiting_refund($1, $2, $3, $4, $5, $6) AS r', [w.refund, owner, SESSION, su, 'approve', 'Checked']];
+      const r = approveFirst ? await race(APPROVE, GATED(w.refund)) : await race(GATED(w.refund), APPROVE);
+      noDeadlock(r.a, r.b);
+      expect(r.waitedOn).toBe('advisory');
+      const [claimOut, approveOut] = approveFirst ? [r.b, r.a] : [r.a, r.b];
+      expect(approveOut.ok).toBe(true);
+      expect(claimOut).toEqual({ ok: true, rows: [{ claimed: approveFirst, awaiting_approval: false }] });
+      expect((await q('SELECT status, dispatched_at IS NOT NULL AS sent FROM public.refunds WHERE id = $1', [w.refund]))[0])
+        .toEqual({ status: 'pending', sent: approveFirst });
     }
   });
 });
