@@ -356,6 +356,28 @@ describe('case 5: typed "save card" in A\'s chat when the newest payment was at 
   });
 });
 
+describe('case 6: Stripe "replace card"', () => {
+  it('checks the existing PIN, counts wrong tries, then really replaces the card and detaches the old one', async () => {
+    const b = await makeShop(US, 'US');
+    const from = customer();
+    const oldPm = `pm_old_${randomUUID()}`, newPm = `pm_new_${randomUUID()}`;
+    await q(`INSERT INTO saved_payment_methods (business_id, customer_phone, gateway, stripe_payment_method_id, stripe_customer_id, card_last4, card_brand, is_active, pin_hash, pin_attempts)
+      VALUES ($1, $2, 'stripe', $3, 'cus_same', '1111', 'visa', true, $4, 0)`, [b.id, `+${from}`, oldPm, pinHash('2468', from)]);
+    const { out } = await stripeConsent(b, from, US, newPm, '9999');
+    expect(texts(out)).toContain('Enter your existing *Waaiio PIN* to update your saved card.');
+    const wrong = await text(US, from, '1357');
+    expect(texts(wrong)).toContain('Wrong PIN. 2 attempts remaining.');
+    expect((await savedCards(from))[0]).toMatchObject({ stripe_payment_method_id: oldPm, pin_attempts: 1 });
+    const right = await text(US, from, '2468');
+    expect(texts(right)).toContain('Card updated to *VISA ****9999*');
+    const cards = await savedCards(from);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ stripe_payment_method_id: newPm, card_last4: '9999', pin_attempts: 0, pin_hash: pinHash('2468', from), credential_version: 2 });
+    expect(await q(`SELECT operation_type, source_event FROM provider_cleanup_operations WHERE provider_object_id = $1`, [oldPm]))
+      .toEqual([{ operation_type: 'detach', source_event: 'replacement' }]);
+  });
+});
+
 describe('case 7: the activation retry worker and an expired PIN chat', () => {
   it('makes the expired PIN chat again before it asks', async () => {
     const b = await makeShop(US, 'US');
