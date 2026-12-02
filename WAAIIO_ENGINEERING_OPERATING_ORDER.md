@@ -23,7 +23,7 @@
 
 ### Coordination across chats
 
-The Owner-designated coordinator assigns bounded work, records ownership/status/conflicts, and routes completed work to the same reviewer pair. When the pair lives in another chat, send the review request to that hosting chat with branch, worktree, PR, exact SHA, acceptance criteria and evidence. Reuse the pair rather than creating replacement reviewers.
+The Owner-designated coordinator assigns bounded work, records ownership/status/conflicts, and routes completed work to reviewers A and B with branch, worktree, PR, exact SHA, acceptance criteria and evidence.
 
 All Owner product questions, verification requests and approvals go through the coordinator. Queue requests and present one selectable question at a time, with options and a recommendation. Relay the Owner's answer to the implementation chat and record material decisions on GitHub. Implementation chats continue independent authorized work while an answer is pending. Coordination is explicit work by the assigned chats, with no implied global background monitoring.
 
