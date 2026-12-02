@@ -6,7 +6,7 @@
 --   private.number_change_open            is this a change that is still waiting; no app role
 --   public.number_change_message_seen     a message reached this Meta phone id; records the time only
 --   public.number_change_ready            validating -> ready, only after that time was recorded
---   public.number_change_returns          did this shop leave that number before; the sender then gets a reply
+--   public.number_change_returns          is that number still in this shop's 30-day pass; its sender then gets a reply
 --
 -- service_role only (SECURITY DEFINER, search_path ''; nothing for anon or authenticated). No table, column,
 -- policy or grant is changed, and no existing function. No phone, message id or text is stored: the only write
@@ -93,15 +93,19 @@ BEGIN
 END;
 $$;
 
--- A shop may go back to a number it left (r5 6.2). Writes nothing; the retirements are not readable by the app.
+-- A shop may go back to a number it left (r5 6.2). Only while the number's 30-day pass is live (r5 6.1: left or
+-- changed, not after the pass, not with the key erased, and the same Meta phone id that the pass answers on) does
+-- the sender get the "has moved" reply, so only then is the page's no-reply line hidden. Writes nothing; the
+-- retirements are not readable by the app.
 CREATE FUNCTION public.number_change_returns(p_attempt_id uuid, p_business_id uuid, p_owner_id uuid) RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.whatsapp_channel_candidates c
       JOIN public.own_number_attempts a ON a.attempt_id = c.id AND a.kind = 'change' AND a.initiated_by = p_owner_id
       JOIN public.businesses b ON b.id = c.business_id AND b.owner_id = p_owner_id
-      JOIN public.own_number_retirements r ON r.business_id = c.business_id
-       AND (r.digits = c.phone_number_normalized OR r.phone_number_id = c.phone_number_id)
+      JOIN public.own_number_retirements r ON r.business_id = c.business_id AND r.phone_number_id = c.phone_number_id
+       AND r.reason IN ('own_number_leave', 'own_number_change') AND r.key_erased_at IS NULL
+       AND r.usable_until > pg_catalog.clock_timestamp()
      WHERE c.id = p_attempt_id AND c.business_id = p_business_id);
 $$;
 

@@ -169,8 +169,9 @@ const seen = (c: Change, over: Row = {}) => app<boolean>(SEEN, ['pid' in over ? 
 const READY = 'SELECT number_change_ready($1,$2,$3)';
 const ready = (c: Change, over: Row = {}) => app<boolean>(READY, ['id' in over ? over.id : c.id, over.shop ?? c.shop.id, over.owner ?? c.shop.owner]);
 const proved = async (over: Row = {}) => { const c = await waitingChange(over); expect(await seen(c)).toBe(true); return c; };
-const retired = (c: { digits: string; pid: string }, business: string | null, age: string, reason = 'own_number_leave') => q(`INSERT INTO own_number_retirements (channel_id, business_id, reason, digits, phone_number_id, retired_at, quarantined_until)
-  VALUES (gen_random_uuid(),$1,$5,$2,$3, now() - $4::interval, now() - $4::interval + interval '30 days')`, [business, c.digits, c.pid, age, reason]);
+/** As the leave and change steps will store it: the pass and the hold both end 30 days after the retirement. */
+const retired = (c: { digits: string; pid: string }, business: string | null, age: string, reason = 'own_number_leave', keyErased = false) => q(`INSERT INTO own_number_retirements (channel_id, business_id, reason, digits, phone_number_id, retired_at, usable_until, quarantined_until, key_erased_at)
+  VALUES (gen_random_uuid(),$1,$5,$2,$3, now() - $4::interval, now() - $4::interval + interval '30 days', now() - $4::interval + interval '30 days', CASE WHEN $6 THEN now() END)`, [business, c.digits, c.pid, age, reason, keyErased]);
 /** Everything of this attempt and the shop that could change, except the time. */
 const picture = async (c: Change) => JSON.stringify([
   await q('SELECT * FROM whatsapp_channel_candidates WHERE id = $1', [c.id]),
@@ -648,14 +649,28 @@ describe('the status route', () => {
     const c = await proved();
     expect(Object.keys((await ask(c.shop.id)).body).sort()).toEqual(['attemptId', 'endsAt', 'number', 'returning', 'state']);
   });
-  it('going back to a number this shop left: said by the server, for the same digits or the same phone id, whatever way it left', async () => {
-    for (const [left, reason] of [[{}, 'own_number_leave'], [{ pid: 'other' }, 'own_number_change'], [{ digits: '99' }, 'own_number_way_out']] as [Row, string][]) {
+  it('going back to a number this shop left or changed from, inside its 30-day pass on the same phone id: said by the server', async () => {
+    for (const [left, reason, age] of [[{}, 'own_number_leave', '1 day'], [{ digits: '99' }, 'own_number_change', '29 days']] as [Row, string, string][]) {
       const c = await waitingChange();
-      await retired({ digits: c.digits, pid: c.pid, ...left }, c.shop.id, '40 days', reason);
+      await retired({ digits: c.digits, pid: c.pid, ...left }, c.shop.id, age, reason);
       expect(await ask(c.shop.id)).toEqual({ ...was(c, 'waiting'), body: { ...was(c, 'waiting').body, returning: true } });
       expect(await seen(c)).toBe(true);
       expect((await ask(c.shop.id)).body).toMatchObject({ state: 'ready', returning: true });
     }
+  });
+  it.each<[string, Row, string, string, boolean]>([
+    ['after the pass (40 days)', {}, 'own_number_leave', '40 days', false],
+    ['the pass ended a moment ago (30 days)', {}, 'own_number_change', '30 days 1 second', false],
+    ['the key is erased', {}, 'own_number_leave', '1 day', true],
+    ['taken back after a theft', {}, 'own_number_theft', '1 day', false],
+    ['left by the support way out', {}, 'own_number_way_out', '1 day', false],
+    ['same digits, another phone id (re-added at Meta)', { pid: 'other' }, 'own_number_leave', '1 day', false],
+  ])('going back to a number this shop left, %s: no reply, so the page keeps the line', async (_n, left, reason, age, erased) => {
+    const c = await waitingChange();
+    await retired({ digits: c.digits, pid: c.pid, ...left }, c.shop.id, age, reason, erased);
+    expect(await ask(c.shop.id)).toEqual(was(c, 'waiting'));
+    expect(await seen(c)).toBe(true);
+    expect((await ask(c.shop.id)).body).toMatchObject({ state: 'ready', returning: false });
   });
   it('not for another number of this shop, or the number left by another shop or by none', async () => {
     const c = await waitingChange(), other = await connected();
