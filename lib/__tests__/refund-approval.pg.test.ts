@@ -399,6 +399,20 @@ describe('AT-34a waiting, approve and decline', () => {
     void t;
   });
 
+  it('Owner decision 2026-12-02 ("cut the payout"): a part refund of a paid-out sale that an unsent payout covers goes at once; the payout is stopped', async () => {
+    const sh = await shop(); const s = await sale(sh);
+    await payout(sh, 'paid', 95400);
+    await sale(sh, { at: '2026-11-10T10:00:00Z' });
+    const open = await payout(sh, 'pending', 95400, WEEK2);
+    const id = await refund(s, 1000);
+    // Refund money (970) with nothing left to cover it once the open payout is counted; that payout's money has not left Waaiio.
+    expect(await claim(id)).toEqual({ claimed: true, awaiting_approval: false });
+    expect(await status(id)).toMatchObject({ status: 'pending', sent: true });
+    expect((await q('SELECT status, stopped_by_refund_id FROM public.business_payouts WHERE id = $1', [open]))[0])
+      .toEqual({ status: 'rejected', stopped_by_refund_id: id });
+    expect((await figures(sh)).debt_view).toBe(94430);
+  });
+
   it('two waiting refunds are both held back and counted', async () => {
     const sh = await shop(); const a = await sale(sh); const b = await sale(sh);
     await payout(sh, 'paid', 190800);
