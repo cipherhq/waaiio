@@ -417,7 +417,7 @@ export async function findReturningCustomerBusinesses(
   phone: string,
   userId: string | null,
   countryFilter?: string | null,
-): Promise<{ id: string; name: string; bot_code: string }[]> {
+): Promise<{ id: string; name: string; bot_code: string; wa_method?: string | null }[]> {
   // Parallel: past sessions + bookings lookup (independent queries)
   const [{ data: pastSessions }, bookingsResult] = await Promise.all([
     supabase
@@ -465,7 +465,7 @@ export async function findReturningCustomerBusinesses(
   // they interact with. Country filtering is for first-time bot code matching only.
   const { data: businesses } = await supabase
     .from('businesses')
-    .select('id, name, bot_code')
+    .select('id, name, bot_code, wa_method')
     .in('id', uniqueBusinessIds)
     .eq('status', 'active')
     .eq('messaging_suspended', false) // suspended businesses are unreachable (#1083)
@@ -477,5 +477,5 @@ export async function findReturningCustomerBusinesses(
   const bizMap = new Map(businesses.map(b => [b.id, b]));
   return uniqueBusinessIds
     .map(id => bizMap.get(id))
-    .filter((b): b is { id: string; name: string; bot_code: string } => !!b && !!b.bot_code);
+    .filter((b): b is { id: string; name: string; bot_code: string; wa_method: string | null } => !!b && !!b.bot_code);
 }
