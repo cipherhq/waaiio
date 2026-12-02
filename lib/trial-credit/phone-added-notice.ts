@@ -6,9 +6,9 @@
  * Only a real, confirmed address gets it: never the WhatsApp sign-in
  * placeholder address. The email shows only the last 4 digits.
  *
- * The body follows the approved account-notice pattern ("{What changed} on
- * {date}. If this was you, ..."). The subject and the "{What changed}" line
- * are new and wait for Owner approval.
+ * Wording approved by the Owner 2026-12-02 (subject and body as written
+ * here). It follows the approved account-notice pattern ("{What changed} on
+ * {date}. If this was you, ...").
  */
 import { sendEmail } from '@/lib/email/client';
 import { btn, esc, p, wrap } from '@/lib/email/templates';
