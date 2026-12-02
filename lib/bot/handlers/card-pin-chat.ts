@@ -25,6 +25,7 @@ export interface PendingCardPin {
   session_data: Record<string, unknown>;
   expires_at: string | null;
   version: number | null;
+  is_active: boolean;
 }
 
 type Buttons = Array<{ id: string; title: string }>;
@@ -53,7 +54,9 @@ const isFourDigits = (text: string) => /^\d{4}$/.test(text.trim());
 
 /**
  * The newest unanswered card PIN question for this customer on this number in the last
- * 24 hours, at a shop other than `otherThan`. Throws when it cannot be read: the caller
+ * 24 hours, at a shop other than `otherThan`. A question whose PIN chat ran out, or was
+ * closed by session clean-up, still counts: only an answer or a cancel ends it (both
+ * move the chat off the PIN step). Throws when it cannot be read: the caller
  * then keeps the digits away from every handler.
  */
 export async function findPendingCardPin(
@@ -62,9 +65,8 @@ export async function findPendingCardPin(
 ): Promise<PendingCardPin | null> {
   const digits = from.replace(/\D/g, '');
   let query = db.from('bot_sessions')
-    .select('id, whatsapp_number, business_id, current_step, session_data, expires_at, version')
+    .select('id, whatsapp_number, business_id, current_step, session_data, expires_at, version, is_active')
     .in('whatsapp_number', [digits, `+${digits}`])
-    .eq('is_active', true)
     .in('current_step', CARD_PIN_STEPS)
     .not('business_id', 'is', null)
     .gte('updated_at', new Date(Date.now() - CARD_PIN_QUESTION_WINDOW_MS).toISOString());
@@ -185,7 +187,7 @@ async function setMyPin(ctx: CardPinChatContext, sessionId: string): Promise<voi
   const digits = ctx.from.replace(/\D/g, '');
   let pinSessionId = pending.id;
   const { _pin_set_aside: setAside, ...pinData } = pending.session_data || {};
-  if (!isUnexpiredSession(pending) || pending.whatsapp_number !== digits || setAside
+  if (!pending.is_active || !isUnexpiredSession(pending) || pending.whatsapp_number !== digits || setAside
     || pending.session_data?._inbound_channel_id !== ctx.channelId) {
     const { data: established, error } = await ctx.db.rpc('establish_saved_card_session', {
       p_canon_phone: `+${digits}`,

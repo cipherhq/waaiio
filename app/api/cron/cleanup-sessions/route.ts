@@ -26,13 +26,26 @@ export async function GET(request: NextRequest) {
   // ── 2. Deactivate and delete expired active sessions ──
   // First deactivate them (set is_active=false)
   const now = new Date().toISOString();
+  // A card PIN question from the last 24 hours is kept: the shared number still answers
+  // four digits sent for it (Owner 2026-12-01). It is cleaned up on a later run.
+  const pinQuestionSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-  const { data: expiredSessions } = await supabase
+  const { data: expiredOther } = await supabase
     .from('bot_sessions')
     .update({ is_active: false, current_step: 'expired' })
     .eq('is_active', true)
     .lt('expires_at', now)
+    .neq('current_step', 'save_card_pin').neq('current_step', 'verify_card_pin').neq('current_step', 'replace_card_pin')
     .select('id');
+  const { data: expiredPinQuestions } = await supabase
+    .from('bot_sessions')
+    .update({ is_active: false, current_step: 'expired' })
+    .eq('is_active', true)
+    .lt('expires_at', now)
+    .in('current_step', ['save_card_pin', 'verify_card_pin', 'replace_card_pin'])
+    .lt('updated_at', pinQuestionSince)
+    .select('id');
+  const expiredSessions = [...(expiredOther || []), ...(expiredPinQuestions || [])];
 
   // Then delete expired sessions that are now inactive (they were just deactivated)
   // We delete them immediately since they are already past expiry

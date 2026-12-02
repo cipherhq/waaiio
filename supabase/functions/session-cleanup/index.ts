@@ -35,14 +35,26 @@ Deno.serve(async () => {
     deactivated = expired?.length || 0;
 
     // 2. Delete old inactive sessions (> 7 days old, not active)
+    // A card PIN question from the last 24 hours is kept: the shared number still answers
+    // four digits sent for it (Owner 2026-12-01).
+    const pinQuestionSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data: old } = await supabase
       .from('bot_sessions')
       .delete()
       .eq('is_active', false)
       .lt('created_at', sevenDaysAgo)
+      .neq('current_step', 'save_card_pin').neq('current_step', 'verify_card_pin').neq('current_step', 'replace_card_pin')
+      .select('id');
+    const { data: oldPinQuestions } = await supabase
+      .from('bot_sessions')
+      .delete()
+      .eq('is_active', false)
+      .lt('created_at', sevenDaysAgo)
+      .in('current_step', ['save_card_pin', 'verify_card_pin', 'replace_card_pin'])
+      .lt('updated_at', pinQuestionSince)
       .select('id');
 
-    deleted = old?.length || 0;
+    deleted = (old?.length || 0) + (oldPinQuestions?.length || 0);
 
     // 3. Resolve orphaned chat conversations (open but no session)
     const { data: openChats } = await supabase

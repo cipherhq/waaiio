@@ -21,6 +21,8 @@ import { truncTitle } from '@/lib/bot/utils/truncate';
 export interface ChooseCardPinChat {
   channelId: string;
   bind: (sessionId: string) => Promise<boolean>;
+  /** Sends the "Set my PIN" button when the PIN chat could not be chosen. */
+  sendButtons: (msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => Promise<unknown>;
 }
 
 function cardLabelOf(brand: unknown, last4: unknown): string {
@@ -569,8 +571,9 @@ export async function startSavedCardFromPaymentId(
   const acceptedOffer = sourceOffer?.state === 'accepted' ? sourceOffer : null;
   // Shared conversation lookup requires originating-channel provenance even
   // when establishment replaces an existing row's entire session_data.
-  const inboundChannelId = [acceptedOffer?.channel_id, meta._inbound_channel_id,
-    session?.session_data?._inbound_channel_id, chooseChat?.channelId]
+  // On a shared number with no chat open, the PIN chat is made on the number the customer is on.
+  const inboundChannelId = [chooseChat?.channelId, acceptedOffer?.channel_id, meta._inbound_channel_id,
+    session?.session_data?._inbound_channel_id]
     .find((value): value is string => typeof value === 'string' && value.length > 0);
   const channelProvenance = inboundChannelId ? { _inbound_channel_id: inboundChannelId } : {};
 
@@ -611,7 +614,10 @@ export async function startSavedCardFromPaymentId(
         await sendText(from, 'Could not start card save. Try again.');
         return;
       }
-      await chooseCardPinChat(chooseChat, sessionResult);
+      if (!await chooseCardPinChat(chooseChat, sessionResult)) {
+        await sendPinButtonInstead(supabase, chooseChat!, from, canonPhone, businessId, 'save', cardLabelOf(auth.brand, auth.last4), sessionResult);
+        return;
+      }
     }
 
     await sendText(from, paystackSavePinText(auth));
@@ -663,21 +669,38 @@ export async function startSavedCardFromPaymentId(
       await sendText(from, 'Could not start card replacement. Try again.');
       return;
     }
-    await chooseCardPinChat(chooseChat, sessionResult);
+    if (!await chooseCardPinChat(chooseChat, sessionResult)) {
+      await sendPinButtonInstead(supabase, chooseChat!, from, canonPhone, businessId, 'replace', cardLabelOf(auth.brand, auth.last4), sessionResult);
+      return;
+    }
   }
 
   await sendText(from, paystackReplacePinText(cardLabelOf(existing.card_brand, existing.card_last4), cardLabelOf(auth.brand, auth.last4)));
 }
 
-/** Best effort: if it fails, a PIN typed with no chat open is still answered by the shared-number guard. */
-async function chooseCardPinChat(chooseChat: ChooseCardPinChat | undefined, established: unknown): Promise<void> {
+/** True when no choice is needed, or the PIN chat is now the chat on the shared number. */
+async function chooseCardPinChat(chooseChat: ChooseCardPinChat | undefined, established: unknown): Promise<boolean> {
+  if (!chooseChat) return true;
   const sessionId = (established as { session_id?: unknown } | null)?.session_id;
-  if (!chooseChat || typeof sessionId !== 'string') return;
+  if (typeof sessionId !== 'string') return false;
   try {
-    if (!await chooseChat.bind(sessionId)) logger.warn('[SAVED-CARD] PIN chat could not be chosen');
+    if (await chooseChat.bind(sessionId)) return true;
+    logger.warn('[SAVED-CARD] PIN chat could not be chosen — sending the button');
   } catch (err) {
-    logger.warn('[SAVED-CARD] PIN chat choice failed', { err });
+    logger.warn('[SAVED-CARD] PIN chat choice failed — sending the button', { err });
   }
+  return false;
+}
+
+/** The PIN chat could not be chosen: no typed question; the "Set my PIN" button instead. */
+async function sendPinButtonInstead(
+  supabase: SupabaseClient, chooseChat: ChooseCardPinChat, from: string, canonPhone: string,
+  businessId: string, offerType: 'save' | 'replace', cardLabel: string, established: unknown,
+): Promise<void> {
+  const sessionId = (established as { session_id?: unknown } | null)?.session_id;
+  const prompt = await buildStripePinButtonPrompt(supabase, offerType, cardLabel, canonPhone, businessId);
+  await chooseChat.sendButtons({ to: from, body: prompt.text,
+    buttons: [{ id: `${CARD_PIN_SET_PREFIX}${typeof sessionId === 'string' ? sessionId : ''}`, title: prompt.title }] });
 }
 
 // ═══════════════════════════════════════════════════════

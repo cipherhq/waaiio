@@ -399,3 +399,52 @@ describe('case 7: the activation retry worker and an expired PIN chat', () => {
     expect(texts(asked)).toBe(CREATE_B(b));
   });
 });
+
+describe('case 8: session clean-up inside the 24 hours', () => {
+  it('a PIN question whose chat ran out and was cleaned up still gets four digits answered by Waaiio', async () => {
+    const [a, b] = [await makeShop(NG), await makeShop(NG)];
+    const from = customer();
+    const { sessionId } = await paystackPinQuestion(b, from, NG);
+    await q(`UPDATE bot_sessions SET expires_at = now() - interval '3 hours' WHERE id = $1`, [sessionId]);
+    const { GET } = await import('@/app/api/cron/cleanup-sessions/route');
+    const res = await GET(new NextRequest('https://www.waaiio.com/api/cron/cleanup-sessions', { headers: { authorization: 'Bearer cron-secret' } }));
+    expect(res.status).toBe(200);
+    await openChat(NG, a, from);
+    const pin = '9152';
+    const before = await rowsHolding(pin);
+    const reply = await text(NG, from, pin);
+    expect(texts(reply)).toBe(WRONG_CHAT(a, b));
+    expect(await rowsHolding(pin)).toEqual(before);
+    const asked = await tap(NG, from, `cardpin_set:${sessionId}`);
+    expect(texts(asked)).toContain('Create a *4-digit Waaiio PIN*');
+    expect(await openShop(NG, from)).toBe(b.id);
+  });
+});
+
+describe('case 9: a Save card tap on a shared number other than the payment\'s', () => {
+  it('opens B\'s PIN chat on the number the customer is on', async () => {
+    const other = await makeChannel();
+    const b = await makeShop(NG);
+    const from = customer();
+    const auth = paystackAuth('4081');
+    const payment = await paid(b, from, other, 'paystack', { _card_authorization: auth });
+    await q(`INSERT INTO payment_saved_card_offers (payment_id, customer_phone, business_id, offer_type, state, card_display, channel_id, sent_at)
+      VALUES ($1, $2, $3, 'save', 'sent', 'VISA ****4081', $4, now())`, [payment, `+${from}`, b.id, other.id]);
+    const asked = await deliver(NG, from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: `save_card_accept:${payment}`, title: 'Save card' } } });
+    expect(texts(asked)).toContain('Create a *4-digit Waaiio PIN*');
+    expect(await openShop(NG, from)).toBe(b.id);
+  });
+  it('when B\'s PIN chat cannot be opened there, sends the Set my PIN button, not the question', async () => {
+    const other = await makeChannel();
+    const b = await makeShop(other);
+    const from = customer();
+    const auth = paystackAuth('4081');
+    const payment = await paid(b, from, other, 'paystack', { _card_authorization: auth });
+    await q(`INSERT INTO payment_saved_card_offers (payment_id, customer_phone, business_id, offer_type, state, card_display, channel_id, sent_at)
+      VALUES ($1, $2, $3, 'save', 'sent', 'VISA ****4081', $4, now())`, [payment, `+${from}`, b.id, other.id]);
+    const asked = await deliver(NG, from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: `save_card_accept:${payment}`, title: 'Save card' } } });
+    expect(texts(asked)).not.toMatch(/PIN/);
+    expect(idsOf(asked).some(id => id.startsWith('cardpin_set:'))).toBe(true);
+    expect(await openShop(NG, from)).toBe(null);
+  });
+});

@@ -535,9 +535,18 @@ export async function handleCardPinStep(
       await localSend(from, 'Could not check your saved card. Try again.');
       return;
     }
-    if (currentCard && currentCard.stripe_payment_method_id && currentCard.stripe_payment_method_id !== pmId) {
-      await replaceStripeCard(supabase, localSend, from, session, pin, phoneP, phoneN, businessId, currentCard, auth);
-      return;
+    if (currentCard && currentCard.stripe_payment_method_id && currentCard.stripe_payment_method_id !== pmId && d._save_card_offer_id) {
+      // Only an offer made to replace exactly this saved card asks for the existing PIN.
+      const { data: offer, error: offerError } = await supabase.from('payment_saved_card_offers')
+        .select('offer_type, current_method_id').eq('id', d._save_card_offer_id as string).maybeSingle();
+      if (offerError) {
+        await localSend(from, 'Could not check your saved card. Try again.');
+        return;
+      }
+      if (offer?.offer_type === 'replace' && (!offer.current_method_id || offer.current_method_id === currentCard.id)) {
+        await replaceStripeCard(supabase, localSend, from, session, pin, phoneP, phoneN, businessId, currentCard, auth);
+        return;
+      }
     }
 
     const { error: insertError } = await supabase.from('saved_payment_methods').insert({

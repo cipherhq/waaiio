@@ -1524,6 +1524,8 @@ export class BotService {
           p_expected_version: sharedConversation!.version,
         });
         return !error && data === true;
+      }, sendButtons: async (msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => {
+        await this.sendPlatformButtons(msg.to, msg.body, msg.buttons);
       } }
       : undefined;
 
