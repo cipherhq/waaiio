@@ -148,6 +148,10 @@ async function withProfile(from: string): Promise<string> {
   await q('INSERT INTO profiles (id, phone) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET phone = $2', [user, `+${from}`]);
   return user;
 }
+/** The customer's live chat with the shop is at this step. */
+const liveAt = (shop: Shop, from: string, step: string) => q(`INSERT INTO bot_sessions (whatsapp_number, business_id, current_step, session_data, is_active, expires_at)
+  VALUES ($1, $2, $3, $4, true, now() + interval '10 minutes') ON CONFLICT (whatsapp_number, business_id) WHERE business_id IS NOT NULL
+  DO UPDATE SET current_step = $3, session_data = $4, is_active = true, expires_at = now() + interval '10 minutes'`, [from, shop.id, step, JSON.stringify({ _inbound_channel_id: SHARED.id })]);
 const endChats = (from: string) => q('UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1', [from]);
 const setMode = (mode: string) => q(`SELECT private.own_number_set_mode($1, 'test', 'test')`, [mode]);
 const ageReplies = (by: string) => q(`UPDATE own_number_counters SET hits = ARRAY(SELECT h - $1::interval FROM unnest(hits) h) WHERE key LIKE 'moved_reply:%'`, [by]);
@@ -889,7 +893,7 @@ describe.each(['own number connected', 'older dedicated number, mode off'] as co
       expect(out.length).toBe(1);
       expect(out[0].text).not.toContain('own WhatsApp number');
     });
-    it('its message on another number, and another shop\'s message id, prove nothing', async () => {
+    it('another shop\'s message id, and an id Waaiio never recorded, prove nothing', async () => {
       const { B, from, bs } = await lastChoseMoved();
       expect(texts(await tap(SHARED, from, 'confirm', 'button', bs)).join()).not.toContain('own WhatsApp number');
       expect(texts(await tap(SHARED, from, 'confirm', 'button', { ...bs, wamid: `wamid.${randomUUID()}` })).join()).not.toContain('own WhatsApp number');
@@ -1010,6 +1014,134 @@ describe('while the 24-hour chat with the moved shop is open', () => {
       expect(await shopSessions(from, A)).toEqual([]);
     }
   });
+  const ACCOUNT_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin', 'payment'];
+  const STEP_NAMES: Record<string, string> = { select_capability: 'its menu', collect_name: 'a free-text step', chat_handoff: 'a staff chat' };
+  describe.each<[string, string, string]>([
+    ['everyone', 'active', ''],
+    ['off', 'active', ''],
+    ['everyone', 'suspended', `UPDATE businesses SET status = 'suspended' WHERE id = $1`],
+    ['everyone', 'messages paused', 'UPDATE businesses SET messaging_suspended = true WHERE id = $1'],
+    ['everyone', 'on another shared number', 'reassigned'],
+  ])('card buttons of another shop (mode %s, that shop %s)', (mode, state, change) => {
+    afterAll(() => setMode('everyone'));
+    const steps = ['select_capability', 'collect_name', 'chat_handoff', ...ACCOUNT_STEPS];
+    /** In the 24-hour chat at this step; a real card offer of the other shop has arrived. */
+    async function offered(step: string, kind: 'save' | 'replace' = 'save') {
+      await setMode('everyone');
+      const x = await inChat(), payment = await paidAt(x.B, x.from);
+      await q(`UPDATE bot_sessions SET current_step = $2, session_data = session_data || $3 WHERE id = $1`,
+        [x.chat.id, step === 'payment' ? 'process_payment' : step, JSON.stringify(step === 'payment' ? { _awaiting_card_pin: true } : {})]);
+      const auth = { reusable: true, authorization_code: `AUTH_${payment}`, customer_code: 'CUS_x', email: 'ada@test.example', last4: '4242', brand: 'visa' };
+      await q('UPDATE payments SET paid_at = now(), metadata = $2 WHERE id = $1', [payment, JSON.stringify({ payment_origin: 'platform', _inbound_channel_id: SHARED.id, _card_authorization: auth })]);
+      const method = kind === 'replace' ? await one<string>(`INSERT INTO saved_payment_methods (business_id, customer_phone, gateway, authorization_code, customer_code, card_last4, card_brand, pin_hash)
+        VALUES ($1, $2, 'paystack', 'AUTH_old', 'CUS_x', '1111', 'visa', 'x') RETURNING id`, [x.B.id, `+${x.from}`]) : null;
+      await q(`INSERT INTO payment_saved_card_offers (payment_id, customer_phone, business_id, offer_type, state, channel_id, current_method_id, sent_at) VALUES ($1, $2, $3, $4, 'sent', $5, $6, now())`,
+        [payment, `+${x.from}`, x.B.id, kind, SHARED.id, method]);
+      if (change === 'reassigned') await q('UPDATE businesses SET assigned_channel_id = $2 WHERE id = $1', [x.B.id, SHARED2.id]);
+      else if (change) await q(change, [x.B.id]);
+      await setMode(mode);
+      return { ...x, payment };
+    }
+    const bound = async (from: string) => (await rpc<{ session: { id: string } | null }>('get_shared_conversation', { p_phone: from, p_channel_id: SHARED.id })).session?.id;
+    /** Nothing at all happened: no message, no chat with the other shop, the 24-hour chat as it was. */
+    async function refused(x: Awaited<ReturnType<typeof offered>>, id: string) {
+      const before = await sessions(x.from), sentBefore = (await attempts(x.from)).length;
+      expect(await tap(SHARED, x.from, `${id}:${x.payment}`)).toEqual([]);
+      expect(await sessions(x.from)).toEqual(before);
+      expect((await attempts(x.from)).length).toBe(sentBefore);
+      expect(await one('SELECT state FROM payment_saved_card_offers WHERE payment_id = $1', [x.payment])).toBe('sent');
+      expect(await bound(x.from)).toBe(x.chat.id);
+    }
+    describe.each(steps.map((step, i) => [STEP_NAMES[step] ?? `card step ${i - 2}`, step]))('that chat at %s', (_name, step) => {
+      it.each(['save_card_accept', 'save_card_decline', 'replace_card_accept', 'replace_card_decline'])('%s is refused as in any open chat, and what is typed next is ordinary words of that chat', async id => {
+        const kind = id.startsWith('replace') ? 'replace' : 'save';
+        const x = await offered(step, kind);
+        await refused(x, id);
+        if (ACCOUNT_STEPS.includes(step)) return;
+        const typed = async (y: typeof x) => {
+          const before = (await attempts(y.from)).length, out = await text(SHARED, y.from, 'good evening');
+          const rows = (await attempts(y.from)).slice(before);
+          expect(rows.some(a => a.business_id === y.B.id)).toBe(false);
+          return texts(out).map(t => t.replaceAll(y.A.name, 'A').replaceAll(y.A.code, 'A-code'));
+        };
+        const control = await offered(step, kind);
+        expect(await typed(x)).toEqual(await typed(control));
+        expect(await shopSessions(x.from, x.B)).toEqual([]);
+      });
+      it('Done', async () => {
+        const x = await offered(step);
+        if (ACCOUNT_STEPS.includes(step)) return refused(x, 'savedcard_done');
+        const out = await tap(SHARED, x.from, `savedcard_done:${x.payment}`);
+        expect(texts(out)).toEqual(state === 'messages paused' ? [] : [expect.stringMatching(/^Thanks/)]);
+        expect(await bound(x.from)).toBe(x.chat.id);
+        expect(await shopSessions(x.from, x.B)).toEqual([]);
+      });
+      it('card menu', async () => {
+        const x = await offered(step);
+        if (ACCOUNT_STEPS.includes(step)) return refused(x, 'savedcard_menu');
+        const before = (await attempts(x.from)).length;
+        const out = await tap(SHARED, x.from, `savedcard_menu:${x.payment}`);
+        const rows = (await attempts(x.from)).slice(before);
+        if (state !== 'active') {
+          // A menu of a shop that cannot be chosen here would be answered by the 24-hour chat.
+          expect(texts(out)).toEqual(state === 'suspended' ? [UNAVAILABLE] : []);
+          expect(await bound(x.from)).toBe(x.chat.id);
+          expect(await shopSessions(x.from, x.B)).toEqual([]);
+          return;
+        }
+        expect(texts(out).join()).not.toMatch(/own WhatsApp number|selection changed|exact match|No businesses found/);
+        expect(rows.length).toBeGreaterThan(0);
+        expect(rows.every(a => a.business_id === x.B.id)).toBe(true);
+        const [theirs] = await shopSessions(x.from, x.B);
+        expect(await bound(x.from)).toBe(theirs.id);
+        const more = await next(SHARED, x.from, out);
+        expect(more.length).toBeGreaterThan(0);
+        expect((await attempts(x.from)).slice(-1)[0].business_id).toBe(x.B.id);
+      });
+    });
+  });
+  it.each(['its own chat mid-way', 'its own chat ended at a card step', 'a third shop at a card step', 'another customer at a card step with it'])('another shop\'s card menu opens that shop: %s', async how => {
+    const { B, from } = await inChat(), payment = await paidAt(B, from);
+    if (how === 'its own chat mid-way') await liveAt(B, from, 'collect_name');
+    if (how === 'its own chat ended at a card step') { await liveAt(B, from, 'save_card_pin'); await q('UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1 AND business_id = $2', [from, B.id]); }
+    if (how === 'a third shop at a card step') await liveAt(await makeShop(), from, 'save_card_pin');
+    if (how === 'another customer at a card step with it') await liveAt(B, customer(), 'save_card_pin');
+    expect((await tap(SHARED, from, `savedcard_menu:${payment}`)).length).toBeGreaterThan(0);
+    const [theirs] = await shopSessions(from, B);
+    expect((await rpc<{ session: { id: string } | null }>('get_shared_conversation', { p_phone: from, p_channel_id: SHARED.id })).session?.id).toBe(theirs.id);
+  });
+  it('another shop that is off the shared number with no number of its own: its card menu is refused, and the chat stays', async () => {
+    const { A, B, from, chat } = await inChat(), payment = await paidAt(B, from);
+    await q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [B.id]);
+    expect(await tap(SHARED, from, `savedcard_menu:${payment}`)).toEqual([]);
+    expect(await shopSessions(from, B)).toEqual([]);
+    expect((await shopSessions(from, A)).map(c => c.id)).toEqual([chat.id]);
+  });
+  it('another shop that has moved too: its card menu gets its reply, once, and the chat stays', async () => {
+    const { A, B, from, chat } = await inChat(), payment = await paidAt(B, from);
+    await connect(B);
+    expect(texts(await tap(SHARED, from, `savedcard_menu:${payment}`))).toEqual([movedText(B)]);
+    expect(await tap(SHARED, from, `savedcard_menu:${payment}`)).toEqual([]);
+    expect((await shopSessions(from, A)).map(c => c.id)).toEqual([chat.id]);
+  });
+  it('another shop\'s card menu when its own chat cannot be read, or that chat has run out', async () => {
+    const { A, B, from, chat } = await inChat(), payment = await paidAt(B, from);
+    failRead = (table, cols) => table === 'bot_sessions' && cols === 'id';
+    expect(await tap(SHARED, from, `savedcard_menu:${payment}`)).toEqual([]);
+    failRead = () => false;
+    expect((await shopSessions(from, A)).map(c => c.id)).toEqual([chat.id]);
+    await liveAt(B, from, 'save_card_pin');
+    await q(`UPDATE bot_sessions SET expires_at = now() - interval '1 minute' WHERE whatsapp_number = $1 AND business_id = $2`, [from, B.id]);
+    expect((await tap(SHARED, from, `savedcard_menu:${payment}`)).length).toBeGreaterThan(0);
+    expect((await shopSessions(from, B))[0].current_step).toBe('select_capability');
+  });
+  it.each(['save_card_pin', 'verify_card_pin', 'replace_card_pin'])('another shop\'s card menu while its own chat is at card step %# is refused', async step => {
+    const { A, B, from, chat } = await inChat(), payment = await paidAt(B, from);
+    await liveAt(B, from, step);
+    expect(await tap(SHARED, from, `savedcard_menu:${payment}`)).toEqual([]);
+    expect((await shopSessions(from, B))[0].current_step).toBe(step);
+    expect((await shopSessions(from, A)).map(c => c.id)).toEqual([chat.id]);
+  });
 });
 
 describe.each(['on', 'off'] as const)('card buttons of an ordinary shop, customer last chose a moved shop (mode %s)', mode => {
@@ -1035,6 +1167,26 @@ describe.each(['on', 'off'] as const)('card buttons of an ordinary shop, custome
       expect((await attempts(from)).slice(before).every(a => a.business_id === ordinary.id)).toBe(true);
       await q(`UPDATE bot_sessions SET is_active = false WHERE whatsapp_number = $1`, [from]);
     }
+    await stillOwed(shop, from);
+  });
+  it.each<[string, (s: Shop) => Promise<unknown>, RegExp | null]>([
+    ['suspended', s => q(`UPDATE businesses SET status = 'suspended' WHERE id = $1`, [s.id]), /^This business is currently unavailable/],
+    ['messages paused', s => q('UPDATE businesses SET messaging_suspended = true WHERE id = $1', [s.id]), null],
+    ['on another shared number', s => q('UPDATE businesses SET assigned_channel_id = $2 WHERE id = $1', [s.id, SHARED2.id]), /^Welcome!/],
+    ['off the shared number, its pointer still here', s => q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [s.id]), /^Welcome!/],
+  ])('the card menu of a shop that is %s: the answer it always had', async (_n, change, words) => {
+    const { ordinary, shop, from, payment } = await lastChoseMoved();
+    await change(ordinary);
+    expect(texts(await tap(SHARED, from, `savedcard_menu:${payment}`))).toEqual(words ? [expect.stringMatching(words)] : []);
+    await endChats(from);
+    await stillOwed(shop, from);
+  });
+  it.each(['save_card_pin', 'verify_card_pin', 'replace_card_pin'])('the card menu while its own chat is at card step %#: the question it always asked', async step => {
+    const { ordinary, shop, from, payment } = await lastChoseMoved();
+    await liveAt(ordinary, from, step);
+    expect(texts(await tap(SHARED, from, `savedcard_menu:${payment}`))).toEqual([expect.stringMatching(/start over/i)]);
+    expect((await shopSessions(from, ordinary))[0].current_step).toBe(step);
+    await endChats(from);
     await stillOwed(shop, from);
   });
   it('"Done" says goodbye as that shop', async () => {

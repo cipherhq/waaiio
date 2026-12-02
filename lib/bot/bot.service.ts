@@ -106,6 +106,8 @@ import {
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
 
+const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
+
 export class BotService {
   private readonly flowExecutor: FlowExecutor;
   /** #536: the shared pause/repeat check has run for this inbound message. */
@@ -1194,9 +1196,12 @@ export class BotService {
             if (paymentPhone === _scCanonPhone) {
               // (d) Authoritative business check: preResolvedBusinessId (dedicated channel)
               //     if present, else session.business_id. Must equal payment.business_id.
-              // Own number: in the moved shop's 24-hour chat, another shop's card button is that shop's.
+              // Own number: in the moved shop's 24-hour chat, another shop's card menu and "Done" are that shop's.
+              // The other card buttons, and these two at a card step of that chat, are refused as in any open chat.
               if (sharedConversation?.moved && !preResolvedBusinessId && session?.business_id
-                && session.business_id !== _scPayment.business_id) session = null;
+                && session.business_id !== _scPayment.business_id
+                && (_scPreMatch[1] === 'savedcard_menu' || _scPreMatch[1] === 'savedcard_done')
+                && !CARD_STEPS.includes(session.current_step) && !session.session_data?._awaiting_card_pin) session = null;
               const authBiz = preResolvedBusinessId || session?.business_id || null;
               if (!authBiz || authBiz === _scPayment.business_id) {
                 _scVerifiedBizId = _scPayment.business_id;
@@ -1859,16 +1864,25 @@ export class BotService {
           this.messageSender.bindBusiness?.(bizId);
         }
         const { data: biz } = await this.supabase.from('businesses')
-          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, country_code, is_whitelabel, payment_gateway, wa_method, bot_code')
+          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, country_code, is_whitelabel, payment_gateway, wa_method, bot_code, status, messaging_suspended, assigned_channel_id')
           .eq('id', bizId).single();
         if (!biz) return; // Business not found — silently consume
         if (biz.wa_method) this.waMethods.set(bizId, biz.wa_method);
 
         // FIX #3: Only execute if session exists AND CAS succeeds. No null→BotSession cast.
         // Own number: opened like "View Options" of that shop, so a moved shop's 24-hour chat does not get its taps.
-        if (!session && sharedConversation?.moved && biz.bot_code) {
-          return this.enterExactDirectoryMatch(from, messageType, destinationPhone,
-            { businessId: bizId, botCode: biz.bot_code }, null, sharedConversation, 'returning_customer');
+        // Only a shop that can be chosen here, and not at a card step. Any other, as always, below; but not a
+        // menu while the 24-hour chat is open, which would get its taps: refused as in any open chat.
+        if (!session && sharedConversation?.moved) {
+          if (biz.bot_code && biz.status === 'active' && !biz.messaging_suspended && biz.wa_method === 'shared'
+            && biz.assigned_channel_id === sharedConversation.channelId && !(await this.atCardStep(from, bizId))) {
+            return this.enterExactDirectoryMatch(from, messageType, destinationPhone,
+              { businessId: bizId, botCode: biz.bot_code }, null, sharedConversation, 'returning_customer');
+          }
+          if (sharedConversation.session && biz.status === 'active') {
+            if (biz.wa_method !== 'shared') await this.answerIfShopMoved(from, bizId);
+            return;
+          }
         }
         if (!session) {
           // No session — redirect to normal session-creation path via handleMessage('Hi').
@@ -5324,6 +5338,14 @@ export class BotService {
     const { data, error } = await this.supabase.from('message_send_attempts').select('id')
       .eq('meta_message_id', this.tappedMessageId).eq('business_id', businessId).limit(1).maybeSingle();
     return !error && !!data;
+  }
+
+  /** Whether this customer's live chat with the shop is at a card step. Unreadable is yes. */
+  private async atCardStep(from: string, businessId: string): Promise<boolean> {
+    const { data, error } = await this.supabase.from('bot_sessions').select('id')
+      .eq('whatsapp_number', from).eq('business_id', businessId).eq('is_active', true)
+      .gt('expires_at', new Date().toISOString()).in('current_step', CARD_STEPS).limit(1).maybeSingle();
+    return !!error || !!data;
   }
 
   /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
