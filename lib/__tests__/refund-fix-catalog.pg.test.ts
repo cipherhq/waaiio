@@ -262,7 +262,7 @@ describe('AT-25c catalog for M572', () => {
     expect(delta572.changes.filter(c => c.identity.includes('finalize_refund_execution') || c.identity.includes('force_settle'))).toEqual([]);
   });
 
-  it('outside_refund_events: RLS on with no policy, SELECT only for service_role, nothing for browser roles; the match trigger', async () => {
+  it('outside_refund_events: RLS on with no policy, SELECT only for service_role, nothing for browser roles; the match trigger; the payout status-change trigger', async () => {
     expect(await one(`SELECT relrowsecurity AS rls, (SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = 'outside_refund_events') AS policies
       FROM pg_class WHERE oid = 'public.outside_refund_events'::regclass`)).toEqual({ rls: true, policies: 0 });
     const t = (role: string, p: string) => one(`SELECT has_table_privilege($1, 'public.outside_refund_events', $2) AS v`, [role, p]).then(r => r.v);
@@ -271,6 +271,13 @@ describe('AT-25c catalog for M572', () => {
     for (const role of ['anon', 'authenticated']) for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) expect(await t(role, p)).toBe(false);
     expect(await one(`SELECT pg_get_triggerdef(oid) AS def, tgenabled FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND tgname = 'match_outside_refund_event_572'`))
       .toEqual({ def: 'CREATE TRIGGER match_outside_refund_event_572 AFTER INSERT OR UPDATE OF provider_refund_id ON public.refunds FOR EACH ROW EXECUTE FUNCTION private.match_outside_refund_event()', tgenabled: 'O' });
+    // Every payout status change is dated (F26), by an invoker trigger function no app role may call.
+    expect(await one(`SELECT pg_get_triggerdef(oid) AS def, tgenabled FROM pg_trigger WHERE tgrelid = 'public.business_payouts'::regclass AND tgname = 'touch_payout_status_change_572'`))
+      .toEqual({ def: 'CREATE TRIGGER touch_payout_status_change_572 BEFORE UPDATE ON public.business_payouts FOR EACH ROW WHEN (((new.status)::text IS DISTINCT FROM (old.status)::text)) EXECUTE FUNCTION private.touch_payout_status_change()', tgenabled: 'O' });
+    const touch = await one(FN, ['private.touch_payout_status_change()']);
+    expect({ ...touch, body: undefined }).toEqual({ schema: 'private', definer: false, config: ['search_path=""'], owner: 'postgres',
+      service: false, anon: false, authenticated: false, public: false, body: undefined });
+    expect(touch.body).toBe(delta572Body('function:private.touch_payout_status_change()'));
   });
 
   it('payout columns written only by functions; refund statuses and indexes; the step-up action list', async () => {

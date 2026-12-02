@@ -148,16 +148,71 @@ describe('AT-12a create a payout from the one sum', () => {
     await expect(create(sh, 1)).rejects.toThrow(/payout_create_refused: refund_unfinished/);
     await q(`UPDATE public.refunds SET status = 'provider_success_unfinalized', gateway_refund_reference = 'rf' WHERE id = $1`, [refund]);
     await asService('SELECT public.finalize_refund_execution($1)', [refund]);
-    expect(await create(sh, 1)).toMatchObject({ status: 'pending', net_amount: 152000 });
+    // Its only earlier payout under the sum was stopped, so the rebuild is still the first one: held (F31).
+    expect(await create(sh, 1)).toMatchObject({ status: 'held', hold_reason: 'first_payout_new_sum', net_amount: 152000 });
   });
 
-  it('F26: money from a payout that did not go through comes back held with its reason', async () => {
+  /** Claim a payout for a provider transfer (being sent); for Paystack, its success event then marks it paid. All through the real functions. */
+  async function sendAndPay(payout: string, provider: 'paystack' | 'stripe') {
+    const [c] = await asService(`SELECT * FROM public.claim_payout_for_transfer($1, $2, NULL)`, [payout, provider === 'paystack' ? 'paystack_transfer' : 'stripe_transfer']);
+    expect(c).toBeTruthy();
+    if (provider === 'paystack') {
+      expect((await asService<{ r: unknown }>(`SELECT public.svc_apply_paystack_transfer_status($1, 'transfer.success') AS r`, [payout]))[0].r).toEqual({ result: 'applied' });
+    }
+  }
+  const reverse = async (payout: string, provider: 'paystack' | 'stripe') => provider === 'paystack'
+    ? (await asService<{ r: unknown }>(`SELECT public.svc_apply_paystack_transfer_status($1, 'transfer.reversed', 'Bank returned it') AS r`, [payout]))[0].r
+    : (await asService<{ r: Record<string, unknown> }>(`SELECT public.svc_apply_stripe_transfer_status($1, 9540000, 9540000, true) AS r`, [payout]))[0].r;
+
+  for (const provider of ['paystack', 'stripe'] as const) {
+    it(`F26 (${provider}): a sent payout reversed after a newer payout exists makes the next one held with its reason`, async () => {
+      const sh = await shop();
+      await sale(sh, { at: at(1, 1) });
+      const first = await create(sh, 1);               // held: first payout under the sum
+      await sendAndPay(first.payout_id as string, provider);
+      await sale(sh, { at: at(2, 1) });
+      expect(await create(sh, 2)).toMatchObject({ status: 'pending', hold_reason: null, net_amount: 95400 });
+      expect(await reverse(first.payout_id as string, provider)).toMatchObject({ result: 'applied' }); // status failed, dated by the trigger
+      await sale(sh, { at: at(3, 1) });
+      expect(await create(sh, 3)).toMatchObject({ status: 'held', hold_reason: 'payout_did_not_go_through', net_amount: 190800 });
+    });
+  }
+
+  it('a stopped first payout (F31) is rebuilt still held as the first payout under the sum', async () => {
+    const sh = await shop();
+    const s = await sale(sh, { at: at(1, 1) });
+    await sale(sh, { at: at(1, 2) });
+    const first = await create(sh, 1);
+    expect(first).toMatchObject({ status: 'held', hold_reason: 'first_payout_new_sum' });
+    const refund = randomUUID();
+    await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
+      VALUES ($1::uuid, $2, $3, 40000, 'pending', 'paystack', 'partial', $4)`, [refund, s.id, sh, owner]);
+    await asService('SELECT claimed FROM public.claim_refund_dispatch($1)', [refund]);
+    expect(await row(first.payout_id as string)).toMatchObject({ status: 'rejected', stopped_by_refund_id: refund });
+    await q(`UPDATE public.refunds SET status = 'provider_success_unfinalized', gateway_refund_reference = 'rf' WHERE id = $1`, [refund]);
+    await asService('SELECT public.finalize_refund_execution($1)', [refund]);
+    expect(await create(sh, 1)).toMatchObject({ status: 'held', hold_reason: 'first_payout_new_sum', net_amount: 152000 });
+  });
+
+  it('a stopped payout held for money that did not go through (F26) is rebuilt still held with that reason', async () => {
     const sh = await shop();
     await sale(sh, { at: at(1, 1) });
     const first = await create(sh, 1);
-    await q(`UPDATE public.business_payouts SET status = 'failed', updated_at = now() WHERE id = $1`, [first.payout_id]);
+    await sendAndPay(first.payout_id as string, 'paystack');
     await sale(sh, { at: at(2, 1) });
-    expect(await create(sh, 2)).toMatchObject({ status: 'held', hold_reason: 'payout_did_not_go_through', net_amount: 190800 });
+    await create(sh, 2);
+    await reverse(first.payout_id as string, 'paystack');
+    const s3 = await sale(sh, { at: at(3, 1) });
+    const third = await create(sh, 3);
+    expect(third).toMatchObject({ status: 'held', hold_reason: 'payout_did_not_go_through' });
+    const refund = randomUUID();
+    await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by)
+      VALUES ($1::uuid, $2, $3, 40000, 'pending', 'paystack', 'partial', $4)`, [refund, s3.id, sh, owner]);
+    await asService('SELECT claimed FROM public.claim_refund_dispatch($1)', [refund]);
+    expect(await row(third.payout_id as string)).toMatchObject({ status: 'rejected', stopped_by_refund_id: refund });
+    await q(`UPDATE public.refunds SET status = 'provider_success_unfinalized', gateway_refund_reference = 'rf' WHERE id = $1`, [refund]);
+    await asService('SELECT public.finalize_refund_execution($1)', [refund]);
+    expect(await create(sh, 3)).toMatchObject({ status: 'held', hold_reason: 'payout_did_not_go_through' });
   });
 
   it('B22: a shop now on split is still paid its held money, created held; its direct (split) sales stay out', async () => {
@@ -247,7 +302,7 @@ describe('AT-18a record sent and cancel unsent (B9)', () => {
       VALUES ($1, $2, 'refund_outside_close', $3, $4, now(), now() + interval '5 minutes') RETURNING id`,
     [owner, SESSION, reported.event_id, hashOperationParams({ reason: 'Not a refund' })]))[0].id;
     await asService('SELECT public.svc_close_outside_refund($1, $2, $3, $4, $5)', [reported.event_id, owner, SESSION, closeSu, 'Not a refund']);
-    expect(await create(sh, 1)).toMatchObject({ status: 'pending', net_amount: 95400 });
+    expect(await create(sh, 1)).toMatchObject({ status: 'held', hold_reason: 'first_payout_new_sum', net_amount: 95400 });
   });
 
   it('only when confirm refuses: a payout within owed now is refused; a bad reference, no attestation and a pending payout are refused', async () => {

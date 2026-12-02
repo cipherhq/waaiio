@@ -44,6 +44,9 @@
 -- provider refund id per gateway. The tax refund reservation counts declined
 -- like failed.
 --
+-- Payout status changes stamp updated_at (a trigger), so a payout that did
+-- not go through is dated whichever writer changed it.
+--
 -- Stops. stop_payout and stop_payouts_for_refund (M571) are restated to
 -- share one stop pass that also serves outside events; a payout stopped by an
 -- outside event carries stopped_by_outside_event_id.
@@ -146,6 +149,26 @@ BEGIN
 END $m572_payout_constraints$;
 -- New payout columns get no column grant: service_role keeps UPDATE on the
 -- columns granted by M571 only (checked below).
+
+-- Every status change stamps updated_at, whoever writes it (the app routes,
+-- the M571 transfer status functions, these functions), so "money from a
+-- payout that did not go through" (F26) can be dated.
+CREATE OR REPLACE FUNCTION private.touch_payout_status_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO ''
+AS $function$
+-- M572: date every payout status change.
+BEGIN
+  NEW.updated_at := pg_catalog.now();
+  RETURN NEW;
+END
+$function$;
+REVOKE ALL ON FUNCTION private.touch_payout_status_change() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS touch_payout_status_change_572 ON public.business_payouts;
+CREATE TRIGGER touch_payout_status_change_572 BEFORE UPDATE ON public.business_payouts
+  FOR EACH ROW WHEN (NEW.status IS DISTINCT FROM OLD.status) EXECUTE FUNCTION private.touch_payout_status_change();
 
 -- ── 5. Restated functions: source pins ──
 DO $m572_pin$
@@ -632,7 +655,8 @@ BEGIN
   -- Held: a shop now on split (B22); the first payout under this sum (F31);
   -- money from a payout that did not go through (F26).
   SELECT max(b.created_at) INTO v_last_one_sum FROM public.business_payouts b
-   WHERE b.business_id = v_business AND b.currency = v_currency AND b.one_sum;
+   WHERE b.business_id = v_business AND b.currency = v_currency AND b.one_sum
+     AND b.stopped_by_refund_id IS NULL AND b.stopped_by_outside_event_id IS NULL;
   IF v_last_one_sum IS NULL THEN
     v_status := 'held'; v_hold_reason := 'first_payout_new_sum';
   ELSIF EXISTS (SELECT 1 FROM public.business_payouts b
@@ -942,7 +966,7 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'outside_refund_not_found'; END IF;
   PERFORM accounting_private.accounting_business_lock(v_business);
   SELECT * INTO e FROM public.outside_refund_events x WHERE x.id = p_event_id FOR UPDATE;
-  IF e.state NOT IN ('reported', 'deferred') THEN RETURN jsonb_build_object('status', 'refused', 'reason', 'not_open', 'state', e.state); END IF;
+  IF e.state <> 'reported' THEN RETURN jsonb_build_object('status', 'refused', 'reason', 'not_open', 'state', e.state); END IF;
   PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'refund_outside_close', p_event_id::text,
     '{"reason":' || to_json(v_reason)::text || '}');
   UPDATE public.outside_refund_events
@@ -1125,6 +1149,15 @@ BEGIN
   END LOOP;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.outside_refund_events'::regclass) THEN
     RAISE EXCEPTION 'M572 verify: outside_refund_events RLS';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.business_payouts'::regclass AND tgname = 'touch_payout_status_change_572'
+                   AND tgfoid = 'private.touch_payout_status_change()'::regprocedure AND tgenabled = 'O')
+     OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'private.touch_payout_status_change()'::regprocedure AND NOT prosecdef
+                      AND proconfig = ARRAY['search_path=""'])
+     OR has_function_privilege('service_role', 'private.touch_payout_status_change()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'private.touch_payout_status_change()', 'EXECUTE')
+     OR has_function_privilege('anon', 'private.touch_payout_status_change()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'M572 verify: payout status-change trigger';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND tgname = 'match_outside_refund_event_572'
                    AND tgfoid = 'private.match_outside_refund_event()'::regprocedure AND tgenabled = 'O') THEN

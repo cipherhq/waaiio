@@ -4996,7 +4996,7 @@ jobs:
           test -f lib/__tests__/payout-create-settle.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_create_test
           npx vitest run lib/__tests__/payout-create-settle.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-create-settle.json
-          node -e "const r=require('./payout-create-settle.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 15 passed, 0 skipped');process.exit(1)}console.log('Payout create and settle: 15 passed, 0 skipped')"
+          node -e "const r=require('./payout-create-settle.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Payout create and settle: 18 passed, 0 skipped')"
       - name: "Outside refunds (M572, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5009,7 +5009,7 @@ jobs:
           test -f lib/__tests__/outside-refunds.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_outside_refunds_test
           npx vitest run lib/__tests__/outside-refunds.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=outside-refunds.json
-          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 11 passed, 0 skipped')"
+          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 12 passed, 0 skipped')"
       - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

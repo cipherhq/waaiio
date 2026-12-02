@@ -210,6 +210,16 @@ describe('AT-20a record and close', () => {
     expect((await q(`SELECT count(*)::int AS n FROM public.admin_step_up_authorizations WHERE target_id = $1 AND consumed_at IS NOT NULL`, [r.event_id]))[0].n).toBe(1);
   });
 
+  it('close accepts only a reported event: a deferred one is refused and stays deferred for the re-match', async () => {
+    const w = await world('close-deferred');
+    const s = await w.pay();
+    await inApp(w, s, { status: 'pending' });
+    const r = await report('paystack', 'rf_close_def', s.id, 3000);
+    expect(r.state).toBe('deferred');
+    expect(await close(w, r.event_id as string)).toMatchObject({ status: 'refused', reason: 'not_open', state: 'deferred' });
+    expect((await event(r.event_id as string)).state).toBe('deferred');
+  });
+
   it('record and close need their own step-up: a close grant cannot record, another event\'s grant cannot close', async () => {
     const w = await world('stepups');
     const s = await w.pay();

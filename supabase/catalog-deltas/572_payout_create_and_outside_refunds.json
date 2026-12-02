@@ -513,7 +513,7 @@
      }
     ],
     "arguments": "p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text",
-    "body_sha256": "4347733bb3a4135b7003901684992fd94e8999cdfa15a334b56e42b4a4d44839",
+    "body_sha256": "9ad51151589e8d23687192a12bdfaeac12b2e0cb0bdb5b62082a39d3777a201d",
     "config": [
      "search_path=\"\""
     ],
@@ -527,7 +527,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "19b2d489956450b8a5049a7d6d2eb6a2e0f31b01c4e6fed03bd8b132da92f852",
+   "after_sha256": "40132fe71693a93d3734290266b58f7846d9434767f273bd80410cd40b7c519d",
    "identity": "function:private.close_outside_refund(p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_reason text)",
    "operation": "add"
   },
@@ -577,7 +577,7 @@
      }
     ],
     "arguments": "p jsonb",
-    "body_sha256": "d31157067431d560165eac24be77f7d4dd6400177004c4757afb1d76727cd988",
+    "body_sha256": "e739970e4925acfc62d4266bc51518ca0138eecb29893c89739ac58d1983f096",
     "config": [
      "search_path=\"\""
     ],
@@ -591,7 +591,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "228f5a8c4fedf8c05f90ef03043c89f1cfa48f86767a1de9657c1a5d560ce076",
+   "after_sha256": "ffeb9abe0b480ee26217d8dc3feda4733a412941d879f27ec5f759f1c82eb543",
    "identity": "function:private.create_payout(p jsonb)",
    "operation": "add"
   },
@@ -1001,6 +1001,35 @@
    "after_sha256": "d2c33f3b94ad2185f50e27e95e08d479b1b0f19f0f22250033f4f6106c617cd4",
    "identity": "function:private.stop_payouts_for_refund(p_refund_id uuid)",
    "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "c40827fdf2a59d9b0dfe71bd91eaabc9d36ddb207634b71c3c4b1f2f89e5d873",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "6b432abba2f4d0a2493d83e9128b59889f1616f73e73b63e70e69cd73d07b237",
+   "identity": "function:private.touch_payout_status_change()",
+   "operation": "add"
   },
   {
    "after": {
@@ -1459,6 +1488,15 @@
   },
   {
    "after": {
+    "definition": "CREATE TRIGGER touch_payout_status_change_572 BEFORE UPDATE ON business_payouts FOR EACH ROW WHEN (new.status::text IS DISTINCT FROM old.status::text) EXECUTE FUNCTION private.touch_payout_status_change()",
+    "enabled": "O"
+   },
+   "after_sha256": "68a98da0a864adc5ecfabbcb7d1fa8b8f1761e9b90e9137f24e25d70f8fe7a4c",
+   "identity": "trigger:public.business_payouts.touch_payout_status_change_572",
+   "operation": "add"
+  },
+  {
+   "after": {
     "definition": "CREATE TRIGGER match_outside_refund_event_572 AFTER INSERT OR UPDATE OF provider_refund_id ON refunds FOR EACH ROW EXECUTE FUNCTION private.match_outside_refund_event()",
     "enabled": "O"
    },
@@ -1468,7 +1506,7 @@
   }
  ],
  "migration": "572_payout_create_and_outside_refunds.sql",
- "migration_sha256": "741dce22069361477c0e089efe0603d98732dcd9ed37141ba83da0cfc00f9b67",
+ "migration_sha256": "b09782224b747fcfb8b8b07721021663b6f21066c206ea85a71739167cd95a72",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
