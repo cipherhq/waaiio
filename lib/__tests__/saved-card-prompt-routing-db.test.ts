@@ -440,3 +440,83 @@ describe('case 9: a Save card tap on a shared number other than the payment\'s',
     expect(await openShop(NG, from)).toBe(null);
   });
 });
+
+describe('case 10: an early message that looks up the customer\'s chat', () => {
+  it('keeps a card PIN question from the last 24 hours open; older PIN questions and other expired chats are closed', async () => {
+    const [b, c, d] = [await makeShop(NG), await makeShop(NG), await makeShop(NG)];
+    const from = customer();
+    const { sessionId } = await paystackPinQuestion(b, from, NG);
+    await q(`UPDATE bot_sessions SET expires_at = now() - interval '2 hours' WHERE id = $1`, [sessionId]);
+    const { sessionId: oldPin } = await paystackPinQuestion(c, from, NG);
+    const { sessionId: other } = await paystackPinQuestion(d, from, NG);
+    await q(`UPDATE bot_sessions SET current_step = 'select_capability', expires_at = now() - interval '2 hours' WHERE id = $1`, [other]);
+    const conn = await pool.connect();
+    try {
+      await conn.query('SET session_replication_role = replica'); // keep the old updated_at
+      await conn.query(`UPDATE bot_sessions SET expires_at = now() - interval '25 hours', updated_at = now() - interval '25 hours' WHERE id = $1`, [oldPin]);
+    } finally { await conn.query('SET session_replication_role = origin'); conn.release(); }
+    await text(NG, from, 'yes');
+    const active = async (id: string) => one<boolean>(`SELECT is_active FROM bot_sessions WHERE id = $1`, [id]);
+    expect(await active(sessionId)).toBe(true);
+    expect(await active(oldPin)).toBe(false);
+    expect(await active(other)).toBe(false);
+    const pin = '6390';
+    const before = await rowsHolding(pin);
+    const reply = await text(NG, from, pin);
+    expect(texts(reply)).toBe(NO_CHAT(b));
+    expect(idsOf(reply)).toEqual([`cardpin_set:${sessionId}`]);
+    expect(await rowsHolding(pin)).toEqual(before);
+  });
+});
+
+describe('case 11: a shop that blocked the customer, no chat open', () => {
+  it('a Save card tap opens nothing and sends nothing', async () => {
+    const b = await makeShop(NG);
+    const from = customer();
+    await q(`INSERT INTO blocked_phones (business_id, phone) VALUES ($1, $2)`, [b.id, `+${from}`]);
+    const payment = await paid(b, from, NG, 'paystack', { _card_authorization: paystackAuth('4081') });
+    await q(`INSERT INTO payment_saved_card_offers (payment_id, customer_phone, business_id, offer_type, state, card_display, channel_id, sent_at)
+      VALUES ($1, $2, $3, 'save', 'sent', 'VISA ****4081', $4, now())`, [payment, `+${from}`, b.id, NG.id]);
+    const asked = await deliver(NG, from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: `save_card_accept:${payment}`, title: 'Save card' } } });
+    expect(texts(asked)).not.toMatch(/PIN/);
+    expect(idsOf(asked).some(id => id.startsWith('cardpin_set:'))).toBe(false);
+    expect(await openShop(NG, from)).toBe(null);
+    expect(await one<number>(`SELECT count(*)::int FROM bot_sessions WHERE whatsapp_number = $1 AND business_id = $2`, [from, b.id])).toBe(0);
+  });
+
+  it('typed "save card" opens nothing and sends nothing', async () => {
+    const b = await makeShop(NG);
+    const from = customer();
+    await q(`INSERT INTO blocked_phones (business_id, phone) VALUES ($1, $2)`, [b.id, from]);
+    await paid(b, from, NG, 'paystack', { _card_authorization: paystackAuth('4081') });
+    const out = await text(NG, from, 'save card');
+    expect(texts(out)).not.toMatch(/PIN/);
+    expect(await openShop(NG, from)).toBe(null);
+    expect(await one<number>(`SELECT count(*)::int FROM bot_sessions WHERE whatsapp_number = $1 AND business_id = $2`, [from, b.id])).toBe(0);
+  });
+
+  it('the Stripe PIN question does not open the shop\'s chat: the button comes instead, and it opens nothing', async () => {
+    const b = await makeShop(US, 'US');
+    const from = customer();
+    await q(`INSERT INTO blocked_phones (business_id, phone) VALUES ($1, $2)`, [b.id, `+${from}`]);
+    const { out } = await stripeConsent(b, from, US, `pm_${randomUUID()}`, '1881');
+    expect(texts(out)).not.toBe(CREATE_B(b));
+    const button = idsOf(out).find(id => id.startsWith('cardpin_set:'));
+    expect(button).toBeTruthy();
+    expect(await openShop(US, from)).toBe(null);
+    const tapped = await tap(US, from, button!);
+    expect(texts(tapped)).not.toMatch(/Create a/);
+    expect(await openShop(US, from)).toBe(null);
+  });
+
+  it('"Set my PIN" opens nothing for a shop whose messaging is suspended', async () => {
+    const b = await makeShop(NG);
+    const from = customer();
+    const { sessionId } = await paystackPinQuestion(b, from, NG);
+    await q(`UPDATE bot_sessions SET expires_at = now() - interval '2 hours' WHERE id = $1`, [sessionId]);
+    await q(`UPDATE businesses SET messaging_suspended = true WHERE id = $1`, [b.id]);
+    const tapped = await deliver(NG, from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: `cardpin_set:${sessionId}`, title: 'Tap' } } });
+    expect(texts(tapped)).not.toMatch(/Create a/);
+    expect(await openShop(NG, from)).toBe(null);
+  });
+});

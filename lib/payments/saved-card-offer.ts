@@ -11,7 +11,7 @@ import { logger } from '@/lib/logger';
 import { canonicalSavedCardPhone } from './saved-card-compat';
 import { STRIPE_PIN_NOT_NOW_PREFIX } from './stripe-pin-not-now';
 import { paystackPaymentMatchesSavedCardScope, resolvePaystackSavedCardScope, withSavedCardScope } from './saved-card-scope';
-import { CARD_PIN_SET_PREFIX } from '@/lib/bot/card-pin-guard';
+import { CARD_PIN_SET_PREFIX, cardPinChatRefused } from '@/lib/bot/card-pin-guard';
 import { truncTitle } from '@/lib/bot/utils/truncate';
 
 /**
@@ -20,6 +20,8 @@ import { truncTitle } from '@/lib/bot/utils/truncate';
  */
 export interface ChooseCardPinChat {
   channelId: string;
+  /** True when the shop's PIN chat must not be opened (blocked customer, suspended or unreadable shop). */
+  refused: (businessId: string) => Promise<boolean>;
   bind: (sessionId: string) => Promise<boolean>;
   /** Sends the "Set my PIN" button when the PIN chat could not be chosen. */
   sendButtons: (msg: { to: string; body: string; buttons: Array<{ id: string; title: string }> }) => Promise<unknown>;
@@ -523,6 +525,8 @@ export async function startSavedCardFromPaymentId(
 
   const businessId = payment.business_id;
   if (!businessId) { await sendText(from, 'Could not determine the business.'); return; }
+  // Shared number, no chat open: nothing is made or sent for a shop that blocked this customer.
+  if (chooseChat && await chooseChat.refused(businessId)) return;
 
   // HOTFIX #331: bind only after exact payment + canonical customer ownership are proven.
   // This preserves the #256 hard-stop while allowing early saved-card routes to send safely.
@@ -788,6 +792,8 @@ export async function stripePinChatReady(
   if (error) return false;
   if (channel?.channel_type !== 'shared') return true;
   const phone = args.canonPhone.replace(/^\+/, '');
+  // A shop that blocked the customer (or is suspended or unreadable) gets no chat opened here.
+  if (await cardPinChatRefused(supabase, phone, args.businessId)) return false;
   const { data: conversation, error: conversationError } = await supabase.rpc('get_shared_conversation', {
     p_phone: phone, p_channel_id: args.channelId,
   });

@@ -64,7 +64,7 @@ import { executeKeywordAction as _executeKeywordAction } from './handlers/keywor
 import { handleChatHandoff as _handleChatHandoff, handleChatStart as _handleChatStart } from './handlers/chat-handoff';
 import { handleCardPinStep as _handleCardPinStep } from './handlers/saved-cards';
 import { STRIPE_PIN_NOT_NOW_PREFIX } from '@/lib/payments/stripe-pin-not-now';
-import { isAwaitingCardPin } from './card-pin-guard';
+import { cardPinChatRefused, isAwaitingCardPin, isPhoneBlockedByShop } from './card-pin-guard';
 import { handleRefundRequest as _handleRefundRequest } from './handlers/refund-request';
 import { deriveReentryProvenance } from './reentry-context';
 
@@ -1167,10 +1167,7 @@ export class BotService {
         sendShopText: (to, msg) => this.sendText(to, msg),
         sendShopButtons: async msg => { await this.messageSender.sendButtons(msg); },
         answerIfShopMoved: businessId => this.answerIfShopMoved(from, businessId),
-        blockedByShop: async businessId => {
-          const { data: shop, error } = await this.supabase.from('businesses').select('id, metadata').eq('id', businessId).maybeSingle();
-          return !!error || !shop || await this.isBlockedByShop(from, shop);
-        },
+        blockedByShop: businessId => cardPinChatRefused(this.supabase, from, businessId),
       })) return;
     }
 
@@ -1522,7 +1519,9 @@ export class BotService {
     // Shared number with no shop chat open: the shop's PIN chat is chosen before its PIN
     // question is asked, so the PIN reaches it (Owner 2026-12-01). Save card taps and typed "save card".
     const _scChooseChat = sharedConversation && !preResolvedBusinessId && !session?.business_id
-      ? { channelId: sharedConversation.channelId, bind: async (pinSessionId: string) => {
+      ? { channelId: sharedConversation.channelId,
+        refused: (businessId: string) => cardPinChatRefused(this.supabase, from, businessId),
+        bind: async (pinSessionId: string) => {
         const { data, error } = await this.supabase.rpc('select_shared_conversation', {
           p_phone: from, p_channel_id: sharedConversation!.channelId, p_session_id: pinSessionId,
           p_expected_version: sharedConversation!.version,
@@ -5350,17 +5349,7 @@ export class BotService {
 
   /** A phone this shop blocked (table, plus the legacy metadata list). Blocked customers get no reply. */
   private async isBlockedByShop(from: string, shop: { id: string; metadata?: unknown }): Promise<boolean> {
-    const safeFrom = sanitizeFilterValue(from);
-    const { count } = await this.supabase
-      .from('blocked_phones')
-      .select('id', { count: 'exact', head: true })
-      .eq('business_id', shop.id)
-      .or(`phone.eq.${safeFrom},phone.eq.+${safeFrom}`);
-    if ((count || 0) > 0) return true;
-    // Legacy fallback: check metadata.blocked_phones for businesses not yet migrated
-    const meta = (shop.metadata || {}) as Record<string, unknown>;
-    const legacyBlocked = Array.isArray(meta.blocked_phones) ? meta.blocked_phones as string[] : [];
-    return legacyBlocked.includes(from) || legacyBlocked.includes('+' + from);
+    return isPhoneBlockedByShop(this.supabase, from, shop);
   }
 
   /**
