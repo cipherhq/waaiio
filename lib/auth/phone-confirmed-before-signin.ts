@@ -14,7 +14,7 @@
  * just before it signs in, sometimes within the same second.
  */
 
-type ClaimsClient = { auth: { getClaims: () => Promise<{ data: { claims?: unknown } | null; error: unknown }> } };
+export type ClaimsClient = { auth: { getClaims: () => Promise<{ data: { claims?: unknown } | null; error: unknown }> } };
 
 /** When the current session signed in (whole seconds): the earliest `amr` time. Null when it cannot be read. */
 export async function sessionSignedInAtSeconds(supabase: ClaimsClient): Promise<number | null> {
@@ -25,7 +25,7 @@ export async function sessionSignedInAtSeconds(supabase: ClaimsClient): Promise<
     const times = amr
       .map(entry => (entry && typeof entry === 'object' ? Number((entry as { timestamp?: unknown }).timestamp) : NaN))
       .filter(t => Number.isFinite(t) && t > 0);
-    return times.length ? Math.min(...times) : null;
+    return times.length ? Math.floor(Math.min(...times)) : null;
   } catch {
     return null;
   }

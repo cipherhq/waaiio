@@ -9,6 +9,7 @@ import { verifyUserPassword, requestIp } from '@/lib/security/verify-password';
 import { rateLimitResponseAsync } from '@/lib/rate-limit';
 import { verifyPhoneOtp } from '@/lib/otp-phone-token';
 import { noticeEmailFor } from '@/lib/security/notice-address';
+import { phoneConfirmedBeforeSignIn, type ClaimsClient } from '@/lib/auth/phone-confirmed-before-signin';
 
 type ConfirmBody = {
   password?: unknown;
@@ -26,6 +27,9 @@ type OwnerUser = {
   phone_confirmed_at?: string | null;
 };
 
+const confirmMethod = (body: ConfirmBody): 'whatsapp_code' | 'password' =>
+  typeof body?.otpCode === 'string' && body.otpCode.length > 0 ? 'whatsapp_code' : 'password';
+
 /**
  * Customers pay into these accounts, so every change needs the owner to
  * confirm it is them (checked here), is audited here, and emails the owner.
@@ -33,32 +37,9 @@ type OwnerUser = {
  * main way (same check and wording as /api/account/password); the password
  * is the alternative. Returns an error response, or null when confirmed.
  */
-type SessionClient = { auth: { getClaims: () => Promise<{ data: { claims?: unknown } | null; error: unknown }> } };
-
-/**
- * When the current session signed in, in whole seconds: the earliest sign-in
- * method time in the verified token's `amr` claim. Null when it cannot be read.
- */
-async function sessionSignedInAt(supabase: SessionClient): Promise<number | null> {
-  try {
-    const { data, error } = await supabase.auth.getClaims();
-    const amr = (data?.claims as { amr?: unknown } | undefined)?.amr;
-    if (error || !Array.isArray(amr)) return null;
-    const times = amr
-      .map(entry => (entry && typeof entry === 'object' ? Number((entry as { timestamp?: unknown }).timestamp) : NaN))
-      .filter(t => Number.isFinite(t) && t > 0);
-    return times.length ? Math.floor(Math.min(...times)) : null;
-  } catch {
-    return null;
-  }
-}
-
-const confirmMethod = (body: ConfirmBody): 'whatsapp_code' | 'password' =>
-  typeof body?.otpCode === 'string' && body.otpCode.length > 0 ? 'whatsapp_code' : 'password';
-
 async function requireOwnerConfirmation(
   request: NextRequest,
-  supabase: SessionClient,
+  supabase: ClaimsClient,
   user: OwnerUser,
   body: ConfirmBody,
 ): Promise<Response | null> {
@@ -77,10 +58,9 @@ async function requireOwnerConfirmation(
     // 2026-12-02). Compared in whole seconds, because amr times are whole
     // seconds and a WhatsApp-code sign-in confirms the phone a moment before
     // its session starts, usually in the same second.
+    // The rule is shared with /api/account/password (lib/auth/phone-confirmed-before-signin.ts).
     const digits = (user.phone || '').replace(/\D/g, '');
-    const phoneConfirmedAt = user.phone_confirmed_at ? Date.parse(user.phone_confirmed_at) : NaN;
-    const signedInAt = digits && Number.isFinite(phoneConfirmedAt) ? await sessionSignedInAt(supabase) : null;
-    if (!digits || !Number.isFinite(phoneConfirmedAt) || signedInAt === null || !(Math.floor(phoneConfirmedAt / 1000) <= signedInAt)) {
+    if (!digits || !(await phoneConfirmedBeforeSignIn(supabase, user))) {
       return NextResponse.json({ error: 'Your account has no confirmed WhatsApp number. Use your current password instead.' }, { status: 400 });
     }
     const result = await verifyPhoneOtp(`+${digits}`, otpCode.trim(), challengeId);

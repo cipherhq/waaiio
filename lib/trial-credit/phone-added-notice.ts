@@ -12,7 +12,7 @@
  */
 import { sendEmail } from '@/lib/email/client';
 import { btn, esc, p, wrap } from '@/lib/email/templates';
-import { PLACEHOLDER_EMAIL_DOMAIN } from '@/lib/auth/signin-pause-notice';
+import { noticeEmailFor } from '@/lib/security/notice-address';
 import { digitsOf } from './verified-phone';
 import { logger } from '@/lib/logger';
 
@@ -40,8 +40,9 @@ export async function sendPhoneAddedNotice(
   phone: string,
   at: Date = new Date(),
 ): Promise<PhoneAddedNoticeResult> {
-  const email = (account.email || '').trim().toLowerCase();
-  if (!email || !account.email_confirmed_at || email.endsWith(PLACEHOLDER_EMAIL_DOMAIN)) return 'no_address';
+  // Shared rule: a real, confirmed address only (never the WhatsApp sign-in placeholder).
+  const email = noticeEmailFor(account);
+  if (!email) return 'no_address';
   try {
     const last4 = digitsOf(phone).slice(-4);
     const html = wrap(p(esc(phoneAddedBody(last4, formatWhen(at)))) + btn(RESET_PASSWORD_BUTTON, `${appOrigin()}/forgot-password`));
