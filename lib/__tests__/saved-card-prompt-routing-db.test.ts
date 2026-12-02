@@ -421,6 +421,20 @@ describe('case 8: session clean-up inside the 24 hours', () => {
   });
 });
 
+describe('case 8b: a PIN chat that was ended', () => {
+  it('no longer claims four digits, and its button opens nothing', async () => {
+    const [a, b] = [await makeShop(NG), await makeShop(NG)];
+    const from = customer();
+    const { sessionId } = await paystackPinQuestion(b, from, NG);
+    await q(`UPDATE bot_sessions SET is_active = false WHERE id = $1`, [sessionId]); // admin "end session"
+    await openChat(NG, a, from);
+    expect(texts(await text(NG, from, '4170'))).not.toContain('card PIN');
+    const tapped = await deliver(NG, from, { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: `cardpin_set:${sessionId}`, title: 'Tap' } } });
+    expect(texts(tapped)).not.toMatch(/Create a/);
+    expect(await openShop(NG, from)).toBe(a.id);
+  });
+});
+
 describe('case 9: a Save card tap on a shared number other than the payment\'s', () => {
   it('opens B\'s PIN chat on the number the customer is on', async () => {
     const other = await makeChannel();

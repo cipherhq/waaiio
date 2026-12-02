@@ -25,7 +25,6 @@ export interface PendingCardPin {
   session_data: Record<string, unknown>;
   expires_at: string | null;
   version: number | null;
-  is_active: boolean;
 }
 
 type Buttons = Array<{ id: string; title: string }>;
@@ -48,15 +47,17 @@ export interface CardPinChatContext {
   sendShopButtons: (msg: { to: string; body: string; buttons: Buttons }) => Promise<unknown>;
   /** The shop has its own number now: answers as the moved-shop rule does. */
   answerIfShopMoved: (businessId: string) => Promise<boolean>;
+  /** The shop blocked this customer (or could not be read): nothing is opened. */
+  blockedByShop: (businessId: string) => Promise<boolean>;
 }
 
 const isFourDigits = (text: string) => /^\d{4}$/.test(text.trim());
 
 /**
  * The newest unanswered card PIN question for this customer on this number in the last
- * 24 hours, at a shop other than `otherThan`. A question whose PIN chat ran out, or was
- * closed by session clean-up, still counts: only an answer or a cancel ends it (both
- * move the chat off the PIN step). Throws when it cannot be read: the caller
+ * 24 hours, at a shop other than `otherThan`. A question whose PIN chat ran out still
+ * counts (session clean-up keeps it for 24 hours); a PIN chat that was ended (by the
+ * customer, a cancel, an admin or a block) does not. Throws when it cannot be read: the caller
  * then keeps the digits away from every handler.
  */
 export async function findPendingCardPin(
@@ -65,8 +66,9 @@ export async function findPendingCardPin(
 ): Promise<PendingCardPin | null> {
   const digits = from.replace(/\D/g, '');
   let query = db.from('bot_sessions')
-    .select('id, whatsapp_number, business_id, current_step, session_data, expires_at, version, is_active')
+    .select('id, whatsapp_number, business_id, current_step, session_data, expires_at, version')
     .in('whatsapp_number', [digits, `+${digits}`])
+    .eq('is_active', true)
     .in('current_step', CARD_PIN_STEPS)
     .not('business_id', 'is', null)
     .gte('updated_at', new Date(Date.now() - CARD_PIN_QUESTION_WINDOW_MS).toISOString());
@@ -180,6 +182,7 @@ async function setMyPin(ctx: CardPinChatContext, sessionId: string): Promise<voi
     return;
   }
   const businessId = pending.business_id;
+  if (await ctx.blockedByShop(businessId)) return;
   if (await ctx.answerIfShopMoved(businessId)) return;
 
   // The PIN chat ran out, or was made under another form of the number or without this
@@ -187,7 +190,7 @@ async function setMyPin(ctx: CardPinChatContext, sessionId: string): Promise<voi
   const digits = ctx.from.replace(/\D/g, '');
   let pinSessionId = pending.id;
   const { _pin_set_aside: setAside, ...pinData } = pending.session_data || {};
-  if (!pending.is_active || !isUnexpiredSession(pending) || pending.whatsapp_number !== digits || setAside
+  if (!isUnexpiredSession(pending) || pending.whatsapp_number !== digits || setAside
     || pending.session_data?._inbound_channel_id !== ctx.channelId) {
     const { data: established, error } = await ctx.db.rpc('establish_saved_card_session', {
       p_canon_phone: `+${digits}`,

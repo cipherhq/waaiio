@@ -1167,6 +1167,10 @@ export class BotService {
         sendShopText: (to, msg) => this.sendText(to, msg),
         sendShopButtons: async msg => { await this.messageSender.sendButtons(msg); },
         answerIfShopMoved: businessId => this.answerIfShopMoved(from, businessId),
+        blockedByShop: async businessId => {
+          const { data: shop, error } = await this.supabase.from('businesses').select('id, metadata').eq('id', businessId).maybeSingle();
+          return !!error || !shop || await this.isBlockedByShop(from, shop);
+        },
       })) return;
     }
 
