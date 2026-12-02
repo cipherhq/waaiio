@@ -25,12 +25,25 @@ Deno.serve(async () => {
 
   try {
     // 1. Deactivate expired sessions (still marked active but past expires_at)
-    const { data: expired } = await supabase
+    // A card PIN question from the last 24 hours stays open: the shared number still answers
+    // four digits sent for it (Owner 2026-12-01). It is closed on a later run.
+    const pinQuestionSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: expiredOther } = await supabase
       .from('bot_sessions')
       .update({ is_active: false })
       .eq('is_active', true)
       .lt('expires_at', now)
+      .neq('current_step', 'save_card_pin').neq('current_step', 'verify_card_pin').neq('current_step', 'replace_card_pin')
       .select('id');
+    const { data: expiredPinQuestions } = await supabase
+      .from('bot_sessions')
+      .update({ is_active: false })
+      .eq('is_active', true)
+      .lt('expires_at', now)
+      .in('current_step', ['save_card_pin', 'verify_card_pin', 'replace_card_pin'])
+      .lt('updated_at', pinQuestionSince)
+      .select('id');
+    const expired = [...(expiredOther || []), ...(expiredPinQuestions || [])];
 
     deactivated = expired?.length || 0;
 

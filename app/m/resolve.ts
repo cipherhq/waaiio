@@ -13,6 +13,8 @@ import {
   type ReadinessBusiness,
   type ReadinessChannel,
 } from '@/lib/onboarding/whatsapp-readiness';
+import { isOwnNumber } from '@/lib/channels/channel-key';
+import { isOwnNumberBlocked } from '@/lib/channels/own-number-health';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 
 export const NO_STORE = {
@@ -100,7 +102,7 @@ export async function resolveBusinessChannel(
   // Minimal projection — no tokens or decryption
   const { data: biz, error: bizErr } = await service
     .from('businesses')
-    .select('id, country_code, status, messaging_suspended, bot_code, assigned_channel_id, whatsapp_channel_id')
+    .select('id, name, country_code, status, messaging_suspended, bot_code, assigned_channel_id, whatsapp_channel_id')
     .eq(key.column, key.value)
     .maybeSingle();
 
@@ -115,7 +117,7 @@ export async function resolveBusinessChannel(
 
   const { data: ch, error: chErr } = await service
     .from('whatsapp_channels')
-    .select('id, channel_type, is_active, connection_status, country_code, business_id, phone_number')
+    .select('id, channel_type, connection_method, is_active, connection_status, country_code, business_id, phone_number')
     .eq('id', channelId)
     .maybeSingle();
 
@@ -135,6 +137,11 @@ export async function resolveBusinessChannel(
 
   if (!isAssignedWhatsAppChannelReady(rb, rc)) {
     return errorResponse(503, 'WhatsApp Unavailable', 'This business\'s WhatsApp connection is currently unavailable.');
+  }
+
+  // Own number only: any other number costs no extra read. Unreadable or not judged yet: not blocked.
+  if (isOwnNumber(ch) && await isOwnNumberBlocked(service, ch.id)) {
+    return errorResponse(503, 'WhatsApp Unavailable', `${biz.name}'s WhatsApp isn't working right now. Please try again later.`);
   }
 
   const digits = String(ch.phone_number || '').replace(/[^0-9]/g, '');

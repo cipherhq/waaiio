@@ -82,7 +82,7 @@ jobs:
           test -f scripts/__tests__/release-v3-admission.test.ts
           test -f scripts/__tests__/release-v3-gate.test.ts
           test -f scripts/__tests__/release-v3-oracle-accounting.test.ts
-          npm run test -- --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/own-number-step-up-568-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts
+          npm run test -- --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/own-number-step-up-568-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts --exclude lib/__tests__/followup-superseded-prompt-db.test.ts --exclude lib/__tests__/shared-conversation-after-connect-567-db.test.ts --exclude lib/__tests__/own-number-shared-bot-db.test.ts --exclude lib/__tests__/own-number-health-db.test.ts --exclude lib/__tests__/saved-card-prompt-routing-db.test.ts
 
       - name: Build
         env:
@@ -450,6 +450,29 @@ jobs:
             exit 1
           fi
           echo "✅ #1075 messaging charge tests complete — 6 passed, zero skips."
+
+      - name: "Pay-link state tests (real PostgreSQL)"
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_test
+          REQUIRE_PG_TESTS: 'true'
+        run: |
+          test -f lib/__tests__/pay-link-states-db.test.ts
+          set +e
+          OUTPUT=$(npx vitest run lib/__tests__/pay-link-states-db.test.ts --reporter=verbose 2>&1)
+          TEST_EXIT=$?
+          set -e
+          echo "$OUTPUT"
+          if [ $TEST_EXIT -ne 0 ]; then
+            echo "❌ Pay-link state tests exited with code $TEST_EXIT."
+            exit 1
+          fi
+          # Strip ANSI colour codes before matching vitest's summary line.
+          PLAIN=$(printf '%s\n' "$OUTPUT" | sed 's/\x1b\[[0-9;]*m//g')
+          if ! echo "$PLAIN" | grep -qE 'Tests +66 passed \(66\)'; then
+            echo "❌ Expected 66 passed pay-link state tests, none skipped."
+            exit 1
+          fi
+          echo "✅ Pay-link state tests complete — 66 passed, zero skips."
 
       - name: P0 table exposure authorization tests
         env:
@@ -4744,6 +4767,23 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m564_test
           npx vitest run lib/__tests__/own-number-payer-564-db.test.ts --reporter=verbose --reporter=json --outputFile.json=own-number-payer.json
           node -e "const r=require('./own-number-payer.json');if(r.numTotalTests!==60||r.numPassedTests!==60||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 60 passed, 0 skipped');process.exit(1)}console.log('M564 own-number payer proof: 60 passed, 0 skipped')"
+      - name: "Own-number keys, resolver, health and blocked page (full replay, with and without M565, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_own_health_test
+          TEST_DATABASE_URL_NO_M565: postgresql://postgres:postgres@localhost:5432/waaiio_own_health_before_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/own-number-health-db.test.ts
+          test -f lib/__tests__/own-number-keys.test.ts
+          createdb --template=waaiio_release_oracle waaiio_own_health_test
+          createdb --template=waaiio_release_oracle waaiio_own_health_before_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_own_health_before_test -f docs/ops/565-own-number-objects-rollback.sql
+          npx vitest run lib/__tests__/own-number-health-db.test.ts lib/__tests__/own-number-keys.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-health.json
+          node -e "const r=require('./own-number-health.json');if(r.numTotalTests!==279||r.numPassedTests!==279||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 279 passed, 0 skipped');process.exit(1)}console.log('Own-number health proof: 279 passed, 0 skipped')"
       - name: "Migration 565 own-number objects tests (full replay, with and without M430, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -4815,6 +4855,61 @@ jobs:
           psql -q -v ON_ERROR_STOP=1 -d waaiio_own_connect_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
           npx vitest run lib/__tests__/own-number-connect-routes-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-connect-routes.json
           node -e "const r=require('./own-number-connect-routes.json');if(r.numTotalTests!==288||r.numPassedTests!==288||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 288 passed, 0 skipped');process.exit(1)}console.log('Own-number connect routes proof: 288 passed, 0 skipped')"
+      - name: "Newer transaction takes over from an unanswered follow-up (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_followup_superseded_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/followup-superseded-prompt-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_followup_superseded_test
+          npx vitest run lib/__tests__/followup-superseded-prompt-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=followup-superseded.json
+          node -e "const r=require('./followup-superseded.json');if(r.numTotalTests!==84||r.numPassedTests!==84||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 84 passed, 0 skipped');process.exit(1)}console.log('Follow-up takeover proof: 84 passed, 0 skipped')"
+      - name: "Migration 567 chats after a connect (full replay, with and without M430, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m567_test
+          TEST_DATABASE_URL_M430: postgresql://postgres:postgres@localhost:5432/waaiio_m567_m430_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/shared-conversation-after-connect-567-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m567_test
+          createdb --template=waaiio_release_oracle waaiio_m567_m430_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_m567_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
+          npx vitest run lib/__tests__/shared-conversation-after-connect-567-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=m567.json
+          node -e "const r=require('./m567.json');if(r.numTotalTests!==104||r.numPassedTests!==104||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 104 passed, 0 skipped');process.exit(1)}console.log('M567 chats after a connect: 104 passed, 0 skipped')"
+      - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_own_number_bot_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/own-number-shared-bot-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_own_number_bot_test
+          npx vitest run lib/__tests__/own-number-shared-bot-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-shared-bot.json
+          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==622||r.numPassedTests!==622||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 622 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 622 passed, 0 skipped')"
+      - name: "Saved-card prompt flow through the webhook and bot (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_saved_card_prompt_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/saved-card-prompt-routing-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_saved_card_prompt_test
+          npx vitest run lib/__tests__/saved-card-prompt-routing-db.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=saved-card-prompt.json
+          node -e "const r=require('./saved-card-prompt.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('Saved-card prompt flow: 19 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -5013,6 +5108,23 @@ jobs:
             exit 1
           fi
           echo "✅ No secrets detected."
+
+      # The same patterns and filter as the pre-commit hook, taken from the base branch (from this
+      # pull request only while the base branch does not run this scan yet). main is changed by pull
+      # requests only, so a push to main is not scanned again.
+      - name: Scan what the pull request adds
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          SCANNER=$(git rev-parse --verify 'HEAD^1')
+          git show "$SCANNER:.github/workflows/ci.yml" > "$RUNNER_TEMP/base-ci.yml"
+          if ! grep -q 'scripts/secret-scan-pr.mjs' "$RUNNER_TEMP/base-ci.yml"; then SCANNER=HEAD; fi
+          git show "$SCANNER:scripts/secret-scan-pr.mjs" > "$RUNNER_TEMP/secret-scan-pr.mjs"
+          node "$RUNNER_TEMP/secret-scan-pr.mjs" "$SCANNER" "$PR_HEAD_SHA" | tee "$RUNNER_TEMP/secret-scan.txt"
+          grep -q '^Secret scan finished: ' "$RUNNER_TEMP/secret-scan.txt"
 
   # ── Dependency Audit ──
   dependency-audit:

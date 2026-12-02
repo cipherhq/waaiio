@@ -6,8 +6,8 @@ The §9.1 non-negotiables are unchanged and enforced. This gate never applies SQ
 
 ## How a release runs
 
-0. **Collect changelog fragments.** After the last PR for this release has merged, and immediately before prepare: if `changelog/unreleased/` has fragments, the orchestrating session opens a collect PR (`node scripts/changelog/collect.mjs collect`). It is docs-only and requires both assigned Codex reviews under the Operating Order. Its merge commit becomes the prepare target, so wait for green push-to-main CI and for staging to serve it. Skip this step when there are no fragments (see `changelog/README.md`).
-1. **Merge.** PRs merge to `main` as today: exact-head CI, both assigned independent Codex reviews at the exact head, Owner merge approval. Each reviewer's comment must contain one record line (format below), and records the MCP and Graphify checks it ran (§9.1.10). For governance or agent-instruction files the reviewer of record is the CTO review (§9.3). Staging auto-deploys `main`.
+0. **Collect changelog fragments.** After the last PR for this release has merged, and immediately before prepare: if `changelog/unreleased/` has fragments, the orchestrating session opens a collect PR (`node scripts/changelog/collect.mjs collect`). It is docs-only and requires both Claude reviews (A and B) under the Operating Order. Its merge commit becomes the prepare target, so wait for green push-to-main CI and for staging to serve it. Skip this step when there are no fragments (see `changelog/README.md`).
+1. **Merge.** PRs merge to `main` as today: exact-head CI, both independent Claude reviews (A and B) at the exact head, Owner merge approval. Each reviewer's comment must contain one record line (format below), and records the MCP and Graphify checks it ran (§9.1.10). For governance or agent-instruction files the reviewer of record is the CTO review (§9.3). Staging auto-deploys `main`.
 2. **Database first.** A migration ships in its own PR with its catalog delta (see "Migrations"). It is applied to staging, then production, each with its own Owner approval, as one statement holding the whole file, so the ledger row's single statement is the exact file bytes.
 3. **Prepare.** The Owner dispatches **Release V3 prepare** (`release-prepare.yml`) on `main`. Optional inputs: `target_sha` (default: this `main` commit) and `raise_lane: full`. It deploys nothing. It:
    - requires green push-to-main CI on the exact target, with every job successful;
@@ -191,6 +191,8 @@ To re-bootstrap the lock later (a reviewed gate change), dispatch prepare with `
 
 **Fourth case (2026-11-29):** after M562–M563 in both environments, `table:public.merchant_alert_agreements` (M562) and `table:public.merchant_alert_settings` (M563) differed on staging only, for the same reason as M547: each migration revokes only client roles and grants the server role SELECT, INSERT, UPDATE, and staging's default server-role grants differ from production's. With those two corrections staging read 7308 objects, `33cca217…`. Production equalled the lock + deltas through M563 exactly (7287, `da2f11ee…`), with no correction for M562–M563 (`lock.observed.measured_corrections_2026_11_29`).
 
+**Fifth case (2026-12-01):** after M564–M566 in both environments, `table:public.customer_subscriptions` (M566) differed in both, for the same reason as M549 and M558: M566 takes away browser writes and leaves the SELECT grants, which the replay does not model. Browser roles can only read it, under RLS, in both (production also keeps Supabase's default MAINTAIN). With that correction production read 7395 objects, `366da3d0…`, and staging 7416 objects, `dda447d0…` (`lock.observed.measured_corrections_2026_12_01`). Every other object equalled the lock + deltas through M566; M564 and M565 need no correction.
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
@@ -209,7 +211,7 @@ Each independent reviewer's PR comment ends with one line per approval:
 Release-Review-Record: v1 verdict=APPROVED head=<40-char PR head SHA> reviewer=<reviewer id>
 ```
 
-The full lane automated gate needs two distinct reviewer ids on the merged head. The Owner decision of 2026-11-14 additionally requires both assigned Codex reviews for every completed PR, including standard/docs-only work. The existing automated minimum is not the full policy requirement. GitHub cannot tell the Owner from Claude here (both use `cipherhq`), so approval, acceptance and review lines are records, not enforcement. The gate requires they exist and name the exact packet or head.
+The full lane automated gate needs two distinct reviewer ids on the merged head. The Owner decision of 2026-12-01 additionally requires both Claude reviews (A and B) for every completed PR, including standard/docs-only work. The existing automated minimum is not the full policy requirement. GitHub cannot tell the Owner from Claude here (both use `cipherhq`), so approval, acceptance and review lines are records, not enforcement. The gate requires they exist and name the exact packet or head.
 
 ## Certified baseline record
 
