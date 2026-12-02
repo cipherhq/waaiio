@@ -582,12 +582,33 @@ describe('the Meta webhook', () => {
     onCall = name => { asked.push(name); return false; };
     expect(await deliver(body(c, text()))).toBe(200);
     onCall = () => false;
+    expect(await seenAt(c.id)).not.toBeNull();
+    expect(asked).toContain('number_change_message_seen');
     expect(m.bot).toEqual([]);
     expect(net).not.toHaveBeenCalled();
     expect(asked.filter(name => !['whatsapp_channels', 'number_change_message_seen'].includes(name))).toEqual([]);
     expect(await kept()).toBe(before);
     expect(await picture(c)).toBe(picBefore);
     expect(JSON.stringify(m.logs)).not.toMatch(new RegExp(`SECRET TEXT|${SENDER}`));
+  });
+  it('signed, a message to a number nobody waits for: 200, nothing recorded, no bot', async () => {
+    const c = await waitingChange(), before = await kept(), digits = newDigits();
+    expect(await deliver(body({ pid: `pid-${digits}`, waba: c.waba, digits }, text()))).toBe(200);
+    expect(await seenAt(c.id)).toBeNull();
+    expect(m.bot).toEqual([]);
+    expect(net).not.toHaveBeenCalled();
+    expect(await kept()).toBe(before);
+  });
+  it('signed, the time cannot be recorded: still 200, nothing written, and the next message records it', async () => {
+    const c = await waitingChange();
+    onCall = name => name === 'number_change_message_seen';
+    expect(await deliver(body(c, text()))).toBe(200);
+    onCall = () => false;
+    expect(await seenAt(c.id)).toBeNull();
+    expect(m.bot).toEqual([]);
+    expect(JSON.stringify(m.logs)).not.toMatch(new RegExp(`SECRET TEXT|${SENDER}`));
+    expect(await deliver(body(c, text()))).toBe(200);
+    expect(await seenAt(c.id)).not.toBeNull();
   });
   it('signed, statuses only: nothing recorded', async () => {
     const c = await waitingChange();
