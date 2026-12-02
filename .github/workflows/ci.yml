@@ -998,6 +998,8 @@ jobs:
             psql -c "DROP TABLE IF EXISTS _contention_winner_token" 2>/dev/null || true
             psql -c "DELETE FROM business_payouts WHERE id='99999999-9999-9999-9999-999999999999'" 2>/dev/null || true
             psql -c "DELETE FROM payout_accounts WHERE id='99cccccc-cccc-cccc-cccc-cccccccccccc'" 2>/dev/null || true
+            psql -c "ALTER TABLE platform_fees DISABLE TRIGGER guard_accounting_fee_provenance; DELETE FROM platform_fees WHERE business_id='99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'; ALTER TABLE platform_fees ENABLE TRIGGER guard_accounting_fee_provenance;" 2>/dev/null || true
+            psql -c "DELETE FROM payments WHERE business_id='99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'" 2>/dev/null || true
             psql -c "DELETE FROM businesses WHERE id='99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'" 2>/dev/null || true
             psql -c "DELETE FROM profiles WHERE id='99aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'" 2>/dev/null || true
             psql -c "ALTER TABLE auth.users DISABLE TRIGGER ALL; DELETE FROM auth.users WHERE id='99aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'; ALTER TABLE auth.users ENABLE TRIGGER ALL;" 2>/dev/null || true
@@ -1015,8 +1017,14 @@ jobs:
           VALUES ('99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Contention Test', 'contention-test', '99aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1 Test', 'Lagos', 'VI', '+0000', 'active', 'platform_managed', 'NG', 'basic') ON CONFLICT DO NOTHING;
           INSERT INTO payout_accounts (id, business_id, gateway, bank_name, account_name, bank_code, account_number, is_active, verified_at)
           VALUES ('99cccccc-cccc-cccc-cccc-cccccccccccc', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'paystack', 'Test', 'Test', '058', '0123456789', true, NOW()) ON CONFLICT DO NOTHING;
-          INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status)
-          VALUES ('99999999-9999-9999-9999-999999999999', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '99cccccc-cccc-cccc-cccc-cccccccccccc', '2024-06-01', '2024-06-07', 8000, 400, 80, 7520, 'pending') ON CONFLICT DO NOTHING;
+          -- A Waaiio-held sale behind the payout (M571: claimed only within what the shop is owed).
+          INSERT INTO payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, gateway_fee)
+          VALUES ('99222222-2222-2222-2222-222222222222', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 100000, 'NGN', 'paystack', 'contention-sale', 'success', NOW(), 1600) ON CONFLICT DO NOTHING;
+          INSERT INTO platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier)
+          SELECT '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '99222222-2222-2222-2222-222222222222', false, 100000, 3, 0, 3000, 1600, false, 'free'
+          WHERE NOT EXISTS (SELECT 1 FROM platform_fees WHERE payment_id = '99222222-2222-2222-2222-222222222222');
+          INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, currency)
+          VALUES ('99999999-9999-9999-9999-999999999999', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '99cccccc-cccc-cccc-cccc-cccccccccccc', '2024-06-01', '2024-06-07', 8000, 400, 80, 7520, 'pending', 'NGN') ON CONFLICT DO NOTHING;
           SETUP
 
           # Create a persistent table to hold Session A's returned token for
