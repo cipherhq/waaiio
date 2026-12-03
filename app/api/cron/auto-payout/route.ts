@@ -226,7 +226,8 @@ export async function GET(request: NextRequest) {
   let autoApproved = 0;
   let held = 0;
   let transferred = 0;
-  const listed: { business_id: string; currency: string | null; reason: string }[] = [];
+  // business_id is null only when a whole step could not run (the held-payouts read).
+  const listed: { business_id: string | null; currency: string | null; reason: string }[] = [];
 
   try {
     const supabase = createServiceClient();
@@ -265,9 +266,11 @@ export async function GET(request: NextRequest) {
         const period = periodResult.period;
         processedPeriods.add(`${period.periodStart}:${period.periodEnd}`);
 
-        const { data: accountRow } = await supabase.from('payout_accounts')
+        const { data: accountRow, error: accountError } = await supabase.from('payout_accounts')
           .select('id, business_id, bank_code, account_number, account_name, gateway, verified_at, is_active, stripe_account_id')
           .eq('business_id', biz.id).eq('is_active', true).maybeSingle();
+        // Fail closed: without a reliable account read the shop is not paid this run.
+        if (accountError) { listed.push({ business_id: biz.id, currency: null, reason: 'account_read_failed' }); continue; }
         const payoutAccount = (accountRow ?? null) as PayoutAccountRow | null;
 
         let bizCurrency: string | undefined;
@@ -276,68 +279,76 @@ export async function GET(request: NextRequest) {
         try { bizGateway = getPaymentGatewayForCountry(biz.country_code as CountryCode); } catch { /* unknown country */ }
 
         for (const [currency, { oldest }] of currencies) {
-          if (!currency) { listed.push({ business_id: biz.id, currency: null, reason: 'old_records' }); continue; }
-          const figures = await payoutFigures(supabase, biz.id, currency);
-          if (figuresRefused(figures)) { listed.push({ business_id: biz.id, currency, reason: figures.refused }); continue; }
-          if (figures.owed_now <= 0) continue;
-          const range = await nextCoveredRange(supabase, biz.id, currency, period, biz.timezone, oldest);
-          if (!range.ok) continue;
+          // Each currency on its own (F29): one currency's error never skips the shop's others.
+          try {
+            if (!currency) { listed.push({ business_id: biz.id, currency: null, reason: 'old_records' }); continue; }
+            const figures = await payoutFigures(supabase, biz.id, currency);
+            if (figuresRefused(figures)) { listed.push({ business_id: biz.id, currency, reason: figures.refused }); continue; }
+            if (figures.owed_now <= 0) continue;
+            const range = await nextCoveredRange(supabase, biz.id, currency, period, biz.timezone, oldest);
+            if (!range.ok) continue;
 
-          // The amount is decided by the database when the payout is created;
-          // the checks use owed now, which is never less (erring towards holding).
-          const estimate = figures.owed_now;
-          const { count: paymentCount } = await supabase.from('payments').select('id', { count: 'exact', head: true })
-            .eq('business_id', biz.id).eq('status', 'success').gte('created_at', range.coveredFrom).lt('created_at', range.coveredTo);
-          const avgPerDay = (paymentCount ?? 0) / 7;
-          const hasEligiblePaystackAccount = bizGateway === 'paystack' && payoutAccount != null && isEligiblePaystackAccount(payoutAccount);
-          const bizAge = (now.getTime() - new Date(biz.created_at).getTime()) / (1000 * 60 * 60 * 24);
-          const autoApproveLimit = bizCurrency === 'NGN' ? AUTO_APPROVE_LIMIT_NGN : AUTO_APPROVE_LIMIT_USD;
-          const limitCheck = await checkVerificationLimit(supabase, biz.id, Math.round(estimate * 100), undefined, currency);
-          // Auto-approval: Nigeria only, home currency, eligible Paystack account with configured keys.
-          const AUTO_APPROVE_COUNTRIES = new Set(['NG']);
-          const hasEligibleProvider = currency === bizCurrency && AUTO_APPROVE_COUNTRIES.has(biz.country_code)
-            && hasEligiblePaystackAccount && paystackSecretKey !== '';
-          const canAutoApprove = hasEligibleProvider && bizAge >= COOLING_PERIOD_DAYS && avgPerDay < VELOCITY_THRESHOLD
-            && estimate <= autoApproveLimit && (biz.verification_level || 'unverified') !== 'unverified';
+            // The amount is decided by the database when the payout is created;
+            // the checks use owed now, which is never less (erring towards holding).
+            const estimate = figures.owed_now;
+            const { count: paymentCount } = await supabase.from('payments').select('id', { count: 'exact', head: true })
+              .eq('business_id', biz.id).eq('status', 'success').gte('created_at', range.coveredFrom).lt('created_at', range.coveredTo);
+            const avgPerDay = (paymentCount ?? 0) / 7;
+            const hasEligiblePaystackAccount = bizGateway === 'paystack' && payoutAccount != null && isEligiblePaystackAccount(payoutAccount);
+            const bizAge = (now.getTime() - new Date(biz.created_at).getTime()) / (1000 * 60 * 60 * 24);
+            const autoApproveLimit = bizCurrency === 'NGN' ? AUTO_APPROVE_LIMIT_NGN : AUTO_APPROVE_LIMIT_USD;
+            const limitCheck = await checkVerificationLimit(supabase, biz.id, Math.round(estimate * 100), undefined, currency);
+            // Auto-approval: Nigeria only, home currency, eligible Paystack account with configured keys.
+            const AUTO_APPROVE_COUNTRIES = new Set(['NG']);
+            const hasEligibleProvider = currency === bizCurrency && AUTO_APPROVE_COUNTRIES.has(biz.country_code)
+              && hasEligiblePaystackAccount && paystackSecretKey !== '';
+            const canAutoApprove = hasEligibleProvider && bizAge >= COOLING_PERIOD_DAYS && avgPerDay < VELOCITY_THRESHOLD
+              && estimate <= autoApproveLimit && (biz.verification_level || 'unverified') !== 'unverified';
 
-          const holdReasons: string[] = [];
-          if (!payoutAccount) holdReasons.push('No payout account configured');
-          if (payoutAccount && !hasEligiblePaystackAccount) holdReasons.push('Payout account not eligible for Paystack transfer');
-          if (!hasEligibleProvider) holdReasons.push('No eligible provider for automated transfer');
-          if (bizAge < COOLING_PERIOD_DAYS) holdReasons.push('Business too new (cooling period)');
-          if (avgPerDay >= VELOCITY_THRESHOLD) holdReasons.push('High transaction velocity');
-          if (estimate > autoApproveLimit) holdReasons.push('Amount exceeds auto-approve limit');
-          if ((biz.verification_level || 'unverified') === 'unverified') holdReasons.push('Business not verified');
+            const holdReasons: string[] = [];
+            if (!payoutAccount) holdReasons.push('No payout account configured');
+            if (payoutAccount && !hasEligiblePaystackAccount) holdReasons.push('Payout account not eligible for Paystack transfer');
+            if (!hasEligibleProvider) holdReasons.push('No eligible provider for automated transfer');
+            if (bizAge < COOLING_PERIOD_DAYS) holdReasons.push('Business too new (cooling period)');
+            if (avgPerDay >= VELOCITY_THRESHOLD) holdReasons.push('High transaction velocity');
+            if (estimate > autoApproveLimit) holdReasons.push('Amount exceeds auto-approve limit');
+            if ((biz.verification_level || 'unverified') === 'unverified') holdReasons.push('Business not verified');
 
-          const decision = decideAutoPayoutOutcome({ canAutoApprove, limitCheck, holdReasons });
-          let status: 'pending' | 'held' = decision.status === 'held' ? 'held' : 'pending';
-          const wantsTransfer = decision.status === 'approved';
-          // Non-home-currency payouts require manual provider/limit verification.
-          if (currency !== bizCurrency) {
-            decision.structuredFlags.push({ type: 'currency_review', message: 'Payout currency requires manual provider/limit verification', severity: 'critical' });
-            status = 'held';
-          }
+            const decision = decideAutoPayoutOutcome({ canAutoApprove, limitCheck, holdReasons });
+            let status: 'pending' | 'held' = decision.status === 'held' ? 'held' : 'pending';
+            const wantsTransfer = decision.status === 'approved';
+            // Non-home-currency payouts require manual provider/limit verification.
+            if (currency !== bizCurrency) {
+              decision.structuredFlags.push({ type: 'currency_review', message: 'Payout currency requires manual provider/limit verification', severity: 'critical' });
+              status = 'held';
+            }
 
-          const result = await createPayoutFromSum(supabase, {
-            businessId: biz.id, currency, periodStart: range.periodStart, periodEnd: range.periodEnd,
-            coveredFrom: range.coveredFrom, coveredTo: range.coveredTo, status, flags: decision.structuredFlags,
-            payoutAccountId: payoutAccount?.id ?? null, autoGenerated: true,
-            minimumAmount: minimumPayout(settings.minimum_payout, biz.country_code, currency),
-          });
-          if (!result.ok) {
-            if (!QUIET_REASONS.has(result.reason)) listed.push({ business_id: biz.id, currency, reason: result.reason });
-            continue;
-          }
-          generated++;
-          // A payout the database created held (first under the sum, money that
-          // did not go through, a shop now on split) is never sent by this job.
-          if (result.payout.status === 'pending' && wantsTransfer && payoutAccount) {
-            autoApproved++;
-            const sent = await executeAutoTransfer(supabase, result.payout.payout_id, result.payout.net_amount, biz,
-              payoutAccount, range.periodStart, range.periodEnd);
-            if (sent === 'transferred') transferred++; else held++;
-          } else {
-            held++;
+            const result = await createPayoutFromSum(supabase, {
+              businessId: biz.id, currency, periodStart: range.periodStart, periodEnd: range.periodEnd,
+              coveredFrom: range.coveredFrom, coveredTo: range.coveredTo, status, flags: decision.structuredFlags,
+              payoutAccountId: payoutAccount?.id ?? null, autoGenerated: true,
+              minimumAmount: minimumPayout(settings.minimum_payout, biz.country_code, currency),
+            });
+            if (!result.ok) {
+              if (!QUIET_REASONS.has(result.reason)) listed.push({ business_id: biz.id, currency, reason: result.reason });
+              continue;
+            }
+            generated++;
+            // A payout the database created held (first under the sum, money that
+            // did not go through, a shop now on split) is never sent by this job.
+            if (result.payout.status === 'pending' && wantsTransfer && payoutAccount) {
+              autoApproved++;
+              const sent = await executeAutoTransfer(supabase, result.payout.payout_id, result.payout.net_amount, biz,
+                payoutAccount, range.periodStart, range.periodEnd);
+              if (sent === 'transferred') transferred++; else held++;
+            } else {
+              held++;
+            }
+          } catch (err) {
+            listed.push({ business_id: biz.id, currency: currency || null, reason: 'error' });
+            Sentry.captureException(err, { tags: { cron: 'auto-payout' }, extra: { business_id: biz.id, currency } });
+            logger.withContext({ op: 'auto-payout.currency', businessId: biz.id, currency, ...safeLogErrorContext(err) })
+              .error('[AUTO-PAYOUT] Shop currency skipped after an error');
           }
         }
       } catch (err) {
@@ -354,11 +365,16 @@ export async function GET(request: NextRequest) {
     // did not go through" waits for an admin's approval (F26, F31), and so does
     // a payout of a shop now on split (B22).
     let released = 0;
-    const { data: heldPayouts } = await supabase
+    const { data: heldPayouts, error: heldError } = await supabase
       .from('business_payouts')
       .select('id, business_id, currency, flags, hold_reason')
       .eq('status', 'held')
       .is('hold_reason', null);
+    if (heldError) {
+      // Nothing is released this run (fail closed); reported, not silent.
+      listed.push({ business_id: null, currency: null, reason: 'held_payouts_read_failed' });
+      Sentry.captureException(new Error(`held_payouts_read_failed: ${heldError.message}`), { tags: { cron: 'auto-payout.release' } });
+    }
     const shopById = new Map((businesses ?? []).map(b => [b.id, b]));
     for (const hp of heldPayouts ?? []) {
       try {
@@ -374,11 +390,15 @@ export async function GET(request: NextRequest) {
         if (hp.currency !== home) continue;
         const age = (now.getTime() - new Date(shop.created_at).getTime()) / (1000 * 60 * 60 * 24);
         const verified = !!shop.verification_level && shop.verification_level !== 'unverified';
-        const { data: account } = await supabase.from('payout_accounts').select('id').eq('business_id', hp.business_id).eq('is_active', true).maybeSingle();
+        const { data: account, error: accountError } = await supabase.from('payout_accounts').select('id').eq('business_id', hp.business_id).eq('is_active', true).maybeSingle();
+        if (accountError) { listed.push({ business_id: hp.business_id, currency: hp.currency, reason: 'account_read_failed' }); continue; }
         if (age < COOLING_PERIOD_DAYS || !verified || !account) continue;
         const { data: r, error } = await supabase.rpc('svc_release_held_payout', { p_payout_id: hp.id });
         if (error) throw new Error(error.message);
-        if ((r as { status?: string } | null)?.status === 'released') released++;
+        const release = (r ?? {}) as { status?: string; reason?: string };
+        if (release.status === 'released') released++;
+        // The database kept it held (refused, stopped by a refund, changed meanwhile): listed with why.
+        else listed.push({ business_id: hp.business_id, currency: hp.currency, reason: `release_${release.status ?? 'unknown'}${release.reason ? `:${release.reason}` : ''}` });
       } catch (err) {
         Sentry.captureException(err, { tags: { cron: 'auto-payout.release' }, extra: { payout_id: hp.id } });
       }

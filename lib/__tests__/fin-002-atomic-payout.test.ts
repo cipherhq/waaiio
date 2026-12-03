@@ -78,6 +78,8 @@ interface MockConfig {
   manualApproveResult?: Record<string, unknown> | null;
   /** svc_payout_figures result (refund fix PR 4: the one-sum amount check before step-up). */
   figures?: Record<string, unknown>;
+  /** The payout row the approve route re-reads after a refused claim. */
+  afterClaim?: Record<string, unknown>;
   fetchThrows?: boolean;
   payoutAccountGateway?: string;
   payoutAccountName?: string | null;
@@ -99,6 +101,7 @@ function setupMocks(config: MockConfig = {}) {
     manualUpdateResult = [{ id: 'p1' }],
     manualApproveResult = { status: 'approved' },
     figures = OWED_FIGURES,
+    afterClaim,
     fetchThrows = false,
     payoutAccountGateway = 'paystack',
     payoutAccountName = 'Test',
@@ -112,7 +115,11 @@ function setupMocks(config: MockConfig = {}) {
       chain[m] = vi.fn().mockReturnValue(chain);
     });
     if (table === 'business_payouts') {
-      chain.single = vi.fn().mockResolvedValue({ data: payoutData });
+      let columns = '';
+      chain.select = vi.fn().mockImplementation((c: string) => { columns = c ?? ''; return chain; });
+      chain.single = vi.fn().mockImplementation(async () => ({
+        data: afterClaim && columns.includes('stopped_by_refund_id') ? afterClaim : payoutData,
+      }));
       // For manual update with .select('id') chain
       const updateChain: Record<string, unknown> = {};
       ['eq', 'in', 'select'].forEach(m => { updateChain[m] = vi.fn().mockReturnValue(updateChain); });
@@ -280,6 +287,31 @@ describe('FIN-002: Atomic payout claim', () => {
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
     expect(capturedFetchCalls.length).toBeGreaterThan(0);
+  });
+
+  // Refund fix PR 4: a refused claim says why, from the row read back.
+  it.each([
+    ['stopped by a refund', { status: 'rejected', stopped_by_refund_id: 'r1', stopped_by_outside_event_id: null }, 'payout_stopped'],
+    ['stopped by an outside refund', { status: 'rejected', stopped_by_refund_id: null, stopped_by_outside_event_id: 'e1' }, 'payout_stopped'],
+    ['rejected by an admin', { status: 'rejected', stopped_by_refund_id: null, stopped_by_outside_event_id: null }, 'payout_rejected'],
+    ['still claimable (over owed now or figures refused)', { status: 'pending', stopped_by_refund_id: null, stopped_by_outside_event_id: null }, 'claim_refused_owed_now'],
+  ] as const)('a claim refused because the payout was %s answers 409 %s', async (_label, afterClaim, code) => {
+    setupMocks({ claimResult: [], afterClaim: { ...afterClaim } });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe(code);
+    expect(capturedFetchCalls.length).toBe(0);
+  });
+
+  it('a claim refused because the payout is already being sent says so (no stop or refusal code)', async () => {
+    setupMocks({ claimResult: [], afterClaim: { status: 'processing', stopped_by_refund_id: null, stopped_by_outside_event_id: null } });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'paystack_transfer' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.status).toBe('already_claimed');
+    expect(body.code).toBeUndefined();
   });
 
   it('RPC error returns 500, NOT 409 (not treated as claim contention)', async () => {

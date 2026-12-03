@@ -738,7 +738,7 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.message).toBe('No eligible payouts for this period');
-    expect(body.listed).toEqual([]);
+    expect(body.needs_attention).toEqual([]);
     expect(seen.figures).toEqual([]);
   });
 
@@ -768,7 +768,8 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     expect(body.error).toBeDefined();
     expect(body.failed).toBeGreaterThan(0);
     expect(body.success).toBeUndefined();
-    expect(body.listed).toEqual([{ business_id: 'b1', currency: null, reason: 'error' }]);
+    // The error is on that shop's currency (each currency on its own).
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'error' }]);
     expect(seen.creates).toEqual([]);
     expect(seen.writes).toEqual([]);
     expect(sentry.captureException).toHaveBeenCalled();
@@ -784,11 +785,11 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.created).toBe(1);
-    expect(body.listed).toEqual([]);
+    expect(body.needs_attention).toEqual([]);
     expect(seen.figures).toEqual([{ p_business_id: 'b1', p_currency: 'NGN', p_payout_id: null }]);
     expect(seen.creates).toHaveLength(1);
     expect(seen.creates[0]).toMatchObject({
-      business_id: 'b1', currency: 'NGN', covered_from: '2025-06-01T12:00:00.000Z',
+      business_id: 'b1', currency: 'NGN', covered_from: '2025-05-25T23:00:00.000Z',
       status: 'pending', payout_account_id: 'pa-1', auto_generated: false, minimum_amount: 100,
     });
     expectNoAmountsSent(seen.creates[0]);
@@ -811,7 +812,7 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     expect(body.created).toBe(0);
     expect(body.held).toBe(0);
     expect(body.failed).toBe(0);
-    expect(body.listed).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'refund_unfinished' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'refund_unfinished' }]);
     expect(seen.writes).toEqual([]);
   });
 
@@ -820,7 +821,7 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
     expect(body.created).toBe(0);
-    expect(body.listed).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'deferred_refunds' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'deferred_refunds' }]);
     expect(seen.creates).toEqual([]);
     expect(seen.writes).toEqual([]);
   });
@@ -838,7 +839,7 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
     expect(body.created).toBe(0);
-    expect(body.listed).toEqual([]);
+    expect(body.needs_attention).toEqual([]);
     expect(seen.creates).toHaveLength(1);
   });
 
@@ -855,7 +856,7 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     expect(res.status).toBe(207);
     expect(body.failed).toBe(1);
     expect(body.created).toBe(1);
-    expect(body.listed).toEqual([{ business_id: 'b1', currency: null, reason: 'error' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'error' }]);
     expect(sentry.captureException).toHaveBeenCalledTimes(1);
     expect(seen.creates.map(p => p.business_id)).toEqual(['b1', 'b2']);
     expect(seen.writes).toEqual([]);

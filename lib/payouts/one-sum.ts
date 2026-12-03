@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getCurrencyCode, type CountryCode } from '@/lib/constants';
-import type { PayoutPeriod } from '@/lib/payouts/period';
+import { localWeekStartUtc, type PayoutPeriod } from '@/lib/payouts/period';
 
 type Service = SupabaseClient;
 
@@ -64,7 +64,8 @@ export async function heldSaleCurrencies(service: Service, businessId: string): 
       .select('payment_id, created_at')
       .eq('business_id', businessId)
       .eq('is_direct_transfer', false)
-      .order('created_at', { ascending: true })
+      // id breaks ties, so offset pages are stable when sales share a time.
+      .order('created_at', { ascending: true }).order('id', { ascending: true })
       .range(from, from + 999);
     if (error) throw new Error(`held_sales_read_failed: ${error.message}`);
     fees.push(...(data ?? []) as typeof fees);
@@ -101,7 +102,8 @@ export type NextRange =
 /**
  * The dates the next payout for a shop and currency covers (F23, AT-10b): from
  * where the latest payout that was not stopped ended, or, with none, from the
- * shop's oldest held sale in that currency; to the end of the preceding
+ * start (local Monday 00:00) of the week of the shop's oldest held sale in that
+ * currency (contract reading 3); to the end of the preceding
  * completed week. Rejected and failed payouts count as covered (a rejected
  * week is not remade; its money joins the next payout through the figures).
  */
@@ -126,7 +128,11 @@ export async function nextCoveredRange(
   }
   if (fromMs === -Infinity) {
     if (!oldestSale) return { ok: false, reason: 'nothing_new' };
-    fromMs = Date.parse(oldestSale);
+    // With no payout that was not stopped there is nothing this range can
+    // overlap (create_payout's week_exists counts only those).
+    const weekStart = localWeekStartUtc(new Date(oldestSale), timezone);
+    if (!weekStart) return { ok: false, reason: 'nothing_new' };
+    fromMs = Date.parse(weekStart);
   }
   const toMs = Date.parse(period.queryEnd);
   if (!(fromMs < toMs)) return { ok: false, reason: 'nothing_new' };

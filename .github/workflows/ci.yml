@@ -5074,7 +5074,7 @@ jobs:
           test -f lib/__tests__/payout-one-sum.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_one_sum_test
           npx vitest run lib/__tests__/payout-one-sum.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-one-sum.json
-          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 27 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 27 passed, 0 skipped')"
+          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==39||r.numPassedTests!==39||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 39 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 39 passed, 0 skipped')"
       - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

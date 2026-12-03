@@ -125,7 +125,7 @@ async function runGenerate(expectedMinimum: number) {
   expect(res.status).toBe(200);
   // A below-minimum refusal is quiet: nothing listed, nothing failed.
   const body = await res.json();
-  expect(body.listed).toEqual([]);
+  expect(body.needs_attention).toEqual([]);
   expect(body.failed).toBe(0);
   checkCreates(expectedMinimum);
   return s.created.map(p => [p.currency, p.net_amount]);

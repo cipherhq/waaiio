@@ -53,6 +53,14 @@ interface Fake {
   owedNow: number;
   /** A database refusal for svc_create_payout (payout_create_refused: <reason>). */
   createRefusal: string | null;
+  /** A currency whose figures read fails with a database error. */
+  figuresErrorFor?: string;
+  /** Shops whose payout account read fails. */
+  accountErrorFor?: string[];
+  /** The held-payouts read (release step) fails. */
+  heldReadError?: boolean;
+  /** What svc_release_held_payout answers (default released). */
+  releaseResult?: Row;
 }
 interface Seen {
   figures: Row[]; creates: Row[]; releases: string[]; writes: Row[]; otherRpc: string[];
@@ -114,11 +122,14 @@ function fakeClient() {
           }
           if (columns === 'id, business_id, currency, flags, hold_reason') {
             seen.heldQueries++;
+            if (fake.heldReadError) return { data: null, error: { message: 'connection reset' } } as never;
             return { data: fake.heldPayouts.filter(r => isNull.every(col => r[col] == null)), error: null };
           }
           return { data: [], error: null }; // monthly-limit read
         }
-        case 'payout_accounts': return { data: fake.accounts[business] ?? null, error: null };
+        case 'payout_accounts':
+          if (fake.accountErrorFor?.includes(business)) return { data: null, error: { message: 'connection reset' } } as never;
+          return { data: fake.accounts[business] ?? null, error: null };
         default: return { data: null, error: null }; // merchant_accounting_holds: none
       }
     };
@@ -130,6 +141,7 @@ function fakeClient() {
   const rpc = async (name: string, args: Row) => {
     if (name === 'svc_payout_figures') {
       seen.figures.push(args);
+      if (fake.figuresErrorFor === args.p_currency) return { data: null, error: { message: 'connection reset' } };
       return { data: { owed_now: fake.owedNow, debt_view: 0, hold_back: 0, withheld: 0, outside_refunds: 0, sales: fake.owedNow, platform_fees: 0, gateway_fees: 0, lines: 1, payouts: 0 }, error: null };
     }
     if (name === 'svc_create_payout') {
@@ -137,7 +149,7 @@ function fakeClient() {
       if (fake.createRefusal) return { data: null, error: { message: `payout_create_refused: ${fake.createRefusal}` } };
       return { data: { payout_id: `payout-${args.p.business_id}-${args.p.currency}`, status: args.p.status, hold_reason: null, net_amount: fake.owedNow, gross_amount: fake.owedNow, platform_fee: 0, gateway_fee: 0 }, error: null };
     }
-    if (name === 'svc_release_held_payout') { seen.releases.push(args.p_payout_id); return { data: { status: 'released' }, error: null }; }
+    if (name === 'svc_release_held_payout') { seen.releases.push(args.p_payout_id); return { data: fake.releaseResult ?? { status: 'released' }, error: null }; }
     seen.otherRpc.push(name);
     return { data: null, error: null };
   };
@@ -204,10 +216,29 @@ describe('payouts/generate: merchant-local period', () => {
     const { res, body } = await runGenerate();
     expect(res.status).toBe(207);
     expect(body.failed).toBeGreaterThan(0);
-    expect(body.listed).toEqual([{ business_id: 'b1', currency: null, reason: 'invalid_timezone' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: null, reason: 'invalid_timezone' }]);
     expect(seen.figures).toEqual([]);
     expect(seen.creates).toEqual([]);
     expect(seen.writes).toEqual([]);
+  });
+
+  it('one currency\'s error never skips the shop\'s other currency: NGN listed as an error, USD still created (held for currency review)', async () => {
+    resetFake({
+      businesses: [lagosShop('b1')], accounts: { b1: { id: 'pa-1' } }, figuresErrorFor: 'NGN',
+      heldSales: { b1: [{ payment_id: 'pay-n', created_at: '2026-10-29T12:00:00.000Z', currency: 'NGN' }, { payment_id: 'pay-u', created_at: '2026-10-30T12:00:00.000Z', currency: 'USD' }] },
+    });
+    const { res, body } = await runGenerate();
+    expect(res.status).toBe(207);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'error' }]);
+    expect(seen.creates.map(p => [p.currency, p.status])).toEqual([['USD', 'held']]);
+  });
+
+  it('a failed payout-account read fails closed with its own reason: no payout for that currency', async () => {
+    resetFake({ businesses: [lagosShop('b1')], accountErrorFor: ['b1'], heldSales: { b1: [{ payment_id: 'pay-1', created_at: '2026-10-29T12:00:00.000Z', currency: 'NGN' }] } });
+    const { res, body } = await runGenerate();
+    expect(res.status).toBe(207);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'account_read_failed' }]);
+    expect(seen.creates).toEqual([]);
   });
 
   it('first payout covers from the oldest held sale to the end of the completed local week; velocity uses the same bounds; create payload correct', async () => {
@@ -224,7 +255,7 @@ describe('payouts/generate: merchant-local period', () => {
     expect(body.created).toBe(1);
     expect(body.failed).toBe(0);
     expect(body.held).toBe(0);
-    expect(body.listed).toEqual([]);
+    expect(body.needs_attention).toEqual([]);
     expect(body.period).toEqual({ start: LAGOS_START, end: LAGOS_END });
 
     // Figures from the database for this shop and currency (no payout yet)
@@ -236,13 +267,14 @@ describe('payouts/generate: merchant-local period', () => {
       { business: 'b1', currency: 'NGN', isNull: ['stopped_by_refund_id', 'stopped_by_outside_event_id', 'covered_to'], notNull: [] },
     ]);
     // Velocity check uses the exact covered bounds
-    expect(seen.velocity).toEqual([{ business: 'b1', gte: '2026-10-20T10:00:00.000Z', lt: LAGOS_Q_END }]);
+    // The first payout starts at local Monday 00:00 of the oldest held sale's week (contract reading 3).
+    expect(seen.velocity).toEqual([{ business: 'b1', gte: '2026-10-18T23:00:00.000Z', lt: LAGOS_Q_END }]);
 
     // Create payload: dates, account and minimum; never an amount
     expect(seen.creates).toEqual([{
       business_id: 'b1', currency: 'NGN',
-      period_start: '2026-10-20', period_end: LAGOS_END,
-      covered_from: '2026-10-20T10:00:00.000Z', covered_to: LAGOS_Q_END,
+      period_start: '2026-10-19', period_end: LAGOS_END,
+      covered_from: '2026-10-18T23:00:00.000Z', covered_to: LAGOS_Q_END,
       status: 'pending', flags: [], payout_account_id: 'pa-1', auto_generated: false, minimum_amount: 100,
     }]);
     expectNoAmounts(seen.creates[0]);
@@ -310,7 +342,7 @@ describe('payouts/generate: merchant-local period', () => {
     expect(res.status).toBe(200);
     expect(body.created).toBe(0);
     expect(body.held).toBe(0);
-    expect(body.listed).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'week_exists' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'week_exists' }]);
     expect(seen.creates).toHaveLength(1);
     expect(seen.writes).toEqual([]);
   });
@@ -324,7 +356,7 @@ describe('payouts/generate: merchant-local period', () => {
     const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
     expect(body.created).toBe(0);
-    expect(body.listed).toEqual([]);
+    expect(body.needs_attention).toEqual([]);
     expect(seen.velocity).toEqual([]);
     expect(seen.creates).toEqual([]);
   });
@@ -427,8 +459,8 @@ describe('cron/auto-payout: merchant-local period', () => {
 
     // ── Velocity bounds are each shop's own covered range ──
     expect(seen.velocity).toEqual(expect.arrayContaining([
-      { business: 'lagos-biz', gte: '2026-10-29T12:00:00.000Z', lt: LAGOS_Q_END },
-      { business: 'pago-biz', gte: '2026-10-22T12:00:00.000Z', lt: PAGO_Q_END },
+      { business: 'lagos-biz', gte: '2026-10-25T23:00:00.000Z', lt: LAGOS_Q_END },
+      { business: 'pago-biz', gte: '2026-10-19T11:00:00.000Z', lt: PAGO_Q_END },
     ]));
     expect(seen.velocity).toHaveLength(2);
 
@@ -437,15 +469,15 @@ describe('cron/auto-payout: merchant-local period', () => {
     const pagoCreates = seen.creates.filter(p => p.business_id === 'pago-biz');
     expect(lagosCreates).toHaveLength(1);
     expect(lagosCreates[0]).toMatchObject({
-      currency: 'USD', period_start: '2026-10-29', period_end: LAGOS_END,
-      covered_from: '2026-10-29T12:00:00.000Z', covered_to: LAGOS_Q_END, status: 'held', auto_generated: true, minimum_amount: 0,
+      currency: 'USD', period_start: '2026-10-26', period_end: LAGOS_END,
+      covered_from: '2026-10-25T23:00:00.000Z', covered_to: LAGOS_Q_END, status: 'held', auto_generated: true, minimum_amount: 0,
     });
     // Non-home currency is held for currency review.
     expect(lagosCreates[0].flags).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'currency_review' })]));
     expect(pagoCreates).toHaveLength(1);
     expect(pagoCreates[0]).toMatchObject({
-      currency: 'NGN', period_start: '2026-10-22', period_end: PAGO_END,
-      covered_from: '2026-10-22T12:00:00.000Z', covered_to: PAGO_Q_END, auto_generated: true, minimum_amount: 100,
+      currency: 'NGN', period_start: '2026-10-19', period_end: PAGO_END,
+      covered_from: '2026-10-19T11:00:00.000Z', covered_to: PAGO_Q_END, auto_generated: true, minimum_amount: 100,
     });
     for (const p of seen.creates) expectNoAmounts(p);
 
@@ -455,6 +487,55 @@ describe('cron/auto-payout: merchant-local period', () => {
     expect(seen.writes).toEqual([]);
     expect(body.generated).toBe(2);
     expect(body.transferred).toBe(0);
+  });
+
+  it('one currency\'s error never skips the shop\'s other currency: NGN listed as an error, USD still created (held for currency review)', async () => {
+    resetFake({
+      businesses: [lagosShop('b1')], accounts: { b1: { id: 'pa-1' } }, figuresErrorFor: 'NGN',
+      heldSales: { b1: [{ payment_id: 'pay-n', created_at: '2026-10-29T12:00:00.000Z', currency: 'NGN' }, { payment_id: 'pay-u', created_at: '2026-10-30T12:00:00.000Z', currency: 'USD' }] },
+    });
+    const { res, body } = await runCron();
+    expect(res.status).toBe(200);
+    expect(body.listed).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'error' }]);
+    expect(seen.creates.map(p => [p.currency, p.status])).toEqual([['USD', 'held']]);
+  });
+
+  it('a failed payout-account read fails closed with its own reason: the shop is neither paid nor released', async () => {
+    resetFake({
+      businesses: [lagosShop('b1')], accountErrorFor: ['b1'],
+      heldSales: { b1: [{ payment_id: 'pay-1', created_at: '2026-10-29T12:00:00.000Z', currency: 'NGN' }] },
+      heldPayouts: [{ id: 'held-1', business_id: 'b1', currency: 'NGN', flags: [], hold_reason: null }],
+    });
+    const { res, body } = await runCron();
+    expect(res.status).toBe(200);
+    expect(body.listed).toEqual([
+      { business_id: 'b1', currency: null, reason: 'account_read_failed' },
+      { business_id: 'b1', currency: 'NGN', reason: 'account_read_failed' },
+    ]);
+    expect(seen.creates).toEqual([]);
+    expect(seen.releases).toEqual([]);
+  });
+
+  it('a failed held-payouts read releases nothing and is listed (and sent to Sentry), not silent', async () => {
+    resetFake({ businesses: [lagosShop('b1')], accounts: { b1: { id: 'pa-1' } }, heldReadError: true });
+    const { res, body } = await runCron();
+    expect(res.status).toBe(200);
+    expect(body.listed).toEqual([{ business_id: null, currency: null, reason: 'held_payouts_read_failed' }]);
+    expect(body.released).toBe(0);
+    expect(seen.releases).toEqual([]);
+  });
+
+  it('a release the database refuses or stops is listed with why; nothing is counted as released', async () => {
+    for (const [result, reason] of [[{ status: 'refused', reason: 'over_owed_now' }, 'release_refused:over_owed_now'], [{ status: 'stopped' }, 'release_stopped']] as const) {
+      resetFake({
+        businesses: [lagosShop('b1')], accounts: { b1: { id: 'pa-1' } }, releaseResult: result,
+        heldPayouts: [{ id: 'held-1', business_id: 'b1', currency: 'NGN', flags: [], hold_reason: null }],
+      });
+      const { body } = await runCron();
+      expect(seen.releases).toEqual(['held-1']);
+      expect(body.released).toBe(0);
+      expect(body.listed).toEqual([{ business_id: 'b1', currency: 'NGN', reason }]);
+    }
   });
 
   it('ENABLE_PAYOUTS=false returns 503', async () => {

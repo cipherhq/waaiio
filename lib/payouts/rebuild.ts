@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/logger';
 import { loadPlatformSettings } from '@/lib/platformSettings';
+import { loadCountries } from '@/lib/countries';
 import { createPayoutFromSum, minimumPayout, payoutFigures, figuresRefused } from '@/lib/payouts/one-sum';
 import { generateChecks } from '@/lib/payouts/create-checks';
 
@@ -32,6 +33,9 @@ export async function rebuildStoppedPayouts(
       .eq(column, id).eq('status', 'rejected');
     if (error) throw new Error(`stopped_payouts_read_failed: ${error.message}`);
     if (!stopped?.length) return out;
+    // The home currency (currency review, minimum) is read from the country
+    // cache, which a refund worker may not have loaded yet (as Generate does).
+    await loadCountries();
     const settings = await loadPlatformSettings({ useServiceClient: true });
     const now = new Date();
     for (const p of stopped as { id: string; business_id: string; currency: string; period_start: string; period_end: string; covered_from: string | null; covered_to: string | null }[]) {
@@ -48,8 +52,10 @@ export async function rebuildStoppedPayouts(
           shop, currency: p.currency, estimate: Math.max(0, figures.owed_now), coveredFrom, coveredTo, now,
           coolingDays: settings.payout_cooling_period_days, velocityThreshold: settings.fraud_velocity_threshold,
         });
-        const { data: account } = await service.from('payout_accounts').select('id')
+        const { data: account, error: accountError } = await service.from('payout_accounts').select('id')
           .eq('business_id', p.business_id).eq('is_active', true).maybeSingle();
+        // Fail closed: the money waits for the weekly run.
+        if (accountError) { out.push({ stopped_payout_id: p.id, result: 'waiting', reason: 'account_read_failed' }); continue; }
         const result = await createPayoutFromSum(service, {
           businessId: p.business_id, currency: p.currency, periodStart: p.period_start, periodEnd: p.period_end,
           coveredFrom, coveredTo, status: checks.status, flags: checks.flags, payoutAccountId: account?.id ?? null,

@@ -3,6 +3,7 @@ import { type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
+import * as Sentry from '@sentry/nextjs';
 import { formatCurrency, getCurrencyCode, type CountryCode } from '@/lib/constants';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { loadCountries } from '@/lib/countries';
@@ -85,11 +86,19 @@ export async function GET(request: NextRequest) {
       let primaryCurrency: string | undefined;
       try { primaryCurrency = getCurrencyCode((biz.country_code || '') as CountryCode); } catch { /* unknown country */ }
       if (!primaryCurrency) continue;
-      const held = await heldSaleCurrencies(supabase, biz.id);
-      if (held.size === 0 || [...held.keys()].some(c => c !== primaryCurrency)) continue;
-      const figures = await payoutFigures(supabase, biz.id, primaryCurrency);
-      if (figuresRefused(figures)) continue;
-      const balance = figures.owed_now;
+      // One shop's read error never stops the run: it is reported and skipped.
+      let balance: number;
+      try {
+        const held = await heldSaleCurrencies(supabase, biz.id);
+        if (held.size === 0 || [...held.keys()].some(c => c !== primaryCurrency)) continue;
+        const figures = await payoutFigures(supabase, biz.id, primaryCurrency);
+        if (figuresRefused(figures)) continue;
+        balance = figures.owed_now;
+      } catch (err) {
+        Sentry.captureException(err, { tags: { cron: 'payout-nudge' }, extra: { business_id: biz.id } });
+        logger.error('[PAYOUT-NUDGE] Shop skipped after an error', { business_id: biz.id, error: (err as Error).message });
+        continue;
+      }
       // Held sales not refunded in full (the count the messages name, as before).
       const { count: heldSales, error: countError } = await supabase.from('platform_fees')
         .select('id', { count: 'exact', head: true })

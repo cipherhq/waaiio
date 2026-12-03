@@ -15,7 +15,7 @@ import { NextRequest } from 'next/server';
 
 vi.setConfig({ testTimeout: 30_000 });
 type Row = Record<string, any>;
-const s = vi.hoisted(() => ({ fees: [] as Row[], inserts: [] as Row[], emails: [] as Row[], figureCalls: [] as Row[] }));
+const s = vi.hoisted(() => ({ fees: [] as Row[], inserts: [] as Row[], emails: [] as Row[], figureCalls: [] as Row[], figuresError: false, sentry: [] as unknown[] }));
 const quiet: any = { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() }; quiet.withContext = () => quiet;
 
 function client() {
@@ -54,6 +54,7 @@ function client() {
       const owed = sales - fees - gw;
       if (name === 'svc_payout_figures') {
         s.figureCalls.push(args);
+        if (s.figuresError) return { data: null, error: { message: 'connection reset' } };
         return { data: { owed_now: owed, debt_view: owed, hold_back: 0, withheld: 0, outside_refunds: 0, sales, platform_fees: fees, gateway_fees: gw, lines: 0, payouts: 0, owed_now_without_payout: owed }, error: null };
       }
       if (name === 'svc_create_payout') {
@@ -74,13 +75,13 @@ const SPLIT = row(true); const HELD = row(false);
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ now: new Date('2026-11-02T00:30:00.000Z'), toFake: ['Date'] });
-  Object.assign(s, { fees: [], inserts: [], emails: [], figureCalls: [] });
+  Object.assign(s, { fees: [], inserts: [], emails: [], figureCalls: [], figuresError: false, sentry: [] });
   payoutRow = null; payoutAccount = null;
   process.env.ENABLE_PAYOUTS = 'true';
   vi.doMock('@/lib/supabase/service', () => ({ createServiceClient: client }));
   vi.doMock('@/lib/supabase/server', () => ({ createClient: async () => client() }));
   vi.doMock('@/lib/logger', () => ({ logger: quiet }));
-  vi.doMock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+  vi.doMock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn((e: unknown) => { s.sentry.push(e); }) }));
   vi.doMock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: 'a', userId: 'a', role: 'admin' }) }));
   vi.doMock('@/lib/admin-audit', () => ({ logAdminAudit: vi.fn() }));
   vi.doMock('@/lib/admin-step-up', () => ({ consumeStepUp: async () => true, consumeStepUpOrPasskeyWaiver: async () => true, StepUpError: class extends Error {} }));
@@ -144,5 +145,17 @@ describe.each(CASES)('%s', (_name, fees, owed) => {
     expect((await (await GET(get('/n'))).json()).sent).toBe(owed ? 1 : 0);
     expect(s.emails).toHaveLength(owed ? 1 : 0);
     if (owed) expect(s.emails[0].subject).toMatch(/9,450/);
+  });
+});
+
+describe('payout reminder: one shop\'s read error', () => {
+  it('is reported and skipped; the run still answers 200 (it did not stop the run before PR 4)', async () => {
+    s.fees = [HELD]; s.figuresError = true;
+    const { GET } = await import('@/app/api/cron/payout-nudge/route');
+    const res = await GET(get('/n'));
+    expect(res.status).toBe(200);
+    expect((await res.json()).sent).toBe(0);
+    expect(s.emails).toEqual([]);
+    expect(s.sentry).toHaveLength(1);
   });
 });

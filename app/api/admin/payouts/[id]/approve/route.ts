@@ -365,9 +365,18 @@ export async function POST(
   if (!claimResult || claimResult.length === 0) {
     // The claim also refuses (inside the shop lock) a payout that a refund has
     // stopped or that is more than the shop is owed now (M571, F44).
-    const { data: after } = await serviceClient.from('business_payouts').select('status').eq('id', id).single();
-    if (after?.status === 'rejected') {
+    const { data: after } = await serviceClient.from('business_payouts')
+      .select('status, stopped_by_refund_id, stopped_by_outside_event_id').eq('id', id).single();
+    if (after?.stopped_by_refund_id || after?.stopped_by_outside_event_id) {
       return NextResponse.json({ error: 'This payout was stopped because a refund changed what the shop is owed. It will be rebuilt.', code: 'payout_stopped' }, { status: 409 });
+    }
+    if (after?.status === 'rejected') {
+      return NextResponse.json({ error: 'This payout was rejected and cannot be approved.', code: 'payout_rejected' }, { status: 409 });
+    }
+    if (after && ['pending', 'approved', 'held'].includes(after.status)) {
+      // Still claimable, so the claim refused it: more than the shop is owed
+      // now, or the shop's figures need checking (M571).
+      return NextResponse.json({ error: 'Cannot send: the payout is more than the shop is owed now, or the shop\'s figures need checking.', code: 'claim_refused_owed_now' }, { status: 409 });
     }
     return NextResponse.json({
       error: 'Payout is already being processed or has been completed',

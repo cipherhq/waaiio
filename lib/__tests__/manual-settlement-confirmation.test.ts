@@ -407,7 +407,7 @@ describe('Manual payout: confirm-settlement', () => {
   // Refund fix PR 4: when a refund changed what the shop is owed (or its
   // figures cannot be worked out), the DB refuses and the route says so with
   // a code the admin UI uses to ask whether the transfer was already sent.
-  it.each(['insufficient_balance', 'payout_exceeds_owed_now', 'payout_figures_refused', 'currency_reconciliation_required'])(
+  it.each(['insufficient_balance', 'payout_exceeds_owed_now', 'payout_figures_refused'])(
     'DB refusal %s → 409 confirm_refused_owed_now', async (reason) => {
       setupConfirmMocks({ confirmErrorMessage: `${reason}: shop owed less now` });
       const { POST } = await import('@/app/api/admin/payouts/[id]/confirm-settlement/route');
@@ -418,6 +418,16 @@ describe('Manual payout: confirm-settlement', () => {
       expect(body.code).toBe('confirm_refused_owed_now');
       expect(body.error).toContain(reason);
     });
+  // A currency problem is not a change in what the shop is owed: its own code,
+  // so the admin is not asked whether the transfer was already sent.
+  it('DB refusal currency_reconciliation_required → 409 confirm_refused_currency', async () => {
+    setupConfirmMocks({ confirmErrorMessage: 'currency_reconciliation_required: mixed currencies' });
+    const { POST } = await import('@/app/api/admin/payouts/[id]/confirm-settlement/route');
+    const req = makePostRequest('/api/admin/payouts/p1/confirm-settlement', { transfer_reference: 'REF-123', attestation: true });
+    const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('confirm_refused_currency');
+  });
 
   it('unverified business → 400', async () => {
     setupConfirmMocks({ bizVerification: 'unverified' });

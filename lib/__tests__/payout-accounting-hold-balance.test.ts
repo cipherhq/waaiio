@@ -110,6 +110,16 @@ describe('actual balance handler', () => {
     expect(res.status).toBe(409); expect(body.reason).toBe('deferred_refunds'); expect(body.settlement_held).toBe(true);
     expect(body).not.toHaveProperty('net_available');
   });
+  // Under an accounting hold the database refuses the figures (accounting_hold).
+  // The payouts page reads settlement_held from a 409 and shows its "Settlement
+  // held" banner without a balance; a 200 with no amounts would draw the stats
+  // cards with an invented 0.
+  it('under an accounting hold: 409 accounting_hold with settlement_held true, so the page keeps its banner, and no amounts', async () => {
+    f.figures = { refused: 'accounting_hold' };
+    const res = await GET(request()); const body = await res.json();
+    expect(res.status).toBe(409); expect(body.reason).toBe('accounting_hold'); expect(body.settlement_held).toBe(true);
+    for (const k of ['net_available', 'gross', 'fees', 'owed']) expect(body).not.toHaveProperty(k);
+  });
   it('preserves direct split totals while reporting business hold independently', async () => {
     f.mode = 'direct_split'; const a = await (await GET(request())).json();
     f.active = false; const b = await (await GET(request())).json();

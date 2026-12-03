@@ -116,9 +116,9 @@ describe('generation authority boundary', () => {
     f.mode = 'generate'; f.hold.mockResolvedValue(true); const response = await generate(request()); const body = await response.json();
     expect(response.status).toBe(200); expect(body).toMatchObject({ created: 0, held: 0, skipped: 1, failed: 0, accounting_held: 1, message: '1 businesses awaiting accounting reconciliation' });
     // Refund fix PR 4: the admin list (N7) names the held shop with its reason only — no amounts or figures.
-    expect(body.listed).toEqual([{ business_id: 'business-1', currency: null, reason: 'accounting_hold' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'business-1', currency: null, reason: 'accounting_hold' }]);
     expect(f.consume).toHaveBeenCalledWith(expect.anything(), 'step-1', 'payout_generate', null, { action: 'generate' });
-    expect(f.audit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ listed: body.listed, payouts_held: 0 }) }));
+    expect(f.audit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ needs_attention: body.needs_attention, payouts_held: 0 }) }));
     expect(f.reads.every(read => HELD_SHOP_READS.some(allowed => read.startsWith(allowed)))).toBe(true);
     expect(f.figures).not.toHaveBeenCalled(); noAuthority(); noTaxRead();
   });
@@ -127,7 +127,7 @@ describe('generation authority boundary', () => {
     const response = await generate(request()); expect(response.status).toBe(207);
     const body = await response.json();
     expect(body).toMatchObject({ created: 0, failed: 1, held: 0 });
-    expect(body.listed).toEqual([{ business_id: 'business-1', currency: null, reason: 'error' }]);
+    expect(body.needs_attention).toEqual([{ business_id: 'business-1', currency: null, reason: 'error' }]);
     expect(f.hold).toHaveBeenCalledWith(client, 'business-1');
     expect(f.figures).not.toHaveBeenCalled(); noAuthority(); noTaxRead();
   });
