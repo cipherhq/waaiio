@@ -34,12 +34,14 @@ interface AutoLinkTestConfig {
   rereadData?: { payout_account_id: string | null; status: string } | null;
   /** Whether consumeStepUp should throw */
   stepUpFails?: boolean;
-  /** Manual approval update result */
-  manualUpdateResult?: unknown[] | null;
+  /** svc_approve_manual_payout result (refund fix PR 4: manual approval is a DB function) */
+  manualApproveResult?: Record<string, unknown> | null;
 }
 
 // Track whether any update was called on business_payouts
 let updateCalls: Array<{ table: string; data: Record<string, unknown> }>;
+// Track manual approval DB-function calls (svc_approve_manual_payout)
+let manualApproveCalls: Array<Record<string, unknown>>;
 
 function setupMocks(config: AutoLinkTestConfig = {}) {
   const {
@@ -47,10 +49,11 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
     linkUpdateError = null,
     rereadData = null,
     stepUpFails = false,
-    manualUpdateResult = [{ id: 'p1' }],
+    manualApproveResult = { status: 'approved' },
   } = config;
 
   updateCalls = [];
+  manualApproveCalls = [];
 
   // Track single() call count per from('business_payouts') invocation
   let bpFromCallCount = 0;
@@ -89,12 +92,12 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
         linkChain[m] = vi.fn().mockReturnValue(linkChain);
       });
 
-      // The manual approval update chain (different from link chain)
-      const manualChain: Record<string, unknown> = {};
-      ['eq', 'in', 'select'].forEach(m => {
-        manualChain[m] = vi.fn().mockReturnValue(manualChain);
+      // Any other update on business_payouts (none expected: manual approval is an RPC)
+      const otherChain: Record<string, unknown> = {};
+      ['eq', 'in', 'is', 'select'].forEach(m => {
+        otherChain[m] = vi.fn().mockReturnValue(otherChain);
       });
-      manualChain.select = vi.fn().mockResolvedValue({ data: manualUpdateResult });
+      otherChain.select = vi.fn().mockResolvedValue({ data: [], error: null });
 
       let updateCallNum = 0;
       chain.update = vi.fn().mockImplementation((data: Record<string, unknown>) => {
@@ -108,8 +111,7 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
           });
           return linkChain;
         }
-        // Manual approval update
-        return manualChain;
+        return otherChain;
       });
     } else if (table === 'businesses') {
       chain.single = vi.fn().mockResolvedValue({
@@ -140,7 +142,12 @@ function setupMocks(config: AutoLinkTestConfig = {}) {
 
   vi.doMock('@/lib/supabase/service', () => ({
     createServiceClient: vi.fn().mockReturnValue({
-      rpc: vi.fn().mockResolvedValue({ data: null, error: null }),
+      rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
+        // Refund fix PR 4: one-sum figures read before step-up; the shop is owed more than the payout.
+        if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 950, owed_now_without_payout: 950 }, error: null });
+        if (name === 'svc_approve_manual_payout') { manualApproveCalls.push(args); return Promise.resolve({ data: manualApproveResult, error: null }); }
+        return Promise.resolve({ data: null, error: null });
+      }),
       from: mockFrom,
     }),
   }));
@@ -203,8 +210,10 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
     // Verify the link update was called
-    expect(updateCalls.length).toBeGreaterThanOrEqual(1);
+    expect(updateCalls.length).toBe(1);
     expect(updateCalls[0].data.payout_account_id).toBe('pa-candidate');
+    // Then the manual approval DB function, once
+    expect(manualApproveCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: null, p_notes: null }]);
   });
 
   it('(a) status advanced to processing between read and link → 409', async () => {
@@ -223,6 +232,7 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(body.error).toContain('changed by a concurrent request');
     // Only the link update should have been called, not the manual approval
     expect(updateCalls.length).toBe(1);
+    expect(manualApproveCalls).toEqual([]);
   });
 
   it('(b) different account linked concurrently → 409', async () => {
@@ -240,6 +250,7 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(res.status).toBe(409);
     expect(body.error).toContain('changed by a concurrent request');
     expect(updateCalls.length).toBe(1);
+    expect(manualApproveCalls).toEqual([]);
   });
 
   it('(c) same account linked concurrently, status still eligible → proceeds', async () => {
@@ -256,8 +267,9 @@ describe('#620 — Auto-link executable route tests', () => {
 
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
-    // Should have called link update + manual approval update
-    expect(updateCalls.length).toBe(2);
+    // Should have called link update + manual approval (DB function)
+    expect(updateCalls.length).toBe(1);
+    expect(manualApproveCalls).toHaveLength(1);
   });
 
   it('(d) link update returns DB error → 500, no claim or transfer', async () => {
@@ -276,6 +288,7 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(body.error).toContain('Failed to link payout account');
     // Only the failed link update, no manual approval
     expect(updateCalls.length).toBe(1);
+    expect(manualApproveCalls).toEqual([]);
   });
 
   it('(e) step-up failure → zero writes on business_payouts', async () => {
@@ -291,5 +304,6 @@ describe('#620 — Auto-link executable route tests', () => {
     expect(body.code).toBe('step_up_required');
     // No update calls at all — step-up failed before any write
     expect(updateCalls.length).toBe(0);
+    expect(manualApproveCalls).toEqual([]);
   });
 });

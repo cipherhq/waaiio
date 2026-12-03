@@ -169,47 +169,22 @@ async function applyStatusTransition(
   // Stripe's Transfer object has no 'paid' status. Creation confirms only an
   // internal Stripe balance transfer, NOT business-bank settlement. Updating
   // a Transfer's description/metadata is also not a financial state change.
-  if (eventType === 'transfer.created' || eventType === 'transfer.updated') {
-    return { skipped: true };
-  }
-
   if (eventType !== 'transfer.reversed') return { skipped: true };
 
   // Stripe sends the cumulative amount_reversed in the same minor units as
-  // amount; reversed=true only when the entire Transfer is reversed.
-  // Unknown or partial reversal MUST NOT be represented as a full failure.
-  const amount = data.amount;
-  const amountReversed = data.amount_reversed;
-  const validAmounts = typeof amount === 'number' && Number.isSafeInteger(amount) && amount > 0 &&
-    typeof amountReversed === 'number' && Number.isSafeInteger(amountReversed) &&
-    amountReversed > 0 && amountReversed <= amount;
-  const fullyReversed = validAmounts && data.reversed === true && amountReversed === amount;
-  const partiallyReversed = validAmounts && data.reversed === false && amountReversed < amount;
-  const targetStatus = fullyReversed ? 'failed' : 'review_required';
-  const reason = fullyReversed
-    ? 'Stripe transfer fully reversed; review payout liabilities and historical paid_at'
-    : partiallyReversed
-      ? 'Stripe transfer partially reversed; amount requires financial reconciliation'
-      : 'Stripe transfer reversal amount unverified; manual financial review required';
-
-  if (payout.status === 'failed') return { skipped: true };
-  if (payout.status === 'review_required' && !fullyReversed) return { skipped: true };
-
-  // CAS guards prevent a concurrent success/error update from overwriting the
-  // reversal. review_required is a HOLD, not 'paid' or a fresh transfer request.
-  const allowedStatuses = fullyReversed
-    ? ['paid', 'approved', 'processing', 'review_required', 'pending']
-    : ['paid', 'approved', 'processing', 'pending'];
-  const { data: updated, error } = await supabase
-    .from('business_payouts')
-    .update({ status: targetStatus, flags: [reason] })
-    .eq('id', payout.id)
-    .in('status', allowedStatuses)
-    .select('id');
-
+  // amount; reversed=true only when the entire Transfer is reversed. The
+  // database decides full (failed) versus partial or unverified
+  // (review_required) under the shop lock (refund fix PR 4, M571).
+  const asInt = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
+  const { data: out, error } = await supabase.rpc('svc_apply_stripe_transfer_status', {
+    p_payout_id: payout.id, p_amount: asInt(data.amount), p_amount_reversed: asInt(data.amount_reversed),
+    p_reversed: typeof data.reversed === 'boolean' ? data.reversed : null,
+  });
   if (error) return { error: `DB error: ${error.message}` };
-  if (!updated?.length) return { error: `CAS conflict: payout ${payout.id} status changed` };
-  return { issueReason: reason };
+  const r = out as { result?: string; issue_reason?: string } | null;
+  if (r?.result === 'skipped') return { skipped: true };
+  if (r?.result === 'applied') return { issueReason: r.issue_reason };
+  return { error: `Status change refused (${r?.result ?? 'no result'}) for payout ${payout.id}` };
 }
 
 async function completeClaimChecked(

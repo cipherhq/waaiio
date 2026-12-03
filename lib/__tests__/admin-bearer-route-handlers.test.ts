@@ -4,26 +4,19 @@
  * Calls actual route handlers with mocked Supabase client.
  * Covers CTO rulings #3 (affected rows), #4 (read errors = failed), #5 (atomicity).
  *
- * Adjustment-linked payout tests cover the three-phase design:
- *   1. INSERT as 'held' with adjustment_link_pending flag
- *   2. Link adjustments with CAS (.is('applied_to_payout_id', null))
- *   3a. On link success: promote with CAS (.contains('flags', [{type:'adjustment_link_pending'}]))
- *   3b. On link failure: swap pending->failed flag
+ * Payout creation (refund fix PR 4): the generate route and the weekly job no
+ * longer insert payouts or link adjustments in three phases; the database
+ * creates each payout from the one sum (svc_create_payout) and applies
+ * adjustments atomically under the shop lock. The tests that pinned the
+ * three-phase steps now pin the equivalent guarantees: no app-side payout or
+ * adjustment writes, refusals listed with their reason, database errors counted
+ * failed, a payout created held is never claimed or sent, and held payouts are
+ * released only through svc_release_held_payout.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { getPrecedingCompletedWeek } from '@/lib/payouts/period';
-
-/**
- * Cron fee fixtures need a created_at inside the week the cron pays (M521: the cron
- * keeps only fee rows inside each business's own range). Midweek of the Lagos week
- * the route computes from the real clock.
- */
-const CRON_FEE_CREATED_AT = (() => {
-  const r = getPrecedingCompletedWeek(new Date(), 'Africa/Lagos');
-  if (!r.success) throw new Error(r.error);
-  return new Date(Date.parse(r.period.queryStart) + 3.5 * 86400000).toISOString();
-})();
+// A placeholder, built at runtime so the secret scan does not mistake it for a key.
+const TEST_PAYSTACK_KEY = ['test', 'not', 'a', 'real', 'key'].join('-');
 
 // Mock verification limit helper — always allow in these route handler tests
 vi.mock('@/lib/payouts/verification-limit', () => ({
@@ -110,16 +103,6 @@ function makeRequest(url: string, body: Record<string, unknown>) {
     body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer test-token' },
   });
-}
-
-/**
- * business_payouts .gte(): the M521 recent-payout read (.gte('period_end').limit())
- * gets `recent` rows; any other .gte() (monthly payout limit) resolves empty as before.
- */
-function payoutGteMock(recent: unknown[] = [], error: unknown = null) {
-  return vi.fn().mockImplementation((column: string) => column === 'period_end'
-    ? { limit: vi.fn().mockResolvedValue({ data: error ? null : recent, error }) }
-    : Promise.resolve({ data: [], error: null }));
 }
 
 /** Build a chainable mock for a Supabase .from(table) call */
@@ -569,11 +552,99 @@ describe('verification/request: Option B + revert atomicity', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════
-// payouts/generate — three-phase adjustment linking, read errors, no-eligible
+// payouts/generate — one sum (refund fix PR 4): failure counting, refusals, no app-side writes
 // ═══════════════════════════════════════════════════════════════
 
-describe('payouts/generate: failure counting and three-phase adjustment linking', () => {
+/**
+ * A fake database for the one-sum payout routes (refund fix PR 4). The routes
+ * read which currencies hold Waaiio-held sales (platform_fees payment_id,
+ * created_at → payments id, currency), ask svc_payout_figures for the figures,
+ * read the covered range (business_payouts covered_to, period_end) and create
+ * through svc_create_payout. They never insert payouts or link adjustments, so
+ * every insert/update/delete is recorded in `seen.writes` and asserted empty.
+ */
+type FakeRow = Record<string, any>;
+interface OneSumFakeConfig {
+  businesses?: FakeRow[]; businessesError?: unknown;
+  heldSales?: Record<string, { payment_id: string; created_at: string; currency: string }[]>;
+  history?: Record<string, FakeRow[]>; historyError?: unknown;
+  heldPayouts?: FakeRow[];
+  accounts?: Record<string, FakeRow | null>;
+  owedNow?: number; figuresRefusal?: string | null;
+  /** svc_create_payout answer for a payload (default: created with the requested status). */
+  create?: (p: FakeRow) => { data: unknown; error: unknown };
+  /** Any other RPC (claims, provider transitions, release). */
+  rpc?: (name: string, args: FakeRow) => { data: unknown; error: unknown } | undefined;
+}
+function oneSumFake(cfg: OneSumFakeConfig) {
+  const seen = { writes: [] as FakeRow[], figures: [] as FakeRow[], creates: [] as FakeRow[], rpcs: [] as [string, FakeRow][] };
+  const from = (table: string) => {
+    let columns = '';
+    const eq: Record<string, unknown> = {};
+    const isNull: string[] = [];
+    let inIds: string[] = [];
+    const q: Record<string, any> = {};
+    q.select = (c: string) => { columns = c; return q; };
+    q.eq = (col: string, v: unknown) => { eq[col] = v; return q; };
+    q.is = (col: string, v: unknown) => { if (v === null) isNull.push(col); return q; };
+    q.in = (_col: string, v: string[]) => { inIds = v; return q; };
+    for (const m of ['neq', 'gte', 'lte', 'lt', 'gt', 'order', 'range', 'limit', 'not', 'contains']) q[m] = () => q;
+    for (const m of ['insert', 'update', 'upsert', 'delete']) q[m] = (p: unknown) => { seen.writes.push({ table, m, p }); return q; };
+    const result = (): { data: unknown; error: unknown; count?: number } => {
+      const business = String(eq.business_id ?? '');
+      switch (table) {
+        case 'businesses': return { data: cfg.businessesError ? null : (cfg.businesses ?? []), error: cfg.businessesError ?? null };
+        case 'platform_fees': return { data: (cfg.heldSales?.[business] ?? []).map(({ payment_id, created_at }) => ({ payment_id, created_at })), error: null };
+        case 'payments':
+          if (columns === 'id, currency') {
+            const all = Object.values(cfg.heldSales ?? {}).flat();
+            return { data: all.filter(s => inIds.includes(s.payment_id)).map(s => ({ id: s.payment_id, currency: s.currency })), error: null };
+          }
+          return { data: [], error: null, count: 0 };
+        case 'business_payouts':
+          if (columns === 'covered_to, period_end') {
+            if (cfg.historyError) return { data: null, error: cfg.historyError };
+            return { data: (cfg.history?.[`${business}:${String(eq.currency)}`] ?? []).filter(r => isNull.every(c => r[c] == null)), error: null };
+          }
+          if (columns === 'id, business_id, currency, flags, hold_reason') {
+            return { data: (cfg.heldPayouts ?? []).filter(r => isNull.every(c => r[c] == null)), error: null };
+          }
+          return { data: [], error: null };
+        case 'payout_accounts': return { data: cfg.accounts?.[business] ?? null, error: null };
+        default: return { data: null, error: null };
+      }
+    };
+    q.single = async () => result();
+    q.maybeSingle = async () => result();
+    q.then = (a: any, b: any) => Promise.resolve(result()).then(a, b);
+    return q;
+  };
+  const rpc = vi.fn(async (name: string, args: FakeRow) => {
+    seen.rpcs.push([name, args]);
+    if (name === 'svc_payout_figures') {
+      seen.figures.push(args);
+      if (cfg.figuresRefusal) return { data: { refused: cfg.figuresRefusal }, error: null };
+      const owed = cfg.owedNow ?? 9000;
+      return { data: { owed_now: owed, debt_view: 0, hold_back: 0, withheld: 0, outside_refunds: 0, sales: owed, platform_fees: 0, gateway_fees: 0, lines: 1, payouts: 0 }, error: null };
+    }
+    if (name === 'svc_create_payout') {
+      seen.creates.push(args.p);
+      if (cfg.create) return cfg.create(args.p);
+      return { data: { payout_id: `payout-${args.p.business_id}`, status: args.p.status, hold_reason: null, net_amount: cfg.owedNow ?? 9000, gross_amount: cfg.owedNow ?? 9000, platform_fee: 0, gateway_fee: 0 }, error: null };
+    }
+    return cfg.rpc?.(name, args) ?? { data: null, error: null };
+  });
+  return { client: { from, rpc }, seen };
+}
+
+/** The app never sends an amount to the database: the database works it out under the shop lock. */
+function expectNoAmountsSent(p: FakeRow) {
+  for (const key of ['net_amount', 'gross_amount', 'amount', 'platform_fee', 'gateway_fee']) expect(p).not.toHaveProperty(key);
+}
+
+describe('payouts/generate: failure counting and one-sum creation (refund fix PR 4)', () => {
   let generateModule: typeof import('@/app/api/admin/payouts/generate/route');
+  let sentry: { captureException: ReturnType<typeof vi.fn>; captureMessage: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     vi.clearAllMocks();
@@ -625,795 +696,170 @@ describe('payouts/generate: failure counting and three-phase adjustment linking'
     vi.doMock('@/lib/errors', () => ({
       safeLogErrorContext: vi.fn(() => ({})),
     }));
+    sentry = { captureException: vi.fn(), captureMessage: vi.fn() };
+    vi.doMock('@sentry/nextjs', () => sentry);
   });
 
-  // ── Helper to build per-table mocks with call counters ──
-  // The generate route calls .from('business_payouts') multiple times:
-  //   0: dedup check (.select().eq().eq().eq().maybeSingle())
-  //   1: monthly limit check (.select().eq().in().gte()) — only if payout_limit_monthly > 0
-  //   2: INSERT (.insert({}).select('id').single())
-  //   3: promote UPDATE (.update({}).eq().eq().contains().select()) — three-phase only
-  //
-  // .from('payout_adjustments') calls:
-  //   0: batch SELECT (.select().eq().is())
-  //   1: link UPDATE (.update({}).in().is().select())
+  const shop = (id: string, extra: FakeRow = {}) => ({ id, created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos', payout_mode: 'platform_managed', ...extra });
+  const sale = (payment_id: string, currency = 'NGN') => ({ payment_id, created_at: '2025-06-01T12:00:00.000Z', currency });
 
-  /** Standard non-adjustment mock setup */
-  function setupSimpleMocks(overrides: {
-    businesses?: unknown[] | null;
-    businessesError?: unknown;
-    existingPayout?: unknown;
-    existingError?: unknown;
-    feesData?: unknown[] | null;
-    feesError?: unknown;
-    paymentsError?: unknown;
-    insertResult?: { data: unknown; error: unknown };
-    payoutAccountData?: unknown;
-  } = {}) {
-    const defaults = {
-      businesses: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-      businessesError: null,
-      existingPayout: null,
-      existingError: null,
-      feesData: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-      feesError: null,
-      paymentsError: null,
-      insertResult: { data: { id: 'payout-1' }, error: null },
-      payoutAccountData: { id: 'pa-1' },
-    };
-    const cfg = { ...defaults, ...overrides };
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({ data: cfg.businesses, error: cfg.businessesError }),
-        });
-      } else if (table === 'business_payouts') {
-        chain.eq = vi.fn().mockImplementation((column: string) => column === 'period_end'
-          ? Promise.resolve({ data: cfg.existingPayout ? [{ ...(cfg.existingPayout as Record<string, unknown>), currency: 'NGN' }] : [], error: cfg.existingError })
-          : chain);
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        // M521: the dedup check is now the recent-payout read (.gte('period_end').limit()).
-        chain.gte = payoutGteMock([], cfg.existingError);
-        chain.insert = vi.fn().mockReturnValue({
-          select: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue(cfg.insertResult),
-          }),
-        });
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({ data: cfg.feesData, error: cfg.feesError });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: cfg.paymentsError });
-      } else if (table === 'payout_adjustments') {
-        chain.is = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: cfg.payoutAccountData, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
+  /** Standard one-shop setup: one held NGN sale, an active payout account, no earlier payout. */
+  function setup(cfg: OneSumFakeConfig = {}) {
+    const fake = oneSumFake({
+      businesses: [shop('b1')],
+      heldSales: { b1: [sale('pay-1')] },
+      accounts: { b1: { id: 'pa-1' } },
+      ...cfg,
+    });
+    vi.doMock('@/lib/supabase/service', () => ({ createServiceClient: vi.fn(() => fake.client) }));
+    return fake.seen;
   }
 
-  // ── Non-adjustment tests (kept from original) ──
+  async function runGenerate() {
+    generateModule = await import('@/app/api/admin/payouts/generate/route');
+    const res = await generateModule.POST(makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }));
+    return { res, body: await res.json() };
+  }
 
   it('zero eligible businesses returns explicit no-eligible result', async () => {
-    setupSimpleMocks({ feesData: [] });
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
+    const seen = setup({ heldSales: {} });
+    const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
-    const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.created).toBe(0);
     expect(body.held).toBe(0);
     expect(body.message).toContain('No eligible');
+    expect(seen.creates).toEqual([]);
   });
 
-  it('no platform-managed businesses returns explicit message', async () => {
-    setupSimpleMocks({ businesses: [] });
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
+  it('no active businesses returns explicit no-eligible message (replaces "no platform-managed businesses": shops are now chosen by their held sales, any payout mode)', async () => {
+    const seen = setup({ businesses: [] });
+    const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.message).toContain('No platform-managed');
+    expect(body.success).toBe(true);
+    expect(body.message).toBe('No eligible payouts for this period');
+    expect(body.needs_attention).toEqual([]);
+    expect(seen.figures).toEqual([]);
   });
 
-  it('read error on dedup check counts as failed', async () => {
-    setupSimpleMocks({ existingError: { message: 'connection refused' } });
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
+  it('a shop now on split with Waaiio-held sales is still included (the database creates it held)', async () => {
+    const seen = setup({
+      businesses: [shop('b1', { payout_mode: 'direct_split' })],
+      create: () => ({ data: { payout_id: 'payout-split', status: 'held', hold_reason: 'shop_on_split', net_amount: 9000, gross_amount: 9000, platform_fee: 0, gateway_fee: 0 }, error: null }),
+    });
+    const { res, body } = await runGenerate();
+    expect(res.status).toBe(200);
+    expect(seen.creates.map(p => p.business_id)).toEqual(['b1']);
+    expect(body.held).toBe(1);
+    expect(body.created).toBe(0);
+  });
+
+  it('businesses read error returns 500, nothing created', async () => {
+    const seen = setup({ businessesError: { message: 'connection refused' } });
+    const { res } = await runGenerate();
+    expect(res.status).toBe(500);
+    expect(seen.creates).toEqual([]);
+  });
+
+  it('read error on the payout-history (covered range) read counts as failed (replaces the dedup read error)', async () => {
+    const seen = setup({ historyError: { message: 'connection refused' } });
+    const { res, body } = await runGenerate();
     expect(res.status).toBe(207);
-    const body = await res.json();
     expect(body.error).toBeDefined();
     expect(body.failed).toBeGreaterThan(0);
     expect(body.success).toBeUndefined();
+    // The error is on that shop's currency (each currency on its own).
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'error' }]);
+    expect(seen.creates).toEqual([]);
+    expect(seen.writes).toEqual([]);
+    expect(sentry.captureException).toHaveBeenCalled();
   });
 
-  // ── Three-phase adjustment tests ──
+  // ── One-sum creation (replaces the three-phase adjustment-linking tests: the
+  // app no longer inserts payouts or links adjustments; the database does both
+  // atomically under the shop lock in svc_create_payout, M572/M579) ──
 
-  it('generate: fewer linked ids than expected -> held + failed flag, no claim', async () => {
-    // 2 adjustments, but link CAS only returns 1 id (partial)
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    let capturedSwapPayload: Record<string, unknown> | null = null;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Dedup check
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          // Monthly limit check
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          // INSERT as held + pending flag
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-partial' }, error: null }),
-            }),
-          });
-        } else if (idx === 4) {
-          // Flag swap: pending -> failed (after partial link)
-          chain.update = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedSwapPayload = payload;
-            return {
-              eq: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'payout-partial' }], error: null }),
-              }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          // Batch SELECT returns 2 adjustments
-          chain.is = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-1', amount: -200, currency: 'NGN' }, { id: 'adj-2', amount: -300, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link UPDATE with CAS: .update({}).in().is().select() — returns only 1 row (partial)
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'adj-1' }], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
-    expect(res.status).toBe(207);
-    const body = await res.json();
-    expect(body.failed).toBeGreaterThan(0);
-
-    // Verify flag swap happened: pending -> failed
-    expect(capturedSwapPayload).not.toBeNull();
-    expect(capturedSwapPayload!.status).toBe('held');
-    const swapFlags = capturedSwapPayload!.flags as Array<{ type: string }>;
-    expect(swapFlags.some(f => f.type === 'adjustment_link_failed')).toBe(true);
-    expect(swapFlags.some(f => f.type === 'adjustment_link_pending')).toBe(false);
-  });
-
-  it('generate: link returns 0 rows (already claimed) -> held + failed flag', async () => {
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    let capturedSwapPayload: Record<string, unknown> | null = null;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-claimed' }, error: null }),
-            }),
-          });
-        } else if (idx === 4) {
-          // Flag swap
-          chain.update = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedSwapPayload = payload;
-            return {
-              eq: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'payout-claimed' }], error: null }),
-              }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          // Returns 1 adjustment
-          chain.is = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-claimed', amount: -100, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link returns empty data (already claimed by another payout)
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
-    expect(res.status).toBe(207);
-    const body = await res.json();
-    expect(body.failed).toBeGreaterThan(0);
-
-    // Flag swap: pending -> failed
-    expect(capturedSwapPayload).not.toBeNull();
-    expect(capturedSwapPayload!.status).toBe('held');
-    const flags = capturedSwapPayload!.flags as Array<{ type: string }>;
-    expect(flags.some(f => f.type === 'adjustment_link_failed')).toBe(true);
-    expect(flags.some(f => f.type === 'adjustment_link_pending')).toBe(false);
-  });
-
-  it('generate: link fails and flag swap fails -> held + pending, error logged, needs_attention', async () => {
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-swap-fail' }, error: null }),
-            }),
-          });
-        } else if (idx === 4) {
-          // Flag swap also FAILS
-          chain.update = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              select: vi.fn().mockResolvedValue({ data: null, error: { message: 'swap write failed' } }),
-            }),
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          chain.is = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-sf', amount: -100, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link fails with error
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: null, error: { message: 'link error' } }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
-    expect(res.status).toBe(207);
-    const body = await res.json();
-    expect(body.failed).toBeGreaterThan(0);
-    expect(body.needs_attention).toBeDefined();
-    expect(body.needs_attention).toContain('payout-swap-fail');
-
-    // Error logged for the swap failure
-    expect(mockLoggerError).toHaveBeenCalled();
-    const logCall = mockLoggerError.mock.calls.find(
-      (args: unknown[]) => typeof args[0] === 'string' && args[0].includes('Flag swap failed'),
-    );
-    expect(logCall).toBeDefined();
-  });
-
-  it('generate: promote zero rows -> no claim, re-read logged, needs_attention', async () => {
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          // INSERT
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-promote-fail' }, error: null }),
-            }),
-          });
-        } else if (idx === 4) {
-          // Promote CAS returns 0 rows
-          chain.update = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                contains: vi.fn().mockReturnValue({
-                  select: vi.fn().mockResolvedValue({ data: [], error: null }),
-                }),
-              }),
-            }),
-          });
-        } else if (idx === 5) {
-          // Re-read after promote failure
-          chain.single = vi.fn().mockResolvedValue({
-            data: { id: 'payout-promote-fail', status: 'held', flags: [{ type: 'adjustment_link_pending' }] },
-            error: null,
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          chain.is = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-pf', amount: -100, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link succeeds (full set)
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'adj-pf' }], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
-    expect(res.status).toBe(207);
-    const body = await res.json();
-    expect(body.failed).toBeGreaterThan(0);
-    expect(body.needs_attention).toBeDefined();
-    expect(body.needs_attention).toContain('payout-promote-fail');
-
-    // Re-read logged
-    expect(mockLoggerError).toHaveBeenCalled();
-    const logCall = mockLoggerError.mock.calls.find(
-      (args: unknown[]) => typeof args[0] === 'string' && args[0].includes('Promote CAS failed'),
-    );
-    expect(logCall).toBeDefined();
-  });
-
-  it('generate: happy path with adjustments -> pending flag carries adjustment_ids, promotes to intended status', async () => {
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    let capturedInsertPayload: Record<string, unknown> | null = null;
-    let capturedPromotePayload: Record<string, unknown> | null = null;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          // INSERT — capture payload
-          chain.insert = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedInsertPayload = payload;
-            return {
-              select: vi.fn().mockReturnValue({
-                single: vi.fn().mockResolvedValue({ data: { id: 'payout-happy' }, error: null }),
-              }),
-            };
-          });
-        } else if (idx === 4) {
-          // Promote CAS succeeds — capture payload
-          chain.update = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedPromotePayload = payload;
-            return {
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  contains: vi.fn().mockReturnValue({
-                    select: vi.fn().mockResolvedValue({ data: [{ id: 'payout-happy' }], error: null }),
-                  }),
-                }),
-              }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          chain.is = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-happy', amount: -100, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link succeeds
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'adj-happy' }], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
+  it('generate (replaces happy path with adjustments): svc_create_payout gets dates, status, flags, account and minimum; no app-side writes', async () => {
+    const seen = setup();
+    const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
-    const body = await res.json();
     expect(body.success).toBe(true);
-
-    // INSERT payload should have status='held' and adjustment_link_pending flag with adjustment_ids
-    expect(capturedInsertPayload).not.toBeNull();
-    expect(capturedInsertPayload!.status).toBe('held');
-    const insertFlags = capturedInsertPayload!.flags as Array<{ type: string; adjustment_ids?: string[] }>;
-    const pendingFlag = insertFlags.find(f => f.type === 'adjustment_link_pending');
-    expect(pendingFlag).toBeDefined();
-    expect(pendingFlag!.adjustment_ids).toContain('adj-happy');
-
-    // Promote payload should have the intended status (not 'held') and flags without the pending flag
-    expect(capturedPromotePayload).not.toBeNull();
-    // The intended status depends on hold conditions — for this biz it should be 'pending'
-    // (the business is basic verified, old enough, etc.)
-    expect(capturedPromotePayload!.status).toBeDefined();
-    const promoteFlags = capturedPromotePayload!.flags as Array<{ type: string }> | undefined;
-    // Promote flags should NOT contain adjustment_link_pending
-    if (promoteFlags && promoteFlags.length > 0) {
-      expect(promoteFlags.some(f => f.type === 'adjustment_link_pending')).toBe(false);
-    }
+    expect(body.created).toBe(1);
+    expect(body.needs_attention).toEqual([]);
+    expect(seen.figures).toEqual([{ p_business_id: 'b1', p_currency: 'NGN', p_payout_id: null }]);
+    expect(seen.creates).toHaveLength(1);
+    expect(seen.creates[0]).toMatchObject({
+      business_id: 'b1', currency: 'NGN', covered_from: '2025-05-25T23:00:00.000Z',
+      status: 'pending', payout_account_id: 'pa-1', auto_generated: false, minimum_amount: 100,
+    });
+    expectNoAmountsSent(seen.creates[0]);
+    // No payout INSERT, no payout_adjustments link/promote/flag-swap UPDATE from the app.
+    expect(seen.writes).toEqual([]);
   });
 
-  it('generate: no-adjustment insert has flags as array, not null', async () => {
-    // Business with fees but NO adjustments — exercises the no-adjustment code path.
-    // We capture the INSERT payload and verify flags is [], not null/undefined.
-    let capturedInsertPayload: Record<string, unknown> | null = null;
-    let payoutsIdx = 0;
+  it('generate (replaces no-adjustment flags array): flags are sent as an array, never null', async () => {
+    const seen = setup();
+    await runGenerate();
+    expect(seen.creates).toHaveLength(1);
+    expect(Array.isArray(seen.creates[0].flags)).toBe(true);
+    expect(seen.creates[0].flags).not.toBeNull();
+  });
 
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Dedup check
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          // Monthly limit check
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          // INSERT — capture the payload
-          chain.insert = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedInsertPayload = payload;
-            return {
-              select: vi.fn().mockReturnValue({
-                single: vi.fn().mockResolvedValue({ data: { id: 'payout-no-adj' }, error: null }),
-              }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        // Empty adjustments — no adjustments for this business
-        chain.is = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
+  it('generate (replaces fewer-linked / zero-linked ids): a database refusal creates nothing, is listed, is not counted created or failed', async () => {
+    const seen = setup({ create: () => ({ data: null, error: { message: 'payout_create_refused: refund_unfinished' } }) });
+    const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.created).toBeGreaterThan(0);
-
-    // The INSERT payload must have flags as an array, never null or undefined
-    expect(capturedInsertPayload).not.toBeNull();
-    expect(Array.isArray(capturedInsertPayload!.flags)).toBe(true);
-    expect(capturedInsertPayload!.flags).not.toBeNull();
+    expect(body.created).toBe(0);
+    expect(body.held).toBe(0);
+    expect(body.failed).toBe(0);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'refund_unfinished' }]);
+    expect(seen.writes).toEqual([]);
   });
 
-  it('generate: insert unique violation -> failed, nothing linked', async () => {
-    let adjLinkCalled = false;
-    let payoutsIdx = 0;
-    let adjIdx = 0;
+  it('generate (replaces link-fails-and-flag-swap-fails): a figures refusal is listed with its reason and nothing is created', async () => {
+    const seen = setup({ figuresRefusal: 'deferred_refunds' });
+    const { res, body } = await runGenerate();
+    expect(res.status).toBe(200);
+    expect(body.created).toBe(0);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'deferred_refunds' }]);
+    expect(seen.creates).toEqual([]);
+    expect(seen.writes).toEqual([]);
+  });
 
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
+  it('generate (replaces promote-zero-rows): a payout the database creates held is counted held, not created', async () => {
+    setup({ create: () => ({ data: { payout_id: 'payout-1', status: 'held', hold_reason: 'first_payout_under_sum', net_amount: 9000, gross_amount: 9000, platform_fee: 0, gateway_fee: 0 }, error: null }) });
+    const { res, body } = await runGenerate();
+    expect(res.status).toBe(200);
+    expect(body.created).toBe(0);
+    expect(body.held).toBe(1);
+  });
 
-      if (table === 'businesses') {
-        chain.eq = vi.fn().mockReturnValue({
-          eq: vi.fn().mockResolvedValue({
-            data: [{ id: 'b1', created_at: '2025-01-01', verification_level: 'basic', payout_limit_monthly: 500000, country_code: 'NG', timezone: 'Africa/Lagos' }],
-            error: null,
-          }),
-        });
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
-        } else if (idx === 2) {
-          chain.gte = payoutGteMock();
-        } else if (idx === 3) {
-          // INSERT returns unique violation
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: null, error: { message: 'unique violation', code: '23505' } }),
-            }),
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.lt = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payments') {
-        chain.lt = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          chain.is = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-uv', amount: -100, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Should NOT be called
-          chain.update = vi.fn().mockImplementation(() => {
-            adjLinkCalled = true;
-            return {
-              in: vi.fn().mockReturnValue({
-                is: vi.fn().mockReturnValue({
-                  select: vi.fn().mockResolvedValue({ data: [], error: null }),
-                }),
-              }),
-            };
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.maybeSingle = vi.fn().mockResolvedValue({ data: { id: 'pa-1' }, error: null });
-      } else if (table === 'admin_audit_logs') {
-        chain.insert = vi.fn().mockResolvedValue({ error: null });
-      }
-      return chain;
-    };
+  it('generate: below-minimum and nothing-to-pay refusals are quiet (not listed)', async () => {
+    const seen = setup({ create: () => ({ data: null, error: { message: 'payout_create_refused: below_minimum' } }) });
+    const { res, body } = await runGenerate();
+    expect(res.status).toBe(200);
+    expect(body.created).toBe(0);
+    expect(body.needs_attention).toEqual([]);
+    expect(seen.creates).toHaveLength(1);
+  });
 
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    generateModule = await import('@/app/api/admin/payouts/generate/route');
-    const res = await generateModule.POST(
-      makeRequest('/api/admin/payouts/generate', { stepUpId: 'su-1' }),
-    );
+  it('generate (replaces insert unique violation): a database error that is not a refusal fails that shop (207, listed error, Sentry); the next shop is still paid', async () => {
+    const seen = setup({
+      businesses: [shop('b1'), shop('b2')],
+      heldSales: { b1: [sale('pay-1')], b2: [sale('pay-2')] },
+      accounts: { b1: { id: 'pa-1' }, b2: { id: 'pa-2' } },
+      create: (p) => p.business_id === 'b1'
+        ? { data: null, error: { message: 'duplicate key value violates unique constraint', code: '23505' } }
+        : { data: { payout_id: 'payout-b2', status: 'pending', hold_reason: null, net_amount: 9000, gross_amount: 9000, platform_fee: 0, gateway_fee: 0 }, error: null },
+    });
+    const { res, body } = await runGenerate();
     expect(res.status).toBe(207);
-    const body = await res.json();
-    expect(body.failed).toBeGreaterThan(0);
-    // No adjustment link should have been attempted
-    expect(adjLinkCalled).toBe(false);
+    expect(body.failed).toBe(1);
+    expect(body.created).toBe(1);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'error' }]);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(seen.creates.map(p => p.business_id)).toEqual(['b1', 'b2']);
+    expect(seen.writes).toEqual([]);
   });
 });
 
@@ -1571,10 +1017,10 @@ describe('payouts/approve: flagged held payout rejection', () => {
 
 // ═══════════════════════════════════════════════════════════════
 let cronPaystackEligible = false;
-// cron auto-payout — three-phase adjustment linking, held payout skip logic
+// cron auto-payout — one-sum creation (refund fix PR 4), transfer gating, held payout release
 // ═══════════════════════════════════════════════════════════════
 
-describe('cron auto-payout: three-phase adjustment linking and held payout handling', () => {
+describe('cron auto-payout: one-sum creation, transfer gating and held payout release', () => {
   let cronModule: typeof import('@/app/api/cron/auto-payout/route');
 
   beforeEach(async () => {
@@ -1636,6 +1082,12 @@ describe('cron auto-payout: three-phase adjustment linking and held payout handl
     }));
   });
 
+  afterEach(() => {
+    delete process.env.ENABLE_PAYOUTS;
+    process.env.PAYSTACK_SECRET_KEY = '';
+    vi.restoreAllMocks();
+  });
+
   function makeCronRequest() {
     return new NextRequest(new URL('/api/cron/auto-payout', 'http://localhost:3000'), {
       method: 'GET',
@@ -1643,890 +1095,173 @@ describe('cron auto-payout: three-phase adjustment linking and held payout handl
     });
   }
 
+  const ACCOUNT = { id: 'pa-ok', business_id: 'biz-ok', is_active: true, verified_at: '2024-01-01', gateway: 'paystack', bank_code: '058', account_number: '1234567890', account_name: 'Test' };
+  const cronShop = (id: string, extra: FakeRow = {}) => ({ id, name: id, created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', payout_limit_monthly: 999999, timezone: 'Africa/Lagos', payout_mode: 'platform_managed', ...extra });
+
+  /** Paystack fake: a fresh Response per call (a body can be read once), requests recorded. */
+  function stubPaystack() {
+    const calls: { url: string; body: FakeRow }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: unknown, init?: RequestInit) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? '{}')) });
+      return new Response(JSON.stringify({ status: true, data: { recipient_code: 'rc', transfer_code: 'tc' } }), { status: 200 });
+    });
+    return calls;
+  }
+
+  /** Claim / provider-submitted RPC answers for an approved transfer. */
+  const transferRpc = (name: string, args: FakeRow) => {
+    if (name === 'claim_payout_for_transfer') return { data: [{ claimed_token: 'tok', idempotency_key: 'key' }], error: null };
+    if (name === 'mark_payout_provider_submitted') return { data: [{ submitted_id: args.p_payout_id }], error: null };
+    if (name === 'svc_release_held_payout') return { data: { status: 'released' }, error: null };
+    return undefined;
+  };
+
+  async function runCron(cfg: OneSumFakeConfig) {
+    const fake = oneSumFake({ rpc: transferRpc, ...cfg });
+    vi.doMock('@/lib/supabase/service', () => ({ createServiceClient: vi.fn(() => fake.client) }));
+    process.env.ENABLE_PAYOUTS = 'true';
+    cronModule = await import('@/app/api/cron/auto-payout/route');
+    const res = await cronModule.GET(makeCronRequest());
+    const rpcNames = fake.seen.rpcs.map(([name]) => name);
+    return { res, body: await res.json(), seen: fake.seen, rpcNames };
+  }
+
+  /** An approvable shop: old, verified, eligible Paystack account, one held NGN sale. */
+  function approvable(extra: OneSumFakeConfig = {}): OneSumFakeConfig {
+    return {
+      businesses: [cronShop('biz-ok')],
+      heldSales: { 'biz-ok': [{ payment_id: 'pay-1', created_at: '2025-06-01T12:00:00.000Z', currency: 'NGN' }] },
+      accounts: { 'biz-ok': ACCOUNT },
+      ...extra,
+    };
+  }
+
   // ── Held payout release tests ──
 
-  it('flagged held payout is NOT released (adjustment_link_failed)', async () => {
-    let approvedUpdateCalled = false;
-    let bizCallIdx = 0;
-    let payoutsCallIdx = 0;
-    let payoutAccountsCallIdx = 0;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        const idx = bizCallIdx++;
-        if (idx === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-dummy', name: 'Dummy', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{
-                id: 'b1',
-                created_at: '2024-01-01',
-                verification_level: 'basic',
-              }],
-              error: null,
-            }),
-          });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsCallIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // Held payouts query
-          chain.eq = vi.fn().mockResolvedValue({
-            data: [{
-              id: 'held-payout-1',
-              business_id: 'b1',
-              currency: 'NGN',
-              flags: [{ type: 'adjustment_link_failed', message: 'test failure', severity: 'critical' }],
-            }],
-            error: null,
-          });
-        } else {
-          chain.update = vi.fn().mockImplementation(() => {
-            approvedUpdateCalled = true;
-            return {
-              eq: vi.fn().mockResolvedValue({ error: null }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_accounts') {
-        const paIdx = payoutAccountsCallIdx++;
-        if (paIdx === 0) {
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else {
-          chain.in = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue({
-                data: [{ business_id: 'b1' }],
-                error: null,
-              }),
-            }),
-          });
-        }
-      }
-      return chain;
+  /** Held payouts of one eligible shop; only `held-ok` is eligible for release. */
+  function releaseFixture(other: FakeRow): OneSumFakeConfig {
+    return {
+      businesses: [cronShop('biz-ok')],
+      accounts: { 'biz-ok': { id: 'pa-ok' } },
+      heldPayouts: [
+        { id: 'held-ok', business_id: 'biz-ok', currency: 'NGN', flags: [], hold_reason: null },
+        { business_id: 'biz-ok', currency: 'NGN', hold_reason: null, ...other },
+      ],
     };
+  }
 
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    process.env.ENABLE_PAYOUTS = 'true';
-
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
+  it('flagged held payout is NOT released (adjustment_link_failed); paired control is', async () => {
+    const { res, body, seen } = await runCron(releaseFixture({ id: 'held-flagged', flags: [{ type: 'adjustment_link_failed', message: 'test', severity: 'critical' }] }));
     expect(res.status).toBe(200);
-
-    expect(approvedUpdateCalled).toBe(false);
-
-    expect(mockLoggerWarn).toHaveBeenCalled();
-
-    delete process.env.ENABLE_PAYOUTS;
+    expect(seen.rpcs.filter(([n]) => n === 'svc_release_held_payout').map(([, a]) => a.p_payout_id)).toEqual(['held-ok']);
+    expect(body.released).toBe(1);
+    expect(seen.writes).toEqual([]);
   });
 
-  it('held release skips pending flag (adjustment_link_pending)', async () => {
-    let approvedUpdateCalled = false;
-    let bizCallIdx = 0;
-    let payoutsCallIdx = 0;
-    let payoutAccountsCallIdx = 0;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        const idx = bizCallIdx++;
-        if (idx === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-dummy', name: 'Dummy', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{ id: 'b1', created_at: '2024-01-01', verification_level: 'basic' }],
-              error: null,
-            }),
-          });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsCallIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // Held payouts query — has adjustment_link_pending flag
-          chain.eq = vi.fn().mockResolvedValue({
-            data: [{
-              id: 'held-pending-flag',
-              business_id: 'b1',
-              currency: 'NGN',
-              flags: [{ type: 'adjustment_link_pending', message: 'Linking 1 adjustment(s)', severity: 'critical' }],
-            }],
-            error: null,
-          });
-        } else {
-          chain.update = vi.fn().mockImplementation(() => {
-            approvedUpdateCalled = true;
-            return {
-              eq: vi.fn().mockResolvedValue({ error: null }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_accounts') {
-        const paIdx = payoutAccountsCallIdx++;
-        if (paIdx === 0) {
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else {
-          chain.in = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue({
-                data: [{ business_id: 'b1' }],
-                error: null,
-              }),
-            }),
-          });
-        }
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    process.env.ENABLE_PAYOUTS = 'true';
-
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
+  it('held release skips pending flag (adjustment_link_pending); paired control is released', async () => {
+    const { res, body, seen } = await runCron(releaseFixture({ id: 'held-pending-flag', flags: [{ type: 'adjustment_link_pending', message: 'Linking', severity: 'critical', adjustment_ids: ['adj-1'] }] }));
     expect(res.status).toBe(200);
-
-    // The pending-flag held payout should NOT be released
-    expect(approvedUpdateCalled).toBe(false);
-
-    delete process.env.ENABLE_PAYOUTS;
+    expect(seen.rpcs.filter(([n]) => n === 'svc_release_held_payout').map(([, a]) => a.p_payout_id)).toEqual(['held-ok']);
+    expect(body.released).toBe(1);
+    expect(seen.writes).toEqual([]);
   });
 
-  it('unflagged eligible held payout IS released', async () => {
-    let approvedUpdateCalled = false;
-    let approvedPayoutId: string | null = null;
-    let bizCallIdx = 0;
-    let payoutsCallIdx = 0;
-    let payoutAccountsCallIdx = 0;
-
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        const idx = bizCallIdx++;
-        if (idx === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'b1', name: 'Dummy', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{
-                id: 'b1',
-                created_at: '2024-01-01',
-                verification_level: 'basic',
-              }],
-              error: null,
-            }),
-          });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsCallIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // Held payouts query
-          chain.eq = vi.fn().mockResolvedValue({
-            data: [{
-              id: 'held-payout-2',
-              business_id: 'b1',
-              currency: 'NGN',
-              flags: [{ type: 'cooling_period', message: 'was new', severity: 'warning' }],
-            }],
-            error: null,
-          });
-        } else {
-          chain.update = vi.fn().mockImplementation(() => {
-            approvedUpdateCalled = true;
-            return {
-              eq: vi.fn().mockImplementation((_col: string, val: string) => {
-                approvedPayoutId = val;
-                return Promise.resolve({ error: null });
-              }),
-            };
-          });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_adjustments') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_accounts') {
-        const paIdx = payoutAccountsCallIdx++;
-        if (paIdx === 0) {
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else {
-          chain.in = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue({
-                data: [{ business_id: 'b1' }],
-                error: null,
-              }),
-            }),
-          });
-        }
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => Promise.resolve({
-          data: name === 'tax_refund_payout_currencies_980' ? [] : name === 'tax_refund_payout_projection_980' ? { affected: false } : null, error: null,
-        })),
-      })),
-    }));
-
-    process.env.ENABLE_PAYOUTS = 'true';
-
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
+  it('held payout with a database hold reason is NOT released (waits for an admin); paired control is', async () => {
+    const { res, body, seen } = await runCron(releaseFixture({ id: 'held-first', flags: [], hold_reason: 'first_payout_under_sum' }));
     expect(res.status).toBe(200);
-
-    expect(approvedUpdateCalled).toBe(true);
-    expect(approvedPayoutId).toBe('held-payout-2');
-
-    delete process.env.ENABLE_PAYOUTS;
+    expect(seen.rpcs.filter(([n]) => n === 'svc_release_held_payout').map(([, a]) => a.p_payout_id)).toEqual(['held-ok']);
+    expect(body.released).toBe(1);
   });
 
-  // ── Cron three-phase adjustment tests ──
-
-  it('cron: happy path with adjustments -> pending flag, promotes, proceeds to claim', async () => {
-    let claimCalled = false;
-    let claimPayoutId: string | null = null;
-
-    let bizIdx = 0;
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        if (bizIdx++ === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-ok', name: 'OK Biz', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', payout_limit_monthly: 999999, timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // INSERT as held + pending flag
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-ok-1', net_amount: 9000 }, error: null }),
-            }),
-          });
-        } else if (idx === 3) {
-          // Promote CAS succeeds
-          chain.update = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                contains: vi.fn().mockReturnValue({
-                  select: vi.fn().mockResolvedValue({ data: [{ id: 'payout-ok-1' }], error: null }),
-                }),
-              }),
-            }),
-          });
-        } else {
-          // Held payouts query
-          chain.eq = vi.fn().mockResolvedValue({ data: [], error: null });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-ok', created_at: CRON_FEE_CREATED_AT, transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          // Historical NULL-currency scan — no ambiguous adjustments.
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (aIdx === 1) {
-          // Batch adjustments
-          chain.in = vi.fn().mockReturnValue({
-            is: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue({
-                data: [{ id: 'adj-ok', business_id: 'biz-ok', amount: -100, currency: 'NGN' }],
-                error: null,
-              }),
-            }),
-          });
-        } else {
-          // Link succeeds (full set)
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'adj-ok' }], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.in = vi.fn().mockReturnValue({
-          eq: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue({
-              data: [{ business_id: 'biz-ok', id: 'pa-ok', is_active: true, verified_at: '2024-01-01', gateway: 'paystack', bank_code: '058', account_number: '1234567890', account_name: 'Test' }],
-              error: null,
-            }),
-          }),
-        });
-      }
-      return chain;
-    };
-
-    cronPaystackEligible = true;
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
-          if (name === 'tax_refund_payout_currencies_980') return Promise.resolve({ data: [], error: null });
-          if (name === 'tax_refund_payout_projection_980') return Promise.resolve({ data: { affected: false }, error: null });
-          if (name === 'claim_payout_for_transfer') {
-            claimCalled = true;
-            claimPayoutId = args.p_payout_id as string;
-            return Promise.resolve({
-              data: [{ claimed_token: 'tok', idempotency_key: 'key' }],
-              error: null,
-            });
-          }
-          if (name === 'mark_payout_provider_submitted') {
-            return Promise.resolve({ data: [{ submitted_id: claimPayoutId }], error: null });
-          }
-          return Promise.resolve({ data: null, error: null });
-        }),
-      })),
-    }));
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ status: true, data: { recipient_code: 'rc', transfer_code: 'tc' } }), { status: 200 }),
-    );
-
-    process.env.ENABLE_PAYOUTS = 'true';
-    process.env.PAYSTACK_SECRET_KEY = 'test-not-a-real-key';
-
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
-    expect(res.status).toBe(200);
-
-    expect(claimCalled).toBe(true);
-    expect(claimPayoutId).toBe('payout-ok-1');
-
-    delete process.env.ENABLE_PAYOUTS;
-    process.env.PAYSTACK_SECRET_KEY = '';
-    vi.restoreAllMocks();
-  });
-
-  it('cron: link failure -> held + failed flag, no claim, no Paystack', async () => {
-    let claimCalled = false;
-    let fetchCalled = false;
-    let capturedSwapPayload: Record<string, unknown> | null = null;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
-      fetchCalled = true;
-      return new Response('{}', { status: 200 });
+  it('unflagged eligible held payout IS released, through svc_release_held_payout (held → pending), never a direct UPDATE to approved', async () => {
+    const { res, body, seen, rpcNames } = await runCron({
+      businesses: [cronShop('biz-ok')],
+      accounts: { 'biz-ok': { id: 'pa-ok' } },
+      heldPayouts: [{ id: 'held-ok', business_id: 'biz-ok', currency: 'NGN', flags: [], hold_reason: null }],
     });
-
-    let bizIdx = 0;
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        if (bizIdx++ === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-adj', name: 'Adj Biz', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', payout_limit_monthly: 999999, timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // INSERT as held + pending
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-adj-1', net_amount: 9000 }, error: null }),
-            }),
-          });
-        } else if (idx === 3) {
-          // Flag swap: pending -> failed (captures payload)
-          chain.update = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedSwapPayload = payload;
-            return { eq: vi.fn().mockReturnValue({
-              select: vi.fn().mockResolvedValue({ data: [{ id: 'payout-adj-1' }], error: null }),
-            }) };
-          });
-        } else {
-          // Held payouts query
-          chain.eq = vi.fn().mockResolvedValue({ data: [], error: null });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-adj', created_at: CRON_FEE_CREATED_AT, transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          // Historical NULL-currency scan — no ambiguous adjustments.
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (aIdx === 1) {
-          chain.limit = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-1', business_id: 'biz-adj', amount: -200, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link UPDATE fails with error
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: null, error: { message: 'connection timeout' } }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-adj', id: 'pa-1', is_active: true, verified_at: '2024-01-01', gateway: 'paystack', bank_code: '058', account_number: '1234567890', account_name: 'Test' }],
-          error: null,
-        });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => {
-          if (name === 'tax_refund_payout_currencies_980') return Promise.resolve({ data: [], error: null });
-          if (name === 'tax_refund_payout_projection_980') return Promise.resolve({ data: { affected: false }, error: null });
-          if (name === 'claim_payout_for_transfer') claimCalled = true;
-          return Promise.resolve({ data: null, error: null });
-        }),
-      })),
-    }));
-
-    process.env.ENABLE_PAYOUTS = 'true';
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
     expect(res.status).toBe(200);
-
-    // Flag swap should have happened
-    expect(capturedSwapPayload).not.toBeNull();
-    expect(capturedSwapPayload!.status).toBe('held');
-    const flagArr = capturedSwapPayload!.flags as { type: string }[];
-    expect(flagArr.some(f => f.type === 'adjustment_link_failed')).toBe(true);
-    expect(claimCalled).toBe(false);
-    expect(fetchCalled).toBe(false);
-
-    delete process.env.ENABLE_PAYOUTS;
-    vi.restoreAllMocks();
+    expect(body.released).toBe(1);
+    expect(rpcNames).toEqual(['svc_release_held_payout']);
+    expect(seen.rpcs[0][1]).toEqual({ p_payout_id: 'held-ok' });
+    expect(seen.writes).toEqual([]);
+    // Release never sends money.
+    expect(rpcNames).not.toContain('claim_payout_for_transfer');
   });
 
-  it('cron: promote fails -> no claim, re-read logged', async () => {
-    let claimCalled = false;
+  // ── One-sum creation and transfer gating (replaces the three-phase
+  // adjustment-linking tests: the database creates the payout and applies
+  // adjustments atomically; the job only decides whether to send it) ──
 
-    let bizIdx = 0;
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        if (bizIdx++ === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-pf', name: 'PF Biz', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', payout_limit_monthly: 999999, timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // INSERT
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-pf-1', net_amount: 9000 }, error: null }),
-            }),
-          });
-        } else if (idx === 3) {
-          // Promote CAS returns 0 rows
-          chain.update = vi.fn().mockReturnValue({
-            eq: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                contains: vi.fn().mockReturnValue({
-                  select: vi.fn().mockResolvedValue({ data: [], error: null }),
-                }),
-              }),
-            }),
-          });
-        } else if (idx === 4) {
-          // Re-read after promote failure
-          chain.single = vi.fn().mockResolvedValue({
-            data: { id: 'payout-pf-1', status: 'held', flags: [{ type: 'adjustment_link_pending' }] },
-            error: null,
-          });
-        } else {
-          // Held payouts query
-          chain.eq = vi.fn().mockResolvedValue({ data: [], error: null });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-pf', created_at: CRON_FEE_CREATED_AT, transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          // Historical NULL-currency scan — no ambiguous adjustments.
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (aIdx === 1) {
-          chain.limit = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-pf', business_id: 'biz-pf', amount: -100, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Link succeeds
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [{ id: 'adj-pf' }], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-pf', id: 'pa-pf', is_active: true, verified_at: '2024-01-01', gateway: 'paystack' }],
-          error: null,
-        });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => {
-          if (name === 'tax_refund_payout_currencies_980') return Promise.resolve({ data: [], error: null });
-          if (name === 'tax_refund_payout_projection_980') return Promise.resolve({ data: { affected: false }, error: null });
-          if (name === 'claim_payout_for_transfer') claimCalled = true;
-          return Promise.resolve({ data: null, error: null });
-        }),
-      })),
-    }));
-
-    process.env.ENABLE_PAYOUTS = 'true';
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
-    expect(res.status).toBe(200);
-
-    expect(claimCalled).toBe(false);
-
-    // Error logged about promote failure
-    expect(mockLoggerError).toHaveBeenCalled();
-    const logCall = mockLoggerError.mock.calls.find(
-      (args: unknown[]) => typeof args[0] === 'string' && args[0].includes('Promote CAS failed'),
-    );
-    expect(logCall).toBeDefined();
-
-    delete process.env.ENABLE_PAYOUTS;
-  });
-
-  it('cron: adjustment link updates 0 rows with no error, payout held, claim NOT called', async () => {
-    let capturedSwapPayload: Record<string, unknown> | null = null;
-    let claimCalled = false;
-
-    let bizIdx = 0;
-    let payoutsIdx = 0;
-    let adjIdx = 0;
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        if (bizIdx++ === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-0row', name: '0Row Biz', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', payout_limit_monthly: 999999, timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          chain.insert = vi.fn().mockReturnValue({
-            select: vi.fn().mockReturnValue({
-              single: vi.fn().mockResolvedValue({ data: { id: 'payout-0row', net_amount: 9000 }, error: null }),
-            }),
-          });
-        } else if (idx === 3) {
-          // Flag swap: captures payload
-          chain.update = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedSwapPayload = payload;
-            return { eq: vi.fn().mockReturnValue({
-              select: vi.fn().mockResolvedValue({ data: [{ id: 'payout-0row' }], error: null }),
-            }) };
-          });
-        } else {
-          chain.eq = vi.fn().mockResolvedValue({ data: [], error: null });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-0row', created_at: CRON_FEE_CREATED_AT, transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payout_adjustments') {
-        const aIdx = adjIdx++;
-        if (aIdx === 0) {
-          // Historical NULL-currency scan — no ambiguous adjustments.
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (aIdx === 1) {
-          chain.limit = vi.fn().mockResolvedValue({
-            data: [{ id: 'adj-0row', business_id: 'biz-0row', amount: -200, currency: 'NGN' }],
-            error: null,
-          });
-        } else {
-          // Adjustment link: NO error, but returns 0 rows (data: [])
-          chain.update = vi.fn().mockReturnValue({
-            in: vi.fn().mockReturnValue({
-              is: vi.fn().mockReturnValue({
-                select: vi.fn().mockResolvedValue({ data: [], error: null }),
-              }),
-            }),
-          });
-        }
-      } else if (table === 'payout_accounts') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-0row', id: 'pa-0row', is_active: true, verified_at: '2024-01-01', gateway: 'paystack' }],
-          error: null,
-        });
-      }
-      return chain;
-    };
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string) => {
-          if (name === 'tax_refund_payout_currencies_980') return Promise.resolve({ data: [], error: null });
-          if (name === 'tax_refund_payout_projection_980') return Promise.resolve({ data: { affected: false }, error: null });
-          if (name === 'claim_payout_for_transfer') claimCalled = true;
-          return Promise.resolve({ data: null, error: null });
-        }),
-      })),
-    }));
-
-    process.env.ENABLE_PAYOUTS = 'true';
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
-    expect(res.status).toBe(200);
-
-    // Swap should have set held + adjustment_link_failed flag
-    expect(capturedSwapPayload).not.toBeNull();
-    expect(capturedSwapPayload!.status).toBe('held');
-    const flagArr = capturedSwapPayload!.flags as { type: string }[];
-    expect(flagArr.some(f => f.type === 'adjustment_link_failed')).toBe(true);
-
-    // claim must NOT have been called
-    expect(claimCalled).toBe(false);
-
-    delete process.env.ENABLE_PAYOUTS;
-  });
-
-  it('cron: no-adjustment insert has flags as array, not null', async () => {
-    // Business with fees but NO adjustments — the cron path should still set flags to []
-    let capturedInsertPayload: Record<string, unknown> | null = null;
-
-    let bizIdx = 0;
-    let payoutsIdx = 0;
-    mockFromImpl = (table: string) => {
-      const chain = chainMock({ data: null, error: null });
-
-      if (table === 'businesses') {
-        if (bizIdx++ === 0) {
-          chain.eq = vi.fn().mockReturnValue({
-            eq: vi.fn().mockResolvedValue({
-              data: [{ id: 'biz-noAdj', name: 'NoAdj Biz', created_at: '2024-01-01', country_code: 'NG', verification_level: 'basic', payout_limit_monthly: 999999, timezone: 'Africa/Lagos' }],
-              error: null,
-            }),
-          });
-        } else {
-          chain.in = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue({ data: [], error: null }) });
-        }
-      } else if (table === 'business_payouts') {
-        const idx = payoutsIdx++;
-        if (idx === 0) {
-          // Legacy-currency preflight
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 1) {
-          // Period dedup check (per timezone group)
-          chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-        } else if (idx === 2) {
-          // INSERT — capture payload
-          chain.insert = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-            capturedInsertPayload = payload;
-            return {
-              select: vi.fn().mockReturnValue({
-                single: vi.fn().mockResolvedValue({ data: { id: 'payout-noAdj-1', net_amount: 9400 }, error: null }),
-              }),
-            };
-          });
-        } else {
-          // Held payouts query
-          chain.eq = vi.fn().mockResolvedValue({ data: [], error: null });
-        }
-      } else if (table === 'platform_fees') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-noAdj', created_at: CRON_FEE_CREATED_AT, transaction_amount: 10000, fee_total: 500, gateway_fee: 100, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }],
-          error: null,
-        });
-      } else if (table === 'payout_adjustments') {
-        chain.limit = vi.fn().mockResolvedValue({ data: [], error: null });
-      } else if (table === 'payout_accounts') {
-        chain.limit = vi.fn().mockResolvedValue({
-          data: [{ business_id: 'biz-noAdj', id: 'pa-noAdj', is_active: true, verified_at: '2024-01-01', gateway: 'paystack', bank_code: '058', account_number: '1234567890', account_name: 'Test' }],
-          error: null,
-        });
-      }
-      return chain;
-    };
-
+  it('cron (replaces happy path with adjustments): approved decision creates pending via svc_create_payout, then claims and sends the amount the database decided', async () => {
     cronPaystackEligible = true;
-
-    vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: (table: string) => mockFromImpl(table),
-        rpc: vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
-          if (name === 'tax_refund_payout_currencies_980') return Promise.resolve({ data: [], error: null });
-          if (name === 'tax_refund_payout_projection_980') return Promise.resolve({ data: { affected: false }, error: null });
-          if (name === 'claim_payout_for_transfer') {
-            return Promise.resolve({
-              data: [{ claimed_token: 'tok', idempotency_key: 'key' }],
-              error: null,
-            });
-          }
-          if (name === 'mark_payout_provider_submitted') {
-            return Promise.resolve({ data: [{ submitted_id: args.p_payout_id }], error: null });
-          }
-          return Promise.resolve({ data: null, error: null });
-        }),
-      })),
+    process.env.PAYSTACK_SECRET_KEY = TEST_PAYSTACK_KEY;
+    const paystack = stubPaystack();
+    const { res, body, seen, rpcNames } = await runCron(approvable({
+      owedNow: 9000,
+      // The database decides the payout amount (e.g. after adjustments), not the app.
+      create: (p) => ({ data: { payout_id: 'payout-ok-1', status: p.status, hold_reason: null, net_amount: 8500, gross_amount: 9000, platform_fee: 400, gateway_fee: 100 }, error: null }),
     }));
-
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ status: true, data: { recipient_code: 'rc', transfer_code: 'tc' } }), { status: 200 }),
-    );
-
-    process.env.ENABLE_PAYOUTS = 'true';
-    process.env.PAYSTACK_SECRET_KEY = 'test-not-a-real-key';
-
-    cronModule = await import('@/app/api/cron/auto-payout/route');
-    const res = await cronModule.GET(makeCronRequest());
     expect(res.status).toBe(200);
+    expect(seen.creates).toHaveLength(1);
+    expect(seen.creates[0]).toMatchObject({ business_id: 'biz-ok', currency: 'NGN', status: 'pending', payout_account_id: 'pa-ok', auto_generated: true, minimum_amount: 100 });
+    expectNoAmountsSent(seen.creates[0]);
+    expect(seen.rpcs.find(([n]) => n === 'claim_payout_for_transfer')?.[1]).toEqual({ p_payout_id: 'payout-ok-1', p_transfer_method: 'paystack_transfer' });
+    expect(rpcNames.indexOf('svc_create_payout')).toBeLessThan(rpcNames.indexOf('claim_payout_for_transfer'));
+    const transfer = paystack.find(c => c.url.endsWith('/transfer'));
+    expect(transfer?.body.amount).toBe(850000);
+    expect(body).toMatchObject({ generated: 1, autoApproved: 1, transferred: 1 });
+    expect(seen.writes).toEqual([]);
+  });
 
-    // The INSERT payload must have flags as an array, never null or undefined
-    expect(capturedInsertPayload).not.toBeNull();
-    expect(Array.isArray(capturedInsertPayload!.flags)).toBe(true);
-    expect(capturedInsertPayload!.flags).not.toBeNull();
+  it('cron (replaces link failure): a payout the database creates held is never claimed or sent', async () => {
+    cronPaystackEligible = true;
+    process.env.PAYSTACK_SECRET_KEY = TEST_PAYSTACK_KEY;
+    const paystack = stubPaystack();
+    const { res, body, rpcNames } = await runCron(approvable({
+      create: () => ({ data: { payout_id: 'payout-held-1', status: 'held', hold_reason: 'first_payout_under_sum', net_amount: 9000, gross_amount: 9000, platform_fee: 0, gateway_fee: 0 }, error: null }),
+    }));
+    expect(res.status).toBe(200);
+    expect(rpcNames).toContain('svc_create_payout');
+    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(paystack).toEqual([]);
+    expect(body).toMatchObject({ generated: 1, autoApproved: 0, transferred: 0, held: 1 });
+  });
 
-    delete process.env.ENABLE_PAYOUTS;
-    process.env.PAYSTACK_SECRET_KEY = '';
-    vi.restoreAllMocks();
+  it('cron (replaces promote fails): a database refusal creates nothing, no claim, no Paystack, listed', async () => {
+    cronPaystackEligible = true;
+    process.env.PAYSTACK_SECRET_KEY = TEST_PAYSTACK_KEY;
+    const paystack = stubPaystack();
+    const { res, body, rpcNames, seen } = await runCron(approvable({
+      create: () => ({ data: null, error: { message: 'payout_create_refused: figure_changed' } }),
+    }));
+    expect(res.status).toBe(200);
+    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(paystack).toEqual([]);
+    expect(body.generated).toBe(0);
+    expect(body.listed).toEqual([{ business_id: 'biz-ok', currency: 'NGN', reason: 'figure_changed' }]);
+    expect(seen.writes).toEqual([]);
+  });
+
+  it('cron (replaces link updates 0 rows): a shop that cannot be auto-approved is created pending with its hold reasons; claim NOT called', async () => {
+    cronPaystackEligible = true;
+    process.env.PAYSTACK_SECRET_KEY = TEST_PAYSTACK_KEY;
+    const paystack = stubPaystack();
+    const { res, body, seen, rpcNames } = await runCron(approvable({ businesses: [cronShop('biz-ok', { verification_level: 'unverified' })] }));
+    expect(res.status).toBe(200);
+    expect(seen.creates).toHaveLength(1);
+    expect(seen.creates[0].status).toBe('pending');
+    expect(seen.creates[0].flags).toEqual(expect.arrayContaining([expect.objectContaining({ message: 'Business not verified' })]));
+    expect(rpcNames).not.toContain('claim_payout_for_transfer');
+    expect(paystack).toEqual([]);
+    expect(body).toMatchObject({ generated: 1, autoApproved: 0, transferred: 0 });
+  });
+
+  it('cron: no-adjustment create has flags as array, not null', async () => {
+    const { res, seen } = await runCron(approvable());
+    expect(res.status).toBe(200);
+    // The create payload must have flags as an array, never null or undefined
+    expect(seen.creates).toHaveLength(1);
+    expect(Array.isArray(seen.creates[0].flags)).toBe(true);
+    expect(seen.creates[0].flags).not.toBeNull();
   });
 });

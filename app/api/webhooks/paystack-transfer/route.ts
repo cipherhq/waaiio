@@ -171,10 +171,10 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * 600-B: Apply status transition with CAS guard.
- * Uses .eq('status', expectedStatus) on UPDATE to prevent concurrent overwrites.
- * Reversal has precedence: can override 'paid' (expectedStatus includes 'paid').
- * Returns { skipped: true } for valid terminal states, { error } for failures.
+ * 600-B: Apply the status change through the database (refund fix PR 4): the
+ * shop lock is taken first, as for every payout writer (one lock order, M571),
+ * and the same transitions as before are applied there. Returns
+ * { skipped: true } for valid terminal states, { error } for conflicts.
  */
 async function applyStatusTransition(
   supabase: ReturnType<typeof createServiceClient>,
@@ -182,59 +182,17 @@ async function applyStatusTransition(
   event: string,
   data: Record<string, unknown>,
 ): Promise<{ skipped?: boolean; error?: string }> {
-  if (event === 'transfer.success') {
-    // Can only transition from non-terminal states
-    if (payout.status === 'paid' || payout.status === 'failed') {
-      return { skipped: true };
-    }
-    // CAS: only update if still in expected pre-terminal state
-    const { data: updated, error } = await supabase
-      .from('business_payouts')
-      .update({ status: 'paid', paid_at: new Date().toISOString() })
-      .eq('id', payout.id)
-      .in('status', ['approved', 'processing', 'review_required', 'pending'])
-      .select('id');
-
-    if (error) return { error: `DB error: ${error.message}` };
-    if (!updated?.length) return { error: `CAS conflict: payout ${payout.id} status changed` };
-    return {};
-
-  } else if (event === 'transfer.failed') {
-    if (payout.status === 'paid' || payout.status === 'failed') {
-      return { skipped: true };
-    }
-    const reason = (data.reason as string) || (data.gateway_response as string) || 'Transfer failed';
-    const { data: updated, error } = await supabase
-      .from('business_payouts')
-      .update({ status: 'failed', flags: [reason] })
-      .eq('id', payout.id)
-      .in('status', ['approved', 'processing', 'review_required', 'pending'])
-      .select('id');
-
-    if (error) return { error: `DB error: ${error.message}` };
-    if (!updated?.length) return { error: `CAS conflict: payout ${payout.id} status changed` };
-    return {};
-
-  } else if (event === 'transfer.reversed') {
-    // Reversal has precedence — can override 'paid' status
-    if (payout.status === 'failed') {
-      return { skipped: true }; // Already failed, no action needed
-    }
-    const reason = (data.reason as string) || 'Transfer reversed';
-    // CAS: allow transition from 'paid' (reversal after payment) AND pre-terminal
-    const { data: updated, error } = await supabase
-      .from('business_payouts')
-      .update({ status: 'failed', flags: [`Reversed: ${reason}`] })
-      .eq('id', payout.id)
-      .in('status', ['paid', 'approved', 'processing', 'review_required', 'pending'])
-      .select('id');
-
-    if (error) return { error: `DB error: ${error.message}` };
-    if (!updated?.length) return { error: `CAS conflict: payout ${payout.id} status changed` };
-    return {};
-  }
-
-  return { skipped: true }; // Unknown event type
+  const reason = event === 'transfer.failed'
+    ? ((data.reason as string) || (data.gateway_response as string) || 'Transfer failed')
+    : event === 'transfer.reversed' ? ((data.reason as string) || 'Transfer reversed') : null;
+  const { data: out, error } = await supabase.rpc('svc_apply_paystack_transfer_status', {
+    p_payout_id: payout.id, p_event: event, p_reason: reason,
+  });
+  if (error) return { error: `DB error: ${error.message}` };
+  const result = (out as { result?: string; current_status?: string } | null)?.result;
+  if (result === 'skipped') return { skipped: true };
+  if (result === 'applied') return {};
+  return { error: `Status change refused (${result ?? 'no result'}) for payout ${payout.id}` };
 }
 
 /**

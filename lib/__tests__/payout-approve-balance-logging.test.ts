@@ -6,10 +6,14 @@
  * Tests use the REAL safeLogErrorContext sanitizer (lib/errors.ts) to
  * verify that sensitive DB error messages are stripped from log output.
  *
- * Tests:
- * 1. balanceError  (platform_fees query fails)  → 500 + logger.error
- * 2. priorError    (business_payouts prior query fails) → 500 + logger.error
- * 3. balAdjError   (payout_adjustments query fails) → 500 + logger.error
+ * Refund fix PR 4: the in-app balance sum (platform_fees, prior payouts and
+ * adjustments read separately) was replaced by one database function,
+ * svc_payout_figures. Its three read paths collapse into one; the tests keep
+ * the same guarantees (log + fail closed, sanitized logs, no step-up spent on a
+ * payout that would be refused):
+ * 1. figures RPC error            → 500 + logger.error (replaces balanceError)
+ * 2. figures refused by the DB    → 409 figures_refused, before step-up (replaces priorError: reconciliation refusals now come from the DB)
+ * 3. payout over owed now         → 409 over_owed_now, before step-up (replaces balAdjError: the balance formula is now the DB's)
  * 4. Sensitive DB error message is stripped by real sanitizer
  * 5. Happy path (manual_bank) → 200 + { success: true, status: 'approved' }
  */
@@ -46,8 +50,11 @@ function mockLogger() {
 
 // ── Mock setup ──
 
-// Which table query should fail? Set before each test.
-let failTable: 'platform_fees' | 'business_payouts_prior' | 'payout_adjustments' | null = null;
+// How svc_payout_figures answers. Set before each test.
+let figuresMode: 'ok' | 'error' | 'refused' | 'over' | 'empty' = 'ok';
+// RPCs called, and whether step-up was consumed
+let rpcNames: string[] = [];
+let stepUpConsumed = 0;
 
 // Default DB error — safe code, benign message
 const DB_ERROR = { message: 'connection reset', code: 'XX000' };
@@ -90,11 +97,6 @@ function setupMocks() {
       updateChain.select = vi.fn().mockResolvedValue({ data: [{ id: 'p1' }] });
       chain.update = vi.fn().mockReturnValue(updateChain);
 
-      if (failTable === 'business_payouts_prior') {
-        chain.neq = vi.fn().mockResolvedValue({ data: null, error: activeError });
-      } else {
-        chain.neq = vi.fn().mockResolvedValue({ data: [], error: null });
-      }
     } else if (table === 'businesses') {
       chain.single = vi.fn().mockResolvedValue({
         data: { verification_level: 'verified', country_code: 'NG', name: 'Test Biz', owner_id: 'u1' },
@@ -106,21 +108,6 @@ function setupMocks() {
       chain.single = vi.fn().mockResolvedValue({
         data: { bank_code: '058', account_number: '0123456789', account_name: 'Test', gateway: 'paystack' },
       });
-    } else if (table === 'platform_fees') {
-      if (failTable === 'platform_fees') {
-        chain.is = vi.fn().mockResolvedValue({ data: null, error: activeError });
-      } else {
-        chain.is = vi.fn().mockResolvedValue({
-          data: [{ transaction_amount: 1000, fee_total: 50, gateway_fee: 10, waived: false, is_direct_transfer: false, payments: { currency: "NGN" }}],
-          error: null,
-        });
-      }
-    } else if (table === 'payout_adjustments') {
-      if (failTable === 'payout_adjustments') {
-        chain.eq = vi.fn().mockResolvedValue({ data: null, error: activeError });
-      } else {
-        chain.eq = vi.fn().mockResolvedValue({ data: [], error: null });
-      }
     } else if (table === 'admin_audit_logs') {
       chain.insert = vi.fn().mockResolvedValue({});
     } else if (table === 'profiles') {
@@ -135,6 +122,17 @@ function setupMocks() {
     createServiceClient: vi.fn().mockReturnValue({
       from: mockFrom,
       rpc: vi.fn().mockImplementation((name: string) => {
+        rpcNames.push(name);
+        if (name === 'svc_payout_figures') {
+          if (figuresMode === 'error') return Promise.resolve({ data: null, error: activeError });
+          if (figuresMode === 'refused') return Promise.resolve({ data: { refused: 'currency_review' }, error: null });
+          if (figuresMode === 'empty') return Promise.resolve({ data: {}, error: null });
+          const owed = figuresMode === 'over' ? 60 : 950;
+          return Promise.resolve({ data: { owed_now: owed, owed_now_without_payout: owed }, error: null });
+        }
+        if (name === 'svc_approve_manual_payout') {
+          return Promise.resolve({ data: { status: 'approved' }, error: null });
+        }
         if (name === 'claim_payout_for_transfer') {
           return Promise.resolve({
             data: [{ claimed_id: 'p1', claimed_token: 'tok', idempotency_key: 'payout_p1' }],
@@ -157,7 +155,7 @@ function setupMocks() {
     getSessionIdFromToken: vi.fn().mockReturnValue('test-session-id'),
   }));
   vi.doMock('@/lib/admin-step-up', () => ({
-    consumeStepUp: vi.fn().mockResolvedValue(true),
+    consumeStepUp: vi.fn().mockImplementation(async () => { stepUpConsumed++; return true; }),
     StepUpError: class extends Error { constructor(m: string) { super(m); this.name = 'StepUpError'; } },
   }));
   vi.doMock('@/lib/admin-audit', () => ({
@@ -179,7 +177,9 @@ function setupMocks() {
 describe('#601/#664: Balance-check DB errors log and fail closed', () => {
   beforeEach(() => {
     loggedErrors = [];
-    failTable = null;
+    figuresMode = 'ok';
+    rpcNames = [];
+    stepUpConsumed = 0;
     activeError = DB_ERROR;
     vi.restoreAllMocks();
     vi.resetModules();
@@ -188,60 +188,65 @@ describe('#601/#664: Balance-check DB errors log and fail closed', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.resetModules(); });
 
-  it('balanceError (platform_fees) → HTTP 500 + logger.error with payout_id and business_id', async () => {
-    failTable = 'platform_fees';
+  it('figures RPC error → HTTP 500 + logger.error with payout_id and business_id, no step-up, no claim', async () => {
+    figuresMode = 'error';
     setupMocks();
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'p1' }) });
 
     expect(res.status).toBe(500);
     const body = await res.json();
-    expect(body.error).toBe('Failed to load balance data');
+    expect(body.error).toBe('Failed to load payout figures');
 
-    const balanceLog = loggedErrors.find(e => e.message.includes('Balance check failed'));
-    expect(balanceLog).toBeDefined();
-    expect(balanceLog!.context.payout_id).toBe('p1');
-    expect(balanceLog!.context.business_id).toBe('b1');
-    // Real sanitizer output: errorCode from DB_ERROR.code
-    expect(balanceLog!.context.errorCode).toBe('XX000');
+    const figuresLog = loggedErrors.find(e => e.message.includes('Figures check failed'));
+    expect(figuresLog).toBeDefined();
+    expect(figuresLog!.context.payout_id).toBe('p1');
+    expect(figuresLog!.context.business_id).toBe('b1');
+    expect(figuresLog!.context.errorName).toBe('Error');
+    expect(stepUpConsumed).toBe(0);
+    expect(rpcNames).toEqual(['svc_payout_figures']);
   });
 
-  it('priorError (business_payouts) → HTTP 500 + logger.error with payout_id and business_id', async () => {
-    failTable = 'business_payouts_prior';
+  it('figures refused by the database → HTTP 409 figures_refused, no step-up, no claim', async () => {
+    figuresMode = 'refused';
     setupMocks();
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'p1' }) });
 
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body.error).toBe('Failed to load prior payout data');
-
-    const priorLog = loggedErrors.find(e => e.message.includes('Prior payout check failed'));
-    expect(priorLog).toBeDefined();
-    expect(priorLog!.context.payout_id).toBe('p1');
-    expect(priorLog!.context.business_id).toBe('b1');
-    expect(priorLog!.context.errorCode).toBe('XX000');
+    expect(body.code).toBe('figures_refused');
+    expect(body.reason).toBe('currency_review');
+    expect(stepUpConsumed).toBe(0);
+    expect(rpcNames).toEqual(['svc_payout_figures']);
   });
 
-  it('balAdjError (payout_adjustments) → HTTP 500 + logger.error with payout_id and business_id', async () => {
-    failTable = 'payout_adjustments';
+  it('figures without a readable amount fail closed → HTTP 409 figures_refused, no step-up, no claim', async () => {
+    figuresMode = 'empty';
+    setupMocks();
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'figures_refused', reason: 'figures_unavailable' });
+    expect(stepUpConsumed).toBe(0);
+    expect(rpcNames).toEqual(['svc_payout_figures']);
+  });
+
+  it('payout over what the shop is owed now → HTTP 409 over_owed_now, no step-up, no claim', async () => {
+    figuresMode = 'over';
     setupMocks();
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'p1' }) });
 
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body.error).toBe('Failed to load adjustment data');
-
-    const adjLog = loggedErrors.find(e => e.message.includes('Adjustment check failed'));
-    expect(adjLog).toBeDefined();
-    expect(adjLog!.context.payout_id).toBe('p1');
-    expect(adjLog!.context.business_id).toBe('b1');
-    expect(adjLog!.context.errorCode).toBe('XX000');
+    expect(body.code).toBe('over_owed_now');
+    expect(stepUpConsumed).toBe(0);
+    expect(rpcNames).toEqual(['svc_payout_figures']);
   });
 
   it('sensitive DB error message is stripped — only approved sanitized fields in log context', async () => {
-    failTable = 'platform_fees';
+    figuresMode = 'error';
     activeError = SENSITIVE_DB_ERROR;
     setupMocks();
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
@@ -249,16 +254,13 @@ describe('#601/#664: Balance-check DB errors log and fail closed', () => {
 
     expect(res.status).toBe(500);
 
-    const balanceLog = loggedErrors.find(e => e.message.includes('Balance check failed'));
-    expect(balanceLog).toBeDefined();
+    const figuresLog = loggedErrors.find(e => e.message.includes('Figures check failed'));
+    expect(figuresLog).toBeDefined();
 
     // Real safeLogErrorContext strips message text. Only errorName, errorCode, retryable are allowed.
-    const ctx = balanceLog!.context;
+    const ctx = figuresLog!.context;
     expect(ctx.payout_id).toBe('p1');
     expect(ctx.business_id).toBe('b1');
-
-    // errorCode 'FATAL' passes isSafeIdentifier — should be present
-    expect(ctx.errorCode).toBe('FATAL');
 
     // The sensitive message must NOT appear anywhere in the context
     const contextJson = JSON.stringify(ctx);
@@ -274,10 +276,12 @@ describe('#601/#664: Balance-check DB errors log and fail closed', () => {
     for (const key of Object.keys(ctx)) {
       expect(allowedKeys.has(key)).toBe(true);
     }
+    // Nor in any other logged line
+    expect(JSON.stringify(loggedErrors)).not.toContain('password authentication failed');
   });
 
-  it('happy path (manual_bank) → HTTP 200 + { success: true, status: approved }, no balance-check error logs', async () => {
-    failTable = null;
+  it('happy path (manual_bank) → HTTP 200 + { success: true, status: approved }, no figures error logs', async () => {
+    figuresMode = 'ok';
     setupMocks();
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     // manual_bank bypasses provider calls — simplest complete success path
@@ -287,13 +291,12 @@ describe('#601/#664: Balance-check DB errors log and fail closed', () => {
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.status).toBe('approved');
+    expect(rpcNames).toEqual(['svc_payout_figures', 'svc_approve_manual_payout']);
 
-    // No balance-check error logs on the happy path
-    const balanceErrors = loggedErrors.filter(e =>
-      e.message.includes('Balance check failed') ||
-      e.message.includes('Prior payout check failed') ||
-      e.message.includes('Adjustment check failed')
+    // No figures/approve error logs on the happy path
+    const errors = loggedErrors.filter(e =>
+      e.message.includes('Figures check failed') || e.message.includes('Manual approve failed'),
     );
-    expect(balanceErrors).toHaveLength(0);
+    expect(errors).toHaveLength(0);
   });
 });

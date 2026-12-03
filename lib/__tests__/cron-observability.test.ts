@@ -262,12 +262,16 @@ describe('auto-payout cron observability', () => {
     expect(autoPayoutCode).toContain('processedCount');
   });
 
-  it('emits cron.completed on early return (no businesses)', () => {
-    const earlySection = autoPayoutCode.substring(
-      autoPayoutCode.indexOf('businesses?.length'),
-      autoPayoutCode.indexOf('businesses?.length') + 200,
+  it('emits cron.completed when there are no businesses (no early return skips it)', () => {
+    // Refund fix PR 4: the no-businesses and no-valid-timezone early returns are
+    // gone; an empty list runs through the (empty) loops to the one completion.
+    expect(autoPayoutCode).toContain('for (const biz of businesses ?? [])');
+    const run = autoPayoutCode.substring(
+      autoPayoutCode.indexOf('cron.started()'),
+      autoPayoutCode.indexOf('cron.completed('),
     );
-    expect(earlySection).toContain('cron.completed(');
+    expect(run.length).toBeGreaterThan(0);
+    expect(run).not.toMatch(/\breturn\b/);
   });
 
   it('emits cron.failed on error', () => {
@@ -306,15 +310,17 @@ describe('Every started invocation has exactly one terminal event', () => {
     const completed = (autoPayoutCode.match(/cron\.completed\(/g) || []).length;
     const failed = (autoPayoutCode.match(/cron\.failed\(/g) || []).length;
     expect(started).toBe(1);
-    // 3 mutually exclusive exits: (1) no businesses, (2) no valid timezones, (3) normal completion
-    expect(completed).toBe(3);
+    // Refund fix PR 4: one completion (an empty shop list or invalid timezones
+    // reach it through the loops, each invalid timezone listed) and one failure.
+    expect(completed).toBe(1);
     expect(failed).toBe(1); // catch block
   });
 
   it('auto-payout uses coherent totals (processedCount = businesses.length)', () => {
-    expect(autoPayoutCode).toContain('processedCount: businesses.length');
+    // Refund fix PR 4: skipped is the number of listed shop/currency reasons.
+    expect(autoPayoutCode).toContain('processedCount: (businesses ?? []).length');
     expect(autoPayoutCode).toContain('successCount: generated');
-    expect(autoPayoutCode).toContain('skippedCount: businesses.length - generated');
+    expect(autoPayoutCode).toContain('skippedCount: listed.length');
   });
 
   it('payment-reconciliation uses coherent totals with mutually exclusive outcomes', () => {

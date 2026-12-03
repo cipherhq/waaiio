@@ -5,7 +5,7 @@ import { getMerchantAccountingHold } from '@/lib/payouts/accounting-hold';
 import { logger } from '@/lib/logger';
 import { getPlatformFees } from '@/lib/getPlatformFees';
 import { resolveTrialStatus } from '@/lib/trial-status';
-import { computePlatformHeldTotals, getEligibleCurrencies, getUnknownCurrencyFeeRows, hasUnreconciledCurrencyRecords } from '@/lib/payments/payable-fees';
+import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
 import { getCurrencyCode, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
 
@@ -102,13 +102,14 @@ export async function GET(request: NextRequest) {
 
     let paidOut = (payouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
     let pending = (pendingPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-    let allAdjustmentSum = (allAdjustments || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
+    const allAdjustmentSum = (allAdjustments || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
     let pendingAdjustments = (pendingAdjustmentRows || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
 
     // Payout-basis gross, fees, and net — derived from platform_fees custody classification
     let gross: number;
     let totalFees: number;
     let netAvailable: number;
+    let owed = 0; // what the shop owes Waaiio (platform_managed; W6 in a later step)
 
     if (biz.payout_mode === 'direct_split') {
       // For direct_split, Paystack deducts the fee at gateway level.
@@ -134,44 +135,34 @@ export async function GET(request: NextRequest) {
       totalFees = Math.round(gross * (pct / 100));
       netAvailable = Math.max(0, gross - totalFees - paidOut - pending + allAdjustmentSum);
     } else {
-      // platform_managed: derive gross and net from custody-classified platform_fees rows.
-      // This is the authoritative payout basis — matches generate and auto-payout exactly.
-      // M466: Include currency via payments join
-      const { data: platformFeesRaw, error: platformFeesError } = await supabase
-        .from('platform_fees')
-        .select('transaction_amount, fee_total, gateway_fee, waived, is_direct_transfer, payments(currency)')
-        .eq('business_id', businessId)
-        .is('refunded_at', null);
-      const platformFees = (platformFeesRaw || []).map(f => ({
-        ...f,
-        currency: (f as unknown as { payments: { currency: string } }).payments?.currency ?? null,
-      }));
-
-      const allPriorPayouts = [...(payouts || []), ...(pendingPayouts || [])].map(p => ({
-        ...p, currency: (p as unknown as { currency?: string }).currency ?? null,
-      }));
-      const adjRows = (allAdjustments || []).map(a => ({
-        ...a, currency: (a as unknown as { currency?: string }).currency ?? null,
-      }));
-
-      // M468: A scalar balance must never silently mix or omit monetary currencies.
-      // Mixed-currency merchants require a dedicated per-currency dashboard contract.
-      const currencies = getEligibleCurrencies(platformFees);
+      // platform_managed: the one sum (refund fix PR 4). The figures come from
+      // the database (private.payout_figures), the same function every payout
+      // step uses; ownership is established above, so the service client reads them.
+      const service = createServiceClient();
       let homeCurrency: string | undefined;
       try { homeCurrency = getCurrencyCode((biz.country_code || '') as CountryCode); } catch { /* unknown country */ }
-      if (platformFeesError || !homeCurrency || getUnknownCurrencyFeeRows(platformFees).length > 0 ||
-          currencies.length > 1 || (currencies.length === 1 && currencies[0] !== homeCurrency) ||
-          hasUnreconciledCurrencyRecords(allPriorPayouts, adjRows)) {
+      // A scalar balance must never silently mix or omit monetary currencies (M468).
+      const heldCurrencies = [...(await heldSaleCurrencies(service, businessId)).keys()];
+      if (!homeCurrency || heldCurrencies.some(c => c !== homeCurrency)) {
         return NextResponse.json({ error: 'Currency reconciliation required. Available balance cannot safely be represented as one currency.', settlement_held: settlementHeld }, { status: 409 });
       }
+      const figures = await payoutFigures(service, businessId, homeCurrency);
+      if (figuresRefused(figures)) {
+        return NextResponse.json({ error: 'The payout figures for this shop need checking.', reason: figures.refused, settlement_held: settlementHeld }, { status: 409 });
+      }
+      const { data: openPayouts, error: openError } = await supabase
+        .from('business_payouts').select('net_amount')
+        .eq('business_id', businessId).eq('currency', homeCurrency).in('status', ['pending', 'held', 'approved']);
+      if (openError) {
+        return NextResponse.json({ error: 'Unable to verify payout and adjustment balances' }, { status: 503 });
+      }
       paidOut = (payouts || []).filter(p => p.currency === homeCurrency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      pending = (pendingPayouts || []).filter(p => p.currency === homeCurrency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      allAdjustmentSum = adjRows.filter(a => a.currency === homeCurrency).reduce((sum, a) => sum + Number(a.amount || 0), 0);
+      pending = (openPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
       pendingAdjustments = (pendingAdjustmentRows || []).filter(a => a.currency === homeCurrency).reduce((sum, a) => sum + Number(a.amount || 0), 0);
-      const totals = computePlatformHeldTotals(platformFees, homeCurrency, adjRows, allPriorPayouts);
-      gross = totals.gross;
-      totalFees = totals.totalFees + totals.gatewayFees;
-      netAvailable = totals.netAvailable;
+      gross = figures.sales;
+      totalFees = figures.platform_fees + figures.gateway_fees;
+      netAvailable = Math.max(0, figures.owed_now);
+      owed = Math.max(0, -figures.debt_view);
     }
 
     // Get pending revenue from orders (confirmed but not yet paid)
@@ -211,6 +202,7 @@ export async function GET(request: NextRequest) {
       gross,              // platform-held gross from platform_fees (platform_managed) or = total_revenue (direct_split)
       fees: totalFees,
       net_available: netAvailable,
+      owed,
       paid_out: paidOut,
       pending_payouts: pending,
       pending_adjustments: pendingAdjustments,

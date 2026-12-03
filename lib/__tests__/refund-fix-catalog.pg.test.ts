@@ -1,5 +1,5 @@
 /**
- * Catalog after M570 to M573 (real PostgreSQL, every migration replayed with
+ * Catalog after M570 to M573 and M579 (real PostgreSQL, every migration replayed with
  * production default privileges: a clone of the catalog oracle's database).
  * Checks the attributes, pins and grants of what each migration adds or
  * changes, and that the functions it must not touch are unchanged (DB-001,
@@ -29,6 +29,10 @@ const delta572 = JSON.parse(readFileSync('supabase/catalog-deltas/572_payout_cre
 const delta572Body = (identity: string) => delta572.changes.find(c => c.identity === identity)?.after?.body_sha256;
 const delta573 = JSON.parse(readFileSync('supabase/catalog-deltas/573_refund_approval_withheld_write_offs.json', 'utf8')) as typeof delta;
 const delta573Body = (identity: string) => delta573.changes.find(c => c.identity === identity)?.after?.body_sha256;
+const delta579 = JSON.parse(readFileSync('supabase/catalog-deltas/579_payout_create_minimum.json', 'utf8')) as typeof delta;
+const delta579Body = (identity: string) => delta579.changes.find(c => c.identity === identity)?.after?.body_sha256;
+// Restated by M579 (checked below); its M573 body is the source pin.
+const RESTATED_BY_579 = ['private.create_payout(jsonb)'];
 // Restated by M573 (checked in AT-25d); their M572 bodies are its source pins.
 const RESTATED_BY_573 = ['private.payout_figures(uuid,text,uuid)', 'private.create_payout(jsonb)'];
 // Restated by M572 (checked in AT-25c); their M571 bodies are its source pins.
@@ -366,7 +370,7 @@ describe('AT-25d catalog for M573', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
-      expect(f.body).toBe(delta573Body(await identity(sig)));
+      if (!RESTATED_BY_579.includes(sig)) expect(f.body).toBe(delta573Body(await identity(sig)));
       expect(f.body).not.toBe(oldPin);
     }
     const sigs = [...NEW_PRIVATE.map(([sig]) => sig), ...WRAPPERS, ...restated.map(([sig]) => sig)];
@@ -439,5 +443,21 @@ describe('AT-25d catalog for M573', () => {
       payout_email_marks_waiting_573: "CREATE UNIQUE INDEX payout_email_marks_waiting_573 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'N24'::text)",
       payout_email_marks_switch_on_573: "CREATE UNIQUE INDEX payout_email_marks_switch_on_573 ON public.payout_email_marks USING btree (business_id, currency) WHERE (kind = 'switch_on'::text)",
     });
+  });
+});
+
+describe('Catalog for M579 (refund fix PR 4): create_payout with the caller\'s minimum', () => {
+  it('create_payout keeps its signature and attributes (DB-002); body as in the delta, not the M573 body; the only change in the delta', async () => {
+    const f = await one(FN, ['private.create_payout(jsonb)']);
+    expect({ ...f, body: undefined }).toEqual({ schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+      service: true, anon: false, authenticated: false, public: false, body: undefined });
+    expect(f.body).toBe(delta579Body('function:private.create_payout(p jsonb)'));
+    expect(f.body).not.toBe(delta573Body('function:private.create_payout(p jsonb)'));
+    expect(delta579.changes.map(c => `${c.operation} ${c.identity}`)).toEqual(['modify function:private.create_payout(p jsonb)']);
+    const src = (await one(`SELECT prosrc FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure`)).prosrc as string;
+    expect(src).toContain("payout_create_refused: below_minimum");
+    expect(src).not.toMatch(/digest\s*\(/);
+    const w = await one(FN, ['public.svc_create_payout(jsonb)']);
+    expect(w).toMatchObject({ definer: false, service: true, anon: false, authenticated: false });
   });
 });

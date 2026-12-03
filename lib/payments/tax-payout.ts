@@ -9,6 +9,7 @@ export interface TaxPayoutProjection {
   commitments: number;
   netAvailable: number;
 }
+// No app caller after refund fix PR 4 (payouts use svc_payout_figures); removed with its tests in M-C1.
 export async function taxPayoutCurrencies(client: SupabaseClient, businessId: string): Promise<string[]> {
   const { data, error } = await client.rpc('tax_refund_payout_currencies_980', { p_business_id: businessId });
   if (error || !Array.isArray(data) || data.some(c => typeof c !== 'string' || !/^[A-Z]{3}$/.test(c))) {
@@ -16,6 +17,7 @@ export async function taxPayoutCurrencies(client: SupabaseClient, businessId: st
   }
   return data;
 }
+// No app caller after refund fix PR 4 (payouts use svc_payout_figures); removed with its tests in M-C1.
 export async function taxPayoutProjection(client: SupabaseClient, businessId: string, currency: string): Promise<TaxPayoutProjection | null> {
   const { data, error } = await client.rpc('tax_refund_payout_projection_980', { p_business_id: businessId, p_currency: currency });
   if (error || !data || typeof data.affected !== 'boolean') throw new Error('Tax payout projection unavailable');
