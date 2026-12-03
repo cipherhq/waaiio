@@ -42,7 +42,8 @@ interface Balance {
   fees: number;
   net_available: number;
   paid_out: number;
-  pending_payouts: number;
+  pending_payouts: number;  // N3 "Waiting to be paid": every open payout status
+  owed?: number;            // W6: what the shop owes from refunds (0 when not shown)
   pending_order_revenue: number;
   pending_booking_revenue: number;
   total_orders: number;
@@ -61,6 +62,8 @@ interface PayoutRecord {
   status_explanation?: string;
   recorded_context?: string[];
   linked_destination?: string;
+  payout_mark?: string | null;        // W8 / W9 / N16 / N4
+  refunds_and_earlier?: number | null; // W7
   paid_at: string | null;
   created_at: string;
 }
@@ -412,6 +415,14 @@ export default function PayoutsPage() {
     status: p => p.status,
   });
 
+  // W6 (refund fix R3): only for a shop that is not on split; the route sends 0
+  // when the debt exists only because approved manual-bank payouts are counted.
+  const owedNotice = balance && Number(balance.owed || 0) > 0 && business.payout_mode !== 'direct_split' ? (
+    <p role="status" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      You owe {formatCurrency(Number(balance.owed), country)} from refunds. It comes out of your next sales. You do not need to do anything.
+    </p>
+  ) : null;
+
   // Loading state
   if (pageView === 'loading') {
     return (
@@ -576,6 +587,8 @@ export default function PayoutsPage() {
           </div>
         )}
 
+        {owedNotice}
+
         {/* Mode badge */}
         <div className="mt-6">
           <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -609,7 +622,7 @@ export default function PayoutsPage() {
                   <p className="text-lg font-bold text-green-700">{formatCurrency(balance.net_available, country)}</p>
                 </div>
                 <div>
-                  <p className="text-blue-600">Pending Payouts</p>
+                  <p className="text-blue-600">Waiting to be paid</p>
                   <p className="text-lg font-bold text-yellow-700">{formatCurrency(balance.pending_payouts, country)}</p>
                 </div>
               </div>
@@ -835,6 +848,9 @@ export default function PayoutsPage() {
                         </td>
                         <td className="py-2 text-right font-medium text-gray-900">
                           {formatCurrency(p.net_amount, country)}
+                          {typeof p.refunds_and_earlier === 'number' && (
+                            <p className="mt-1 text-xs font-normal text-gray-500">Refunds and earlier amounts: {formatCurrency(p.refunds_and_earlier, country)}</p>
+                          )}
                         </td>
                         <td className="py-2 text-right">
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -847,7 +863,8 @@ export default function PayoutsPage() {
                             {p.status}
                           </span>
                           {p.status_explanation && <p className="mt-2 max-w-xs text-xs text-gray-600">{p.status_explanation}</p>}
-                          {p.recorded_context && <p className="mt-1 max-w-xs text-xs text-gray-500">Recorded context: {p.recorded_context.join(' ')}</p>}
+                          {p.payout_mark && <p className="mt-1 max-w-xs text-xs font-medium text-gray-800">{p.payout_mark}</p>}
+                          {p.recorded_context && p.recorded_context.length > 0 && <p className="mt-1 max-w-xs text-xs text-gray-500">Recorded context: {p.recorded_context.join(' ')}</p>}
                           {p.linked_destination && <p className="mt-1 max-w-xs text-xs text-gray-500">Linked payout account: {p.linked_destination}</p>}
                         </td>
                       </tr>
@@ -883,6 +900,8 @@ export default function PayoutsPage() {
             <p>Platform-held funds are not available for payout while accounting is reconciled. Any amounts shown are provisional accounting totals.</p>
           </div>
         )}
+
+        {owedNotice && <div className="mb-6">{owedNotice}</div>}
 
         {/* Earnings Overview */}
         {balance && (

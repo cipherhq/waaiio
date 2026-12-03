@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type RefundLineChoice } from '@/lib/tax/refund-ui';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { refundPreviewSentences, type RefundPreview } from '@/lib/payments/refund-preview-words';
 
 interface RefundModalProps {
   open: boolean;
@@ -56,6 +57,8 @@ export function RefundModal({
   const [zeroReturn,setZeroReturn]=useState(false);
   const [lineAmounts,setLineAmounts]=useState<Record<string,string>>({});
   const requestRef=useRef<{key:string;id:string}|null>(null);
+  // The fee sentences before Confirm (refund fix PR 6b: W1, W2, W3, N2), from the preview route.
+  const [preview, setPreview] = useState<RefundPreview | null>(null);
   useEffect(()=>{
     if(!open) return;
     let active=true;setTaxLoading(true);setTaxReadError('');setPartialTax(false);setZeroReturn(false);setLineAmounts({});requestRef.current=null;
@@ -68,6 +71,30 @@ export function RefundModal({
       .finally(()=>{if(active)setTaxLoading(false);});
     return ()=>{active=false;};
   },[open,paymentId,businessId,paymentAmount,existingRefundAmount,maxRefund]);
+
+  // What would be refunded now (the same figure handleSubmit sends), or null when nothing can be previewed.
+  let previewAmount: number | null = null;
+  if (open && !resultState && !taxLoading && !taxReadError && !zeroReturn) {
+    if (taxLines && !partialTax) previewAmount = maxRefund;
+    else if (taxLines) { try { previewAmount = refundLineSelection(taxLines, lineAmounts).amount; } catch { previewAmount = null; } }
+    else previewAmount = parseFloat(amount);
+    if (previewAmount !== null && !(previewAmount > 0 && previewAmount <= maxRefund)) previewAmount = null;
+  }
+  useEffect(() => {
+    setPreview(null);
+    if (previewAmount === null) return;
+    // Wait for typing to settle; an answer for an older amount is dropped.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      const q = new URLSearchParams({ paymentId, businessId, amount: String(previewAmount) });
+      fetch(`/api/payments/refund/preview?${q}`, { signal: ctrl.signal })
+        .then(res => (res.ok ? res.json() : null))
+        .then((data: RefundPreview | null) => { if (!ctrl.signal.aborted) setPreview(data); })
+        .catch(() => { /* no sentence rather than a guess */ });
+    }, 300);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [paymentId, businessId, previewAmount]);
+  const previewSentences = refundPreviewSentences(preview, (x) => formatCurrency(x, countryCode));
 
   if (!open) return null;
 
@@ -175,6 +202,13 @@ export function RefundModal({
               <span className="font-medium text-gray-900">{formatCurrency(maxRefund, countryCode)}</span>
             </div>
           </div>
+
+          {/* W1, W2, W3, N2 (approved words), for the amount above; nothing for a sale Waaiio does not hold */}
+          {!resultState && previewSentences.length > 0 && (
+            <div data-testid="refund-preview" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+              {previewSentences.map((t) => <p key={t}>{t}</p>)}
+            </div>
+          )}
 
           {/* Direct split warning */}
           {isDirectSplit && (

@@ -310,6 +310,18 @@ describe('processRefund', () => {
     }
   });
 
+  // ── Refund fix PR 6b (R8.5): only the provider's own refusal is marked as its reason ──
+
+  it('a provider terminal failure with a reason is marked providerReason; without one (our default text) it is not', async () => {
+    const { supabase } = setupMocks({ gatewayOutcome: { success: false, outcome: 'terminal_failure', errorMessage: 'Card issuer declined the refund' } });
+    const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(r).toMatchObject({ state: 'failed', errorMessage: 'Card issuer declined the refund', providerReason: true });
+    const { supabase: s2 } = setupMocks({ gatewayOutcome: { success: false, outcome: 'terminal_failure' } });
+    const r2 = await processRefund({ supabase: s2 as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(r2).toMatchObject({ state: 'failed', errorMessage: 'Gateway refund failed' });
+    expect(r2).not.toHaveProperty('providerReason');
+  });
+
   // ── Post-dispatch persistence failure → recovery-required, no replacement ──
 
   it('post-dispatch persistence failure returns recovery-required without replacement attempt', async () => {

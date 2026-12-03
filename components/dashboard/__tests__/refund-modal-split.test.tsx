@@ -20,7 +20,8 @@ describe('RefundModal', () => {
     await vi.waitFor(() => expect(confirm.disabled).toBe(false));
     fireEvent.click(confirm);
     expect(await screen.findByText(message)).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // One refund request (the preview's reads are GETs to another route).
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]) === '/api/payments/refund')).toHaveLength(1);
     expect(onSuccess).not.toHaveBeenCalled();
   });
 

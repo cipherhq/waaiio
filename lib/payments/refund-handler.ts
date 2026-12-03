@@ -89,6 +89,12 @@ export interface ProcessRefundResult {
   isDirectSplit?: boolean;
   errorMessage?: string;
   state: RefundState;
+  /**
+   * True only when errorMessage is the provider's own reason for refusing the
+   * refund (B12). Every other errorMessage is Waaiio's own text, never shown to
+   * an admin as the provider's reason (refund fix PR 6b).
+   */
+  providerReason?: boolean;
 }
 
 /**
@@ -577,7 +583,8 @@ async function sendAndFinalize(
         return { success: false, refundId, isDirectSplit, errorMessage: 'Provider failure confirmed but state persistence failed — requires recovery', state: 'provider_ambiguous' };
       }
       await rebuildStoppedPayouts(service, { refundId });
-      return { success: false, refundId, isDirectSplit, errorMessage: result.errorMessage || 'Gateway refund failed', state: 'failed' };
+      return { success: false, refundId, isDirectSplit, errorMessage: result.errorMessage || 'Gateway refund failed', state: 'failed',
+        ...(result.errorMessage ? { providerReason: true } : {}) };
     } else if (outcome === 'provider_pending') {
       const { error: pendErr } = await service.from('refunds')
         .update({ status: 'provider_pending' }).eq('id', refundId);

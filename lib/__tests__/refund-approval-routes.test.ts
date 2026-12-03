@@ -15,7 +15,7 @@ const st = vi.hoisted(() => ({
   role: 'admin' as string, sessionId: 'sess-1' as string | undefined,
   rpc: [] as [string, Row][], rpcAnswer: {} as Record<string, { data?: unknown; error?: { message: string } | null }>,
   rows: {} as Record<string, unknown>, mails: [] as Row[], dispatched: [] as string[], rebuilt: [] as unknown[],
-  dispatchState: 'success' as string, dispatchThrows: false, stepUp: [] as unknown[][], figures: {} as Record<string, unknown>,
+  dispatchState: 'success' as string, dispatchThrows: false, dispatchMessage: undefined as string | undefined, dispatchProviderReason: false, stepUp: [] as unknown[][], figures: {} as Record<string, unknown>,
 }));
 
 vi.mock('@/lib/admin-auth', () => ({
@@ -38,7 +38,8 @@ vi.mock('@/lib/payments/refund-handler', () => ({
     st.dispatched.push(id);
     if (st.dispatchThrows) throw new Error('provider down');
     return { success: st.dispatchState === 'success', refundId: id, state: st.dispatchState,
-      ...(st.dispatchState === 'success' ? {} : { errorMessage: 'Refund outcome unknown' }) };
+      ...(st.dispatchState === 'success' ? {} : { errorMessage: st.dispatchMessage ?? 'Refund outcome unknown' }),
+      ...(st.dispatchProviderReason ? { providerReason: true } : {}) };
   }),
 }));
 vi.mock('@/lib/payouts/rebuild', () => ({ rebuildStoppedPayouts: vi.fn(async (_s: unknown, cause: unknown) => { st.rebuilt.push(cause); return []; }) }));
@@ -78,7 +79,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
   Object.assign(st, { role: 'admin', sessionId: 'sess-1', rpc: [], rpcAnswer: {}, rows: {}, mails: [], dispatched: [], rebuilt: [],
-    dispatchState: 'success', dispatchThrows: false, stepUp: [], figures: {} });
+    dispatchState: 'success', dispatchThrows: false, dispatchMessage: undefined, dispatchProviderReason: false, stepUp: [], figures: {} });
   st.rows = {
     refunds: { id: REFUND, amount: 100000, business_id: 'b1', payment_id: 'pay-1' },
     payments: { currency: 'NGN' },
@@ -123,9 +124,34 @@ describe('decide a waiting refund (AT-34b)', () => {
     expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toMatchObject({ status: 200, body: { status: 'approved', state: 'pending' } });
     expect(st.mails).toEqual([]);
     st.dispatchThrows = false; st.dispatchState = 'provider_ambiguous'; st.dispatched = [];
-    // The send's message comes back so the admin screen can say why it is not finished.
-    expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toMatchObject({ status: 200, body: { state: 'provider_ambiguous', message: 'Refund outcome unknown' } });
+    // Not finished at the provider: the state comes back (the admin screen shows its words), no internal message (refund fix PR 6b).
+    const ambiguous = await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP });
+    expect(ambiguous).toMatchObject({ status: 200, body: { state: 'provider_ambiguous' } });
+    expect(ambiguous.body).not.toHaveProperty('message');
     expect(st.mails).toEqual([]);
+  });
+
+  it('the response shape (refund fix PR 6b, R8.5): `message` only for a failed refund with the provider\'s own reason (B12); internal texts never', async () => {
+    st.rpcAnswer.svc_decide_waiting_refund = { data: { status: 'approved', owing_now: 97000 } };
+    st.dispatchState = 'failed'; st.dispatchMessage = 'Card issuer declined the refund'; st.dispatchProviderReason = true;
+    expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toEqual({ status: 200,
+      body: { success: true, status: 'approved', owing_now: 97000, state: 'failed', message: 'Card issuer declined the refund' } });
+    // Failed, but with Waaiio's own text (not the provider's reason): no message, so the screen shows B11.
+    for (const internal of ['Direct transfers cannot be provider-refunded', 'Refund row not found after claim', 'Gateway refund failed']) {
+      st.dispatchMessage = internal; st.dispatchProviderReason = false;
+      expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toEqual({ status: 200,
+        body: { success: true, status: 'approved', owing_now: 97000, state: 'failed' } });
+    }
+    st.dispatchMessage = undefined;
+    for (const state of ['pending', 'provider_ambiguous', 'provider_pending', 'provider_success_unfinalized']) {
+      st.dispatchState = state;
+      expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toEqual({ status: 200,
+        body: { success: true, status: 'approved', owing_now: 97000, state } });
+    }
+    // A send that throws: pending, no message.
+    st.dispatchThrows = true;
+    expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toEqual({ status: 200,
+      body: { success: true, status: 'approved', owing_now: 97000, state: 'pending' } });
   });
 
   it('decline: final; the payouts the gate stopped are rebuilt; the shop gets N14 with the reason; nothing is sent', async () => {

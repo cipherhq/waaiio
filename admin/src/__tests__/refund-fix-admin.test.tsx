@@ -6,7 +6,7 @@
  * tests and on real PostgreSQL.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
 const m = vi.hoisted(() => ({
@@ -37,6 +37,7 @@ vi.mock('@/hooks/useStepUp', () => ({ useStepUp: () => ({
 }) }));
 
 import Payouts from '../pages/Payouts';
+import Payments from '../pages/Payments';
 import { RefundApprovalQueue, RefundApprovalNote, APPROVE_AUDIT_REASON } from '../components/RefundApprovalQueue';
 import { adminRefusal, payoutMarks, w17Reason } from '../lib/payoutWords';
 
@@ -511,5 +512,127 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     m.tables.profiles = [{ id: 'admin-1', first_name: 'Ada', last_name: 'Obi', email: 'ada@waaiio.test' }];
     render(<RefundApprovalNote paymentId="pay-1" />);
     expect((await screen.findByTestId('refund-approved-note')).textContent).toBe('Approved by Ada Obi on 2 Dec 2026');
+  });
+});
+
+describe('refund fix PR 6b: the approval queue (R8.1-R8.3, R8.5)', () => {
+  const r1 = { id: 'r1', amount: 100000, business_id: 'b1', payment_id: 'pay-1', created_at: '2026-12-02T10:00:00Z' };
+  const r2 = { id: 'r2', amount: 5000, business_id: 'b1', payment_id: 'pay-1', created_at: '2026-12-02T11:00:00Z' };
+  const UNREAD = 'Refunds waiting for approval could not be read.';
+  beforeEach(() => {
+    m.tables.refunds = [r1];
+    m.tables.businesses = [{ id: 'b1', name: 'Mama Put' }];
+    m.tables.payments = [{ id: 'pay-1', currency: 'NGN' }];
+    m.routes['/api/admin/payouts/figures'] = { body: { figures: { debt_view: -97000 } } };
+  });
+  const queue = (signal: number) => <RefundApprovalQueue canDecide refreshSignal={signal} />;
+  const refundReads = () => m.fetch.mock.calls.filter(([u]) => String(u).includes('/payouts/figures')).length;
+
+  // R8.1: no change needed. While the page's own read fails, Admin Payments shows its
+  // error view instead of the page, so the queue (and its Approve / Decline) is not on
+  // screen at all; when the page is back, the queue reads again. This pins that.
+  it('R8.1 (no change needed): during a page outage no queue buttons are on screen; the queue reads again once the page is back', async () => {
+    // Admin Payments' 30-second refresh, run by hand.
+    let refresh: (() => Promise<void>) | null = null;
+    const native = globalThis.setInterval.bind(globalThis);
+    vi.spyOn(globalThis, 'setInterval').mockImplementation(((cb: () => Promise<void>, delay?: number) => {
+      if (delay === 30_000) { refresh = cb; return 0 as unknown as ReturnType<typeof setInterval>; }
+      return native(cb, delay);
+    }) as typeof setInterval);
+    m.tables.refund_requests = [];
+    render(<Payments />);
+    expect(await screen.findAllByTestId('refund-approval-row')).toHaveLength(1);
+    // The page's own read fails (the queue's tables still answer): the page says so.
+    m.failed.add('refund_requests');
+    await act(async () => { await refresh!(); });
+    expect(await screen.findByText(/Payment data unavailable/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve refund' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
+    // A second refund starts waiting during the outage; the page comes back and the queue reads again.
+    m.tables.refunds = [r1, r2];
+    m.failed.delete('refund_requests');
+    await act(async () => { await refresh!(); });
+    await waitFor(() => expect(screen.getAllByTestId('refund-approval-row')).toHaveLength(2));
+  });
+
+  it('R8.2: a failed read keeps the rows and the typed decline reason, says so, and disables Approve and Decline until a read succeeds', async () => {
+    const { rerender } = render(queue(1));
+    await screen.findByTestId('refund-approval-row');
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Not a real return' } });
+
+    m.failed.add('refunds');
+    rerender(queue(2));
+    expect(await screen.findByTestId('refund-approval-read-error')).toHaveTextContent(UNREAD);
+    const row = screen.getByTestId('refund-approval-row');
+    expect(row.textContent?.replace(/\s/g, ' ')).toContain('Mama Put, NGN 100,000');
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Not a real return');
+    expect((within(row).getByRole('button', { name: 'Approve refund' }) as HTMLButtonElement).disabled).toBe(true);
+    for (const b of within(row).getAllByRole('button', { name: 'Decline' })) expect((b as HTMLButtonElement).disabled).toBe(true);
+
+    // The next read succeeds: the error goes, the buttons come back, the reason is still there.
+    m.failed.delete('refunds');
+    rerender(queue(3));
+    await waitFor(() => expect(screen.queryByTestId('refund-approval-read-error')).toBeNull());
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('Not a real return');
+    expect((screen.getByRole('button', { name: 'Approve refund' }) as HTMLButtonElement).disabled).toBe(false);
+    for (const b of screen.getAllByRole('button', { name: 'Decline' })) expect((b as HTMLButtonElement).disabled).toBe(false);
+
+    // The field closes only when its refund has left the list after a successful read.
+    m.tables.refunds = [];
+    rerender(queue(4));
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  });
+
+  it('R8.2: a refresh during a queue outage reads again and recovers', async () => {
+    m.failed.add('refunds');
+    const { rerender } = render(queue(1));
+    expect(await screen.findByTestId('refund-approval-read-error')).toHaveTextContent(UNREAD);
+    expect(screen.queryByTestId('refund-approval-row')).toBeNull();
+    m.failed.delete('refunds');
+    rerender(queue(2));
+    expect(await screen.findByTestId('refund-approval-row')).toBeInTheDocument();
+    expect(screen.queryByTestId('refund-approval-read-error')).toBeNull();
+    expect(refundReads()).toBeGreaterThan(0);
+  });
+
+  it('R8.3: a refusal survives a refresh; only the admin\'s next decision or Dismiss clears it', async () => {
+    m.routes['/decide'] = { status: 409, body: { error: 'refund_something_new', code: 'refund_something_new' } };
+    const { rerender } = render(queue(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
+    expect(await screen.findByTestId('refund-approval-action-error')).toHaveTextContent('refund_something_new');
+    // A refresh, then a refresh that fails and one that succeeds: the refusal stays; the read error comes and goes.
+    rerender(queue(2));
+    m.failed.add('refunds');
+    rerender(queue(3));
+    expect(await screen.findByTestId('refund-approval-read-error')).toHaveTextContent(UNREAD);
+    expect(screen.getByTestId('refund-approval-action-error')).toHaveTextContent('refund_something_new');
+    m.failed.delete('refunds');
+    rerender(queue(4));
+    await waitFor(() => expect(screen.queryByTestId('refund-approval-read-error')).toBeNull());
+    expect(screen.getByTestId('refund-approval-action-error')).toHaveTextContent('refund_something_new');
+    // Dismiss clears it.
+    fireEvent.click(within(screen.getByTestId('refund-approval-action-error')).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('refund-approval-action-error')).toBeNull();
+    // A new refusal, then the admin's next decision clears it.
+    fireEvent.click(screen.getByRole('button', { name: 'Approve refund' }));
+    expect(await screen.findByTestId('refund-approval-action-error')).toBeInTheDocument();
+    m.routes['/decide'] = { body: { success: true, status: 'approved', owing_now: 97000, state: 'success' } };
+    fireEvent.click(screen.getByRole('button', { name: 'Approve refund' }));
+    await waitFor(() => expect(screen.queryByTestId('refund-approval-action-error')).toBeNull());
+  });
+
+  it.each([
+    ['pending', 'Payment not found', 'Approved, not sent yet.'],
+    ['pending', 'Failed to claim refund for dispatch', 'Approved, not sent yet.'],
+    ['provider_ambiguous', 'Refund outcome unknown', 'We could not confirm this refund. Please do not refund again. Our team will check it.'],
+    ['provider_pending', 'internal', 'Your payment provider has accepted the refund. We check it every hour. The amount is kept back from your payouts until it is finished.'],
+  ] as [string, string, string][])('R8.5: approve answered %s with an internal message ("%s"): B10/B11 or the state words show, never the message', async (state, message, words) => {
+    m.routes['/decide'] = { body: { success: true, status: 'approved', owing_now: 97000, state, message } };
+    render(queue(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
+    const notice = await screen.findByTestId('refund-approval-notices');
+    expect(notice).toHaveTextContent(`Mama Put, NGN 100,000: ${words}`);
+    expect(notice).not.toHaveTextContent(message);
   });
 });

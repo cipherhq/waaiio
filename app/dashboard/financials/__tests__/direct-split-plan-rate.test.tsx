@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import FinancialsPage from '../page';
 
-const f = vi.hoisted(() => ({ mode: 'direct_split', tier: 'free', tables: [] as string[], feeSelect: '', fees: [] as unknown[] }));
+const f = vi.hoisted(() => ({ mode: 'direct_split', tier: 'free', tables: [] as string[], feeSelects: [] as string[], fees: [] as unknown[] }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useBusiness: () => ({ id: 'b1', country_code: 'NG', category: 'retail', payout_mode: f.mode, subscription_tier: f.tier }),
 }));
@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase/client', () => ({
       f.tables.push(table);
       const q: Record<string, unknown> = {};
       for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit']) q[m] = () => q;
-      q.select = (cols: string) => { if (table === 'platform_fees') f.feeSelect = cols; return q; };
+      q.select = (cols: string) => { if (table === 'platform_fees') f.feeSelects.push(cols); return q; };
       q.maybeSingle = async () => ({ data: table === 'payout_accounts' ? { platform_percentage: 2.5 } : null, error: null });
       q.then = (res: (v: unknown) => unknown) => Promise.resolve({
         data: table === 'platform_fees' ? f.fees : [], error: null,
@@ -34,7 +34,7 @@ vi.mock('@/lib/supabase/client', () => ({
   }),
 }));
 
-beforeEach(() => { Object.assign(f, { mode: 'direct_split', tier: 'free', tables: [], feeSelect: '', fees: [{ fee_total: 77, is_direct_transfer: false, payments: null }] }); });
+beforeEach(() => { Object.assign(f, { mode: 'direct_split', tier: 'free', tables: [], feeSelects: [], fees: [{ fee_total: 77, is_direct_transfer: false, payments: null }] }); });
 afterEach(() => cleanup());
 
 function feeCard() {
@@ -74,7 +74,12 @@ describe('financials page platform fees', () => {
     render(<FinancialsPage />);
     await screen.findByText('Platform Fees');
     await vi.waitFor(() => expect(feeCard().replace(/[^\d]/g, '')).toBe('397'));
-    // Exactly these fields reach the browser, never whole payment metadata.
-    expect(f.feeSelect).toBe('fee_total, is_direct_transfer, payments(gateway, provider_split:metadata->>provider_split, payment_origin:metadata->>payment_origin, provider_account_id:metadata->>provider_account_id)');
+    // Exactly these fields reach the browser, never whole payment metadata. Refund
+    // fix R5 adds a second platform_fees read for the "Provider fees" card
+    // (gateway_fee of Waaiio-held sales only); no other platform_fees select exists.
+    expect(f.feeSelects.sort()).toEqual([
+      'fee_total, is_direct_transfer, payments(gateway, provider_split:metadata->>provider_split, payment_origin:metadata->>payment_origin, provider_account_id:metadata->>provider_account_id)',
+      'gateway_fee, is_direct_transfer',
+    ]);
   });
 });

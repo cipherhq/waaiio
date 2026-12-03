@@ -8,7 +8,7 @@ import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
-import { adminRefusal, ANSWER_NOT_SAVED, btrimSpaces, MONEY_NOT_RELEASED, payoutMarks, SPLIT_BALANCES_UNREAD, w17Reason } from '@/lib/payoutWords';
+import { adminRefusal, ANSWER_NOT_SAVED, btrimSpaces, DECISION_NOT_SAVED, MONEY_NOT_RELEASED, payoutMarks, SPLIT_BALANCES_UNREAD, w17Reason } from '@/lib/payoutWords';
 
 interface PayoutFlag {
   type: string;
@@ -50,6 +50,10 @@ interface PayoutRecord {
 
 interface AttentionEntry { business_id: string | null; currency: string | null; reason: string }
 interface SplitShop { business_id: string; name: string; currency: string | null; owed_now?: number; debt?: number; refused?: string }
+interface QuietDebt { business_id: string; name: string; currency: string; debt: number; last_sale_at: string | null }
+
+/** N25 read error (approved words, refund fix PR 6b). */
+const QUIET_DEBTS_UNREAD = 'Shops owing money with no sales for 90 days could not be read.';
 
 const statusStyles: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-700',
@@ -116,6 +120,9 @@ export default function Payouts() {
   const [attentionNames, setAttentionNames] = useState<Record<string, string>>({});
   const [splitShops, setSplitShops] = useState<SplitShop[]>([]);
   const [splitError, setSplitError] = useState('');
+  // N25: shops owing money with no Waaiio-held sale for 90 days.
+  const [quietDebts, setQuietDebts] = useState<QuietDebt[]>([]);
+  const [quietDebtsError, setQuietDebtsError] = useState('');
 
   // Payout account details for approve modal
   const [approveAccountInfo, setApproveAccountInfo] = useState<{
@@ -183,6 +190,20 @@ export default function Payouts() {
         // A failed read is said, not shown as "no shops".
         setSplitShops([]);
         setSplitError(SPLIT_BALANCES_UNREAD);
+      }
+
+      // N25: shops owing money with no sales for 90 days.
+      const quietRes = await fetch(`${apiUrl}/api/admin/payouts/quiet-debts`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }).catch(() => null);
+      const quietData = quietRes ? await quietRes.json().catch(() => ({})) : {};
+      if (quietRes && quietRes.ok && Array.isArray(quietData.shops)) {
+        setQuietDebts(quietData.shops);
+        setQuietDebtsError('');
+      } else {
+        // A failed read is said, not shown as "no shops".
+        setQuietDebts([]);
+        setQuietDebtsError(QUIET_DEBTS_UNREAD);
       }
     } catch (error) {
       console.warn('Failed to load payouts:', error);
@@ -262,40 +283,48 @@ export default function Payouts() {
 
     try {
       const onAuthorized = async (stepUpId: string) => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (!accessToken) {
-          alert('Session expired — please re-login');
-          return;
+        // Runs after the step-up code, outside the handler's try: a failure here must
+        // still show, and the payouts are read again since the outcome may be unknown.
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+          if (!accessToken) {
+            alert('Session expired — please re-login');
+            return;
+          }
+
+          const apiUrl = import.meta.env.VITE_API_URL || '';
+          const res = await fetch(`${apiUrl}/api/admin/payouts/${approveTarget.id}/approve`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({
+              transfer_method: transferMethod,
+              reference: transferRef || null,
+              notes: approveNotes || null,
+              stepUpId,
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            alert(data.error || 'Failed to approve payout');
+            return;
+          }
+
+          setApproveTarget(null);
+          setApproveAccountInfo(null);
+          setTransferMethod('manual_bank');
+          setTransferRef('');
+          setApproveNotes('');
+          await loadData();
+        } catch (error) {
+          console.error('Approve error:', error);
+          await loadData().catch(() => {});
+          alert(DECISION_NOT_SAVED);
         }
-
-        const apiUrl = import.meta.env.VITE_API_URL || '';
-        const res = await fetch(`${apiUrl}/api/admin/payouts/${approveTarget.id}/approve`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            transfer_method: transferMethod,
-            reference: transferRef || null,
-            notes: approveNotes || null,
-            stepUpId,
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          alert(data.error || 'Failed to approve payout');
-          return;
-        }
-
-        setApproveTarget(null);
-        setApproveAccountInfo(null);
-        setTransferMethod('manual_bank');
-        setTransferRef('');
-        setApproveNotes('');
-        await loadData();
       };
 
       stepUpCallbackRef.current = onAuthorized;
@@ -323,37 +352,45 @@ export default function Payouts() {
 
     try {
       const onAuthorized = async (stepUpId: string) => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (!accessToken) {
-          alert('Session expired — please re-login');
-          return;
-        }
-
-        const apiUrl = import.meta.env.VITE_API_URL || '';
-        const res = await fetch(`${apiUrl}/api/admin/payouts/${rejectTarget.id}/reject`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({ reason: rejectReason, withhold, stepUpId }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          if (data.code === 'step_up_required') {
-            alert('Step-up authorization failed — please try again');
+        // Runs after the step-up code, outside the handler's try: a failure here must
+        // still show, and the payouts are read again since the outcome may be unknown.
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+          if (!accessToken) {
+            alert('Session expired — please re-login');
             return;
           }
-          alert(data.error || 'Failed to reject payout');
-          return;
-        }
 
-        setRejectTarget(null);
-        setRejectReason('');
-        setRejectWithhold(null);
-        await loadData();
+          const apiUrl = import.meta.env.VITE_API_URL || '';
+          const res = await fetch(`${apiUrl}/api/admin/payouts/${rejectTarget.id}/reject`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({ reason: rejectReason, withhold, stepUpId }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            if (data.code === 'step_up_required') {
+              alert('Step-up authorization failed — please try again');
+              return;
+            }
+            alert(data.error || 'Failed to reject payout');
+            return;
+          }
+
+          setRejectTarget(null);
+          setRejectReason('');
+          setRejectWithhold(null);
+          await loadData();
+        } catch (error) {
+          console.error('Reject error:', error);
+          await loadData().catch(() => {});
+          alert(DECISION_NOT_SAVED);
+        }
       };
 
       stepUpCallbackRef.current = onAuthorized;
@@ -382,55 +419,63 @@ export default function Payouts() {
 
     try {
       const onAuthorized = async (stepUpId: string) => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (!accessToken) {
-          setConfirmError('Session expired — please re-login');
-          return;
-        }
-
-        const apiUrl = import.meta.env.VITE_API_URL || '';
-        const res = await fetch(`${apiUrl}/api/admin/payouts/${confirmTarget.id}/confirm-settlement`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            transfer_reference: confirmRef.trim(),
-            attestation: true,
-            stepUpId,
-          }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          if (res.status === 409 && data.code === 'confirm_refused_owed_now') {
-            // W16: a refund changed what the shop is owed; ask whether the transfer was sent.
-            const figuresRes = await fetch(`${apiUrl}/api/admin/payouts/figures?businessId=${confirmTarget.business_id}&currency=${confirmTarget.currency}&payoutId=${confirmTarget.id}`, {
-              headers: { Authorization: `Bearer ${accessToken}` },
-            });
-            const figuresData = await figuresRes.json().catch(() => ({}));
-            const owed = Number(figuresData?.figures?.owed_now_without_payout);
-            if (!figuresRes.ok || !Number.isFinite(owed)) {
-              setConfirmError(data.error || 'Failed to confirm settlement');
-              return;
-            }
-            setChangedOwedNow(owed);
-            setAnswer(null); setAnswerText(''); setAnswerAck(false);
-          } else if (res.status === 409 && !data.code) {
-            setConfirmError('This payout has already been confirmed or its status changed. Please refresh.');
-          } else {
-            setConfirmError(data.error || 'Failed to confirm settlement');
+        // Runs after the step-up code, outside the handler's try: a failure here must
+        // still show, and the payouts are read again since the outcome may be unknown.
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+          if (!accessToken) {
+            setConfirmError('Session expired — please re-login');
+            return;
           }
-          return;
-        }
 
-        setConfirmTarget(null);
-        setConfirmRef('');
-        setConfirmAcknowledged(false);
-        setConfirmError(null);
-        await loadData();
+          const apiUrl = import.meta.env.VITE_API_URL || '';
+          const res = await fetch(`${apiUrl}/api/admin/payouts/${confirmTarget.id}/confirm-settlement`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({
+              transfer_reference: confirmRef.trim(),
+              attestation: true,
+              stepUpId,
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            if (res.status === 409 && data.code === 'confirm_refused_owed_now') {
+              // W16: a refund changed what the shop is owed; ask whether the transfer was sent.
+              const figuresRes = await fetch(`${apiUrl}/api/admin/payouts/figures?businessId=${confirmTarget.business_id}&currency=${confirmTarget.currency}&payoutId=${confirmTarget.id}`, {
+                headers: { Authorization: `Bearer ${accessToken}` },
+              });
+              const figuresData = await figuresRes.json().catch(() => ({}));
+              const owed = Number(figuresData?.figures?.owed_now_without_payout);
+              if (!figuresRes.ok || !Number.isFinite(owed)) {
+                setConfirmError(data.error || 'Failed to confirm settlement');
+                return;
+              }
+              setChangedOwedNow(owed);
+              setAnswer(null); setAnswerText(''); setAnswerAck(false);
+            } else if (res.status === 409 && !data.code) {
+              setConfirmError('This payout has already been confirmed or its status changed. Please refresh.');
+            } else {
+              setConfirmError(data.error || 'Failed to confirm settlement');
+            }
+            return;
+          }
+
+          setConfirmTarget(null);
+          setConfirmRef('');
+          setConfirmAcknowledged(false);
+          setConfirmError(null);
+          await loadData();
+        } catch (error) {
+          console.error('Confirm settlement error:', error);
+          await loadData().catch(() => {});
+          setConfirmError('Failed to confirm settlement');
+        }
       };
 
       stepUpCallbackRef.current = onAuthorized;
@@ -753,6 +798,20 @@ export default function Payouts() {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {/* N25: shops owing money with no Waaiio-held sale for 90 days (approved words) */}
+      {quietDebtsError && (
+        <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" data-testid="quiet-debts-error">{quietDebtsError}</p>
+      )}
+      {quietDebts.length > 0 && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="quiet-debts">
+          {quietDebts.map((d, i) => (
+            <p key={i} data-testid="quiet-debt-row">
+              Shops owing money with no sales for 90 days: {d.name}, owes {formatMoney(d.debt, undefined, d.currency)}, last sale {d.last_sale_at ? formatLocalDate(d.last_sale_at) : '—'}.
+            </p>
+          ))}
         </div>
       )}
 
@@ -1227,6 +1286,13 @@ function formatDate(d: string): string {
   const month = MONTHS[parseInt(match[2], 10) - 1];
   const year = match[1];
   return `${day} ${month} ${year}`;
+}
+
+/** An instant (ISO timestamp) as a date in the admin's own time zone, e.g. "5 Oct 2026". */
+function formatLocalDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 // Fallback currency map — overridden by getCountryCurrencyDetailMap() once countries load

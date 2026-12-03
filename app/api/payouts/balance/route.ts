@@ -9,6 +9,9 @@ import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts
 import { getCurrencyCode, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
 
+// Payouts not yet paid, stopped or failed: N3 "Waiting to be paid" counts all of them.
+const OPEN_PAYOUT_STATUSES = ['pending', 'held', 'approved', 'processing', 'review_required'];
+
 export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -62,11 +65,30 @@ export async function GET(request: NextRequest) {
 
     const { data: refunds } = await supabase
       .from('refunds')
-      .select('amount')
+      .select('amount, payments(booking_id)')
       .eq('business_id', businessId)
       .eq('status', 'success');
 
-    const totalRefunds = (refunds || []).reduce((sum, r) => sum + Number(r.amount || 0), 0);
+    // Refund fix R3: a fully refunded booking is already left out of bookingGross
+    // (deposit_status 'refunded'), so its refunds must not come off a second time.
+    const refundBookingId = (r: { payments?: unknown }): string | null => {
+      const p = (Array.isArray(r.payments) ? r.payments[0] : r.payments) as { booking_id?: string | null } | null | undefined;
+      return p?.booking_id ?? null;
+    };
+    const refundBookingIds = [...new Set((refunds || []).map(refundBookingId).filter((id): id is string => !!id))];
+    const droppedBookings = new Set<string>();
+    for (let i = 0; i < refundBookingIds.length; i += 200) {
+      const { data: dropped } = await supabase
+        .from('bookings')
+        .select('id')
+        .eq('business_id', businessId)
+        .eq('deposit_status', 'refunded')
+        .in('id', refundBookingIds.slice(i, i + 200));
+      for (const b of dropped || []) droppedBookings.add(b.id);
+    }
+    const totalRefunds = (refunds || [])
+      .filter(r => { const id = refundBookingId(r); return !(id && droppedBookings.has(id)); })
+      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
     // total_revenue: all completed business revenue regardless of custody (display only)
     const total_revenue = bookingGross + orderGross + invoiceGross - totalRefunds;
 
@@ -80,11 +102,12 @@ export async function GET(request: NextRequest) {
         .select('net_amount, status, currency')
         .eq('business_id', businessId)
         .in('status', ['paid', 'processing']),
+      // N3 "Waiting to be paid": every open status (refund fix R3).
       supabase
         .from('business_payouts')
-        .select('net_amount, currency')
+        .select('net_amount, status, currency')
         .eq('business_id', businessId)
-        .in('status', ['pending', 'approved']),
+        .in('status', OPEN_PAYOUT_STATUSES),
       supabase
         .from('payout_adjustments')
         .select('amount, currency')
@@ -101,7 +124,11 @@ export async function GET(request: NextRequest) {
     }
 
     let paidOut = (payouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    // What the split balance subtracts stays pending + approved (unchanged figure);
+    // the shown "Waiting to be paid" counts every open status.
     let pending = (pendingPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    const splitDeducted = (pendingPayouts || []).filter(p => p.status === 'pending' || p.status === 'approved')
+      .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
     const allAdjustmentSum = (allAdjustments || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
     let pendingAdjustments = (pendingAdjustmentRows || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
 
@@ -109,7 +136,7 @@ export async function GET(request: NextRequest) {
     let gross: number;
     let totalFees: number;
     let netAvailable: number;
-    let owed = 0; // what the shop owes Waaiio (platform_managed; W6 in a later step)
+    let owed = 0; // W6: what the shop owes Waaiio from refunds (platform_managed only; 0 for split)
 
     if (biz.payout_mode === 'direct_split') {
       // For direct_split, Paystack deducts the fee at gateway level.
@@ -133,7 +160,7 @@ export async function GET(request: NextRequest) {
         feeFlat: feeBiz.custom_fee_flat != null ? Number(feeBiz.custom_fee_flat) : null,
       });
       totalFees = Math.round(gross * (pct / 100));
-      netAvailable = Math.max(0, gross - totalFees - paidOut - pending + allAdjustmentSum);
+      netAvailable = Math.max(0, gross - totalFees - paidOut - splitDeducted + allAdjustmentSum);
     } else {
       // platform_managed: the one sum (refund fix PR 4). The figures come from
       // the database (private.payout_figures), the same function every payout
@@ -151,8 +178,8 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'The payout figures for this shop need checking.', reason: figures.refused, settlement_held: settlementHeld }, { status: 409 });
       }
       const { data: openPayouts, error: openError } = await supabase
-        .from('business_payouts').select('net_amount')
-        .eq('business_id', businessId).eq('currency', homeCurrency).in('status', ['pending', 'held', 'approved']);
+        .from('business_payouts').select('net_amount, status, transfer_method')
+        .eq('business_id', businessId).eq('currency', homeCurrency).in('status', OPEN_PAYOUT_STATUSES);
       if (openError) {
         return NextResponse.json({ error: 'Unable to verify payout and adjustment balances' }, { status: 503 });
       }
@@ -162,7 +189,12 @@ export async function GET(request: NextRequest) {
       gross = figures.sales;
       totalFees = figures.platform_fees + figures.gateway_fees;
       netAvailable = Math.max(0, figures.owed_now);
-      owed = Math.max(0, -figures.debt_view);
+      // W6: what the shop owes from refunds. Not shown when the debt exists only
+      // because approved manual-bank payouts are counted (the unanswered W16 case).
+      const approvedManualBank = (openPayouts || [])
+        .filter(p => p.status === 'approved' && p.transfer_method === 'manual_bank')
+        .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+      owed = figures.debt_view < 0 && figures.debt_view + approvedManualBank < 0 ? Math.max(0, -figures.debt_view) : 0;
     }
 
     // Get pending revenue from orders (confirmed but not yet paid)
@@ -204,7 +236,7 @@ export async function GET(request: NextRequest) {
       net_available: netAvailable,
       owed,
       paid_out: paidOut,
-      pending_payouts: pending,
+      pending_payouts: pending, // N3 "Waiting to be paid"
       pending_adjustments: pendingAdjustments,
       pending_order_revenue: pendingOrderRevenue,
       pending_booking_revenue: pendingBookingRevenue,
