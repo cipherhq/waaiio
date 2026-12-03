@@ -1,0 +1,415 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.payout_email_marks.payout_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (\nCASE kind\n    WHEN 'switch_on'::text THEN refund_id IS NULL AND payout_id IS NULL\n    WHEN 'W10'::text THEN refund_id IS NULL AND payout_id IS NOT NULL\n    ELSE refund_id IS NOT NULL AND payout_id IS NULL\nEND)",
+    "validated": true
+   },
+   "after_sha256": "03e33d29e0de42330b53366104776b70b08248e64ea096f95d651196e972409d",
+   "identity": "constraint:public.payout_email_marks.payout_email_mark_target",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text]))",
+    "validated": true
+   },
+   "after_sha256": "41c8d5c9d0531a86d04d0966c669100124a10cb3bcf714ba205939653afd6547",
+   "identity": "constraint:public.payout_email_marks.payout_email_marks_kind_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payout_id) REFERENCES business_payouts(id)",
+    "validated": true
+   },
+   "after_sha256": "d0367452830eb78a1fac9dc9bd734fc93d5b9695ecc69514444fbeea6bdeb488",
+   "identity": "constraint:public.payout_email_marks.payout_email_marks_payout_id_fkey",
+   "operation": "add"
+  },
+  {
+   "identity": "function:private.claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "27a3108cd3b6672d597c7d946abff4fd9de0d2d4f93649a1ddf2961eaa354ef2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "dcafc237fdc0a3957f722b60bdb29f18b369c60f7781b513e422330777591a7d",
+   "identity": "function:private.claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text, p_refund_id uuid",
+    "body_sha256": "15f0d3413897df77a484361e765af188a6dabdfc6bf7ce42fcf32517bb6d32cb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "numeric",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "6e5e0ee38c518f706b091046ea3b6951b67c63e4356d15eaf0748083fe2d6945",
+   "identity": "function:private.fee_only_allowance(p_business_id uuid, p_currency text, p_refund_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text, p_refund_id uuid",
+    "body_sha256": "7eb31eab1dd927f641873b31fad8735592e2e627c0d464f280c2e4d3a42fe0c2",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(payment_id uuid, refund_id uuid, refund_amount numeric, gateway_fee numeric)",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "9016079dc6c77ca4077140dc7f804570e2b2c85b24cabf48991d8e9ffb92c22b",
+   "identity": "function:private.fee_only_sales(p_business_id uuid, p_currency text, p_refund_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "095e5a17d37d2e18b17ae16ee957ab81fea51e749a85a91dbb50fb2420675db3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c726c97bc0a8c35f1b0dda19f07f0232ce325e58adb1f88329677a203e71280f",
+   "identity": "function:private.refund_debt_email(p_refund_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_business_id uuid, p_amount numeric",
+    "body_sha256": "6e2eab9edd773ed5529716669d22ceaa3eb2a81a75d8be1303bd75dc65fb424b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "6d1751f0b608531da4f1a8b7a2ceab6be9eb02b2671c91b28378f64ea86d0363",
+   "identity": "function:private.refund_preview(p_payment_id uuid, p_business_id uuid, p_amount numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text",
+    "body_sha256": "f43e27db967251b930135898c5f2ac5fd62242dd965d96573a781aa5d5215709",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9e5e61bf9fa396059cc5ed93e9627ec198ba9f33878c961fd2dec2efe0862f9e",
+   "identity": "function:private.switch_on_email(p_business_id uuid, p_currency text)",
+   "operation": "add"
+  },
+  {
+   "identity": "function:public.svc_claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "15b459a95bf1741588b162a66ea925389664441e0af3d28367c5560a9c2c30f0",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "845f9887a81519c43eaaa8320a1dc7ab18d08153a6fbf19e704d4fcbdc003fa7",
+   "identity": "function:public.svc_claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "d2fc28cc3c29d220cd7e0201361263b78a31fb7632451b60cdd038f333b1fa7e",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "cd78050c8b90ed95b8ec4dbcfde3aead8c042bae061c507940fc6739af167209",
+   "identity": "function:public.svc_refund_debt_email(p_refund_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_business_id uuid, p_amount numeric",
+    "body_sha256": "d51062c469719feb863d4d4998ef592c926735be59985a457690bfb143bc5921",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9f7972a502d8b44ca4b75caa1660274e594997c7ca159082f7ef7429c95ff9fa",
+   "identity": "function:public.svc_refund_preview(p_payment_id uuid, p_business_id uuid, p_amount numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text",
+    "body_sha256": "fbdb85b4db9cd8d5271c4cee845247a227a35ffdfb403a111f6e76303ef7ee33",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4ae2ca8d48626934dc73b32a4bf7c1f48e2fe83cfc1ac69a07c9c7fb6d34ada6",
+   "identity": "function:public.svc_switch_on_email(p_business_id uuid, p_currency text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX payout_email_marks_w10_580 ON public.payout_email_marks USING btree (payout_id) WHERE (kind = 'W10'::text)",
+    "predicate": "(kind = 'W10'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "90877ee34f162d13a9bda1f5ada58b270c334adc52ef0790f6ad4393f3bd3f33",
+   "identity": "index:public.payout_email_marks.payout_email_marks_w10_580",
+   "operation": "add"
+  }
+ ],
+ "migration": "580_refund_emails_and_preview.sql",
+ "migration_sha256": "b1133cf9d12e30c6c6c84c9337fe01c768245f2e986af1887b2b91673bdeaf1d",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

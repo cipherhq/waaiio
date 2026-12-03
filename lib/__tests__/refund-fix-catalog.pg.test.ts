@@ -381,7 +381,7 @@ describe('AT-25d catalog for M573', () => {
       if (!RESTATED_BY_579.includes(sig)) expect(f.body).toBe(delta573Body(await identity(sig)));
       expect(f.body).not.toBe(oldPin);
     }
-    const sigs = [...NEW_PRIVATE.map(([sig]) => sig), ...WRAPPERS, ...restated.map(([sig]) => sig)];
+    const sigs = [...NEW_PRIVATE.map(([sig]) => sig), ...WRAPPERS, ...restated.map(([sig]) => sig)].filter(sig => !REPLACED_BY_580.includes(sig));
     expect(await all(`SELECT oid::regprocedure::text AS sig FROM pg_proc WHERE oid = ANY($1::regprocedure[]) AND prosrc ~* 'digest\\s*\\('`, [sigs])).toEqual([]);
     expect(delta573.changes.filter(c => c.identity.includes('finalize_refund') || c.identity.includes('force_settle')
       || c.identity.includes('guard_refund_line') || c.identity.includes('reject_payout(p_payout_id uuid, p_reason text)'))).toEqual([]);
