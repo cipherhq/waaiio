@@ -51,12 +51,18 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
   const [declineReason, setDeclineReason] = useState('');
   const stepUp = useStepUp();
   const callbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);
+  // Each read takes a number; a read that finishes after a newer one started is dropped,
+  // so a slow, stale read can never overwrite what a later read (or a decision) showed.
+  const loadGen = useRef(0);
 
   async function load() {
+    const gen = ++loadGen.current;
+    const current = () => gen === loadGen.current;
     setError('');
     const { data: refunds, error: readError } = await adminDb.from('refunds')
       .select('id, amount, business_id, payment_id, created_at')
       .eq('status', 'awaiting_approval').order('created_at', { ascending: true });
+    if (!current()) return;
     if (readError || !Array.isArray(refunds)) { setError('Refunds waiting for approval could not be read.'); setRows([]); return; }
     if (refunds.length === 0) { setRows([]); return; }
     const shopIds = [...new Set(refunds.map(r => r.business_id as string))];
@@ -65,6 +71,7 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
       adminDb.from('businesses').select('id, name').in('id', shopIds),
       adminDb.from('payments').select('id, currency').in('id', paymentIds),
     ]);
+    if (!current()) return;
     // A failed read is said, not filled with a default (no assumed currency).
     if (shopsError || paymentsError) setError('Refunds waiting for approval could not be read.');
     const names = new Map((shops || []).map((b: { id: string; name: string }) => [b.id, b.name]));
@@ -95,16 +102,23 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
       const currency = currencies.get(r.payment_id) || null;
       out.push({ ...r, amount: Number(r.amount), shop: names.get(r.business_id) || r.business_id, currency, owing: currency ? await owing(r.business_id, currency) : null });
     }
+    if (!current()) return;
     setRows(out);
   }
 
   useEffect(() => {
     if (refreshSignal === undefined) { load(); return; }
     if (refreshSignal === 0) return; // the page has not read yet
-    if (busy || declining || stepUp.state.phase === 'awaiting-code' || stepUp.state.phase === 'verifying') return;
+    // Skipped only while a decision request is in flight; an open decline field keeps
+    // its reason (a read never touches it) and the step-up window is modal.
+    if (busy) return;
     load();
-    // Only a new signal starts a read; the guards are read as they are at that moment.
   }, [refreshSignal]);
+
+  // The decline field stays open while its refund is still waiting; if it has left the list, close it.
+  useEffect(() => {
+    if (declining && !rows.some(r => r.id === declining)) { setDeclining(null); setDeclineReason(''); }
+  }, [rows, declining]);
 
   async function decide(row: Waiting, decision: 'approve' | 'decline') {
     const reason = btrimSpaces(decision === 'approve' ? APPROVE_AUDIT_REASON : declineReason);
@@ -115,6 +129,7 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
       const onAuthorized = async (stepUpId: string) => {
         // The step-up dialog runs this after the code is entered, outside decide()'s
         // try: a failure here must still show (the hook would only keep it to itself).
+        setBusy(row.id); // the request is in flight: page refreshes wait for its answer
         try {
           const { data: sessionData } = await supabase.auth.getSession();
           const token = sessionData?.session?.access_token;
@@ -126,7 +141,12 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
             body: JSON.stringify({ decision, reason, stepUpId }),
           });
           const data = await res.json().catch(() => ({}));
-          if (!res.ok) { setError(adminRefusal(data, DECISION_NOT_SAVED)); return; }
+          if (!res.ok) {
+            // Read again first (for example "This refund was already decided."), then say why.
+            await load().catch(() => {});
+            setError(adminRefusal(data, DECISION_NOT_SAVED));
+            return;
+          }
           setDeclining(null); setDeclineReason('');
           // Approved but not finished: say what happened (W4, W5, N1), or the server's reason
           // for a refund that failed or is not sent yet. It stays approved; the note stays on screen.
@@ -140,6 +160,8 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
           // the queue shows its true state, then say the answer was not confirmed.
           await load().catch(() => {});
           setError(DECISION_NOT_SAVED);
+        } finally {
+          setBusy(null);
         }
       };
       callbackRef.current = onAuthorized;
@@ -209,6 +231,10 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
                 <button disabled={!declineReason.trim() || busy === row.id} onClick={() => decide(row, 'decline')}
                   className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
                   Decline
+                </button>
+                <button disabled={busy === row.id} onClick={() => { setDeclining(null); setDeclineReason(''); }}
+                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50">
+                  Cancel
                 </button>
               </div>
             )}

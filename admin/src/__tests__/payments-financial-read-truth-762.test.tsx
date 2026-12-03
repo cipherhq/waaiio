@@ -286,12 +286,21 @@ it('each page refresh re-reads the approval queue: a newly waiting refund and a 
   for (const row of screen.getAllByTestId('refund-approval-row')) expect(row.textContent).toMatch(/would leave the shop owing USD\s150/);
 });
 
-it('a background refresh keeps the approval queue mounted: a typed decline reason survives (refund fix PR 5c)', async () => {
-  rows('refunds', [{ id: 'waiting-1', amount: 25, business_id: 'ordinary', payment_id: original.id, created_at: original.created_at }]);
+it('a background refresh keeps the approval queue mounted: with the decline field open, the rows and the N13 figure update and the typed reason survives (refund fix PR 5c)', async () => {
+  let debt = -97;
+  const inner = h.fetch.getMockImplementation()!;
+  h.fetch.mockImplementation(async (url: string, init?: unknown) => String(url).includes('/api/admin/payouts/figures')
+    ? response({ figures: { debt_view: debt } }) : inner(url, init));
+  const waiting = { id: 'waiting-1', amount: 25, business_id: 'ordinary', payment_id: original.id, created_at: original.created_at };
+  rows('refunds', [waiting]);
   render(<Payments />); await screen.findByRole('button', { name: 'Export CSV' });
   const queue = await screen.findByTestId('refund-approval-queue');
+  await waitFor(() => expect(within(queue).getByTestId('refund-approval-row').textContent).toMatch(/owing USD\s97/));
   fireEvent.click(within(queue).getByRole('button', { name: 'Decline' }));
   fireEvent.change(within(queue).getByRole('textbox'), { target: { value: 'Typed before the refresh' } });
+  // A new refund starts waiting and the debt grows while the field is open.
+  rows('refunds', [waiting, { ...waiting, id: 'waiting-2', amount: 30, created_at: '2026-10-02T12:00:00Z' }]);
+  debt = -150;
   // Hold the refresh's read open so the page is really refreshing.
   let release!: () => void;
   const held = new Promise<void>(r => { release = r; });
@@ -303,10 +312,33 @@ it('a background refresh keeps the approval queue mounted: a typed decline reaso
   expect(queue.isConnected).toBe(true);
   await act(async () => { release(); await polling; });
   expect(screen.getByTestId('refund-approval-queue')).toBe(queue);
-  // The refresh after it is not applied to the queue while the decline field is open.
+  await waitFor(() => expect(within(queue).getAllByTestId('refund-approval-row')).toHaveLength(2));
+  for (const row of within(queue).getAllByTestId('refund-approval-row')) expect(row.textContent).toMatch(/owing USD\s150/);
   expect((within(queue).getByRole('textbox') as HTMLInputElement).value).toBe('Typed before the refresh');
+});
+
+it('a slow, stale queue read that finishes last is ignored (refund fix PR 5c)', async () => {
+  const waiting = { id: 'waiting-1', amount: 25, business_id: 'ordinary', payment_id: original.id, created_at: original.created_at };
+  const fresh = { ...waiting, id: 'waiting-new', amount: 40, created_at: '2026-10-03T12:00:00Z' };
+  rows('refunds', [waiting]);
+  render(<Payments />); await screen.findByRole('button', { name: 'Export CSV' });
+  await waitFor(() => expect(screen.getAllByTestId('refund-approval-row')).toHaveLength(1));
+  // The next queue read is slow and returns the old list; the one after is quick and current.
+  let releaseSlow!: () => void;
+  const slow = new Promise<void>(r => { releaseSlow = r; });
+  let reads = 0;
+  plans.refunds = async () => {
+    reads += 1;
+    if (reads === 1) { await slow; return { data: [waiting], error: null }; }
+    return { data: [fresh], error: null };
+  };
   await refresh();
-  expect((within(queue).getByRole('textbox') as HTMLInputElement).value).toBe('Typed before the refresh');
+  await refresh();
+  await waitFor(() => expect(screen.getByTestId('refund-approval-row').textContent).toMatch(/USD\s40/));
+  await act(async () => { releaseSlow(); await slow; });
+  await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+  expect(screen.getAllByTestId('refund-approval-row')).toHaveLength(1);
+  expect(screen.getByTestId('refund-approval-row').textContent).toMatch(/USD\s40/);
 });
 
 it('keeps unknown currency explicit in ordinary detail and MFA cues', async () => {

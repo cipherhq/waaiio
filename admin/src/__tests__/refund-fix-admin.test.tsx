@@ -429,6 +429,26 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     await waitFor(() => expect(screen.queryByTestId('refund-approval-row')).toBeNull());
   });
 
+  it('Cancel closes the decline field and clears the reason', async () => {
+    render(<RefundApprovalQueue canDecide />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Decline' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Not this one' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+  });
+
+  it('a refused decision reads the list again: a refund already decided leaves it, with the approved words', async () => {
+    m.routes['/decide'] = { status: 409, body: { error: 'This refund was already decided.', code: 'refund_not_waiting' } };
+    render(<RefundApprovalQueue canDecide />);
+    await screen.findByTestId('refund-approval-row');
+    m.tables.refunds = []; // another admin decided it meanwhile
+    fireEvent.click(screen.getByRole('button', { name: 'Approve refund' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This refund was already decided.');
+    await waitFor(() => expect(screen.queryByTestId('refund-approval-row')).toBeNull());
+  });
+
   it('the payment currency cannot be read: the read error shows, no assumed currency, "—" and Approve disabled', async () => {
     m.failed.add('payments');
     render(<RefundApprovalQueue canDecide />);
