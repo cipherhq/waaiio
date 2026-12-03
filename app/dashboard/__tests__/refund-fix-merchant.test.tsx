@@ -327,6 +327,20 @@ describe('order revenue (Payouts and Financials)', () => {
     expect((await balance()).body.total_revenue).toBe(23250);
   });
 
+  it('a refund whose order comes back empty (unreadable) still comes off, as before: never overstated', async () => {
+    db.tables.orders = [order('o-delivered', 'delivered', 5000)];
+    db.tables.refunds = [
+      { business_id: 'b1', status: 'success', amount: 400, payments: { booking_id: null, order_id: 'o-hidden', orders: null } },
+      refund(1500, 'o-delivered', 'delivered'),
+    ];
+    expect((await balance()).body.total_revenue).toBe(5000 - 400 - 1500);
+    db.revenue = { booking_revenue: 0, order_revenue: 5000, invoice_revenue: 0, total_revenue: 5000 };
+    db.tables.platform_fees = [];
+    render(<FinancialsPage />);
+    await screen.findByText(PROVIDER_FEES);
+    await waitFor(() => expect(figureFor('Net Earnings')).toBe('NGN 3100.00'));
+  });
+
   it('A5: a split shop\'s gross follows the same total; a platform-managed shop\'s figures do not change', async () => {
     db.tables.refunds = [refund(600, 'o-cancelled', 'cancelled'), refund(1500, 'o-delivered', 'delivered')];
     const managed = (await balance()).body;

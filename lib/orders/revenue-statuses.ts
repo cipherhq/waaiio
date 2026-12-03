@@ -12,8 +12,12 @@ export const REVENUE_ORDER_STATUSES = ['confirmed', 'processing', 'shipped', 're
  * Whether a successful refund comes off revenue: always, except a refund of an
  * order that revenue does not count (for example a refunded order later
  * cancelled), whose sale was never added in the first place.
+ *
+ * An order that comes back empty (not readable, or missing) cannot be shown to
+ * be uncounted, so its refund still comes off, as before this rule: the total
+ * can only be too low, never too high.
  */
 export function refundComesOffOrderRevenue(order: { status?: string | null } | null | undefined, orderId: string | null | undefined): boolean {
-  if (!orderId) return true;
-  return (REVENUE_ORDER_STATUSES as readonly string[]).includes(order?.status ?? '');
+  if (!orderId || !order) return true;
+  return (REVENUE_ORDER_STATUSES as readonly string[]).includes(order.status ?? '');
 }
