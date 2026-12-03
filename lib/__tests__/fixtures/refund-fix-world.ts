@@ -104,6 +104,8 @@ export class World {
   biz = randomUUID(); owner = randomUUID();
   log: string[] = [];
   payments: Sale[] = [];
+  /** Shop refunds the harness approved because they waited (refund fix PR 5), each with whether its sale had been paid out. */
+  approvals: { label: string; amount: number; paidOut: boolean }[] = [];
   constructor(public pool: pg.Pool, public opt: Row = {}) {}
   q = async (sql: string, a: unknown[] = []) => (await this.pool.query(sql, a)).rows as Row[];
 
@@ -184,7 +186,17 @@ export class World {
     const mod = via === 'dashboard' ? await import('@/app/api/payments/refund/route') : await import('@/app/api/admin/payments/refund/route');
     const res = await mod.POST(req); const j = await res.json();
     this.log.push(`refund ${p.label} ${amount} via ${via} -> ${res.status} ${j.error ?? j.state ?? 'ok'}`);
-    if (j.state === 'awaiting_approval' && this.opt.approveWaiting && j.refundId) {
+    if (via === 'dashboard' && j.state === 'awaiting_approval' && this.opt.approveWaiting && j.refundId) {
+      // Was the sale in a payout whose money had left or was leaving (B34: only such a sale's
+      // refund can leave refund money owed)? Recorded so each case can assert it.
+      const [{ paid_out }] = await this.q(`SELECT EXISTS (SELECT 1 FROM public.platform_fees f JOIN public.business_payouts b
+          ON b.business_id = f.business_id
+         AND f.created_at >= COALESCE(b.covered_from, b.period_start::timestamptz)
+         AND f.created_at < COALESCE(b.covered_to, (b.period_end + 1)::timestamptz)
+         AND (b.status IN ('paid', 'processing', 'review_required') OR (b.status = 'approved' AND b.transfer_method IS NOT NULL)
+              OR (b.withheld_at IS NOT NULL AND b.released_at IS NULL))
+        WHERE f.payment_id = $1 AND f.is_direct_transfer = false) AS paid_out`, [p.id]);
+      this.approvals.push({ label: p.label, amount, paidOut: !!paid_out });
       const sent = await this.approveWaitingRefund(j.refundId);
       this.log.push(`refund ${p.label} ${amount} approved by an admin -> ${sent.state}`);
       return { ...sent, success: sent.success, state: sent.state, refundId: j.refundId, approved: true, status: res.status };

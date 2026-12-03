@@ -16,7 +16,7 @@ export async function loadTaxRefundLines(db: RefundReadClient,paymentId:string,b
   const {data:sale,error:saleError}=await db.from(table).select('tax_snapshot')
     .eq('id',payment.order_id||payment.booking_id||payment.invoice_id).eq('business_id',businessId).single();
   const {data:refunds,error:refundError}=await db.from('refunds').select('tax_allocation')
-    .eq('payment_id',paymentId).eq('business_id',businessId).neq('status','failed');
+    .eq('payment_id',paymentId).eq('business_id',businessId).neq('status','failed').neq('status','declined'); // a declined refund (M573) frees its items, as failed does
   if(saleError||refundError||!sale?.tax_snapshot||!Array.isArray(refunds)) throw new Error('Refund details unavailable');
   return payment.tax_allocation.lines.map((line:{id:string;grossAmount:number},index:number)=>{
     const used=refunds.reduce((sum:number,refund:{tax_allocation:any})=>{

@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const db = vi.hoisted(() => ({ refundStatus: null as string | null, paymentId: 'pay-1' as string | null, queries: [] as unknown[][] }));
+const db = vi.hoisted(() => ({ refundStatus: null as string | null, paymentIds: ['pay-1'] as string[], queries: [] as unknown[][] }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
     from: (table: string) => {
@@ -17,8 +17,12 @@ vi.mock('@/lib/supabase/client', () => ({
       for (const m of ['select', 'eq', 'in', 'order', 'limit']) q[m] = (...a: unknown[]) => { filters.push([m, ...a]); return q; };
       q.maybeSingle = async () => {
         db.queries.push([table, ...filters]);
-        if (table === 'payments') return { data: db.paymentId ? { id: db.paymentId } : null, error: null };
         return { data: db.refundStatus ? { status: db.refundStatus } : null, error: null };
+      };
+      // The order's payments are read as a list (an order may have several).
+      q.then = (resolve: (v: unknown) => unknown) => {
+        db.queries.push([table, ...filters]);
+        return Promise.resolve({ data: db.paymentIds.map(id => ({ id })), error: null }).then(resolve);
       };
       return q;
     },
@@ -29,7 +33,7 @@ vi.mock('@/lib/tax/refund-ui', () => ({ loadTaxRefundLines: async () => null, re
 import { RefundModal } from '@/components/dashboard/RefundModal';
 import { RefundApprovalStatus } from '@/components/dashboard/RefundApprovalStatus';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); db.refundStatus = null; db.paymentId = 'pay-1'; db.queries = []; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); db.refundStatus = null; db.paymentIds = ['pay-1']; db.queries = []; });
 
 const N12 = "This refund needs Waaiio's approval because it is more than your balance. We will tell you when it is done.";
 
@@ -73,8 +77,8 @@ describe('order and reservation panels (N22, N30)', () => {
     db.refundStatus = 'awaiting_approval';
     render(<RefundApprovalStatus businessId="b1" paymentId="pay-1" />);
     expect(await screen.findByTestId('refund-status-waiting')).toHaveProperty('textContent', 'Waiting for approval');
-    expect(db.queries.at(-1)).toEqual(['refunds', ['select', 'status'], ['eq', 'business_id', 'b1'], ['eq', 'payment_id', 'pay-1'],
-      ['order', 'created_at', { ascending: false }], ['limit', 1]]);
+    expect(db.queries.at(-1)).toEqual(['refunds', ['select', 'status'], ['eq', 'business_id', 'b1'], ['in', 'payment_id', ['pay-1']],
+      ['order', 'created_at', { ascending: false }], ['order', 'id', { ascending: false }], ['limit', 1]]);
     cleanup();
     db.refundStatus = 'declined';
     render(<RefundApprovalStatus businessId="b1" paymentId="pay-1" />);
@@ -86,10 +90,11 @@ describe('order and reservation panels (N22, N30)', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('order (order id): finds the payment first, then shows N22', async () => {
-    db.refundStatus = 'awaiting_approval';
+  it('order (order id) with two payments: the latest refund across both, shown as N22 (no single-payment read)', async () => {
+    db.refundStatus = 'awaiting_approval'; db.paymentIds = ['pay-1', 'pay-2'];
     render(<RefundApprovalStatus businessId="b1" orderId="order-1" />);
     expect(await screen.findByText('Waiting for approval')).toBeTruthy();
     expect(db.queries[0][0]).toBe('payments');
+    expect(db.queries.at(-1)).toContainEqual(['in', 'payment_id', ['pay-1', 'pay-2']]);
   });
 });

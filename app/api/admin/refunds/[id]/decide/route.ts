@@ -68,9 +68,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   // Approved: sent at once. A fault leaves it approved and unsent, never lost.
   let state: string = 'pending';
+  let message: string | undefined;
   try {
     const sent = await dispatchApprovedRefund(id);
     state = sent.state;
+    // Why it was not finished (the admin screen shows it; the refund stays approved).
+    if (sent.state !== 'success') message = sent.errorMessage;
     if (sent.state === 'success' || sent.state === 'provider_pending' || sent.state === 'provider_success_unfinalized') {
       await sendRefundDecisionEmail(service, id, 'approve', body.reason);
     }
@@ -78,5 +81,5 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     Sentry.captureException(err, { tags: { op: 'refund.approve_send' }, extra: { refund_id: id } });
     logger.error('[REFUND] Approved refund not sent yet', { refund_id: id, error: (err as Error).message });
   }
-  return NextResponse.json({ success: true, status: 'approved', owing_now: Number(decided.owing_now ?? 0), state });
+  return NextResponse.json({ success: true, status: 'approved', owing_now: Number(decided.owing_now ?? 0), state, ...(message ? { message } : {}) });
 }

@@ -427,6 +427,22 @@ describe('approval gate (refund fix PR 5)', () => {
     expect(mockRefundPayment).not.toHaveBeenCalled();
   });
 
+  it('a claim RPC error after the gate committed (answer lost): the row decides, waiting or N30', async () => {
+    for (const [status, expected] of [
+      ['awaiting_approval', { success: true, state: 'awaiting_approval' }],
+      ['declined', { success: false, state: 'declined', errorMessage: 'Not approved' }],
+    ] as const) {
+      vi.clearAllMocks();
+      const { supabase, mockRefundPayment } = setupMocks({ refundRow: { id: 'refund-1', status } });
+      const rpc = mockServiceClient.rpc as ReturnType<typeof vi.fn>;
+      const inner = rpc.getMockImplementation() as (name: string, args: unknown) => unknown;
+      rpc.mockImplementation((name: string, args: unknown) =>
+        name === 'claim_refund_dispatch' ? Promise.resolve({ data: null, error: { message: 'connection reset' } }) : inner(name, args));
+      expect(await shopRefund(supabase)).toMatchObject({ refundId: 'refund-1', ...expected });
+      expect(mockRefundPayment).not.toHaveBeenCalled();
+    }
+  });
+
   it('held by the gate: the request worked, the refund is waiting, nothing is sent', async () => {
     const { supabase, mockRefundPayment } = setupMocks({ claimResult: [{ claimed: false, awaiting_approval: true }] });
     const r = await shopRefund(supabase);

@@ -70,7 +70,7 @@ type Step = { refund: number } | { paid: true };
  * order. Checks every refund succeeded, A's settlement equals the rule, B is
  * untouched, and each refund of a Waaiio-held untaxed sale wrote one line.
  */
-async function runCase(name: string, o: { taxed?: boolean; amount?: number; two?: boolean; steps: Step[]; expect?: number; us?: boolean; gw?: number }) {
+async function runCase(name: string, o: { taxed?: boolean; amount?: number; two?: boolean; steps: Step[]; expect?: number; us?: boolean; gw?: number; waits?: number }) {
   const w = new World(pool, { approveWaiting: true, ...(o.us ? { country: 'US' } : {}) });
   await w.init(name);
   const a = await w.pay({ label: 'A', at: o.us ? day(1, 2, '15:00:00') : day(1, 2), taxed: o.taxed, amount: o.amount, gw: o.gw });
@@ -83,6 +83,7 @@ async function runCase(name: string, o: { taxed?: boolean; amount?: number; two?
     expect(r.state ?? 'succeeded').not.toMatch(/fail|pending|ambiguous/);
     refunded += step.refund; refunds++;
   }
+  expectApprovals(w, o.waits ?? 0);
   const owed = await w.owed(a);
   expect(owed).toBe(w.rule(a, refunded));
   if (o.expect !== undefined) expect(owed).toBe(o.expect);
@@ -96,23 +97,35 @@ async function runCase(name: string, o: { taxed?: boolean; amount?: number; two?
   if (b) { expect(await w.lines(b)).toEqual([]); expect(await w.owed(b)).toBe(w.rule(b, 0)); }
 }
 
+/**
+ * Refund fix PR 5: shop refunds that waited for approval and were approved by the
+ * harness. Exactly the expected number (B34: only a refund leaving refund money
+ * owed waits), and only refunds of a sale that had been paid out. A fee-only,
+ * admin or before-payout refund that waited fails here.
+ */
+function expectApprovals(w: World, expected: number) {
+  expect(w.approvals.filter(a => !a.paidOut), w.log.join('\n')).toEqual([]);
+  expect(w.approvals.length, w.log.join('\n')).toBe(expected);
+}
+
 const R = (refund: number): Step => ({ refund });
 const PAID: Step = { paid: true };
 // Cases 1 to 13 of the refund check. NG sale 100,000: Waaiio 3% = 3,000, Paystack 1,600.
 // 12 and 13: a 5,000 sale (Waaiio 150, Paystack 175).
-const NG_CASES: [string, { amount?: number; two?: boolean; steps: Step[]; untaxed: number }][] = [
+// waits: AT-30a's "paid" payout has a net of 0, so only a refund that completes a full refund leaves a debt and waits.
+const NG_CASES: [string, { amount?: number; two?: boolean; steps: Step[]; untaxed: number; waits?: number }][] = [
   ['1 partial 40k before payout', { steps: [R(40000)], untaxed: 56600 }],
   ['2 two partials 30k+30k before payout', { steps: [R(30000), R(30000)], untaxed: 37200 }],
   ['3 partial 40k then rest before payout', { steps: [R(40000), R(60000)], untaxed: -1600 }],
   ['4 full before payout', { steps: [R(100000)], untaxed: -1600 }],
   ['5 partial 40k after paid', { steps: [PAID, R(40000)], untaxed: 56600 }],
   ['6 two partials after paid', { steps: [PAID, R(30000), R(30000)], untaxed: 37200 }],
-  ['7 partial then rest after paid', { steps: [PAID, R(40000), R(60000)], untaxed: -1600 }],
-  ['8 full after paid', { steps: [PAID, R(100000)], untaxed: -1600 }],
-  ['9 partial before payout, rest after paid', { steps: [R(40000), PAID, R(60000)], untaxed: -1600 }],
+  ['7 partial then rest after paid', { steps: [PAID, R(40000), R(60000)], untaxed: -1600, waits: 1 }],
+  ['8 full after paid', { steps: [PAID, R(100000)], untaxed: -1600, waits: 1 }],
+  ['9 partial before payout, rest after paid', { steps: [R(40000), PAID, R(60000)], untaxed: -1600, waits: 1 }],
   ['10 full after paid, two sales in the payout', { two: true, steps: [PAID, R(100000)], untaxed: -1600 }],
   ['11 partial before payout, two sales in the payout', { two: true, steps: [R(40000), PAID], untaxed: 56600 }],
-  ['12 full after paid, small sale', { amount: 5000, steps: [PAID, R(5000)], untaxed: -175 }],
+  ['12 full after paid, small sale', { amount: 5000, steps: [PAID, R(5000)], untaxed: -175, waits: 1 }],
   ['13 partial after paid, small sale', { amount: 5000, steps: [PAID, R(2000)], untaxed: 2735 }],
 ];
 
@@ -131,10 +144,10 @@ describe('AT-30a cases 40 to 45, US, Waaiio-held Stripe', () => {
     const base = { us: true, amount: 10000, gw };
     it(`40 partial 4,000 before payout | ${G}`, () => runCase('40', { ...base, steps: [R(4000)], expect: gw ? 5529.7 : 5820 }), 60_000);
     it(`41 full before payout | ${G}`, () => runCase('41', { ...base, steps: [R(10000)], expect: gw ? -gw : 0 }), 60_000);
-    it(`42 full after paid | ${G}`, () => runCase('42', { ...base, steps: [PAID, R(10000)], expect: gw ? -gw : 0 }), 60_000);
+    it(`42 full after paid | ${G}`, () => runCase('42', { ...base, steps: [PAID, R(10000)], expect: gw ? -gw : 0, waits: gw ? 1 : 0 }), 60_000);
     it(`43 partial after paid | ${G}`, () => runCase('43', { ...base, steps: [PAID, R(4000)], expect: gw ? 5529.7 : 5820 }), 60_000);
-    it(`44 taxed full after paid | ${G}`, () => runCase('44', { ...base, taxed: true, steps: [PAID, R(10000)], expect: gw ? -gw : 0 }), 60_000);
-    it(`45 small $1,000 sale, full refund after paid | ${G}`, () => runCase('45', { us: true, amount: 1000, gw: gw ? 29.3 : 0, steps: [PAID, R(1000)], expect: gw ? -29.3 : 0 }), 60_000);
+    it(`44 taxed full after paid | ${G}`, () => runCase('44', { ...base, taxed: true, steps: [PAID, R(10000)], expect: gw ? -gw : 0, waits: gw ? 1 : 0 }), 60_000);
+    it(`45 small $1,000 sale, full refund after paid | ${G}`, () => runCase('45', { us: true, amount: 1000, gw: gw ? 29.3 : 0, steps: [PAID, R(1000)], expect: gw ? -29.3 : 0, waits: gw ? 1 : 0 }), 60_000);
   }
 });
 
@@ -216,9 +229,23 @@ class PayoutWorld extends World {
   }
 }
 
+/**
+ * Shop refunds that wait for approval in the AT-30b cases, by case number (refund
+ * fix PR 5): every shop refund after a payout whose money left or is leaving (a
+ * debt of refund money, B34); none before a payout, none while only an unsent
+ * payout is open (20, 21: it is stopped and rebuilt), none by an admin (70 to 80).
+ */
+const PAYOUT_CASE_WAITS: Record<string, number> = {
+  '5': 1, '6': 2, '7': 2, '8': 1, '9': 1, '10': 1, '12': 1, '13': 1,
+  '22': 1, '23': 1, '24': 1, '25': 1,
+  '42': 1, '43': 1, '44': 1, '45': 1,
+  '50': 1,
+};
+
 async function payoutCase(name: string, fn: (w: PayoutWorld) => Promise<void>, o: { country?: string; owedAtEnd?: 'zero' | 'debt' } = {}) {
   const w = await new PayoutWorld(pool, { approveWaiting: true, ...(o.country ? { country: o.country } : {}) }).setup(name);
   await fn(w);
+  expectApprovals(w, PAYOUT_CASE_WAITS[name.split(' ')[0]] ?? 0);
   const r = await w.outcome();
   expect({ open: r.open, balance: round(r.paid + r.owed) }, w.log.join('\n')).toEqual({ open: 0, balance: r.should });
   // Everything owed is paid out; only a debt (refund money after payout) or money under the minimum may remain.

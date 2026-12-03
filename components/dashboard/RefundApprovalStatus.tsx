@@ -18,16 +18,17 @@ export function RefundApprovalStatus({ businessId, paymentId, orderId, refreshKe
     let cancelled = false;
     (async () => {
       const supabase = createClient();
-      let pid = paymentId ?? null;
-      if (!pid && orderId) {
+      let ids: string[] = paymentId ? [paymentId] : [];
+      if (!paymentId && orderId) {
+        // An order can have more than one payment: the latest refund across all of them.
         const { data } = await supabase.from('payments').select('id')
-          .eq('business_id', businessId).eq('order_id', orderId).in('status', ['success', 'refunded']).maybeSingle();
-        pid = (data?.id as string | undefined) ?? null;
+          .eq('business_id', businessId).eq('order_id', orderId).in('status', ['success', 'refunded']);
+        ids = ((data ?? []) as { id: string }[]).map(p => p.id);
       }
-      if (!pid) { if (!cancelled) setStatus(null); return; }
+      if (ids.length === 0) { if (!cancelled) setStatus(null); return; }
       const { data: latest } = await supabase.from('refunds').select('status')
-        .eq('business_id', businessId).eq('payment_id', pid)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+        .eq('business_id', businessId).in('payment_id', ids)
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
       const s = latest?.status as string | undefined;
       if (!cancelled) setStatus(s === 'awaiting_approval' || s === 'declined' ? s : null);
     })();

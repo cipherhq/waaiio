@@ -30,7 +30,7 @@ const s = vi.hoisted(() => {
   process.env.PAYSTACK_SECRET_KEY = placeholder; process.env.STRIPE_SECRET_KEY = placeholder;
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost:1'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
   process.env.ENABLE_PAYOUTS = 'true';
-  return { mails: [] as { to: string; subject: string; html: string }[] };
+  return { mails: [] as { to: string; subject: string; html: string }[], audits: [] as { action: string }[] };
 });
 const ADMIN = '00000000-0000-0000-0000-000000000005';
 const SESSION = 'session-pr5';
@@ -43,7 +43,7 @@ vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: AD
 // Route-side step-ups (approve, confirm, reject, the admin refund) are covered by their own tests; the
 // step-ups consumed inside the new database functions are real rows below.
 vi.mock('@/lib/admin-step-up', async (orig) => ({ ...(await orig() as object), consumeStepUp: async () => true, consumeStepUpOrPasskeyWaiver: async () => 'consumed' }));
-vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => undefined }));
+vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async (e: { action: string }) => { s.audits.push(e); } }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: async (m: { to: string; subject: string; html: string }) => { s.mails.push(m); return { success: true }; } }));
 vi.mock('@/lib/cron-auth', () => ({ verifyCronAuth: () => null }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
@@ -66,7 +66,7 @@ beforeAll(async () => {
     INSERT INTO public.profiles (id, email) VALUES ('${ADMIN}', 'admin-pr5@test.local') ON CONFLICT DO NOTHING;`);
 });
 afterAll(async () => { vi.unstubAllGlobals(); await pool.end(); });
-afterEach(() => { vi.useRealTimers(); s.mails.length = 0; h.provider = {}; });
+afterEach(() => { vi.useRealTimers(); s.mails.length = 0; s.audits.length = 0; h.provider = {}; });
 
 function at(iso: string) { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)); }
 async function shop(name: string) {
@@ -176,6 +176,16 @@ describe('AT-34b the approval gate through the real routes', () => {
     expect(ownerMails(w)).toEqual(['Your refund of NGN 100,000 was not approved: Not a real return. Please contact Waaiio.']);
     // Declined is final for that refund; a new request is a new refund, gated again.
     expect(await w.refund(a, 100000)).toMatchObject({ state: 'awaiting_approval' });
+  });
+
+  it('an admin refund of a payment whose shop refund is waiting is refused (409, N22 words): nothing sent, no "refund approved" audit', async () => {
+    const { w, a } = await paidOut('gate-admin-collides');
+    expect(await w.refund(a, 100000)).toMatchObject({ state: 'awaiting_approval' });
+    const providerCalls = (h.calls as string[]).filter(c => c.includes('/refund')).length;
+    expect(await w.refund(a, 100000, 'admin')).toMatchObject({ status: 409, code: 'refund_waiting_for_approval', error: 'Waiting for approval' });
+    expect((h.calls as string[]).filter(c => c.includes('/refund')).length).toBe(providerCalls);
+    expect(s.audits.filter(e => e.action === 'refund_approved')).toEqual([]);
+    expect((await refundOf(a)).status).toBe('awaiting_approval');
   });
 
   it('fee-only goes at once with no N24; an admin refund is never gated', async () => {

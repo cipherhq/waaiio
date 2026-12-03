@@ -416,6 +416,9 @@ async function dispatchAndFinalize(
     // the durable state, which is still what it was before the call.
     logger.withContext({ op: 'refund.claim', refundId, ...safeLogErrorContext(claimError) }).error('[REFUND] Claim RPC failed');
     const durableState = await readDurableRefundState(service, refundId);
+    // The answer may have been lost after the gate committed: read the row, as for "not claimed".
+    if (durableState === 'awaiting_approval') return { success: true, refundId, isDirectSplit, state: 'awaiting_approval' };
+    if (durableState === 'declined') return { success: false, refundId, isDirectSplit, errorMessage: REFUND_NOT_APPROVED, state: 'declined' };
     return { success: false, refundId, isDirectSplit, errorMessage: 'The refund could not be started. Please try again.', state: durableState };
   }
   const claim = (claimResult as Array<Record<string, unknown>>)?.[0];

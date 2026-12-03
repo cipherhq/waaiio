@@ -37,7 +37,8 @@ vi.mock('@/lib/payments/refund-handler', () => ({
   dispatchApprovedRefund: vi.fn(async (id: string) => {
     st.dispatched.push(id);
     if (st.dispatchThrows) throw new Error('provider down');
-    return { success: st.dispatchState === 'success', refundId: id, state: st.dispatchState };
+    return { success: st.dispatchState === 'success', refundId: id, state: st.dispatchState,
+      ...(st.dispatchState === 'success' ? {} : { errorMessage: 'Refund outcome unknown' }) };
   }),
 }));
 vi.mock('@/lib/payouts/rebuild', () => ({ rebuildStoppedPayouts: vi.fn(async (_s: unknown, cause: unknown) => { st.rebuilt.push(cause); return []; }) }));
@@ -121,7 +122,8 @@ describe('decide a waiting refund (AT-34b)', () => {
     expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toMatchObject({ status: 200, body: { status: 'approved', state: 'pending' } });
     expect(st.mails).toEqual([]);
     st.dispatchThrows = false; st.dispatchState = 'provider_ambiguous'; st.dispatched = [];
-    expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toMatchObject({ status: 200, body: { state: 'provider_ambiguous' } });
+    // The send's message comes back so the admin screen can say why it is not finished.
+    expect(await decide({ decision: 'approve', reason: 'ok', stepUpId: STEP })).toMatchObject({ status: 200, body: { state: 'provider_ambiguous', message: 'Refund outcome unknown' } });
     expect(st.mails).toEqual([]);
   });
 

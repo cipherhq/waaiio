@@ -5074,7 +5074,7 @@ jobs:
           test -f lib/__tests__/payout-one-sum.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_one_sum_test
           npx vitest run lib/__tests__/payout-one-sum.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-one-sum.json
-          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==39||r.numPassedTests!==39||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 39 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 39 passed, 0 skipped')"
+          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 40 passed, 0 skipped')"
       - name: "Refund approval routes (refund fix PR 5a, real routes, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5087,7 +5087,7 @@ jobs:
           test -f lib/__tests__/refund-approval-routes.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_approval_routes_test
           npx vitest run lib/__tests__/refund-approval-routes.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-approval-routes.json
-          node -e "const r=require('./refund-approval-routes.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Refund approval routes: 9 passed, 0 skipped')"
+          node -e "const r=require('./refund-approval-routes.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Refund approval routes: 10 passed, 0 skipped')"
       - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
