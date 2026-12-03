@@ -202,13 +202,28 @@ describe('Finance N10: owed now from the one sum (refund fix PR 5c)', () => {
     expect(screen.getByText('Owed now (not filtered by date)').parentElement!).toHaveTextContent('152,000');
     expect(h.fetch.mock.calls.filter(([url]) => String(url).endsWith('/api/admin/payouts/owed-summary'))).toHaveLength(1);
   });
-  it('a failed summary shows a dash, never a sum of payout rows', async () => {
-    h.fetch.mockResolvedValue(new Response(JSON.stringify({ error: 'x' }), { status: 500 }));
+  it('a failed summary shows a dash and the read error, never a sum of payout rows', async () => {
+    h.fetch.mockResolvedValue(new Response(JSON.stringify({ error: 'Failed to load the owed summary' }), { status: 500 }));
     setSource('business_payouts', { data: payouts, error: null });
     setSource('businesses', { data: businesses, error: null });
     render(<Finance />);
     const card = (await screen.findByText('Owed now (not filtered by date)')).parentElement!;
     await waitFor(() => expect(card).toHaveTextContent('—'));
+    expect(await within(card).findByTestId('metric-notes')).toHaveTextContent('Failed to load the owed summary');
+  });
+  it('shops whose figures are refused are listed under N10 with N7 reason words, not counted', async () => {
+    h.fetch.mockImplementation(async (url: string) => String(url).endsWith('/api/admin/payouts/owed-summary')
+      ? new Response(JSON.stringify({ currencies: { NGN: { owed_now: 152000, owed_by_shops: 0, shops: 1 } },
+        refused: [{ business_id: 'b9', name: 'Mama Put', currency: 'NGN', reason: 'currency_review' }, { business_id: 'b8', name: 'Suya Spot', currency: null, reason: 'old_records' }] }), { status: 200 })
+      : new Response(JSON.stringify({ payouts: [], total_pages: 1 }), { status: 200 }));
+    setSource('business_payouts', { data: payouts, error: null });
+    setSource('businesses', { data: businesses, error: null });
+    render(<Finance />);
+    const card = (await screen.findByText('Owed now (not filtered by date)')).parentElement!;
+    const notes = await within(card).findByTestId('metric-notes');
+    expect(notes).toHaveTextContent('Mama Put, currency needs review');
+    expect(notes).toHaveTextContent('Suya Spot, old records need checking');
+    expect(card).toHaveTextContent('152,000');
   });
 });
 

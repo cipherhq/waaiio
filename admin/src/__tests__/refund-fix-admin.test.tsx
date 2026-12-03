@@ -11,13 +11,15 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 type Row = Record<string, unknown>;
 const m = vi.hoisted(() => ({
   fetch: vi.fn(), execute: vi.fn(), tables: {} as Record<string, Row[]>, routes: {} as Record<string, { status?: number; body: unknown }>,
-  posts: [] as { url: string; body: Row }[],
+  posts: [] as { url: string; body: Row }[], failed: new Set<string>(),
 }));
 vi.mock('@/lib/supabase', () => {
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
     for (const k of ['select', 'eq', 'in', 'order', 'not', 'limit', 'is', 'gt', 'gte', 'lte', 'update']) q[k] = () => q;
-    q.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: m.tables[table] ?? [], error: null }).then(resolve);
+    q.then = (resolve: (v: unknown) => unknown) => Promise.resolve(m.failed.has(table)
+      ? { data: null, error: { message: 'read failed' } }
+      : { data: m.tables[table] ?? [], error: null }).then(resolve);
     q.single = async () => ({ data: (m.tables[table] ?? [])[0] ?? null, error: null });
     q.maybeSingle = q.single;
     return q;
@@ -48,7 +50,7 @@ const payout = (over: Row = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  m.tables = {}; m.routes = {}; m.posts = [];
+  m.tables = {}; m.routes = {}; m.posts = []; m.failed = new Set();
   vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.spyOn(window, 'alert').mockImplementation(() => {});
   m.execute.mockImplementation(async ({ onAuthorized }: { onAuthorized: (id: string) => Promise<void> }) => onAuthorized('qa-step-up'));
@@ -109,6 +111,8 @@ describe('Admin Payouts (AT-23a, AT-35b, AT-36, AT-18b)', () => {
         { business_id: 'b1', currency: 'NGN', reason: 'below_minimum' },
         { business_id: 'b2', currency: 'NGN', reason: 'week_exists' },
         { business_id: 'b2', currency: 'USD', reason: 'currency_review' },
+        // Made, but without an active bank account: not "not made" (its row shows it).
+        { business_id: 'b3', currency: 'NGN', reason: 'no_active_bank_account' },
       ] } };
     render(<Payouts />);
     fireEvent.click(await screen.findByRole('button', { name: 'Generate Weekly Payouts' }));
@@ -120,20 +124,57 @@ describe('Admin Payouts (AT-23a, AT-35b, AT-36, AT-18b)', () => {
     expect(list).toHaveTextContent('Bole Spot, this week already has a payout');
     expect(list).toHaveTextContent('Bole Spot, currency needs review');
     expect(list).not.toHaveTextContent('[object Object]');
+    expect(list).not.toHaveTextContent('no active bank account');
+    expect(list.querySelectorAll('li')).toHaveLength(3);
+    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('Payouts not made this week: 3'));
   });
 
-  it('N18: split shops with a balance (owes / is owed); refused or even shops are not listed', async () => {
+  it('N7 "no active bank account" shows on an open payout made without one, not on a paid one', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [
+      payout({ id: 'open', payout_account_id: null }),
+      payout({ id: 'with-account' }),
+      payout({ id: 'paid', status: 'paid', payout_account_id: null }),
+    ], total_pages: 1 } };
+    render(<Payouts />);
+    await waitFor(() => expect(screen.getAllByTestId('payout-marks')).toHaveLength(1));
+    expect(screen.getByTestId('payout-marks')).toHaveTextContent('no active bank account');
+    // History lists every status: the open payout keeps its mark, the paid one has none.
+    fireEvent.click(screen.getByRole('button', { name: 'Payout History' }));
+    await waitFor(() => expect(screen.getAllByTestId('payout-marks')).toHaveLength(1));
+  });
+
+  it('N18: split shops with a balance (owes / is owed); refused shops with N7 reason words; even shops are not listed', async () => {
     m.routes['/api/admin/payouts/split-balances'] = { body: { shops: [
       { business_id: 'x', name: 'Owes Shop', currency: 'NGN', owed_now: -97000, debt: 97000 },
       { business_id: 'y', name: 'Owed Shop', currency: 'NGN', owed_now: 95400, debt: 0 },
-      { business_id: 'z', name: 'Refused Shop', currency: 'NGN', refused: 'old_records' },
+      { business_id: 'z', name: 'Refused Shop', currency: 'NGN', refused: 'currency_review' },
+      { business_id: 'e', name: 'Even Shop', currency: 'NGN', owed_now: 0, debt: 0 },
     ] } };
     render(<Payouts />);
     const list = await screen.findByTestId('split-shops');
     expect(within(list).getByText('Shops on split payments with a balance:')).toBeInTheDocument();
     expect(list.textContent).toMatch(/Owes Shop, owes NGN\s97,000/);
     expect(list.textContent).toMatch(/Owed Shop, is owed NGN\s95,400/);
-    expect(list).not.toHaveTextContent('Refused Shop');
+    expect(list).toHaveTextContent('Refused Shop, currency needs review');
+    expect(list).not.toHaveTextContent('Even Shop');
+    expect(screen.queryByTestId('split-shops-error')).toBeNull();
+  });
+
+  it('N18: a failed split read shows the read error, not an empty list', async () => {
+    m.routes['/api/admin/payouts/split-balances'] = { status: 500, body: { error: 'Failed to load split shop balances' } };
+    render(<Payouts />);
+    expect(await screen.findByTestId('split-shops-error')).toHaveTextContent('Failed to load split shop balances');
+    expect(screen.queryByTestId('split-shops')).toBeNull();
+  });
+
+  it('the reject window clears its reason when closed', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout()], total_pages: 1 } };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
+    fireEvent.change(screen.getByPlaceholderText(/Explain why/), { target: { value: 'Typed then cancelled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect((screen.getByPlaceholderText(/Explain why/) as HTMLTextAreaElement).value).toBe('');
   });
 
   it('N15: reject needs a choice; the step-up is bound to {reason, withhold} and withhold is sent', async () => {
@@ -255,6 +296,7 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     expect(screen.getByText('Reason (sent to the shop)')).toBeInTheDocument();
     const confirmDecline = screen.getAllByRole('button', { name: 'Decline' }).at(-1)! as HTMLButtonElement;
     expect(confirmDecline.disabled).toBe(true);
+    expect(screen.getByRole('textbox')).toHaveAttribute('maxLength', '500');
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '  Not a real return  ' } });
     fireEvent.click(confirmDecline);
     await waitFor(() => expect(m.posts.find(p => p.url.endsWith('/r1/decide'))).toBeTruthy());
@@ -269,6 +311,60 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     m.tables.refunds = [];
     const { container } = render(<RefundApprovalQueue canDecide />);
     await waitFor(() => expect(container.textContent).toBe(''));
+  });
+
+  const W4 = 'Your payment provider has accepted the refund. We check it every hour. The amount is kept back from your payouts until it is finished.';
+  const W5 = 'We could not confirm this refund. Please do not refund again. Our team will check it.';
+  const N1 = 'Your payment provider has confirmed the refund. We are finishing it on our side within the hour.';
+  it.each([
+    ['provider_pending', {}, W4],
+    ['provider_ambiguous', {}, W5],
+    ['provider_success_unfinalized', {}, N1],
+    ['failed', { message: 'Card issuer refused the refund' }, 'Card issuer refused the refund'],
+    ['pending', {}, 'pending'],
+  ] as [string, Row, string][])('approve answered %s: says what happened and keeps it on screen after the reload', async (state, extra, words) => {
+    m.routes['/decide'] = { body: { success: true, status: 'approved', owing_now: 97000, state, ...extra } };
+    render(<RefundApprovalQueue canDecide />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
+    const notice = await screen.findByTestId('refund-approval-notices');
+    expect(notice).toHaveTextContent(`Mama Put, NGN 100,000: ${words}`);
+    // The reload after the decision does not clear it; only Dismiss does.
+    await waitFor(() => expect(m.posts.filter(p => p.url.endsWith('/r1/decide'))).toHaveLength(1));
+    expect(screen.getByTestId('refund-approval-notices')).toBeInTheDocument();
+    fireEvent.click(within(notice).getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('refund-approval-notices')).toBeNull();
+  });
+
+  it('approve answered success: no note', async () => {
+    render(<RefundApprovalQueue canDecide />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
+    await waitFor(() => expect(m.posts.find(p => p.url.endsWith('/r1/decide'))).toBeTruthy());
+    expect(screen.queryByTestId('refund-approval-notices')).toBeNull();
+  });
+
+  it('a refused decision shows the server error', async () => {
+    m.routes['/decide'] = { status: 409, body: { error: 'Cannot approve this refund: not_waiting', code: 'refund_not_waiting' } };
+    render(<RefundApprovalQueue canDecide />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot approve this refund: not_waiting');
+  });
+
+  it('the payment currency cannot be read: the read error shows, no assumed currency, "—" and Approve disabled', async () => {
+    m.failed.add('payments');
+    render(<RefundApprovalQueue canDecide />);
+    const row = await screen.findByTestId('refund-approval-row');
+    expect(screen.getByRole('alert')).toHaveTextContent('Refunds waiting for approval could not be read.');
+    expect(row.textContent?.replace(/\s/g, ' ')).toContain('Refunds waiting for approval: Mama Put, —, would leave the shop owing —.');
+    expect(row.textContent).not.toContain('NGN');
+    expect((within(row).getByRole('button', { name: 'Approve refund' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(m.fetch.mock.calls.some(([u]) => String(u).includes('/payouts/figures'))).toBe(false);
+  });
+
+  it('the shop names cannot be read: the read error shows', async () => {
+    m.failed.add('businesses');
+    render(<RefundApprovalQueue canDecide />);
+    await screen.findByTestId('refund-approval-row');
+    expect(screen.getByRole('alert')).toHaveTextContent('Refunds waiting for approval could not be read.');
   });
 
   it('N37: "Approved by {admin} on {date}" on a payment with an approved refund', async () => {

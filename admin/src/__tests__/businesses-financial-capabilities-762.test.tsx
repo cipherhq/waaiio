@@ -9,7 +9,7 @@ const f = vi.hoisted(() => ({
   token: 'synthetic-token' as string | null, role: 'admin',
   payments: [] as Row[], fees: [] as Row[], payouts: [] as Row[],
   // Refund fix PR 5c: owed now from the one sum (admin figures route) and open payouts.
-  owedNow: 152 as number | null, openPayouts: [] as Row[],
+  owedNow: 152 as number | null, openPayouts: [] as Row[], owedBy: {} as Record<string, number | null>, figureCalls: [] as string[],
   failTable: '', financialWait: null as Promise<Result> | null,
   fetch: vi.fn(), queries: [] as Array<{ table: string; columns: string; filters: Array<[string, unknown]> }>,
   stepUp: vi.fn(),
@@ -63,9 +63,13 @@ vi.mock('@/lib/auditLog', () => ({ logAudit: vi.fn() }));
 // Keep the independent owner-email read out of the capability request queue.
 vi.mock('@/lib/adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/adminApi')>(),
-  adminApiGet: async (path: string) => path.startsWith('/api/admin/payouts/figures')
-    ? new Response(JSON.stringify(f.owedNow === null ? { figures: { refused: 'old_records' } } : { figures: { owed_now: f.owedNow } }), { status: 200 })
-    : new Response(JSON.stringify({ businessId: path.split('/')[4], ownerEmail: null }), { status: 200 }),
+  adminApiGet: async (path: string) => {
+    if (!path.startsWith('/api/admin/payouts/figures')) return new Response(JSON.stringify({ businessId: path.split('/')[4], ownerEmail: null }), { status: 200 });
+    const currency = new URL(path, 'https://x.invalid').searchParams.get('currency') || '';
+    f.figureCalls.push(currency);
+    const owed = currency in f.owedBy ? f.owedBy[currency] : f.owedNow;
+    return new Response(JSON.stringify(owed === null ? { figures: { refused: 'old_records' } } : { figures: { owed_now: owed } }), { status: 200 });
+  },
 }));
 vi.mock('@/lib/verification', () => ({ getCurrencyCode: () => 'NGN' }));
 vi.mock('@/lib/formatters', () => ({
@@ -103,7 +107,8 @@ beforeEach(() => {
   f.fees = [{ fee_total: 10, gateway_fee: 3, refunded_at: null }, { fee_total: 0, gateway_fee: 7, refunded_at: 'date' }];
   f.payouts = [{ status: 'paid', net_amount: 40 }, { status: 'processing', net_amount: 30 }, { status: 'pending', net_amount: 999 }];
   f.queries.length = 0; f.fetch.mockReset(); f.stepUp.mockReset();
-  f.owedNow = 152; f.openPayouts = [{ status: 'pending', net_amount: 999, currency: 'NGN' }, { status: 'held', net_amount: 1, currency: 'USD' }];
+  f.owedNow = 152; f.owedBy = {}; f.figureCalls = [];
+  f.openPayouts = [{ status: 'pending', net_amount: 999, currency: 'NGN' }];
   f.fetch.mockImplementation(async () => stateResponse());
   vi.stubGlobal('fetch', f.fetch);
   vi.stubGlobal('alert', vi.fn());
@@ -119,12 +124,33 @@ describe('actual Businesses financial summary', () => {
     expect(card('Platform Fees')).toHaveTextContent('M 10');
     expect(card('Gateway Fees')).toHaveTextContent('M 3');
     expect(card('Paid payouts')).toHaveTextContent('M 40');
-    // Open payouts in the home currency only.
     expect(screen.getByText('Waiting in payouts: M 999')).toBeInTheDocument();
+    expect(f.figureCalls).toEqual(['NGN']);
     expect(screen.getByText('Processing reservations: M 30')).toBeInTheDocument();
     expect(screen.queryByText(/Net retained|Accounting remainder|not the available-to-withdraw balance/)).not.toBeInTheDocument();
     expect(f.queries.filter(q => q.table === 'payments')).toHaveLength(1);
     expect(f.queries.find(q => q.table === 'payments')?.filters).toContainEqual(['status', ['success', 'refunded']]);
+  });
+  it('a line per currency: home first, then each currency with Waaiio-held sales or open payouts; sales paid straight to the shop add none', async () => {
+    f.payments = [
+      { id: 'pay-gh', status: 'success', amount: 10, refund_amount: 0, currency: 'GHS' },
+      { id: 'pay-direct', status: 'success', amount: 10, refund_amount: 0, currency: 'KES' },
+    ];
+    f.fees = [
+      { fee_total: 1, gateway_fee: 0, refunded_at: null, payment_id: 'pay-gh', is_direct_transfer: false },
+      { fee_total: 1, gateway_fee: 0, refunded_at: null, payment_id: 'pay-direct', is_direct_transfer: true },
+    ];
+    f.openPayouts = [{ status: 'pending', net_amount: 999, currency: 'NGN' }, { status: 'held', net_amount: 7, currency: 'USD' }];
+    f.owedBy = { NGN: 152, GHS: 12, USD: null };
+    render(<Businesses />); await open();
+    await waitFor(() => expect(screen.getAllByTestId('owed-line')).toHaveLength(3));
+    expect(f.figureCalls).toEqual(['NGN', 'GHS', 'USD']);
+    const lines = screen.getAllByTestId('owed-line').map(l => l.textContent?.replace(/\s+/g, ' ').trim());
+    expect(lines).toEqual([
+      'Owed now: M 152Waiting in payouts: M 999',
+      'Owed now: M 12Waiting in payouts: M 0',
+      'Owed now: —Waiting in payouts: M 7',
+    ]);
   });
   it('owed now is whatever the one sum says, never worked out from the collection rows', async () => {
     f.payments = [{ status: 'refunded', amount: 50, refund_amount: 50 }]; f.fees = []; f.payouts = []; f.owedNow = 0; f.openPayouts = [];

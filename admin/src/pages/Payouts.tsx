@@ -115,6 +115,7 @@ export default function Payouts() {
   const [attention, setAttention] = useState<AttentionEntry[]>([]);
   const [attentionNames, setAttentionNames] = useState<Record<string, string>>({});
   const [splitShops, setSplitShops] = useState<SplitShop[]>([]);
+  const [splitError, setSplitError] = useState('');
 
   // Payout account details for approve modal
   const [approveAccountInfo, setApproveAccountInfo] = useState<{
@@ -174,9 +175,14 @@ export default function Payouts() {
       const splitRes = await fetch(`${apiUrl}/api/admin/payouts/split-balances`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       }).catch(() => null);
-      if (splitRes && splitRes.ok) {
-        const splitData = await splitRes.json().catch(() => ({}));
-        setSplitShops(Array.isArray(splitData.shops) ? splitData.shops : []);
+      const splitData = splitRes ? await splitRes.json().catch(() => ({})) : {};
+      if (splitRes && splitRes.ok && Array.isArray(splitData.shops)) {
+        setSplitShops(splitData.shops);
+        setSplitError('');
+      } else {
+        // A failed read is said, not shown as "no shops".
+        setSplitShops([]);
+        setSplitError(typeof splitData.error === 'string' && splitData.error ? splitData.error : 'Failed to load split shop balances');
       }
     } catch (error) {
       console.warn('Failed to load payouts:', error);
@@ -529,6 +535,13 @@ export default function Payouts() {
     }
   }
 
+  // W15 marks, plus N7 "no active bank account" on an open payout made without one.
+  function rowMarks(p: PayoutRecord): string[] {
+    const marks = payoutMarks(p);
+    if (!p.payout_account_id && ['pending', 'approved', 'held'].includes(p.status)) marks.push(w17Reason('no_active_bank_account'));
+    return marks;
+  }
+
   // Shop names for the W17 list: from the payouts loaded, else read once.
   async function nameShops(entries: AttentionEntry[]) {
     const names: Record<string, string> = {};
@@ -571,14 +584,19 @@ export default function Payouts() {
           return;
         }
 
+        // W17: a payout made without an active bank account is not "not made"; its row shows it.
+        const listed: AttentionEntry[] = Array.isArray(data.needs_attention)
+          ? data.needs_attention.filter((e: unknown): e is AttentionEntry => !!e && typeof e === 'object'
+            && typeof (e as AttentionEntry).reason === 'string' && (e as AttentionEntry).reason !== 'no_active_bank_account')
+          : [];
+
         const msg = [
           data.error || data.message || null,
           `Created: ${data.created} payout(s)`,
           data.held ? `Held: ${data.held} (flagged for review)` : null,
           data.failed ? `Failed: ${data.failed} payout(s)` : null,
           data.skipped ? `Skipped: ${data.skipped}` : null,
-          Array.isArray(data.needs_attention) && data.needs_attention.length > 0
-            ? `Payouts not made this week: ${data.needs_attention.length}` : null,
+          listed.length > 0 ? `Payouts not made this week: ${listed.length}` : null,
           data.period ? `Period: ${data.period.start} to ${data.period.end}` : null,
           // #796: businesses in different local weeks return `periods` instead of `period`
           Array.isArray(data.periods) && data.periods.length > 0
@@ -586,9 +604,6 @@ export default function Payouts() {
         ].filter(Boolean).join('\n');
         alert(msg);
 
-        const listed: AttentionEntry[] = Array.isArray(data.needs_attention)
-          ? data.needs_attention.filter((e: unknown): e is AttentionEntry => !!e && typeof e === 'object' && typeof (e as AttentionEntry).reason === 'string')
-          : [];
         setAttention(listed);
         await nameShops(listed);
         await loadData();
@@ -704,16 +719,21 @@ export default function Payouts() {
         </div>
       )}
 
-      {/* N18: split shops with a balance of Waaiio-held money */}
-      {splitShops.some(s => !s.refused && ((s.debt ?? 0) > 0 || (s.owed_now ?? 0) > 0)) && (
+      {/* N18: split shops with a balance of Waaiio-held money; refused shops with N7's reason words */}
+      {splitError && (
+        <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" data-testid="split-shops-error">{splitError}</p>
+      )}
+      {splitShops.some(s => s.refused || (s.debt ?? 0) > 0 || (s.owed_now ?? 0) > 0) && (
         <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900" data-testid="split-shops">
           <p className="font-semibold">Shops on split payments with a balance:</p>
           <ul className="mt-1 list-disc pl-5">
-            {splitShops.filter(s => !s.refused && ((s.debt ?? 0) > 0 || (s.owed_now ?? 0) > 0)).map((s, i) => (
+            {splitShops.filter(s => s.refused || (s.debt ?? 0) > 0 || (s.owed_now ?? 0) > 0).map((s, i) => (
               <li key={i}>
-                {s.name}, {(s.debt ?? 0) > 0
-                  ? `owes ${formatMoney(s.debt ?? 0, undefined, s.currency)}`
-                  : `is owed ${formatMoney(s.owed_now ?? 0, undefined, s.currency)}`}
+                {s.name}, {s.refused
+                  ? w17Reason(s.refused)
+                  : (s.debt ?? 0) > 0
+                    ? `owes ${formatMoney(s.debt ?? 0, undefined, s.currency)}`
+                    : `is owed ${formatMoney(s.owed_now ?? 0, undefined, s.currency)}`}
               </li>
             ))}
           </ul>
@@ -828,9 +848,9 @@ export default function Payouts() {
                       {p.status}
                     </span>
                     {/* W15 marks, on every tab */}
-                    {payoutMarks(p).length > 0 && (
+                    {rowMarks(p).length > 0 && (
                       <div className="mt-1 flex flex-wrap gap-1" data-testid="payout-marks">
-                        {payoutMarks(p).map(m => (
+                        {rowMarks(p).map(m => (
                           <span key={m} className="inline-flex items-center rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-xs text-gray-600">{m}</span>
                         ))}
                       </div>
@@ -1039,7 +1059,7 @@ export default function Payouts() {
                 {rejecting ? 'Rejecting...' : 'Reject Payout'}
               </button>
               <button
-                onClick={() => { setRejectTarget(null); setRejectWithhold(null); }}
+                onClick={() => { setRejectTarget(null); setRejectWithhold(null); setRejectReason(''); }}
                 className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
               >
                 Cancel

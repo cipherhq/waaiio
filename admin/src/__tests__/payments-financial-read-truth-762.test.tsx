@@ -69,7 +69,7 @@ beforeEach(() => {
   h.fetch.mockImplementation(async (url: string) => {
     if (url.endsWith('/step-up/prepare')) return response({ stepUpId: 'synthetic-step-up', factorId: 'synthetic-factor', challengeId: 'synthetic-challenge' });
     if (url.endsWith('/step-up/verify')) return response({ session: { access_token: 'synthetic-after-mfa', refresh_token: 'synthetic-refresh' } });
-    if (url.endsWith('/payments/refund')) return response({ refundId: 'synthetic-refund' });
+    if (url.endsWith('/payments/refund')) return response({ refundId: 'synthetic-refund', state: 'success' });
     throw new Error('Unexpected synthetic endpoint: ' + url);
   });
   vi.stubGlobal('fetch', h.fetch);
@@ -191,6 +191,60 @@ describe('#762 mounted Payments read truth', () => {
     const sent = calls('/payments/refund')[0][1];
     expect(sent.headers.Authorization).toBe('Bearer synthetic-after-mfa');
     expect(JSON.parse(sent.body)).toEqual({ paymentId: original.id, businessId: 'ordinary', amount: 25, reason: 'Synthetic reason', stepUpId: 'synthetic-step-up' });
+  });
+  // Refund fix PR 5c: only a finished refund (state "success") is a success. A refund waiting
+  // for Waaiio's approval (409 from PR 5a, or a 200) shows N22; one the provider has not
+  // finished shows W4, W5 or N1. None marks a customer request approved or writes an audit.
+  const W4 = 'Your payment provider has accepted the refund. We check it every hour. The amount is kept back from your payouts until it is finished.';
+  const W5 = 'We could not confirm this refund. Please do not refund again. Our team will check it.';
+  const N1 = 'Your payment provider has confirmed the refund. We are finishing it on our side within the hour.';
+  const NOT_FINISHED: [string, number, Record<string, unknown>, string][] = [
+    ['waiting for approval (409)', 409, { error: 'Waiting for approval', code: 'refund_waiting_for_approval', state: 'awaiting_approval' }, 'Waiting for approval'],
+    ['waiting for approval (200)', 200, { success: true, state: 'awaiting_approval', refundId: 'r1' }, 'Waiting for approval'],
+    ['provider_pending (400)', 400, { error: 'Refund pending', state: 'provider_pending' }, W4],
+    ['provider_pending (200)', 200, { refundId: 'r1', state: 'provider_pending' }, W4],
+    ['provider_ambiguous (400)', 400, { error: 'Unknown', state: 'provider_ambiguous' }, W5],
+    ['provider_success_unfinalized (400)', 400, { error: 'Not finalized', state: 'provider_success_unfinalized' }, N1],
+    ['provider_success_unfinalized (200)', 200, { refundId: 'r1', state: 'provider_success_unfinalized' }, N1],
+  ];
+  const answer = (status: number, body: Record<string, unknown>) => {
+    const inner = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init?: unknown) => url.endsWith('/payments/refund')
+      ? new Response(JSON.stringify(body), { status })
+      : inner(url, init));
+  };
+  it.each(NOT_FINISHED)('Approve & Refund, %s: shows the words, the request stays pending, no audit', async (_name, status, body, words) => {
+    answer(status, body);
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(words));
+    expect(updates).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+  it.each(NOT_FINISHED)('detail refund form, %s: shows the words, no success, no request approved, no audit', async (_name, status, body, words) => {
+    answer(status, body);
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByText('Synthetic Store').closest('tr')!);
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Refund' }));
+    fireEvent.change(await screen.findByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    expect(await screen.findByTestId('refund-state-note')).toHaveTextContent(words);
+    expect(screen.queryByText('Refund processed successfully')).not.toBeInTheDocument();
+    expect(updates).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
+  });
+  it('a 200 without state "success" is not a success: the server error shows, nothing is approved', async () => {
+    answer(200, { refundId: 'r1' });
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Refund failed'));
+    expect(updates).toEqual([]);
+    expect(h.audit).not.toHaveBeenCalled();
   });
 });
 
@@ -343,7 +397,7 @@ describe('#779 retire authorization when its financial request dispatches', () =
       h.fetch.mockImplementation(async (url: string, init: RequestInit) => {
         if (url.endsWith('/payments/refund')) {
           rows('payments', [{ ...original, status: 'refunded', refund_amount: 25 }]);
-          return pollDuringRequest ? completion : response({ refundId: 'synthetic-refund' });
+          return pollDuringRequest ? completion : response({ refundId: 'synthetic-refund', state: 'success' });
         }
         return normalFetch(url, init);
       });
@@ -373,7 +427,7 @@ describe('#779 retire authorization when its financial request dispatches', () =
         await refresh();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(document.body).not.toHaveTextContent('Restart the refund authorization');
-        await act(async () => { release(response({ refundId: 'synthetic-refund' })); await completion; });
+        await act(async () => { release(response({ refundId: 'synthetic-refund', state: 'success' })); await completion; });
       }
       if (kind === 'request') await waitFor(() => expect(updates).toEqual(['refund_requests']));
       else await screen.findByText('Refund processed successfully');

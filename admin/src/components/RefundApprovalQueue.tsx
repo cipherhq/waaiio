@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
-import { btrimSpaces } from '@/lib/payoutWords';
+import { btrimSpaces, REFUND_STATE_WORDS } from '@/lib/payoutWords';
 
 /**
  * Refunds waiting for Waaiio's approval (refund fix PR 5c; approved words N29,
@@ -21,10 +21,12 @@ export const APPROVE_AUDIT_REASON = 'Approved in Admin, Payments';
 
 interface Waiting {
   id: string; amount: number; business_id: string; payment_id: string; created_at: string;
-  shop: string; currency: string; owing: number | null;
+  /** null when the payment's currency could not be read: the row shows "—" and cannot be approved. */
+  shop: string; currency: string | null; owing: number | null;
 }
 
-function money(amount: number, currency: string): string {
+function money(amount: number, currency: string | null): string {
+  if (!currency) return '—';
   try {
     const digits = Number.isInteger(amount) ? 0 : 2;
     return new Intl.NumberFormat('en', { style: 'currency', currency, currencyDisplay: 'code', minimumFractionDigits: digits, maximumFractionDigits: digits }).format(amount);
@@ -36,6 +38,8 @@ function money(amount: number, currency: string): string {
 export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
   const [rows, setRows] = useState<Waiting[]>([]);
   const [error, setError] = useState('');
+  // What happened to an approved refund that was not finished (kept on screen until dismissed).
+  const [notices, setNotices] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
   const [declineReason, setDeclineReason] = useState('');
@@ -51,10 +55,12 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
     if (refunds.length === 0) { setRows([]); return; }
     const shopIds = [...new Set(refunds.map(r => r.business_id as string))];
     const paymentIds = [...new Set(refunds.map(r => r.payment_id as string))];
-    const [{ data: shops }, { data: payments }] = await Promise.all([
+    const [{ data: shops, error: shopsError }, { data: payments, error: paymentsError }] = await Promise.all([
       adminDb.from('businesses').select('id, name').in('id', shopIds),
       adminDb.from('payments').select('id, currency').in('id', paymentIds),
     ]);
+    // A failed read is said, not filled with a default (no assumed currency).
+    if (shopsError || paymentsError) setError('Refunds waiting for approval could not be read.');
     const names = new Map((shops || []).map((b: { id: string; name: string }) => [b.id, b.name]));
     const currencies = new Map((payments || []).map((p: { id: string; currency: string }) => [p.id, p.currency]));
 
@@ -80,8 +86,8 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
 
     const out: Waiting[] = [];
     for (const r of refunds as { id: string; amount: number; business_id: string; payment_id: string; created_at: string }[]) {
-      const currency = currencies.get(r.payment_id) || 'NGN';
-      out.push({ ...r, amount: Number(r.amount), shop: names.get(r.business_id) || r.business_id, currency, owing: await owing(r.business_id, currency) });
+      const currency = currencies.get(r.payment_id) || null;
+      out.push({ ...r, amount: Number(r.amount), shop: names.get(r.business_id) || r.business_id, currency, owing: currency ? await owing(r.business_id, currency) : null });
     }
     setRows(out);
   }
@@ -107,6 +113,12 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { setError(data.error || 'The decision was not recorded'); return; }
         setDeclining(null); setDeclineReason('');
+        // Approved but not finished: say what happened (W4, W5, N1), or the server's reason
+        // for a refund that failed or is not sent yet. It stays approved; the note stays on screen.
+        if (decision === 'approve' && typeof data.state === 'string' && data.state !== 'success') {
+          const text = REFUND_STATE_WORDS[data.state] || (typeof data.message === 'string' && data.message) || data.state;
+          setNotices(n => [...n, `${row.shop}, ${money(row.amount, row.currency)}: ${text}`]);
+        }
         await load();
       };
       callbackRef.current = onAuthorized;
@@ -127,7 +139,7 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
     }
   }
 
-  if (rows.length === 0 && !error) return null;
+  if (rows.length === 0 && !error && notices.length === 0) return null;
 
   return (
     <div className="mt-4 rounded-xl border border-purple-200 bg-purple-50 p-4" data-testid="refund-approval-queue">
@@ -135,6 +147,12 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
       <h3 className="text-sm font-semibold text-purple-900">Refunds waiting for Waaiio&apos;s approval</h3>
       <p className="mt-0.5 text-xs text-purple-800">Refunds a shop made that would leave it owing money. Not customer requests.</p>
       {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+      {notices.length > 0 && (
+        <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800" data-testid="refund-approval-notices">
+          {notices.map((n, i) => <p key={i}>{n}</p>)}
+          <button onClick={() => setNotices([])} className="mt-1 font-medium underline">Dismiss</button>
+        </div>
+      )}
       <div className="mt-3 space-y-2">
         {rows.map(row => (
           <div key={row.id} className="rounded-lg bg-white px-3 py-2 text-sm" data-testid="refund-approval-row">
@@ -148,7 +166,7 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
               </div>
               {canDecide && (
                 <div className="flex shrink-0 gap-2">
-                  <button disabled={busy === row.id} onClick={() => decide(row, 'approve')}
+                  <button disabled={busy === row.id || !row.currency} onClick={() => decide(row, 'approve')}
                     className="rounded-lg bg-green-100 px-3 py-1.5 text-xs font-medium text-green-700 hover:bg-green-200 disabled:opacity-50">
                     Approve refund
                   </button>
@@ -164,7 +182,7 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
                 <label className="flex-1 text-xs text-gray-700">
                   {/* N33 (approved words) */}
                   Reason (sent to the shop)
-                  <input value={declineReason} onChange={e => setDeclineReason(e.target.value)}
+                  <input value={declineReason} onChange={e => setDeclineReason(e.target.value)} maxLength={500}
                     className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm" />
                 </label>
                 <button disabled={!declineReason.trim() || busy === row.id} onClick={() => decide(row, 'decline')}

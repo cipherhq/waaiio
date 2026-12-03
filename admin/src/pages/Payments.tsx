@@ -14,13 +14,7 @@ import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { RefundApprovalQueue, RefundApprovalNote } from '@/components/RefundApprovalQueue';
-
-/** W4, W5 and N1 (approved words): a refund the provider has not finished, or not yet recorded here. */
-const REFUND_STATE_WORDS: Record<string, string> = {
-  provider_pending: 'Your payment provider has accepted the refund. We check it every hour. The amount is kept back from your payouts until it is finished.',
-  provider_ambiguous: 'We could not confirm this refund. Please do not refund again. Our team will check it.',
-  provider_success_unfinalized: 'Your payment provider has confirmed the refund. We are finishing it on our side within the hour.',
-};
+import { refundOutcome } from '@/lib/payoutWords';
 
 // Categories handled by the Giving page — excluded here
 const GIVING_CATEGORIES = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
@@ -334,14 +328,17 @@ export default function Payments() {
 
         const data = await res.json();
 
-        if (!res.ok) {
-          // Not finished at the provider, or not yet recorded here: say so, not "failed".
-          if (typeof data.state === 'string' && REFUND_STATE_WORDS[data.state]) {
-            setRefundStateNote(REFUND_STATE_WORDS[data.state]);
-            loadData();
-            return;
-          }
-          setRefundError(data.error || 'Refund failed');
+        // Only a finished refund is a success. Waiting for approval (N22) or not
+        // finished at the provider (W4, W5, N1) is a note: the request stays pending
+        // and no audit entry is written.
+        const outcome = refundOutcome(res.ok, data);
+        if (outcome.kind === 'note') {
+          setRefundStateNote(outcome.text);
+          loadData();
+          return;
+        }
+        if (outcome.kind === 'error') {
+          setRefundError(outcome.text);
           return;
         }
 
@@ -483,7 +480,9 @@ export default function Payments() {
                             body: JSON.stringify({ paymentId, businessId, amount, reason, stepUpId }),
                           });
                           const data = await res.json();
-                          if (!res.ok) { alert(data.error || 'Refund failed'); return; }
+                          // Only a finished refund approves the request (N22, W4, W5, N1 leave it pending, no audit).
+                          const outcome = refundOutcome(res.ok, data);
+                          if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note') await loadData(); return; }
                           // Mark request as approved
                           await adminDb.from('refund_requests').update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: session?.session?.user?.id }).eq('id', reqId);
                           await logAudit({ action: 'approve_refund_request', entity_type: 'refund_request', entity_id: reqId, details: { payment_id: paymentId, amount } });

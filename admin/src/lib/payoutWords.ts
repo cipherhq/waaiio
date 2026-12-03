@@ -55,3 +55,30 @@ export function payoutMarks(p: MarkedPayout): string[] {
 export function btrimSpaces(value: string): string {
   return value.replace(/^ +| +$/g, '');
 }
+
+/** W4, W5, N1 (approved words): a refund the provider has not finished, or not yet recorded here. */
+export const REFUND_STATE_WORDS: Record<string, string> = {
+  provider_pending: 'Your payment provider has accepted the refund. We check it every hour. The amount is kept back from your payouts until it is finished.',
+  provider_ambiguous: 'We could not confirm this refund. Please do not refund again. Our team will check it.',
+  provider_success_unfinalized: 'Your payment provider has confirmed the refund. We are finishing it on our side within the hour.',
+};
+
+/** N22 (approved words). */
+export const WAITING_FOR_APPROVAL = 'Waiting for approval';
+
+export type RefundOutcome = { kind: 'success' } | { kind: 'note'; text: string } | { kind: 'error'; text: string };
+
+/**
+ * What a refund answer means for the admin screen (refund fix PR 5c): only a
+ * finished refund (state "success") is a success; a refund waiting for approval
+ * (N22) or not finished at the provider (W4, W5, N1) is a note; anything else is
+ * an error with the server's words. Only a success may mark a request approved.
+ */
+export function refundOutcome(ok: boolean, data: { state?: unknown; code?: unknown; error?: unknown }): RefundOutcome {
+  const state = typeof data.state === 'string' ? data.state : '';
+  if (ok && state === 'success') return { kind: 'success' };
+  if (state === 'awaiting_approval' || data.code === 'refund_waiting_for_approval') return { kind: 'note', text: WAITING_FOR_APPROVAL };
+  if (REFUND_STATE_WORDS[state]) return { kind: 'note', text: REFUND_STATE_WORDS[state] };
+  return { kind: 'error', text: typeof data.error === 'string' && data.error ? data.error : 'Refund failed' };
+}
+

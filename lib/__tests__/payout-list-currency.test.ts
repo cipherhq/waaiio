@@ -37,6 +37,9 @@ describe('payout list authoritative currency and safe projection', () => {
       { ...base, id: 'rebuilt', status: 'held', hold_reason: 'first_payout_new_sum' },
       { ...base, id: 'other-week', status: 'pending', period_start: '2026-11-09', period_end: '2026-11-15' },
       { ...base, id: 'other-currency', status: 'pending', currency: 'USD' },
+      // Same shop, currency and dates but not a live replacement: rejected, or withheld.
+      { ...base, id: 'rejected-same-week', status: 'rejected', rejected_reason: 'x' },
+      { ...base, id: 'withheld-same-week', status: 'held', withheld_at: '2026-11-10T10:00:00Z' },
     ];
     const body = await (await GET(new NextRequest('https://fixture.invalid/api/admin/payouts'))).json();
     const by = Object.fromEntries(body.payouts.map((p: any) => [p.id, { stopped: p.stopped, replaces: p.replaces_stopped, hold: p.hold_reason }]));
@@ -45,6 +48,8 @@ describe('payout list authoritative currency and safe projection', () => {
       rebuilt: { stopped: false, replaces: true, hold: 'first_payout_new_sum' },
       'other-week': { stopped: false, replaces: false, hold: null },
       'other-currency': { stopped: false, replaces: false, hold: null },
+      'rejected-same-week': { stopped: false, replaces: false, hold: null },
+      'withheld-same-week': { stopped: false, replaces: false, hold: null },
     });
   });
 });

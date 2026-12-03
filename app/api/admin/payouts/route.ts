@@ -106,7 +106,9 @@ export async function GET(request: NextRequest) {
       updated_at: p.updated_at,
       hold_reason: p.hold_reason ?? null,
       stopped: !!(p.stopped_by_refund_id || p.stopped_by_outside_event_id),
+      // Only a live replacement: not itself stopped, rejected or withheld.
       replaces_stopped: !(p.stopped_by_refund_id || p.stopped_by_outside_event_id)
+        && p.status !== 'rejected' && !p.withheld_at
         && stoppedKeys.has(`${p.business_id}|${p.currency}|${p.period_start}|${p.period_end}`),
       withheld_at: p.withheld_at ?? null,
       released_at: p.released_at ?? null,
