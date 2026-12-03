@@ -38,6 +38,8 @@ const M570 = readFileSync('supabase/migrations/570_refund_settlement_line.sql', 
 const M573 = readFileSync('supabase/migrations/573_refund_approval_withheld_write_offs.sql', 'utf8');
 // M579 restates M573's create_payout (minimum); M573's pin then refuses to run again over it (never a downgrade).
 const M579 = readFileSync('supabase/migrations/579_payout_create_minimum.sql', 'utf8');
+// M580 restates M573's fee_only_allowance and claim_email_mark (pinned); it runs last again here.
+const M580 = readFileSync('supabase/migrations/580_refund_emails_and_preview.sql', 'utf8');
 // M573's own create_payout definition, to put the database back to M573's state inside a rolled-back re-run.
 const CREATE_PAYOUT_573 = (() => {
   const start = M573.indexOf('CREATE OR REPLACE FUNCTION private.create_payout(p jsonb)');
@@ -164,16 +166,20 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, and M579)', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579 and M580)', () => {
     const before = psql(SNAPSHOT);
     const payoutBefore = psql(`SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure;`);
-    // From M573's state (its create_payout, as before M579): M570, M573 and M579 again change nothing.
-    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${M570}\n${M573}\n${M579}\n${SNAPSHOT}
+    // From M573's state (its create_payout, as before M579): M570, M573, M579 and M580 again change nothing.
+    // M573's state also means its own 4-argument mark claim (M580 replaces it with a 5-argument one).
+    const CLAIM_573 = 'DROP FUNCTION public.svc_claim_email_mark(text,uuid,uuid,text,uuid); DROP FUNCTION private.claim_email_mark(text,uuid,uuid,text,uuid);';
+    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${SNAPSHOT}
       SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure; ROLLBACK;`).split('\n').filter(Boolean);
     expect(JSON.parse(out.at(-2)!)).toEqual(JSON.parse(before));
     expect(out.at(-1)).toBe(payoutBefore);
     const again = psql(`BEGIN; ${M579}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
     expect(JSON.parse(again!)).toEqual(JSON.parse(before));
+    const again580 = psql(`BEGIN; ${M580}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    expect(JSON.parse(again580!)).toEqual(JSON.parse(before));
     // M573 alone over M579 refuses (its pin), so it can never undo the minimum.
     expect(psqlError(`BEGIN; ${M573}\n ROLLBACK;`)).toContain('M573: private.create_payout(jsonb) source drift');
   });

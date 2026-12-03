@@ -5,6 +5,12 @@ import { POST as confirm } from '@/app/api/admin/payouts/[id]/confirm-settlement
 import { POST as force } from '@/app/api/admin/payouts/[id]/force-settle/route';
 import { POST as generate } from '@/app/api/admin/payouts/generate/route';
 import { GET as cron } from '@/app/api/cron/auto-payout/route';
+// Refund fix PR 6a: the weekly job's switch-on emails read every shop's figures; they are
+// tested in refund-fix-emails(.pg).test.ts. Here only payout creation is counted.
+vi.mock('@/lib/payouts/refund-emails', async (orig) => ({
+  ...(await orig() as object),
+  sendSwitchOnEmails: async () => ({ sent: 0, skipped: 0, failed: 0 }),
+}));
 
 const f = vi.hoisted(() => ({ hold: vi.fn(), consume: vi.fn(), audit: vi.fn(), provider: vi.fn(), writes: vi.fn(), rpc: vi.fn(), taxReads: vi.fn(), figures: vi.fn(), reads: [] as string[], mode: 'single', seedRelease: false, holdReason: null as string | null }));
 vi.mock('@/lib/payouts/accounting-hold', () => ({ getMerchantAccountingHold: f.hold }));

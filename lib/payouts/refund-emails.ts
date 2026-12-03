@@ -1,0 +1,190 @@
+/**
+ * Shop-owner emails about refunds and payouts (refund fix PR 6a; approved
+ * words W10, W13, N32, N36).
+ *
+ * - W13 / N32: once per refund that created or deepened a debt, as soon as the
+ *   provider has accepted it (F62). The database decides which one
+ *   (svc_refund_debt_email): W13 when the refunded sale had been paid out, N32
+ *   when the whole debt is fee-only; otherwise none.
+ * - W10: once per payout a refund stopped, after the rebuild, only when the
+ *   refund went through (a declined or failed refund made no refund).
+ * - Switch-on: the first weekly run with payouts on sends at most one email per
+ *   owing shop and currency (W13, N32 or N36) for the refunds made while
+ *   payouts were off (svc_switch_on_email counts only refunds with no mark).
+ *
+ * Each email claims its mark first (svc_claim_email_mark, F63), is sent once,
+ * then the mark is stamped, so two workers never both send. Nothing is sent or
+ * claimed while ENABLE_PAYOUTS is not 'true' (B20), and never to a shop on
+ * split payments (F66). These functions never throw: a refund or a payout run
+ * never fails because of an email.
+ */
+import * as Sentry from '@sentry/nextjs';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { sendEmail } from '@/lib/email/client';
+import { wrap, p, esc } from '@/lib/email/templates';
+import { formatCurrencyCode } from '@/lib/constants';
+import { logger } from '@/lib/logger';
+import { shopFigures } from '@/lib/payouts/shop-figures';
+import type { RebuildOutcome } from '@/lib/payouts/rebuild';
+
+export type EmailResult = 'sent' | 'skipped' | 'off' | 'failed';
+
+export function payoutsOn(): boolean {
+  return process.env.ENABLE_PAYOUTS === 'true';
+}
+
+type Shop = { name: string; owner_id: string | null; payout_mode: string | null };
+
+async function shopContact(service: SupabaseClient, businessId: string): Promise<{ shop: Shop; email: string } | null> {
+  const { data: shop, error } = await service.from('businesses').select('name, owner_id, payout_mode').eq('id', businessId).single();
+  if (error || !shop) throw new Error(`shop_read_failed: ${error?.message ?? 'not found'}`);
+  const s = shop as Shop;
+  // F66: shops on split payments get no W10, W13 or N32.
+  if (s.payout_mode === 'direct_split') return null;
+  if (!s.owner_id) throw new Error('shop_owner_missing');
+  const { data: owner } = await service.from('profiles').select('email').eq('id', s.owner_id).single();
+  if (!owner?.email) throw new Error('shop_owner_email_missing');
+  return { shop: s, email: owner.email as string };
+}
+
+/** Claim the mark, send, then stamp it. The text is the whole email and its subject unless a subject is given. */
+async function sendOnce(
+  service: SupabaseClient,
+  mark: { p_kind: string; p_refund_id: string | null; p_business_id: string; p_currency: string; p_payout_id?: string | null },
+  to: string, text: string, subject?: string,
+): Promise<EmailResult> {
+  const { data, error } = await service.rpc('svc_claim_email_mark', { ...mark, p_payout_id: mark.p_payout_id ?? null });
+  if (error) throw new Error(`email_mark_claim_failed: ${error.message}`);
+  const claimed = data as { status?: string; mark_id?: string } | null;
+  if (claimed?.status !== 'claimed' || !claimed.mark_id) return 'skipped';
+  const result = await sendEmail({ to, subject: (subject ?? text).replace(/[\r\n]+/g, ' ').slice(0, 200), html: wrap(p(esc(text))) });
+  // Not sent: the mark stays claimed and is retried once after an hour (F63).
+  if (!result.success) return 'failed';
+  await service.rpc('svc_stamp_email_mark', { p_mark_id: claimed.mark_id });
+  return 'sent';
+}
+
+const money = (amount: unknown, currency: string) => formatCurrencyCode(Number(amount), currency);
+
+/** W13 (approved words). */
+export function w13Text(refundAmount: string, debt: string): string {
+  return `A refund of ${refundAmount} was made after we paid you for that sale. ${debt} will come out of your next payouts.`;
+}
+/** N32 (approved words). */
+export function n32Text(refundAmount: string, fee: string): string {
+  return `A refund of ${refundAmount} was made before we paid you for that sale. Your payment provider keeps its fee of ${fee}, which will come out of your next payouts.`;
+}
+/** N36 (approved words). */
+export function n36Text(count: number, totalFee: string): string {
+  return `${count} refunds were made before we paid you for those sales. Your payment provider keeps its fees of ${totalFee} in total, which will come out of your next payouts.`;
+}
+/** W10 (approved words): subject and text; without a new payout the second sentence is the "later payout" one. */
+export function w10Email(shop: string, oldAmount: string, newAmount: string | null): { subject: string; text: string } {
+  const second = newAmount === null ? 'The remaining amount will be in a later payout.' : `The new amount is ${newAmount}.`;
+  return {
+    subject: `Your payout changed: ${shop}`,
+    text: `A refund was made while your payout of ${oldAmount} was waiting. ${second} There is nothing to do.`,
+  };
+}
+
+/** W13 or N32 for one refund the provider has accepted (F62). */
+export async function sendRefundDebtEmail(service: SupabaseClient, refundId: string): Promise<EmailResult> {
+  if (!payoutsOn()) return 'off';
+  try {
+    const { data, error } = await service.rpc('svc_refund_debt_email', { p_refund_id: refundId });
+    if (error) throw new Error(`refund_debt_email_failed: ${error.message}`);
+    const d = data as { kind: 'W13' | 'N32' | null; business_id?: string; currency?: string; refund_amount?: number; debt?: number; fee?: number } | null;
+    if (!d?.kind || !d.business_id || !d.currency) return 'skipped';
+    const contact = await shopContact(service, d.business_id);
+    if (!contact) return 'skipped';
+    const text = d.kind === 'W13'
+      ? w13Text(money(d.refund_amount, d.currency), money(d.debt, d.currency))
+      : n32Text(money(d.refund_amount, d.currency), money(d.fee, d.currency));
+    return await sendOnce(service, { p_kind: d.kind, p_refund_id: refundId, p_business_id: d.business_id, p_currency: d.currency }, contact.email, text);
+  } catch (err) {
+    Sentry.captureException(err, { tags: { op: 'refund.debt_email' }, extra: { refund_id: refundId } });
+    logger.error('[REFUND] Debt email not sent', { refund_id: refundId, error: (err as Error).message });
+    return 'failed';
+  }
+}
+
+/** W10, once per stopped payout, after its rebuild. */
+export async function sendPayoutChangedEmails(
+  service: SupabaseClient, cause: { refundId: string } | { eventId: string }, outcomes: RebuildOutcome[],
+): Promise<EmailResult[]> {
+  if (!payoutsOn() || outcomes.length === 0) return [];
+  const results: EmailResult[] = [];
+  try {
+    // A refund that was declined or failed made no refund: the payout comes back unchanged, no W10.
+    const went = 'refundId' in cause
+      ? (await service.from('refunds').select('status').eq('id', cause.refundId).single()).data?.status === 'success'
+      : (await service.from('outside_refund_events').select('state').eq('id', cause.eventId).single()).data?.state === 'recorded';
+    if (!went) return outcomes.map(() => 'skipped');
+    for (const o of outcomes) {
+      try {
+        // "Waiting" because this week already has a payout: nothing changed for the shop.
+        if (o.result === 'waiting' && o.reason === 'week_exists') { results.push('skipped'); continue; }
+        const { data: stopped, error } = await service.from('business_payouts')
+          .select('id, business_id, currency, net_amount').eq('id', o.stopped_payout_id).single();
+        if (error || !stopped) throw new Error(`stopped_payout_read_failed: ${error?.message}`);
+        let newAmount: string | null = null;
+        if (o.payout_id) {
+          const { data: rebuilt, error: rebuiltErr } = await service.from('business_payouts').select('net_amount').eq('id', o.payout_id).single();
+          if (rebuiltErr || !rebuilt) throw new Error(`rebuilt_payout_read_failed: ${rebuiltErr?.message}`);
+          newAmount = money(rebuilt.net_amount, stopped.currency);
+        }
+        const contact = await shopContact(service, stopped.business_id);
+        if (!contact) { results.push('skipped'); continue; }
+        const email = w10Email(contact.shop.name, money(stopped.net_amount, stopped.currency), newAmount);
+        results.push(await sendOnce(service,
+          { p_kind: 'W10', p_refund_id: null, p_business_id: stopped.business_id, p_currency: stopped.currency, p_payout_id: stopped.id },
+          contact.email, email.text, email.subject));
+      } catch (err) {
+        results.push('failed');
+        Sentry.captureException(err, { tags: { op: 'payout.changed_email' }, extra: { stopped_payout_id: o.stopped_payout_id } });
+      }
+    }
+  } catch (err) {
+    Sentry.captureException(err, { tags: { op: 'payout.changed_email' } });
+    logger.error('[PAYOUT] Payout-changed emails skipped after an error', { error: (err as Error).message });
+  }
+  return results;
+}
+
+/**
+ * The switch-on emails (F62, B30): at most one per owing shop and currency,
+ * for the refunds made while payouts were off. Runs in the weekly job when
+ * payouts are on; the switch_on mark makes it once ever per shop and currency.
+ */
+export async function sendSwitchOnEmails(service: SupabaseClient): Promise<{ sent: number; skipped: number; failed: number }> {
+  const tally = { sent: 0, skipped: 0, failed: 0 };
+  if (!payoutsOn()) return tally;
+  let shops: Awaited<ReturnType<typeof shopFigures>>;
+  try {
+    shops = await shopFigures(service, { onlySplit: false });
+  } catch (err) {
+    Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' } });
+    tally.failed += 1;
+    return tally;
+  }
+  for (const s of shops) {
+    if ('refused' in s || s.debt <= 0 || s.payout_mode === 'direct_split') continue;
+    try {
+      const { data, error } = await service.rpc('svc_switch_on_email', { p_business_id: s.business_id, p_currency: s.currency });
+      if (error) throw new Error(`switch_on_email_failed: ${error.message}`);
+      const d = data as { kind: 'W13' | 'N32' | 'N36' | null; refund_amount?: number; debt?: number; fee?: number; count?: number; total_fee?: number } | null;
+      if (!d?.kind) { tally.skipped += 1; continue; }
+      const contact = await shopContact(service, s.business_id);
+      if (!contact) { tally.skipped += 1; continue; }
+      const text = d.kind === 'W13' ? w13Text(money(d.refund_amount, s.currency), money(d.debt, s.currency))
+        : d.kind === 'N32' ? n32Text(money(d.refund_amount, s.currency), money(d.fee, s.currency))
+          : n36Text(Number(d.count), money(d.total_fee, s.currency));
+      const r = await sendOnce(service, { p_kind: 'switch_on', p_refund_id: null, p_business_id: s.business_id, p_currency: s.currency }, contact.email, text);
+      tally[r === 'sent' || r === 'failed' ? r : 'skipped'] += 1;
+    } catch (err) {
+      tally.failed += 1;
+      Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' }, extra: { business_id: s.business_id, currency: s.currency } });
+    }
+  }
+  return tally;
+}

@@ -18,6 +18,7 @@ import { loadPlatformSettings } from '@/lib/platformSettings';
 import { loadCountries } from '@/lib/countries';
 import { createPayoutFromSum, minimumPayout, payoutFigures, figuresRefused } from '@/lib/payouts/one-sum';
 import { generateChecks } from '@/lib/payouts/create-checks';
+import { sendPayoutChangedEmails } from '@/lib/payouts/refund-emails';
 
 export type RebuildOutcome = { stopped_payout_id: string; result: 'rebuilt' | 'held' | 'waiting'; payout_id?: string; reason?: string };
 
@@ -76,5 +77,7 @@ export async function rebuildStoppedPayouts(
     Sentry.captureException(err, { tags: { op: 'payout.rebuild' } });
     logger.error('[PAYOUT] Rebuild skipped after an error', { error: (err as Error).message });
   }
+  // W10 to the shop owner, once per stopped payout (refund fix PR 6a); never throws.
+  if (out.length > 0) await sendPayoutChangedEmails(service, cause, out);
   return out;
 }

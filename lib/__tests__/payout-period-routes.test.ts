@@ -26,6 +26,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // parallel CI load that can pass the 5 s default and fail at random (review r2-796 P2-3).
 vi.setConfig({ testTimeout: 30_000 });
 import { NextRequest } from 'next/server';
+// Refund fix PR 6a: the weekly job's switch-on emails read every shop's figures; they are
+// tested in refund-fix-emails(.pg).test.ts. Here only payout creation is counted.
+vi.mock('@/lib/payouts/refund-emails', async (orig) => ({
+  ...(await orig() as object),
+  sendSwitchOnEmails: async () => ({ sent: 0, skipped: 0, failed: 0 }),
+}));
 
 // ── Fixed clock ──
 const FIXED_NOW = new Date('2026-11-02T00:30:00.000Z');
