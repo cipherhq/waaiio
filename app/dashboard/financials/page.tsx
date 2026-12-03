@@ -8,6 +8,7 @@ import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { hasPaystackSplitEvidence } from '@/lib/payments/provider-split';
+import { refundComesOffOrderRevenue } from '@/lib/orders/revenue-statuses';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 
@@ -134,7 +135,7 @@ export default function FinancialsPage() {
           .in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
         supabase
           .from('refunds')
-          .select('amount, status, payments(booking_id)')
+          .select('amount, status, payments(booking_id, order_id, orders(status))')
           .eq('business_id', business.id)
           .eq('status', 'success'),
         readProviderFeeRows(),
@@ -161,14 +162,18 @@ export default function FinancialsPage() {
           || (f.is_direct_transfer === true && hasPaystackSplitEvidence(f.payments))).reduce((s, f) => s + Number(f.fee_total || 0), 0));
       }
       setPendingPayouts((payoutsRes.data || []).reduce((s, p) => s + Number(p.net_amount || 0), 0));
-      const refundRows = (refundsRes.data || []) as unknown as Array<{ amount: number; payments: { booking_id: string | null } | Array<{ booking_id: string | null }> | null }>;
+      type RefundPayment = { booking_id: string | null; order_id?: string | null; orders?: { status: string | null } | Array<{ status: string | null }> | null };
+      const refundRows = (refundsRes.data || []) as unknown as Array<{ amount: number; payments: RefundPayment | RefundPayment[] | null }>;
       setRefundsUnread(!!refundsRes.error);
       setTotalRefunds(refundRows.reduce((s, r) => s + Number(r.amount || 0), 0));
       // get_business_revenue_totals already takes refunds off payment-backed
       // bookings (and leaves cancelled bookings out), so those are not subtracted again.
+      // It counts only paid order statuses, so a refund of an order it leaves out
+      // (for example refunded, then cancelled) is not subtracted either (order-revenue fix).
       setRefundsOutsideRevenue(refundRows.filter(r => {
         const pay = Array.isArray(r.payments) ? r.payments[0] : r.payments;
-        return !pay?.booking_id;
+        const order = Array.isArray(pay?.orders) ? pay?.orders[0] : pay?.orders;
+        return !pay?.booking_id && refundComesOffOrderRevenue(order, pay?.order_id);
       }).reduce((s, r) => s + Number(r.amount || 0), 0));
       setProviderFeesUnread(providerFeesRes === null);
       setProviderFees((providerFeesRes ?? []).filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));

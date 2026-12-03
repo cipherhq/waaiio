@@ -284,6 +284,81 @@ describe('R3 payouts page, rendered', () => {
   });
 });
 
+// ── Order-revenue fix: paid order statuses and their refunds ──────────────────
+describe('order revenue (Payouts and Financials)', () => {
+  const order = (id: string, status: string, total: number) => ({ id, business_id: 'b1', status, total_amount: total });
+  const refund = (amount: number, orderId: string | null, status: string | null, bookingId: string | null = null) => ({
+    business_id: 'b1', status: 'success', amount,
+    payments: { booking_id: bookingId, order_id: orderId, orders: orderId ? { status } : null },
+  });
+  beforeEach(() => {
+    db.tables.orders = [
+      order('o-confirmed', 'confirmed', 1000),
+      order('o-processing', 'processing', 2000),
+      order('o-shipped', 'shipped', 3000),
+      order('o-ready', 'ready', 4000),
+      order('o-delivered', 'delivered', 5000),
+      order('o-draft', 'draft', 100),
+      order('o-pending', 'pending', 200),
+      order('o-approval', 'paid_pending_approval', 300),
+      order('o-cancelled', 'cancelled', 600),
+    ];
+  });
+
+  it('A1/A4: every paid order status counts; draft, pending, awaiting approval and cancelled do not', async () => {
+    const { body } = await balance();
+    expect(body.total_revenue).toBe(15000);
+    expect(body.total_orders).toBe(5);
+  });
+
+  it('A2/A3/A4/A6: only refunds of counted orders come off; booking and other refunds as before', async () => {
+    db.tables.bookings = [
+      { id: 'bk-paid', business_id: 'b1', deposit_status: 'paid', deposit_amount: 10000, total_amount: 10000, status: 'completed' },
+      { id: 'bk-refunded', business_id: 'b1', deposit_status: 'refunded', deposit_amount: 700, total_amount: 700, status: 'completed' },
+    ];
+    db.tables.refunds = [
+      refund(600, 'o-cancelled', 'cancelled'), // A2: refunded, then cancelled: nets 0
+      refund(1500, 'o-delivered', 'delivered'), // A3: part refund of a counted order
+      refund(200, 'o-pending', 'pending'), // A4: order not counted, nor its refund
+      refund(700, null, null, 'bk-refunded'), // A6: dropped booking, not again (6b R3)
+      refund(250, null, null), // A6: no order, no booking: comes off as before
+    ];
+    // 15,000 orders + 10,000 booking − 1,500 − 250.
+    expect((await balance()).body.total_revenue).toBe(23250);
+  });
+
+  it('A5: a split shop\'s gross follows the same total; a platform-managed shop\'s figures do not change', async () => {
+    db.tables.refunds = [refund(600, 'o-cancelled', 'cancelled'), refund(1500, 'o-delivered', 'delivered')];
+    const managed = (await balance()).body;
+    expect(managed.total_revenue).toBe(13500);
+    expect(managed.net_available).toBe(FIGURES.owed_now);
+    expect(managed.owed).toBe(0);
+    db.biz.payout_mode = 'direct_split';
+    const split = (await balance()).body;
+    expect(split.gross).toBe(13500);
+    expect(db.figureCalls).toBe(1);
+  });
+
+  it('Payouts page, rendered: Total Revenue counts a shipped order and leaves out a cancelled order\'s refund', async () => {
+    db.tables.orders = [order('o-shipped', 'shipped', 3000), order('o-cancelled', 'cancelled', 600)];
+    db.tables.refunds = [refund(600, 'o-cancelled', 'cancelled')];
+    render(<PayoutsPage />);
+    expect(await screen.findByText('Total Revenue')).toBeTruthy();
+    await waitFor(() => expect(figureFor('Total Revenue')).toBe('NGN 3000.00'));
+  });
+
+  it('Financials, rendered: a cancelled order\'s refund is not taken off Net Earnings again; a counted order\'s is', async () => {
+    // The revenue RPC (M529) counts the five paid statuses only: here 5,000.
+    db.revenue = { booking_revenue: 0, order_revenue: 5000, invoice_revenue: 0, total_revenue: 5000 };
+    db.tables.platform_fees = [];
+    db.tables.refunds = [refund(600, 'o-cancelled', 'cancelled'), refund(1500, 'o-delivered', 'delivered')];
+    render(<FinancialsPage />);
+    await screen.findByText(PROVIDER_FEES);
+    await waitFor(() => expect(figureFor('Total Refunds')).toBe('NGN 2100.00'));
+    expect(figureFor('Net Earnings')).toBe('NGN 3500.00');
+  });
+});
+
 // ── R4: History ──────────────────────────────────────────────────────────────
 describe('R4 payout history route', () => {
   beforeEach(() => {
