@@ -114,11 +114,17 @@ async function openChat(channel: Channel, shop: Shop, from: string) {
 const openShop = async (channel: Channel, from: string) =>
   (await rpc<{ session: { business_id: string | null } | null }>('get_shared_conversation', { p_phone: from, p_channel_id: channel.id })).session?.business_id ?? null;
 
-/** Rows anywhere in the public schema whose text holds this value. */
+/**
+ * Rows anywhere in the public schema whose text holds this PIN as a value of its own. Ids (UUIDs) are taken
+ * out first, and a PIN inside a longer run of letters or digits does not count: the random customer phone,
+ * ids and times can contain the same four digits by chance (CI once failed when the phone held the PIN).
+ */
 async function rowsHolding(value: string): Promise<Record<string, number>> {
+  expect(value).toMatch(/^\d{4}$/);
   const out: Record<string, number> = {};
   for (const { relname } of await q<{ relname: string }>(`SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' ORDER BY 1`)) {
-    const n = await one<number>(`SELECT count(*)::int FROM public."${relname}" x WHERE x::text LIKE '%' || $1 || '%'`, [value]);
+    const n = await one<number>(`SELECT count(*)::int FROM public."${relname}" x
+      WHERE regexp_replace(x::text, '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', '', 'gi') ~ ('(^|[^[:alnum:]])' || $1 || '([^[:alnum:]]|$)')`, [value]);
     if (n) out[relname] = n;
   }
   return out;

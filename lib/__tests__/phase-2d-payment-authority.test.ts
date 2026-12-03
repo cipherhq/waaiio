@@ -198,6 +198,25 @@ function psqlJson(sql: string): Record<string, unknown> {
   return JSON.parse(psql(sql));
 }
 
+/**
+ * create_transfer_with_reservation draws a random WA- reference code, and pending_transfers.reference_code
+ * is UNIQUE. This suite keeps every transfer it makes, so a later draw can repeat an earlier code
+ * (CI once failed on a repeated WA-1669). The call is one statement in its own transaction, so a
+ * repeated code leaves nothing behind: call it again. Any other failure is thrown at once.
+ */
+function createTransfer(orderId: string): Record<string, unknown> {
+  const sql = `SELECT create_transfer_with_reservation('${orderId}', '${BIZ}', '+234900', 'Test', 'NG', 24)`;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return psqlJson(sql);
+    } catch (e) {
+      const err = e as { message?: string; stderr?: string };
+      const repeatedCode = `${err.stderr ?? ''}${err.message ?? ''}`.includes('pending_transfers_reference_code_key');
+      if (!repeatedCode || attempt >= 5) throw e;
+    }
+  }
+}
+
 function psqlMayFail(sql: string): { ok: boolean; output: string } {
   try {
     const output = execSync(`psql "${dbUrl}" -tAXq -v ON_ERROR_STOP=1`, {
@@ -288,7 +307,7 @@ describe.skipIf(!canRunDb)('M394: Real PostgreSQL DB tests', () => {
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(), business_id UUID, order_id UUID,
         customer_phone TEXT NOT NULL, customer_name TEXT,
         expected_amount INTEGER NOT NULL, currency TEXT DEFAULT 'NGN',
-        reference_code VARCHAR(20) NOT NULL UNIQUE DEFAULT ('WA-' || substr(md5(random()::text), 1, 4)),
+        reference_code VARCHAR(20) NOT NULL UNIQUE DEFAULT ('TEST-' || substr(md5(random()::text), 1, 12)),
         status TEXT DEFAULT 'pending', confirmed_by UUID, confirmed_at TIMESTAMPTZ,
         expires_at TIMESTAMPTZ, metadata JSONB DEFAULT '{}', created_at TIMESTAMPTZ DEFAULT NOW()
       );
@@ -475,7 +494,7 @@ describe.skipIf(!canRunDb)('M394: Real PostgreSQL DB tests', () => {
     it('shared channel: transfer created successfully', () => {
       const orderId = psql(`INSERT INTO orders (business_id, total_amount, status, bot_session_id, channel) VALUES ('${BIZ}', 1000, 'pending', '${SESSION}', 'whatsapp') RETURNING id`);
       psql(`INSERT INTO order_stock_applications (order_id, reservation_class, expires_at) VALUES ('${orderId}', 'instant', NOW() + interval '25 minutes')`);
-      const result = psqlJson(`SELECT create_transfer_with_reservation('${orderId}', '${BIZ}', '+234900', 'Test', 'NG', 24)`);
+      const result = createTransfer(orderId);
       expect(result.error).toBeUndefined();
       expect(result.inbound_channel_id).toBe(CHANNEL);
     });
@@ -485,7 +504,7 @@ describe.skipIf(!canRunDb)('M394: Real PostgreSQL DB tests', () => {
       const dedSession = psql(`INSERT INTO bot_sessions (business_id, session_data) VALUES ('${BIZ}', '{"_inbound_channel_id":"${dedCh}"}'::jsonb) RETURNING id`);
       const orderId = psql(`INSERT INTO orders (business_id, total_amount, status, bot_session_id, channel) VALUES ('${BIZ}', 1000, 'pending', '${dedSession}', 'whatsapp') RETURNING id`);
       psql(`INSERT INTO order_stock_applications (order_id, reservation_class, expires_at) VALUES ('${orderId}', 'instant', NOW() + interval '25 minutes')`);
-      const result = psqlJson(`SELECT create_transfer_with_reservation('${orderId}', '${BIZ}', '+234900', 'Test', 'NG', 24)`);
+      const result = createTransfer(orderId);
       expect(result.error).toBeUndefined();
       expect(result.inbound_channel_id).toBe(dedCh);
     });
@@ -496,7 +515,7 @@ describe.skipIf(!canRunDb)('M394: Real PostgreSQL DB tests', () => {
       const esSession = psql(`INSERT INTO bot_sessions (business_id, session_data) VALUES ('${BIZ}', '{"_inbound_channel_id":"${esCh}"}'::jsonb) RETURNING id`);
       const orderId = psql(`INSERT INTO orders (business_id, total_amount, status, bot_session_id, channel) VALUES ('${BIZ}', 1000, 'pending', '${esSession}', 'whatsapp') RETURNING id`);
       psql(`INSERT INTO order_stock_applications (order_id, reservation_class, expires_at) VALUES ('${orderId}', 'instant', NOW() + interval '25 minutes')`);
-      const result = psqlJson(`SELECT create_transfer_with_reservation('${orderId}', '${BIZ}', '+234900', 'Test', 'NG', 24)`);
+      const result = createTransfer(orderId);
       expect(result.error).toBeUndefined();
       psql(`UPDATE businesses SET whatsapp_channel_id = NULL WHERE id = '${BIZ}'`);
     });
@@ -505,7 +524,7 @@ describe.skipIf(!canRunDb)('M394: Real PostgreSQL DB tests', () => {
       const channelB = psql(`INSERT INTO whatsapp_channels (channel_type, is_active) VALUES ('shared', true) RETURNING id`);
       const orderId = psql(`INSERT INTO orders (business_id, total_amount, status, bot_session_id, channel) VALUES ('${BIZ}', 4000, 'pending', '${SESSION}', 'whatsapp') RETURNING id`);
       psql(`INSERT INTO order_stock_applications (order_id, reservation_class, expires_at) VALUES ('${orderId}', 'instant', NOW() + interval '25 minutes')`);
-      const xferResult = psqlJson(`SELECT create_transfer_with_reservation('${orderId}', '${BIZ}', '+234900', 'Test', 'NG', 24)`);
+      const xferResult = createTransfer(orderId);
       expect(xferResult.inbound_channel_id).toBe(CHANNEL);
 
       // Business changes default to B
