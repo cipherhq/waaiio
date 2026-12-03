@@ -11,6 +11,32 @@
     "type": "uuid"
    },
    "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.payout_email_marks.business_id",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.payout_email_marks.currency",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
    "identity": "column:public.payout_email_marks.payout_id",
    "operation": "add"
   },
@@ -18,10 +44,10 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (\nCASE kind\n    WHEN 'switch_on'::text THEN refund_id IS NULL AND payout_id IS NULL\n    WHEN 'W10'::text THEN refund_id IS NULL AND payout_id IS NOT NULL\n    ELSE refund_id IS NOT NULL AND payout_id IS NULL\nEND)",
+    "definition": "CHECK (\nCASE kind\n    WHEN 'switch_on_run'::text THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NULL AND currency IS NULL\n    WHEN 'switch_on'::text THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NOT NULL AND currency IS NOT NULL\n    WHEN 'W10'::text THEN refund_id IS NULL AND payout_id IS NOT NULL AND business_id IS NOT NULL AND currency IS NOT NULL\n    ELSE refund_id IS NOT NULL AND payout_id IS NULL AND business_id IS NOT NULL AND currency IS NOT NULL\nEND)",
     "validated": true
    },
-   "after_sha256": "03e33d29e0de42330b53366104776b70b08248e64ea096f95d651196e972409d",
+   "after_sha256": "f3dc1b524044a24972d53719952090d485325e2cb414fa722f4392d4312aa09e",
    "identity": "constraint:public.payout_email_marks.payout_email_mark_target",
    "operation": "modify"
   },
@@ -29,10 +55,10 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text]))",
+    "definition": "CHECK (kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text, 'debt_checked'::text, 'switch_on_run'::text]))",
     "validated": true
    },
-   "after_sha256": "41c8d5c9d0531a86d04d0966c669100124a10cb3bcf714ba205939653afd6547",
+   "after_sha256": "e5dd7b9df812feb4bd9f1b78f72b7b8665f1fb2bbd1c0c87a79a72784d97b127",
    "identity": "constraint:public.payout_email_marks.payout_email_marks_kind_check",
    "operation": "modify"
   },
@@ -68,7 +94,7 @@
      }
     ],
     "arguments": "p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid DEFAULT NULL::uuid",
-    "body_sha256": "27a3108cd3b6672d597c7d946abff4fd9de0d2d4f93649a1ddf2961eaa354ef2",
+    "body_sha256": "3e914db50f88ea00655131a0d8657ca75bc8127bc0a60bfdcbb8a2e433a80cb4",
     "config": [
      "search_path=\"\""
     ],
@@ -82,7 +108,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "dcafc237fdc0a3957f722b60bdb29f18b369c60f7781b513e422330777591a7d",
+   "after_sha256": "c65ab4e62d27345dd498246b7a57cb4f7d1e4dba8ffea8c3d163f87de25fe090",
    "identity": "function:private.claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid)",
    "operation": "add"
   },
@@ -161,7 +187,7 @@
      }
     ],
     "arguments": "p_refund_id uuid",
-    "body_sha256": "095e5a17d37d2e18b17ae16ee957ab81fea51e749a85a91dbb50fb2420675db3",
+    "body_sha256": "0c52234e9c46e88287e4109e43bbd92689a5db0a73666e1461e89141bd868b71",
     "config": [
      "search_path=\"\""
     ],
@@ -175,8 +201,37 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "c726c97bc0a8c35f1b0dda19f07f0232ce325e58adb1f88329677a203e71280f",
+   "after_sha256": "ea826e9258fcbfeb30555083d08f1ddacc6d3a497281b09d3d15b8e91e9fb7e4",
    "identity": "function:private.refund_debt_email(p_refund_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "8c04743a55d16bdfb576f53d878edbc083880200484c00653f9a97772307cdb3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "numeric",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "b59ecc24833f33d61bbbf77e6c053321542c0060e30b1bf15bb9d3df1abc17ab",
+   "identity": "function:private.refund_done_effect(p_refund_id uuid)",
    "operation": "add"
   },
   {
@@ -231,7 +286,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_currency text",
-    "body_sha256": "f43e27db967251b930135898c5f2ac5fd62242dd965d96573a781aa5d5215709",
+    "body_sha256": "7e4d00ce1907036ee258b6cea798771c22f4c6d3c966c866ada8d239faebcbf7",
     "config": [
      "search_path=\"\""
     ],
@@ -245,7 +300,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "9e5e61bf9fa396059cc5ed93e9627ec198ba9f33878c961fd2dec2efe0862f9e",
+   "after_sha256": "bd34a53ad0e4ca3bbf535251631ffcefb694e85e58de3eb10e63af66dee4bf1d",
    "identity": "function:private.switch_on_email(p_business_id uuid, p_currency text)",
    "operation": "add"
   },
@@ -395,6 +450,32 @@
   },
   {
    "after": {
+    "definition": "CREATE UNIQUE INDEX payout_email_marks_checked_580 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'debt_checked'::text)",
+    "predicate": "(kind = 'debt_checked'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0a9879f4f7abbed6045a65029fa494bcd5623ec03745aa582588e777d6ff2223",
+   "identity": "index:public.payout_email_marks.payout_email_marks_checked_580",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX payout_email_marks_switch_on_run_580 ON public.payout_email_marks USING btree ((true)) WHERE (kind = 'switch_on_run'::text)",
+    "predicate": "(kind = 'switch_on_run'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0c6da731ea8fb3a5c014749b0288e7d3a6a4d103b7fdfbb3c2d2a3747743d6d4",
+   "identity": "index:public.payout_email_marks.payout_email_marks_switch_on_run_580",
+   "operation": "add"
+  },
+  {
+   "after": {
     "definition": "CREATE UNIQUE INDEX payout_email_marks_w10_580 ON public.payout_email_marks USING btree (payout_id) WHERE (kind = 'W10'::text)",
     "predicate": "(kind = 'W10'::text)",
     "primary": false,
@@ -408,7 +489,7 @@
   }
  ],
  "migration": "580_refund_emails_and_preview.sql",
- "migration_sha256": "b1133cf9d12e30c6c6c84c9337fe01c768245f2e986af1887b2b91673bdeaf1d",
+ "migration_sha256": "0952dba14aa7336b57815e544359c77c079b7b89b32ad73144fbc48af84b32df",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
