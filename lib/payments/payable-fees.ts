@@ -87,6 +87,7 @@ export function getEligibleCurrencies(fees: PayableFeeRow[]): string[] {
  *   priorPaidOut  = sum(net_amount) for priorPayouts with matching currency
  *   netAvailable  = max(0, gross - totalFees - gatewayFees + adjustmentSum - priorPaidOut)
  */
+// No app caller after refund fix PR 4 (payouts use svc_payout_figures); removed with its tests in M-C1.
 export function computePlatformHeldTotals(
   fees: PayableFeeRow[],
   currency: string,

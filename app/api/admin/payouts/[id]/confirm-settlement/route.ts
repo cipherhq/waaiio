@@ -158,8 +158,11 @@ export async function POST(
     if (msg.includes('transfer_reference_required')) {
       return NextResponse.json({ error: 'Transfer reference is required' }, { status: 400 });
     }
-    if (msg.includes('insufficient_balance')) {
-      return NextResponse.json({ error: msg }, { status: 409 });
+    if (msg.includes('insufficient_balance') || msg.includes('payout_exceeds_owed_now') || msg.includes('payout_figures_refused') || msg.includes('currency_reconciliation_required')) {
+      // The shop is owed less than this payout now (a refund changed it), or its
+      // figures cannot be worked out. The admin is then asked whether the bank
+      // transfer was already sent (W16; the answer routes come in a later step).
+      return NextResponse.json({ error: msg, code: 'confirm_refused_owed_now' }, { status: 409 });
     }
     return NextResponse.json({
       error: 'Settlement confirmation failed. The payout remains approved. Please retry.',

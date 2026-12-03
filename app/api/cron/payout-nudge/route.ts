@@ -6,7 +6,7 @@ import { logger } from '@/lib/logger';
 import { formatCurrency, getCurrencyCode, type CountryCode } from '@/lib/constants';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { loadCountries } from '@/lib/countries';
-import { computePlatformHeldTotals, getEligibleCurrencies } from '@/lib/payments/payable-fees';
+import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
 import { assertMessagingAllowed, MessagingSuspendedError } from '@/lib/channels/send-guard';
 import { reportFailure } from '@/lib/observability/report-failure';
 
@@ -81,30 +81,21 @@ export async function GET(request: NextRequest) {
       const lastNudgeDate = lastNudge.get(biz.id);
       if (lastNudgeDate && (Date.now() - lastNudgeDate.getTime()) < 7 * 24 * 60 * 60 * 1000) continue;
 
-      // Check if they have accumulated payments
-      // M466: Include currency via payments join
-      const { data: feesRaw, error: feesError } = await supabase
-        .from('platform_fees')
-        .select('transaction_amount, fee_total, gateway_fee, waived, is_direct_transfer, payments(currency)')
-        .eq('business_id', biz.id)
-        .is('refunded_at', null);
-      const fees = (feesRaw || []).map(f => ({
-        ...f,
-        currency: (f as unknown as { payments: { currency: string } }).payments?.currency ?? null,
-      }));
-
-      const [{ data: oldPayouts, error: oldPayoutError }, { data: oldAdjustments, error: oldAdjustmentError }] = await Promise.all([
-        supabase.from('business_payouts').select('id').eq('business_id', biz.id).is('currency', null).maybeSingle(),
-        supabase.from('payout_adjustments').select('id').eq('business_id', biz.id).is('currency', null).maybeSingle(),
-      ]);
-      const currencies = getEligibleCurrencies(fees);
+      // What the shop is owed now, from the one sum (refund fix PR 4).
       let primaryCurrency: string | undefined;
       try { primaryCurrency = getCurrencyCode((biz.country_code || '') as CountryCode); } catch { /* unknown country */ }
-      if (feesError || oldPayoutError || oldAdjustmentError || oldPayouts || oldAdjustments ||
-          fees.some(f => f.is_direct_transfer === false && !f.currency) ||
-          !primaryCurrency || currencies.length !== 1 || currencies[0] !== primaryCurrency) continue;
-      const { eligible, netAvailable: balance } = computePlatformHeldTotals(fees, primaryCurrency);
-      const paymentCount = eligible.length;
+      if (!primaryCurrency) continue;
+      const held = await heldSaleCurrencies(supabase, biz.id);
+      if (held.size === 0 || [...held.keys()].some(c => c !== primaryCurrency)) continue;
+      const figures = await payoutFigures(supabase, biz.id, primaryCurrency);
+      if (figuresRefused(figures)) continue;
+      const balance = figures.owed_now;
+      // Held sales not refunded in full (the count the messages name, as before).
+      const { count: heldSales, error: countError } = await supabase.from('platform_fees')
+        .select('id', { count: 'exact', head: true })
+        .eq('business_id', biz.id).eq('is_direct_transfer', false).is('refunded_at', null);
+      if (countError) continue;
+      const paymentCount = heldSales ?? 0;
 
       // Only nudge if they have actual money waiting
       if (balance <= 0 || paymentCount === 0) continue;

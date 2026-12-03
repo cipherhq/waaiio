@@ -13,17 +13,60 @@ type Options = {
   completeOk?: boolean;
   noPayout?: boolean;
   lookupError?: boolean;
+  /** The svc_apply_*_transfer_status RPC returns a database error. */
   updateError?: boolean;
+  /** Force the svc_apply_*_transfer_status result (e.g. 'conflict', 'not_found'). */
+  svcResult?: string;
 };
+
+const PRE_TERMINAL = ['approved', 'processing', 'review_required', 'pending'];
+
+/**
+ * Refund fix PR 4: the webhooks no longer UPDATE business_payouts; they call
+ * svc_apply_paystack_transfer_status / svc_apply_stripe_transfer_status, which
+ * apply the same transitions under the shop lock (M571). This stand-in mirrors
+ * those functions' transitions so the route's mapping of each result is
+ * exercised end to end; the SQL itself is proven against PostgreSQL elsewhere.
+ */
+function applyPaystack(status: string, event: string, reason: string | null) {
+  if (!['transfer.success', 'transfer.failed', 'transfer.reversed'].includes(event)) return { result: 'skipped' };
+  if (event === 'transfer.success' || event === 'transfer.failed') {
+    if (status === 'paid' || status === 'failed') return { result: 'skipped' };
+    if (!PRE_TERMINAL.includes(status)) return { result: 'conflict', current_status: status };
+    return event === 'transfer.success'
+      ? { result: 'applied', patch: { status: 'paid', paid_at: 'now' } }
+      : { result: 'applied', patch: { status: 'failed', flags: [reason ?? 'Transfer failed'] } };
+  }
+  if (status === 'failed') return { result: 'skipped' };
+  if (!['paid', ...PRE_TERMINAL].includes(status)) return { result: 'conflict', current_status: status };
+  return { result: 'applied', patch: { status: 'failed', flags: ['Reversed: ' + (reason ?? 'Transfer reversed')] } };
+}
+
+function applyStripe(status: string, amount: number | null, amountReversed: number | null, reversed: boolean | null) {
+  const valid = amount !== null && amountReversed !== null && amount > 0 && amountReversed > 0 && amountReversed <= amount;
+  const full = valid && reversed === true && amountReversed === amount;
+  const partial = valid && reversed === false && amountReversed! < amount!;
+  const reason = full ? 'Stripe transfer fully reversed; review payout liabilities and historical paid_at'
+    : partial ? 'Stripe transfer partially reversed; amount requires financial reconciliation'
+      : 'Stripe transfer reversal amount unverified; manual financial review required';
+  if (status === 'failed' || (status === 'review_required' && !full)) return { result: 'skipped' };
+  if (!['paid', 'approved', 'processing', 'pending'].includes(status) && !(full && status === 'review_required')) {
+    return { result: 'conflict', current_status: status };
+  }
+  return { result: 'applied', issue_reason: reason, patch: { status: full ? 'failed' : 'review_required', flags: [reason] } };
+}
 
 function configureDatabase(options: Options = {}) {
   const state = {
     status: options.status ?? 'processing',
     updates: [] as Array<Record<string, unknown>>,
     rpcCalls: [] as string[],
+    svcArgs: [] as Array<Record<string, unknown>>,
+    /** Direct UPDATEs of business_payouts by the route — must stay empty. */
+    directUpdates: [] as Array<Record<string, unknown>>,
   };
 
-  const rpc = vi.fn(async (name: string) => {
+  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     state.rpcCalls.push(name);
     if (name === 'claim_webhook_event') {
       if (options.claimReason) return { data: { claimed: false, reason: options.claimReason }, error: null };
@@ -31,37 +74,33 @@ function configureDatabase(options: Options = {}) {
     }
     if (name === 'complete_webhook_event') return { data: options.completeOk !== false, error: null };
     if (name === 'fail_webhook_event') return { data: true, error: null };
+    if (name === 'svc_apply_paystack_transfer_status' || name === 'svc_apply_stripe_transfer_status') {
+      state.svcArgs.push(args);
+      if (options.updateError) return { data: null, error: { message: 'DB update unavailable' } };
+      if (options.svcResult) return { data: { result: options.svcResult }, error: null };
+      const out: { result: string; issue_reason?: string; patch?: Record<string, unknown>; current_status?: string } =
+        name === 'svc_apply_paystack_transfer_status'
+          ? applyPaystack(state.status, String(args.p_event), (args.p_reason as string | null) ?? null)
+          : applyStripe(state.status, args.p_amount as number | null, args.p_amount_reversed as number | null, args.p_reversed as boolean | null);
+      if (out.patch) { state.status = String(out.patch.status); state.updates.push(out.patch); }
+      const { patch: _patch, ...data } = out;
+      return { data, error: null };
+    }
     throw new Error('Unexpected RPC: ' + name);
   });
 
   const from = vi.fn((table: string) => {
     if (table === 'business_payouts') {
-      let patch: Record<string, unknown> | null = null;
-      let allowedStatuses: string[] = [];
       let transferRef: string | null = null;
       const chain = {
-        select: vi.fn(() => {
-          if (patch) {
-            if (options.updateError) return Promise.resolve({ data: null, error: { message: 'DB update unavailable' } });
-            if (allowedStatuses.includes(state.status)) {
-              state.status = String(patch.status);
-              state.updates.push(patch);
-              return Promise.resolve({ data: [{ id: 'payout-1' }], error: null });
-            }
-            return Promise.resolve({ data: [], error: null });
-          }
-          return chain;
-        }),
+        select: vi.fn(() => chain),
         eq: vi.fn((field: string, value: string) => {
           if (field === 'gateway_transfer_code') transferRef = value;
           return chain;
         }),
-        in: vi.fn((_field: string, statuses: string[]) => {
-          allowedStatuses = statuses;
-          return chain;
-        }),
+        in: vi.fn(() => chain),
         update: vi.fn((next: Record<string, unknown>) => {
-          patch = next;
+          state.directUpdates.push(next);
           return chain;
         }),
         maybeSingle: vi.fn(async () => {
@@ -120,8 +159,8 @@ async function stripePost(body: string, validSignature = true) {
   }));
 }
 
-async function paystackPost(event: string, validSignature = true) {
-  const body = JSON.stringify({ event, data: { transfer_code: 'TRF_test123' } });
+async function paystackPost(event: string, validSignature = true, extra: Record<string, unknown> = {}) {
+  const body = JSON.stringify({ event, data: { transfer_code: 'TRF_test123', ...extra } });
   const signature = createHmac('sha512', process.env.PAYSTACK_SECRET_KEY!)
     .update(body).digest('hex');
   const { POST } = await import('@/app/api/webhooks/paystack-transfer/route');
@@ -174,6 +213,9 @@ describe('#597: signed production transfer webhook route processing', () => {
     expect(db.state.updates[0].flags).toEqual(expect.arrayContaining([
       expect.stringContaining('fully reversed'),
     ]));
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_amount: 10000, p_amount_reversed: 10000, p_reversed: true }]);
+    expect(db.state.directUpdates).toEqual([]);
+    expect(db.state.rpcCalls).toContain('complete_webhook_event');
   });
 
   it('Stripe partial reversal quarantines paid payout, never marks entire amount failed', async () => {
@@ -186,6 +228,8 @@ describe('#597: signed production transfer webhook route processing', () => {
     expect(db.state.updates[0].flags).toEqual(expect.arrayContaining([
       expect.stringContaining('partially reversed'),
     ]));
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_amount: 10000, p_amount_reversed: 2000, p_reversed: false }]);
+    expect(db.state.directUpdates).toEqual([]);
   });
 
   it('Stripe incomplete reversal amount holds for review instead of full failure', async () => {
@@ -195,6 +239,43 @@ describe('#597: signed production transfer webhook route processing', () => {
     }));
     expect(res.status).toBe(200);
     expect(db.state.status).toBe('review_required');
+    // A missing amount is passed as null, never guessed.
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_amount: 10000, p_amount_reversed: null, p_reversed: false }]);
+  });
+
+  it('Stripe non-integer amounts and non-boolean reversed are passed as null (held for review)', async () => {
+    const db = configureDatabase({ status: 'paid' });
+    const res = await stripePost(stripeBody('transfer.reversed', {
+      amount: 100.5, amount_reversed: '10000', reversed: 'true',
+    }));
+    expect(res.status).toBe(200);
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_amount: null, p_amount_reversed: null, p_reversed: null }]);
+    expect(db.state.status).toBe('review_required');
+  });
+
+  it('Stripe reversal on an already failed payout is skipped: 200, claim completed, no change', async () => {
+    const db = configureDatabase({ status: 'failed' });
+    const res = await stripePost(stripeBody('transfer.reversed', { amount_reversed: 10000, reversed: true }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).already_terminal).toBe(true);
+    expect(db.state.updates).toHaveLength(0);
+    expect(db.state.rpcCalls).toContain('complete_webhook_event');
+  });
+
+  it.each([['conflict'], ['not_found']])('Stripe status function result %s is retryable: 500, claim failed', async (svcResult) => {
+    const db = configureDatabase({ status: 'paid', svcResult });
+    const res = await stripePost(stripeBody('transfer.reversed', { amount_reversed: 10000, reversed: true }));
+    expect(res.status).toBe(500);
+    expect(db.state.rpcCalls).toContain('fail_webhook_event');
+    expect(db.state.rpcCalls).not.toContain('complete_webhook_event');
+  });
+
+  it('Stripe status function DB error is retryable: 500, claim failed', async () => {
+    const db = configureDatabase({ status: 'paid', updateError: true });
+    const res = await stripePost(stripeBody('transfer.reversed', { amount_reversed: 10000, reversed: true }));
+    expect(res.status).toBe(500);
+    expect(db.state.rpcCalls).toContain('fail_webhook_event');
+    expect(db.state.rpcCalls).not.toContain('complete_webhook_event');
   });
 
   it('Stripe invalid HMAC signature returns 401 before claim', async () => {
@@ -262,6 +343,8 @@ describe('#597: signed production transfer webhook route processing', () => {
     expect(res.status).toBe(200);
     expect(db.state.status).toBe('paid');
     expect(db.state.rpcCalls).toContain('complete_webhook_event');
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_event: 'transfer.success', p_reason: null }]);
+    expect(db.state.directUpdates).toEqual([]);
   });
 
   it('Paystack signed reversal after paid transitions to failed', async () => {
@@ -269,6 +352,49 @@ describe('#597: signed production transfer webhook route processing', () => {
     const res = await paystackPost('transfer.reversed');
     expect(res.status).toBe(200);
     expect(db.state.status).toBe('failed');
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_event: 'transfer.reversed', p_reason: 'Transfer reversed' }]);
+    expect(db.state.updates[0].flags).toEqual(['Reversed: Transfer reversed']);
+    expect(db.state.directUpdates).toEqual([]);
+  });
+
+  it('Paystack transfer.failed passes the provider reason (reason, then gateway_response, then default)', async () => {
+    let db = configureDatabase();
+    expect((await paystackPost('transfer.failed', true, { reason: 'Account closed', gateway_response: 'gw' })).status).toBe(200);
+    expect(db.state.svcArgs).toEqual([{ p_payout_id: 'payout-1', p_event: 'transfer.failed', p_reason: 'Account closed' }]);
+    expect(db.state.status).toBe('failed');
+    vi.resetModules();
+    db = configureDatabase();
+    expect((await paystackPost('transfer.failed', true, { gateway_response: 'Bank declined' })).status).toBe(200);
+    expect(db.state.svcArgs[0].p_reason).toBe('Bank declined');
+    vi.resetModules();
+    db = configureDatabase();
+    expect((await paystackPost('transfer.failed')).status).toBe(200);
+    expect(db.state.svcArgs[0].p_reason).toBe('Transfer failed');
+  });
+
+  it('Paystack success on an already paid payout is skipped: 200 already_terminal, claim completed', async () => {
+    const db = configureDatabase({ status: 'paid' });
+    const res = await paystackPost('transfer.success');
+    expect(res.status).toBe(200);
+    expect((await res.json()).already_terminal).toBe(true);
+    expect(db.state.updates).toHaveLength(0);
+    expect(db.state.rpcCalls).toContain('complete_webhook_event');
+  });
+
+  it.each([['conflict'], ['not_found']])('Paystack status function result %s is retryable: 500, claim failed', async (svcResult) => {
+    const db = configureDatabase({ svcResult });
+    const res = await paystackPost('transfer.success');
+    expect(res.status).toBe(500);
+    expect(db.state.rpcCalls).toContain('fail_webhook_event');
+    expect(db.state.rpcCalls).not.toContain('complete_webhook_event');
+  });
+
+  it('Paystack status function DB error is retryable: 500, claim failed', async () => {
+    const db = configureDatabase({ updateError: true });
+    const res = await paystackPost('transfer.success');
+    expect(res.status).toBe(500);
+    expect(db.state.rpcCalls).toContain('fail_webhook_event');
+    expect(db.state.rpcCalls).not.toContain('complete_webhook_event');
   });
 
   it('Paystack rejects forged signature before money state change', async () => {

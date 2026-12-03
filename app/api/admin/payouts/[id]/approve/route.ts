@@ -9,7 +9,7 @@ import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { classifyPaystackError, classifyStripeError } from '@/lib/payments/payout-classification';
-import { computePlatformHeldTotals } from '@/lib/payments/payable-fees';
+import { figuresRefused, payoutFigures, type FiguresResult } from '@/lib/payouts/one-sum';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { checkVerificationLimit } from '@/lib/payouts/verification-limit';
 
@@ -191,85 +191,31 @@ export async function POST(
     }
   }
 
-  // ── Balance verification (includes review_required as reserved) ──
-  // M466: Include currency via payments join for currency-scoped balance
-  const { data: balancePaymentsRaw, error: balanceError } = await serviceClient
-    .from('platform_fees')
-    .select('transaction_amount, fee_total, gateway_fee, waived, is_direct_transfer, payments(currency)')
-    .eq('business_id', payout.business_id)
-    .is('refunded_at', null);
-  const balancePayments = (balancePaymentsRaw || []).map(f => ({
-    ...f,
-    currency: (f as unknown as { payments: { currency: string } }).payments?.currency ?? null,
-  }));
-
-  if (balanceError) {
-    logger.error('[PAYOUT] Balance check failed during approval', {
-      payout_id: id, business_id: payout.business_id, ...safeLogErrorContext(balanceError),
-    });
-    return NextResponse.json({ error: 'Failed to load balance data' }, { status: 500 });
+  // ── Amount check, read-only, before step-up (one sum, refund fix PR 4) ──
+  // The payout may not be more than the shop is owed without it. The same
+  // check runs again inside the database, under the shop lock, when the payout
+  // is approved or claimed (F44); this one only avoids spending a step-up on a
+  // payout that would be refused.
+  let figures: FiguresResult;
+  try {
+    figures = await payoutFigures(serviceClient, payout.business_id, payout.currency, id);
+  } catch (err) {
+    logger.error('[PAYOUT] Figures check failed during approval', { payout_id: id, business_id: payout.business_id, ...safeLogErrorContext(err) });
+    return NextResponse.json({ error: 'Failed to load payout figures' }, { status: 500 });
   }
-
-  // M466: Include currency for currency-scoped prior-payout deduction
-  const { data: priorPayouts, error: priorError } = await serviceClient
-    .from('business_payouts')
-    .select('net_amount, currency')
-    .eq('business_id', payout.business_id)
-    .in('status', ['paid', 'processing', 'approved', 'review_required'])
-    .neq('id', id);
-
-  if (priorError) {
-    logger.error('[PAYOUT] Prior payout check failed during approval', {
-      payout_id: id, business_id: payout.business_id, ...safeLogErrorContext(priorError),
-    });
-    return NextResponse.json({ error: 'Failed to load prior payout data' }, { status: 500 });
+  if (figuresRefused(figures)) {
+    return NextResponse.json({ error: `Cannot approve: payout figures refused (${figures.refused})`, code: 'figures_refused', reason: figures.refused }, { status: 409 });
   }
-
-  // Fetch ALL adjustments (applied + unapplied) for lifetime balance.
-  // Prior payouts' net_amount already includes applied adjustments; including
-  // them again in the lifetime sum cancels correctly (P1-2 fix).
-  // M466: Include currency for currency-scoped adjustments
-  const { data: balanceAdjustments, error: balAdjError } = await serviceClient
-    .from('payout_adjustments')
-    .select('amount, currency')
-    .eq('business_id', payout.business_id);
-
-  if (balAdjError) {
-    logger.error('[PAYOUT] Adjustment check failed during approval', {
-      payout_id: id, business_id: payout.business_id, ...safeLogErrorContext(balAdjError),
-    });
-    return NextResponse.json({ error: 'Failed to load adjustment data' }, { status: 500 });
+  const owedWithout = Number(figures.owed_now_without_payout);
+  if (!Number.isFinite(owedWithout)) {
+    // Fail closed: a figure that cannot be read never lets a payout through.
+    return NextResponse.json({ error: 'Cannot approve: payout figures unavailable', code: 'figures_refused', reason: 'figures_unavailable' }, { status: 409 });
   }
-
-  // M468: inspect all historical payout currencies before allowing approval.
-  // This cannot use the status-filtered prior-payout balance query below:
-  // rejected, held or other historical rows still require currency reconciliation.
-  const { data: historicalCurrencies, error: historyError } = await serviceClient
-    .from('business_payouts')
-    .select('currency')
-    .eq('business_id', payout.business_id)
-    .neq('id', id);
-  if (historyError || (historicalCurrencies || []).some(row => !row.currency)) {
-    return NextResponse.json({ error: 'Cannot approve: historical payout currency requires reconciliation' }, { status: 409 });
-  }
-
-  // Unknown-currency adjustments are not deductions in any known currency.
-  if ((balanceAdjustments || []).some(row => !row.currency)) {
-    return NextResponse.json({ error: 'Cannot approve: adjustment currency requires reconciliation' }, { status: 409 });
-  }
-
-  // M466: Canonical formula scoped to payout currency
-  const { netAvailable: availableBalance } = computePlatformHeldTotals(
-    balancePayments,
-    payout.currency,
-    balanceAdjustments || [],
-    priorPayouts || [],
-  );
-
-  if (payout.net_amount > availableBalance + 0.01) {
+  if (Number(payout.net_amount) > owedWithout + 0.01) {
     return NextResponse.json({
-      error: `Payout amount (${payout.net_amount}) exceeds available balance (${availableBalance.toFixed(2)}). Cannot approve.`,
-    }, { status: 400 });
+      error: `Payout amount (${payout.net_amount}) exceeds what the shop is owed (${owedWithout.toFixed(2)}). Cannot approve.`,
+      code: 'over_owed_now',
+    }, { status: 409 });
   }
 
   // ═══════════════════════════════════════════════════════════
@@ -369,35 +315,27 @@ export async function POST(
   if (!AUTOMATED_TRANSFER_METHODS.has(transfer_method)) {
     // Manual bank transfer: approve only — settlement confirmed separately
     // via /api/admin/payouts/[id]/confirm-settlement with required transfer_reference.
-    // SEC-005: uses service client — authenticated DML revoked on business_payouts.
-    const { data: manualResult } = await serviceClient
-      .from('business_payouts')
-      .update({
-        status: 'approved',
-        approved_by: admin.id,
-        approved_at: new Date().toISOString(),
-        transfer_method,
-        transfer_reference: reference || null,
-        notes: notes || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id)
-      .in('status', ['pending', 'held'])
-      .select('id');
-
-    if (!manualResult || manualResult.length === 0) {
-      // Check if already approved with manual_bank — idempotent no-op
-      const { data: reread } = await serviceClient
-        .from('business_payouts')
-        .select('status, transfer_method')
-        .eq('id', id)
-        .single();
-      if (reread?.status === 'approved' && reread?.transfer_method === 'manual_bank') {
-        return NextResponse.json({ success: true, status: 'approved', already_approved: true });
-      }
-      return NextResponse.json({
-        error: 'Payout status has changed — cannot approve manual payout',
-      }, { status: 409 });
+    // The database takes the shop lock and checks owed now (M571, F44).
+    const { data: manual, error: manualErr } = await serviceClient.rpc('svc_approve_manual_payout', {
+      p_payout_id: id, p_admin_id: admin.id, p_reference: reference || null, p_notes: notes || null,
+    });
+    if (manualErr) {
+      logger.error('[PAYOUT] Manual approve failed', { payout_id: id, ...safeLogErrorContext(manualErr) });
+      return NextResponse.json({ error: 'Failed to approve payout' }, { status: 500 });
+    }
+    const manualStatus = (manual as { status?: string; reason?: string } | null)?.status;
+    if (manualStatus === 'already_approved') {
+      return NextResponse.json({ success: true, status: 'approved', already_approved: true });
+    }
+    if (manualStatus === 'stopped') {
+      return NextResponse.json({ error: 'This payout was stopped because a refund changed what the shop is owed. It will be rebuilt.', code: 'payout_stopped' }, { status: 409 });
+    }
+    if (manualStatus === 'refused') {
+      const reason = (manual as { reason?: string }).reason ?? 'refused';
+      return NextResponse.json({ error: `Cannot approve: ${reason}`, code: 'approve_refused', reason }, { status: 409 });
+    }
+    if (manualStatus !== 'approved') {
+      return NextResponse.json({ error: 'Payout status has changed — cannot approve manual payout' }, { status: 409 });
     }
 
     await logAndNotify(serviceClient, id, payout, admin, 'approved', transfer_method, null, reference);
@@ -425,6 +363,12 @@ export async function POST(
   }
 
   if (!claimResult || claimResult.length === 0) {
+    // The claim also refuses (inside the shop lock) a payout that a refund has
+    // stopped or that is more than the shop is owed now (M571, F44).
+    const { data: after } = await serviceClient.from('business_payouts').select('status').eq('id', id).single();
+    if (after?.status === 'rejected') {
+      return NextResponse.json({ error: 'This payout was stopped because a refund changed what the shop is owed. It will be rebuilt.', code: 'payout_stopped' }, { status: 409 });
+    }
     return NextResponse.json({
       error: 'Payout is already being processed or has been completed',
       status: 'already_claimed',

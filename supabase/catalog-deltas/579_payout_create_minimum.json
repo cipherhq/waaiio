@@ -1,0 +1,45 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p jsonb",
+    "body_sha256": "5b99af12f7bb211af15f9977f0942634fde3299132207beb30d0410fe598cf3b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0116b3374ce8ceb699ad3091ecea3e1a50cf066cd96de15e7577ee5e03dacb0b",
+   "identity": "function:private.create_payout(p jsonb)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "579_payout_create_minimum.sql",
+ "migration_sha256": "b1c1489a14c7ed902fd830237532ce14e211ab22022925a0b90d279845da8989",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

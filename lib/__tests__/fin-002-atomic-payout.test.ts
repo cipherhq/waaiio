@@ -50,6 +50,21 @@ function makePostRequest(url: string, body: Record<string, unknown>) {
 
 // ── Configurable mock factory ──
 
+/** One-sum figures where the shop is owed more than the 100 payout without it. */
+const OWED_FIGURES = { owed_now: 950, owed_now_without_payout: 950, debt_view: 0, sales: 1000, platform_fees: 50, gateway_fees: 0 };
+
+/**
+ * rpc stub for tests that track the transfer claim: the read-only one-sum
+ * figures RPC answers with OWED_FIGURES and is not a claim; every other RPC
+ * goes to onOther.
+ */
+function figuresThen(onOther: (name: string) => unknown) {
+  return vi.fn().mockImplementation((name: string) => {
+    if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
+    return onOther(name);
+  });
+}
+
 interface MockConfig {
   claimResult?: unknown[] | null;
   claimError?: unknown;
@@ -59,6 +74,10 @@ interface MockConfig {
   reviewResult?: unknown[] | null;
   payoutData?: Record<string, unknown> | null;
   manualUpdateResult?: unknown[] | null;
+  /** svc_approve_manual_payout result (refund fix PR 4: manual approve is a DB function). */
+  manualApproveResult?: Record<string, unknown> | null;
+  /** svc_payout_figures result (refund fix PR 4: the one-sum amount check before step-up). */
+  figures?: Record<string, unknown>;
   fetchThrows?: boolean;
   payoutAccountGateway?: string;
   payoutAccountName?: string | null;
@@ -78,6 +97,8 @@ function setupMocks(config: MockConfig = {}) {
       period_start: '2024-01-01', period_end: '2024-01-07',
     },
     manualUpdateResult = [{ id: 'p1' }],
+    manualApproveResult = { status: 'approved' },
+    figures = OWED_FIGURES,
     fetchThrows = false,
     payoutAccountGateway = 'paystack',
     payoutAccountName = 'Test',
@@ -150,6 +171,12 @@ function setupMocks(config: MockConfig = {}) {
         }
         if (name === 'mark_payout_review_required') {
           return Promise.resolve({ data: reviewResult, error: null });
+        }
+        if (name === 'svc_payout_figures') {
+          return Promise.resolve({ data: figures, error: null });
+        }
+        if (name === 'svc_approve_manual_payout') {
+          return Promise.resolve({ data: manualApproveResult, error: null });
         }
         if (name === 'check_session_exists') {
           return { maybeSingle: vi.fn().mockResolvedValue({ data: { exists: true }, error: null }) };
@@ -425,6 +452,7 @@ describe('FIN-002: Timeout → review_required', () => {
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
         rpc: vi.fn().mockImplementation((name: string) => {
+          if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
           if (name === 'claim_payout_for_transfer') {
             return Promise.resolve({ data: [{ claimed_id: 'p1', claimed_token: 'tok', idempotency_key: 'payout_p1' }], error: null });
           }
@@ -520,6 +548,7 @@ describe('FIN-002: Provider response classification', () => {
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
         rpc: vi.fn().mockImplementation((name: string) => {
+          if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
           if (name === 'claim_payout_for_transfer') {
             return Promise.resolve({
               data: [{ claimed_id: 'p1', claimed_token: 'tok', idempotency_key: 'payout_p1' }],
@@ -737,10 +766,16 @@ describe('FIN-002: Manual methods', () => {
 
   it('manual_bank bypasses claim RPC and provider', async () => {
     let claimCalled = false;
+    const manualCalls: unknown[] = [];
     setupMocks();
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        rpc: vi.fn().mockImplementation(() => { claimCalled = true; return Promise.resolve({ data: [], error: null }); }),
+        rpc: vi.fn().mockImplementation((name: string, args: unknown) => {
+          if (name === 'svc_payout_figures') return Promise.resolve({ data: OWED_FIGURES, error: null });
+          // Refund fix PR 4: manual approval is one DB function (shop lock + owed-now check).
+          if (name === 'svc_approve_manual_payout') { manualCalls.push(args); return Promise.resolve({ data: { status: 'approved' }, error: null }); }
+          claimCalled = true; return Promise.resolve({ data: [], error: null });
+        }),
         from: vi.fn().mockImplementation((table: string) => {
           const chain: Record<string, unknown> = {};
           ['select', 'eq', 'neq', 'in', 'is', 'single', 'maybeSingle', 'update', 'insert'].forEach(m => {
@@ -785,12 +820,15 @@ describe('FIN-002: Manual methods', () => {
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
     expect(claimCalled).toBe(false);
+    expect(manualCalls).toEqual([{ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: null, p_notes: null }]);
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
   });
 
-  it('manual completion verifies one row transitioned', async () => {
-    setupMocks({ manualUpdateResult: [] }); // zero rows — concurrent conflict
+  // Refund fix PR 4: the manual transition is svc_approve_manual_payout; a
+  // result other than 'approved' (e.g. the status changed concurrently) is 409.
+  it('manual completion verifies the payout transitioned', async () => {
+    setupMocks({ manualApproveResult: { status: 'conflict' } });
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
     const req = makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'manual_bank' });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
@@ -1324,7 +1362,8 @@ describe('FIN-002: Cron auto-approval requires eligible Paystack account', () =>
     expect(approveBlock).toContain('hasEligibleProvider');
     expect(approveBlock).toContain('bizAge >= COOLING_PERIOD_DAYS');
     expect(approveBlock).toContain('avgPerDay < VELOCITY_THRESHOLD');
-    expect(approveBlock).toContain('net <= autoApproveLimit');
+    // Refund fix PR 4: the cron checks the one-sum estimate (owed now), not an in-app net.
+    expect(approveBlock).toContain('estimate <= autoApproveLimit');
     expect(approveBlock).toContain("'unverified'");
   });
 });
@@ -1440,7 +1479,7 @@ describe('FIN-002: Paystack account_name required before claim', () => {
     // Actually, vi.doMock replaces the whole module, so we must provide from too.
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        rpc: vi.fn().mockImplementation(() => { claimCalled = true; return Promise.resolve({ data: [], error: null }); }),
+        rpc: figuresThen(() => { claimCalled = true; return Promise.resolve({ data: [], error: null }); }),
         from: vi.fn().mockImplementation((table: string) => {
           const chain: Record<string, unknown> = {};
           ['select', 'eq', 'neq', 'in', 'is', 'single', 'maybeSingle', 'update', 'insert'].forEach(m => {
@@ -1484,7 +1523,7 @@ describe('FIN-002: Paystack account_name required before claim', () => {
     setupMocks({ payoutAccountName: '   ' });
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        rpc: vi.fn().mockImplementation(() => { claimCalled = true; return Promise.resolve({ data: [], error: null }); }),
+        rpc: figuresThen(() => { claimCalled = true; return Promise.resolve({ data: [], error: null }); }),
         from: vi.fn().mockImplementation((table: string) => {
           const chain: Record<string, unknown> = {};
           ['select', 'eq', 'neq', 'in', 'is', 'single', 'maybeSingle', 'update', 'insert'].forEach(m => {

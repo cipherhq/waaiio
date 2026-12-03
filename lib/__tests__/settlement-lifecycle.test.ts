@@ -430,23 +430,26 @@ describe('Settlement Lifecycle: Ghana Manual-Only', () => {
 // ═══════════════════════════════════════════════════════════════════
 
 describe('Settlement Lifecycle: Currency-Review Flag Contract', () => {
-  it('auto-payout cron persists structured currency_review flag in both insertion paths', async () => {
+  // Refund fix PR 4: the cron has one creation path (createPayoutFromSum →
+  // svc_create_payout) instead of two inserts; the flag must still be a
+  // structured object, persisted on that path, and the payout held.
+  it('auto-payout cron persists structured currency_review flag on its one creation path', async () => {
     const fs = await import('fs');
     const path = await import('path');
     const source = fs.readFileSync(
       path.resolve('app/api/cron/auto-payout/route.ts'), 'utf-8',
     );
-    // Both paths must persist structured flags (objects with .type property)
+    // The currency_review push must use a structured object (with .type), not a string,
     // so the approve route's f.type === 'currency_review' check works.
-    // The adjustment path uses decision.structuredFlags; the no-adjustment path uses decision.flags.
-    // The currency_review push must use an object, not a string, for both.
-    const currencyFlagPush = source.match(/decision\.flags\.push\(currencyFlag\)/);
-    const structuredFlagPush = source.match(/decision\.structuredFlags\.push\(currencyFlag\)/);
-    expect(currencyFlagPush).toBeTruthy();
-    expect(structuredFlagPush).toBeTruthy();
-    // Verify the flag is a structured object, not a string
-    const flagDef = source.match(/const currencyFlag\s*=\s*\{[^}]*type:\s*'currency_review'/);
-    expect(flagDef).toBeTruthy();
+    const currencyBlock = source.slice(source.indexOf('if (currency !== bizCurrency) {'), source.indexOf('const result = await createPayoutFromSum('));
+    expect(currencyBlock).toMatch(/decision\.structuredFlags\.push\(\{\s*type:\s*'currency_review'/);
+    expect(currencyBlock).toContain("status = 'held'");
+    // Those structured flags are what the payout is created with.
+    const createCall = source.slice(source.indexOf('const result = await createPayoutFromSum('), source.indexOf('if (!result.ok)'));
+    expect(createCall).toContain('flags: decision.structuredFlags');
+    expect(createCall).toContain('status,');
+    // No other insertion path remains.
+    expect(source).not.toMatch(/from\('business_payouts'\)\s*\.insert\(/);
   });
 
   it('approve route checks f.type === currency_review on payout flags', async () => {

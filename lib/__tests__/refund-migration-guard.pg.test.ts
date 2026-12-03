@@ -9,12 +9,14 @@
  *    changed settlement function; it lets other line kinds through;
  *  - a second run changes nothing;
  *  - the old app with payouts off: the refund path still settles, while the
- *    service role can no longer create payouts or write lines, and the
- *    period payout creation of the old Generate route fails closed.
+ *    service role can no longer create payouts or write lines; from refund
+ *    fix PR 4 the Generate route creates payouts only through the database
+ *    function (svc_create_payout).
  *
  * SQL-level tests except the last test, which calls the real Generate route
  * handler on the same database with the hosted default grants (as production
- * has them) and checks it stops at the payout insert. Fails, never skips,
+ * has them) and checks it creates the payout through the database function.
+ * Fails, never skips,
  * without a database.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -34,6 +36,15 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
 const M570 = readFileSync('supabase/migrations/570_refund_settlement_line.sql', 'utf8');
 // M573 replaces M570's one-source check with a four-source check (write-off lines).
 const M573 = readFileSync('supabase/migrations/573_refund_approval_withheld_write_offs.sql', 'utf8');
+// M579 restates M573's create_payout (minimum); M573's pin then refuses to run again over it (never a downgrade).
+const M579 = readFileSync('supabase/migrations/579_payout_create_minimum.sql', 'utf8');
+// M573's own create_payout definition, to put the database back to M573's state inside a rolled-back re-run.
+const CREATE_PAYOUT_573 = (() => {
+  const start = M573.indexOf('CREATE OR REPLACE FUNCTION private.create_payout(p jsonb)');
+  const end = M573.indexOf('\n$function$;', start);
+  if (start < 0 || end < 0) throw new Error('M573 create_payout definition not found');
+  return M573.slice(start, end + '\n$function$;'.length);
+})();
 const h = vi.hoisted(() => ({ service: null as unknown }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => h.service }));
 vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: '00000000-0000-0000-0000-000000000570', userId: 'x', role: 'admin', aal: 'aal2' }) }));
@@ -153,12 +164,18 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check)', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, and M579)', () => {
     const before = psql(SNAPSHOT);
-    const out = psql(`BEGIN; ${M570}\n${M573}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
-    expect(JSON.parse(out!)).toEqual(JSON.parse(before));
-    const again = psql(`BEGIN; ${M573}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    const payoutBefore = psql(`SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure;`);
+    // From M573's state (its create_payout, as before M579): M570, M573 and M579 again change nothing.
+    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${M570}\n${M573}\n${M579}\n${SNAPSHOT}
+      SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure; ROLLBACK;`).split('\n').filter(Boolean);
+    expect(JSON.parse(out.at(-2)!)).toEqual(JSON.parse(before));
+    expect(out.at(-1)).toBe(payoutBefore);
+    const again = psql(`BEGIN; ${M579}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
     expect(JSON.parse(again!)).toEqual(JSON.parse(before));
+    // M573 alone over M579 refuses (its pin), so it can never undo the minimum.
+    expect(psqlError(`BEGIN; ${M573}\n ROLLBACK;`)).toContain('M573: private.create_payout(jsonb) source drift');
   });
 });
 
@@ -238,7 +255,7 @@ describe('AT-26 the old app on the new database, payouts off', () => {
     expect(psql(`SELECT status || ' ' || (SELECT count(*) FROM public.payout_adjustments WHERE business_id = '${fs}') FROM public.business_payouts WHERE id = '${payout}'`)).toBe('approved 0');
   });
 
-  it('the old Generate route creates no payout: its insert is refused and the shop is reported as a failed write', async () => {
+  it('Generate (refund fix PR 4) creates payouts only through the database function: with production grants the payout exists, held as the first under the sum', async () => {
     const gen = randomUUID(), sold = randomUUID();
     psql(`${SETUP(gen).replace(/INSERT INTO auth\.users[^;]*;|INSERT INTO public\.profiles[^;]*;/g, '')}
       INSERT INTO public.payout_accounts (business_id, gateway, is_active, verified_at, bank_code, account_number, account_name)
@@ -260,14 +277,14 @@ describe('AT-26 the old app on the new database, payouts off', () => {
       const { POST } = await import('@/app/api/admin/payouts/generate/route');
       const res = await POST(new NextRequest('http://localhost/api/admin/payouts/generate', { method: 'POST', body: JSON.stringify({ stepUpId: 'su' }) }));
       const body = await res.json();
-      expect(psql(`SELECT count(*) FROM public.business_payouts WHERE business_id = '${gen}'`)).toBe('0');
-      expect(res.status).toBe(207);
-      expect(body).toMatchObject({ created: 0, failed: 1 });
-      // The one payout failure is the insert itself, refused for lack of INSERT on business_payouts (42501),
-      // not an earlier read.
-      const payoutErrors = errors.mock.calls.filter(c => String(c[0]).startsWith('[PAYOUT]'));
-      expect(payoutErrors.map(c => c[0])).toEqual(['[PAYOUT] Failed to insert payout for business']);
-      expect(payoutErrors[0][1]).toMatchObject({ business_id: gen, error: 'permission denied for table business_payouts' });
+      // service_role still has no INSERT on business_payouts (M570); the route never inserts, the database function does.
+      expect(asService(`INSERT INTO public.business_payouts (business_id, period_start, period_end, gross_amount, platform_fee, net_amount, status, currency)
+        VALUES ('${gen}', CURRENT_DATE, CURRENT_DATE, 1, 0, 1, 'pending', 'NGN')`)).toContain('permission denied for table business_payouts');
+      expect(res.status).toBe(200);
+      expect(body).toMatchObject({ held: 1, failed: 0 });
+      expect(psql(`SELECT status || ' ' || net_amount || ' ' || hold_reason FROM public.business_payouts WHERE business_id = '${gen}'`))
+        .toBe('held 95400.00 first_payout_new_sum');
+      expect(errors.mock.calls.filter(c => String(c[0]).startsWith('[PAYOUT]'))).toEqual([]);
     } finally { errors.mockRestore(); await pool.end(); }
   });
 });

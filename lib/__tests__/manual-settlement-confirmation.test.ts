@@ -82,10 +82,6 @@ describe('Manual payout: approve sets approved status', () => {
     }));
     vi.doMock('@/lib/countries', () => ({ getCountry: () => ({ currency_code: 'NGN' }) }));
     vi.doMock('@/lib/platformSettings', () => ({ loadPlatformSettings: vi.fn().mockResolvedValue({}) }));
-    vi.doMock('@/lib/payments/payable-fees', () => ({
-      computePlatformHeldTotals: vi.fn().mockReturnValue({ netAvailable: 99999 }),
-    }));
-
     const payoutData = {
       id: 'p1', business_id: 'b1', status: 'pending',
       net_amount: 100, currency: 'USD', payout_account_id: 'pa1',
@@ -133,15 +129,21 @@ describe('Manual payout: approve sets approved status', () => {
       return chain;
     });
 
+    // Refund fix PR 4: the amount check reads the one-sum figures, and the
+    // manual approval is the svc_approve_manual_payout DB function (no direct UPDATE).
+    const rpcCalls: Array<[string, Record<string, unknown>]> = [];
+    const rpc = vi.fn().mockImplementation((name: string, args: Record<string, unknown>) => {
+      rpcCalls.push([name, args]);
+      if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 99999, owed_now_without_payout: 99999 }, error: null });
+      if (name === 'svc_approve_manual_payout') return Promise.resolve({ data: { status: 'approved' }, error: null });
+      return Promise.resolve({ data: [], error: null });
+    });
     vi.doMock('@/lib/supabase/service', () => ({
-      createServiceClient: vi.fn(() => ({
-        from: mockFrom,
-        rpc: vi.fn().mockResolvedValue({ data: [] }),
-      })),
+      createServiceClient: vi.fn(() => ({ from: mockFrom, rpc })),
     }));
 
     const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
-    const req = makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'manual_bank' });
+    const req = makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'manual_bank', reference: 'REF-1', notes: 'n' });
     const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
 
     expect(res.status).toBe(200);
@@ -149,10 +151,43 @@ describe('Manual payout: approve sets approved status', () => {
     expect(responseBody.status).toBe('approved');
     expect((await import('@/lib/email/templates')).payoutApprovedEmail).toHaveBeenCalledWith('Test Biz', expect.stringMatching(/^USD\s/), 'manual_bank');
 
-    // The DB update should set 'approved', NOT 'paid'
-    expect(capturedUpdatePayload).toBeTruthy();
-    expect(capturedUpdatePayload!.status).toBe('approved');
-    expect(capturedUpdatePayload!.paid_at).toBeUndefined();
+    // Approval goes through the approve DB function only — never a direct
+    // UPDATE and never a settlement/paid transition.
+    expect(rpcCalls.map(c => c[0])).toEqual(['svc_payout_figures', 'svc_approve_manual_payout']);
+    expect(rpcCalls[0][1]).toEqual({ p_business_id: 'b1', p_currency: 'USD', p_payout_id: 'p1' });
+    expect(rpcCalls[1][1]).toEqual({ p_payout_id: 'p1', p_admin_id: 'admin-1', p_reference: 'REF-1', p_notes: 'n' });
+    expect(capturedUpdatePayload).toBeNull();
+  });
+
+  it.each([
+    [{ status: 'stopped' }, 'payout_stopped'],
+    [{ status: 'refused', reason: 'payout_exceeds_owed_now' }, 'approve_refused'],
+  ])('manual_bank approval result %j → 409 %s, no email', async (result, code) => {
+    vi.doMock('@/lib/admin-auth', () => ({ requirePlatformAdmin: vi.fn().mockResolvedValue({ id: 'admin-1' }) }));
+    vi.doMock('@/lib/admin-step-up', () => ({ consumeStepUp: vi.fn().mockResolvedValue(undefined), StepUpError: class extends Error {} }));
+    vi.doMock('@/lib/admin-audit', () => ({ logAdminAudit: vi.fn().mockResolvedValue({}) }));
+    vi.doMock('@/lib/logger', () => ({ logger: mockLogger() }));
+    vi.doMock('@/lib/errors', () => ({ safeLogErrorContext: (e: unknown) => ({ error: String(e) }) }));
+    vi.doMock('@/lib/email/client', () => ({ sendEmail: vi.fn().mockResolvedValue(undefined) }));
+    const payoutData = { id: 'p1', business_id: 'b1', status: 'pending', net_amount: 100, currency: 'USD', payout_account_id: 'pa1', flags: [] };
+    const from = vi.fn().mockImplementation((table: string) => {
+      const chain: Record<string, unknown> = {};
+      ['select', 'eq', 'neq', 'in', 'is', 'not', 'gte', 'insert', 'update'].forEach(m => { chain[m] = vi.fn().mockReturnValue(chain); });
+      chain.single = vi.fn().mockResolvedValue({ data: table === 'business_payouts' ? payoutData : { id: 'b1', verification_level: 'basic', country_code: 'NG', name: 'Test Biz', owner_id: 'u1' } });
+      chain.maybeSingle = vi.fn().mockResolvedValue({ data: table === 'payout_accounts' ? { id: 'pa1', business_id: 'b1', is_active: true, verified_at: '2024-01-01', gateway: 'paystack' } : null });
+      return chain;
+    });
+    const rpc = vi.fn().mockImplementation((name: string) => {
+      if (name === 'svc_payout_figures') return Promise.resolve({ data: { owed_now: 99999, owed_now_without_payout: 99999 }, error: null });
+      if (name === 'svc_approve_manual_payout') return Promise.resolve({ data: result, error: null });
+      return Promise.resolve({ data: null, error: null });
+    });
+    vi.doMock('@/lib/supabase/service', () => ({ createServiceClient: vi.fn(() => ({ from, rpc })) }));
+    const { POST } = await import('@/app/api/admin/payouts/[id]/approve/route');
+    const res = await POST(makePostRequest('/api/admin/payouts/p1/approve', { transfer_method: 'manual_bank' }), { params: Promise.resolve({ id: 'p1' }) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe(code);
+    expect((await import('@/lib/email/client')).sendEmail).not.toHaveBeenCalled();
   });
 
   it('manual_cash is rejected with 400', async () => {
@@ -200,6 +235,7 @@ describe('Manual payout: confirm-settlement', () => {
     payoutBusinessId?: string;
     confirmResult?: unknown[] | null;
     bizVerification?: string;
+    confirmErrorMessage?: string;
   } = {}) {
     const {
       payoutStatus = 'approved',
@@ -208,6 +244,7 @@ describe('Manual payout: confirm-settlement', () => {
       payoutBusinessId = 'b1',
       confirmResult = [{ id: 'p1' }],
       bizVerification = 'basic',
+      confirmErrorMessage,
     } = opts;
 
     vi.doMock('@/lib/admin-auth', () => ({ requirePlatformAdmin: vi.fn().mockResolvedValue({ id: 'admin-1' }) }));
@@ -254,6 +291,7 @@ describe('Manual payout: confirm-settlement', () => {
       createServiceClient: vi.fn(() => ({
         from: mockFrom,
         rpc: vi.fn().mockImplementation((_name: string, _params: unknown) => {
+          if (confirmErrorMessage) return Promise.resolve({ data: null, error: { message: confirmErrorMessage, code: 'P0001' } });
           if (confirmResult === null || (Array.isArray(confirmResult) && confirmResult.length === 0)) {
             return Promise.resolve({ data: [], error: { message: 'cas_conflict', code: 'P0001' } });
           }
@@ -366,6 +404,21 @@ describe('Manual payout: confirm-settlement', () => {
     expect(res.status).toBe(409);
   });
 
+  // Refund fix PR 4: when a refund changed what the shop is owed (or its
+  // figures cannot be worked out), the DB refuses and the route says so with
+  // a code the admin UI uses to ask whether the transfer was already sent.
+  it.each(['insufficient_balance', 'payout_exceeds_owed_now', 'payout_figures_refused', 'currency_reconciliation_required'])(
+    'DB refusal %s → 409 confirm_refused_owed_now', async (reason) => {
+      setupConfirmMocks({ confirmErrorMessage: `${reason}: shop owed less now` });
+      const { POST } = await import('@/app/api/admin/payouts/[id]/confirm-settlement/route');
+      const req = makePostRequest('/api/admin/payouts/p1/confirm-settlement', { transfer_reference: 'REF-123', attestation: true });
+      const res = await POST(req, { params: Promise.resolve({ id: 'p1' }) });
+      expect(res.status).toBe(409);
+      const body = await res.json();
+      expect(body.code).toBe('confirm_refused_owed_now');
+      expect(body.error).toContain(reason);
+    });
+
   it('unverified business → 400', async () => {
     setupConfirmMocks({ bizVerification: 'unverified' });
     const { POST } = await import('@/app/api/admin/payouts/[id]/confirm-settlement/route');
@@ -407,10 +460,15 @@ describe('Manual payout: source contract', () => {
       source.indexOf('Manual methods') || source.indexOf('manual bank transfer'),
       source.indexOf('FIN-002: Atomic claim'),
     );
-    // Must set status: 'approved'
+    // Refund fix PR 4: approval is the svc_approve_manual_payout DB function
+    // (shop lock + owed-now check); success is reported as 'approved'.
+    expect(manualBlock).toContain("rpc('svc_approve_manual_payout'");
+    expect(manualBlock).toContain("manualStatus !== 'approved'");
     expect(manualBlock).toContain("status: 'approved'");
-    // Must NOT set paid_at in this block
+    // No direct UPDATE of business_payouts and no paid transition in this block
+    expect(manualBlock).not.toContain(".update(");
     expect(manualBlock).not.toContain('paid_at');
+    expect(manualBlock).not.toContain("'paid'");
   });
 
   it('confirm-settlement uses atomic RPC for settlement + audit', async () => {

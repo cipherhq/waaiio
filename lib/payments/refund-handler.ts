@@ -25,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { decryptToken } from '@/lib/encryption';
 import { isPaystackProviderSplit } from './provider-split';
+import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 
 // Valid durable refund states stored in the database
 const VALID_REFUND_STATES = new Set<RefundState>([
@@ -295,6 +296,7 @@ async function finalizeOnly(service: ReturnType<typeof createServiceClient>, ref
   if (finErr) return { success: false, refundId, isDirectSplit, errorMessage: 'Re-finalization failed', state: 'provider_success_unfinalized' };
   const fr = finResult as Record<string, unknown>;
   const finalized = !!fr?.finalized;
+  if (finalized) await rebuildStoppedPayouts(service, { refundId });
   return { success: finalized, refundId, isDirectSplit, state: finalized ? 'success' : 'provider_success_unfinalized' };
 }
 
@@ -346,6 +348,7 @@ async function reconcileAndFinalize(
         logger.error(`[REFUND] Reconciliation persistence failed for terminal failure ${refundId}: ${recErr.message}`);
         return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: 'provider_pending' };
       }
+      await rebuildStoppedPayouts(service, { refundId });
       return { success: false, refundId, isDirectSplit, errorMessage: 'Provider confirmed refund failure', state: 'failed' };
     }
     // Still pending — no mutation
@@ -487,6 +490,7 @@ async function dispatchAndFinalize(
         // FAIL-SAFE: row stays pending+dispatched; reconciliation required
         return { success: false, refundId, isDirectSplit, errorMessage: 'Provider failure confirmed but state persistence failed — requires recovery', state: 'provider_ambiguous' };
       }
+      await rebuildStoppedPayouts(service, { refundId });
       return { success: false, refundId, isDirectSplit, errorMessage: result.errorMessage || 'Gateway refund failed', state: 'failed' };
     } else if (outcome === 'provider_pending') {
       const { error: pendErr } = await service.from('refunds')
@@ -518,6 +522,8 @@ async function dispatchAndFinalize(
   }
   const finResult = finalizeResult as Record<string, unknown>;
   const finalized = !!finResult?.finalized;
+  // A payout this refund stopped is rebuilt now that it has finished (F42).
+  if (finalized) await rebuildStoppedPayouts(service, { refundId });
   // If finalization didn't complete, return the durable state (provider_success_unfinalized)
   // — never downgrade to 'failed', which is for true terminal failures only
   return { success: finalized, refundId, isDirectSplit, state: finalized ? 'success' : 'provider_success_unfinalized' };

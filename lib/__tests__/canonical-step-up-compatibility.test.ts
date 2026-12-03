@@ -7,6 +7,8 @@ const fixture = vi.hoisted(() => ({
   rows: {} as Record<string, any[]>, token: 'admin-token', session: 'session-a',
   role: 'admin', aal: 'aal2', active: true, user: 'admin-a',
   writes: [] as Array<{ table: string; values: any }>, clients: [] as any[], taxReads: [] as unknown[],
+  // One-sum RPCs (refund fix PR 4): figures per shop/currency, and payout creation.
+  sumCalls: [] as unknown[], figures: {} as Record<string, any>,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: (options: any) => {
   fixture.clients.push(options);
@@ -20,10 +22,24 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: (options: any) =
     rpc: (name: string, args: unknown) => {
       if (name === 'tax_refund_payout_currencies_980') { fixture.taxReads.push([name, args]); return Promise.resolve({ data: [], error: null }); }
       if (name === 'tax_refund_payout_projection_980') { fixture.taxReads.push([name, args]); return Promise.resolve({ data: { affected: false }, error: null }); }
+      if (name === 'svc_payout_figures') {
+        fixture.sumCalls.push([name, args]);
+        return Promise.resolve({ data: fixture.figures[(args as any).p_currency] ?? { refused: 'no_fixture' }, error: null });
+      }
+      if (name === 'svc_create_payout') {
+        // Stands in for private.create_payout: the database works out the amount
+        // (here the fixture's owed_now) and keeps the status the app asked for.
+        fixture.sumCalls.push([name, args]);
+        const p = (args as any).p;
+        const owed = Number(fixture.figures[p.currency]?.owed_now ?? 0);
+        const row = { id: `business_payouts-${(fixture.rows.business_payouts ||= []).length}`, business_id: p.business_id, currency: p.currency, status: p.status, flags: p.flags, net_amount: owed };
+        fixture.rows.business_payouts.push(row);
+        return Promise.resolve({ data: { payout_id: row.id, status: p.status, hold_reason: null, net_amount: owed, gross_amount: owed, platform_fee: 0, gateway_fee: 0 }, error: null });
+      }
       return { maybeSingle: async () => ({ data: { session_exists: fixture.active } }) };
     },
     from: (table: string) => {
-      let mode = 'select', values: any, single = false;
+      let mode = 'select', values: any, single = false, range: [number, number] | null = null;
       const filters: Array<(row: any) => boolean> = [];
       const query: any = {
         select: () => query,
@@ -33,13 +49,16 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: (options: any) =
         is: (k: string, v: any) => { filters.push(r => (r[k] ?? null) === v); return query; },
         not: (k: string, _op: string, v: any) => { filters.push(r => (r[k] ?? null) !== v); return query; },
         gt: (k: string, v: any) => { filters.push(r => r[k] > v); return query; },
-        gte: () => query, lt: () => query, lte: () => query, in: () => query, limit: () => query,
+        gte: () => query, lt: () => query, lte: () => query, limit: () => query, order: () => query,
+        in: (k: string, v: any[]) => { filters.push(r => v.includes(r[k])); return query; },
+        range: (from: number, to: number) => { range = [from, to]; return query; },
         single: () => { single = true; return query; },
         maybeSingle: () => { single = true; return query; },
         then: (resolve: any, reject: any) => {
           try {
             const rows = fixture.rows[table] ||= [];
             let result = rows.filter(r => filters.every(f => f(r)));
+            if (range) result = result.slice(range[0], range[1] + 1);
             if (mode === 'insert') {
               const row = { id: `${table}-${rows.length}`, ...values };
               rows.push(row); result = [row]; fixture.writes.push({ table, values });
@@ -82,7 +101,7 @@ async function grant(params: any = { action: 'generate' }) {
   return stepUpId;
 }
 beforeEach(() => {
-  Object.assign(fixture, { rows: {}, writes: [], clients: [], taxReads: [], role: 'admin', aal: 'aal2', active: true, session: 'session-a', user: 'admin-a' });
+  Object.assign(fixture, { rows: {}, writes: [], clients: [], taxReads: [], sumCalls: [], figures: {}, role: 'admin', aal: 'aal2', active: true, session: 'session-a', user: 'admin-a' });
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://auth.fixture.invalid');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'synthetic-public');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -131,24 +150,37 @@ describe('canonical admin → backend prepare/verify/generate compatibility', ()
     expect((await generate(request('payouts/generate', { stepUpId: id }))).status).toBe(403);
     expect(fixture.writes).toEqual([]); expect(row.consumed_at).toBeUndefined();
     expect(fixture.taxReads).toEqual([]);
+    expect(fixture.sumCalls).toEqual([]);
   });
+  // Refund fix PR 4: amounts now come from the one sum in the database
+  // (svc_payout_figures / svc_create_payout). This keeps the same guarantees:
+  // one payout per Waaiio-held currency, the non-home currency held for
+  // currency review, and connected-provider (direct-transfer) sales excluded.
   it('preserves separate currency platform-held totals while excluding connected-provider funds', async () => {
     const id = await grant();
     fixture.rows.businesses = [{ id: 'business-a', status: 'active', payout_mode: 'platform_managed', country_code: 'NG', verification_level: 'verified', created_at: '2020-01-01', payout_limit_monthly: 0, timezone: 'Africa/Lagos' }];
     fixture.rows.platform_fees = [
-      { business_id: 'business-a', transaction_amount: 100, fee_total: 10, gateway_fee: 5, is_direct_transfer: false, payments: { currency: 'NGN' } },
-      { business_id: 'business-a', transaction_amount: 50, fee_total: 2, gateway_fee: 1, is_direct_transfer: false, payments: { currency: 'USD' } },
-      { business_id: 'business-a', transaction_amount: 9000, fee_total: 5, gateway_fee: 1, is_direct_transfer: true, payments: { currency: 'NGN' } },
+      { business_id: 'business-a', payment_id: 'pay-ngn', created_at: '2020-02-01T00:00:00Z', is_direct_transfer: false },
+      { business_id: 'business-a', payment_id: 'pay-usd', created_at: '2020-02-02T00:00:00Z', is_direct_transfer: false },
+      { business_id: 'business-a', payment_id: 'pay-ngn-direct', created_at: '2020-02-03T00:00:00Z', is_direct_transfer: true },
+      { business_id: 'business-a', payment_id: 'pay-gbp-direct', created_at: '2020-02-04T00:00:00Z', is_direct_transfer: true },
     ];
+    fixture.rows.payments = [
+      { id: 'pay-ngn', currency: 'NGN' }, { id: 'pay-usd', currency: 'USD' },
+      { id: 'pay-ngn-direct', currency: 'NGN' }, { id: 'pay-gbp-direct', currency: 'GBP' },
+    ];
+    fixture.figures = { NGN: { owed_now: 85 }, USD: { owed_now: 47 }, GBP: { owed_now: 9000 } };
     expect((await generate(request('payouts/generate', { stepUpId: id }))).status).toBe(200);
-    expect(fixture.rows.business_payouts.map(r => [r.currency, r.gross_amount, r.net_amount])).toEqual([['NGN', 100, 85], ['USD', 50, 47]]);
+    expect(fixture.rows.business_payouts.map(r => [r.currency, r.net_amount])).toEqual([['NGN', 85], ['USD', 47]]);
     expect(fixture.rows.business_payouts.map(r => r.status)).toEqual(['pending', 'held']);
+    expect(fixture.rows.business_payouts[0].flags).not.toContainEqual(expect.objectContaining({ type: 'currency_review' }));
     expect(fixture.rows.business_payouts[1].flags).toContainEqual(expect.objectContaining({ type: 'currency_review' }));
-    expect(fixture.taxReads).toEqual([
-      ['tax_refund_payout_currencies_980', { p_business_id: 'business-a' }],
-      ['tax_refund_payout_projection_980', { p_business_id: 'business-a', p_currency: 'NGN' }],
-      ['tax_refund_payout_projection_980', { p_business_id: 'business-a', p_currency: 'USD' }],
+    // Figures are read only for currencies with Waaiio-held sales: never GBP, whose sales were all connected-provider.
+    expect(fixture.sumCalls.filter((c: any) => c[0] === 'svc_payout_figures')).toEqual([
+      ['svc_payout_figures', { p_business_id: 'business-a', p_currency: 'NGN', p_payout_id: null }],
+      ['svc_payout_figures', { p_business_id: 'business-a', p_currency: 'USD', p_payout_id: null }],
     ]);
+    expect(fixture.sumCalls.filter((c: any) => c[0] === 'svc_create_payout').map((c: any) => [c[1].p.currency, c[1].p.status])).toEqual([['NGN', 'pending'], ['USD', 'held']]);
     expect(fetch).toHaveBeenCalledTimes(1); // Factor lookup only; paired Auth transport is mocked separately.
   });
 });
