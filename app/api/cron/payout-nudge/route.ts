@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import * as Sentry from '@sentry/nextjs';
-import { formatCurrency, getCurrencyCode, type CountryCode } from '@/lib/constants';
+import { formatCurrency, getCurrencyCode, getPaymentGatewayForCountry, type CountryCode } from '@/lib/constants';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { loadCountries } from '@/lib/countries';
 import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
@@ -121,6 +121,13 @@ export async function GET(request: NextRequest) {
 
       if (!profile?.email) continue;
 
+      // N11 (approved words, refund fix PR 6a): Stripe-held shops are not paid
+      // automatically, so their reminder says Waaiio checks and pays every week.
+      // Their held sales are on Waaiio's Stripe account: the country's provider.
+      let stripeHeld = false;
+      try { stripeHeld = getPaymentGatewayForCountry(cc) === 'stripe'; } catch { /* unknown country: Paystack words */ }
+      const N11 = 'Add your bank account. We check and pay you every week.';
+
       // Determine urgency
       let subject: string;
       let message: string;
@@ -130,10 +137,10 @@ export async function GET(request: NextRequest) {
         message = `Congratulations! You just received your first payment through Waaiio.\n\n${formattedBalance} is waiting for you. Connect your bank account to receive your money.\n\nGo to your dashboard → Payouts → Set up your bank details.\n\n${appUrl}/dashboard/payouts`;
       } else if (paymentCount <= 5) {
         subject = `${biz.name}: ${formattedBalance} is accumulating — set up payouts`;
-        message = `You've received ${paymentCount} payments totaling ${formattedBalance} through Waaiio.\n\nThis money is waiting for you! Connect your bank account to get paid automatically every week.\n\nIt takes less than 30 seconds:\n${appUrl}/dashboard/payouts`;
+        message = `You've received ${paymentCount} payments totaling ${formattedBalance} through Waaiio.\n\nThis money is waiting for you! ${stripeHeld ? N11 : 'Connect your bank account to get paid automatically every week.'}\n\nIt takes less than 30 seconds:\n${appUrl}/dashboard/payouts`;
       } else {
         subject = `${biz.name}: Don't leave ${formattedBalance} on the table`;
-        message = `You have ${formattedBalance} from ${paymentCount} payments sitting in your Waaiio account.\n\nConnect your bank details now and we'll send your money automatically every Monday.\n\nSet up now (30 seconds):\n${appUrl}/dashboard/payouts`;
+        message = `You have ${formattedBalance} from ${paymentCount} payments sitting in your Waaiio account.\n\n${stripeHeld ? N11 : "Connect your bank details now and we'll send your money automatically every Monday."}\n\nSet up now (30 seconds):\n${appUrl}/dashboard/payouts`;
       }
 
       // Send email
@@ -163,7 +170,7 @@ export async function GET(request: NextRequest) {
             recipientPhone: profile.phone,
             waToken: process.env.META_CLOUD_ACCESS_TOKEN || '',
             waPhoneId: process.env.META_CLOUD_PHONE_NUMBER_ID || '',
-            messageBody: `💰 ${biz.name}: You have ${formattedBalance} from ${paymentCount} payments waiting!\n\nSet up your bank account to get paid automatically:\n${appUrl}/dashboard/payouts`,
+            messageBody: `💰 ${biz.name}: You have ${formattedBalance} from ${paymentCount} payments waiting!\n\n${stripeHeld ? N11 : 'Set up your bank account to get paid automatically:'}\n${appUrl}/dashboard/payouts`,
             authorizationCheck: () => assertMessagingAllowed(biz.id),
           });
         } catch (err) {

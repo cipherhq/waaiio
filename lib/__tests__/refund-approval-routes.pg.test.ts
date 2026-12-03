@@ -133,7 +133,9 @@ describe('AT-34b the approval gate through the real routes', () => {
     expect(await decide(refund, { decision: 'approve', reason: typed, stepUpId: right })).toMatchObject({ http: 200, status: 'approved', owing_now: 97000, state: 'success' });
     expect(await consumed(right)).toBe(true);
     expect(await refundOf(a)).toMatchObject({ status: 'success' });
-    expect(ownerMails(w)).toEqual(['Your refund of NGN 100,000 was approved and sent to your customer.']);
+    // N14, and (refund fix PR 6a) W13 once the provider accepted it: the sale had been paid out.
+    expect([...ownerMails(w)].sort()).toEqual(['A refund of NGN 100,000 was made after we paid you for that sale. NGN 97,000 will come out of your next payouts.',
+      'Your refund of NGN 100,000 was approved and sent to your customer.']);
     // A decline-prepared step-up cannot decide again, and the refund is no longer waiting.
     const again = await grant('refund_debt_approve', refund, { decision: 'decline', reason: 'x' });
     expect(await decide(refund, { decision: 'decline', reason: 'x', stepUpId: again })).toMatchObject({ http: 409, code: 'refund_not_waiting' });

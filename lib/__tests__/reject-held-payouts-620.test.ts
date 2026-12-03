@@ -137,7 +137,7 @@ describe('#620 — Reject route: executable tests', () => {
     const { POST } = await import('@/app/api/admin/payouts/[id]/reject/route');
     const res = await POST(makePostRequest('/api/admin/payouts/p1/reject', { reason: 'Fixture', stepUpId: 'step1' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
-    expect((await import('@/lib/email/templates')).payoutRejectedEmail).toHaveBeenCalledWith('Test Biz', payoutCurrency ? expect.stringMatching(/^USD\s/) : expect.stringContaining('currency unclassified'), 'Fixture');
+    expect((await import('@/lib/email/templates')).payoutRejectedEmail).toHaveBeenCalledWith('Test Biz', payoutCurrency ? expect.stringMatching(/^USD\s/) : expect.stringContaining('currency unclassified'), 'Fixture', false); // not withheld: W11 (refund fix PR 6a)
   });
 
   it('(a) held → rejected: calls RPC and returns success', async () => {

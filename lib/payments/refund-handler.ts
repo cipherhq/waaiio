@@ -29,6 +29,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { decryptToken } from '@/lib/encryption';
 import { isPaystackProviderSplit } from './provider-split';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
+import { sendRefundDebtEmail } from '@/lib/payouts/refund-emails';
 
 // Valid durable refund states stored in the database
 const VALID_REFUND_STATES = new Set<RefundState>([
@@ -380,8 +381,26 @@ async function reconcileAndFinalize(
   }
 }
 
-/** Dispatch a refund attempt and finalize on terminal success. */
+/** States in which the provider has accepted the refund. */
+const PROVIDER_ACCEPTED = new Set<RefundState>(['success', 'provider_pending', 'provider_success_unfinalized']);
+
+/**
+ * Send and finalize, then (refund fix PR 6a) W13 or N32 to the shop owner once
+ * the provider has accepted a refund that created or deepened a debt (F62).
+ * The email never changes the refund's outcome.
+ */
 async function dispatchAndFinalize(
+  service: ReturnType<typeof createServiceClient>,
+  refundId: string, recoveryToken: string | null,
+  payment: Record<string, unknown>, isDirectSplit: boolean,
+): Promise<ProcessRefundResult> {
+  const result = await sendAndFinalize(service, refundId, recoveryToken, payment, isDirectSplit);
+  if (result.refundId && PROVIDER_ACCEPTED.has(result.state)) await sendRefundDebtEmail(service, result.refundId);
+  return result;
+}
+
+/** Dispatch a refund attempt and finalize on terminal success. */
+async function sendAndFinalize(
   service: ReturnType<typeof createServiceClient>,
   refundId: string, recoveryToken: string | null,
   payment: Record<string, unknown>, isDirectSplit: boolean,

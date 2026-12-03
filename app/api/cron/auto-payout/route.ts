@@ -9,8 +9,7 @@ import { verifyCronAuth } from '@/lib/cron-auth';
 import { createCronLogger } from '@/lib/observability/cron';
 import { getCurrencyCode, getPaymentGatewayForCountry, type CountryCode } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
-import { sendEmail } from '@/lib/email/client';
-import { payoutFailedEmail } from '@/lib/email/templates';
+import { sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 import { classifyPaystackError, isEligiblePaystackAccount, type PayoutAccountRow } from '@/lib/payments/payout-classification';
 import { checkVerificationLimit } from '@/lib/payouts/verification-limit';
@@ -407,6 +406,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Switch-on (F62, B30): at most one email per owing shop and currency for the
+    // refunds made while payouts were off; the mark makes it once ever. Never throws.
+    const switchOn = await sendSwitchOnEmails(supabase);
+
     cron.completed({ processedCount: (businesses ?? []).length, successCount: generated, skippedCount: listed.length });
 
     // Build truthful period metadata: single field only when all agree
@@ -426,41 +429,11 @@ export async function GET(request: NextRequest) {
       held,
       released,
       listed,
+      switch_on_emails: switchOn,
     });
   } catch (error) {
     cron.failed(error, { successCount: generated });
     Sentry.captureException(error, { tags: { cron: 'auto-payout' } });
     return NextResponse.json({ error: 'Auto-payout failed' }, { status: 500 });
   }
-}
-
-/**
- * Send email notification to business owner when a payout transfer fails.
- */
-async function notifyPayoutFailure(
-  supabase: ReturnType<typeof createServiceClient>,
-  businessId: string,
-  amount: number,
-  currency: string,
-  reason: string,
-) {
-  const { data: biz } = await supabase
-    .from('businesses')
-    .select('name, owner_id')
-    .eq('id', businessId)
-    .single();
-
-  if (!biz) return;
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('email')
-    .eq('id', biz.owner_id)
-    .single();
-
-  if (!profile?.email) return;
-
-  const formattedAmount = `${currency} ${amount.toLocaleString()}`;
-  const email = payoutFailedEmail(biz.name, formattedAmount, reason || 'Transfer failed');
-  await sendEmail({ to: profile.email, ...email });
 }

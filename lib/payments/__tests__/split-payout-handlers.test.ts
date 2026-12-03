@@ -12,6 +12,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+// Refund fix PR 6a: the weekly job's switch-on emails read every shop's figures; they are
+// tested in refund-fix-emails(.pg).test.ts. Here only payout creation is counted.
+vi.mock('@/lib/payouts/refund-emails', async (orig) => ({
+  ...(await orig() as object),
+  sendSwitchOnEmails: async () => ({ ran: false, sent: 0, skipped: 0, failed: 0 }),
+}));
 
 vi.setConfig({ testTimeout: 30_000 });
 type Row = Record<string, any>;

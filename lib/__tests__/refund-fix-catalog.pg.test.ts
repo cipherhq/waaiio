@@ -1,5 +1,5 @@
 /**
- * Catalog after M570 to M573 and M579 (real PostgreSQL, every migration replayed with
+ * Catalog after M570 to M573, M579 and M580 (real PostgreSQL, every migration replayed with
  * production default privileges: a clone of the catalog oracle's database).
  * Checks the attributes, pins and grants of what each migration adds or
  * changes, and that the functions it must not touch are unchanged (DB-001,
@@ -33,6 +33,12 @@ const delta579 = JSON.parse(readFileSync('supabase/catalog-deltas/579_payout_cre
 const delta579Body = (identity: string) => delta579.changes.find(c => c.identity === identity)?.after?.body_sha256;
 // Restated by M579 (checked below); its M573 body is the source pin.
 const RESTATED_BY_579 = ['private.create_payout(jsonb)'];
+const delta580 = JSON.parse(readFileSync('supabase/catalog-deltas/580_refund_emails_and_preview.json', 'utf8')) as typeof delta;
+const delta580Body = (identity: string) => delta580.changes.find(c => c.identity === identity)?.after?.body_sha256;
+// Restated by M580 (checked below): fee_only_allowance (same signature); the 4-argument mark claim and its
+// wrapper are replaced by 5-argument ones (an optional payout).
+const RESTATED_BY_580 = ['private.fee_only_allowance(uuid,text,uuid)'];
+const REPLACED_BY_580 = ['private.claim_email_mark(text,uuid,uuid,text)', 'public.svc_claim_email_mark(text,uuid,uuid,text)'];
 // Restated by M573 (checked in AT-25d); their M572 bodies are its source pins.
 const RESTATED_BY_573 = ['private.payout_figures(uuid,text,uuid)', 'private.create_payout(jsonb)'];
 // Restated by M572 (checked in AT-25c); their M571 bodies are its source pins.
@@ -340,12 +346,14 @@ describe('AT-25d catalog for M573', () => {
 
   it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE as designed; bodies as in the delta', async () => {
     for (const [sig, service] of NEW_PRIVATE) {
+      if (REPLACED_BY_580.includes(sig)) continue; // checked in the M580 section
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      expect(f.body).toBe(delta573Body(await identity(sig)));
+      if (!RESTATED_BY_580.includes(sig)) expect(f.body).toBe(delta573Body(await identity(sig)));
     }
     for (const sig of WRAPPERS) {
+      if (REPLACED_BY_580.includes(sig)) continue;
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
@@ -373,7 +381,7 @@ describe('AT-25d catalog for M573', () => {
       if (!RESTATED_BY_579.includes(sig)) expect(f.body).toBe(delta573Body(await identity(sig)));
       expect(f.body).not.toBe(oldPin);
     }
-    const sigs = [...NEW_PRIVATE.map(([sig]) => sig), ...WRAPPERS, ...restated.map(([sig]) => sig)];
+    const sigs = [...NEW_PRIVATE.map(([sig]) => sig), ...WRAPPERS, ...restated.map(([sig]) => sig)].filter(sig => !REPLACED_BY_580.includes(sig));
     expect(await all(`SELECT oid::regprocedure::text AS sig FROM pg_proc WHERE oid = ANY($1::regprocedure[]) AND prosrc ~* 'digest\\s*\\('`, [sigs])).toEqual([]);
     expect(delta573.changes.filter(c => c.identity.includes('finalize_refund') || c.identity.includes('force_settle')
       || c.identity.includes('guard_refund_line') || c.identity.includes('reject_payout(p_payout_id uuid, p_reason text)'))).toEqual([]);
@@ -459,5 +467,77 @@ describe('Catalog for M579 (refund fix PR 4): create_payout with the caller\'s m
     expect(src).not.toMatch(/digest\s*\(/);
     const w = await one(FN, ['public.svc_create_payout(jsonb)']);
     expect(w).toMatchObject({ definer: false, service: true, anon: false, authenticated: false });
+  });
+});
+
+describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on email and the refund preview', () => {
+  const NEW_PRIVATE: [string, boolean][] = [
+    ['private.refund_preview(uuid,uuid,numeric)', true],
+    ['private.refund_debt_email(uuid)', true],
+    ['private.switch_on_email(uuid,text)', true],
+    ['private.claim_email_mark(text,uuid,uuid,text,uuid)', true],
+    ['private.fee_only_sales(uuid,text,uuid)', false],
+    ['private.refund_done_effect(uuid)', false],
+  ];
+  const WRAPPERS = ['public.svc_refund_preview(uuid,uuid,numeric)', 'public.svc_refund_debt_email(uuid)',
+    'public.svc_switch_on_email(uuid,text)', 'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)'];
+  const identity = async (sig: string) => (await one(`SELECT 'function:' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS id
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = to_regprocedure($1)`, [sig])).id as string;
+
+  it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE for service_role only (none for the internal row function); bodies as in the delta', async () => {
+    for (const [sig, service] of NEW_PRIVATE) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+        service, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta580Body(await identity(sig)));
+    }
+    for (const sig of WRAPPERS) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
+        service: true, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta580Body(await identity(sig)));
+    }
+  });
+
+  it('fee_only_allowance keeps its signature and attributes (DB-002); body as in the M580 delta, not the M573 body; the 4-argument claim and wrapper are gone, the new ones have one default', async () => {
+    const f = await one(FN, ['private.fee_only_allowance(uuid,text,uuid)']);
+    expect({ ...f, body: undefined }).toEqual({ schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+      service: false, anon: false, authenticated: false, public: false, body: undefined });
+    expect(f.body).toBe(delta580Body('function:private.fee_only_allowance(p_business_id uuid, p_currency text, p_refund_id uuid)'));
+    expect(f.body).not.toBe(delta573Body('function:private.fee_only_allowance(p_business_id uuid, p_currency text, p_refund_id uuid)'));
+    expect(await one(`SELECT provolatile, l.lanname FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE p.oid = 'private.fee_only_allowance(uuid,text,uuid)'::regprocedure`))
+      .toEqual({ provolatile: 's', lanname: 'plpgsql' });
+    for (const sig of REPLACED_BY_580) expect(await one(`SELECT to_regprocedure($1) AS oid`, [sig])).toEqual({ oid: null });
+    for (const sig of ['private.claim_email_mark(text,uuid,uuid,text,uuid)', 'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)'])
+      expect(await one(`SELECT pronargdefaults FROM pg_proc WHERE oid = $1::regprocedure`, [sig])).toEqual({ pronargdefaults: 1 });
+    const src = (await all(`SELECT prosrc FROM pg_proc WHERE prosrc LIKE '%M580: %'`)).map(r => r.prosrc as string).join('\n');
+    expect(src).not.toMatch(/digest\s*\(/);
+  });
+
+  it('email marks: W10 with its payout, debt_checked per refund, one platform switch_on_run; the three M573 unique keys kept; RLS on, no policy, nothing for browser roles', async () => {
+    const defs = Object.fromEntries((await all(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.payout_email_marks'::regclass`))
+      .map(r => [r.conname, r.def]));
+    expect(defs.payout_email_marks_kind_check).toBe("CHECK ((kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text, 'debt_checked'::text, 'switch_on_run'::text])))");
+    // Only the platform run row has no shop and currency; every other mark keeps them.
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on_run'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NULL\) AND \(currency IS NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'W10'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NOT NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/ELSE \(\(refund_id IS NOT NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(await all(`SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payout_email_marks'
+      AND column_name IN ('business_id', 'currency') ORDER BY column_name`)).toEqual([{ column_name: 'business_id', is_nullable: 'YES' }, { column_name: 'currency', is_nullable: 'YES' }]);
+    expect(defs.payout_email_marks_payout_id_fkey).toBe('FOREIGN KEY (payout_id) REFERENCES business_payouts(id)');
+    expect(Object.fromEntries((await all(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'payout_email_marks' AND indexname <> 'payout_email_marks_pkey'`))
+      .map(r => [r.indexname, r.indexdef]))).toEqual({
+      payout_email_marks_debt_573: "CREATE UNIQUE INDEX payout_email_marks_debt_573 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = ANY (ARRAY['W13'::text, 'N32'::text]))",
+      payout_email_marks_waiting_573: "CREATE UNIQUE INDEX payout_email_marks_waiting_573 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'N24'::text)",
+      payout_email_marks_switch_on_573: "CREATE UNIQUE INDEX payout_email_marks_switch_on_573 ON public.payout_email_marks USING btree (business_id, currency) WHERE (kind = 'switch_on'::text)",
+      payout_email_marks_w10_580: "CREATE UNIQUE INDEX payout_email_marks_w10_580 ON public.payout_email_marks USING btree (payout_id) WHERE (kind = 'W10'::text)",
+      payout_email_marks_checked_580: "CREATE UNIQUE INDEX payout_email_marks_checked_580 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'debt_checked'::text)",
+      payout_email_marks_switch_on_run_580: "CREATE UNIQUE INDEX payout_email_marks_switch_on_run_580 ON public.payout_email_marks USING btree ((true)) WHERE (kind = 'switch_on_run'::text)",
+    });
+    expect(await one(`SELECT relrowsecurity, (SELECT count(*)::int FROM pg_policy WHERE polrelid = 'public.payout_email_marks'::regclass) AS policies
+      FROM pg_class WHERE oid = 'public.payout_email_marks'::regclass`)).toEqual({ relrowsecurity: true, policies: 0 });
+    for (const role of ['anon', 'authenticated']) for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+      expect({ role, p, v: (await one(`SELECT has_table_privilege($1, 'public.payout_email_marks', $2) AS v`, [role, p])).v }).toEqual({ role, p, v: false });
   });
 });

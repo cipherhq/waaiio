@@ -219,7 +219,11 @@ export function payoutPaidEmail(businessName: string, amount: string, reference:
   };
 }
 
-export function payoutRejectedEmail(businessName: string, amount: string, reason: string) {
+/**
+ * Rejected payout. Refund fix PR 6a: W11 (the money goes into the next payout
+ * once fixed) is added, or N16 instead when the money is withheld (approved words).
+ */
+export function payoutRejectedEmail(businessName: string, amount: string, reason: string, withheld = false) {
   return {
     subject: `Payout rejected — ${amount}`,
     html: wrap(`
@@ -230,6 +234,9 @@ export function payoutRejectedEmail(businessName: string, amount: string, reason
         kv('Amount', esc(amount)) +
         kv('Reason', esc(reason))
       )}
+      ${p(withheld
+        ? 'Not paid. Waaiio is reviewing this payout and will contact you.'
+        : 'The money goes into your next payout once the problem is fixed.')}
       ${p('If you believe this is a mistake, please contact support or reply to this email.')}
       ${btn('View Payouts', `${appUrl}/dashboard/payouts`)}
     `),
@@ -599,23 +606,6 @@ export function subscriptionExpiredEmail(businessName: string, renewUrl: string)
   };
 }
 
-export function payoutFailedEmail(businessName: string, amount: string, reason: string) {
-  return {
-    subject: `Payout failed — ${amount}`,
-    html: wrap(`
-      ${h('Payout Failed')}
-      ${p(`A payout for <strong>${esc(businessName)}</strong> could not be completed.`)}
-      ${table(
-        kv('Business', esc(businessName)) +
-        kv('Amount', esc(amount)) +
-        kv('Reason', esc(reason || 'Transfer failed'))
-      )}
-      ${p('Please check your bank details in your dashboard settings. If your details are correct, the payout will be retried in the next cycle.')}
-      ${btn('Check Bank Details', `${appUrl}/dashboard/settings`)}
-    `),
-  };
-}
-
 /**
  * #597: Transfer webhook notification — status confirmed.
  * Does NOT claim monetary amounts or bank receipt (currency/settlement unverified).
@@ -637,6 +627,7 @@ export function payoutTransferStatusEmail(businessName: string, reference: strin
 /**
  * #597: Transfer webhook notification — failure/reversal.
  * Does NOT claim monetary amounts, bank receipt or automatic retry.
+ * Refund fix PR 6a: W12 (approved words) says where the money goes.
  */
 export function payoutTransferFailureEmail(businessName: string, reference: string, reason: string) {
   return {
@@ -648,6 +639,7 @@ export function payoutTransferFailureEmail(businessName: string, reference: stri
         kv('Reference', esc(reference || '—')) +
         kv('Status', esc(reason))
       )}
+      ${p('Please check your bank details. The money goes into your next payout once this is fixed.')}
       ${p('Check your dashboard for details or contact support.')}
       ${btn('View Payouts', `${appUrl}/dashboard/payouts`)}
     `),

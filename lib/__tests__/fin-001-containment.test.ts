@@ -199,7 +199,6 @@ describe('FIN-001: Payout kill switch (auto-payout cron)', () => {
       }),
     }));
     vi.doMock('@/lib/email/client', () => ({ sendEmail: vi.fn() }));
-    vi.doMock('@/lib/email/templates', () => ({ payoutFailedEmail: vi.fn() }));
     vi.doMock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
     vi.doMock('@/lib/logger', () => ({ logger: mockLogger() }));
     vi.doMock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue(undefined) }));

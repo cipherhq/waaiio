@@ -27,7 +27,6 @@
       "subscriptionRenewalReceiptEmail",
       "subscriptionExpiringEmail",
       "subscriptionExpiredEmail",
-      "payoutFailedEmail",
       "paymentFailedEmail",
       "weeklyDigestEmail",
       "invoiceEmail",

@@ -800,6 +800,11 @@ describe('FIN-002: Manual methods', () => {
     let claimCalled = false;
     const manualCalls: unknown[] = [];
     setupMocks();
+    // setupMocks() also mocks the service client. Pending mocks of one path are
+    // registered in parallel, so let setupMocks()'s land first (one import), then
+    // register this test's own and drop the cached module: this one always wins.
+    await import('@/lib/supabase/service');
+    vi.resetModules();
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
         rpc: vi.fn().mockImplementation((name: string, args: unknown) => {

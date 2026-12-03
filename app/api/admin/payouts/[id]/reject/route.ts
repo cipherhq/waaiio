@@ -134,7 +134,7 @@ export async function POST(
       .eq('id', biz.owner_id)
       .single();
     if (ownerProfile?.email) {
-      const email = payoutRejectedEmail(biz.name, amountStr, reason);
+      const email = payoutRejectedEmail(biz.name, amountStr, reason, withhold === true);
       sendEmail({ to: ownerProfile.email, ...email }).catch(() => {});
     }
 

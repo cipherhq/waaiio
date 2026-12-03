@@ -76,7 +76,6 @@ const NOT_CUSTOMERS = [
   'app/api/admin/payouts/[id]/reject/route.ts',
   'app/api/contact/route.ts',
   'app/api/demo-request/route.ts',
-  'app/api/cron/auto-payout/route.ts',
   'app/api/cron/low-stock-alerts/route.ts',
   'app/api/cron/payout-nudge/route.ts',
   'app/api/cron/platform-fee-invoices/route.ts',
@@ -104,6 +103,7 @@ const NOT_CUSTOMERS = [
   'app/api/dashboard/bank-account/route.ts', // bank-transfer account changed notice to the business owner
   'lib/trial-credit/phone-added-notice.ts', // phone number added to the owner's login (credit claim)
   'lib/payments/refund-approval-notify.ts', // refund fix PR 5: N24 to admins (hello@) and N14 to the shop owner
+  'lib/payouts/refund-emails.ts', // refund fix PR 6a: W10, W13, N32, N36 to the shop owner (the weekly job's switch-on goes through it)
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];
