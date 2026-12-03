@@ -526,6 +526,32 @@ export async function handleCardPinStep(
       return;
     }
 
+    // A different Stripe card is already saved: this payment's card replaces it, after the
+    // customer's existing PIN is checked (Owner 2026-12-01).
+    const { data: currentCard, error: currentCardError } = await supabase.from('saved_payment_methods')
+      .select('id, stripe_payment_method_id, stripe_customer_id, credential_version, pin_locked_until')
+      .in('customer_phone', [phoneP, phoneN]).eq('is_active', true).eq('gateway', 'stripe').maybeSingle();
+    if (currentCardError) {
+      await localSend(from, 'Could not check your saved card. Try again.');
+      return;
+    }
+    if (currentCard && currentCard.stripe_payment_method_id && d._save_card_offer_id) {
+      // Only an offer made to replace exactly this saved card asks for the existing PIN.
+      const { data: offer, error: offerError } = await supabase.from('payment_saved_card_offers')
+        .select('offer_type, current_method_id, state').eq('id', d._save_card_offer_id as string).maybeSingle();
+      if (offerError) {
+        await localSend(from, 'Could not check your saved card. Try again.');
+        return;
+      }
+      // The saved card is already this payment's card while the offer is still open: an earlier
+      // try replaced it but could not record the offer, so this PIN finishes that replacement.
+      const replacing = currentCard.stripe_payment_method_id !== pmId || offer?.state === 'accepted';
+      if (replacing && offer?.offer_type === 'replace' && (!offer.current_method_id || offer.current_method_id === currentCard.id)) {
+        await replaceStripeCard(supabase, localSend, from, session, pin, phoneP, phoneN, businessId, currentCard, auth);
+        return;
+      }
+    }
+
     const { error: insertError } = await supabase.from('saved_payment_methods').insert({
       business_id: businessId,
       customer_phone: phoneP,
@@ -1028,6 +1054,199 @@ export async function handleReplacementPinStep(
   } catch (confirmErr) {
     logger.error('[SAVED_CARDS] Replacement confirmation delivery failed', { confirmErr });
   }
+}
+
+/**
+ * Stripe: the card of this payment replaces the customer's saved Stripe card. Same rules as
+ * the Paystack replacement: the existing PIN must be right (wrong tries count and lock the
+ * card), the old card stays unchanged until then, the PIN itself is kept, and the change is
+ * fenced on the card being the one read. The old card is then detached at Stripe.
+ */
+async function replaceStripeCard(
+  supabase: SupabaseClient,
+  localSend: (to: string, text: string, protectedValues?: string[]) => Promise<void>,
+  from: string,
+  session: BotSession,
+  pin: string,
+  phoneP: string,
+  phoneN: string,
+  businessId: string,
+  current: { id: string; stripe_payment_method_id: string; stripe_customer_id: string | null; credential_version: number | null; pin_locked_until: string | null },
+  auth: Record<string, unknown>,
+): Promise<void> {
+  const d = session.session_data;
+  const paymentId = d._save_card_payment_id as string | undefined;
+  const offerId = d._save_card_offer_id as string | undefined;
+  const resetSession = async () => {
+    const { data } = await supabase.rpc('update_session_cas', {
+      p_session_id: session.id, p_expected_version: session.version ?? 0,
+      p_current_step: 'select_capability', p_session_data: {},
+    });
+    if (data?.success) session.version = data.version;
+  };
+
+  if (current.pin_locked_until && new Date(current.pin_locked_until) > new Date()) {
+    await localSend(from, '🔒 Too many wrong attempts. Your card is locked for 30 minutes. Try again later.', ['30']);
+    return;
+  }
+  const { savedPaymentAdapter } = await import('@/lib/payments/saved-payment-adapter');
+  const pinResult = await savedPaymentAdapter.verifyPin(supabase, current.id, businessId, phoneP, pin);
+  if (!pinResult.valid) {
+    if (pinResult.locked) {
+      await localSend(from, '🔒 Too many wrong attempts. Your card is locked for 30 minutes. Try again later.', ['30']);
+    } else {
+      await localSend(from, `❌ Wrong PIN. ${pinResult.attemptsRemaining} attempt${pinResult.attemptsRemaining === 1 ? '' : 's'} remaining.`, [String(pinResult.attemptsRemaining)]);
+    }
+    return; // Old card completely unchanged (PIN wrong/locked)
+  }
+
+  const newPm = auth.stripe_payment_method_id as string;
+  const newCustomer = auth.stripe_customer_id as string;
+  if (current.stripe_customer_id && current.stripe_customer_id !== newCustomer) {
+    logger.error('[SAVED_CARDS] stripe-replacement-customer-mismatch', { methodId: current.id });
+    await localSend(from, 'The new card belongs to a different account. Please type *remove card* first, then *save card*.');
+    await resetSession();
+    return;
+  }
+
+  // The PIN chat is taken before the card changes. A "cancel" that won first leaves this chat
+  // changed, so nothing is replaced; a later "cancel" finds no PIN question to cancel.
+  const pinStep = session.current_step;
+  const cleanData = { ...d };
+  delete cleanData._save_card_pending;
+  delete cleanData._save_card_business_id;
+  delete cleanData._save_card_gateway;
+  delete cleanData._save_card_auth;
+  delete cleanData._replaced_stripe_pm;
+  const { data: claimed } = await supabase.rpc('update_session_cas', {
+    p_session_id: session.id, p_expected_version: session.version ?? 0,
+    p_current_step: 'select_capability', p_session_data: cleanData,
+  });
+  if (!claimed?.success) {
+    logger.warn('[SAVED_CARDS] stripe-replacement-chat-changed', { methodId: current.id });
+    return;
+  }
+  session.version = claimed.version;
+  // Puts the PIN question back so the customer's next PIN tries again; `keep` holds what that
+  // try still has to do.
+  const reopenPinQuestion = async (keep: Record<string, unknown> = {}) => {
+    const { data } = await supabase.rpc('update_session_cas', {
+      p_session_id: session.id, p_expected_version: session.version ?? 0,
+      p_current_step: pinStep, p_session_data: { ...d, ...keep },
+    });
+    if (data?.success) session.version = data.version;
+    else logger.error('[SAVED_CARDS] stripe-replacement-reopen-failed', { methodId: current.id, keep });
+  };
+  // The replaced card is detached at Stripe by the provider cleanup worker, from this queue row.
+  const queueDetach = async (oldPm: string): Promise<boolean> => {
+    const { error } = await supabase.from('provider_cleanup_operations').insert({
+      customer_phone: phoneP, gateway: 'stripe', provider_account_scope: 'platform', operation_type: 'detach',
+      provider_object_id: oldPm, source_event: 'replacement', source_offer_id: offerId || null,
+    });
+    if (!error || error.code === '23505') return true;
+    logger.error('[SAVED_CARDS] stripe-replacement-cleanup-enqueue-failed', { methodId: current.id, code: error.code });
+    return false;
+  };
+
+  // An earlier try may already have put this card in place without recording the offer
+  // (see the check in handleCardPinStep): then only the offer is left to record.
+  let committedVersion = current.credential_version || 1;
+  if (current.stripe_payment_method_id !== newPm) {
+    const newVersion = committedVersion + 1;
+    const { data: updated, error: updateError } = await supabase.from('saved_payment_methods')
+      .update({
+        stripe_payment_method_id: newPm,
+        stripe_customer_id: newCustomer,
+        card_last4: (auth.card_last4 as string) || null,
+        card_brand: (auth.card_brand as string) || null,
+        card_exp_month: auth.card_exp_month ? Number(auth.card_exp_month) : null,
+        card_exp_year: auth.card_exp_year ? Number(auth.card_exp_year) : null,
+        credential_version: newVersion,
+        pin_attempts: 0,
+        pin_locked_until: null,
+        last_used_at: new Date().toISOString(),
+        // pin_hash NOT in SET → preserved
+      })
+      .eq('id', current.id)
+      .in('customer_phone', [phoneP, phoneN])
+      .eq('gateway', 'stripe')
+      .eq('is_active', true)
+      .eq('stripe_payment_method_id', current.stripe_payment_method_id)
+      .select('id, credential_version');
+    if (updateError) {
+      logger.error('[SAVED_CARDS] stripe-replacement-update-error:', updateError.message);
+      await reopenPinQuestion();
+      await localSend(from, 'Failed to update your card. Please try again.');
+      return;
+    }
+    committedVersion = newVersion;
+    if (!updated || updated.length === 0) {
+      const { data: reRead } = await supabase.from('saved_payment_methods')
+        .select('stripe_payment_method_id, credential_version').eq('id', current.id).eq('is_active', true).maybeSingle();
+      if (reRead?.stripe_payment_method_id !== newPm) {
+        await localSend(from, 'Your card was already updated by another request. Type *save card* to check.');
+        return;
+      }
+      committedVersion = (reRead.credential_version as number) || newVersion;
+      logger.info('[SAVED_CARDS] stripe-replacement-idempotent-success', { methodId: current.id });
+    }
+
+    // The old card's id is gone from the saved card now: until its detach is queued, the PIN
+    // question keeps it, and the next right PIN queues it before the offer is recorded.
+    if (!await queueDetach(current.stripe_payment_method_id)) {
+      await reopenPinQuestion({ _replaced_stripe_pm: current.stripe_payment_method_id });
+      await localSend(from, 'Something went wrong. Please try again.');
+      return;
+    }
+  } else if (typeof d._replaced_stripe_pm === 'string' && d._replaced_stripe_pm !== newPm) {
+    if (!await queueDetach(d._replaced_stripe_pm)) {
+      await reopenPinQuestion();
+      await localSend(from, 'Something went wrong. Please try again.');
+      return;
+    }
+  }
+
+  const newLabel = `${((auth.card_brand as string) || 'Card').toUpperCase()} ****${(auth.card_last4 as string) || '????'}`;
+  logger.info('[SAVED_CARDS] stripe-card-replaced', { businessId, methodId: current.id });
+  if (!offerId) {
+    await localSend(from, `💳 Card updated to *${newLabel}*!\n\n🔒 Your existing Waaiio PIN still works. Type *remove card* anytime to remove.`, [newLabel, 'Waaiio']);
+    await finishTransactionCardStep(supabase, paymentId, from, businessId);
+    return;
+  }
+  const { data: committed, error: commitError } = await supabase.rpc('commit_saved_card_offer', {
+    p_offer_id: offerId, p_customer_phone: phoneP, p_method_id: current.id,
+    p_card_display: newLabel, p_credential_version: committedVersion,
+  });
+  if (commitError) {
+    // The card is in place but the offer is not recorded: the PIN question is put back, and
+    // the customer's next right PIN records it.
+    logger.warn('[SAVED_CARDS] stripe-replacement-commit-error — PIN question put back', { offerId, code: commitError.code });
+    await reopenPinQuestion();
+    await localSend(from, 'Something went wrong. Please try again.');
+    return;
+  }
+  if (!committed) {
+    logger.warn('[SAVED_CARDS] Stripe replacement offer no longer open — card replaced but offer not committed', { offerId });
+    return;
+  }
+  const { data: claim, error: claimError } = await supabase.rpc('claim_confirmation_delivery', { p_offer_id: offerId });
+  if (claimError || !claim?.channel_id || !claim.committed_card_display) return;
+  let acknowledgment = `💳 Card updated to *${claim.committed_card_display}*!\n\n🔒 Your existing Waaiio PIN still works. Type *remove card* anytime to remove.`;
+  try {
+    const { resolveProactiveLocalization } = await import('@/lib/payments/proactive-localization');
+    const l10n = await resolveProactiveLocalization(supabase, claim.customer_phone, claim.business_id);
+    if (l10n.language !== 'en') acknowledgment = await l10n.translate(acknowledgment, [claim.committed_card_display, 'Waaiio']);
+  } catch { /* retain the acknowledged card label in English */ }
+  const { sendWithFencedDelivery } = await import('@/lib/payments/saved-card-delivery');
+  const outcome = await sendWithFencedDelivery({
+    supabase, offerId, claimToken: claim.claim_token,
+    customerPhone: claim.customer_phone, businessId: claim.business_id, channelId: claim.channel_id,
+    messageText: acknowledgment,
+    markStarted: (id, token) => supabase.rpc('mark_confirmation_send_started', { p_offer_id: id, p_claim_token: token }),
+    complete: (id, token) => supabase.rpc('complete_confirmation_delivery', { p_offer_id: id, p_claim_token: token, p_customer_phone: claim.customer_phone }),
+    releasePreEmission: (id, token) => supabase.rpc('release_confirmation_pre_emission', { p_offer_id: id, p_claim_token: token }),
+  });
+  if (outcome === 'delivered') await finishTransactionCardStep(supabase, paymentId, claim.customer_phone, claim.business_id);
 }
 
 async function finishTransactionCardStep(...args: Parameters<typeof import('@/lib/payments/transaction-followup').finishTransactionCardStep>): Promise<void> {
