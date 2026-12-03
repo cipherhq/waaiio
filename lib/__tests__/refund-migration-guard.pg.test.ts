@@ -42,6 +42,8 @@ const M579 = readFileSync('supabase/migrations/579_payout_create_minimum.sql', '
 const M580 = readFileSync('supabase/migrations/580_refund_emails_and_preview.sql', 'utf8');
 // M581 restates M580's claim_email_mark, refund_debt_email and switch_on_email (pinned); it runs last again here.
 const M581 = readFileSync('supabase/migrations/581_refund_hourly_and_switch_on_hardening.sql', 'utf8');
+// M585 sets the final table grants on the payout tables; re-running M570 re-grants service_role, so M585 runs last again here.
+const M585 = readFileSync('supabase/migrations/585_money_table_grants_align.sql', 'utf8');
 // M573's own create_payout definition, to put the database back to M573's state inside a rolled-back re-run.
 const CREATE_PAYOUT_573 = (() => {
   const start = M573.indexOf('CREATE OR REPLACE FUNCTION private.create_payout(p jsonb)');
@@ -65,6 +67,12 @@ function psqlError(statement: string): string {
   try { psql(statement); return ''; } catch (e) { return String((e as { stderr?: string }).stderr || e); }
 }
 
+// Grants as a set, sorted like the release gate's catalog (catalog-v3.sql): the order of
+// entries in relacl/attacl is not meaningful (a revoke and re-grant moves an entry to the end).
+const SORTED_ACL = (column: string) => `COALESCE((SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END
+    || '=' || a.privilege_type || '/' || pg_get_userbyid(a.grantor) || CASE WHEN a.is_grantable THEN '*' ELSE '' END, ','
+    ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END COLLATE "C", a.privilege_type COLLATE "C", pg_get_userbyid(a.grantor) COLLATE "C")
+  FROM aclexplode(${column}) a), '')`;
 // What M570 owns, read from the catalog.
 const SNAPSHOT = `SELECT json_build_object(
   'functions', (SELECT json_object_agg(p.oid::regprocedure::text, json_build_object('body', md5(p.prosrc), 'secdef', p.prosecdef,
@@ -76,9 +84,9 @@ const SNAPSHOT = `SELECT json_build_object(
     WHERE tgrelid = 'public.payout_adjustments'::regclass AND NOT tgisinternal),
   'columns', (SELECT json_agg(attname || ' ' || format_type(atttypid, atttypmod) ORDER BY attnum) FROM pg_attribute
     WHERE attrelid = 'public.payout_adjustments'::regclass AND attnum > 0 AND NOT attisdropped),
-  'acl', (SELECT json_agg(relname || ' ' || COALESCE(relacl::text, '') ORDER BY relname) FROM pg_class
+  'acl', (SELECT json_agg(relname || ' ' || ${SORTED_ACL('relacl')} ORDER BY relname) FROM pg_class
     WHERE oid IN ('public.payout_adjustments'::regclass, 'public.business_payouts'::regclass)),
-  'column_acl', (SELECT json_agg(attname || ' ' || attacl::text ORDER BY attname) FROM pg_attribute
+  'column_acl', (SELECT json_agg(attname || ' ' || ${SORTED_ACL('attacl')} ORDER BY attname) FROM pg_attribute
     WHERE attrelid = 'public.payout_adjustments'::regclass AND attacl IS NOT NULL))::text;`;
 
 const owner = randomUUID();
@@ -168,13 +176,13 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580 and M581)', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580, M581 and M585)', () => {
     const before = psql(SNAPSHOT);
     const payoutBefore = psql(`SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure;`);
-    // From M573's state (its create_payout, as before M579): M570, M573, M579, M580 and M581 again change nothing.
+    // From M573's state (its create_payout, as before M579): M570, M573, M579, M580, M581 and M585 again change nothing.
     // M573's state also means its own 4-argument mark claim (M580 replaces it with a 5-argument one).
     const CLAIM_573 = 'DROP FUNCTION public.svc_claim_email_mark(text,uuid,uuid,text,uuid); DROP FUNCTION private.claim_email_mark(text,uuid,uuid,text,uuid);';
-    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${SNAPSHOT}
+    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${M585}\n${SNAPSHOT}
       SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure; ROLLBACK;`).split('\n').filter(Boolean);
     expect(JSON.parse(out.at(-2)!)).toEqual(JSON.parse(before));
     expect(out.at(-1)).toBe(payoutBefore);
