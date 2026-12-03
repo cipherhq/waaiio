@@ -31,7 +31,9 @@ export function validatePacketShape(packet) {
 }
 
 // Parses and validates the downloaded packet against the approved digest.
-export function acceptPacket(bytes, approvedSha256, now = Date.now()) {
+// `ignoreExpiry` is used only by the partial re-certification evidence check
+// (release-v3/partial.mjs): every other check still applies.
+export function acceptPacket(bytes, approvedSha256, now = Date.now(), { ignoreExpiry = false } = {}) {
   if (!HASH.test(approvedSha256 || '')) fail('Approved packet sha256 required');
   if (sha256(bytes) !== approvedSha256) fail('Packet bytes differ from the approved sha256');
   let packet; try { packet = JSON.parse(Buffer.from(bytes).toString('utf8')); } catch { fail('Packet is not valid JSON'); }
@@ -39,7 +41,7 @@ export function acceptPacket(bytes, approvedSha256, now = Date.now()) {
   validatePacketShape(packet);
   const created = Date.parse(packet.created_at), expires = Date.parse(packet.expires_at);
   if (!Number.isFinite(created) || expires !== created + PACKET_TTL_MS || created > now + 60_000) fail('Packet time is invalid');
-  if (now > expires) fail('Packet expired (24 hours); prepare a new packet and get a new approval');
+  if (!ignoreExpiry && now > expires) fail('Packet expired (24 hours); prepare a new packet and get a new approval');
   return packet;
 }
 

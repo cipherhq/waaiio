@@ -26,19 +26,42 @@ export const HOLD_FLAGS = Object.freeze(['ENABLE_PAYOUTS', 'ENABLE_CHANNEL_ALLOC
 
 export const hashId = id => sha256(`waaiio-deployment:${id}`);
 
-export function vercelClient(token, fetchImpl = fetch) {
+// Bounded retry for the read clients (docs: "Read retries"). Only a GET whose
+// fetch itself throws a network-level error is tried again: at most 3 attempts,
+// 1 s then 2 s apart, then the last error is rethrown unchanged. A response with
+// any HTTP status is never retried (a non-OK status stays an immediate stop),
+// nor is reading or parsing its body. Writes never go through these clients.
+const RETRY_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_CLOSED']);
+const retryCode = error => (RETRY_CODES.has(error?.cause?.code) ? error.cause.code : null);
+export const isNetworkError = error => (error?.name === 'TypeError' && error?.message === 'fetch failed') || retryCode(error) !== null;
+const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+export async function getWithRetry(fetchImpl, url, init, { sleep = defaultSleep, log = line => console.log(line) } = {}) {
+  if ((init?.method ?? 'GET') !== 'GET') fail('Read clients issue GET requests only');
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetchImpl(url, init);
+    } catch (error) {
+      if (attempt >= 3 || !isNetworkError(error)) throw error;
+      log(`GET retry ${attempt}/3 (${retryCode(error) ?? 'fetch failed'})`);
+      await sleep(attempt === 1 ? 1000 : 2000);
+    }
+  }
+}
+
+export function vercelClient(token, fetchImpl = fetch, retry = {}) {
   if (!token) fail('Deployment-platform credential required');
   return async path => {
-    const response = await fetchImpl(`https://api.vercel.com${path}${path.includes('?') ? '&' : '?'}teamId=${TEAM}`, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await getWithRetry(fetchImpl, `https://api.vercel.com${path}${path.includes('?') ? '&' : '?'}teamId=${TEAM}`, { headers: { Authorization: `Bearer ${token}` } }, retry);
     if (!response.ok) fail(`Deployment platform read failed (${response.status})`);
     return response.json();
   };
 }
-export function githubClient(token, fetchImpl = fetch) {
+export function githubClient(token, fetchImpl = fetch, retry = {}) {
   if (!token) fail('GitHub token required');
   return async path => {
-    const response = await fetchImpl(`https://api.github.com${path.startsWith('/repos/') ? '' : `/repos/${REPO}`}${path}`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } });
+    const response = await getWithRetry(fetchImpl, `https://api.github.com${path.startsWith('/repos/') ? '' : `/repos/${REPO}`}${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } }, retry);
     if (!response.ok) fail(`GitHub read failed (${response.status})`);
     return response.json();
   };

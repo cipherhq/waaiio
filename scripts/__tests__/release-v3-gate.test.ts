@@ -186,7 +186,7 @@ const stagingCatalog = () => catalogMap([{ identity: 'table:public.t', digest: s
 interface Repo { dir: string; B: string; T: string; G: string; M?: string; S?: string; }
 // `mid` adds a commit (#899) between baseline and target; `side` adds a commit S off the baseline that is merged
 // after `mid`, so S and M are not on one line of history. `certified` overrides the lock's certified SHAs.
-function buildRepo(targetFiles: Record<string, string>, opts: { mid?: Record<string, string>; side?: Record<string, string>; certified?: (r: { B: string; M?: string; S?: string }) => { merchant: string; admin: string } } = {}): Repo {
+function buildRepo(targetFiles: Record<string, string>, opts: { mid?: Record<string, string>; side?: Record<string, string>; certified?: (r: { B: string; M?: string; S?: string }) => { merchant: string; admin: string }; lockExtra?: (r: { B: string; M?: string; T: string }) => Json; reviewedPrs?: Record<string, string> } = {}): Repo {
   const dir = mkdtempSync(join(tmpdir(), 'v3-e2e-'));
   const g = (...a: string[]) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim();
   const write = (files: Record<string, string>) => { for (const [p, c] of Object.entries(files)) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), c); } };
@@ -200,7 +200,7 @@ function buildRepo(targetFiles: Record<string, string>, opts: { mid?: Record<str
   const lock = { schema_version: 1, bootstrap_migration: '508_business_control_columns_guard.sql', certified: opts.certified ? opts.certified({ B, M, S }) : { merchant: B, admin: B }, catalog_query_sha256: CATALOG_QUERY_SHA256, ledger_query_sha256: LEDGER_QUERY_SHA256,
     environments: { production: { project_ref: 'cxcmiqotkowhxinjbytg', catalog: { count: 1, sha256: catalogAggregate(prodCatalog()) }, ledger: ledgerSnapshot(prodRows), catalog_map: null },
       staging: { project_ref: 'tqjvrzopvtczxfxiwmnz', catalog: { count: 2, sha256: catalogAggregate(stagingCatalog()) }, ledger: ledgerSnapshot(stagingRows), catalog_map: null } },
-    observed: {}, reviewed_prs: {} };
+    observed: {}, reviewed_prs: opts.reviewedPrs ?? {}, ...(opts.lockExtra ? opts.lockExtra({ B, M, T }) : {}) };
   write({ 'scripts/release-v3/lock.json': canonicalJson(lock), 'scripts/release-v3/m430-identities.json': readFileSync('scripts/release-v3/m430-identities.json', 'utf8') });
   g('add', '-A'); g('commit', '-qm', 'gate (#901)'); const G = g('rev-parse', 'HEAD');
   g('update-ref', 'refs/remotes/origin/main', G);
@@ -213,7 +213,8 @@ function clone(repo: Repo, sha: string) {
 }
 
 // A stateful fake of GitHub, Vercel and the public endpoints.
-function world(repo: Repo, over: Partial<{ reviews: string[]; prodServingSha: string; adminTargetCreated: number; holdFlag: boolean; ciConclusion: string; deployRuns: Json[]; skipDomainMovesTarget: boolean; adminServingSha: string }> = {}) {
+function world(repo: Repo, over: Partial<{ reviews: string[]; prodServingSha: string; adminTargetCreated: number; holdFlag: boolean; ciConclusion: string; deployRuns: Json[]; skipDomainMovesTarget: boolean; adminServingSha: string;
+  github: (path: string, query: string) => ReturnType<typeof response> | undefined; vercel: (path: string) => ReturnType<typeof response> | undefined }> = {}) {
   const state = {
     merchant: { serving: 'dpl_m1', target: 'dpl_m1' }, admin: { serving: 'dpl_a1', target: 'dpl_a0' },
     deployments: {
@@ -234,6 +235,8 @@ function world(repo: Repo, over: Partial<{ reviews: string[]; prodServingSha: st
   const fetchImpl = async (url: string, opts: { method?: string; body?: string } = {}) => {
     const u = new URL(url), path = u.pathname + (u.search ? u.search.replace(/[?&]teamId=[^&]+/, '').replace(/^&/, '?') : '');
     if (u.host === 'api.vercel.com') {
+      const hooked = opts.method === 'POST' ? undefined : over.vercel?.(path);
+      if (hooked) return hooked;
       if (opts.method === 'POST') { const id = u.pathname.split('/')[3]; state.aliasPosts++; state.admin.serving = id; return response(200, {}); }
       if (u.pathname.startsWith('/v6/deployments')) { state.listCalls++; return response(200, { deployments: [] }); }
       for (const env of ['production', 'staging'] as const) for (const kind of ['merchant', 'admin'] as const) {
@@ -248,6 +251,8 @@ function world(repo: Repo, over: Partial<{ reviews: string[]; prodServingSha: st
     }
     if (u.host === 'api.github.com') {
       const p = u.pathname.replace('/repos/cipherhq/waaiio', ''), q = u.search;
+      const hooked = over.github?.(p, q);
+      if (hooked) return hooked;
       if (p === '/actions/workflows/ci.yml/runs') return response(200, { workflow_runs: [{ id: 11, head_sha: repo.T, head_branch: 'main', event: 'push', path: '.github/workflows/ci.yml', status: 'completed', conclusion: over.ciConclusion ?? 'success', run_attempt: 1 }] });
       if (p === '/actions/runs/11/attempts/1/jobs') return response(200, { total_count: REQUIRED_CI_JOBS.length, jobs: REQUIRED_CI_JOBS.map(name => ({ name, conclusion: 'success' })) });
       if (p === '/actions/workflows/release-deploy.yml/runs') return response(200, q.includes('status=success') ? { total_count: 0, workflow_runs: [] } : { total_count: (over.deployRuns ?? []).length, workflow_runs: over.deployRuns ?? [] });
@@ -557,5 +562,102 @@ describe('certified baseline from the last release record and a lock re-certific
     const fromRecord = { source: 'release-deploy run 7', merchant: { sha: T, deployment_sha256: 'm' }, admin: { sha: T, deployment_sha256: 'a' } };
     expect(applyRecertification(fromRecord, 7, lock())).toBe(fromRecord);
     expect(applyRecertification(fromRecord, 8, lock(entry({ after_deploy_run: 7 })))).toBe(fromRecord);
+  });
+});
+
+// ---------------- prepare on the partial re-certification path (docs: "Recovery") ----------------
+describe('prepare from a partial-deploy re-certification (end to end, faked platforms)', { timeout: 60_000 }, () => {
+  const repos: Repo[] = [];
+  afterAll(() => { for (const r of repos) rmSync(r.dir, { recursive: true, force: true }); });
+  const RECORD_RUN = 100, FAILED = 200, PREPARE = 150;
+  const ms = (iso: string) => Date.parse(iso);
+  const zipOf = (name: string, bytes: Buffer | string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'v3-partial-'));
+    writeFileSync(join(dir, name), bytes);
+    execFileSync('zip', ['-q', '-X', 'a.zip', name], { cwd: dir });
+    const zip = readFileSync(join(dir, 'a.zip')); rmSync(dir, { recursive: true, force: true });
+    return zip;
+  };
+  // The failed run's packet: target = merchant SHA (M), baselines = the record.
+  const oldPacket = (r: { B: string; M?: string; T: string }) => buildPacket({ prepare: { run_id: String(PREPARE), run_attempt: 1, gate_sha: r.T }, target: { sha: r.M!, tree: 'd'.repeat(40), ci: {} },
+    baseline: { merchant: { sha: r.B, deployment_sha256: hashId('dpl_m0') }, admin: { sha: r.B, deployment_sha256: hashId('dpl_a1') } },
+    admin_pin: { deployment_sha256: '1'.repeat(64), descriptor_sha256: '2'.repeat(64) }, lane: { lane: 'full' }, changes: {}, pull_requests: [], migrations: [],
+    database: { production: { catalog: { sha256: '3'.repeat(64) }, ledger: { sha256: '4'.repeat(64) } } }, staging: {},
+    permanent_checks: { m430_absent: true, hold_flags_absent: true }, lock_sha256: '5'.repeat(64) }, ms('2026-11-04T00:30:00Z'));
+  const partialEntry = (r: { B: string; M?: string; T: string }, over: Json = {}) => ({ recertified_partial: { after_deploy_run: RECORD_RUN, failed_deploy_run: FAILED,
+    packet_sha256: packetDigest(oldPacket(r)), prepare_run_id: PREPARE, merchant: { sha: r.M!, deployment_sha256: hashId('dpl_m1') },
+    admin: { sha: r.B, deployment_sha256: hashId('dpl_a1') }, reason: 'test partial', ...over } });
+  function make(lockExtra: (r: { B: string; M?: string; T: string }) => Json, reviewedPrs?: Record<string, string>) {
+    const r = buildRepo({ 'components/ui/A.tsx': 'export const A = 12;\n' }, { mid: { 'components/ui/B.tsx': 'export const B = 6;\n' }, lockExtra, reviewedPrs });
+    repos.push(r); return r;
+  }
+  function partialWorld(repo: Repo, opts: { successRuns?: number[]; reviews?: string[]; noRecordsFor?: number } = {}) {
+    const run = (id: number, conclusion: string, title: string, started: string, ended: string) => ({ id, run_attempt: 1, repository: { full_name: 'cipherhq/waaiio' }, path: id === PREPARE ? '.github/workflows/release-prepare.yml' : '.github/workflows/release-deploy.yml',
+      event: 'workflow_dispatch', head_branch: 'main', actor: { login: 'cipherhq' }, triggering_actor: { login: 'cipherhq' }, status: 'completed', conclusion, head_sha: repo.T, display_title: title,
+      run_started_at: started, updated_at: ended });
+    const packet = oldPacket({ B: repo.B, M: repo.M, T: repo.T });
+    const recordRun = run(RECORD_RUN, 'success', `Release deploy ${'9'.repeat(64)}`, '2026-11-03T00:00:00Z', '2026-11-03T00:10:00Z');
+    const failedRun = run(FAILED, 'failure', `Release deploy ${packetDigest(packet)}`, '2026-11-04T00:40:00Z', '2026-11-04T00:50:00Z');
+    const prepareRun = run(PREPARE, 'success', 'Release prepare', '2026-11-04T00:20:00Z', '2026-11-04T00:30:00Z');
+    const jobs = (conclusion: string, start: string, end: string, upload: string) => response(200, { total_count: 1, jobs: [{ name: 'Re-check and deploy approved release', steps: [
+      { name: 'Re-check production and deploy exact target', conclusion, started_at: start, completed_at: end }, { name: 'Upload release record', conclusion: upload }] }] });
+    const record = { schema_version: 1, target_sha: repo.B, packet_sha256: '9'.repeat(64), completed_at: '2026-11-03T00:09:00Z', merchant_deployment_sha256: hashId('dpl_m0'), admin_deployment_sha256: hashId('dpl_a1') };
+    const recordZip = zipOf('record.json', JSON.stringify(record)), packetZip = zipOf('packet.json', packetBytes(packet));
+    const successful = (opts.successRuns ?? [RECORD_RUN]).map(id => ({ ...recordRun, id }));
+    const w = world(repo, { prodServingSha: repo.M, reviews: opts.reviews ?? ['rev-a', 'rev-b'],
+      github: (p, q) => {
+        if (opts.noRecordsFor !== undefined && p === `/issues/${opts.noRecordsFor}/comments`) return response(200, []);
+        if (p === '/actions/workflows/release-deploy.yml/runs') return response(200, q.includes('status=success') ? { total_count: successful.length, workflow_runs: successful } : { total_count: 2, workflow_runs: [recordRun, failedRun] });
+        if (p === `/actions/runs/${RECORD_RUN}`) return response(200, recordRun);
+        if (p === `/actions/runs/${FAILED}`) return response(200, failedRun);
+        if (p === `/actions/runs/${PREPARE}`) return response(200, prepareRun);
+        if (p === `/actions/runs/${RECORD_RUN}/attempts/1/jobs`) return jobs('success', '2026-11-03T00:02:00Z', '2026-11-03T00:08:00Z', 'success');
+        if (p === `/actions/runs/${FAILED}/attempts/1/jobs`) return jobs('failure', '2026-11-04T00:42:00Z', '2026-11-04T00:49:00Z', 'skipped');
+        if (p === `/actions/runs/${RECORD_RUN}/artifacts`) return response(200, { total_count: 1, artifacts: [{ id: 7, name: `release-record-${RECORD_RUN}-1`, expired: false, workflow_run: { id: RECORD_RUN }, digest: `sha256:${sha(recordZip)}` }] });
+        if (p === `/actions/runs/${PREPARE}/artifacts`) return response(200, { total_count: 1, artifacts: [{ id: 8, name: `release-packet-${PREPARE}-1`, expired: false, workflow_run: { id: PREPARE }, digest: `sha256:${sha(packetZip)}` }] });
+        return undefined;
+      },
+      vercel: path => {
+        if (path.startsWith(`/v6/deployments?projectId=${P.merchant.project}`)) return response(200, { deployments: [{ uid: 'dpl_m0' }, { uid: 'dpl_m1' }], pagination: { next: null } });
+        if (path.startsWith(`/v6/deployments?projectId=${P.admin.project}`)) return response(200, { deployments: [{ uid: 'dpl_a1' }], pagination: { next: null } });
+        return undefined;
+      } });
+    w.state.artifacts['7'] = recordZip; w.state.artifacts['8'] = packetZip;
+    Object.assign(w.state.deployments, { dpl_m0: { id: 'dpl_m0', projectId: P.merchant.project, meta: { githubCommitSha: repo.B }, readyState: 'READY', source: 'cli', target: 'production', createdAt: ms('2026-11-03T00:03:00Z') } });
+    Object.assign(w.state.deployments.dpl_m1, { createdAt: ms('2026-11-04T00:43:00Z') });
+    Object.assign(w.state.deployments.dpl_a1, { createdAt: ms('2026-11-03T00:05:00Z') });
+    return w;
+  }
+
+  it('#25 the baseline is the record target, the change set and PRs run from it, and the lane is full', async () => {
+    const repo = make(r => partialEntry(r));
+    const packet = await prepare({ env: baseEnv(repo), control: repo.dir, now: NOW, fetchImpl: partialWorld(repo).fetchImpl as never, observe: observeWith() as never });
+    expect(packet.baseline).toMatchObject({ merchant: { sha: repo.M, deployment_sha256: hashId('dpl_m1') }, admin: { sha: repo.B, deployment_sha256: hashId('dpl_a1') } });
+    expect(packet.baseline.merchant.certified_by).toBe(`lock partial re-certification after release-deploy run ${RECORD_RUN} (failed run ${FAILED})`);
+    expect(packet.changes.files).toEqual(['components/ui/A.tsx', 'components/ui/B.tsx']);
+    expect(packet.pull_requests.map((p: Json) => p.number)).toEqual([899, 900]);
+    expect(packet.lane.lane).toBe('full');
+  });
+  it('#28 on the partial path an included PR cannot be satisfied by lock.reviewed_prs', async () => {
+    const repo = make(r => partialEntry(r), { 899: '8'.repeat(40) });
+    // PR 899 has no review comments, only a lock record for its head: accepted on the normal path, refused here.
+    await expect(prepare({ env: baseEnv(repo), control: repo.dir, now: NOW, fetchImpl: partialWorld(repo, { noRecordsFor: 899 }).fetchImpl as never, observe: observeWith() as never }))
+      .rejects.toThrow('PR 899 has 0 of');
+  });
+  it('#24 a same-code re-certification naming the same release run conflicts and fails closed', async () => {
+    const repo = make(r => ({ ...partialEntry(r), recertified: { after_deploy_run: RECORD_RUN, sha: r.B, merchant_deployment_sha256: hashId('dpl_m0'), admin_deployment_sha256: hashId('dpl_a1'), reason: 'same code' } }));
+    await expect(prepare({ env: baseEnv(repo), control: repo.dir, now: NOW, fetchImpl: partialWorld(repo).fetchImpl as never, observe: observeWith() as never })).rejects.toThrow('conflicting re-certifications');
+  });
+  it('#26/#27 a same-code re-certification (source "lock re-certification …") never takes the partial path: mixed production stays refused', async () => {
+    const repo = make(r => ({ recertified: { after_deploy_run: RECORD_RUN, sha: r.B, merchant_deployment_sha256: hashId('dpl_m0'), admin_deployment_sha256: hashId('dpl_a1'), reason: 'same code' } }));
+    await expect(prepare({ env: baseEnv(repo), control: repo.dir, now: NOW, fetchImpl: partialWorld(repo).fetchImpl as never, observe: observeWith() as never })).rejects.toThrow('stale or uncertified baseline');
+  });
+  it('#3 an entry for an older release run is ignored once a newer release run succeeded', async () => {
+    const repo = make(r => partialEntry(r, { after_deploy_run: 99 }));
+    await expect(prepare({ env: baseEnv(repo), control: repo.dir, now: NOW, fetchImpl: partialWorld(repo).fetchImpl as never, observe: observeWith() as never })).rejects.toThrow('stale or uncertified baseline');
+  });
+  it('#4 before any successful release run the entry is ignored and the lock path is unchanged', async () => {
+    const repo = make(r => partialEntry(r));
+    await expect(prepare({ env: baseEnv(repo), control: repo.dir, now: NOW, fetchImpl: partialWorld(repo, { successRuns: [] }).fetchImpl as never, observe: observeWith() as never })).rejects.toThrow('stale or uncertified baseline');
   });
 });
