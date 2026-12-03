@@ -135,7 +135,7 @@ export default function FinancialsPage() {
           .in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
         supabase
           .from('refunds')
-          .select('amount, status, payments(booking_id, order_id, orders(status))')
+          .select('amount, status, payments(booking_id, order_id, orders!payments_order_id_fkey(status))')
           .eq('business_id', business.id)
           .eq('status', 'success'),
         readProviderFeeRows(),

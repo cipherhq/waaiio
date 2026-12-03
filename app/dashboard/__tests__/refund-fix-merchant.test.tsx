@@ -40,7 +40,15 @@ function query(table: string) {
   let head = false;
   let range: [number, number] | null = null;
   const q: Record<string, any> = {};
-  q.select = (_columns: string, opts?: { head?: boolean }) => { head = !!opts?.head; return q; };
+  // Like PostgREST: payments and orders are linked by two foreign keys (M002
+  // orders.payment_id, M167 payments.order_id), so an embed of orders from
+  // payments without naming one is ambiguous and the whole read fails (PGRST201).
+  let ambiguous = false;
+  q.select = (columns: string, opts?: { head?: boolean }) => {
+    head = !!opts?.head;
+    ambiguous = /payments\([^)]*\borders\(/.test(columns ?? '');
+    return q;
+  };
   q.eq = (k: string, v: unknown) => { filters.push(r => r[k] === v); return q; };
   q.in = (k: string, vs: unknown[]) => { filters.push(r => vs.includes(r[k])); return q; };
   q.is = (k: string, v: unknown) => { filters.push(r => (r[k] ?? null) === v); return q; };
@@ -49,6 +57,7 @@ function query(table: string) {
   q.range = (a: number, b: number) => { range = [a, b]; return q; };
   const run = () => {
     if (db.failReads.includes(table)) return { data: null, count: null, error: { message: 'read failed' } };
+    if (ambiguous) return { data: null, count: null, error: { code: 'PGRST201', message: 'Could not embed because more than one relationship was found' } };
     const rows = (table === 'businesses' ? [db.biz] : db.tables[table] ?? []).filter(r => filters.every(f => f(r)));
     // Like the API (max_rows = 1000): a read without a range gets at most 1,000 rows.
     return { data: head ? null : range ? rows.slice(range[0], range[1] + 1) : rows.slice(0, 1000), count: rows.length, error: null };

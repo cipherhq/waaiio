@@ -67,7 +67,7 @@ export async function GET(request: NextRequest) {
 
     const { data: refunds } = await supabase
       .from('refunds')
-      .select('amount, payments(booking_id, order_id, orders(status))')
+      .select('amount, payments(booking_id, order_id, orders!payments_order_id_fkey(status))')
       .eq('business_id', businessId)
       .eq('status', 'success');
 
