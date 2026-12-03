@@ -418,6 +418,36 @@ describe('case 6: Stripe "replace card"', () => {
     expect(cards[0]).toMatchObject({ stripe_payment_method_id: newPm, credential_version: 2, pin_hash: pinHash('2468', from) });
     expect(['committed', 'confirmed']).toContain(await one<string>(`SELECT state FROM payment_saved_card_offers WHERE payment_id = $1`, [payment]));
   });
+
+  it('keeps the old card to detach when it could not be queued, and the right PIN queues it', async () => {
+    const b = await makeShop(US, 'US');
+    const from = customer();
+    const { oldPm, newPm } = await savedStripeCard(b, from);
+    const { payment } = await stripeConsent(b, from, US, newPm, '9999');
+    // The detach queue refuses this card once.
+    const fn = `fail_detach_${randomUUID().replace(/-/g, '')}`;
+    await q(`CREATE FUNCTION public.${fn}() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+      IF NEW.provider_object_id = '${oldPm}' THEN RAISE EXCEPTION 'queue unavailable'; END IF; RETURN NEW; END $f$`);
+    await q(`CREATE TRIGGER ${fn} BEFORE INSERT ON provider_cleanup_operations FOR EACH ROW EXECUTE FUNCTION public.${fn}()`);
+    let first: Sent[];
+    try {
+      first = await text(US, from, '2468');
+    } finally {
+      await q(`DROP TRIGGER ${fn} ON provider_cleanup_operations`);
+      await q(`DROP FUNCTION public.${fn}()`);
+    }
+    expect(texts(first)).toContain('Something went wrong. Please try again.');
+    expect(texts(first)).not.toContain('Card updated');
+    expect(await q(`SELECT 1 FROM provider_cleanup_operations WHERE provider_object_id = $1`, [oldPm])).toEqual([]);
+    expect(await one<string>(`SELECT state FROM payment_saved_card_offers WHERE payment_id = $1`, [payment])).toBe('accepted');
+
+    const right = await text(US, from, '2468');
+    expect(texts(right)).toContain('Card updated to *VISA ****9999*');
+    expect(await q(`SELECT operation_type, source_event FROM provider_cleanup_operations WHERE provider_object_id = $1`, [oldPm]))
+      .toEqual([{ operation_type: 'detach', source_event: 'replacement' }]);
+    expect((await savedCards(from))[0]).toMatchObject({ stripe_payment_method_id: newPm, credential_version: 2 });
+    expect(['committed', 'confirmed']).toContain(await one<string>(`SELECT state FROM payment_saved_card_offers WHERE payment_id = $1`, [payment]));
+  });
 });
 
 describe('case 7: the activation retry worker and an expired PIN chat', () => {

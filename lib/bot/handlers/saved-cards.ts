@@ -1117,6 +1117,7 @@ async function replaceStripeCard(
   delete cleanData._save_card_business_id;
   delete cleanData._save_card_gateway;
   delete cleanData._save_card_auth;
+  delete cleanData._replaced_stripe_pm;
   const { data: claimed } = await supabase.rpc('update_session_cas', {
     p_session_id: session.id, p_expected_version: session.version ?? 0,
     p_current_step: 'select_capability', p_session_data: cleanData,
@@ -1126,13 +1127,25 @@ async function replaceStripeCard(
     return;
   }
   session.version = claimed.version;
-  // Puts the PIN question back, unchanged, so the customer's next PIN tries again.
-  const reopenPinQuestion = async () => {
+  // Puts the PIN question back so the customer's next PIN tries again; `keep` holds what that
+  // try still has to do.
+  const reopenPinQuestion = async (keep: Record<string, unknown> = {}) => {
     const { data } = await supabase.rpc('update_session_cas', {
       p_session_id: session.id, p_expected_version: session.version ?? 0,
-      p_current_step: pinStep, p_session_data: d,
+      p_current_step: pinStep, p_session_data: { ...d, ...keep },
     });
     if (data?.success) session.version = data.version;
+    else logger.error('[SAVED_CARDS] stripe-replacement-reopen-failed', { methodId: current.id, keep });
+  };
+  // The replaced card is detached at Stripe by the provider cleanup worker, from this queue row.
+  const queueDetach = async (oldPm: string): Promise<boolean> => {
+    const { error } = await supabase.from('provider_cleanup_operations').insert({
+      customer_phone: phoneP, gateway: 'stripe', provider_account_scope: 'platform', operation_type: 'detach',
+      provider_object_id: oldPm, source_event: 'replacement', source_offer_id: offerId || null,
+    });
+    if (!error || error.code === '23505') return true;
+    logger.error('[SAVED_CARDS] stripe-replacement-cleanup-enqueue-failed', { methodId: current.id, code: error.code });
+    return false;
   };
 
   // An earlier try may already have put this card in place without recording the offer
@@ -1178,13 +1191,18 @@ async function replaceStripeCard(
       logger.info('[SAVED_CARDS] stripe-replacement-idempotent-success', { methodId: current.id });
     }
 
-    // The replaced card is detached at Stripe by the provider cleanup worker.
-    const { error: cleanupError } = await supabase.from('provider_cleanup_operations').insert({
-      customer_phone: phoneP, gateway: 'stripe', provider_account_scope: 'platform', operation_type: 'detach',
-      provider_object_id: current.stripe_payment_method_id, source_event: 'replacement', source_offer_id: offerId || null,
-    });
-    if (cleanupError && cleanupError.code !== '23505') {
-      logger.error('[SAVED_CARDS] stripe-replacement-cleanup-enqueue-failed', { methodId: current.id, code: cleanupError.code });
+    // The old card's id is gone from the saved card now: until its detach is queued, the PIN
+    // question keeps it, and the next right PIN queues it before the offer is recorded.
+    if (!await queueDetach(current.stripe_payment_method_id)) {
+      await reopenPinQuestion({ _replaced_stripe_pm: current.stripe_payment_method_id });
+      await localSend(from, 'Something went wrong. Please try again.');
+      return;
+    }
+  } else if (typeof d._replaced_stripe_pm === 'string' && d._replaced_stripe_pm !== newPm) {
+    if (!await queueDetach(d._replaced_stripe_pm)) {
+      await reopenPinQuestion();
+      await localSend(from, 'Something went wrong. Please try again.');
+      return;
     }
   }
 
