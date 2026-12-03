@@ -30,6 +30,8 @@ const db = vi.hoisted(() => ({
   figures: {} as Record<string, unknown>,
   revenue: {} as Record<string, number>,
   figureCalls: 0,
+  /** Tables whose reads fail (the API answers with an error and no rows). */
+  failReads: [] as string[],
 }));
 
 /** A PostgREST-shaped read over db.tables: eq / in / is filters, range, head counts. */
@@ -46,6 +48,7 @@ function query(table: string) {
   q.limit = () => q;
   q.range = (a: number, b: number) => { range = [a, b]; return q; };
   const run = () => {
+    if (db.failReads.includes(table)) return { data: null, count: null, error: { message: 'read failed' } };
     const rows = (table === 'businesses' ? [db.biz] : db.tables[table] ?? []).filter(r => filters.every(f => f(r)));
     // Like the API (max_rows = 1000): a read without a range gets at most 1,000 rows.
     return { data: head ? null : range ? rows.slice(range[0], range[1] + 1) : rows.slice(0, 1000), count: rows.length, error: null };
@@ -149,6 +152,7 @@ beforeEach(() => {
   db.figures = { ...FIGURES };
   db.revenue = { booking_revenue: 0, order_revenue: 0, invoice_revenue: 0, total_revenue: 0 };
   db.figureCalls = 0;
+  db.failReads = [];
   window.history.replaceState({}, '', '/dashboard/payouts');
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = new URL(input, 'https://example.invalid');
@@ -412,6 +416,24 @@ describe('R5 financials, rendered', () => {
     render(<FinancialsPage />);
     await screen.findByText(PROVIDER_FEES);
     expect(figureFor(PROVIDER_FEES)).toBe('NGN 4550.00');
+  });
+
+  it('a failed provider-fee read shows no Provider fees or Net Earnings figure, never 0', async () => {
+    db.failReads = ['platform_fees'];
+    render(<FinancialsPage />);
+    await screen.findByText(PROVIDER_FEES);
+    expect(figureFor(PROVIDER_FEES)).toBe('—');
+    expect(figureFor('Net Earnings')).toBe('—');
+    expect(figureFor('Total Refunds')).toBe('NGN 15000.00');
+  });
+
+  it('a failed refunds read shows no Total Refunds or Net Earnings figure', async () => {
+    db.failReads = ['refunds'];
+    render(<FinancialsPage />);
+    await screen.findByText(PROVIDER_FEES);
+    expect(figureFor('Total Refunds')).toBe('—');
+    expect(figureFor('Net Earnings')).toBe('—');
+    expect(figureFor(PROVIDER_FEES)).toBe('NGN 2050.00');
   });
 
   it('decides provider fees per sale, not from the shop\'s current mode (a shop now on split)', async () => {

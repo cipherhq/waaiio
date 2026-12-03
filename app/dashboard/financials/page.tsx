@@ -69,6 +69,9 @@ export default function FinancialsPage() {
   // Refunds not already netted out of the revenue RPC (refund fix R5).
   const [refundsOutsideRevenue, setRefundsOutsideRevenue] = useState(0);
   const [providerFees, setProviderFees] = useState(0);
+  // A failed read shows no figure ("—") rather than 0, so Net Earnings is never overstated (refund fix PR 6b).
+  const [providerFeesUnread, setProviderFeesUnread] = useState(false);
+  const [refundsUnread, setRefundsUnread] = useState(false);
   const isDirectSplit = business.payout_mode === 'direct_split';
   // Direct-split checkouts charge the plan rate (Owner decision #958 rule 1),
   // the same figure the billing page shows.
@@ -93,15 +96,16 @@ export default function FinancialsPage() {
       async function readProviderFeeRows() {
         const rows: Array<{ gateway_fee: number | null; is_direct_transfer: boolean | null }> = [];
         for (let from = 0; ; from += 1000) {
-          const { data } = await supabase
+          const { data, error } = await supabase
             .from('platform_fees')
             .select('gateway_fee, is_direct_transfer')
             .eq('business_id', business.id)
             .eq('is_direct_transfer', false)
             .order('id')
             .range(from, from + 999);
-          rows.push(...((data || []) as typeof rows));
-          if (!data || data.length < 1000) return rows;
+          if (error || !data) return null; // unread: no partial total
+          rows.push(...(data as typeof rows));
+          if (data.length < 1000) return rows;
         }
       }
 
@@ -158,6 +162,7 @@ export default function FinancialsPage() {
       }
       setPendingPayouts((payoutsRes.data || []).reduce((s, p) => s + Number(p.net_amount || 0), 0));
       const refundRows = (refundsRes.data || []) as unknown as Array<{ amount: number; payments: { booking_id: string | null } | Array<{ booking_id: string | null }> | null }>;
+      setRefundsUnread(!!refundsRes.error);
       setTotalRefunds(refundRows.reduce((s, r) => s + Number(r.amount || 0), 0));
       // get_business_revenue_totals already takes refunds off payment-backed
       // bookings (and leaves cancelled bookings out), so those are not subtracted again.
@@ -165,7 +170,8 @@ export default function FinancialsPage() {
         const pay = Array.isArray(r.payments) ? r.payments[0] : r.payments;
         return !pay?.booking_id;
       }).reduce((s, r) => s + Number(r.amount || 0), 0));
-      setProviderFees(providerFeesRes.filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));
+      setProviderFeesUnread(providerFeesRes === null);
+      setProviderFees((providerFeesRes ?? []).filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));
       setLoading(false);
     }
     load();
@@ -280,9 +286,9 @@ export default function FinancialsPage() {
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <MetricCard label={isGiving ? 'Total Received' : 'Total Revenue'} value={formatCurrency(totalRevenue, country)} color="blue" />
         <MetricCard label="Platform Fees" value={formatCurrency(effectiveFees, country)} color="orange" />
-        <MetricCard label="Provider fees" value={formatCurrency(providerFees, country)} color="orange" />
-        <MetricCard label="Total Refunds" value={formatCurrency(totalRefunds, country)} color="red" />
-        <MetricCard label={isGiving ? 'Net Received' : 'Net Earnings'} value={formatCurrency(netEarnings, country)} color="green" />
+        <MetricCard label="Provider fees" value={providerFeesUnread ? '—' : formatCurrency(providerFees, country)} color="orange" />
+        <MetricCard label="Total Refunds" value={refundsUnread ? '—' : formatCurrency(totalRefunds, country)} color="red" />
+        <MetricCard label={isGiving ? 'Net Received' : 'Net Earnings'} value={providerFeesUnread || refundsUnread ? '—' : formatCurrency(netEarnings, country)} color="green" />
         <MetricCard label="Waiting to be paid" value={formatCurrency(pendingPayouts, country)} color="yellow" />
       </div>
 
