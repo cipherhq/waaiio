@@ -588,9 +588,17 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
     const t = await one(`SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND tgname = 'refund_accepted_at_581'`);
     expect(t.def).toBe('CREATE TRIGGER refund_accepted_at_581 BEFORE INSERT OR UPDATE OF status ON public.refunds FOR EACH ROW EXECUTE FUNCTION private.refund_accepted_at_581()');
     const f = await one(FN, ['private.refund_accepted_at_581()']);
-    expect({ ...f, body: undefined }).toEqual({ schema: 'private', definer: false, config: ['search_path=""'], owner: 'postgres',
+    expect({ ...f, body: undefined }).toEqual({ schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
       service: false, anon: false, authenticated: false, public: false, body: undefined });
     expect(f.body).toBe(delta581Body('function:private.refund_accepted_at_581()'));
+    // Only the trigger and mark_hourly_checked write these: no app role may (as M573's approval columns).
+    for (const [table, col] of [['refunds', 'accepted_at'], ['refunds', 'checked_at'], ['outside_refund_events', 'checked_at']])
+      for (const role of ['service_role', 'authenticated', 'anon']) for (const p of ['INSERT', 'UPDATE'])
+        expect({ table, col, role, p, v: (await one(`SELECT has_column_privilege($1, $2, $3, $4) AS v`, [role, `public.${table}`, col, p])).v })
+          .toEqual({ table, col, role, p, v: false });
+    // BEFORE triggers on refunds, in firing order (name order): the tax guard first, then the stamp.
+    expect((await all(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
+      AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
     expect(await all(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'
       AND column_name IN ('accepted_at', 'checked_at') AND table_name IN ('refunds', 'outside_refund_events') ORDER BY table_name, column_name`)).toEqual([
       { table_name: 'outside_refund_events', column_name: 'checked_at', data_type: 'timestamp with time zone' },

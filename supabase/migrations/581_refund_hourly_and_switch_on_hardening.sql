@@ -81,9 +81,15 @@ ALTER TABLE public.refunds ADD COLUMN IF NOT EXISTS accepted_at timestamptz;
 ALTER TABLE public.refunds ADD COLUMN IF NOT EXISTS checked_at timestamptz;
 ALTER TABLE public.outside_refund_events ADD COLUMN IF NOT EXISTS checked_at timestamptz;
 
+-- BEFORE triggers on refunds fire in name order: guard_merchant_tax_refund_980 first
+-- (identity checks on taxed refunds), then this one; match_outside_refund_event_572 is
+-- AFTER and only on provider_refund_id. This one only ever sets NEW.accepted_at (when it
+-- is still NULL and the new status is accepted) and always returns NEW: it never blocks
+-- or changes anything else.
 CREATE OR REPLACE FUNCTION private.refund_accepted_at_581()
  RETURNS trigger
  LANGUAGE plpgsql
+ SECURITY DEFINER
  SET search_path TO ''
 AS $function$
 -- M581: the first time a refund reaches an accepted status, stamp when.
@@ -98,6 +104,10 @@ REVOKE ALL ON FUNCTION private.refund_accepted_at_581() FROM PUBLIC, anon, authe
 DROP TRIGGER IF EXISTS refund_accepted_at_581 ON public.refunds;
 CREATE TRIGGER refund_accepted_at_581 BEFORE INSERT OR UPDATE OF status ON public.refunds
   FOR EACH ROW EXECUTE FUNCTION private.refund_accepted_at_581();
+-- Only the trigger writes accepted_at and only mark_hourly_checked writes checked_at:
+-- no app role may write them (as M573's approval columns; verified below).
+REVOKE INSERT (accepted_at, checked_at), UPDATE (accepted_at, checked_at) ON public.refunds FROM service_role, anon, authenticated;
+REVOKE INSERT (checked_at), UPDATE (checked_at) ON public.outside_refund_events FROM service_role, anon, authenticated;
 
 -- The hourly job stamps each unfinished refund and deferred event it looked at, so
 -- the oldest unresolved items can never hold back the rest (it orders by this stamp).
@@ -407,6 +417,15 @@ BEGIN
      OR has_function_privilege('service_role', 'private.refund_accepted_at_581()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'private.refund_accepted_at_581()', 'EXECUTE') THEN
     RAISE EXCEPTION 'M581 verify: accepted_at trigger';
+  END IF;
+  IF has_column_privilege('service_role', 'public.refunds', 'accepted_at', 'UPDATE') OR has_column_privilege('service_role', 'public.refunds', 'accepted_at', 'INSERT')
+     OR has_column_privilege('service_role', 'public.refunds', 'checked_at', 'UPDATE') OR has_column_privilege('service_role', 'public.refunds', 'checked_at', 'INSERT')
+     OR has_column_privilege('service_role', 'public.outside_refund_events', 'checked_at', 'UPDATE')
+     OR has_column_privilege('service_role', 'public.outside_refund_events', 'checked_at', 'INSERT') THEN
+    RAISE EXCEPTION 'M581 verify: service_role can write accepted_at or checked_at';
+  END IF;
+  IF NOT (SELECT prosecdef AND proconfig = ARRAY['search_path=""'] FROM pg_proc WHERE oid = 'private.refund_accepted_at_581()'::regprocedure) THEN
+    RAISE EXCEPTION 'M581 verify: refund_accepted_at_581 attributes';
   END IF;
   IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
         AND ((table_name = 'refunds' AND column_name IN ('accepted_at', 'checked_at')) OR (table_name = 'outside_refund_events' AND column_name = 'checked_at'))) <> 3 THEN

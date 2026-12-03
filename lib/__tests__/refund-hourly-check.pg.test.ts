@@ -523,3 +523,19 @@ describe('N24 retry (coordinator-approved rebuild)', () => {
     expect(s.mails.filter(m => m.to === 'hello@waaiio.com')).toEqual([]);
   });
 });
+
+describe('refunds.accepted_at with the other refunds triggers', () => {
+  it('a taxed refund still passes the tax guard; accepted_at is stamped once; the guard still refuses identity changes', async () => {
+    const w = await shop('hourly-taxed');
+    const t = await w.pay({ at: '2026-11-03T10:00:00Z', amount: 10000, taxed: true });
+    expect(await w.refund(t, 1000, 'admin')).toMatchObject({ status: 200, state: 'success' });
+    const [r] = await q(`SELECT id, status, accepted_at, tax_allocation IS NOT NULL AS taxed FROM public.refunds WHERE payment_id = $1`, [t.id]);
+    expect(r).toMatchObject({ status: 'success', taxed: true });
+    expect(r.accepted_at).not.toBeNull();
+    // A later status change keeps the first stamp.
+    await q(`UPDATE public.refunds SET status = 'success' WHERE id = $1`, [r.id]);
+    expect((await q(`SELECT accepted_at FROM public.refunds WHERE id = $1`, [r.id]))[0].accepted_at).toEqual(r.accepted_at);
+    await expect(q(`UPDATE public.refunds SET amount = amount + 1 WHERE id = $1`, [r.id])).rejects.toThrow(/tax_refund_identity_immutable/);
+  });
+});
+
