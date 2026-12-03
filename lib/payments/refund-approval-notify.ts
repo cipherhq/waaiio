@@ -4,7 +4,8 @@
  * N24 goes to admins (hello@waaiio.com, B31) once per waiting refund: the mark
  * (svc_claim_email_mark, F63) is claimed first, the email sent once, then the
  * mark stamped, so two requests never both send. No action link, no token and
- * no customer data. N14 goes to the shop owner after an admin decides.
+ * no customer data. N14 "not approved" goes to the shop owner after an admin
+ * declines; N14 "approved" goes once from the send (lib/payouts/refund-emails).
  *
  * The "would leave the shop owing" figure is the shop's debt from the database
  * figures (max(0, -debt_view)): the debt view already counts every waiting
@@ -63,13 +64,12 @@ export async function sendRefundWaitingAlert(service: SupabaseClient, refundId: 
     const amount = formatCurrencyCode(Number(refund.amount), currency);
     const owingText = formatCurrencyCode(owing, currency);
     // N24 (approved words, B34/B31).
-    const result = await sendEmail({
-      to: ADMIN_ALERT_ADDRESS,
-      subject: `Refund waiting for approval: ${shopName}`,
-      html: wrap(p(esc(`${shopName} asked to refund ${amount}. It would leave the shop owing ${owingText}. Approve or decline it in Admin, Payments.`))),
-      noRetry: true,
-    });
-    if (!result.success) return 'failed'; // the mark stays claimed and is retried once after an hour (F63)
+    const subject = `Refund waiting for approval: ${shopName}`;
+    const text = `${shopName} asked to refund ${amount}. It would leave the shop owing ${owingText}. Approve or decline it in Admin, Payments.`;
+    // Saved on the mark (never the address) so the one retry resends this email (refund fix PR 7a, R6).
+    await service.rpc('svc_set_email_mark_payload', { p_mark_id: claimed.mark_id, p_subject: subject, p_text: text });
+    const result = await sendEmail({ to: ADMIN_ALERT_ADDRESS, subject, html: wrap(p(esc(text))), noRetry: true });
+    if (!result.success) return 'failed'; // the mark stays claimed and is resent once after an hour (F63, the hourly job)
     await service.rpc('svc_stamp_email_mark', { p_mark_id: claimed.mark_id });
     return 'sent';
   } catch (err) {
@@ -79,20 +79,16 @@ export async function sendRefundWaitingAlert(service: SupabaseClient, refundId: 
   }
 }
 
-/** N14 to the shop owner after an admin decides. Never throws. */
-export async function sendRefundDecisionEmail(
-  service: SupabaseClient, refundId: string, decision: 'approve' | 'decline', reason: string,
-): Promise<'sent' | 'failed'> {
+/** N14 "not approved" to the shop owner after an admin declines (the "approved" one goes from the send, refund-emails). Never throws. */
+export async function sendRefundDecisionEmail(service: SupabaseClient, refundId: string, reason: string): Promise<'sent' | 'failed'> {
   try {
     const { refund, currency, shop } = await refundContext(service, refundId);
     if (!shop?.owner_id) throw new Error('shop_owner_missing');
     const { data: owner } = await service.from('profiles').select('email').eq('id', shop.owner_id).single();
     if (!owner?.email) throw new Error('shop_owner_email_missing');
     const amount = formatCurrencyCode(Number(refund.amount), currency);
-    // N14 (approved words): the sentence is the whole email, and its subject.
-    const text = decision === 'approve'
-      ? `Your refund of ${amount} was approved and sent to your customer.`
-      : `Your refund of ${amount} was not approved: ${reason}. Please contact Waaiio.`;
+    // N14 "not approved" (approved words): the sentence is the whole email, and its subject.
+    const text = `Your refund of ${amount} was not approved: ${reason}. Please contact Waaiio.`;
     const result = await sendEmail({ to: owner.email, subject: text.replace(/[\r\n]+/g, ' ').slice(0, 200), html: wrap(p(esc(text))) });
     return result.success ? 'sent' : 'failed';
   } catch (err) {

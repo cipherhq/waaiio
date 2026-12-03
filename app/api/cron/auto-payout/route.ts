@@ -10,6 +10,7 @@ import { createCronLogger } from '@/lib/observability/cron';
 import { getCurrencyCode, getPaymentGatewayForCountry, type CountryCode } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
 import { sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
+import { logAdminAudit } from '@/lib/admin-audit';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 import { classifyPaystackError, isEligiblePaystackAccount, type PayoutAccountRow } from '@/lib/payments/payout-classification';
 import { checkVerificationLimit } from '@/lib/payouts/verification-limit';
@@ -409,6 +410,13 @@ export async function GET(request: NextRequest) {
     // Switch-on (F62, B30): at most one email per owing shop and currency for the
     // refunds made while payouts were off; the mark makes it once ever. Never throws.
     const switchOn = await sendSwitchOnEmails(supabase);
+
+    // R10: the run's W17 list is kept the way Generate keeps it (admin_audit_logs), so
+    // Admin can show the latest one. No actor: the weekly job runs on its own. Never throws.
+    await logAdminAudit({
+      actorId: null, action: 'auto_payout_run', entityType: 'business_payout', entityId: null,
+      details: { generated, auto_approved: autoApproved, transferred, held, released, needs_attention: listed },
+    });
 
     cron.completed({ processedCount: (businesses ?? []).length, successCount: generated, skippedCount: listed.length });
 

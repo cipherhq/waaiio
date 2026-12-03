@@ -340,7 +340,21 @@ export class SquareGateway implements PaymentGateway {
   }
 
   async queryRefundStatus(refundReference: string): Promise<import('./types').RefundStatusResult> {
-    const data = await squareGet(`/v2/refunds/${encodeURIComponent(refundReference)}`);
+    const response = await fetch(`${getSquareBaseUrl()}/v2/refunds/${encodeURIComponent(refundReference)}`, {
+      headers: {
+        'Square-Version': '2024-12-18',
+        Authorization: `Bearer ${squareAccessToken}`,
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    // A non-OK or unreadable answer says nothing about the refund: never read it as a status.
+    if (!response.ok) return { providerStatus: `http_${response.status}`, outcome: 'transport_unknown' };
+    let data: Record<string, unknown>;
+    try {
+      data = await response.json() as Record<string, unknown>;
+    } catch {
+      return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
+    }
     const refund = data.refund as Record<string, unknown> | undefined;
     const status = (refund?.status as string) || 'unknown';
     return {

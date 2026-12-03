@@ -105,14 +105,15 @@ describe('decide a waiting refund (AT-34b)', () => {
     expect(st.rpc).toEqual([]);
   });
 
-  it('approve: the function gets the admin, session, grant, decision and reason; then the refund is sent at once and the shop gets N14', async () => {
+  it('approve: the function gets the admin, session, grant, decision and reason; then the refund is sent at once (N14 goes from the send, once, refund fix PR 7a)', async () => {
     st.rpcAnswer.svc_decide_waiting_refund = { data: { status: 'approved', owing_now: 97000 } };
     const r = await decide({ decision: 'approve', reason: '  Checked with the shop  ', stepUpId: STEP });
     expect(r).toEqual({ status: 200, body: { success: true, status: 'approved', owing_now: 97000, state: 'success' } });
     expect(st.rpc[0]).toEqual(['svc_decide_waiting_refund', { p_refund_id: REFUND, p_admin_id: 'admin-1', p_session_id: 'sess-1',
       p_step_up_id: STEP, p_decision: 'approve', p_reason: '  Checked with the shop  ' }]);
     expect(st.dispatched).toEqual([REFUND]);
-    expect(st.mails.map(plain)).toEqual([expect.objectContaining({ to: 'owner@shop.test', subject: 'Your refund of NGN 100,000 was approved and sent to your customer.' })]);
+    // The route sends no N14 itself: the send (dispatchApprovedRefund, mocked here) sends it through its mark.
+    expect(st.mails).toEqual([]);
     expect(st.rebuilt).toEqual([]);
   });
 
@@ -171,7 +172,9 @@ describe('N24: admins are told once when a refund starts waiting', () => {
     const { sendRefundWaitingAlert } = await import('@/lib/payments/refund-approval-notify');
     const { createServiceClient } = await import('@/lib/supabase/service');
     expect(await sendRefundWaitingAlert(createServiceClient(), REFUND)).toBe('sent');
-    expect(st.rpc.map(c => c[0])).toEqual(['svc_claim_email_mark', 'svc_payout_figures', 'svc_stamp_email_mark']);
+    expect(st.rpc.map(c => c[0])).toEqual(['svc_claim_email_mark', 'svc_payout_figures', 'svc_set_email_mark_payload', 'svc_stamp_email_mark']);
+    // The email is saved on its mark for the one retry: subject and text, never the address (R6).
+    expect(Object.keys(st.rpc[2][1]).sort()).toEqual(['p_mark_id', 'p_subject', 'p_text']);
     expect(st.rpc[0][1]).toEqual({ p_kind: 'N24', p_refund_id: REFUND, p_business_id: 'b1', p_currency: 'NGN' });
     expect(st.mails).toHaveLength(1);
     const m = plain(st.mails[0]);

@@ -39,6 +39,10 @@ const delta580Body = (identity: string) => delta580.changes.find(c => c.identity
 // wrapper are replaced by 5-argument ones (an optional payout).
 const RESTATED_BY_580 = ['private.fee_only_allowance(uuid,text,uuid)'];
 const REPLACED_BY_580 = ['private.claim_email_mark(text,uuid,uuid,text)', 'public.svc_claim_email_mark(text,uuid,uuid,text)'];
+const delta581 = JSON.parse(readFileSync('supabase/catalog-deltas/581_refund_hourly_and_switch_on_hardening.json', 'utf8')) as typeof delta;
+const delta581Body = (identity: string) => delta581.changes.find(c => c.identity === identity)?.after?.body_sha256;
+// Restated by M581 (checked in its section); their M580 bodies are its source pins.
+const RESTATED_BY_581 = ['private.claim_email_mark(text,uuid,uuid,text,uuid)', 'private.refund_debt_email(uuid)', 'private.switch_on_email(uuid,text)'];
 // Restated by M573 (checked in AT-25d); their M572 bodies are its source pins.
 const RESTATED_BY_573 = ['private.payout_figures(uuid,text,uuid)', 'private.create_payout(jsonb)'];
 // Restated by M572 (checked in AT-25c); their M571 bodies are its source pins.
@@ -489,6 +493,7 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
+      if (RESTATED_BY_581.includes(sig)) continue; // body checked in the M581 section
       expect(f.body).toBe(delta580Body(await identity(sig)));
     }
     for (const sig of WRAPPERS) {
@@ -517,7 +522,8 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
   it('email marks: W10 with its payout, debt_checked per refund, one platform switch_on_run; the three M573 unique keys kept; RLS on, no policy, nothing for browser roles', async () => {
     const defs = Object.fromEntries((await all(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.payout_email_marks'::regclass`))
       .map(r => [r.conname, r.def]));
-    expect(defs.payout_email_marks_kind_check).toBe("CHECK ((kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text, 'debt_checked'::text, 'switch_on_run'::text])))");
+    // The kinds as M581 left them (M580's seven, then N14, payouts_on and debt_held).
+    expect(defs.payout_email_marks_kind_check).toBe("CHECK ((kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text, 'debt_checked'::text, 'switch_on_run'::text, 'N14'::text, 'payouts_on'::text, 'debt_held'::text])))");
     // Only the platform run row has no shop and currency; every other mark keeps them.
     expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on_run'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NULL\) AND \(currency IS NULL\)\)/);
     expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
@@ -534,10 +540,61 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
       payout_email_marks_w10_580: "CREATE UNIQUE INDEX payout_email_marks_w10_580 ON public.payout_email_marks USING btree (payout_id) WHERE (kind = 'W10'::text)",
       payout_email_marks_checked_580: "CREATE UNIQUE INDEX payout_email_marks_checked_580 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'debt_checked'::text)",
       payout_email_marks_switch_on_run_580: "CREATE UNIQUE INDEX payout_email_marks_switch_on_run_580 ON public.payout_email_marks USING btree ((true)) WHERE (kind = 'switch_on_run'::text)",
+      payout_email_marks_n14_581: "CREATE UNIQUE INDEX payout_email_marks_n14_581 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'N14'::text)",
+      payout_email_marks_payouts_on_581: "CREATE UNIQUE INDEX payout_email_marks_payouts_on_581 ON public.payout_email_marks USING btree ((true)) WHERE (kind = 'payouts_on'::text)",
+      payout_email_marks_debt_held_581: "CREATE UNIQUE INDEX payout_email_marks_debt_held_581 ON public.payout_email_marks USING btree (refund_id, payout_id) WHERE (kind = 'debt_held'::text)",
     });
     expect(await one(`SELECT relrowsecurity, (SELECT count(*)::int FROM pg_policy WHERE polrelid = 'public.payout_email_marks'::regclass) AS policies
       FROM pg_class WHERE oid = 'public.payout_email_marks'::regclass`)).toEqual({ relrowsecurity: true, policies: 0 });
     for (const role of ['anon', 'authenticated']) for (const p of ['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
       expect({ role, p, v: (await one(`SELECT has_table_privilege($1, 'public.payout_email_marks', $2) AS v`, [role, p])).v }).toEqual({ role, p, v: false });
+  });
+});
+
+describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and the switch-on time', () => {
+  const identity = async (sig: string) => (await one(`SELECT 'function:' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS id
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = to_regprocedure($1)`, [sig])).id as string;
+
+  it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE for service_role only; bodies as in the delta', async () => {
+    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)']) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+        service: true, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta581Body(await identity(sig)));
+    }
+    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)']) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
+        service: true, anon: false, authenticated: false, public: false, body: undefined });
+      expect(f.body).toBe(delta581Body(await identity(sig)));
+    }
+  });
+
+  it('restated claim, debt email and switch-on email keep their attributes (DB-002); bodies as in the M581 delta, not the M580 bodies; no digest()', async () => {
+    for (const sig of RESTATED_BY_581) {
+      const f = await one(FN, [sig]);
+      expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
+        service: true, anon: false, authenticated: false, public: false, body: undefined });
+      const id = await identity(sig);
+      expect(f.body).toBe(delta581Body(id));
+      expect(f.body).not.toBe(delta580Body(id));
+    }
+    expect(await one(`SELECT pronargdefaults FROM pg_proc WHERE oid = 'private.claim_email_mark(text,uuid,uuid,text,uuid)'::regprocedure`)).toEqual({ pronargdefaults: 1 });
+    const src = (await all(`SELECT prosrc FROM pg_proc WHERE prosrc LIKE '%M581: %'`)).map(r => r.prosrc as string).join('\n');
+    expect(src).not.toMatch(/digest\s*\(/);
+  });
+
+  it('marks: the saved email holds only a subject and a text (no address); payouts_on is one platform row; debt_held needs its refund and payout', async () => {
+    const defs = Object.fromEntries((await all(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.payout_email_marks'::regclass`))
+      .map(r => [r.conname, r.def]));
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'payouts_on'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NULL\) AND \(currency IS NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'debt_held'::text THEN \(\(refund_id IS NOT NULL\) AND \(payout_id IS NOT NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(await one(`SELECT data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payout_email_marks' AND column_name = 'payload'`))
+      .toEqual({ data_type: 'jsonb', is_nullable: 'YES' });
+    // Every one of these is refused, so nothing is written.
+    const tryPayload = (payload: unknown) => pool.query(`INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at, payload) VALUES ('payouts_on', now(), now(), $1::jsonb)`,
+      [JSON.stringify(payload)]).then(() => '', (e: Error) => e.message);
+    for (const bad of [{ subject: 'S', text: 'T', to: 'owner@shop.test' }, { subject: 'S' }, { subject: 1, text: 'T' }, ['S', 'T']])
+      expect({ bad, error: await tryPayload(bad) }).toEqual({ bad, error: expect.stringContaining('payout_email_marks_payload_check') });
   });
 });

@@ -29,7 +29,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { decryptToken } from '@/lib/encryption';
 import { isPaystackProviderSplit } from './provider-split';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
-import { sendRefundDebtEmail } from '@/lib/payouts/refund-emails';
+import { onRefundAccepted } from '@/lib/payouts/refund-emails';
 
 // Valid durable refund states stored in the database
 const VALID_REFUND_STATES = new Set<RefundState>([
@@ -175,25 +175,27 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
     return { success: false, errorMessage: 'Item selection requires a payment with a tax snapshot', state: 'failed' };
   }
 
+  // F54: amounts compared in minor units (never floats), so the last refund of a part-refunded sale is exact.
   const { data: completedRefunds } = await service.from('refunds').select('amount').eq('payment_id', paymentId).eq('status', 'success');
-  const ledgerRefunded = (completedRefunds || []).reduce((s, r) => s + Number(r.amount), 0);
-  const paymentAmount = Number(payment.amount);
-  const remaining = paymentAmount - ledgerRefunded;
+  const ledgerRefundedMinor = (completedRefunds || []).reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0);
+  const remainingMinor = Math.round(Number(payment.amount) * 100) - ledgerRefundedMinor;
+  const remaining = remainingMinor / 100;
+  const amountMinor = Math.round(amount * 100);
 
-  if (amount <= 0) return { success: false, errorMessage: 'Refund amount must be greater than 0', state: 'failed' };
-  if (amount > remaining) return { success: false, errorMessage: `Refund amount (${amount}) exceeds remaining refundable amount (${remaining})`, state: 'failed' };
+  if (!(amountMinor > 0)) return { success: false, errorMessage: 'Refund amount must be greater than 0', state: 'failed' };
+  if (amountMinor > remainingMinor) return { success: false, errorMessage: `Refund amount (${amount}) exceeds remaining refundable amount (${remaining})`, state: 'failed' };
   if (payment.business_id && payment.business_id !== businessId) return { success: false, errorMessage: 'Business ID does not match the payment record', state: 'failed' };
 
   const { data: business } = await supabase.from('businesses').select('payout_mode').eq('id', businessId).single();
   const isDirectSplit = business?.payout_mode === 'direct_split';
-  const refundType = amount >= remaining ? 'full' : 'partial';
+  const refundType = amountMinor >= remainingMinor ? 'full' : 'partial';
   const metadata = payment.metadata as Record<string, unknown> | null;
 
   // ── 2. Create or resume refund record ──
   const { data: refundRecord, error: insertErr } = await service
     .from('refunds')
     .insert({
-      payment_id: paymentId, business_id: businessId, amount, reason: reason || null,
+      payment_id: paymentId, business_id: businessId, amount: amountMinor / 100, reason: reason || null,
       status: 'pending', gateway: payment.gateway, refund_type: refundType,
       is_direct_split: isDirectSplit, initiated_by: initiatedBy, initiated_by_role: initiatedByRole,
       connect_account_id: (metadata?.connect_account_id as string) || null,
@@ -317,21 +319,33 @@ async function finalizeOnly(service: ReturnType<typeof createServiceClient>, ref
   if (finErr) return { success: false, refundId, isDirectSplit, errorMessage: 'Re-finalization failed', state: 'provider_success_unfinalized' };
   const fr = finResult as Record<string, unknown>;
   const finalized = !!fr?.finalized;
-  if (finalized) await rebuildStoppedPayouts(service, { refundId });
+  if (finalized) {
+    await rebuildStoppedPayouts(service, { refundId });
+    // Finished by a later path (resume, the hourly job): its emails, once each (marks).
+    await onRefundAccepted(service, refundId);
+  }
   return { success: finalized, refundId, isDirectSplit, state: finalized ? 'success' : 'provider_success_unfinalized' };
 }
 
-/** Reconcile a provider_pending refund by querying the provider, then finalize if terminal. */
+/**
+ * Reconcile an unfinished refund by querying the provider, then finalize if terminal.
+ * provider_pending moves through reconcile_pending_refund; provider_ambiguous (the
+ * hourly job's read only, refund fix PR 7a) through svc_reconcile_ambiguous_refund.
+ * Nothing is sent to the provider here.
+ */
 async function reconcileAndFinalize(
   service: ReturnType<typeof createServiceClient>,
   existing: Record<string, unknown>, payment: Record<string, unknown>, isDirectSplit: boolean,
 ): Promise<ProcessRefundResult> {
   const refundId = existing.id as string;
+  // Any path that changes nothing reports the refund's own unchanged state.
+  const ambiguous = existing.status === 'provider_ambiguous';
+  const unchangedState: RefundState = ambiguous ? 'provider_ambiguous' : 'provider_pending';
   try {
     const gatewayName = (existing.gateway as string) || 'paystack';
     const gateway = getPaymentGatewayByName(gatewayName as PaymentGatewayName);
     if (!gateway.queryRefundStatus) {
-      return { success: false, refundId, isDirectSplit, errorMessage: 'Gateway does not support refund status query', state: 'provider_pending' };
+      return { success: false, refundId, isDirectSplit, errorMessage: 'Gateway does not support refund status query', state: unchangedState };
     }
     // Resolve credential from the persisted provider_connection_id (same as original dispatch)
     let byoSecretKey: string | undefined;
@@ -343,7 +357,7 @@ async function reconcileAndFinalize(
         .select('secret_key, connect_account_id')
         .eq('id', providerConnId).eq('is_active', true).maybeSingle();
       if (!cred) {
-        return { success: false, refundId, isDirectSplit, errorMessage: 'Payment credential not found for reconciliation', state: 'provider_pending' };
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Payment credential not found for reconciliation', state: unchangedState };
       }
       // Stored encrypted at rest; a decrypt failure throws into the catch below (stays pending).
       if (cred.secret_key) byoSecretKey = decryptToken(cred.secret_key);
@@ -355,29 +369,36 @@ async function reconcileAndFinalize(
       connectAccountId,
     });
 
+    const reconcileRpc = ambiguous ? 'svc_reconcile_ambiguous_refund' : 'reconcile_pending_refund';
     if (statusResult.outcome === 'terminal_success') {
-      const { error: recErr } = await service.rpc('reconcile_pending_refund', { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_success' });
+      const { data: rec, error: recErr } = await service.rpc(reconcileRpc, { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_success' });
+      if (!recErr && (rec as { reconciled?: boolean } | null)?.reconciled === false) {
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+      }
       if (recErr) {
         logger.error(`[REFUND] Reconciliation persistence failed for terminal success ${refundId}: ${recErr.message}`);
-        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: 'provider_pending' };
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: unchangedState };
       }
       return finalizeOnly(service, refundId, isDirectSplit);
     }
     if (statusResult.outcome === 'terminal_failure') {
-      const { error: recErr } = await service.rpc('reconcile_pending_refund', { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_failure' });
+      const { data: rec, error: recErr } = await service.rpc(reconcileRpc, { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_failure' });
+      if (!recErr && (rec as { reconciled?: boolean } | null)?.reconciled === false) {
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+      }
       if (recErr) {
         logger.error(`[REFUND] Reconciliation persistence failed for terminal failure ${refundId}: ${recErr.message}`);
-        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: 'provider_pending' };
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: unchangedState };
       }
       await rebuildStoppedPayouts(service, { refundId });
       return { success: false, refundId, isDirectSplit, errorMessage: 'Provider confirmed refund failure', state: 'failed' };
     }
-    // Still pending — no mutation
-    return { success: false, refundId, isDirectSplit, errorMessage: 'Refund still pending at provider', state: 'provider_pending' };
+    // Still pending (or still unknown) — no mutation
+    return { success: false, refundId, isDirectSplit, errorMessage: 'Refund still pending at provider', state: unchangedState };
   } catch (err) {
     // Query transport failure — remain provider_pending, no mutation
     logger.warn(`[REFUND] Reconciliation query failed for ${refundId}: ${err}`);
-    return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation query failed — refund remains pending', state: 'provider_pending' };
+    return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation query failed — refund remains pending', state: unchangedState };
   }
 }
 
@@ -385,9 +406,9 @@ async function reconcileAndFinalize(
 const PROVIDER_ACCEPTED = new Set<RefundState>(['success', 'provider_pending', 'provider_success_unfinalized']);
 
 /**
- * Send and finalize, then (refund fix PR 6a) W13 or N32 to the shop owner once
- * the provider has accepted a refund that created or deepened a debt (F62).
- * The email never changes the refund's outcome.
+ * Send and finalize, then the emails of a refund the provider has accepted
+ * (refund fix PR 6a/7a): W13 or N32 when it created or deepened a debt (F62),
+ * and N14 once when it was approved. The emails never change the outcome.
  */
 async function dispatchAndFinalize(
   service: ReturnType<typeof createServiceClient>,
@@ -395,7 +416,7 @@ async function dispatchAndFinalize(
   payment: Record<string, unknown>, isDirectSplit: boolean,
 ): Promise<ProcessRefundResult> {
   const result = await sendAndFinalize(service, refundId, recoveryToken, payment, isDirectSplit);
-  if (result.refundId && PROVIDER_ACCEPTED.has(result.state)) await sendRefundDebtEmail(service, result.refundId);
+  if (result.refundId && PROVIDER_ACCEPTED.has(result.state)) await onRefundAccepted(service, result.refundId);
   return result;
 }
 
@@ -505,7 +526,9 @@ async function sendAndFinalize(
 
     const result = await gateway.refundPayment({
       gatewayReference: payment.gateway_reference as string,
-      amount: refRow.refund_type === 'full' ? undefined : Number(refRow.amount),
+      // F54: always the refund's own exact amount, never the provider's default (which for a
+      // part-refunded sale may not be the remaining amount).
+      amount: Math.round(Number(refRow.amount) * 100) / 100,
       currency: ((payment.currency as string) || 'NGN'),
       reason: refRow.reason || undefined,
       connectAccountId,
@@ -612,3 +635,27 @@ export async function dispatchApprovedRefund(refundId: string): Promise<ProcessR
   return dispatchAndFinalize(service, refundId, null, payment, business?.payout_mode === 'direct_split');
 }
 
+/**
+ * The hourly job's step for one unfinished refund (refund fix PR 7a, F50):
+ * provider_pending with a provider id: asked and finished; confirmed but not
+ * recorded: finalized; outcome unknown with a provider id: asked (read only)
+ * and finished if the provider now knows. Nothing is ever sent again here, and
+ * refunds waiting for approval, declined, or without a provider id are left as
+ * they are (the unknown ones are listed for admins, N26).
+ */
+export async function finishUnfinishedRefund(refundId: string): Promise<ProcessRefundResult> {
+  const service = createServiceClient();
+  const { data: existing, error } = await service.from('refunds').select('*').eq('id', refundId).single();
+  if (error || !existing) return { success: false, refundId, errorMessage: 'Refund not found', state: 'failed' };
+  const { data: payment } = await service.from('payments')
+    .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+    .eq('id', existing.payment_id).single();
+  if (!payment) return { success: false, refundId, errorMessage: 'Payment not found', state: existing.status as RefundState };
+  const { data: business } = await service.from('businesses').select('payout_mode').eq('id', existing.business_id).single();
+  const isDirectSplit = business?.payout_mode === 'direct_split';
+  if (existing.status === 'provider_success_unfinalized') return finalizeOnly(service, refundId, isDirectSplit);
+  if ((existing.status === 'provider_pending' || existing.status === 'provider_ambiguous') && existing.provider_refund_id) {
+    return reconcileAndFinalize(service, existing, payment, isDirectSplit);
+  }
+  return { success: false, refundId, isDirectSplit, errorMessage: 'Nothing the hourly job can finish', state: existing.status as RefundState };
+}

@@ -38,6 +38,10 @@
       "schedule": "0 12 * * 1"
     },
     {
+      "path": "/api/cron/refund-hourly",
+      "schedule": "20 * * * *"
+    },
+    {
       "path": "/api/cron/recurring-invoices",
       "schedule": "0 7 * * *"
     },

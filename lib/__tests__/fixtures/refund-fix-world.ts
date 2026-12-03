@@ -34,7 +34,11 @@ export function fetchStub() {
     h.calls.push((init.method || 'GET').toUpperCase() + ' ' + u.host + u.pathname);
     const ok = (b: unknown, status = 200) => ({ ok: status < 400, status, json: async () => b, text: async () => JSON.stringify(b), headers: new Headers() });
     if (u.host === 'api.paystack.co') {
-      if (u.pathname === '/refund') return ok({ status: true, data: { id: 'psr_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'processed' } });
+      if (u.pathname === '/refund') {
+        // The amount each refund asked the provider for (kobo; null when none was sent), F54.
+        ((h.sentAmounts ??= []) as unknown[]).push(JSON.parse(String(init.body ?? '{}')).amount ?? null);
+        return ok({ status: true, data: { id: 'psr_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'processed' } });
+      }
       if (u.pathname.startsWith('/refund/')) return ok({ status: true, data: { id: u.pathname.slice(8), status: h.provider.refundQuery ?? 'processed' } });
     }
     if (u.host === 'api.stripe.com') {

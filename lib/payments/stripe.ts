@@ -443,7 +443,20 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async queryRefundStatus(refundReference: string): Promise<import('./types').RefundStatusResult> {
-    const data = await stripeGet(`/refunds/${encodeURIComponent(refundReference)}`);
+    // No Stripe-Account header: refundPayment creates the refund on the platform account
+    // (Connect splits are destination charges), so the refund must be read from there too.
+    const response = await fetch(`https://api.stripe.com/v1/refunds/${encodeURIComponent(refundReference)}`, {
+      headers: { Authorization: `Bearer ${getStripeKey()}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    // A non-OK or unreadable answer says nothing about the refund: never read it as a status.
+    if (!response.ok) return { providerStatus: `http_${response.status}`, outcome: 'transport_unknown' };
+    let data: Record<string, unknown>;
+    try {
+      data = await response.json() as Record<string, unknown>;
+    } catch {
+      return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
+    }
     const status = (data.status as string) || 'unknown';
     return {
       providerStatus: status,
