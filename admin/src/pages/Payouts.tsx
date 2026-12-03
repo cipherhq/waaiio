@@ -465,25 +465,33 @@ export default function Payouts() {
     setConfirmError(null);
     try {
       const onAuthorized = async (stepUpId: string) => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (!accessToken) { setConfirmError('Session expired — please re-login'); return; }
-        const apiUrl = import.meta.env.VITE_API_URL || '';
-        const res = await fetch(`${apiUrl}/api/admin/payouts/${target.id}/${answer === 'sent' ? 'record-sent' : 'cancel-unsent'}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-          body: JSON.stringify(answer === 'sent'
-            ? { reference: text, attestation: true, stepUpId }
-            : { reason: text, attestation: true, stepUpId }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { setConfirmError(adminRefusal(data, ANSWER_NOT_SAVED)); return; }
-        if (answer === 'sent' && Number(data.shortfall) > 0) {
-          // N6
-          setNotice(`Recorded as paid. ${formatMoney(Number(data.shortfall), target.country_code, target.currency)} will come out of this shop's next payouts.`);
+        // Runs after the step-up code, outside the handler's try: a failure here must
+        // still show, and the payout is read again since its outcome may be unknown.
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+          if (!accessToken) { setConfirmError('Session expired — please re-login'); return; }
+          const apiUrl = import.meta.env.VITE_API_URL || '';
+          const res = await fetch(`${apiUrl}/api/admin/payouts/${target.id}/${answer === 'sent' ? 'record-sent' : 'cancel-unsent'}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify(answer === 'sent'
+              ? { reference: text, attestation: true, stepUpId }
+              : { reason: text, attestation: true, stepUpId }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { setConfirmError(adminRefusal(data, ANSWER_NOT_SAVED)); return; }
+          if (answer === 'sent' && Number(data.shortfall) > 0) {
+            // N6
+            setNotice(`Recorded as paid. ${formatMoney(Number(data.shortfall), target.country_code, target.currency)} will come out of this shop's next payouts.`);
+          }
+          closeConfirm();
+          await loadData();
+        } catch (error) {
+          console.error('Answer error:', error);
+          await loadData().catch(() => {});
+          setConfirmError(ANSWER_NOT_SAVED);
         }
-        closeConfirm();
-        await loadData();
       };
       stepUpCallbackRef.current = onAuthorized;
       await stepUp.execute({
@@ -507,18 +515,26 @@ export default function Payouts() {
     if (!confirm("This money will go into the shop's next payout, held for a check.")) return;
     try {
       const onAuthorized = async (stepUpId: string) => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        if (!accessToken) { alert('Session expired — please re-login'); return; }
-        const apiUrl = import.meta.env.VITE_API_URL || '';
-        const res = await fetch(`${apiUrl}/api/admin/payouts/${p.id}/release-withheld`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-          body: JSON.stringify({ stepUpId }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { alert(adminRefusal(data, MONEY_NOT_RELEASED)); return; }
-        await loadData();
+        // Runs after the step-up code, outside the handler's try: a failure here must
+        // still show, and the payout is read again since its outcome may be unknown.
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const accessToken = sessionData?.session?.access_token;
+          if (!accessToken) { alert('Session expired — please re-login'); return; }
+          const apiUrl = import.meta.env.VITE_API_URL || '';
+          const res = await fetch(`${apiUrl}/api/admin/payouts/${p.id}/release-withheld`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ stepUpId }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { alert(adminRefusal(data, MONEY_NOT_RELEASED)); return; }
+          await loadData();
+        } catch (error) {
+          console.error('Release error:', error);
+          await loadData().catch(() => {});
+          alert(MONEY_NOT_RELEASED);
+        }
       };
       stepUpCallbackRef.current = onAuthorized;
       await stepUp.execute({

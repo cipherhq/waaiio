@@ -261,6 +261,45 @@ describe('Admin Payouts (AT-23a, AT-35b, AT-36, AT-18b)', () => {
     await waitFor(() => expect(window.alert).toHaveBeenCalledWith(words));
   });
 
+  // The real step-up hook runs the callback after the code and keeps a thrown error to itself.
+  const deferredStepUp = () => m.execute.mockImplementation(async ({ onAuthorized }: { onAuthorized: (id: string) => Promise<void> }) => { onAuthorized('qa-step-up').catch(() => {}); });
+  const listReads = () => m.fetch.mock.calls.filter(([u]) => /\/api\/admin\/payouts(\?|$)/.test(String(u))).length;
+
+  it('W16 answer: a network failure after the code shows "not saved" and reads the payouts again', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'approved', transfer_method: 'manual_bank' })], total_pages: 1 } };
+    m.routes['/confirm-settlement'] = { status: 409, body: { error: 'payout_exceeds_owed_now', code: 'confirm_refused_owed_now' } };
+    m.routes['/api/admin/payouts/figures'] = { body: { figures: { owed_now_without_payout: 93800 } } };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Settlement' }));
+    fireEvent.change(screen.getByPlaceholderText(/NIP/), { target: { value: 'BANK-1' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm Settlement' }).at(-1)!);
+    const w16 = await screen.findByTestId('w16');
+    fireEvent.click(within(w16).getAllByRole('button', { name: 'I already sent it' })[0]);
+    fireEvent.change(within(w16).getByRole('textbox'), { target: { value: 'BANK-1' } });
+    fireEvent.click(within(w16).getByRole('checkbox'));
+    deferredStepUp();
+    const normal = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: unknown) => String(url).includes('/record-sent') ? Promise.reject(new TypeError('Failed to fetch')) : normal(url, init));
+    const before = listReads();
+    fireEvent.click(within(w16).getAllByRole('button', { name: 'I already sent it' }).at(-1)!);
+    expect(await screen.findByText('The answer was not saved. Please try again.')).toBeInTheDocument();
+    expect(listReads()).toBeGreaterThan(before);
+  });
+
+  it('N17 release: a network failure after the code says the money was not released and reads the payouts again', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'rejected', withheld_at: '2026-11-12T10:00:00Z', net_amount: 95400 })], total_pages: 1 } };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Payout History' }));
+    deferredStepUp();
+    const normal = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: unknown) => String(url).includes('/release-withheld') ? Promise.reject(new TypeError('Failed to fetch')) : normal(url, init));
+    const before = listReads();
+    fireEvent.click(await screen.findByRole('button', { name: 'Release withheld money' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('The money was not released. Please try again.'));
+    expect(listReads()).toBeGreaterThan(before);
+  });
+
   it('W16: confirm refused because a refund changed the payout asks the question; "I already sent it" records it (N5, N6)', async () => {
     m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'approved', transfer_method: 'manual_bank' })], total_pages: 1 } };
     m.routes['/confirm-settlement'] = { status: 409, body: { error: 'payout_exceeds_owed_now', code: 'confirm_refused_owed_now' } };
