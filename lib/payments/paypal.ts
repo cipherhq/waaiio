@@ -405,12 +405,24 @@ export class PayPalGateway implements PaymentGateway {
   }
 
   async queryRefundStatus(refundReference: string): Promise<import('./types').RefundStatusResult> {
-    const data = await paypalGet(`/v2/payments/refunds/${encodeURIComponent(refundReference)}`);
+    const token = await getAccessToken();
+    const response = await fetch(`${getPayPalBaseUrl()}/v2/payments/refunds/${encodeURIComponent(refundReference)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    // A non-OK or unreadable answer says nothing about the refund: never read it as a status.
+    if (!response.ok) return { providerStatus: `http_${response.status}`, outcome: 'transport_unknown' };
+    let data: Record<string, unknown>;
+    try {
+      data = await response.json() as Record<string, unknown>;
+    } catch {
+      return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
+    }
     const status = (data.status as string) || 'unknown';
     return {
       providerStatus: status,
       outcome: status === 'COMPLETED' ? 'terminal_success'
-        : status === 'CANCELLED' ? 'terminal_failure'
+        : (status === 'FAILED' || status === 'CANCELLED') ? 'terminal_failure'
         : 'provider_pending',
       providerRefundId: data.id as string,
     };

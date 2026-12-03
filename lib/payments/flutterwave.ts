@@ -273,7 +273,7 @@ export class FlutterwaveGateway implements PaymentGateway {
 
       const body: Record<string, unknown> = {};
       if (opts.amount != null) {
-        body.amount = opts.amount;
+        body.amount = Math.round(opts.amount * 100) / 100; // 2 decimals, no float noise
       }
 
       const refundRes = await fetch(
@@ -336,11 +336,22 @@ export class FlutterwaveGateway implements PaymentGateway {
       headers: { Authorization: `Bearer ${secretKey}` },
       signal: AbortSignal.timeout(15000),
     });
-    const data = await response.json();
+    // A non-OK or unreadable answer says nothing about the refund: never read it as a status.
+    if (!response.ok) return { providerStatus: `http_${response.status}`, outcome: 'transport_unknown' };
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
+    }
     const status = (data.data?.status as string) || 'unknown';
+    // Flutterwave's refund statuses (developer.flutterwave.com/docs/payment-operations/refunds):
+    // plain "completed" means initiated and still pending disbursement; the refund is done
+    // only at a "completed-*" value (bank transfer, momo, mpgs, offline, preauth).
+    // "processing" and "pending-*" are still in progress.
     return {
       providerStatus: status,
-      outcome: status === 'succeeded' ? 'terminal_success'
+      outcome: status.startsWith('completed-') ? 'terminal_success'
         : status === 'failed' ? 'terminal_failure'
         : 'provider_pending',
       providerRefundId: data.data?.id?.toString(),

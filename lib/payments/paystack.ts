@@ -330,13 +330,25 @@ export class PaystackGateway implements PaymentGateway {
     }
   }
 
-  async queryRefundStatus(refundReference: string, queryOpts?: { byoSecretKey?: string }): Promise<import('./types').RefundStatusResult> {
+  async queryRefundStatus(refundReference: string, queryOpts?: { byoSecretKey?: string; connectAccountId?: string }): Promise<import('./types').RefundStatusResult> {
     const secretKey = queryOpts?.byoSecretKey || paystackSecretKey;
+    // Same headers as the refund POST in refundPayment.
+    const headers: Record<string, string> = { Authorization: `Bearer ${secretKey}` };
+    if (queryOpts?.connectAccountId) {
+      headers['X-Connect-Account'] = queryOpts.connectAccountId;
+    }
     const response = await fetch(`https://api.paystack.co/refund/${encodeURIComponent(refundReference)}`, {
-      headers: { Authorization: `Bearer ${secretKey}` },
+      headers,
       signal: AbortSignal.timeout(15000),
     });
-    const data = await response.json();
+    // A non-OK or unreadable answer says nothing about the refund: never read it as a status.
+    if (!response.ok) return { providerStatus: `http_${response.status}`, outcome: 'transport_unknown' };
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
+    }
     const status = (data.data?.status as string) || 'unknown';
     return {
       providerStatus: status,

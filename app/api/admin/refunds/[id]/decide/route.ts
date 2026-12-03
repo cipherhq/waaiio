@@ -71,7 +71,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (decision === 'decline') {
     // The gate stopped the shop's open payouts when it held this refund; they are rebuilt now.
     await rebuildStoppedPayouts(service, { refundId: id });
-    await sendRefundDecisionEmail(service, id, 'decline', body.reason);
+    await sendRefundDecisionEmail(service, id, body.reason);
     return NextResponse.json({ success: true, status: 'declined', owing_now: Number(decided.owing_now ?? 0) });
   }
 
@@ -83,9 +83,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     state = sent.state;
     // Why it was not finished (the admin screen shows it; the refund stays approved).
     if (sent.state !== 'success') message = sent.errorMessage;
-    if (sent.state === 'success' || sent.state === 'provider_pending' || sent.state === 'provider_success_unfinalized') {
-      await sendRefundDecisionEmail(service, id, 'approve', body.reason);
-    }
+    // N14 "approved" goes once, from the send itself, whichever path sends it (refund fix PR 7a).
   } catch (err) {
     Sentry.captureException(err, { tags: { op: 'refund.approve_send' }, extra: { refund_id: id } });
     logger.error('[REFUND] Approved refund not sent yet', { refund_id: id, error: (err as Error).message });

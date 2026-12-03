@@ -40,6 +40,8 @@ const M573 = readFileSync('supabase/migrations/573_refund_approval_withheld_writ
 const M579 = readFileSync('supabase/migrations/579_payout_create_minimum.sql', 'utf8');
 // M580 restates M573's fee_only_allowance and claim_email_mark (pinned); it runs last again here.
 const M580 = readFileSync('supabase/migrations/580_refund_emails_and_preview.sql', 'utf8');
+// M581 restates M580's claim_email_mark, refund_debt_email and switch_on_email (pinned); it runs last again here.
+const M581 = readFileSync('supabase/migrations/581_refund_hourly_and_switch_on_hardening.sql', 'utf8');
 // M573's own create_payout definition, to put the database back to M573's state inside a rolled-back re-run.
 const CREATE_PAYOUT_573 = (() => {
   const start = M573.indexOf('CREATE OR REPLACE FUNCTION private.create_payout(p jsonb)');
@@ -166,22 +168,41 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579 and M580)', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580 and M581)', () => {
     const before = psql(SNAPSHOT);
     const payoutBefore = psql(`SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure;`);
-    // From M573's state (its create_payout, as before M579): M570, M573, M579 and M580 again change nothing.
+    // From M573's state (its create_payout, as before M579): M570, M573, M579, M580 and M581 again change nothing.
     // M573's state also means its own 4-argument mark claim (M580 replaces it with a 5-argument one).
     const CLAIM_573 = 'DROP FUNCTION public.svc_claim_email_mark(text,uuid,uuid,text,uuid); DROP FUNCTION private.claim_email_mark(text,uuid,uuid,text,uuid);';
-    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${SNAPSHOT}
+    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${SNAPSHOT}
       SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure; ROLLBACK;`).split('\n').filter(Boolean);
     expect(JSON.parse(out.at(-2)!)).toEqual(JSON.parse(before));
     expect(out.at(-1)).toBe(payoutBefore);
     const again = psql(`BEGIN; ${M579}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
     expect(JSON.parse(again!)).toEqual(JSON.parse(before));
-    const again580 = psql(`BEGIN; ${M580}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
-    expect(JSON.parse(again580!)).toEqual(JSON.parse(before));
+    const again581 = psql(`BEGIN; ${M581}\n${SNAPSHOT} ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    expect(JSON.parse(again581!)).toEqual(JSON.parse(before));
+    // M580 alone over M581 refuses (its claim pin no longer matches), so it can never undo M581.
+    expect(psqlError(`BEGIN; ${M580}\n ROLLBACK;`)).toMatch(/M580: private\.claim_email_mark/);
     // M573 alone over M579 refuses (its pin), so it can never undo the minimum.
     expect(psqlError(`BEGIN; ${M573}\n ROLLBACK;`)).toContain('M573: private.create_payout(jsonb) source drift');
+  });
+});
+
+describe('M581 on an install whose M580 switch-on run already started', () => {
+  it('payouts_on takes the run\'s start time; with payouts_on already there, nothing changes', () => {
+    const out = psql(`BEGIN;
+      DELETE FROM public.payout_email_marks WHERE kind IN ('payouts_on', 'switch_on_run');
+      INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at) VALUES ('switch_on_run', '2026-12-01T09:00:00Z', '2026-12-01T09:05:00Z');
+      ${M581}
+      SELECT count(*) || '|' || min(claimed_at AT TIME ZONE 'UTC') FROM public.payout_email_marks WHERE kind = 'payouts_on';
+      ${M581}
+      SELECT count(*) || '|' || min(claimed_at AT TIME ZONE 'UTC') FROM public.payout_email_marks WHERE kind = 'payouts_on';
+      ROLLBACK;`).split('\n').filter(Boolean);
+    expect(out.slice(-2)).toEqual(['1|2026-12-01 09:00:00', '1|2026-12-01 09:00:00']);
+    const none = psql(`BEGIN; DELETE FROM public.payout_email_marks WHERE kind IN ('payouts_on', 'switch_on_run'); ${M581}
+      SELECT count(*) FROM public.payout_email_marks WHERE kind = 'payouts_on'; ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    expect(none).toBe('0');
   });
 });
 

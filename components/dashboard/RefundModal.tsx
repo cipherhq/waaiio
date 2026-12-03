@@ -30,7 +30,9 @@ export function RefundModal({
   countryCode,
   onSuccess,
 }: RefundModalProps) {
-  const maxRefund = paymentAmount - existingRefundAmount;
+  // F54: the remaining amount in whole minor units (never a float difference), so the
+  // default and "Full Refund" send exactly what is left.
+  const maxRefund = (Math.round(paymentAmount * 100) - Math.round(existingRefundAmount * 100)) / 100;
   const [amount, setAmount] = useState(String(maxRefund));
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
@@ -57,7 +59,7 @@ export function RefundModal({
   useEffect(()=>{
     if(!open) return;
     let active=true;setTaxLoading(true);setTaxReadError('');setPartialTax(false);setZeroReturn(false);setLineAmounts({});requestRef.current=null;
-    setAmount(String(paymentAmount-existingRefundAmount));setResultState(null);
+    setAmount(String(maxRefund));setResultState(null);
     // Keep the SDK's recursive generic query types at this read-only boundary,
     // matching the admin adapter; the helper validates the returned display data.
     const refundReadClient = createClient() as unknown as Parameters<typeof loadTaxRefundLines>[0];
@@ -65,7 +67,7 @@ export function RefundModal({
       .catch(()=>{if(active)setTaxReadError('Refund details could not be loaded. Close and try again.');})
       .finally(()=>{if(active)setTaxLoading(false);});
     return ()=>{active=false;};
-  },[open,paymentId,businessId,paymentAmount,existingRefundAmount]);
+  },[open,paymentId,businessId,paymentAmount,existingRefundAmount,maxRefund]);
 
   if (!open) return null;
 

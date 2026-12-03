@@ -138,6 +138,20 @@ describe('AT-30a (=) cases 1 to 13, NG, taxed: settled as before (tax lines only
 });
 
 // Cases 40 to 45: US sale $10,000 (Waaiio $300), Stripe fee recorded 0 or $290.30.
+describe('Case 85 (refund fix PR 7a, F54): the last refund of a part-refunded sale sends its exact amount', () => {
+  for (const [name, steps] of [
+    ['85 partial 40k then the exact rest', [40000, 60000]],
+    ['85b thirds with cents: 33,333.33, 33,333.33, then 33,333.34', [33333.33, 33333.33, 33333.34]],
+  ] as [string, number[]][]) {
+    it(name, async () => {
+      h.sentAmounts = [];
+      await runCase(name, { steps: steps.map(R), expect: -1600 });
+      // Each refund, the last one included, asked the provider for exactly its own amount (never "the rest").
+      expect(h.sentAmounts).toEqual(steps.map((a) => Math.round(a * 100)));
+    }, 60_000);
+  }
+});
+
 describe('AT-30a cases 40 to 45, US, Waaiio-held Stripe', () => {
   for (const gw of [0, 290.3]) {
     const G = `fee recorded ${gw}`;
