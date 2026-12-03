@@ -13,6 +13,8 @@ import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
+import { RefundApprovalQueue, RefundApprovalNote } from '@/components/RefundApprovalQueue';
+import { refundOutcome } from '@/lib/payoutWords';
 
 // Categories handled by the Giving page — excluded here
 const GIVING_CATEGORIES = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
@@ -47,6 +49,11 @@ export default function Payments() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<Array<{ id: string; payment_id: string; business_id: string; customer_name: string; customer_phone: string; amount: number; currency?: string; reason: string; status: string; created_at: string }>>([]);
   const [loading, setLoading] = useState(true);
+  // After the first load, a refresh hides the page instead of unmounting it, so the
+  // refund approval queue keeps its step-up, decline reason and notes (refund fix PR 5c).
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // Bumped after each successful read: the approval queue re-reads with the page.
+  const [queueRefresh, setQueueRefresh] = useState(0);
   const [readError, setReadError] = useState('');
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -60,6 +67,7 @@ export default function Payments() {
   const [refundLoading, setRefundLoading] = useState(false);
   const [refundError, setRefundError] = useState('');
   const [refundSuccess, setRefundSuccess] = useState('');
+  const [refundStateNote, setRefundStateNote] = useState('');
   const [actionError, setActionError] = useState('');
   const perPage = 20;
 
@@ -200,6 +208,7 @@ export default function Payments() {
       setSelected(previous => previous ? enriched.find(payment => payment.id === previous.id) || null : null);
       setReadError('');
       readableRef.current = true;
+      setQueueRefresh(n => n + 1);
     } catch {
       authorizationEpochRef.current += 1;
       pendingActionRef.current = null;
@@ -213,6 +222,7 @@ export default function Payments() {
       setReadError('Payment data unavailable. Previous results are stale; refund actions are disabled until a successful retry.');
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
       loadingRef.current = false;
     }
   }
@@ -290,6 +300,7 @@ export default function Payments() {
     setRefundLoading(true);
     setRefundError('');
     setRefundSuccess('');
+    setRefundStateNote('');
 
     try {
       const paymentId = selected.id;
@@ -324,8 +335,17 @@ export default function Payments() {
 
         const data = await res.json();
 
-        if (!res.ok) {
-          setRefundError(data.error || 'Refund failed');
+        // Only a finished refund is a success. Waiting for approval (N22) or not
+        // finished at the provider (W4, W5, N1) is a note: the request stays pending
+        // and no audit entry is written.
+        const outcome = refundOutcome(res.ok, data);
+        if (outcome.kind === 'note') {
+          setRefundStateNote(outcome.text);
+          loadData();
+          return;
+        }
+        if (outcome.kind === 'error') {
+          setRefundError(outcome.text);
           return;
         }
 
@@ -367,7 +387,7 @@ export default function Payments() {
     }
   }
 
-  if (loading) {
+  if (loading && !loadedOnce) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
@@ -388,7 +408,14 @@ export default function Payments() {
   }
 
   return (
-    <div>
+    <>
+    {loading && (
+      <div className="flex min-h-[50vh] items-center justify-center" data-testid="payments-refreshing">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        {stepUp.state.phase === 'error' && <p role="alert" className="ml-3 text-red-800">{stepUp.state.error}</p>}
+      </div>
+    )}
+    <div hidden={loading}>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Payments <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>
@@ -418,6 +445,9 @@ export default function Payments() {
       {(actionError || stepUp.state.phase === 'error') && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">{stepUp.state.phase === 'error' ? stepUp.state.error : actionError}</p>
       )}
+
+      {/* N29 / N13: shop refunds waiting for Waaiio's approval (not customer requests) */}
+      <RefundApprovalQueue canDecide={canMutate} refreshSignal={queueRefresh} />
 
       {/* Pending Refund Requests */}
       {refundRequests.filter(r => r.status === 'pending').length > 0 && (
@@ -464,7 +494,9 @@ export default function Payments() {
                             body: JSON.stringify({ paymentId, businessId, amount, reason, stepUpId }),
                           });
                           const data = await res.json();
-                          if (!res.ok) { alert(data.error || 'Refund failed'); return; }
+                          // Only a finished refund approves the request (N22, W4, W5, N1 leave it pending, no audit).
+                          const outcome = refundOutcome(res.ok, data);
+                          if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note') await loadData(); return; }
                           // Mark request as approved
                           await adminDb.from('refund_requests').update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: session?.session?.user?.id }).eq('id', reqId);
                           await logAudit({ action: 'approve_refund_request', entity_type: 'refund_request', entity_id: reqId, details: { payment_id: paymentId, amount } });
@@ -642,7 +674,7 @@ export default function Payments() {
       {/* Detail Modal */}
       <DetailModal
         open={!!selected}
-        onClose={() => { setRequestToApprove(null);setSelected(null); setRefundAmount(''); setRefundReason(''); setRefundError(''); setRefundSuccess(''); }}
+        onClose={() => { setRequestToApprove(null);setSelected(null); setRefundAmount(''); setRefundReason(''); setRefundError(''); setRefundSuccess(''); setRefundStateNote(''); }}
         title="Payment Details"
       >
         {selected && (
@@ -678,6 +710,7 @@ export default function Payments() {
             <DetailRow label="Updated" value={selected.updated_at ? fmtDateTime(selected.updated_at) : null} />
             <DetailRow label="Refunded At" value={selected.refunded_at ? fmtDateTime(selected.refunded_at) : null} />
             <DetailRow label="Failure Reason" value={selected.failure_reason} />
+            <RefundApprovalNote paymentId={selected.id} />
 
             {selected.metadata && Object.keys(selected.metadata).length > 0 && (
               <>
@@ -759,6 +792,7 @@ export default function Payments() {
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand"
                     />
                     {refundError && <p className="text-xs text-red-600">{refundError}</p>}
+                    {refundStateNote && <p className="text-xs text-amber-700" data-testid="refund-state-note">{refundStateNote}</p>}
                     {refundSuccess && <p className="text-xs text-green-600">{refundSuccess}</p>}
                     <button
                       onClick={handleAdminRefund}
@@ -775,5 +809,6 @@ export default function Payments() {
         )}
       </DetailModal>
     </div>
+    </>
   );
 }

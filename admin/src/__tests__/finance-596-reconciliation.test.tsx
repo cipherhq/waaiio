@@ -151,7 +151,9 @@ describe('#596 Finance: multi-currency separation', () => {
     setSource('business_payouts', { data: payouts, error: null });
     setSource('businesses', { data: businesses, error: null });
     render(<Finance />);
-    expect(await screen.findByText('Payouts Owed')).toBeInTheDocument();
+    // Refund fix PR 5c: N10 replaces "Payouts Owed" (owed now from the one sum, not filtered by date).
+    expect(await screen.findByText('Owed now (not filtered by date)')).toBeInTheDocument();
+    expect(screen.queryByText('Payouts Owed')).not.toBeInTheDocument();
     expect(screen.getByText('Paid Out')).toBeInTheDocument();
     expect(screen.getByText('Outstanding Liability')).toBeInTheDocument();
   });
@@ -180,8 +182,48 @@ describe('#596 Finance: multi-currency separation', () => {
     const paidCard = (await screen.findByText('Paid Out')).parentElement!;
     expect(paidCard).toHaveTextContent('$40');
     expect(paidCard).not.toHaveTextContent('₦');
-    expect(screen.getByText('Payouts Owed').parentElement!).toHaveTextContent('$18');
+    expect(screen.getByText('Outstanding Liability').parentElement!).toHaveTextContent('$18');
     expect(screen.getByText('Payout Status Breakdown')).toBeInTheDocument();
+  });
+});
+
+describe('Finance N10: owed now from the one sum (refund fix PR 5c)', () => {
+  it('reads the owed summary once, shows owed now per currency, and the country filter does not change it', async () => {
+    h.fetch.mockImplementation(async (url: string) => String(url).endsWith('/api/admin/payouts/owed-summary')
+      ? new Response(JSON.stringify({ currencies: { NGN: { owed_now: 152000, owed_by_shops: 97000, shops: 2 } }, refused: [] }), { status: 200 })
+      : new Response(JSON.stringify({ payouts: [], total_pages: 1 }), { status: 200 }));
+    setSource('payments', { data: payments, error: null });
+    setSource('businesses', { data: businesses, error: null });
+    setSource('business_payouts', { data: payouts, error: null });
+    render(<Finance />);
+    const card = (await screen.findByText('Owed now (not filtered by date)')).parentElement!;
+    await waitFor(() => expect(card).toHaveTextContent('152,000'));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'US' } });
+    expect(screen.getByText('Owed now (not filtered by date)').parentElement!).toHaveTextContent('152,000');
+    expect(h.fetch.mock.calls.filter(([url]) => String(url).endsWith('/api/admin/payouts/owed-summary'))).toHaveLength(1);
+  });
+  it('a failed summary shows a dash and the read error, never a sum of payout rows', async () => {
+    h.fetch.mockResolvedValue(new Response(JSON.stringify({ error: 'anything' }), { status: 500 }));
+    setSource('business_payouts', { data: payouts, error: null });
+    setSource('businesses', { data: businesses, error: null });
+    render(<Finance />);
+    const card = (await screen.findByText('Owed now (not filtered by date)')).parentElement!;
+    await waitFor(() => expect(card).toHaveTextContent('—'));
+    expect(await within(card).findByTestId('metric-notes')).toHaveTextContent('Owed now could not be read.');
+  });
+  it('shops whose figures are refused are listed under N10 with N7 reason words, not counted', async () => {
+    h.fetch.mockImplementation(async (url: string) => String(url).endsWith('/api/admin/payouts/owed-summary')
+      ? new Response(JSON.stringify({ currencies: { NGN: { owed_now: 152000, owed_by_shops: 0, shops: 1 } },
+        refused: [{ business_id: 'b9', name: 'Mama Put', currency: 'NGN', reason: 'currency_review' }, { business_id: 'b8', name: 'Suya Spot', currency: null, reason: 'old_records' }] }), { status: 200 })
+      : new Response(JSON.stringify({ payouts: [], total_pages: 1 }), { status: 200 }));
+    setSource('business_payouts', { data: payouts, error: null });
+    setSource('businesses', { data: businesses, error: null });
+    render(<Finance />);
+    const card = (await screen.findByText('Owed now (not filtered by date)')).parentElement!;
+    const notes = await within(card).findByTestId('metric-notes');
+    expect(notes).toHaveTextContent('Mama Put, currency needs review');
+    expect(notes).toHaveTextContent('Suya Spot, old records need checking');
+    expect(card).toHaveTextContent('152,000');
   });
 });
 
@@ -196,14 +238,14 @@ describe('#596 Finance: filtering', () => {
     render(<Finance />);
     await screen.findByText('Platform Fees Earned');
     // Both countries visible initially
-    expect(screen.getByText('Payouts Owed')).toBeInTheDocument();
+    expect(screen.getByText('Outstanding Liability')).toBeInTheDocument();
     expect(screen.getByText('Paid Out')).toBeInTheDocument();
     // Filter to US only — NG paid payout (₦900) disappears, only US pending ($18) remains
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'US' } });
     await waitFor(() => {
-      const owedCard = screen.getByText('Payouts Owed').parentElement!;
+      const outstandingCard = screen.getByText('Outstanding Liability').parentElement!;
       // US has 1 pending payout ($18) — should show USD amount
-      expect(within(owedCard).getByText(/\$18/)).toBeInTheDocument();
+      expect(within(outstandingCard).getByText(/\$18/)).toBeInTheDocument();
     });
   });
 
