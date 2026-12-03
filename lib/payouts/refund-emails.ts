@@ -34,7 +34,6 @@ import { sendEmail } from '@/lib/email/client';
 import { wrap, p, esc } from '@/lib/email/templates';
 import { formatCurrencyCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
-import { shopFigures } from '@/lib/payouts/shop-figures';
 import type { RebuildOutcome } from '@/lib/payouts/rebuild';
 import { buildRefundWaitingAlert } from '@/lib/payments/refund-approval-notify';
 
@@ -54,7 +53,7 @@ export function payoutsOn(): boolean {
 }
 
 type Mark = { p_kind: string; p_refund_id: string | null; p_business_id: string | null; p_currency: string | null; p_payout_id?: string | null };
-type Claim = { status?: string; mark_id?: string; claimed_at?: string; payload?: { subject: string; text: string } | null; retry?: boolean };
+type Claim = { status?: string; mark_id?: string; claimed_at?: string; attempts?: number; payload?: { subject: string; text: string } | null; retry?: boolean };
 
 async function claim(service: SupabaseClient, mark: Mark): Promise<Claim> {
   const { data, error } = await service.rpc('svc_claim_email_mark', { ...mark, p_payout_id: mark.p_payout_id ?? null });
@@ -126,8 +125,16 @@ async function deliver(service: SupabaseClient, markId: string, attempt: 1 | 2, 
  * fail, so the mark's one retry can send it. The text is the whole email and its
  * subject unless a subject is given.
  */
-async function sendOnce(service: SupabaseClient, mark: Mark, to: string | (() => Promise<string>), text: string, subject?: string): Promise<EmailResult> {
+async function sendOnce(service: SupabaseClient, mark: Mark, to: string | (() => Promise<string>), text: string, subject?: string): Promise<EmailResult>;
+async function sendOnce(service: SupabaseClient, mark: Mark, to: string | (() => Promise<string>), text: string, subject: string | undefined,
+  opts: { reportPending: true }): Promise<EmailResult | 'pending'>;
+async function sendOnce(
+  service: SupabaseClient, mark: Mark, to: string | (() => Promise<string>), text: string, subject?: string,
+  opts: { reportPending?: boolean } = {},
+): Promise<EmailResult | 'pending'> {
   const c = await claim(service, mark);
+  // Claimed elsewhere or earlier and not sent, with its one retry still to come.
+  if (opts.reportPending && c.status === 'in_progress' && Number(c.attempts ?? 2) < 2) return 'pending';
   if (c.status !== 'claimed' || !c.mark_id) return 'skipped';
   const parts = emailParts(text, subject);
   const { error: saveErr } = await service.rpc('svc_set_email_mark_payload', { p_mark_id: c.mark_id, p_subject: parts.subject, p_text: text });
@@ -313,12 +320,18 @@ export async function sendPayoutChangedEmails(
 /**
  * The switch-on emails (F62, B30): at most one per owing shop and currency, for
  * the refunds the provider accepted before payouts were switched on. The first
- * run claims the platform switch_on_run mark. The run is stamped finished only
- * after a pass in which no shop was refused, waiting for a bank payout's W16
- * answer, or in error; until then each run carries on for those shops (the
- * per-shop switch_on mark keeps every shop already emailed to one email). Once
- * stamped, no run sends switch-on emails again. The refunds an email names get
- * their own W13 or N32 mark, so nothing later emails them again.
+ * run claims the platform switch_on_run mark. Each run reads only the shops a
+ * switch-on email could still go to (svc_switch_on_candidates: shops with a refund
+ * accepted before the switch-on, of a held sale, not yet emailed or checked; split
+ * shops never), within its deadline, so it always makes progress. The run is
+ * stamped finished only after a pass in which every candidate was decided:
+ * - figures refused, or a bank payout waiting for its W16 answer: open;
+ * - its email claimed but not sent (a send failed, or another run holds it), while
+ *   the mark's one retry is still to come: open; once that retry is used up it is
+ *   done here and listed for admins (7b), never dropped silently;
+ * - an error: open.
+ * Once stamped, no run sends switch-on emails again. The refunds an email names
+ * get their own W13 or N32 mark, so nothing later emails them again.
  */
 export async function sendSwitchOnEmails(
   service: SupabaseClient, opts: { deadline?: number } = {},
@@ -326,7 +339,7 @@ export async function sendSwitchOnEmails(
   const tally = { ran: false, sent: 0, skipped: 0, failed: 0, open: 0 };
   if (!payoutsOn()) return tally;
   let runMark: string;
-  let shops: Awaited<ReturnType<typeof shopFigures>>;
+  let candidates: { business_id: string; currency: string }[];
   try {
     await ensurePayoutsOn(service);
     const c = await claim(service, { p_kind: 'switch_on_run', p_refund_id: null, p_business_id: null, p_currency: null });
@@ -334,19 +347,17 @@ export async function sendSwitchOnEmails(
     if (c.status === 'already_sent' || !c.mark_id) return tally;
     runMark = c.mark_id;
     tally.ran = true;
-    shops = await shopFigures(service, { onlySplit: false });
+    const { data, error } = await service.rpc('svc_switch_on_candidates');
+    if (error) throw new Error(`switch_on_candidates_failed: ${error.message}`);
+    candidates = (data ?? []) as { business_id: string; currency: string }[];
   } catch (err) {
     Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' } });
     tally.failed += 1;
     return tally; // not stamped: the next run carries on
   }
-  for (const s of shops) {
+  for (const s of candidates) {
     // Out of time: the rest waits for the next run (the run stays open).
     if (opts.deadline !== undefined && Date.now() >= opts.deadline) { tally.open += 1; break; }
-    if (s.payout_mode === 'direct_split') continue;
-    // No currency on its held sales: no switch-on email can ever name it, so it never holds the run open.
-    if (!s.currency) continue;
-    if (!('refused' in s) && s.debt <= 0) continue;
     const currency = s.currency;
     try {
       const { data, error } = await service.rpc('svc_switch_on_email', { p_business_id: s.business_id, p_currency: currency });
@@ -364,21 +375,24 @@ export async function sendSwitchOnEmails(
       const text = d.kind === 'W13' ? w13Text(money(d.refund_amount, currency), money(d.debt, currency))
         : d.kind === 'N32' ? n32Text(money(d.refund_amount, currency), money(d.fee, currency))
           : n36Text(Number(d.count), money(d.total_fee, currency));
-      const r = await sendOnce(service, { p_kind: 'switch_on', p_refund_id: null, p_business_id: s.business_id, p_currency: currency }, contact.email, text);
+      const r = await sendOnce(service, { p_kind: 'switch_on', p_refund_id: null, p_business_id: s.business_id, p_currency: currency }, contact.email, text,
+        undefined, { reportPending: true });
       if (r === 'sent') {
         // The refunds this email names are done for the debt emails (W13 for W13, N32 for N32 and N36).
         for (const refundId of d.refund_ids ?? []) {
           await record(service, { p_kind: d.kind === 'W13' ? 'W13' : 'N32', p_refund_id: refundId, p_business_id: s.business_id, p_currency: currency });
         }
       }
+      // Not sent but its one retry is still to come (this send failed, or it is in progress): open.
+      if (r === 'failed' || r === 'pending') tally.open += 1;
       tally[r === 'sent' || r === 'failed' ? r : 'skipped'] += 1;
     } catch (err) {
       tally.failed += 1;
       tally.open += 1;
-      Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' }, extra: { business_id: s.business_id, currency: s.currency } });
+      Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' }, extra: { business_id: s.business_id, currency } });
     }
   }
-  // Finished only when every owing shop was decided; otherwise the next run carries on.
+  // Finished only when every candidate was decided; otherwise the next run carries on.
   if (tally.open === 0) await service.rpc('svc_stamp_email_mark', { p_mark_id: runMark });
   return tally;
 }
@@ -458,7 +472,8 @@ export async function retryUnsentMarks(service: SupabaseClient, limit = 50): Pro
  * refund held back by a bank payout waits only while that payout is still
  * approved and unanswered.
  */
-export async function recheckUncheckedRefunds(service: SupabaseClient, limit = 100): Promise<number> {
+export async function recheckUncheckedRefunds(service: SupabaseClient, limit = 100, opts: { deadline?: number } = {}): Promise<number> {
+  const inTime = () => opts.deadline === undefined || Date.now() < opts.deadline;
   const switchedOn = await ensurePayoutsOn(service);
   if (switchedOn === null) return 0;
   const since = new Date(Math.max(switchedOn, Date.now() - 7 * 86400_000)).toISOString();
@@ -468,7 +483,7 @@ export async function recheckUncheckedRefunds(service: SupabaseClient, limit = 1
   // within the last ~50 minutes, so refunds still refused never hold back the others.
   // accepted_at only: a refund with none was accepted before M581, so before any switch-on
   // time; the SQL's fallback (finalized_at, dispatched_at, created_at) places it there too.
-  for (let from = 0; checked < limit; from += 200) {
+  for (let from = 0; checked < limit && inTime(); from += 200) {
     const { data: refunds, error } = await service.from('refunds').select('id')
       .in('status', ACCEPTED).gte('accepted_at', since).or(`debt_rechecked_at.is.null,debt_rechecked_at.lt."${recheckedBefore}"`)
       .order('debt_rechecked_at', { ascending: true, nullsFirst: true }).order('accepted_at', { ascending: true }).order('id', { ascending: true })
@@ -491,6 +506,7 @@ export async function recheckUncheckedRefunds(service: SupabaseClient, limit = 1
       waiting = new Set(heldBy.filter((m) => openIds.has(m.payout_id as string)).map((m) => m.refund_id));
     }
     for (const id of ids) {
+      if (!inTime()) break; // out of time: the rest wait for the next run (least recently checked first)
       if (done.has(id) || waiting.has(id) || checked >= limit) continue;
       await sendRefundDebtEmail(service, id);
       const { error: stampErr } = await service.rpc('svc_mark_debt_rechecked', { p_refund_ids: [id] });

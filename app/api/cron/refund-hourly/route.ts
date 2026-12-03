@@ -150,7 +150,7 @@ export async function GET(request: NextRequest) {
     }
 
     // e. Emails. Each step stands alone; a failed read is reported and the next step runs.
-    const rechecked = inTime() ? await recheckUncheckedRefunds(service).catch((err) => { failed('recheck', err, {}); return null; }) : null;
+    const rechecked = inTime() ? await recheckUncheckedRefunds(service, 100, { deadline: started + BUDGET_MS }).catch((err) => { failed('recheck', err, {}); return null; }) : null;
     const retried = inTime() ? await retryUnsentMarks(service).catch((err) => { failed('retry', err, {}); return null; }) : null;
     const switchOn = inTime() ? await sendSwitchOnEmails(service, { deadline: started + BUDGET_MS }) : null;
     totals.out_of_time = !inTime();

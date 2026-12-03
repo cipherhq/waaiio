@@ -33,7 +33,7 @@ const s = vi.hoisted(() => {
   process.env.PAYSTACK_SECRET_KEY = placeholder; process.env.STRIPE_SECRET_KEY = placeholder;
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://localhost:1'; process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'x';
   process.env.ENABLE_PAYOUTS = 'true';
-  return { mails: [] as { to: string; subject: string; html: string }[], failSends: 0 };
+  return { mails: [] as { to: string; subject: string; html: string }[], failSends: 0, failTo: new Map<string, number>() };
 });
 const ADMIN = '00000000-0000-0000-0000-000000000007';
 const SESSION = 'session-pr7a';
@@ -48,6 +48,8 @@ vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async () => {} }));
 vi.mock('@/lib/email/client', () => ({
   sendEmail: async (m: { to: string; subject: string; html: string }) => {
     if (s.failSends > 0) { s.failSends -= 1; return { success: false }; }
+    const left = s.failTo.get(m.to) ?? 0; // fail the next sends to this one address only
+    if (left > 0) { s.failTo.set(m.to, left - 1); return { success: false }; }
     s.mails.push(m); return { success: true };
   },
 }));
@@ -74,7 +76,7 @@ beforeAll(async () => {
     ('payouts_on', now() - interval '1 day', now() - interval '1 day'), ('switch_on_run', now() - interval '1 day', now() - interval '1 day')`);
 });
 afterAll(async () => { vi.unstubAllGlobals(); await pool.end(); });
-afterEach(() => { s.mails.length = 0; s.failSends = 0; h.provider = {}; (h.calls as string[]).length = 0; });
+afterEach(() => { s.mails.length = 0; s.failSends = 0; s.failTo.clear(); h.provider = {}; (h.calls as string[]).length = 0; });
 
 async function shop(name: string) {
   const w = new World(pool); await w.init(name);
@@ -628,3 +630,76 @@ describe('review round 2: the switch-on run closes, legacy stamps, recheck rotat
   });
 });
 
+
+describe('review round 3: switch-on candidates and its email retry', () => {
+  const runOpen = async () => (await q(`SELECT sent_at IS NULL AS open FROM public.payout_email_marks WHERE kind = 'switch_on_run'`))[0]?.open;
+  const restart = async () => { await q(`DELETE FROM public.payout_email_marks WHERE kind IN ('payouts_on', 'switch_on_run')`); };
+  /** A fee-only full refund made while payouts were off. */
+  async function refundedWhileOff(name: string, split = false) {
+    process.env.ENABLE_PAYOUTS = 'false';
+    try {
+      const w = await shop(name);
+      const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
+      expect(await w.refund(a, 100000)).toMatchObject({ state: 'success' });
+      if (split) await q(`UPDATE public.businesses SET payout_mode = 'direct_split' WHERE id = $1`, [w.biz]);
+      return { w, refundId: (await refundOf(a)).id as string };
+    } finally { process.env.ENABLE_PAYOUTS = 'true'; }
+  }
+  const candidates = async () => ((await h.service.rpc('svc_switch_on_candidates')).data as { business_id: string; currency: string }[]);
+  /** Every other shop's refunds are already checked, so this shop is the run's only candidate. */
+  const onlyThisShop = (w: World) => q(`INSERT INTO public.payout_email_marks (kind, refund_id, business_id, currency, claimed_at, sent_at)
+    SELECT 'debt_checked', r.id, r.business_id, p.currency, now(), now() FROM public.refunds r JOIN public.payments p ON p.id = r.payment_id
+     WHERE r.business_id <> $1 AND p.currency ~ '^[A-Z]{3}$' AND r.status IN ('success', 'provider_pending', 'provider_success_unfinalized')
+       AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = r.id AND m.kind IN ('W13', 'N32', 'debt_checked'))`, [w.biz]);
+
+  it('candidates: only shops with a refund accepted before the switch-on, of a held sale, not yet emailed or checked; never split shops', async () => {
+    await restart();
+    const a = await refundedWhileOff('cand-a');
+    const split = await refundedWhileOff('cand-split', true);
+    const marked = await refundedWhileOff('cand-marked');
+    await q(`INSERT INTO public.payout_email_marks (kind, refund_id, business_id, currency, claimed_at, sent_at) VALUES ('N32', $1, $2, 'NGN', now(), now())`, [marked.refundId, marked.w.biz]);
+    await q(`INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at) VALUES ('payouts_on', now(), now())`);
+    const after = await shop('cand-after'); // refunded after the switch-on: its own email, not the switch-on one
+    const s2 = await after.pay({ at: '2026-11-03T10:00:00Z' });
+    expect(await after.refund(s2, 100000)).toMatchObject({ state: 'success' });
+    const ids = (await candidates()).map(c => c.business_id);
+    expect(ids).toContain(a.w.biz);
+    expect(ids).not.toContain(split.w.biz);
+    expect(ids).not.toContain(marked.w.biz);
+    expect(ids).not.toContain(after.biz);
+    expect((await candidates()).find(c => c.business_id === a.w.biz)?.currency).toBe('NGN');
+  });
+
+  it('a failed switch-on email keeps the run open; its one retry sends it once and the run then closes', async () => {
+    await restart();
+    const { w } = await refundedWhileOff('switch-on-retry');
+    await onlyThisShop(w);
+    s.failTo.set(`${w.owner}@test.local`, 1);
+    await hourly();
+    expect(mailsTo(w)).toEqual([]);
+    expect(await runOpen()).toBe(true);
+    await q(`UPDATE public.payout_email_marks SET claimed_at = claimed_at - interval '61 minutes' WHERE kind = 'switch_on' AND business_id = $1`, [w.biz]);
+    await hourly(); // the retry (before the switch-on step) sends it; the switch-on step then finds it sent
+    expect(mailsTo(w)).toEqual([N32]);
+    expect(await runOpen()).toBe(false);
+    await hourly();
+    expect(mailsTo(w)).toEqual([N32]);
+  });
+
+  it('a switch-on email whose one retry also failed: the run no longer waits for it; the mark stays unsent for 7b\'s list', async () => {
+    await restart();
+    const { w } = await refundedWhileOff('switch-on-used-up');
+    await onlyThisShop(w);
+    s.failTo.set(`${w.owner}@test.local`, 2);
+    await hourly();
+    await q(`UPDATE public.payout_email_marks SET claimed_at = claimed_at - interval '61 minutes' WHERE kind = 'switch_on' AND business_id = $1`, [w.biz]);
+    await hourly(); // the retry fails too (attempts 2)
+    expect(mailsTo(w)).toEqual([]);
+    expect((await q(`SELECT attempts, sent_at IS NULL AS unsent FROM public.payout_email_marks WHERE kind = 'switch_on' AND business_id = $1`, [w.biz]))[0])
+      .toEqual({ attempts: 2, unsent: true });
+    // The same run's switch-on step found the retry used up: the run no longer waits for this shop.
+    expect(await runOpen()).toBe(false);
+    await hourly();
+    expect(mailsTo(w)).toEqual([]);
+  });
+});

@@ -55,6 +55,12 @@ function service() {
         return { data: m.claimAnswer?.(args) ?? { status: 'claimed', mark_id: 'mark-1' }, error: null };
       }
       if (name === 'svc_stamp_email_mark' || name === 'svc_set_email_mark_payload') return { data: true, error: null };
+      // As the SQL: split shops and shops with no currency are never candidates; here the test
+      // shops that still owe or are refused stand for "has refunds the email could be about".
+      if (name === 'svc_switch_on_candidates') {
+        return { data: m.shops.filter((x) => x.payout_mode !== 'direct_split' && x.currency && ('refused' in x || Number(x.debt) > 0))
+          .map((x) => ({ business_id: x.business_id, currency: x.currency })), error: null };
+      }
       const answer = m.answers[name];
       return { data: (typeof answer === 'function' ? (answer as (a: Record<string, unknown>) => unknown)(args) : answer) ?? null, error: null };
     },
@@ -329,6 +335,30 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     m.rpc.length = 0; m.shops = [owing]; m.answers.svc_switch_on_email = { kind: null };
     expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, open: 0 });
     expect(runStamped()).toBe(true);
+  });
+
+  it('switch-on: its email claimed but not sent keeps the run open while the mark\'s one retry is to come; once used up the run closes (the shop is listed in 7b)', async () => {
+    const runStamped = () => m.rpc.some(([n, a]) => n === 'svc_stamp_email_mark' && a.p_mark_id === 'run-1');
+    m.shops = [{ business_id: 'shop-1', name: 'Mama Put', payout_mode: 'platform_managed', currency: 'NGN', owed_now: -1600, debt: 1600 }];
+    m.answers.svc_switch_on_email = { kind: 'N32', refund_amount: 100000, fee: 1600, debt: 1600, refund_ids: ['r1'] };
+    // The send fails: the mark stays claimed (attempt 1): open.
+    m.claimAnswer = (a) => (a.p_kind === 'switch_on_run' ? { status: 'in_progress', mark_id: 'run-1' } : null);
+    m.sendOk = false;
+    expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, failed: 1, open: 1 });
+    expect(runStamped()).toBe(false);
+    // Next run: still unsent, its retry to come (attempts 1): open, nothing sent.
+    m.rpc.length = 0; m.mails.length = 0; m.sendOk = true;
+    m.claimAnswer = (a) => (a.p_kind === 'switch_on_run' ? { status: 'in_progress', mark_id: 'run-1' } : { status: 'in_progress', mark_id: 'so-1', attempts: 1 });
+    expect(await sendSwitchOnEmails(service())).toMatchObject({ open: 1 });
+    expect(m.mails).toEqual([]);
+    expect(runStamped()).toBe(false);
+    // Its one retry used and still unsent (attempts 2): done here, the run closes.
+    m.rpc.length = 0;
+    m.claimAnswer = (a) => (a.p_kind === 'switch_on_run' ? { status: 'in_progress', mark_id: 'run-1' } : { status: 'in_progress', mark_id: 'so-1', attempts: 2 });
+    expect(await sendSwitchOnEmails(service())).toMatchObject({ open: 0, skipped: 1 });
+    expect(runStamped()).toBe(true);
+    // Only the candidates are read, never every shop.
+    expect(m.rpc.filter(([n]) => n === 'svc_switch_on_candidates')).toHaveLength(1);
   });
 
   it('N14 "approved" once, through its mark, only for an approved refund the provider accepted; not tied to payouts', async () => {

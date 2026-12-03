@@ -5113,7 +5113,7 @@ jobs:
           test -f lib/__tests__/refund-hourly-check.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_hourly_test
           npx vitest run lib/__tests__/refund-hourly-check.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-hourly-check.json
-          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 26 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 26 passed, 0 skipped')"
+          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 29 passed, 0 skipped')"
       - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

@@ -556,13 +556,13 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = to_regprocedure($1)`, [sig])).id as string;
 
   it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE for service_role only; bodies as in the delta', async () => {
-    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)', 'private.mark_hourly_checked(uuid[],uuid[])', 'private.mark_debt_rechecked(uuid[])']) {
+    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)', 'private.mark_hourly_checked(uuid[],uuid[])', 'private.mark_debt_rechecked(uuid[])', 'private.switch_on_candidates()']) {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
       expect(f.body).toBe(delta581Body(await identity(sig)));
     }
-    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)', 'public.svc_mark_hourly_checked(uuid[],uuid[])', 'public.svc_mark_debt_rechecked(uuid[])']) {
+    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)', 'public.svc_mark_hourly_checked(uuid[],uuid[])', 'public.svc_mark_debt_rechecked(uuid[])', 'public.svc_switch_on_candidates()']) {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });

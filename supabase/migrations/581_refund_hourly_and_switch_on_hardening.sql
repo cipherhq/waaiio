@@ -217,7 +217,7 @@ BEGIN
     UPDATE public.payout_email_marks SET claimed_at = now(), attempts = attempts + 1 WHERE id = m.id;
     RETURN jsonb_build_object('status', 'claimed', 'mark_id', m.id, 'kind', m.kind, 'retry', true, 'payload', m.payload);
   END IF;
-  RETURN jsonb_build_object('status', 'in_progress', 'mark_id', m.id, 'kind', m.kind, 'claimed_at', m.claimed_at);
+  RETURN jsonb_build_object('status', 'in_progress', 'mark_id', m.id, 'kind', m.kind, 'claimed_at', m.claimed_at, 'attempts', m.attempts);
 END
 $function$;
 
@@ -360,6 +360,33 @@ BEGIN
 END
 $function$;
 
+-- ── 6b. The shops a switch-on email could still go to ──
+-- The pairs (shop, currency) with a refund the provider accepted before the switch-on time,
+-- of a sale Waaiio holds, not yet emailed or checked (no W13, N32 or debt_checked mark).
+-- Only these can be named by a switch-on email, so the run reads these instead of every
+-- shop; the set shrinks as shops are emailed. Split shops never get one (F66).
+CREATE OR REPLACE FUNCTION private.switch_on_candidates()
+ RETURNS TABLE (business_id uuid, currency text)
+ LANGUAGE sql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+-- M581: the shops and currencies a switch-on email could still be sent to.
+SELECT DISTINCT x.business_id, pay.currency
+  FROM public.refunds x
+  JOIN public.payments pay ON pay.id = x.payment_id
+  JOIN public.businesses b ON b.id = x.business_id
+ WHERE b.payout_mode IS DISTINCT FROM 'direct_split'
+   AND pay.currency ~ '^[A-Z]{3}$'
+   AND x.status IN ('success', 'provider_pending', 'provider_success_unfinalized')
+   AND COALESCE(x.accepted_at, x.finalized_at, x.dispatched_at, x.created_at)
+       < COALESCE((SELECT m.claimed_at FROM public.payout_email_marks m WHERE m.kind = 'payouts_on'), now())
+   AND EXISTS (SELECT 1 FROM public.platform_fees fe WHERE fe.payment_id = pay.id AND fe.business_id = x.business_id AND fe.is_direct_transfer = false)
+   AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.id AND m.kind IN ('W13', 'N32', 'debt_checked'))
+ ORDER BY 1, 2
+$function$;
+
 -- ── 7. Finish a refund whose outcome was unknown, from the provider's own read ──
 -- Mirrors public.reconcile_pending_refund (M355), from provider_ambiguous. Only a
 -- refund with a provider refund id (the one the provider was asked about) moves;
@@ -400,19 +427,22 @@ AS $function$ SELECT private.reconcile_ambiguous_refund(p_refund_id, p_provider_
 CREATE OR REPLACE FUNCTION public.svc_mark_hourly_checked(p_refund_ids uuid[], p_event_ids uuid[])
  RETURNS integer LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.mark_hourly_checked(p_refund_ids, p_event_ids) $function$;
+CREATE OR REPLACE FUNCTION public.svc_switch_on_candidates()
+ RETURNS TABLE (business_id uuid, currency text) LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
+AS $function$ SELECT c.business_id, c.currency FROM private.switch_on_candidates() c $function$;
 CREATE OR REPLACE FUNCTION public.svc_mark_debt_rechecked(p_refund_ids uuid[])
  RETURNS integer LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.mark_debt_rechecked(p_refund_ids) $function$;
 
 -- ── 9. Grants ──
 REVOKE ALL ON FUNCTION private.set_email_mark_payload(uuid, text, text), private.reconcile_ambiguous_refund(uuid, text, text),
-  private.mark_hourly_checked(uuid[], uuid[]), private.mark_debt_rechecked(uuid[]) FROM PUBLIC, anon, authenticated;
+  private.mark_hourly_checked(uuid[], uuid[]), private.mark_debt_rechecked(uuid[]), private.switch_on_candidates() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.set_email_mark_payload(uuid, text, text), private.reconcile_ambiguous_refund(uuid, text, text),
-  private.mark_hourly_checked(uuid[], uuid[]), private.mark_debt_rechecked(uuid[]) TO service_role;
+  private.mark_hourly_checked(uuid[], uuid[]), private.mark_debt_rechecked(uuid[]), private.switch_on_candidates() TO service_role;
 REVOKE ALL ON FUNCTION public.svc_set_email_mark_payload(uuid, text, text), public.svc_reconcile_ambiguous_refund(uuid, text, text),
-  public.svc_mark_hourly_checked(uuid[], uuid[]), public.svc_mark_debt_rechecked(uuid[]) FROM PUBLIC, anon, authenticated;
+  public.svc_mark_hourly_checked(uuid[], uuid[]), public.svc_mark_debt_rechecked(uuid[]), public.svc_switch_on_candidates() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.svc_set_email_mark_payload(uuid, text, text), public.svc_reconcile_ambiguous_refund(uuid, text, text),
-  public.svc_mark_hourly_checked(uuid[], uuid[]), public.svc_mark_debt_rechecked(uuid[]) TO service_role;
+  public.svc_mark_hourly_checked(uuid[], uuid[]), public.svc_mark_debt_rechecked(uuid[]), public.svc_switch_on_candidates() TO service_role;
 
 -- ── 10. The restated functions kept their attributes (DB-002) ──
 DO $m581_attributes$
@@ -433,7 +463,7 @@ DECLARE v_sig text;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY['private.claim_email_mark(text,uuid,uuid,text,uuid)', 'private.set_email_mark_payload(uuid,text,text)',
       'private.refund_debt_email(uuid)', 'private.switch_on_email(uuid,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)',
-      'private.mark_hourly_checked(uuid[],uuid[])', 'private.mark_debt_rechecked(uuid[])'] LOOP
+      'private.mark_hourly_checked(uuid[],uuid[])', 'private.mark_debt_rechecked(uuid[])', 'private.switch_on_candidates()'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_sig::regprocedure AND prosecdef AND proconfig = ARRAY['search_path=""']
                      AND prosrc LIKE '%M581: %') THEN
       RAISE EXCEPTION 'M581 verify: % attributes', v_sig;
@@ -444,7 +474,7 @@ BEGIN
     END IF;
   END LOOP;
   FOREACH v_sig IN ARRAY ARRAY['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)',
-      'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)', 'public.svc_mark_hourly_checked(uuid[],uuid[])', 'public.svc_mark_debt_rechecked(uuid[])'] LOOP
+      'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)', 'public.svc_mark_hourly_checked(uuid[],uuid[])', 'public.svc_mark_debt_rechecked(uuid[])', 'public.svc_switch_on_candidates()'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_sig::regprocedure AND NOT prosecdef) THEN
       RAISE EXCEPTION 'M581 verify: % is not an invoker wrapper', v_sig;
     END IF;
