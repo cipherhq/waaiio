@@ -80,8 +80,10 @@ export async function projectDeployments(vercel, projectId, since) {
     if (ids.length > MAX_DEPLOYMENTS) stop('deployment listing is too long to verify');
     const next = listing.pagination.next;
     if (next === null) break;
-    if (!Number.isSafeInteger(next) || (until !== null && next >= until)) stop('deployment listing pagination is invalid');
-    until = next;
+    // `until` is exclusive: ask from next + 1 so an entry sharing the boundary
+    // millisecond is not skipped (ids are de-duplicated). The cursor must move back.
+    if (!Number.isSafeInteger(next) || (until !== null && next + 1 >= until)) stop('deployment listing pagination is invalid');
+    until = next + 1;
   }
   const deployments = [];
   for (const id of ids) {

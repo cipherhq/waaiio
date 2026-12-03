@@ -198,3 +198,33 @@ describe('diagnostics: the unexpected-error block', () => {
     expect(lines).toEqual(['phase: final recheck']);
   });
 });
+
+describe('diagnostics: the input cap never leaves a secret fragment (review P2-A)', () => {
+  const TOKEN = ['Xk9fQ2LmP7', 'rTz4WvB8nY1cDs'].join('');
+  const env = { VERCEL_TOKEN: TOKEN };
+  const pieces = (s: string) => Array.from({ length: s.length - 5 }, (_, i) => s.slice(i, i + 6));
+  const assertNoPiece = (out: string) => { for (const p of pieces(TOKEN)) expect(out).not.toContain(p); };
+  it('stderr: the 256 KB tail cap starting inside the token drops the cut line', () => {
+    const lead = `x ${TOKEN} `;
+    const fill = 'Aa1'.repeat(Math.ceil((256 * 1024 - lead.length + 10) / 3));
+    const stderr = lead + fill;
+    expect(stderr.length - 256 * 1024).toBeGreaterThan(2);
+    expect(stderr.length - 256 * 1024).toBeLessThan(2 + TOKEN.length);
+    assertNoPiece(cleanField(stderr, secretSet(env), 'stderr'));
+    assertNoPiece(cleanField(Buffer.from(stderr), secretSet(env), 'stderr'));
+    assertNoPiece(formatUnexpected(Object.assign(new Error('x'), { stderr }), env, 'p'));
+  });
+  it('message: the 64 KB head cap ending inside the token drops the cut word', () => {
+    const fill = 'Bb2'.repeat(21842);
+    const message = `${fill} ${TOKEN}`;
+    expect(64 * 1024 - (fill.length + 1)).toBeGreaterThan(0);
+    expect(64 * 1024 - (fill.length + 1)).toBeLessThan(TOKEN.length);
+    assertNoPiece(cleanField(message, secretSet(env), 'message'));
+    assertNoPiece(formatUnexpected(new Error(message), env, 'p'));
+  });
+  it('a secret containing CR or a tab is matched after the same normalisation as the text (review P3-2)', () => {
+    const crSecret = 'line-one-SECRET\r\nline-two-SECRET';
+    const set = secretSet({ RELEASE_OBSERVER_CA_PEM: crSecret });
+    expect(cleanField(`a ${crSecret} b`, set, 'stderr')).not.toContain('line-one-SECRET');
+  });
+});

@@ -34,7 +34,9 @@ export function secretSet(env = {}) {
   const set = new Set();
   // Empty, whitespace-only and short values are never used for exact replacement
   // (an empty needle would match everywhere); the patterns below still apply.
-  const add = value => { if (typeof value === 'string' && value.trim().length > 0 && value.length >= 8) set.add(value); };
+  const keep = value => { if (typeof value === 'string' && value.trim().length > 0 && value.length >= 8) set.add(value); };
+  // Needles are normalised like the text they are matched against (stripControl).
+  const add = value => { keep(value); if (typeof value === 'string') keep(stripControl(value)); };
   for (const value of base) {
     add(value);
     add(Buffer.from(value, 'utf8').toString('base64'));
@@ -100,9 +102,19 @@ export function redact(text, secrets) {
 
 // The full pipeline for one printed field.
 export function cleanField(value, secrets, kind) {
-  let text;
-  if (Buffer.isBuffer(value)) text = (kind === 'message' ? value.subarray(0, MESSAGE_HEAD) : value.subarray(Math.max(0, value.length - STDERR_TAIL))).toString('utf8');
-  else { const s = String(value ?? ''); text = kind === 'message' ? s.slice(0, MESSAGE_HEAD) : s.slice(-STDERR_TAIL); }
+  let text, cut;
+  if (Buffer.isBuffer(value)) {
+    const limit = kind === 'message' ? MESSAGE_HEAD : STDERR_TAIL;
+    cut = value.length > limit;
+    text = (kind === 'message' ? value.subarray(0, MESSAGE_HEAD) : value.subarray(Math.max(0, value.length - STDERR_TAIL))).toString('utf8');
+  } else {
+    const s = String(value ?? '');
+    cut = s.length > (kind === 'message' ? MESSAGE_HEAD : STDERR_TAIL);
+    text = kind === 'message' ? s.slice(0, MESSAGE_HEAD) : s.slice(-STDERR_TAIL);
+  }
+  // A cap that cut mid-value can leave a fragment of a secret at the cut edge,
+  // which exact replacement can no longer match: drop that edge before redacting.
+  if (cut) text = dropCutEdge(text, kind);
   text = redact(stripControl(text), secrets);
   if (kind === 'message') {
     if (text.length > MESSAGE_CHARS) {
@@ -122,6 +134,16 @@ export function cleanField(value, secrets, kind) {
     }
   }
   return redact(text, secrets);
+}
+export function dropCutEdge(text, kind) {
+  if (kind === 'message') {
+    const m = /\s(?=\S*$)/.exec(text);
+    return m ? text.slice(0, m.index) : '';
+  }
+  const newline = text.indexOf('\n');
+  if (newline >= 0) return text.slice(newline + 1);
+  const space = text.search(/\s/);
+  return space >= 0 ? text.slice(space + 1) : '';
 }
 const short = (value, secrets) => cleanField(String(value), secrets, 'message').replace(/\n/g, ' ').slice(0, 120);
 const prefixed = text => text.split('\n').map(line => `| ${line}`);
