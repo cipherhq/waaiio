@@ -47,7 +47,8 @@ function query(table: string) {
   q.range = (a: number, b: number) => { range = [a, b]; return q; };
   const run = () => {
     const rows = (table === 'businesses' ? [db.biz] : db.tables[table] ?? []).filter(r => filters.every(f => f(r)));
-    return { data: head ? null : range ? rows.slice(range[0], range[1] + 1) : rows, count: rows.length, error: null };
+    // Like the API (max_rows = 1000): a read without a range gets at most 1,000 rows.
+    return { data: head ? null : range ? rows.slice(range[0], range[1] + 1) : rows.slice(0, 1000), count: rows.length, error: null };
   };
   q.single = async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.data?.length ? null : { message: 'not found' } }; };
   q.maybeSingle = async () => ({ data: run().data?.[0] ?? null, error: null });
@@ -402,6 +403,15 @@ describe('R5 financials, rendered', () => {
     expect(figureFor('Total Refunds')).toBe('NGN 15000.00');
     // 100,000 − 3,000 − 2,050 − 5,000 (the 10,000 booking refund is already in revenue).
     expect(figureFor('Net Earnings')).toBe('NGN 89950.00');
+  });
+
+  it('counts provider fees of every held sale past the API\'s 1,000-row page', async () => {
+    for (let i = 0; i < 2500; i++) {
+      db.tables.platform_fees.push({ business_id: 'b1', fee_total: 0, gateway_fee: 1, is_direct_transfer: false, waived: false, refunded_at: null, payments: p() });
+    }
+    render(<FinancialsPage />);
+    await screen.findByText(PROVIDER_FEES);
+    expect(figureFor(PROVIDER_FEES)).toBe('NGN 4550.00');
   });
 
   it('decides provider fees per sale, not from the shop\'s current mode (a shop now on split)', async () => {

@@ -23,7 +23,7 @@ vi.mock('@/lib/supabase/client', () => ({
     from(table: string) {
       f.tables.push(table);
       const q: Record<string, unknown> = {};
-      for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit']) q[m] = () => q;
+      for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit', 'range']) q[m] = () => q;
       q.select = (cols: string) => { if (table === 'platform_fees') f.feeSelects.push(cols); return q; };
       q.maybeSingle = async () => ({ data: table === 'payout_accounts' ? { platform_percentage: 2.5 } : null, error: null });
       q.then = (res: (v: unknown) => unknown) => Promise.resolve({

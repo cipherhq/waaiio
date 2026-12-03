@@ -85,6 +85,26 @@ export default function FinancialsPage() {
     async function load() {
       const supabase = createClient();
 
+      // Provider fees (B23): only sales Waaiio held, decided per sale by its own
+      // fee row, never by the shop's current mode. The provider keeps its fee
+      // when a sale is refunded or Waaiio's fee is waived, so those rows count.
+      // Read in pages of 1,000 (the API's row limit), so a shop with more held
+      // sales still gets its whole total.
+      async function readProviderFeeRows() {
+        const rows: Array<{ gateway_fee: number | null; is_direct_transfer: boolean | null }> = [];
+        for (let from = 0; ; from += 1000) {
+          const { data } = await supabase
+            .from('platform_fees')
+            .select('gateway_fee, is_direct_transfer')
+            .eq('business_id', business.id)
+            .eq('is_direct_transfer', false)
+            .order('id')
+            .range(from, from + 999);
+          rows.push(...((data || []) as typeof rows));
+          if (!data || data.length < 1000) return rows;
+        }
+      }
+
       const [txnRes, totalsRes, feesRes, payoutsRes, refundsRes, providerFeesRes] = await Promise.all([
         // Unified transaction projection via RPC (#226)
         supabase.rpc('get_business_transactions', {
@@ -113,14 +133,7 @@ export default function FinancialsPage() {
           .select('amount, status, payments(booking_id)')
           .eq('business_id', business.id)
           .eq('status', 'success'),
-        // Provider fees (B23): only sales Waaiio held, decided per sale by its own
-        // fee row, never by the shop's current mode. The provider keeps its fee
-        // when a sale is refunded or Waaiio's fee is waived, so those rows count.
-        supabase
-          .from('platform_fees')
-          .select('gateway_fee, is_direct_transfer')
-          .eq('business_id', business.id)
-          .eq('is_direct_transfer', false),
+        readProviderFeeRows(),
       ]);
 
       setTxnRows((txnRes.data as TransactionRow[]) || []);
@@ -152,8 +165,7 @@ export default function FinancialsPage() {
         const pay = Array.isArray(r.payments) ? r.payments[0] : r.payments;
         return !pay?.booking_id;
       }).reduce((s, r) => s + Number(r.amount || 0), 0));
-      const providerRows = (providerFeesRes.data || []) as Array<{ gateway_fee: number | null; is_direct_transfer: boolean | null }>;
-      setProviderFees(providerRows.filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));
+      setProviderFees(providerFeesRes.filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));
       setLoading(false);
     }
     load();
