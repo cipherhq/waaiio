@@ -8,10 +8,49 @@
     "generated": "",
     "identity": "",
     "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.outside_refund_events.checked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
     "type": "jsonb"
    },
    "after_sha256": "64b143d87ef79d9abd82ed81c440484a73ca388318df93824a5f1157fd70c590",
    "identity": "column:public.payout_email_marks.payload",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.refunds.accepted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.refunds.checked_at",
    "operation": "add"
   },
   {
@@ -98,6 +137,41 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "p_refund_ids uuid[], p_event_ids uuid[]",
+    "body_sha256": "deba8e7f39f6e29cebdbdfe6fa4816af9252c3d6c3edb918bf4a728540032eec",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "be32db6e43debac4c3bec717852040369a4865a7496c8c4516446878d5b5990e",
+   "identity": "function:private.mark_hourly_checked(p_refund_ids uuid[], p_event_ids uuid[])",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_refund_id uuid, p_provider_status text, p_terminal_outcome text",
     "body_sha256": "e3676e72ca6b2af6391ff9d91f398a9c6df3c01597e186dac8c22700ada79357",
     "config": [
@@ -125,6 +199,35 @@
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "df30b2118354e405837c3a976c5056cd44427f84a15dbea731234ca52c162ac7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f3f9fa4b8b76b1e161617f823db41afa607f905f76fe83a0597f2f1065d6c6fb",
+   "identity": "function:private.refund_accepted_at_581()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
      },
      {
       "grantable": false,
@@ -134,7 +237,7 @@
      }
     ],
     "arguments": "p_refund_id uuid",
-    "body_sha256": "4f4788423439116e89b04ab0ad50b0ed4e7e9fadf8d59d309463bc09bff5331b",
+    "body_sha256": "d906c4bec258a8247724c55d8758b62c6391826fafcf16f9ba396ee78bd81822",
     "config": [
      "search_path=\"\""
     ],
@@ -148,7 +251,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "426061dc544b3b1818e1de07a65e84130336e16130fec6e78b8a2aa1771b23eb",
+   "after_sha256": "56fd692ba2828bd72ddf0c5b407b34940934c18a98ef3c7dd56a1d0093ed6388",
    "identity": "function:private.refund_debt_email(p_refund_id uuid)",
    "operation": "modify"
   },
@@ -204,7 +307,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_currency text",
-    "body_sha256": "4d5b396b467eafd9d95a372bd47d0f7c75202a68c3aecf6a875be08947bc2c81",
+    "body_sha256": "713115eb3d88d61ea7f123bd4bbfe30d16e287855aa972f27bec27fa9a3f4e6b",
     "config": [
      "search_path=\"\""
     ],
@@ -218,9 +321,44 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "fa5b59cbfc790fbf85756ea884c309a3f30b449d7f2653ffe86588389c4c41eb",
+   "after_sha256": "98238780148de8082b1e9708c0dd01a4ac9586665afe0d289287f803e3deb8db",
    "identity": "function:private.switch_on_email(p_business_id uuid, p_currency text)",
    "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_ids uuid[], p_event_ids uuid[]",
+    "body_sha256": "180b571e7fd8b35b3648dbe223a01ccf2a00b1ee7eb5741b56dc6c0eb6c3bb96",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "bc1705e7ec2cb0b45491b6fd272f84334ecdc0e838f1bfa10fe6e189fee452d2",
+   "identity": "function:public.svc_mark_hourly_checked(p_refund_ids uuid[], p_event_ids uuid[])",
+   "operation": "add"
   },
   {
    "after": {
@@ -330,10 +468,19 @@
    "after_sha256": "8cd887b19df1c74cf31ba7a9af930260d05d041c1bc1008c96a13de5c3f3b2ee",
    "identity": "index:public.payout_email_marks.payout_email_marks_payouts_on_581",
    "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER refund_accepted_at_581 BEFORE INSERT OR UPDATE OF status ON refunds FOR EACH ROW EXECUTE FUNCTION private.refund_accepted_at_581()",
+    "enabled": "O"
+   },
+   "after_sha256": "06078b66219b266c50213b8aec50ba86c0b1affe711a1f0915d1d4b8ba26bbf9",
+   "identity": "trigger:public.refunds.refund_accepted_at_581",
+   "operation": "add"
   }
  ],
  "migration": "581_refund_hourly_and_switch_on_hardening.sql",
- "migration_sha256": "7655412db64b2527df9df4bf08f7d5025305c9efe0b65cf97c280416dbbdd520",
+ "migration_sha256": "cb152dff8ff7519f72eb3368ab8bdc8da5792a0a7d9c3af83889dc0256370270",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
