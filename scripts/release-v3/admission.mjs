@@ -21,7 +21,7 @@ const MIGRATION = /^supabase\/migrations\/(([0-9]{3})[a-z]?_[a-z0-9_]+)\.sql$/;
 export function loadLock(text = readFileSync(here('./lock.json'), 'utf8')) {
   let lock; try { lock = JSON.parse(text); } catch { fail('Release lock is not valid JSON'); }
   const keys = ['schema_version', 'bootstrap_migration', 'certified', 'catalog_query_sha256', 'ledger_query_sha256', 'environments', 'observed', 'reviewed_prs'];
-  const optional = ['recertified', 'measured'].filter(k => k in lock);
+  const optional = ['recertified', 'recertified_partial', 'measured'].filter(k => k in lock);
   if (!exactKeys(lock, [...keys, ...optional])
     || lock.schema_version !== 1 || !/^[0-9]{3}_[a-z0-9_]+\.sql$/.test(lock.bootstrap_migration || '')
     || !exactKeys(lock.certified, ['merchant', 'admin']) || !SHA.test(lock.certified.merchant) || !SHA.test(lock.certified.admin)
@@ -40,6 +40,20 @@ export function loadLock(text = readFileSync(here('./lock.json'), 'utf8')) {
       || !Number.isSafeInteger(re.after_deploy_run) || re.after_deploy_run <= 0 || !SHA.test(re.sha)
       || !HASH.test(re.merchant_deployment_sha256) || !HASH.test(re.admin_deployment_sha256)
       || typeof re.reason !== 'string' || !re.reason.trim() || re.reason.length > 500) fail('Release lock re-certification is invalid');
+  }
+  // Optional partial-deploy re-certification (docs: "Recovery"): the merchant advanced
+  // by a failed release deploy run, the admin still on the last record. Checked against
+  // live facts in release-v3/partial.mjs; here only its shape.
+  if ('recertified_partial' in lock) {
+    const re = lock.recertified_partial;
+    const project = p => exactKeys(p, ['sha', 'deployment_sha256']) && SHA.test(p.sha) && HASH.test(p.deployment_sha256);
+    const run = n => Number.isSafeInteger(n) && n > 0;
+    if (!exactKeys(re, ['after_deploy_run', 'failed_deploy_run', 'packet_sha256', 'prepare_run_id', 'merchant', 'admin', 'reason'])
+      || !run(re.after_deploy_run) || !run(re.failed_deploy_run) || !run(re.prepare_run_id)
+      || re.after_deploy_run >= re.failed_deploy_run || re.prepare_run_id >= re.failed_deploy_run
+      || !HASH.test(re.packet_sha256) || !project(re.merchant) || !project(re.admin)
+      || re.merchant.sha === re.admin.sha || re.merchant.deployment_sha256 === re.admin.deployment_sha256
+      || typeof re.reason !== 'string' || !re.reason.trim() || re.reason.length > 500) fail('Release lock partial re-certification is invalid');
   }
   // Optional measured corrections (docs: "Measured corrections"): per environment, an
   // object whose live digest after an admitted migration differs from the PG17
