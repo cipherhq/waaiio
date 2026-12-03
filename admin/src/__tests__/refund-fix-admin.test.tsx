@@ -417,13 +417,16 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     // The real hook runs the callback after the code and keeps a thrown error to itself.
     m.execute.mockImplementation(async ({ onAuthorized }: { onAuthorized: (id: string) => Promise<void> }) => { onAuthorized('qa-step-up').catch(() => {}); });
     m.fetch.mockImplementation(async (url: string) => {
-      if (String(url).includes('/decide')) throw new TypeError('Failed to fetch');
+      // The server recorded the decision, then the connection dropped.
+      if (String(url).includes('/decide')) { m.tables.refunds = []; throw new TypeError('Failed to fetch'); }
       if (String(url).includes('/payouts/figures')) return new Response(JSON.stringify({ figures: { debt_view: -97000 } }), { status: 200 });
       return new Response(JSON.stringify({}), { status: 200 });
     });
     render(<RefundApprovalQueue canDecide />);
     fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The decision was not saved. Please try again.');
+    // Read again, so the decided refund is no longer listed as waiting.
+    await waitFor(() => expect(screen.queryByTestId('refund-approval-row')).toBeNull());
   });
 
   it('the payment currency cannot be read: the read error shows, no assumed currency, "—" and Approve disabled', async () => {

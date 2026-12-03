@@ -269,6 +269,23 @@ describe('#762 mounted Payments read truth', () => {
   });
 });
 
+it('each page refresh re-reads the approval queue: a newly waiting refund and a new debt figure show (refund fix PR 5c)', async () => {
+  let debt = -97;
+  const inner = h.fetch.getMockImplementation()!;
+  h.fetch.mockImplementation(async (url: string, init?: unknown) => String(url).includes('/api/admin/payouts/figures')
+    ? response({ figures: { debt_view: debt } }) : inner(url, init));
+  const waiting = { id: 'waiting-1', amount: 25, business_id: 'ordinary', payment_id: original.id, created_at: original.created_at };
+  rows('refunds', [waiting]);
+  render(<Payments />); await screen.findByRole('button', { name: 'Export CSV' });
+  await waitFor(() => expect(screen.getAllByTestId('refund-approval-row')).toHaveLength(1));
+  expect(screen.getByTestId('refund-approval-row').textContent).toMatch(/would leave the shop owing USD\s97/);
+  rows('refunds', [waiting, { ...waiting, id: 'waiting-2', amount: 30, created_at: '2026-10-02T12:00:00Z' }]);
+  debt = -150;
+  await refresh();
+  await waitFor(() => expect(screen.getAllByTestId('refund-approval-row')).toHaveLength(2));
+  for (const row of screen.getAllByTestId('refund-approval-row')) expect(row.textContent).toMatch(/would leave the shop owing USD\s150/);
+});
+
 it('a background refresh keeps the approval queue mounted: a typed decline reason survives (refund fix PR 5c)', async () => {
   rows('refunds', [{ id: 'waiting-1', amount: 25, business_id: 'ordinary', payment_id: original.id, created_at: original.created_at }]);
   render(<Payments />); await screen.findByRole('button', { name: 'Export CSV' });
@@ -286,6 +303,9 @@ it('a background refresh keeps the approval queue mounted: a typed decline reaso
   expect(queue.isConnected).toBe(true);
   await act(async () => { release(); await polling; });
   expect(screen.getByTestId('refund-approval-queue')).toBe(queue);
+  // The refresh after it is not applied to the queue while the decline field is open.
+  expect((within(queue).getByRole('textbox') as HTMLInputElement).value).toBe('Typed before the refresh');
+  await refresh();
   expect((within(queue).getByRole('textbox') as HTMLInputElement).value).toBe('Typed before the refresh');
 });
 

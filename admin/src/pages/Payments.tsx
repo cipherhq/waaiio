@@ -52,6 +52,8 @@ export default function Payments() {
   // After the first load, a refresh hides the page instead of unmounting it, so the
   // refund approval queue keeps its step-up, decline reason and notes (refund fix PR 5c).
   const [loadedOnce, setLoadedOnce] = useState(false);
+  // Bumped after each successful read: the approval queue re-reads with the page.
+  const [queueRefresh, setQueueRefresh] = useState(0);
   const [readError, setReadError] = useState('');
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -206,6 +208,7 @@ export default function Payments() {
       setSelected(previous => previous ? enriched.find(payment => payment.id === previous.id) || null : null);
       setReadError('');
       readableRef.current = true;
+      setQueueRefresh(n => n + 1);
     } catch {
       authorizationEpochRef.current += 1;
       pendingActionRef.current = null;
@@ -444,7 +447,7 @@ export default function Payments() {
       )}
 
       {/* N29 / N13: shop refunds waiting for Waaiio's approval (not customer requests) */}
-      <RefundApprovalQueue canDecide={canMutate} />
+      <RefundApprovalQueue canDecide={canMutate} refreshSignal={queueRefresh} />
 
       {/* Pending Refund Requests */}
       {refundRequests.filter(r => r.status === 'pending').length > 0 && (

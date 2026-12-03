@@ -35,7 +35,13 @@ function money(amount: number, currency: string | null): string {
   }
 }
 
-export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
+/**
+ * refreshSignal: given by Admin Payments, bumped after each of its successful
+ * reads (every 30 seconds). The queue then reads again, except while a
+ * decision is under way (busy, the decline field open, or the step-up code
+ * window showing), so nothing typed is lost. Without it the queue reads once.
+ */
+export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: boolean; refreshSignal?: number }) {
   const [rows, setRows] = useState<Waiting[]>([]);
   const [error, setError] = useState('');
   // What happened to an approved refund that was not finished (kept on screen until dismissed).
@@ -92,7 +98,13 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
     setRows(out);
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (refreshSignal === undefined) { load(); return; }
+    if (refreshSignal === 0) return; // the page has not read yet
+    if (busy || declining || stepUp.state.phase === 'awaiting-code' || stepUp.state.phase === 'verifying') return;
+    load();
+    // Only a new signal starts a read; the guards are read as they are at that moment.
+  }, [refreshSignal]);
 
   async function decide(row: Waiting, decision: 'approve' | 'decline') {
     const reason = btrimSpaces(decision === 'approve' ? APPROVE_AUDIT_REASON : declineReason);
@@ -124,6 +136,9 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
           }
           await load();
         } catch {
+          // The server may have recorded it before the connection dropped: read again so
+          // the queue shows its true state, then say the answer was not confirmed.
+          await load().catch(() => {});
           setError(DECISION_NOT_SAVED);
         }
       };
