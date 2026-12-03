@@ -81,8 +81,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const sent = await dispatchApprovedRefund(id);
     state = sent.state;
-    // Why it was not finished (the admin screen shows it; the refund stays approved).
-    if (sent.state !== 'success') message = sent.errorMessage;
+    // Only the provider's own reason for a failed refund is passed on (B12); the admin
+    // screen shows B10/B11 or the state words for everything else, so Waaiio's internal
+    // texts never reach it (refund fix PR 6b). The refund stays approved either way.
+    if (sent.state === 'failed' && sent.providerReason) message = sent.errorMessage;
     // N14 "approved" goes once, from the send itself, whichever path sends it (refund fix PR 7a).
   } catch (err) {
     Sentry.captureException(err, { tags: { op: 'refund.approve_send' }, extra: { refund_id: id } });

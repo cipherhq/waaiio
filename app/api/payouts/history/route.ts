@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
 
-const PAYOUT_COLUMNS = 'id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, transfer_method, transfer_reference, notes, paid_at, created_at, payout_account_id, flags';
+// hold_reason, the stop marks, withheld_at, released_at and currency (M571–M573)
+// have no column grant of their own: the owner reads them under the same
+// table SELECT and "Business owners can view own payouts" policy as the rest.
+const PAYOUT_COLUMNS = 'id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, transfer_method, transfer_reference, notes, paid_at, created_at, payout_account_id, flags, currency, hold_reason, stopped_by_refund_id, stopped_by_outside_event_id, withheld_at, released_at';
 
 // M446 permits these authenticated columns; do not use a service client or
 // provider account identifiers to explain a merchant's linked destination.
@@ -56,6 +59,30 @@ function statusExplanation(status: string, method: string | null): string {
     default: return 'No explanation is available for this recorded status.';
   }
 }
+// Refund fix R4: approved words for a payout that was not paid as made.
+const W8_STOPPED = 'Stopped because of a refund. The correct payout replaces it.';
+const W9_NOT_PAID = 'Not paid. This money goes into your next payout once the problem is fixed.';
+const N16_WITHHELD = 'Not paid. Waaiio is reviewing this payout and will contact you.';
+const N4_HELD_FOR_CHECK = 'Waiting for a check by Waaiio before it is sent.';
+type MarkRow = {
+  status: string; hold_reason: string | null;
+  stopped_by_refund_id: string | null; stopped_by_outside_event_id: string | null;
+  withheld_at: string | null; released_at: string | null;
+};
+function payoutMark(p: MarkRow, shopOnSplit: boolean): string | null {
+  if (p.stopped_by_refund_id || p.stopped_by_outside_event_id) return W8_STOPPED;
+  if (p.withheld_at && !p.released_at) return N16_WITHHELD;
+  // Rejected or failed, not stopped and not withheld (a released withholding
+  // joins the next payout, as W9 says).
+  if (p.status === 'rejected' || p.status === 'failed') return W9_NOT_PAID;
+  if (p.status === 'held' && (p.hold_reason || shopOnSplit)) return N4_HELD_FOR_CHECK;
+  return null;
+}
+/** W7: what refunds and earlier amounts changed, so net = gross − Waaiio fee − provider fee + this. */
+function refundsAndEarlier(p: { gross_amount: unknown; platform_fee: unknown; gateway_fee: unknown; net_amount: unknown }): number {
+  const cents = (v: unknown) => Math.round(Number(v || 0) * 100);
+  return (cents(p.net_amount) - (cents(p.gross_amount) - cents(p.platform_fee) - cents(p.gateway_fee))) / 100;
+}
 type LinkedAccount = {
   id: string; business_id: string; gateway: string | null;
   bank_name: string | null; account_number_last4: string | null;
@@ -94,7 +121,7 @@ export async function GET(request: NextRequest) {
   // Verify the user owns this business
   const { data: biz } = await supabase
     .from('businesses')
-    .select('id')
+    .select('id, payout_mode')
     .eq('id', businessId)
     .eq('owner_id', user.id)
     .single();
@@ -141,15 +168,25 @@ export async function GET(request: NextRequest) {
       accounts = linked || [];
     }
     const accountById = new Map(accounts.filter(a => a.business_id === businessId).map(a => [a.id, a]));
-    const payouts = records.map(p => ({
-      id: p.id, period_start: p.period_start, period_end: p.period_end,
-      gross_amount: p.gross_amount, platform_fee: p.platform_fee, gateway_fee: p.gateway_fee,
-      net_amount: p.net_amount, status: p.status, transfer_method: p.transfer_method,
-      transfer_reference: p.transfer_reference, notes: p.notes, paid_at: p.paid_at, created_at: p.created_at,
-      status_explanation: statusExplanation(p.status, p.transfer_method),
-      recorded_context: recordedContext(p.flags),
-      linked_destination: linkedDestination(accountById.get(p.payout_account_id)),
-    }));
+    // create_payout holds every payout of a shop now on split (M579).
+    const shopOnSplit = (biz as { payout_mode?: string | null }).payout_mode === 'direct_split';
+    const payouts = records.map(p => {
+      const mark = payoutMark(p, shopOnSplit);
+      const context = recordedContext(p.flags);
+      return {
+        id: p.id, period_start: p.period_start, period_end: p.period_end,
+        gross_amount: p.gross_amount, platform_fee: p.platform_fee, gateway_fee: p.gateway_fee,
+        net_amount: p.net_amount, status: p.status, transfer_method: p.transfer_method,
+        transfer_reference: p.transfer_reference, notes: p.notes, paid_at: p.paid_at, created_at: p.created_at,
+        currency: p.currency ?? null,
+        status_explanation: statusExplanation(p.status, p.transfer_method),
+        // A marked payout has its reason in payout_mark, so it never says NO_CONTEXT.
+        recorded_context: mark ? context.filter(c => c !== NO_CONTEXT) : context,
+        payout_mark: mark,
+        refunds_and_earlier: refundsAndEarlier(p),
+        linked_destination: linkedDestination(accountById.get(p.payout_account_id)),
+      };
+    });
 
     return NextResponse.json({
       payouts,

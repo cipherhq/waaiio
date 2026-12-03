@@ -52,7 +52,7 @@ vi.mock('@/lib/supabase', () => {
       is: (key: string, value: unknown) => { q.filters.push([key, value]); return chain; },
       order: (key: string) => { q.filters.push(['order', key]); return chain; },
       limit: (value: number) => { q.filters.push(['limit', value]); return chain; },
-      gt: () => chain,
+      gt: () => chain, range: () => chain,
       maybeSingle: () => { q.single = true; return run(); },
       then: (resolve: any, reject: any) => run().then(resolve, reject),
     }; return chain;

@@ -72,6 +72,22 @@ type ResourceRead<T> = { status: 'loading' | 'ready' | 'error'; data: T | null; 
 
 // A request identity changes during render on selection changes, before effects
 // can run. Results from an earlier selection or retry never become visible.
+/**
+ * Every row of a read, paged in steps of 1,000 until a short page (the API
+ * returns at most 1,000 rows at once). A failed page fails the whole read.
+ */
+async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+): Promise<{ data: T[]; error: unknown }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) return { data: [], error };
+    rows.push(...((data ?? []) as T[]));
+    if ((data ?? []).length < 1000) return { data: rows, error: null };
+  }
+}
+
 function useBusinessResource<T>(businessId: string | null, read: (id: string) => Promise<T>): ResourceRead<T> {
   const [request, setRequest] = useState({ businessId, generation: 0 });
   const [result, setResult] = useState<{ request: typeof request; status: 'ready' | 'error'; data: T | null } | null>(null);
@@ -453,14 +469,21 @@ export default function Businesses() {
     if (!selectedId) return;
     const businessId = selectedId;
     Promise.all([
-      adminDb.from('payments').select('id, amount, refund_amount, currency').eq('business_id', businessId).in('status', ['success', 'refunded']),
-      adminDb.from('platform_fees').select('fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null),
+      // Paged past the API's 1,000-row cap, so the sums cover every row (refund fix PR 6b).
+      readAllPages<{ id?: string; amount?: number; refund_amount?: number; currency?: string | null }>((from, to) =>
+        adminDb.from('payments').select('id, amount, refund_amount, currency').eq('business_id', businessId).in('status', ['success', 'refunded'])
+          .order('id', { ascending: true }).range(from, to)),
+      readAllPages<{ fee_total?: number; gateway_fee?: number }>((from, to) =>
+        adminDb.from('platform_fees').select('fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null)
+          .order('id', { ascending: true }).range(from, to)),
       adminDb.from('business_payouts').select('net_amount, status').eq('business_id', businessId).in('status', ['paid', 'processing']),
       adminDb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', businessId),
       adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
       adminDb.from('business_payouts').select('net_amount, currency').eq('business_id', businessId).in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
       // Every Waaiio-held sale, refunded or not: a fully refunded currency is where a shop owes money.
-      adminDb.from('platform_fees').select('payment_id, is_direct_transfer').eq('business_id', businessId).eq('is_direct_transfer', false),
+      readAllPages<{ payment_id?: string | null; is_direct_transfer?: boolean | null }>((from, to) =>
+        adminDb.from('platform_fees').select('payment_id, is_direct_transfer').eq('business_id', businessId).eq('is_direct_transfer', false)
+          .order('id', { ascending: true }).range(from, to)),
     ]).then(async ([payments, fees, payouts, bookings, payoutHistory, openPayouts, heldFees]) => {
       if (!active || selectedIdRef.current !== businessId) return;
       if ([payments, fees, payouts, bookings, payoutHistory, openPayouts, heldFees].some(result => result.error)) {
