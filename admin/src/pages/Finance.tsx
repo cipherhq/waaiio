@@ -4,7 +4,7 @@ import { useAdminSession } from '@/components/AdminLayout';
 import { SortableTh } from '@/components/SortableTh';
 import { useTableSort } from '@/lib/tableSort';
 import { adminApiGet } from '@/lib/adminApi';
-import { w17Reason } from '@/lib/payoutWords';
+import { OWED_NOW_UNREAD, w17Reason } from '@/lib/payoutWords';
 
 interface Payment {
   id: string;
@@ -91,7 +91,7 @@ export default function Finance() {
         const body = await res.json().catch(() => null);
         if (cancelled) return;
         if (!res.ok || !body || typeof body.currencies !== 'object' || body.currencies === null) {
-          setOwedNowError(typeof body?.error === 'string' && body.error ? body.error : 'Failed to load the owed summary');
+          setOwedNowError(OWED_NOW_UNREAD);
           return;
         }
         const byCurrency: Record<string, number> = {};
@@ -102,7 +102,7 @@ export default function Finance() {
         const refused = Array.isArray(body.refused) ? body.refused as { name?: string; business_id?: string; reason?: string }[] : [];
         setOwedNowRefused(refused.map(r => `${r.name || r.business_id || '—'}, ${w17Reason(String(r.reason ?? ''))}`));
       } catch {
-        if (!cancelled) setOwedNowError('Failed to load the owed summary');
+        if (!cancelled) setOwedNowError(OWED_NOW_UNREAD);
       }
     })();
     return () => { cancelled = true; };

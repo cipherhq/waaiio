@@ -8,7 +8,7 @@ import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
-import { btrimSpaces, payoutMarks, w17Reason } from '@/lib/payoutWords';
+import { adminRefusal, ANSWER_NOT_SAVED, btrimSpaces, MONEY_NOT_RELEASED, payoutMarks, SPLIT_BALANCES_UNREAD, w17Reason } from '@/lib/payoutWords';
 
 interface PayoutFlag {
   type: string;
@@ -182,7 +182,7 @@ export default function Payouts() {
       } else {
         // A failed read is said, not shown as "no shops".
         setSplitShops([]);
-        setSplitError(typeof splitData.error === 'string' && splitData.error ? splitData.error : 'Failed to load split shop balances');
+        setSplitError(SPLIT_BALANCES_UNREAD);
       }
     } catch (error) {
       console.warn('Failed to load payouts:', error);
@@ -477,7 +477,7 @@ export default function Payouts() {
             : { reason: text, attestation: true, stepUpId }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) { setConfirmError(data.error || 'Failed to record the answer'); return; }
+        if (!res.ok) { setConfirmError(adminRefusal(data, ANSWER_NOT_SAVED)); return; }
         if (answer === 'sent' && Number(data.shortfall) > 0) {
           // N6
           setNotice(`Recorded as paid. ${formatMoney(Number(data.shortfall), target.country_code, target.currency)} will come out of this shop's next payouts.`);
@@ -495,7 +495,7 @@ export default function Payouts() {
       });
     } catch (error) {
       console.error('Answer error:', error);
-      setConfirmError('Failed to record the answer');
+      setConfirmError(ANSWER_NOT_SAVED);
       stepUp.reset();
     } finally {
       setConfirming(false);
@@ -517,7 +517,7 @@ export default function Payouts() {
           body: JSON.stringify({ stepUpId }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) { alert(data.error || 'Failed to release the withheld money'); return; }
+        if (!res.ok) { alert(adminRefusal(data, MONEY_NOT_RELEASED)); return; }
         await loadData();
       };
       stepUpCallbackRef.current = onAuthorized;
@@ -530,7 +530,7 @@ export default function Payouts() {
       });
     } catch (error) {
       console.error('Release error:', error);
-      alert('Failed to release the withheld money');
+      alert(MONEY_NOT_RELEASED);
       stepUp.reset();
     }
   }

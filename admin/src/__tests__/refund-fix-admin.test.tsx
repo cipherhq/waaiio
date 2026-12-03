@@ -38,7 +38,7 @@ vi.mock('@/hooks/useStepUp', () => ({ useStepUp: () => ({
 
 import Payouts from '../pages/Payouts';
 import { RefundApprovalQueue, RefundApprovalNote, APPROVE_AUDIT_REASON } from '../components/RefundApprovalQueue';
-import { payoutMarks, w17Reason } from '../lib/payoutWords';
+import { adminRefusal, payoutMarks, w17Reason } from '../lib/payoutWords';
 
 const payout = (over: Row = {}) => ({
   id: 'p1', business_id: 'b1', business_name: 'Mama Put', country_code: 'NG', currency: 'NGN', payout_account_id: 'pa',
@@ -78,6 +78,28 @@ describe('approved word maps', () => {
     expect(w17Reason('held_payouts_read_failed')).toBe('held payouts could not be read');
     expect(w17Reason('release_refused:over_owed_now')).toBe('kept on hold by the database');
     expect(w17Reason('something_new')).toBe('something_new');
+  });
+  it('admin refusals (Owner-approved 2026-12-03, wording card B1-B7): words by code; else the route text, the plain code, the fallback', () => {
+    const words: [string, string][] = [
+      ['refund_not_waiting', 'This refund was already decided.'],
+      ['refund_not_found', 'Refund not found.'],
+      ['refund_reason_required', 'Enter a reason (up to 500 characters).'],
+      ['reason_required', 'Enter a reason (up to 500 characters).'],
+      ['refund_invalid_decision', 'Choose approve or decline.'],
+      ['invalid_decision', 'Choose approve or decline.'],
+      ['release_not_withheld', 'This payout is no longer withheld.'],
+      ['release_not_found', 'Payout not found.'],
+      ['attestation_required', 'Tick the box to confirm.'],
+      ['transfer_reference_required', 'Enter the transfer reference (up to 100 characters).'],
+      ['payout_not_found', 'Payout not found.'],
+      ['payout_not_approved_bank', 'This payout has changed. Reload the page.'],
+      ['merchant_accounting_held', 'This shop is on accounting hold.'],
+      ['payout_confirm_would_pass', 'No refund changed this payout. Use Confirm Settlement.'],
+    ];
+    for (const [code, text] of words) expect(adminRefusal({ code, error: 'old server text' }, 'fallback')).toBe(text);
+    expect(adminRefusal({ code: 'step_up_stale', error: 'Step-up authorization expired. Please confirm again.' }, 'fallback')).toBe('Step-up authorization expired. Please confirm again.');
+    expect(adminRefusal({ code: 'refund_something_new' }, 'fallback')).toBe('refund_something_new');
+    expect(adminRefusal({}, 'fallback')).toBe('fallback');
   });
   it('W15 marks', () => {
     expect(payoutMarks({ stopped: true })).toEqual(['Stopped by refund']);
@@ -161,9 +183,9 @@ describe('Admin Payouts (AT-23a, AT-35b, AT-36, AT-18b)', () => {
   });
 
   it('N18: a failed split read shows the read error, not an empty list', async () => {
-    m.routes['/api/admin/payouts/split-balances'] = { status: 500, body: { error: 'Failed to load split shop balances' } };
+    m.routes['/api/admin/payouts/split-balances'] = { status: 500, body: { error: 'anything' } };
     render(<Payouts />);
-    expect(await screen.findByTestId('split-shops-error')).toHaveTextContent('Failed to load split shop balances');
+    expect(await screen.findByTestId('split-shops-error')).toHaveTextContent('Split shop balances could not be read.');
     expect(screen.queryByTestId('split-shops')).toBeNull();
   });
 
@@ -202,6 +224,41 @@ describe('Admin Payouts (AT-23a, AT-35b, AT-36, AT-18b)', () => {
     expect(window.confirm).toHaveBeenCalledWith("This money will go into the shop's next payout, held for a check.");
     await waitFor(() => expect(m.posts.find(p => p.url.endsWith('/release-withheld'))).toBeTruthy());
     expect(m.execute).toHaveBeenCalledWith(expect.objectContaining({ actionType: 'payout_release_withheld', targetId: 'p1', params: { amount: '95400.00' } }));
+  });
+
+  it.each([
+    [409, { error: 'Only an approved bank payout can be answered here', code: 'payout_not_approved_bank' }, 'This payout has changed. Reload the page.'],
+    [409, { error: 'Settlement is held pending accounting reconciliation', code: 'merchant_accounting_held' }, 'This shop is on accounting hold.'],
+    [500, {}, 'The answer was not saved. Please try again.'],
+  ] as [number, Row, string][])('W16 answer refused (%s): the approved words show in the window', async (status, body, words) => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'approved', transfer_method: 'manual_bank' })], total_pages: 1 } };
+    m.routes['/confirm-settlement'] = { status: 409, body: { error: 'payout_exceeds_owed_now', code: 'confirm_refused_owed_now' } };
+    m.routes['/api/admin/payouts/figures'] = { body: { figures: { owed_now_without_payout: 93800 } } };
+    m.routes['/record-sent'] = { status, body };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Settlement' }));
+    fireEvent.change(screen.getByPlaceholderText(/NIP/), { target: { value: 'BANK-1' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Confirm Settlement' }).at(-1)!);
+    const w16 = await screen.findByTestId('w16');
+    fireEvent.click(within(w16).getAllByRole('button', { name: 'I already sent it' })[0]);
+    fireEvent.change(within(w16).getByRole('textbox'), { target: { value: 'BANK-1' } });
+    fireEvent.click(within(w16).getByRole('checkbox'));
+    fireEvent.click(within(w16).getAllByRole('button', { name: 'I already sent it' }).at(-1)!);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+  });
+
+  it.each([
+    [409, { error: 'Cannot release this payout: not_withheld', code: 'release_not_withheld' }, 'This payout is no longer withheld.'],
+    [404, { error: 'Cannot release this payout: not_found', code: 'release_not_found' }, 'Payout not found.'],
+    [500, {}, 'The money was not released. Please try again.'],
+  ] as [number, Row, string][])('N17 release refused (%s): the approved words', async (status, body, words) => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout({ status: 'rejected', withheld_at: '2026-11-12T10:00:00Z', net_amount: 95400 })], total_pages: 1 } };
+    m.routes['/release-withheld'] = { status, body };
+    render(<Payouts />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Payout History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Release withheld money' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith(words));
   });
 
   it('W16: confirm refused because a refund changed the payout asks the question; "I already sent it" records it (N5, N6)', async () => {
@@ -321,7 +378,9 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     ['provider_ambiguous', {}, W5],
     ['provider_success_unfinalized', {}, N1],
     ['failed', { message: 'Card issuer refused the refund' }, 'Card issuer refused the refund'],
-    ['pending', {}, 'pending'],
+    ['pending', {}, 'Approved, not sent yet.'],
+    ['failed', {}, 'Approved, but the refund failed.'],
+    ['something_new', {}, 'something_new'],
   ] as [string, Row, string][])('approve answered %s: says what happened and keeps it on screen after the reload', async (state, extra, words) => {
     m.routes['/decide'] = { body: { success: true, status: 'approved', owing_now: 97000, state, ...extra } };
     render(<RefundApprovalQueue canDecide />);
@@ -342,11 +401,16 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     expect(screen.queryByTestId('refund-approval-notices')).toBeNull();
   });
 
-  it('a refused decision shows the server error', async () => {
-    m.routes['/decide'] = { status: 409, body: { error: 'Cannot approve this refund: not_waiting', code: 'refund_not_waiting' } };
+  it.each([
+    [409, { error: 'Cannot approve this refund: not_waiting', code: 'refund_not_waiting' }, 'This refund was already decided.'],
+    [404, { error: 'Cannot approve this refund: not_found', code: 'refund_not_found' }, 'Refund not found.'],
+    [409, { error: 'refund_something_new', code: 'refund_something_new' }, 'refund_something_new'],
+    [500, {}, 'The decision was not saved. Please try again.'],
+  ] as [number, Row, string][])('a refused decision (%s) shows the approved words', async (status, body, words) => {
+    m.routes['/decide'] = { status, body };
     render(<RefundApprovalQueue canDecide />);
     fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot approve this refund: not_waiting');
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
   });
 
   it('the payment currency cannot be read: the read error shows, no assumed currency, "—" and Approve disabled', async () => {

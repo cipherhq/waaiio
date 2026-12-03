@@ -85,3 +85,48 @@ export function refundOutcome(ok: boolean, data: { state?: unknown; code?: unkno
   return { kind: 'error', text: typeof data.error === 'string' && data.error ? data.error : 'Refund failed' };
 }
 
+/**
+ * Admin-only words the Owner approved on 2026-12-03 ("Approve all", the PR 5
+ * wording card A2-A4, B1-B11). Shops never see these.
+ */
+export const DECISION_NOT_SAVED = 'The decision was not saved. Please try again.';
+export const ANSWER_NOT_SAVED = 'The answer was not saved. Please try again.';
+export const MONEY_NOT_RELEASED = 'The money was not released. Please try again.';
+export const SPLIT_BALANCES_UNREAD = 'Split shop balances could not be read.';
+export const OWED_NOW_UNREAD = 'Owed now could not be read.';
+/** B10, B11: an approved refund that was not finished and came with no reason. */
+export const APPROVED_STATE_WORDS: Record<string, string> = {
+  pending: 'Approved, not sent yet.',
+  failed: 'Approved, but the refund failed.',
+};
+
+const ENTER_REASON = 'Enter a reason (up to 500 characters).';
+/** B1-B7: the refusal codes the admin routes send, by code. */
+const REFUSAL_WORDS: Record<string, string> = {
+  refund_not_waiting: 'This refund was already decided.',
+  refund_not_found: 'Refund not found.',
+  refund_reason_required: ENTER_REASON,
+  refund_invalid_decision: 'Choose approve or decline.',
+  invalid_decision: 'Choose approve or decline.',
+  reason_required: ENTER_REASON,
+  release_not_withheld: 'This payout is no longer withheld.',
+  release_not_found: 'Payout not found.',
+  attestation_required: 'Tick the box to confirm.',
+  transfer_reference_required: 'Enter the transfer reference (up to 100 characters).',
+  payout_not_found: 'Payout not found.',
+  payout_not_approved_bank: 'This payout has changed. Reload the page.',
+  merchant_accounting_held: 'This shop is on accounting hold.',
+  payout_confirm_would_pass: 'No refund changed this payout. Use Confirm Settlement.',
+};
+
+/**
+ * What an admin route's refusal says: the approved words for a known code;
+ * otherwise the route's own text (step-up messages, or the plain code the
+ * route sends for an unknown refusal); then the plain code; then the fallback.
+ */
+export function adminRefusal(data: { code?: unknown; error?: unknown }, fallback: string): string {
+  const code = typeof data.code === 'string' ? data.code : '';
+  if (REFUSAL_WORDS[code]) return REFUSAL_WORDS[code];
+  if (typeof data.error === 'string' && data.error) return data.error;
+  return code || fallback;
+}

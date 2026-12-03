@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
-import { btrimSpaces, REFUND_STATE_WORDS } from '@/lib/payoutWords';
+import { adminRefusal, APPROVED_STATE_WORDS, btrimSpaces, DECISION_NOT_SAVED, REFUND_STATE_WORDS } from '@/lib/payoutWords';
 
 /**
  * Refunds waiting for Waaiio's approval (refund fix PR 5c; approved words N29,
@@ -111,12 +111,12 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
           body: JSON.stringify({ decision, reason, stepUpId }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) { setError(data.error || 'The decision was not recorded'); return; }
+        if (!res.ok) { setError(adminRefusal(data, DECISION_NOT_SAVED)); return; }
         setDeclining(null); setDeclineReason('');
         // Approved but not finished: say what happened (W4, W5, N1), or the server's reason
         // for a refund that failed or is not sent yet. It stays approved; the note stays on screen.
         if (decision === 'approve' && typeof data.state === 'string' && data.state !== 'success') {
-          const text = REFUND_STATE_WORDS[data.state] || (typeof data.message === 'string' && data.message) || data.state;
+          const text = REFUND_STATE_WORDS[data.state] || (typeof data.message === 'string' && data.message) || APPROVED_STATE_WORDS[data.state] || data.state;
           setNotices(n => [...n, `${row.shop}, ${money(row.amount, row.currency)}: ${text}`]);
         }
         await load();
@@ -132,7 +132,7 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
         onAuthorized,
       });
     } catch {
-      setError('The decision was not recorded');
+      setError(DECISION_NOT_SAVED);
       stepUp.reset();
     } finally {
       setBusy(null);

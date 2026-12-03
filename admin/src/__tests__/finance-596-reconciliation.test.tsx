@@ -203,13 +203,13 @@ describe('Finance N10: owed now from the one sum (refund fix PR 5c)', () => {
     expect(h.fetch.mock.calls.filter(([url]) => String(url).endsWith('/api/admin/payouts/owed-summary'))).toHaveLength(1);
   });
   it('a failed summary shows a dash and the read error, never a sum of payout rows', async () => {
-    h.fetch.mockResolvedValue(new Response(JSON.stringify({ error: 'Failed to load the owed summary' }), { status: 500 }));
+    h.fetch.mockResolvedValue(new Response(JSON.stringify({ error: 'anything' }), { status: 500 }));
     setSource('business_payouts', { data: payouts, error: null });
     setSource('businesses', { data: businesses, error: null });
     render(<Finance />);
     const card = (await screen.findByText('Owed now (not filtered by date)')).parentElement!;
     await waitFor(() => expect(card).toHaveTextContent('—'));
-    expect(await within(card).findByTestId('metric-notes')).toHaveTextContent('Failed to load the owed summary');
+    expect(await within(card).findByTestId('metric-notes')).toHaveTextContent('Owed now could not be read.');
   });
   it('shops whose figures are refused are listed under N10 with N7 reason words, not counted', async () => {
     h.fetch.mockImplementation(async (url: string) => String(url).endsWith('/api/admin/payouts/owed-summary')
