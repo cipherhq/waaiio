@@ -417,6 +417,17 @@ export class StripeGateway implements PaymentGateway {
 
       // No refund ID — check if this is an explicit API error or unknown
       const error = data.error as Record<string, unknown> | undefined;
+      // The same idempotency key with a different body (a refund first sent with other
+      // parameters, e.g. before exact amounts) or a key still in use: Stripe says nothing
+      // about whether the first request refunded, so the outcome stays unknown, never failed.
+      if (error?.type === 'idempotency_error' || data.__waaiio_http_status === 409) {
+        return {
+          success: false,
+          outcome: 'transport_unknown' as const,
+          errorMessage: 'Stripe refund: idempotency conflict, outcome unknown',
+          gatewayResponse: data,
+        };
+      }
       if (error?.type || error?.code) {
         // Explicit Stripe error = terminal failure
         return {

@@ -117,6 +117,27 @@ describe('Stripe queryRefundStatus', () => {
   });
 });
 
+describe('Stripe refundPayment: an idempotency conflict is unknown, never a failure (refund fix PR 7a, Codex P1)', () => {
+  async function send(reply: Reply) {
+    vi.resetModules();
+    stubFetch(() => reply);
+    const { StripeGateway } = await import('@/lib/payments/stripe');
+    return new StripeGateway().refundPayment({ gatewayReference: 'pi_1', amount: 5, currency: 'USD', idempotencyKey: 'refund-1' });
+  }
+
+  it('the same key with a different body (idempotency_error), or a key still in use (409): transport_unknown', async () => {
+    const reused = await send({ status: 400, body: { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters' } } });
+    expect(reused).toMatchObject({ success: false, outcome: 'transport_unknown' });
+    const inUse = await send({ status: 409, body: { error: { type: 'invalid_request_error', code: 'idempotency_key_in_use' } } });
+    expect(inUse).toMatchObject({ success: false, outcome: 'transport_unknown' });
+  });
+
+  it('any other explicit Stripe error is still a failure', async () => {
+    const declined = await send({ status: 400, body: { error: { type: 'invalid_request_error', code: 'charge_already_refunded' } } });
+    expect(declined).toMatchObject({ success: false, outcome: 'terminal_failure' });
+  });
+});
+
 // ── Paystack ─────────────────────────────────────────────────────────────
 describe('Paystack queryRefundStatus', () => {
   async function query(reply: Reply, opts?: { byoSecretKey?: string; connectAccountId?: string }) {
