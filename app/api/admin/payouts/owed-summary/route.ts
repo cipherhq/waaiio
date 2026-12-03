@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ currencies, refused });
   } catch (err) {
     logger.withContext({ op: 'payout.owed_summary', ...safeLogErrorContext(err) }).error('[PAYOUT] Owed summary failed');
-    return NextResponse.json({ error: 'Failed to load the owed summary' }, { status: 500 });
+    // Owner-approved words (wording card B9).
+    return NextResponse.json({ error: 'Owed now could not be read.' }, { status: 500 });
   }
 }

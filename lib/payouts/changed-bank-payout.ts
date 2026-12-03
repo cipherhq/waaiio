@@ -15,14 +15,15 @@ import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
+/** Owner-approved words (wording card B7a-g, 2026-12-03). */
 const KNOWN: Record<string, [number, string]> = {
-  attestation_required: [400, 'Attestation is required'],
-  transfer_reference_required: [400, 'A transfer reference (up to 100 characters) is required'],
-  reason_required: [400, 'A reason (up to 500 characters) is required'],
-  payout_not_found: [404, 'Payout not found'],
-  payout_not_approved_bank: [409, 'Only an approved bank payout can be answered here'],
-  merchant_accounting_held: [409, 'Settlement is held pending accounting reconciliation'],
-  payout_confirm_would_pass: [409, 'This payout can be confirmed as it is; use Confirm Settlement'],
+  attestation_required: [400, 'Tick the box to confirm.'],
+  transfer_reference_required: [400, 'Enter the transfer reference (up to 100 characters).'],
+  reason_required: [400, 'Enter a reason (up to 500 characters).'],
+  payout_not_found: [404, 'Payout not found.'],
+  payout_not_approved_bank: [409, 'This payout has changed. Reload the page.'],
+  merchant_accounting_held: [409, 'This shop is on accounting hold.'],
+  payout_confirm_would_pass: [409, 'No refund changed this payout. Use Confirm Settlement.'],
 };
 
 /** The route checks the admin (requirePlatformAdmin) and passes it in. */
@@ -53,7 +54,7 @@ export async function answerChangedBankPayout(request: NextRequest, admin: Platf
     const known = Object.keys(KNOWN).find(k => (error.message || '').includes(k));
     if (known) return NextResponse.json({ error: KNOWN[known][1], code: known }, { status: KNOWN[known][0] });
     logger.withContext({ op: `payout.${answer}`, payoutId: id, ...safeLogErrorContext(error) }).error('[PAYOUT] Changed bank payout answer failed');
-    return NextResponse.json({ error: 'Failed to record the answer' }, { status: 500 });
+    return NextResponse.json({ error: 'The answer was not saved. Please try again.' }, { status: 500 });
   }
 
   if (answer === 'sent') {

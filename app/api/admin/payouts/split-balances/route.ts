@@ -23,6 +23,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ shops });
   } catch (err) {
     logger.withContext({ op: 'payout.split_balances', ...safeLogErrorContext(err) }).error('[PAYOUT] Split balances failed');
-    return NextResponse.json({ error: 'Failed to load split shop balances' }, { status: 500 });
+    // Owner-approved words (wording card B8).
+    return NextResponse.json({ error: 'Split shop balances could not be read.' }, { status: 500 });
   }
 }

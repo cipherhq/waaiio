@@ -33,10 +33,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const refused = /release_refused: ([a-z_]+)/.exec(error.message || '');
     if (refused) {
       const status = refused[1] === 'not_found' ? 404 : 409;
-      return NextResponse.json({ error: `Cannot release this payout: ${refused[1]}`, code: `release_${refused[1]}` }, { status });
+      // Owner-approved words (wording card B5, B6); an unknown code shows as it is.
+      const words: Record<string, string> = { not_withheld: 'This payout is no longer withheld.', not_found: 'Payout not found.' };
+      return NextResponse.json({ error: words[refused[1]] ?? refused[1], code: `release_${refused[1]}` }, { status });
     }
     logger.withContext({ op: 'payout.release_withheld', payoutId: id, ...safeLogErrorContext(error) }).error('[PAYOUT] Release of withheld money failed');
-    return NextResponse.json({ error: 'Failed to release the withheld money' }, { status: 500 });
+    return NextResponse.json({ error: 'The money was not released. Please try again.' }, { status: 500 });
   }
   const r = (data ?? {}) as { status?: string; amount?: number };
   return NextResponse.json({ success: true, status: 'released', amount: Number(r.amount ?? 0) });

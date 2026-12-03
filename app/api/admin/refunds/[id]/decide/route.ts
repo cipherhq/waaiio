@@ -12,6 +12,15 @@ import { safeLogErrorContext } from '@/lib/errors';
 export const dynamic = 'force-dynamic';
 
 const REFUSALS: Record<string, number> = { invalid_decision: 400, reason_required: 400, not_found: 404, not_waiting: 409 };
+// Owner-approved words (wording card B1-B4, A2; 2026-12-03). An unknown code shows as it is.
+const CHOOSE = 'Choose approve or decline.';
+const ENTER_REASON = 'Enter a reason (up to 500 characters).';
+const REFUSAL_WORDS: Record<string, string> = {
+  not_waiting: 'This refund was already decided.',
+  not_found: 'Refund not found.',
+  reason_required: ENTER_REASON,
+  invalid_decision: CHOOSE,
+};
 
 /**
  * POST /api/admin/refunds/[id]/decide  { decision: 'approve'|'decline', reason, stepUpId }
@@ -34,10 +43,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const decision = body.decision;
   if (decision !== 'approve' && decision !== 'decline') {
-    return NextResponse.json({ error: 'decision must be approve or decline', code: 'invalid_decision' }, { status: 400 });
+    return NextResponse.json({ error: CHOOSE, code: 'invalid_decision' }, { status: 400 });
   }
   if (typeof body.reason !== 'string' || !body.reason.trim()) {
-    return NextResponse.json({ error: 'A reason is required', code: 'reason_required' }, { status: 400 });
+    return NextResponse.json({ error: ENTER_REASON, code: 'reason_required' }, { status: 400 });
   }
   const missing = stepUpPresent(body.stepUpId, admin.sessionId);
   if (missing) return missing;
@@ -52,10 +61,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (stepUp) return stepUp;
     const refused = /refund_decision_refused: ([a-z_]+)/.exec(error.message || '');
     if (refused) {
-      return NextResponse.json({ error: `Cannot ${decision} this refund: ${refused[1]}`, code: `refund_${refused[1]}` }, { status: REFUSALS[refused[1]] ?? 409 });
+      return NextResponse.json({ error: REFUSAL_WORDS[refused[1]] ?? refused[1], code: `refund_${refused[1]}` }, { status: REFUSALS[refused[1]] ?? 409 });
     }
     logger.withContext({ op: 'refund.decide', refundId: id, ...safeLogErrorContext(error) }).error('[REFUND] Decision failed');
-    return NextResponse.json({ error: 'Failed to record the decision' }, { status: 500 });
+    return NextResponse.json({ error: 'The decision was not saved. Please try again.' }, { status: 500 });
   }
   const decided = (data ?? {}) as { status?: string; owing_now?: number };
 

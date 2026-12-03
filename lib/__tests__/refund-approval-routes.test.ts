@@ -137,18 +137,28 @@ describe('decide a waiting refund (AT-34b)', () => {
       subject: 'Your refund of NGN 100,000 was not approved: Not a real return. Please contact Waaiio.' })]);
   });
 
-  it('refusals and step-up errors get codes, never a 500', async () => {
-    for (const [msg, status, code] of [
-      ['refund_decision_refused: not_waiting', 409, 'refund_not_waiting'],
-      ['refund_decision_refused: not_found', 404, 'refund_not_found'],
-      ['refund_decision_refused: reason_required', 400, 'refund_reason_required'],
-      ['step_up_invalid', 403, 'step_up_required'],
-      ['step_up_consumed', 403, 'step_up_required'],
-      ['step_up_stale', 403, 'step_up_stale'],
+  it('refusals and step-up errors get codes and the Owner-approved words, never a 500', async () => {
+    for (const [msg, status, code, words] of [
+      ['refund_decision_refused: not_waiting', 409, 'refund_not_waiting', 'This refund was already decided.'],
+      ['refund_decision_refused: not_found', 404, 'refund_not_found', 'Refund not found.'],
+      ['refund_decision_refused: reason_required', 400, 'refund_reason_required', 'Enter a reason (up to 500 characters).'],
+      ['refund_decision_refused: invalid_decision', 400, 'refund_invalid_decision', 'Choose approve or decline.'],
+      // An unknown refusal code shows as it is.
+      ['refund_decision_refused: something_new', 409, 'refund_something_new', 'something_new'],
+      ['step_up_invalid', 403, 'step_up_required', undefined],
+      ['step_up_consumed', 403, 'step_up_required', undefined],
+      ['step_up_stale', 403, 'step_up_stale', undefined],
     ] as const) {
       st.rpcAnswer.svc_decide_waiting_refund = { data: null, error: { message: msg } };
-      expect(await decide({ decision: 'decline', reason: 'x', stepUpId: STEP })).toMatchObject({ status, body: { code } });
+      const r = await decide({ decision: 'decline', reason: 'x', stepUpId: STEP });
+      expect(r).toMatchObject({ status, body: { code } });
+      if (words) expect(r.body.error).toBe(words);
     }
+    // The route's own checks and a server error.
+    expect(await decide({ decision: 'maybe', reason: 'x', stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'invalid_decision', error: 'Choose approve or decline.' } });
+    expect(await decide({ decision: 'decline', reason: '  ', stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'reason_required', error: 'Enter a reason (up to 500 characters).' } });
+    st.rpcAnswer.svc_decide_waiting_refund = { data: null, error: { message: 'connection reset' } };
+    expect(await decide({ decision: 'decline', reason: 'x', stepUpId: STEP })).toMatchObject({ status: 500, body: { error: 'The decision was not saved. Please try again.' } });
     expect(st.dispatched).toEqual([]);
     expect(st.mails).toEqual([]);
   });
@@ -200,9 +210,9 @@ describe('"I already sent it" / "I have not sent it" (B9, W16, AT-18b)', () => {
     process.env.ENABLE_PAYOUTS = 'false';
     expect((await answer('record-sent', { reference: 'R', attestation: true, stepUpId: STEP })).status).toBe(503);
     process.env.ENABLE_PAYOUTS = 'true';
-    expect(await answer('record-sent', { reference: 'R', stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'attestation_required' } });
-    expect(await answer('record-sent', { attestation: true, stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'transfer_reference_required' } });
-    expect(await answer('cancel-unsent', { attestation: true, stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'reason_required' } });
+    expect(await answer('record-sent', { reference: 'R', stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'attestation_required', error: 'Tick the box to confirm.' } });
+    expect(await answer('record-sent', { attestation: true, stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'transfer_reference_required', error: 'Enter the transfer reference (up to 100 characters).' } });
+    expect(await answer('cancel-unsent', { attestation: true, stepUpId: STEP })).toMatchObject({ status: 400, body: { code: 'reason_required', error: 'Enter a reason (up to 500 characters).' } });
     expect(await answer('record-sent', { reference: 'R', attestation: true })).toMatchObject({ status: 403, body: { code: 'step_up_required' } });
     expect(st.rpc).toEqual([]);
   });
@@ -224,16 +234,21 @@ describe('"I already sent it" / "I have not sent it" (B9, W16, AT-18b)', () => {
     expect(st.rebuilt).toEqual([{ refundId: REFUND }]);
   });
 
-  it('database refusals get codes', async () => {
-    for (const [msg, status, code] of [
-      ['payout_confirm_would_pass', 409, 'payout_confirm_would_pass'],
-      ['payout_not_approved_bank', 409, 'payout_not_approved_bank'],
-      ['merchant_accounting_held', 409, 'merchant_accounting_held'],
-      ['step_up_stale', 403, 'step_up_stale'],
+  it('database refusals get codes and the Owner-approved words', async () => {
+    for (const [msg, status, code, words] of [
+      ['payout_confirm_would_pass', 409, 'payout_confirm_would_pass', 'No refund changed this payout. Use Confirm Settlement.'],
+      ['payout_not_approved_bank', 409, 'payout_not_approved_bank', 'This payout has changed. Reload the page.'],
+      ['merchant_accounting_held', 409, 'merchant_accounting_held', 'This shop is on accounting hold.'],
+      ['payout_not_found', 404, 'payout_not_found', 'Payout not found.'],
+      ['step_up_stale', 403, 'step_up_stale', undefined],
     ] as const) {
       st.rpcAnswer.svc_record_payout_sent = { data: null, error: { message: msg } };
-      expect(await answer('record-sent', { reference: 'R', attestation: true, stepUpId: STEP })).toMatchObject({ status, body: { code } });
+      const r = await answer('record-sent', { reference: 'R', attestation: true, stepUpId: STEP });
+      expect(r).toMatchObject({ status, body: { code } });
+      if (words) expect(r.body.error).toBe(words);
     }
+    st.rpcAnswer.svc_record_payout_sent = { data: null, error: { message: 'connection reset' } };
+    expect(await answer('record-sent', { reference: 'R', attestation: true, stepUpId: STEP })).toMatchObject({ status: 500, body: { error: 'The answer was not saved. Please try again.' } });
   });
 });
 
@@ -247,7 +262,13 @@ describe('release withheld money (N17, AT-35b)', () => {
     expect(st.rpc[0]).toEqual(['svc_release_withheld_payout', { p_payout_id: PAYOUT, p_admin_id: 'admin-1', p_session_id: 'sess-1', p_step_up_id: STEP }]);
     st.rpcAnswer.svc_release_withheld_payout = { data: null, error: { message: 'release_refused: not_withheld' } };
     const refused = await POST(post({ stepUpId: STEP }), params(PAYOUT));
-    expect([refused.status, (await refused.json()).code]).toEqual([409, 'release_not_withheld']);
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'This payout is no longer withheld.', code: 'release_not_withheld' }]);
+    st.rpcAnswer.svc_release_withheld_payout = { data: null, error: { message: 'release_refused: not_found' } };
+    const gone = await POST(post({ stepUpId: STEP }), params(PAYOUT));
+    expect([gone.status, await gone.json()]).toEqual([404, { error: 'Payout not found.', code: 'release_not_found' }]);
+    st.rpcAnswer.svc_release_withheld_payout = { data: null, error: { message: 'connection reset' } };
+    const failed = await POST(post({ stepUpId: STEP }), params(PAYOUT));
+    expect([failed.status, await failed.json()]).toEqual([500, { error: 'The money was not released. Please try again.' }]);
   });
 });
 
@@ -313,5 +334,13 @@ describe('split shops with a balance (N18, AT-36) and the owed summary (N10)', (
       currencies: { NGN: { owed_now: 95400, owed_by_shops: 97000, shops: 2 } },
       refused: [{ business_id: 'even', name: 'Even Shop', currency: 'NGN', reason: 'old_records' }],
     });
+  });
+
+  it('a failed read answers 500 with the Owner-approved words (B8, B9)', async () => {
+    Object.defineProperty(st.rows, 'businesses', { get() { throw new Error('read failed'); }, configurable: true });
+    const split = await (await import('@/app/api/admin/payouts/split-balances/route')).GET(new NextRequest('http://localhost/x'));
+    expect([split.status, await split.json()]).toEqual([500, { error: 'Split shop balances could not be read.' }]);
+    const owed = await (await import('@/app/api/admin/payouts/owed-summary/route')).GET(new NextRequest('http://localhost/x'));
+    expect([owed.status, await owed.json()]).toEqual([500, { error: 'Owed now could not be read.' }]);
   });
 });
