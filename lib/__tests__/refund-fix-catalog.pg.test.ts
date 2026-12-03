@@ -513,13 +513,17 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
     expect(src).not.toMatch(/digest\s*\(/);
   });
 
-  it('email marks: W10 with its payout; the three M573 unique keys kept and one new per payout; RLS on, no policy, nothing for browser roles', async () => {
+  it('email marks: W10 with its payout, debt_checked per refund, one platform switch_on_run; the three M573 unique keys kept; RLS on, no policy, nothing for browser roles', async () => {
     const defs = Object.fromEntries((await all(`SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.payout_email_marks'::regclass`))
       .map(r => [r.conname, r.def]));
-    expect(defs.payout_email_marks_kind_check).toBe("CHECK ((kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text])))");
-    expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\)\)/);
-    expect(defs.payout_email_mark_target).toMatch(/WHEN 'W10'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NOT NULL\)\)/);
-    expect(defs.payout_email_mark_target).toMatch(/ELSE \(\(refund_id IS NOT NULL\) AND \(payout_id IS NULL\)\)/);
+    expect(defs.payout_email_marks_kind_check).toBe("CHECK ((kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text, 'debt_checked'::text, 'switch_on_run'::text])))");
+    // Only the platform run row has no shop and currency; every other mark keeps them.
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on_run'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NULL\) AND \(currency IS NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'switch_on'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/WHEN 'W10'::text THEN \(\(refund_id IS NULL\) AND \(payout_id IS NOT NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(defs.payout_email_mark_target).toMatch(/ELSE \(\(refund_id IS NOT NULL\) AND \(payout_id IS NULL\) AND \(business_id IS NOT NULL\) AND \(currency IS NOT NULL\)\)/);
+    expect(await all(`SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payout_email_marks'
+      AND column_name IN ('business_id', 'currency') ORDER BY column_name`)).toEqual([{ column_name: 'business_id', is_nullable: 'YES' }, { column_name: 'currency', is_nullable: 'YES' }]);
     expect(defs.payout_email_marks_payout_id_fkey).toBe('FOREIGN KEY (payout_id) REFERENCES business_payouts(id)');
     expect(Object.fromEntries((await all(`SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'payout_email_marks' AND indexname <> 'payout_email_marks_pkey'`))
       .map(r => [r.indexname, r.indexdef]))).toEqual({
@@ -527,6 +531,8 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
       payout_email_marks_waiting_573: "CREATE UNIQUE INDEX payout_email_marks_waiting_573 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'N24'::text)",
       payout_email_marks_switch_on_573: "CREATE UNIQUE INDEX payout_email_marks_switch_on_573 ON public.payout_email_marks USING btree (business_id, currency) WHERE (kind = 'switch_on'::text)",
       payout_email_marks_w10_580: "CREATE UNIQUE INDEX payout_email_marks_w10_580 ON public.payout_email_marks USING btree (payout_id) WHERE (kind = 'W10'::text)",
+      payout_email_marks_checked_580: "CREATE UNIQUE INDEX payout_email_marks_checked_580 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'debt_checked'::text)",
+      payout_email_marks_switch_on_run_580: "CREATE UNIQUE INDEX payout_email_marks_switch_on_run_580 ON public.payout_email_marks USING btree ((true)) WHERE (kind = 'switch_on_run'::text)",
     });
     expect(await one(`SELECT relrowsecurity, (SELECT count(*)::int FROM pg_policy WHERE polrelid = 'public.payout_email_marks'::regclass) AS policies
       FROM pg_class WHERE oid = 'public.payout_email_marks'::regclass`)).toEqual({ relrowsecurity: true, policies: 0 });

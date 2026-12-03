@@ -8,9 +8,11 @@
  *   when the whole debt is fee-only; otherwise none.
  * - W10: once per payout a refund stopped, after the rebuild, only when the
  *   refund went through (a declined or failed refund made no refund).
- * - Switch-on: the first weekly run with payouts on sends at most one email per
- *   owing shop and currency (W13, N32 or N36) for the refunds made while
- *   payouts were off (svc_switch_on_email counts only refunds with no mark).
+ * - Switch-on: the first weekly run with payouts on (once ever: the platform
+ *   switch_on_run mark, claimed atomically, never retried) sends at most one
+ *   email per owing shop and currency (W13, N32 or N36) for the refunds made
+ *   while payouts were off. A refund checked when it happened (payouts on)
+ *   carries a W13, N32 or debt_checked mark, so it is never emailed later.
  *
  * Each email claims its mark first (svc_claim_email_mark, F63), is sent once,
  * then the mark is stamped, so two workers never both send. Nothing is sent or
@@ -87,6 +89,16 @@ export function w10Email(shop: string, oldAmount: string, newAmount: string | nu
   };
 }
 
+/** A refund checked with payouts on that gets no email: recorded, so the switch-on run never emails it later. */
+async function recordChecked(service: SupabaseClient, refundId: string, businessId: string, currency: string): Promise<void> {
+  const { data, error } = await service.rpc('svc_claim_email_mark', {
+    p_kind: 'debt_checked', p_refund_id: refundId, p_business_id: businessId, p_currency: currency, p_payout_id: null,
+  });
+  if (error) throw new Error(`debt_checked_mark_failed: ${error.message}`);
+  const mark = data as { status?: string; mark_id?: string } | null;
+  if (mark?.status === 'claimed' && mark.mark_id) await service.rpc('svc_stamp_email_mark', { p_mark_id: mark.mark_id });
+}
+
 /** W13 or N32 for one refund the provider has accepted (F62). */
 export async function sendRefundDebtEmail(service: SupabaseClient, refundId: string): Promise<EmailResult> {
   if (!payoutsOn()) return 'off';
@@ -94,9 +106,10 @@ export async function sendRefundDebtEmail(service: SupabaseClient, refundId: str
     const { data, error } = await service.rpc('svc_refund_debt_email', { p_refund_id: refundId });
     if (error) throw new Error(`refund_debt_email_failed: ${error.message}`);
     const d = data as { kind: 'W13' | 'N32' | null; business_id?: string; currency?: string; refund_amount?: number; debt?: number; fee?: number } | null;
-    if (!d?.kind || !d.business_id || !d.currency) return 'skipped';
+    if (!d?.business_id || !d.currency) return 'skipped'; // not a refund of a held sale
+    if (!d.kind) { await recordChecked(service, refundId, d.business_id, d.currency); return 'skipped'; }
     const contact = await shopContact(service, d.business_id);
-    if (!contact) return 'skipped';
+    if (!contact) { await recordChecked(service, refundId, d.business_id, d.currency); return 'skipped'; }
     const text = d.kind === 'W13'
       ? w13Text(money(d.refund_amount, d.currency), money(d.debt, d.currency))
       : n32Text(money(d.refund_amount, d.currency), money(d.fee, d.currency));
@@ -153,14 +166,27 @@ export async function sendPayoutChangedEmails(
 
 /**
  * The switch-on emails (F62, B30): at most one per owing shop and currency,
- * for the refunds made while payouts were off. Runs in the weekly job when
- * payouts are on; the switch_on mark makes it once ever per shop and currency.
+ * for the refunds made while payouts were off. Called by every weekly run once
+ * payouts are on, but runs once ever: the first run claims the platform
+ * switch_on_run mark (atomic, never retried) and stamps it when finished; every
+ * later run finds it and sends nothing. The per-shop switch_on mark keeps each
+ * shop and currency to one email even inside that run.
  */
-export async function sendSwitchOnEmails(service: SupabaseClient): Promise<{ sent: number; skipped: number; failed: number }> {
-  const tally = { sent: 0, skipped: 0, failed: 0 };
+export async function sendSwitchOnEmails(service: SupabaseClient): Promise<{ ran: boolean; sent: number; skipped: number; failed: number }> {
+  const tally = { ran: false, sent: 0, skipped: 0, failed: 0 };
   if (!payoutsOn()) return tally;
+  let runMark: string;
   let shops: Awaited<ReturnType<typeof shopFigures>>;
   try {
+    const { data, error } = await service.rpc('svc_claim_email_mark', {
+      p_kind: 'switch_on_run', p_refund_id: null, p_business_id: null, p_currency: null, p_payout_id: null,
+    });
+    if (error) throw new Error(`switch_on_run_claim_failed: ${error.message}`);
+    const claim = data as { status?: string; mark_id?: string } | null;
+    // Already run (or running elsewhere): later runs never send switch-on emails.
+    if (claim?.status !== 'claimed' || !claim.mark_id) return tally;
+    runMark = claim.mark_id;
+    tally.ran = true;
     shops = await shopFigures(service, { onlySplit: false });
   } catch (err) {
     Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' } });
@@ -186,5 +212,7 @@ export async function sendSwitchOnEmails(service: SupabaseClient): Promise<{ sen
       Sentry.captureException(err, { tags: { op: 'payout.switch_on_email' }, extra: { business_id: s.business_id, currency: s.currency } });
     }
   }
+  // When the run finished (claimed_at is when it started).
+  await service.rpc('svc_stamp_email_mark', { p_mark_id: runMark });
   return tally;
 }

@@ -10,8 +10,12 @@
 --   private.fee_only_sales      the sales behind a fee-only debt, one row each (internal)
 -- private.fee_only_allowance (M573) is restated as the sum of private.fee_only_sales,
 -- so the refund gate and the emails read one source; its result is unchanged.
--- Email marks gain W10 (once per stopped payout): a payout_id column, the kind
--- and target checks widened, one new unique index; the three M573 unique
+-- Email marks gain W10 (once per stopped payout, a payout_id column),
+-- debt_checked (a refund checked when it happened, with payouts on: never
+-- emailed later by the switch-on run) and switch_on_run (one platform row: the
+-- switch-on run happens once ever, claimed atomically); the kind and target
+-- checks are widened, business_id and currency may be empty only for the
+-- platform row, and three unique indexes are added; the three M573 unique
 -- indexes are kept. private.claim_email_mark and its wrapper are restated with
 -- an optional p_payout_id (signature change: dropped and created again with the
 -- same attributes and grants). Source pins as M579. No data is changed.
@@ -55,13 +59,19 @@ END $m580_pin$;
 ALTER TABLE public.payout_email_marks ADD COLUMN IF NOT EXISTS payout_id uuid REFERENCES public.business_payouts(id);
 ALTER TABLE public.payout_email_marks DROP CONSTRAINT IF EXISTS payout_email_marks_kind_check;
 ALTER TABLE public.payout_email_marks ADD CONSTRAINT payout_email_marks_kind_check
-  CHECK (kind IN ('W13', 'N32', 'N24', 'switch_on', 'W10'));
+  CHECK (kind IN ('W13', 'N32', 'N24', 'switch_on', 'W10', 'debt_checked', 'switch_on_run'));
+-- Only the platform row (switch_on_run) has no shop and currency; the target check below keeps the rest.
+ALTER TABLE public.payout_email_marks ALTER COLUMN business_id DROP NOT NULL;
+ALTER TABLE public.payout_email_marks ALTER COLUMN currency DROP NOT NULL;
 ALTER TABLE public.payout_email_marks DROP CONSTRAINT IF EXISTS payout_email_mark_target;
 ALTER TABLE public.payout_email_marks ADD CONSTRAINT payout_email_mark_target CHECK (CASE kind
-  WHEN 'switch_on' THEN refund_id IS NULL AND payout_id IS NULL
-  WHEN 'W10' THEN refund_id IS NULL AND payout_id IS NOT NULL
-  ELSE refund_id IS NOT NULL AND payout_id IS NULL END);
+  WHEN 'switch_on_run' THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NULL AND currency IS NULL
+  WHEN 'switch_on' THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NOT NULL AND currency IS NOT NULL
+  WHEN 'W10' THEN refund_id IS NULL AND payout_id IS NOT NULL AND business_id IS NOT NULL AND currency IS NOT NULL
+  ELSE refund_id IS NOT NULL AND payout_id IS NULL AND business_id IS NOT NULL AND currency IS NOT NULL END);
 CREATE UNIQUE INDEX IF NOT EXISTS payout_email_marks_w10_580 ON public.payout_email_marks (payout_id) WHERE kind = 'W10';
+CREATE UNIQUE INDEX IF NOT EXISTS payout_email_marks_checked_580 ON public.payout_email_marks (refund_id) WHERE kind = 'debt_checked';
+CREATE UNIQUE INDEX IF NOT EXISTS payout_email_marks_switch_on_run_580 ON public.payout_email_marks ((true)) WHERE kind = 'switch_on_run';
 
 -- ── 3. The sales behind a fee-only debt (one source for the gate and the emails) ──
 -- Provider fees of full refunds of never-paid-out held sales whose completing
@@ -176,7 +186,11 @@ $function$;
 -- Called once the provider has accepted the refund. The debt is the debt view
 -- (an unfinished refund counted by its own effect). W13 when the sale had been
 -- paid out; otherwise N32 when it completes a never-paid-out sale and the whole
--- debt is fee-only (F64); otherwise no email.
+-- debt is fee-only (F64); otherwise no email. No email while the debt exists
+-- only because an approved bank payout is still waiting for its W16 answer
+-- (F62): it is counted as paid, but may yet be "not sent". Answers carry the
+-- shop and currency whenever the refund is of a held sale, so the app can
+-- record a refund checked with no email.
 CREATE OR REPLACE FUNCTION private.refund_debt_email(p_refund_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -184,7 +198,7 @@ CREATE OR REPLACE FUNCTION private.refund_debt_email(p_refund_id uuid)
  SET search_path TO ''
 AS $function$
 -- M580: W13 or N32 for one refund.
-DECLARE r record; pay record; f jsonb; v_debt numeric; v_effect numeric; v_full boolean; v_fee numeric; v_rows integer; v_base jsonb;
+DECLARE r record; pay record; f jsonb; v_debt numeric; v_effect numeric; v_full boolean; v_fee numeric; v_rows integer; v_base jsonb; v_bank numeric;
 BEGIN
   SELECT x.id, x.payment_id, x.business_id, x.amount, x.status INTO r FROM public.refunds x WHERE x.id = p_refund_id;
   IF NOT FOUND OR r.status NOT IN ('success', 'provider_pending', 'provider_success_unfinalized') THEN
@@ -195,8 +209,9 @@ BEGIN
   SELECT COALESCE(sum(fe.gateway_fee), 0), count(*) INTO v_fee, v_rows
     FROM public.platform_fees fe WHERE fe.payment_id = pay.id AND fe.business_id = r.business_id AND fe.is_direct_transfer = false;
   IF v_rows = 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
+  v_base := jsonb_build_object('refund_id', r.id, 'business_id', r.business_id, 'currency', pay.currency, 'refund_amount', r.amount, 'fee', v_fee);
   f := private.payout_figures(r.business_id, pay.currency);
-  IF f ? 'refused' THEN RETURN jsonb_build_object('kind', NULL, 'refused', f->>'refused'); END IF;
+  IF f ? 'refused' THEN RETURN v_base || jsonb_build_object('kind', NULL, 'refused', f->>'refused'); END IF;
   v_debt := (f->>'debt_view')::numeric;
   IF r.status = 'success' THEN
     SELECT COALESCE(sum(a.amount), 0) INTO v_effect FROM public.payout_adjustments a
@@ -206,9 +221,11 @@ BEGIN
     v_effect := private.refund_owed_effect(r.id);
     v_full := COALESCE(pay.refund_amount, 0) + r.amount >= pay.amount;
   END IF;
-  IF v_debt >= 0 OR v_effect >= 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
-  v_base := jsonb_build_object('refund_id', r.id, 'business_id', r.business_id, 'currency', pay.currency,
-                               'refund_amount', r.amount, 'debt', -v_debt, 'fee', v_fee);
+  IF v_debt >= 0 OR v_effect >= 0 THEN RETURN v_base || jsonb_build_object('kind', NULL); END IF;
+  SELECT COALESCE(sum(b.net_amount), 0) INTO v_bank FROM public.business_payouts b
+   WHERE b.business_id = r.business_id AND b.currency = pay.currency AND b.status = 'approved' AND b.transfer_method = 'manual_bank';
+  IF v_debt + v_bank >= 0 THEN RETURN v_base || jsonb_build_object('kind', NULL, 'reason', 'bank_payout_unanswered'); END IF;
+  v_base := v_base || jsonb_build_object('debt', -v_debt);
   IF private.sale_paid_out(pay.id) THEN RETURN v_base || jsonb_build_object('kind', 'W13'); END IF;
   IF v_full AND v_debt + private.fee_only_allowance(r.business_id, pay.currency, r.id) >= 0 THEN
     RETURN v_base || jsonb_build_object('kind', 'N32');
@@ -218,9 +235,13 @@ END
 $function$;
 
 -- ── 7. The switch-on email for a shop and currency (F62, B30) ──
--- Only refunds with no W13 or N32 mark count, so it covers exactly the refunds
--- made while payouts were off. W13 for the latest such refund of a paid-out
--- sale; otherwise, for a fee-only debt, N32 for one refund or N36 for several.
+-- Only refunds with no W13, N32 or debt_checked mark count: a refund checked
+-- when it happened (payouts on) is never emailed later, so it covers exactly
+-- the refunds made while payouts were off. W13 for the latest such refund of a
+-- paid-out sale; otherwise, for a fee-only debt, N32 for one refund or N36 for
+-- several. Nothing while the debt exists only because of an approved bank
+-- payout still waiting for its W16 answer. The app runs it once ever (the
+-- switch_on_run mark).
 CREATE OR REPLACE FUNCTION private.switch_on_email(p_business_id uuid, p_currency text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -228,13 +249,16 @@ CREATE OR REPLACE FUNCTION private.switch_on_email(p_business_id uuid, p_currenc
  SET search_path TO ''
 AS $function$
 -- M580: the switch-on email for a shop and currency.
-DECLARE f jsonb; v_debt numeric; r record; v_effect numeric; v_count integer; v_total numeric; s record;
+DECLARE f jsonb; v_debt numeric; r record; v_effect numeric; v_count integer; v_total numeric; s record; v_bank numeric;
 BEGIN
   IF p_business_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$' THEN RAISE EXCEPTION 'switch_on_email_invalid'; END IF;
   f := private.payout_figures(p_business_id, p_currency);
   IF f ? 'refused' THEN RETURN jsonb_build_object('kind', NULL, 'refused', f->>'refused'); END IF;
   v_debt := (f->>'debt_view')::numeric;
   IF v_debt >= 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
+  SELECT COALESCE(sum(b.net_amount), 0) INTO v_bank FROM public.business_payouts b
+   WHERE b.business_id = p_business_id AND b.currency = p_currency AND b.status = 'approved' AND b.transfer_method = 'manual_bank';
+  IF v_debt + v_bank >= 0 THEN RETURN jsonb_build_object('kind', NULL, 'reason', 'bank_payout_unanswered'); END IF;
 
   FOR r IN SELECT x.id, x.amount, x.status FROM public.refunds x JOIN public.payments pay ON pay.id = x.payment_id
             WHERE x.business_id = p_business_id AND pay.currency = p_currency
@@ -242,7 +266,7 @@ BEGIN
               AND EXISTS (SELECT 1 FROM public.platform_fees fe WHERE fe.payment_id = pay.id AND fe.business_id = p_business_id
                             AND fe.is_direct_transfer = false)
               AND private.sale_paid_out(pay.id)
-              AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.id AND m.kind IN ('W13', 'N32'))
+              AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.id AND m.kind IN ('W13', 'N32', 'debt_checked'))
             ORDER BY x.created_at DESC, x.id DESC LOOP
     IF r.status = 'success' THEN
       SELECT COALESCE(sum(a.amount), 0) INTO v_effect FROM public.payout_adjustments a WHERE a.refund_id = r.id OR a.tax_refund_id = r.id;
@@ -258,11 +282,11 @@ BEGIN
   IF v_debt + private.fee_only_allowance(p_business_id, p_currency, NULL) < 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
   SELECT count(*), COALESCE(sum(x.gateway_fee), 0) INTO v_count, v_total
     FROM private.fee_only_sales(p_business_id, p_currency, NULL) x
-   WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32'));
+   WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32', 'debt_checked'));
   IF v_count = 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
   IF v_count = 1 THEN
     SELECT x.refund_id, x.refund_amount, x.gateway_fee INTO s FROM private.fee_only_sales(p_business_id, p_currency, NULL) x
-     WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32'));
+     WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32', 'debt_checked'));
     RETURN jsonb_build_object('kind', 'N32', 'refund_id', s.refund_id, 'refund_amount', s.refund_amount, 'fee', s.gateway_fee, 'debt', -v_debt);
   END IF;
   RETURN jsonb_build_object('kind', 'N36', 'count', v_count, 'total_fee', v_total, 'debt', -v_debt);
@@ -279,14 +303,18 @@ CREATE OR REPLACE FUNCTION private.claim_email_mark(p_kind text, p_refund_id uui
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
--- M580: claim an email mark (once per refund, per stopped payout, or per shop and currency).
+-- M580: claim an email mark (once per refund, per stopped payout, per shop and currency, or once ever for the switch-on run).
 DECLARE m record; v_id uuid;
 BEGIN
-  IF p_kind IS NULL OR p_kind NOT IN ('W13', 'N32', 'N24', 'switch_on', 'W10') OR p_business_id IS NULL
+  IF p_kind = 'switch_on_run' THEN
+    IF p_refund_id IS NOT NULL OR p_business_id IS NOT NULL OR p_currency IS NOT NULL OR p_payout_id IS NOT NULL THEN
+      RAISE EXCEPTION 'email_mark_invalid';
+    END IF;
+  ELSIF p_kind IS NULL OR p_kind NOT IN ('W13', 'N32', 'N24', 'switch_on', 'W10', 'debt_checked') OR p_business_id IS NULL
      OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$'
      OR (p_kind = 'switch_on' AND (p_refund_id IS NOT NULL OR p_payout_id IS NOT NULL))
      OR (p_kind = 'W10' AND (p_payout_id IS NULL OR p_refund_id IS NOT NULL))
-     OR (p_kind IN ('W13', 'N32', 'N24') AND (p_refund_id IS NULL OR p_payout_id IS NOT NULL)) THEN
+     OR (p_kind IN ('W13', 'N32', 'N24', 'debt_checked') AND (p_refund_id IS NULL OR p_payout_id IS NOT NULL)) THEN
     RAISE EXCEPTION 'email_mark_invalid';
   END IF;
   IF p_refund_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.refunds r JOIN public.payments pay ON pay.id = r.payment_id
@@ -302,13 +330,16 @@ BEGIN
   ON CONFLICT DO NOTHING RETURNING id INTO v_id;
   IF v_id IS NOT NULL THEN RETURN jsonb_build_object('status', 'claimed', 'mark_id', v_id, 'kind', p_kind); END IF;
   SELECT x.* INTO m FROM public.payout_email_marks x
-   WHERE CASE WHEN p_kind = 'switch_on' THEN x.kind = 'switch_on' AND x.business_id = p_business_id AND x.currency = p_currency
+   WHERE CASE WHEN p_kind = 'switch_on_run' THEN x.kind = 'switch_on_run'
+              WHEN p_kind = 'switch_on' THEN x.kind = 'switch_on' AND x.business_id = p_business_id AND x.currency = p_currency
               WHEN p_kind = 'W10' THEN x.kind = 'W10' AND x.payout_id = p_payout_id
+              WHEN p_kind = 'debt_checked' THEN x.kind = 'debt_checked' AND x.refund_id = p_refund_id
               WHEN p_kind = 'N24' THEN x.kind = 'N24' AND x.refund_id = p_refund_id
               ELSE x.kind IN ('W13', 'N32') AND x.refund_id = p_refund_id END
    FOR UPDATE;
   IF m.sent_at IS NOT NULL THEN RETURN jsonb_build_object('status', 'already_sent', 'mark_id', m.id, 'kind', m.kind); END IF;
-  IF m.kind = p_kind AND m.attempts < 2 AND m.claimed_at < now() - interval '1 hour' THEN
+  -- The switch-on run is never retried: once claimed, later runs never run it.
+  IF m.kind = p_kind AND p_kind <> 'switch_on_run' AND m.attempts < 2 AND m.claimed_at < now() - interval '1 hour' THEN
     UPDATE public.payout_email_marks SET claimed_at = now(), attempts = attempts + 1 WHERE id = m.id;
     RETURN jsonb_build_object('status', 'claimed', 'mark_id', m.id, 'kind', m.kind, 'retry', true);
   END IF;
@@ -394,7 +425,7 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'payout_email_marks'
         AND indexname IN ('payout_email_marks_debt_573', 'payout_email_marks_waiting_573', 'payout_email_marks_switch_on_573',
-                          'payout_email_marks_w10_580')) <> 4 THEN
+                          'payout_email_marks_w10_580', 'payout_email_marks_checked_580', 'payout_email_marks_switch_on_run_580')) <> 6 THEN
     RAISE EXCEPTION 'M580 verify: email mark indexes';
   END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.payout_email_marks'::regclass) THEN

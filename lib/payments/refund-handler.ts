@@ -381,7 +381,6 @@ async function reconcileAndFinalize(
   }
 }
 
-/** Dispatch a refund attempt and finalize on terminal success. */
 /** States in which the provider has accepted the refund. */
 const PROVIDER_ACCEPTED = new Set<RefundState>(['success', 'provider_pending', 'provider_success_unfinalized']);
 
@@ -400,6 +399,7 @@ async function dispatchAndFinalize(
   return result;
 }
 
+/** Dispatch a refund attempt and finalize on terminal success. */
 async function sendAndFinalize(
   service: ReturnType<typeof createServiceClient>,
   refundId: string, recoveryToken: string | null,

@@ -82,12 +82,18 @@ describe('W13 / N32 at the time of the refund', () => {
     expect(plain(m.mails[1].subject)).toBe('A refund of NGN 100,000 was made after we paid you for that sale. NGN 97,000 will come out of your next payouts.');
   });
 
-  it('no kind, or a shop on split payments: nothing claimed or sent', async () => {
+  it('no held sale: nothing; no email for this refund, or a shop on split payments: recorded as checked (never emailed later), nothing sent', async () => {
     m.answers.svc_refund_debt_email = { kind: null };
     expect(await sendRefundDebtEmail(service(), 'r1')).toBe('skipped');
-    m.answers.svc_refund_debt_email = { kind: 'W13', business_id: 'split-1', currency: 'NGN', refund_amount: 1, debt: 1, fee: 0 };
-    expect(await sendRefundDebtEmail(service(), 'r1')).toBe('skipped');
     expect(claims()).toEqual([]);
+    m.answers.svc_refund_debt_email = { kind: null, business_id: 'shop-1', currency: 'NGN' };
+    expect(await sendRefundDebtEmail(service(), 'r2')).toBe('skipped');
+    m.answers.svc_refund_debt_email = { kind: 'W13', business_id: 'split-1', currency: 'NGN', refund_amount: 1, debt: 1, fee: 0 };
+    expect(await sendRefundDebtEmail(service(), 'r3')).toBe('skipped');
+    expect(claims()).toEqual([
+      { p_kind: 'debt_checked', p_refund_id: 'r2', p_business_id: 'shop-1', p_currency: 'NGN', p_payout_id: null },
+      { p_kind: 'debt_checked', p_refund_id: 'r3', p_business_id: 'split-1', p_currency: 'NGN', p_payout_id: null },
+    ]);
     expect(m.mails).toEqual([]);
   });
 });
@@ -149,10 +155,13 @@ describe('switch-on', () => {
       { business_id: 'split-1', name: 'Split Shop', payout_mode: 'direct_split', currency: 'NGN', owed_now: -100, debt: 100 },
     ];
     m.answers.svc_switch_on_email = { kind: 'N36', count: 3, total_fee: 4800, debt: 4800 };
-    expect(await sendSwitchOnEmails(service())).toEqual({ sent: 1, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(service())).toEqual({ ran: true, sent: 1, skipped: 0, failed: 0 });
     expect(plain(m.mails[0].subject)).toBe('3 refunds were made before we paid you for those sales. Your payment provider keeps its fees of NGN 4,800 in total, which will come out of your next payouts.');
     expect(m.rpc.filter(([n]) => n === 'svc_switch_on_email').map(([, a]) => a)).toEqual([{ p_business_id: 'shop-1', p_currency: 'NGN' }]);
-    expect(claims()).toEqual([{ p_kind: 'switch_on', p_refund_id: null, p_business_id: 'shop-1', p_currency: 'NGN', p_payout_id: null }]);
+    expect(claims()).toEqual([
+      { p_kind: 'switch_on_run', p_refund_id: null, p_business_id: null, p_currency: null, p_payout_id: null },
+      { p_kind: 'switch_on', p_refund_id: null, p_business_id: 'shop-1', p_currency: 'NGN', p_payout_id: null },
+    ]);
 
     m.mails.length = 0;
     m.answers.svc_switch_on_email = { kind: 'W13', refund_amount: 100000, debt: 97000 };
@@ -161,8 +170,20 @@ describe('switch-on', () => {
 
     m.mails.length = 0; m.rpc.length = 0;
     process.env.ENABLE_PAYOUTS = 'false';
-    expect(await sendSwitchOnEmails(service())).toEqual({ sent: 0, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(service())).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0 });
     expect(m.rpc).toEqual([]);
+  });
+
+  it('once ever: when the run mark is already taken, nothing else is read or sent', async () => {
+    m.shops = [{ business_id: 'shop-1', name: 'Mama Put', payout_mode: 'platform_managed', currency: 'NGN', owed_now: -1600, debt: 1600 }];
+    m.answers.svc_switch_on_email = { kind: 'N32', refund_amount: 100000, fee: 1600, debt: 1600 };
+    const svc = service() as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> };
+    const inner = svc.rpc;
+    svc.rpc = async (n, a) => n === 'svc_claim_email_mark' && a.p_kind === 'switch_on_run'
+      ? (m.rpc.push([n, a]), { data: { status: 'already_sent', mark_id: 'run-1' }, error: null }) : inner(n, a);
+    expect(await sendSwitchOnEmails(svc as never)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0 });
+    expect(m.rpc.map(([n]) => n)).toEqual(['svc_claim_email_mark']);
+    expect(m.mails).toEqual([]);
   });
 });
 
