@@ -5165,7 +5165,7 @@ jobs:
           test -f lib/__tests__/saved-card-prompt-routing-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_saved_card_prompt_test
           npx vitest run lib/__tests__/saved-card-prompt-routing-db.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=saved-card-prompt.json
-          node -e "const r=require('./saved-card-prompt.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('Saved-card prompt flow: 19 passed, 0 skipped')"
+          node -e "const r=require('./saved-card-prompt.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Saved-card prompt flow: 23 passed, 0 skipped')"
       - name: "Migration 569 number change proof tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
