@@ -136,6 +136,10 @@ export default function Businesses() {
     totalRefunds: number;
     bookingCount: number;
     payoutHistory: Array<{ id: string; net_amount: number; status: string; period_start: string; period_end: string; paid_at: string | null }>;
+    /** Waaiio-held money from the one sum (refund fix PR 5c); null when the figures are refused or unavailable. */
+    owedNow: number | null;
+    /** Open payouts (pending, held, approved, being sent, needing review) in the home currency. */
+    waitingInPayouts: number;
   } | null>(null);
   const [financialError, setFinancialError] = useState('');
   const [financialBusinessId, setFinancialBusinessId] = useState<string | null>(null);
@@ -145,6 +149,8 @@ export default function Businesses() {
   const selectionGenerationRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selected?.id || null;
+  const selectedCountryRef = useRef<string | null>(null);
+  selectedCountryRef.current = selected?.country_code || null;
   const capMutationRef = useRef(false);
   const selectedId = selected?.id || null;
   // Custom fee override state
@@ -450,11 +456,24 @@ export default function Businesses() {
       adminDb.from('business_payouts').select('net_amount, status').eq('business_id', businessId).in('status', ['paid', 'processing']),
       adminDb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', businessId),
       adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
-    ]).then(([payments, fees, payouts, bookings, payoutHistory]) => {
+      adminDb.from('business_payouts').select('net_amount, currency').eq('business_id', businessId).in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
+    ]).then(async ([payments, fees, payouts, bookings, payoutHistory, openPayouts]) => {
       if (!active || selectedIdRef.current !== businessId) return;
-      if ([payments, fees, payouts, bookings, payoutHistory].some(result => result.error)) {
+      if ([payments, fees, payouts, bookings, payoutHistory, openPayouts].some(result => result.error)) {
         throw new Error('Financial summary could not be loaded. Please retry.');
       }
+      // Owed now: the one sum for the shop's home currency (r7 §6). Not shown when refused.
+      const home = getCurrencyCode((selectedCountryRef.current || 'NG') as CountryCode);
+      let owedNow: number | null = null;
+      try {
+        const res = await adminApiGet(`/api/admin/payouts/figures?businessId=${businessId}&currency=${home}`);
+        const body = res.ok ? await res.json() : null;
+        const value = Number(body?.figures?.owed_now);
+        owedNow = Number.isFinite(value) ? value : null;
+      } catch { owedNow = null; }
+      if (!active || selectedIdRef.current !== businessId) return;
+      const waitingInPayouts = ((openPayouts.data || []) as { net_amount: number; currency: string | null }[])
+        .filter(p => p.currency === home).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
       setSelectedFinancials({
         totalRevenue: (payments.data || []).reduce((sum, p) => sum + Number(p.amount || 0), 0),
         totalRefunds: (payments.data || []).reduce((sum, p) => sum + Number(p.refund_amount || 0), 0),
@@ -464,6 +483,8 @@ export default function Businesses() {
         processingPayouts: (payouts.data || []).filter(p => p.status === 'processing').reduce((sum, p) => sum + Number(p.net_amount || 0), 0),
         bookingCount: bookings.count || 0,
         payoutHistory: payoutHistory.data || [],
+        owedNow,
+        waitingInPayouts,
       });
       setFinancialBusinessId(businessId);
     }).catch(() => {
@@ -1183,11 +1204,10 @@ export default function Businesses() {
                 <div className="mt-2 flex items-center gap-4 text-xs text-gray-500">
                   <span>{selectedFinancials.bookingCount} total bookings</span>
                   <span>Processing reservations: {fmtCurrency(selectedFinancials.processingPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
-                  <span>Net retained: {fmtCurrency(selectedFinancials.totalRevenue - selectedFinancials.totalRefunds - selectedFinancials.totalFees - selectedFinancials.totalGatewayFees, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
-                  <span>Accounting remainder: {fmtCurrency(selectedFinancials.totalRevenue - selectedFinancials.totalRefunds - selectedFinancials.totalFees - selectedFinancials.totalGatewayFees - selectedFinancials.totalPayouts - selectedFinancials.processingPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
+                  {/* Waaiio-held money, from the one sum (r7 §6) */}
+                  <span data-testid="owed-now">Owed now: {selectedFinancials.owedNow === null ? '—' : fmtCurrency(selectedFinancials.owedNow, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
+                  <span data-testid="waiting-in-payouts">Waiting in payouts: {fmtCurrency(selectedFinancials.waitingInPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
                 </div>
-
-                <p className="mt-2 text-xs text-gray-500">Accounting remainder is not the available-to-withdraw balance. It does not reconcile custody, other pending reservations, adjustments or currency differences.</p>
 
                 {/* Payout History */}
                 {selectedFinancials.payoutHistory.length > 0 && (

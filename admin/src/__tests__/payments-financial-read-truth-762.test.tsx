@@ -40,10 +40,11 @@ beforeEach(() => {
   rows('payments', [original]); rows('bookings', [{ id: 'booking-1', business_id: 'ordinary', reference_code: 'ORDINARY-REF' }]);
   rows('orders', [{ id: 'order-1', business_id: 'ordinary', reference_code: 'ORDER-REF' }]);
   rows('businesses', [{ id: 'ordinary', name: 'Synthetic Store', category: 'retail' }]); rows('refund_requests', [request]);
+  rows('refunds', []); // refund fix PR 5c: the approval queue's own read (none waiting here)
   h.from.mockImplementation((table: string) => {
     let mutation = false;
     const q: any = {
-      select: () => q, order: () => q, in: () => q, eq: () => q,
+      select: () => q, order: () => q, in: () => q, eq: () => q, not: () => q,
       update: () => { mutation = true; updates.push(table); return q; },
       then: (resolve: any, reject: any) => (mutation ? Promise.resolve({ data: [], error: null }) : plans[table]()).then(resolve, reject),
     }; return q;
@@ -97,7 +98,9 @@ describe('#762 mounted Payments read truth', () => {
     rows('payments', []); rows('refund_requests', []);
     render(<Payments />); await ready();
     expect(screen.getByText('No payments found')).toBeInTheDocument();
-    expect(h.from.mock.calls.map(([table]) => table)).toEqual(['payments', 'refund_requests']);
+    // The page's own reads; the approval queue (refund fix PR 5c) reads refunds separately.
+    expect(h.from.mock.calls.map(([table]) => table).filter(t => t !== 'refunds')).toEqual(['payments', 'refund_requests']);
+    expect(h.from.mock.calls.filter(([table]) => table === 'refunds')).toHaveLength(1);
   });
   it('does not publish payments while the final refund-request read is pending', async () => {
     let release!: (r: Result) => void;

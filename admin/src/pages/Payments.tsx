@@ -13,6 +13,14 @@ import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
+import { RefundApprovalQueue, RefundApprovalNote } from '@/components/RefundApprovalQueue';
+
+/** W4, W5 and N1 (approved words): a refund the provider has not finished, or not yet recorded here. */
+const REFUND_STATE_WORDS: Record<string, string> = {
+  provider_pending: 'Your payment provider has accepted the refund. We check it every hour. The amount is kept back from your payouts until it is finished.',
+  provider_ambiguous: 'We could not confirm this refund. Please do not refund again. Our team will check it.',
+  provider_success_unfinalized: 'Your payment provider has confirmed the refund. We are finishing it on our side within the hour.',
+};
 
 // Categories handled by the Giving page — excluded here
 const GIVING_CATEGORIES = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
@@ -60,6 +68,7 @@ export default function Payments() {
   const [refundLoading, setRefundLoading] = useState(false);
   const [refundError, setRefundError] = useState('');
   const [refundSuccess, setRefundSuccess] = useState('');
+  const [refundStateNote, setRefundStateNote] = useState('');
   const [actionError, setActionError] = useState('');
   const perPage = 20;
 
@@ -290,6 +299,7 @@ export default function Payments() {
     setRefundLoading(true);
     setRefundError('');
     setRefundSuccess('');
+    setRefundStateNote('');
 
     try {
       const paymentId = selected.id;
@@ -325,6 +335,12 @@ export default function Payments() {
         const data = await res.json();
 
         if (!res.ok) {
+          // Not finished at the provider, or not yet recorded here: say so, not "failed".
+          if (typeof data.state === 'string' && REFUND_STATE_WORDS[data.state]) {
+            setRefundStateNote(REFUND_STATE_WORDS[data.state]);
+            loadData();
+            return;
+          }
           setRefundError(data.error || 'Refund failed');
           return;
         }
@@ -418,6 +434,9 @@ export default function Payments() {
       {(actionError || stepUp.state.phase === 'error') && (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">{stepUp.state.phase === 'error' ? stepUp.state.error : actionError}</p>
       )}
+
+      {/* N29 / N13: shop refunds waiting for Waaiio's approval (not customer requests) */}
+      <RefundApprovalQueue canDecide={canMutate} />
 
       {/* Pending Refund Requests */}
       {refundRequests.filter(r => r.status === 'pending').length > 0 && (
@@ -642,7 +661,7 @@ export default function Payments() {
       {/* Detail Modal */}
       <DetailModal
         open={!!selected}
-        onClose={() => { setRequestToApprove(null);setSelected(null); setRefundAmount(''); setRefundReason(''); setRefundError(''); setRefundSuccess(''); }}
+        onClose={() => { setRequestToApprove(null);setSelected(null); setRefundAmount(''); setRefundReason(''); setRefundError(''); setRefundSuccess(''); setRefundStateNote(''); }}
         title="Payment Details"
       >
         {selected && (
@@ -678,6 +697,7 @@ export default function Payments() {
             <DetailRow label="Updated" value={selected.updated_at ? fmtDateTime(selected.updated_at) : null} />
             <DetailRow label="Refunded At" value={selected.refunded_at ? fmtDateTime(selected.refunded_at) : null} />
             <DetailRow label="Failure Reason" value={selected.failure_reason} />
+            <RefundApprovalNote paymentId={selected.id} />
 
             {selected.metadata && Object.keys(selected.metadata).length > 0 && (
               <>
@@ -759,6 +779,7 @@ export default function Payments() {
                       className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand"
                     />
                     {refundError && <p className="text-xs text-red-600">{refundError}</p>}
+                    {refundStateNote && <p className="text-xs text-amber-700" data-testid="refund-state-note">{refundStateNote}</p>}
                     {refundSuccess && <p className="text-xs text-green-600">{refundSuccess}</p>}
                     <button
                       onClick={handleAdminRefund}

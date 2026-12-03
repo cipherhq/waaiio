@@ -12,6 +12,8 @@ const PAYOUT_LIST_COLUMNS = [
   'approved_by', 'approved_at', 'rejected_reason',
   'gateway_transfer_code', 'transfer_reference',
   'paid_at', 'notes', 'created_at', 'updated_at',
+  // Refund fix PR 5c: the marks the admin screen shows (W15, N17).
+  'hold_reason', 'stopped_by_refund_id', 'stopped_by_outside_event_id', 'withheld_at', 'released_at',
   'businesses(name, country_code)',
 ].join(', ');
 
@@ -59,6 +61,21 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to fetch payouts' }, { status: 500 });
   }
 
+  // "Replaces a stopped payout" (W15): a payout made for the same shop, currency
+  // and dates as a payout a refund stopped (the rebuild keeps the dates).
+  const stoppedKeys = new Set<string>();
+  const pageBusinesses = [...new Set((data || []).map((p: any) => p.business_id as string))];
+  if (pageBusinesses.length > 0) {
+    const { data: stopped, error: stoppedError } = await service.from('business_payouts')
+      .select('business_id, currency, period_start, period_end')
+      .in('business_id', pageBusinesses)
+      .or('stopped_by_refund_id.not.is.null,stopped_by_outside_event_id.not.is.null');
+    if (stoppedError) {
+      return NextResponse.json({ error: 'Failed to fetch payouts' }, { status: 500 });
+    }
+    for (const r of stopped || []) stoppedKeys.add(`${r.business_id}|${r.currency}|${r.period_start}|${r.period_end}`);
+  }
+
   // Shape response with business name/country
   const payouts = (data || []).map((p: any) => {
     const biz = p.businesses as { name: string; country_code: string | null } | null;
@@ -87,6 +104,12 @@ export async function GET(request: NextRequest) {
       notes: p.notes,
       created_at: p.created_at,
       updated_at: p.updated_at,
+      hold_reason: p.hold_reason ?? null,
+      stopped: !!(p.stopped_by_refund_id || p.stopped_by_outside_event_id),
+      replaces_stopped: !(p.stopped_by_refund_id || p.stopped_by_outside_event_id)
+        && stoppedKeys.has(`${p.business_id}|${p.currency}|${p.period_start}|${p.period_end}`),
+      withheld_at: p.withheld_at ?? null,
+      released_at: p.released_at ?? null,
     };
   });
 

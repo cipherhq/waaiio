@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/supabase';
 import { useAdminSession } from '@/components/AdminLayout';
 import { SortableTh } from '@/components/SortableTh';
 import { useTableSort } from '@/lib/tableSort';
+import { adminApiGet } from '@/lib/adminApi';
 
 interface Payment {
   id: string;
@@ -74,6 +75,29 @@ export default function Finance() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [countryFilter, setCountryFilter] = useState<string>('all');
+  // N10: what Waaiio owes shops now, from the one sum, not filtered by date or country.
+  const [owedNow, setOwedNow] = useState<Record<string, number> | null>(null);
+  const [owedNowError, setOwedNowError] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await adminApiGet('/api/admin/payouts/owed-summary');
+        const body = res.ok ? await res.json() : null;
+        if (cancelled) return;
+        if (!body || typeof body.currencies !== 'object' || body.currencies === null) { setOwedNowError(true); return; }
+        const byCurrency: Record<string, number> = {};
+        for (const [currency, v] of Object.entries(body.currencies as Record<string, { owed_now?: number }>)) {
+          byCurrency[currency] = Number(v?.owed_now ?? 0);
+        }
+        setOwedNow(byCurrency);
+      } catch {
+        if (!cancelled) setOwedNowError(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,13 +231,6 @@ export default function Finance() {
       }
     }
 
-    // Payout amounts by the payout's own currency
-    const payoutsOwedByCurrency: Record<string, number> = {};
-    for (const p of filteredPayouts.filter(p => ['pending', 'approved'].includes(p.status))) {
-      const cur = getPayoutCurrency(p);
-      payoutsOwedByCurrency[cur] = (payoutsOwedByCurrency[cur] || 0) + Number(p.net_amount || 0);
-    }
-
     const paidOutByCurrency: Record<string, number> = {};
     for (const p of filteredPayouts.filter(p => p.status === 'paid')) {
       const cur = getPayoutCurrency(p);
@@ -260,7 +277,6 @@ export default function Finance() {
       platformFeesByCurrency,
       directTransferFeesByCurrency,
       gatewayFeesByCurrency,
-      payoutsOwedByCurrency,
       paidOutByCurrency,
       outstandingByCurrency,
       paymentBuckets,
@@ -447,7 +463,8 @@ export default function Finance() {
           <MetricCard label="Platform Fees Earned" value={formatMultiCurrency(metrics.platformFeesByCurrency)} color="green" />
           <MetricCard label="Fees on merchant-held payments (not deducted from payouts)" value={formatMultiCurrency(metrics.directTransferFeesByCurrency)} color="indigo" />
           <MetricCard label="Gateway Revenue" value={formatMultiCurrency(metrics.gatewayFeesByCurrency)} color="blue" />
-          <MetricCard label="Payouts Owed" value={formatMultiCurrency(metrics.payoutsOwedByCurrency)} color="yellow" />
+          {/* N10 (approved words): owed now from the one sum, not filtered by date */}
+          <MetricCard label="Owed now (not filtered by date)" value={owedNowError || owedNow === null ? '—' : formatMultiCurrency(owedNow)} color="yellow" />
           <MetricCard label="Paid Out" value={formatMultiCurrency(metrics.paidOutByCurrency)} color="green" />
           <MetricCard label="Outstanding Liability" value={formatMultiCurrency(metrics.outstandingByCurrency)} color="red" />
         </div>

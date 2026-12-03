@@ -40,10 +40,10 @@ async function generate() {
 
 it('shows partial failure counts and returned attention IDs for HTTP207', async () => {
   m.status = 207; m.result = { created: 1, held: 1, failed: 2, skipped: 3,
-    error: 'Payout generation completed with failures', needs_attention: ['payout-review-id'],
+    error: 'Payout generation completed with failures', needs_attention: [{ business_id: 'shop-1', currency: 'NGN', reason: 'below_minimum' }],
     period: { start: '2026-10-01', end: '2026-10-07' } };
   const message = await generate();
-  for (const text of ['completed with failures', 'Created: 1', 'Held: 1', 'Failed: 2', 'Skipped: 3', 'Needs review (payout IDs): payout-review-id', '2026-10-01 to 2026-10-07']) expect(message).toContain(text);
+  for (const text of ['completed with failures', 'Created: 1', 'Held: 1', 'Failed: 2', 'Skipped: 3', 'Payouts not made this week: 1', '2026-10-01 to 2026-10-07']) expect(message).toContain(text);
   expect(message).not.toContain('business(es)');
 });
 it('preserves ordinary successful generation feedback', async () => {

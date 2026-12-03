@@ -58,7 +58,7 @@ it('requires fresh preparation after failed MFA and uses rotated session only af
 
 it.each([
   [200, { created: 2, held: 0, skipped: 0, failed: 0 }, 'Created: 2'],
-  [207, { created: 1, held: 1, failed: 2, skipped: 3, error: 'Payout generation completed with failures', needs_attention: ['fixture-id'] }, 'Needs review (payout IDs): fixture-id'],
+  [207, { created: 1, held: 1, failed: 2, skipped: 3, error: 'Payout generation completed with failures', needs_attention: [{ business_id: 'shop-1', currency: 'NGN', reason: 'week_exists' }] }, 'Payouts not made this week: 1'],
   [200, { created: 0, held: 0, skipped: 1, failed: 0, message: 'No eligible payouts for this period' }, 'No eligible payouts for this period'],
   [500, { error: 'Failed to generate payouts' }, 'Failed to generate payouts'],
 ] as const)('shows fixture response %s after the real hook completes', async (status, result, message) => {

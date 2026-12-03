@@ -407,7 +407,8 @@ describe('Admin UI — step-up MFA wired to all payout mutations', () => {
   it('Payouts.tsx handleReject sends stepUpId in request body', () => {
     // Find the reject section and verify stepUpId is in the JSON.stringify
     const rejectSection = payoutsUI.slice(payoutsUI.indexOf('handleReject'));
-    expect(rejectSection).toContain("reason: rejectReason, stepUpId");
+    // Refund fix PR 5c: the N15 choice is sent with the reason.
+    expect(rejectSection).toContain("reason: rejectReason, withhold, stepUpId");
   });
 
   it('Payouts.tsx handleReject uses payout_reject step-up action', () => {

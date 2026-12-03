@@ -8,6 +8,8 @@ type Result = { data: Row[] | null; error: unknown; count?: number };
 const f = vi.hoisted(() => ({
   token: 'synthetic-token' as string | null, role: 'admin',
   payments: [] as Row[], fees: [] as Row[], payouts: [] as Row[],
+  // Refund fix PR 5c: owed now from the one sum (admin figures route) and open payouts.
+  owedNow: 152 as number | null, openPayouts: [] as Row[],
   failTable: '', financialWait: null as Promise<Result> | null,
   fetch: vi.fn(), queries: [] as Array<{ table: string; columns: string; filters: Array<[string, unknown]> }>,
   stepUp: vi.fn(),
@@ -34,7 +36,8 @@ vi.mock('@/lib/supabase', () => {
       let rows: Row[] = table === 'businesses'
         ? [business('synthetic-a', 'Alpha Shop'), business('synthetic-b', 'Beta Shop')]
         : table === 'payments' ? f.payments : table === 'platform_fees' ? f.fees
-          : table === 'business_payouts' && query.columns === 'net_amount, status' ? f.payouts : [];
+          : table === 'business_payouts' && query.columns === 'net_amount, status' ? f.payouts
+            : table === 'business_payouts' && query.columns === 'net_amount, currency' ? f.openPayouts : [];
       if (statuses) rows = rows.filter(row => statuses!.includes(row.status));
       if (unrefunded) rows = rows.filter(row => row.refunded_at == null);
       return { data: rows, error: null, count: 0 };
@@ -60,9 +63,9 @@ vi.mock('@/lib/auditLog', () => ({ logAudit: vi.fn() }));
 // Keep the independent owner-email read out of the capability request queue.
 vi.mock('@/lib/adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/adminApi')>(),
-  adminApiGet: async (path: string) => new Response(JSON.stringify({
-    businessId: path.split('/')[4], ownerEmail: null,
-  }), { status: 200 }),
+  adminApiGet: async (path: string) => path.startsWith('/api/admin/payouts/figures')
+    ? new Response(JSON.stringify(f.owedNow === null ? { figures: { refused: 'old_records' } } : { figures: { owed_now: f.owedNow } }), { status: 200 })
+    : new Response(JSON.stringify({ businessId: path.split('/')[4], ownerEmail: null }), { status: 200 }),
 }));
 vi.mock('@/lib/verification', () => ({ getCurrencyCode: () => 'NGN' }));
 vi.mock('@/lib/formatters', () => ({
@@ -100,6 +103,7 @@ beforeEach(() => {
   f.fees = [{ fee_total: 10, gateway_fee: 3, refunded_at: null }, { fee_total: 0, gateway_fee: 7, refunded_at: 'date' }];
   f.payouts = [{ status: 'paid', net_amount: 40 }, { status: 'processing', net_amount: 30 }, { status: 'pending', net_amount: 999 }];
   f.queries.length = 0; f.fetch.mockReset(); f.stepUp.mockReset();
+  f.owedNow = 152; f.openPayouts = [{ status: 'pending', net_amount: 999, currency: 'NGN' }, { status: 'held', net_amount: 1, currency: 'USD' }];
   f.fetch.mockImplementation(async () => stateResponse());
   vi.stubGlobal('fetch', f.fetch);
   vi.stubGlobal('alert', vi.fn());
@@ -107,43 +111,48 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('actual Businesses financial summary', () => {
-  it('deducts refunds once, both retained fees, and separate paid/processing payouts', async () => {
+  it('shows the collection cards, and owed now from the one sum with what waits in payouts (r7 §6), not a browser sum', async () => {
     render(<Businesses />); await open();
-    await screen.findByText('Accounting remainder: M 197');
+    await screen.findByText('Owed now: M 152');
     expect(card('Collections')).toHaveTextContent('M 350');
     expect(card('Refunds')).toHaveTextContent('M 70');
     expect(card('Platform Fees')).toHaveTextContent('M 10');
     expect(card('Gateway Fees')).toHaveTextContent('M 3');
     expect(card('Paid payouts')).toHaveTextContent('M 40');
-    expect(screen.getByText('Net retained: M 267')).toBeInTheDocument();
+    // Open payouts in the home currency only.
+    expect(screen.getByText('Waiting in payouts: M 999')).toBeInTheDocument();
     expect(screen.getByText('Processing reservations: M 30')).toBeInTheDocument();
-    expect(screen.getByText(/not the available-to-withdraw balance/)).toBeInTheDocument();
+    expect(screen.queryByText(/Net retained|Accounting remainder|not the available-to-withdraw balance/)).not.toBeInTheDocument();
     expect(f.queries.filter(q => q.table === 'payments')).toHaveLength(1);
     expect(f.queries.find(q => q.table === 'payments')?.filters).toContainEqual(['status', ['success', 'refunded']]);
   });
-  it('fully refunded-only collections yield zero retained, not a negative double refund', async () => {
-    f.payments = [{ status: 'refunded', amount: 50, refund_amount: 50 }]; f.fees = []; f.payouts = [];
-    render(<Businesses />); await open(); await screen.findByText('Net retained: M 0');
-    expect(screen.getByText('Accounting remainder: M 0')).toBeInTheDocument();
+  it('owed now is whatever the one sum says, never worked out from the collection rows', async () => {
+    f.payments = [{ status: 'refunded', amount: 50, refund_amount: 50 }]; f.fees = []; f.payouts = []; f.owedNow = 0; f.openPayouts = [];
+    render(<Businesses />); await open(); await screen.findByText('Owed now: M 0');
+    expect(screen.getByText('Waiting in payouts: M 0')).toBeInTheDocument();
+  });
+  it('refused figures show a dash, never an invented amount', async () => {
+    f.owedNow = null;
+    render(<Businesses />); await open(); await screen.findByText('Owed now: —');
   });
   it('renders legitimate empty results', async () => {
-    f.payments = []; f.fees = []; f.payouts = [];
-    render(<Businesses />); await open(); await screen.findByText('Accounting remainder: M 0');
+    f.payments = []; f.fees = []; f.payouts = []; f.owedNow = 0; f.openPayouts = [];
+    render(<Businesses />); await open(); await screen.findByText('Owed now: M 0');
   });
   it.each(['payments', 'platform_fees', 'business_payouts', 'bookings'])('does not show false zero on %s read failure', async table => {
     f.failTable = table; render(<Businesses />); await open();
     await screen.findByText(/Financial summary could not be loaded/);
-    expect(screen.queryByText(/^Accounting remainder: M/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Owed now: /)).not.toBeInTheDocument();
     f.failTable = ''; await userEvent.click(screen.getByRole('button', { name: 'Retry financial summary' }));
-    await screen.findByText('Accounting remainder: M 197');
+    await screen.findByText('Owed now: M 152');
   });
   it('ignores a delayed financial response after switching businesses', async () => {
     const pending = deferred<Result>(); f.financialWait = pending.promise;
     render(<Businesses />); await open(); await screen.findByText('Loading financial summary…');
     await userEvent.click(screen.getByRole('button', { name: 'Close' })); await open('Beta Shop');
-    await screen.findByText('Accounting remainder: M 197');
+    await screen.findByText('Owed now: M 152');
     await act(async () => pending.resolve({ data: [{ amount: 9999, refund_amount: 0 }], error: null }));
-    expect(screen.getByText('Accounting remainder: M 197')).toBeInTheDocument();
+    expect(screen.getByText('Owed now: M 152')).toBeInTheDocument();
     expect(screen.queryByText('M 9999')).not.toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
+import { btrimSpaces, payoutMarks, w17Reason } from '@/lib/payoutWords';
 
 interface PayoutFlag {
   type: string;
@@ -39,7 +40,16 @@ interface PayoutRecord {
   paid_at: string | null;
   notes: string | null;
   created_at: string;
+  // Refund fix PR 5c: marks (W15) and withheld money (N17).
+  hold_reason?: string | null;
+  stopped?: boolean;
+  replaces_stopped?: boolean;
+  withheld_at?: string | null;
+  released_at?: string | null;
 }
+
+interface AttentionEntry { business_id: string | null; currency: string | null; reason: string }
+interface SplitShop { business_id: string; name: string; currency: string | null; owed_now?: number; debt?: number; refused?: string }
 
 const statusStyles: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-700',
@@ -49,6 +59,7 @@ const statusStyles: Record<string, string> = {
   paid: 'bg-green-100 text-green-700',
   failed: 'bg-red-100 text-red-700',
   rejected: 'bg-red-100 text-red-700',
+  review_required: 'bg-amber-100 text-amber-700',
 };
 
 const FLAG_SEVERITY_STYLES: Record<string, string> = {
@@ -84,6 +95,8 @@ export default function Payouts() {
   const [rejectTarget, setRejectTarget] = useState<PayoutRecord | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  // N15: "Pay in a later payout once fixed" (false) or "Withhold until an admin releases it (fraud)" (true).
+  const [rejectWithhold, setRejectWithhold] = useState<boolean | null>(null);
 
   // Confirm Settlement modal state (manual_bank two-step)
   const [confirmTarget, setConfirmTarget] = useState<PayoutRecord | null>(null);
@@ -91,6 +104,17 @@ export default function Payouts() {
   const [confirmAcknowledged, setConfirmAcknowledged] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  // W16 (B9): confirm refused because a refund changed what the shop is owed.
+  const [changedOwedNow, setChangedOwedNow] = useState<number | null>(null);
+  const [answer, setAnswer] = useState<'sent' | 'not_sent' | null>(null);
+  const [answerText, setAnswerText] = useState('');
+  const [answerAck, setAnswerAck] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // W17 list from Generate and the N18 split list.
+  const [attention, setAttention] = useState<AttentionEntry[]>([]);
+  const [attentionNames, setAttentionNames] = useState<Record<string, string>>({});
+  const [splitShops, setSplitShops] = useState<SplitShop[]>([]);
 
   // Payout account details for approve modal
   const [approveAccountInfo, setApproveAccountInfo] = useState<{
@@ -145,6 +169,15 @@ export default function Payouts() {
       } while (currentPage <= totalPages);
 
       setPayouts(allPayouts);
+
+      // N18: split shops with a balance of Waaiio-held money.
+      const splitRes = await fetch(`${apiUrl}/api/admin/payouts/split-balances`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      }).catch(() => null);
+      if (splitRes && splitRes.ok) {
+        const splitData = await splitRes.json().catch(() => ({}));
+        setSplitShops(Array.isArray(splitData.shops) ? splitData.shops : []);
+      }
     } catch (error) {
       console.warn('Failed to load payouts:', error);
       setLoadError('Failed to load payouts. Please check your connection and try again.');
@@ -278,7 +311,8 @@ export default function Payouts() {
 
   // Reject payout via API route — gated by step-up MFA
   async function handleReject() {
-    if (!rejectTarget || !rejectReason) return;
+    if (!rejectTarget || !rejectReason || rejectWithhold === null) return;
+    const withhold = rejectWithhold;
     setRejecting(true);
 
     try {
@@ -297,7 +331,7 @@ export default function Payouts() {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({ reason: rejectReason, stepUpId }),
+          body: JSON.stringify({ reason: rejectReason, withhold, stepUpId }),
         });
 
         const data = await res.json();
@@ -312,6 +346,7 @@ export default function Payouts() {
 
         setRejectTarget(null);
         setRejectReason('');
+        setRejectWithhold(null);
         await loadData();
       };
 
@@ -319,7 +354,8 @@ export default function Payouts() {
       await stepUp.execute({
         actionType: 'payout_reject',
         targetId: rejectTarget.id,
-        params: { reason: rejectReason },
+        // Bound to the choice, so a grant for "pay later" cannot withhold.
+        params: { reason: rejectReason, withhold },
         description: `Reject payout for ${rejectTarget.business_name} — ${formatMoney(rejectTarget.net_amount, rejectTarget.country_code, rejectTarget.currency)}`,
         onAuthorized,
       });
@@ -363,7 +399,20 @@ export default function Payouts() {
 
         const data = await res.json();
         if (!res.ok) {
-          if (res.status === 409) {
+          if (res.status === 409 && data.code === 'confirm_refused_owed_now') {
+            // W16: a refund changed what the shop is owed; ask whether the transfer was sent.
+            const figuresRes = await fetch(`${apiUrl}/api/admin/payouts/figures?businessId=${confirmTarget.business_id}&currency=${confirmTarget.currency}&payoutId=${confirmTarget.id}`, {
+              headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            const figuresData = await figuresRes.json().catch(() => ({}));
+            const owed = Number(figuresData?.figures?.owed_now_without_payout);
+            if (!figuresRes.ok || !Number.isFinite(owed)) {
+              setConfirmError(data.error || 'Failed to confirm settlement');
+              return;
+            }
+            setChangedOwedNow(owed);
+            setAnswer(null); setAnswerText(''); setAnswerAck(false);
+          } else if (res.status === 409 && !data.code) {
             setConfirmError('This payout has already been confirmed or its status changed. Please refresh.');
           } else {
             setConfirmError(data.error || 'Failed to confirm settlement');
@@ -393,6 +442,103 @@ export default function Payouts() {
     } finally {
       setConfirming(false);
     }
+  }
+
+  function closeConfirm() {
+    setConfirmTarget(null); setConfirmError(null);
+    setChangedOwedNow(null); setAnswer(null); setAnswerText(''); setAnswerAck(false);
+  }
+
+  // W16 answers (B9): "I already sent it" / "I have not sent it". Each needs a fresh
+  // step-up, consumed by the database function, bound to these exact keys.
+  async function handleAnswer() {
+    if (!confirmTarget || !answer || !answerText.trim() || !answerAck) return;
+    const target = confirmTarget;
+    const text = btrimSpaces(answerText);
+    setConfirming(true);
+    setConfirmError(null);
+    try {
+      const onAuthorized = async (stepUpId: string) => {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (!accessToken) { setConfirmError('Session expired — please re-login'); return; }
+        const apiUrl = import.meta.env.VITE_API_URL || '';
+        const res = await fetch(`${apiUrl}/api/admin/payouts/${target.id}/${answer === 'sent' ? 'record-sent' : 'cancel-unsent'}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify(answer === 'sent'
+            ? { reference: text, attestation: true, stepUpId }
+            : { reason: text, attestation: true, stepUpId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { setConfirmError(data.error || 'Failed to record the answer'); return; }
+        if (answer === 'sent' && Number(data.shortfall) > 0) {
+          // N6
+          setNotice(`Recorded as paid. ${formatMoney(Number(data.shortfall), target.country_code, target.currency)} will come out of this shop's next payouts.`);
+        }
+        closeConfirm();
+        await loadData();
+      };
+      stepUpCallbackRef.current = onAuthorized;
+      await stepUp.execute({
+        actionType: answer === 'sent' ? 'payout_record_sent' : 'payout_cancel_unsent',
+        targetId: target.id,
+        params: answer === 'sent' ? { attestation: true, reference: text } : { attestation: true, reason: text },
+        description: `${answer === 'sent' ? 'I already sent it' : 'I have not sent it'}: ${target.business_name} — ${formatMoney(target.net_amount, target.country_code, target.currency)}`,
+        onAuthorized,
+      });
+    } catch (error) {
+      console.error('Answer error:', error);
+      setConfirmError('Failed to record the answer');
+      stepUp.reset();
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  // N17: release withheld money (fresh step-up bound to the amount).
+  async function handleRelease(p: PayoutRecord) {
+    if (!confirm("This money will go into the shop's next payout, held for a check.")) return;
+    try {
+      const onAuthorized = async (stepUpId: string) => {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        if (!accessToken) { alert('Session expired — please re-login'); return; }
+        const apiUrl = import.meta.env.VITE_API_URL || '';
+        const res = await fetch(`${apiUrl}/api/admin/payouts/${p.id}/release-withheld`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+          body: JSON.stringify({ stepUpId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { alert(data.error || 'Failed to release the withheld money'); return; }
+        await loadData();
+      };
+      stepUpCallbackRef.current = onAuthorized;
+      await stepUp.execute({
+        actionType: 'payout_release_withheld',
+        targetId: p.id,
+        params: { amount: Number(p.net_amount).toFixed(2) },
+        description: `Release withheld money for ${p.business_name} — ${formatMoney(p.net_amount, p.country_code, p.currency)}`,
+        onAuthorized,
+      });
+    } catch (error) {
+      console.error('Release error:', error);
+      alert('Failed to release the withheld money');
+      stepUp.reset();
+    }
+  }
+
+  // Shop names for the W17 list: from the payouts loaded, else read once.
+  async function nameShops(entries: AttentionEntry[]) {
+    const names: Record<string, string> = {};
+    for (const p of payouts) if (p.business_name) names[p.business_id] = p.business_name;
+    const missing = [...new Set(entries.map(e => e.business_id).filter((id): id is string => !!id && !names[id]))];
+    if (missing.length > 0) {
+      const { data } = await adminDb.from('businesses').select('id, name').in('id', missing);
+      for (const b of (data || []) as { id: string; name: string }[]) names[b.id] = b.name;
+    }
+    setAttentionNames(names);
   }
 
   // Generate weekly payouts via API route (SEC-005: requires step-up)
@@ -432,7 +578,7 @@ export default function Payouts() {
           data.failed ? `Failed: ${data.failed} payout(s)` : null,
           data.skipped ? `Skipped: ${data.skipped}` : null,
           Array.isArray(data.needs_attention) && data.needs_attention.length > 0
-            ? `Needs review (payout IDs): ${data.needs_attention.join(', ')}` : null,
+            ? `Payouts not made this week: ${data.needs_attention.length}` : null,
           data.period ? `Period: ${data.period.start} to ${data.period.end}` : null,
           // #796: businesses in different local weeks return `periods` instead of `period`
           Array.isArray(data.periods) && data.periods.length > 0
@@ -440,6 +586,11 @@ export default function Payouts() {
         ].filter(Boolean).join('\n');
         alert(msg);
 
+        const listed: AttentionEntry[] = Array.isArray(data.needs_attention)
+          ? data.needs_attention.filter((e: unknown): e is AttentionEntry => !!e && typeof e === 'object' && typeof (e as AttentionEntry).reason === 'string')
+          : [];
+        setAttention(listed);
+        await nameShops(listed);
         await loadData();
       };
 
@@ -534,6 +685,41 @@ export default function Payouts() {
         </div>
       )}
 
+      {notice && (
+        <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800" data-testid="payout-notice">
+          {notice}
+          <button onClick={() => setNotice(null)} className="ml-3 text-xs underline">Dismiss</button>
+        </div>
+      )}
+
+      {/* W17 / N7: shops that got no payout from the last Generate, with the reason */}
+      {attention.length > 0 && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="payouts-not-made">
+          <p className="font-semibold">Payouts not made this week:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {attention.map((e, i) => (
+              <li key={i}>{(e.business_id && attentionNames[e.business_id]) || e.business_id || '—'}, {w17Reason(e.reason)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* N18: split shops with a balance of Waaiio-held money */}
+      {splitShops.some(s => !s.refused && ((s.debt ?? 0) > 0 || (s.owed_now ?? 0) > 0)) && (
+        <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900" data-testid="split-shops">
+          <p className="font-semibold">Shops on split payments with a balance:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {splitShops.filter(s => !s.refused && ((s.debt ?? 0) > 0 || (s.owed_now ?? 0) > 0)).map((s, i) => (
+              <li key={i}>
+                {s.name}, {(s.debt ?? 0) > 0
+                  ? `owes ${formatMoney(s.debt ?? 0, undefined, s.currency)}`
+                  : `is owed ${formatMoney(s.owed_now ?? 0, undefined, s.currency)}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="mt-6 flex gap-1 rounded-lg bg-gray-100 p-1 w-fit">
         <button
@@ -620,7 +806,7 @@ export default function Payouts() {
                 <SortableTh {...sortProps('net')} className="px-4 py-3 text-right font-medium text-gray-500">Net</SortableTh>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
                 {tab === 'review' && <th className="px-4 py-3 text-left font-medium text-gray-500">Flags</th>}
-                {(tab === 'pending' || tab === 'review') && <th className="px-4 py-3 text-right font-medium text-gray-500">Actions</th>}
+                {(tab === 'pending' || tab === 'review' || (tab === 'history' && isAdmin)) && <th className="px-4 py-3 text-right font-medium text-gray-500">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
@@ -641,6 +827,14 @@ export default function Payouts() {
                       )}
                       {p.status}
                     </span>
+                    {/* W15 marks, on every tab */}
+                    {payoutMarks(p).length > 0 && (
+                      <div className="mt-1 flex flex-wrap gap-1" data-testid="payout-marks">
+                        {payoutMarks(p).map(m => (
+                          <span key={m} className="inline-flex items-center rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-xs text-gray-600">{m}</span>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   {tab === 'review' && (
                     <td className="px-4 py-3">
@@ -685,6 +879,18 @@ export default function Payouts() {
                           Reject
                         </button>
                       </div>
+                    </td>
+                  )}
+                  {tab === 'history' && isAdmin && (
+                    <td className="px-4 py-3 text-right">
+                      {p.status === 'rejected' && p.withheld_at && !p.released_at && (
+                        <button
+                          onClick={() => handleRelease(p)}
+                          className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-200"
+                        >
+                          Release withheld money
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
@@ -812,16 +1018,28 @@ export default function Payouts() {
               />
             </div>
 
+            {/* N15 */}
+            <fieldset className="mt-4 space-y-2" data-testid="reject-choice">
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="radio" name="reject-choice" checked={rejectWithhold === false} onChange={() => setRejectWithhold(false)} />
+                Pay in a later payout once fixed
+              </label>
+              <label className="flex items-center gap-2 text-sm text-gray-700">
+                <input type="radio" name="reject-choice" checked={rejectWithhold === true} onChange={() => setRejectWithhold(true)} />
+                Withhold until an admin releases it (fraud)
+              </label>
+            </fieldset>
+
             <div className="mt-6 flex gap-3">
               <button
                 onClick={handleReject}
-                disabled={rejecting || !rejectReason}
+                disabled={rejecting || !rejectReason || rejectWithhold === null}
                 className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-red-700 disabled:opacity-50"
               >
                 {rejecting ? 'Rejecting...' : 'Reject Payout'}
               </button>
               <button
-                onClick={() => setRejectTarget(null)}
+                onClick={() => { setRejectTarget(null); setRejectWithhold(null); }}
                 className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
               >
                 Cancel
@@ -846,6 +1064,8 @@ export default function Payouts() {
               </div>
             )}
 
+            {changedOwedNow === null ? (
+            <>
             <div className="mt-4 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700">
@@ -885,12 +1105,59 @@ export default function Payouts() {
                 {confirming ? 'Confirming...' : 'Confirm Settlement'}
               </button>
               <button
-                onClick={() => { setConfirmTarget(null); setConfirmError(null); }}
+                onClick={closeConfirm}
                 className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
               >
                 Cancel
               </button>
             </div>
+            </>
+            ) : (
+              <div data-testid="w16">
+                {/* W16 (approved words) */}
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  A refund changed this payout. Owed now: {formatMoney(changedOwedNow, confirmTarget.country_code, confirmTarget.currency)}. Have you already sent {formatMoney(confirmTarget.net_amount, confirmTarget.country_code, confirmTarget.currency)}?
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <button onClick={() => { setAnswer('sent'); setAnswerText(''); setAnswerAck(false); }}
+                    className={`flex-1 rounded-xl border px-3 py-2 text-sm font-medium ${answer === 'sent' ? 'border-purple-600 bg-purple-50 text-purple-800' : 'border-gray-300 text-gray-700'}`}>
+                    I already sent it
+                  </button>
+                  <button onClick={() => { setAnswer('not_sent'); setAnswerText(''); setAnswerAck(false); }}
+                    className={`flex-1 rounded-xl border px-3 py-2 text-sm font-medium ${answer === 'not_sent' ? 'border-purple-600 bg-purple-50 text-purple-800' : 'border-gray-300 text-gray-700'}`}>
+                    I have not sent it
+                  </button>
+                </div>
+                {answer && (
+                  <div className="mt-4 space-y-3">
+                    {/* N5 (approved words) */}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">{answer === 'sent' ? 'Transfer reference' : 'Reason'}</label>
+                      <input type="text" value={answerText} onChange={e => setAnswerText(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:border-brand focus:outline-none" />
+                    </div>
+                    <label className="flex items-start gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                      <input type="checkbox" checked={answerAck} onChange={e => setAnswerAck(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300" />
+                      <span className="text-sm text-gray-700">
+                        {answer === 'sent' ? 'I confirm this bank transfer has been sent.' : 'I confirm this money has not been sent and will not be sent.'}
+                      </span>
+                    </label>
+                  </div>
+                )}
+                <div className="mt-6 flex gap-3">
+                  {answer && (
+                    <button onClick={handleAnswer} disabled={confirming || !answerText.trim() || !answerAck}
+                      className="flex-1 rounded-xl bg-purple-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-purple-700 disabled:opacity-50">
+                      {answer === 'not_sent' ? 'I have not sent it' : 'I already sent it'}
+                    </button>
+                  )}
+                  <button onClick={closeConfirm}
+                    className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
