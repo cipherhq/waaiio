@@ -23,4 +23,16 @@ describe('RefundModal', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
   });
+
+  it('F54: the default and "Full Refund" are the exact amount left, in whole cents (no float tail)', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    // 50.30 paid, 20.10 refunded: 30.20 left (a float difference would be 30.199999999999996).
+    render(<RefundModal open onClose={() => {}} paymentId="p" paymentAmount={50.3} existingRefundAmount={20.1} currency="USD"
+      businessId="b" isDirectSplit={false} countryCode="US" onSuccess={() => {}} />);
+    const input = screen.getByRole('spinbutton') as HTMLInputElement;
+    expect(input.value).toBe('30.2');
+    fireEvent.change(input, { target: { value: '1' } });
+    fireEvent.click(screen.getByText('Full Refund'));
+    expect(input.value).toBe('30.2');
+  });
 });

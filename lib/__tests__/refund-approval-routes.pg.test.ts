@@ -64,6 +64,9 @@ beforeAll(async () => {
   await pool.query(`ALTER TABLE auth.users DISABLE TRIGGER ALL; INSERT INTO auth.users (id) VALUES ('${ADMIN}') ON CONFLICT DO NOTHING;
     ALTER TABLE auth.users ENABLE TRIGGER ALL;
     INSERT INTO public.profiles (id, email) VALUES ('${ADMIN}', 'admin-pr5@test.local') ON CONFLICT DO NOTHING;`);
+  // Payouts were switched on before these refunds (M581: the platform payouts_on mark is the switch-on time).
+  await pool.query(`INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at)
+    VALUES ('payouts_on', now() - interval '1 day', now() - interval '1 day') ON CONFLICT DO NOTHING`);
 });
 afterAll(async () => { vi.unstubAllGlobals(); await pool.end(); });
 afterEach(() => { vi.useRealTimers(); s.mails.length = 0; s.audits.length = 0; h.provider = {}; });

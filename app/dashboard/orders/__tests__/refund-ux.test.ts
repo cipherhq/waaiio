@@ -844,12 +844,14 @@ describe('refund-handler: 6-state truth-contract', () => {
   // --- Behavioral state-accuracy assertions ---
 
   it('provider pending with no queryRefundStatus -> state: provider_pending (not failed)', () => {
-    // The return for "Gateway does not support refund status query" must use provider_pending
-    expect(REFUND_HANDLER).toContain("errorMessage: 'Gateway does not support refund status query', state: 'provider_pending'");
+    // The return for "Gateway does not support refund status query" keeps the refund's own state
+    // (provider_pending, or provider_ambiguous for the hourly job's read; refund fix PR 7a), never failed.
+    expect(REFUND_HANDLER).toContain("errorMessage: 'Gateway does not support refund status query', state: unchangedState");
+    expect(REFUND_HANDLER).toContain("const unchangedState: RefundState = ambiguous ? 'provider_ambiguous' : 'provider_pending';");
   });
 
   it('provider pending with credential failure -> state: provider_pending (not failed)', () => {
-    expect(REFUND_HANDLER).toContain("errorMessage: 'Payment credential not found for reconciliation', state: 'provider_pending'");
+    expect(REFUND_HANDLER).toContain("errorMessage: 'Payment credential not found for reconciliation', state: unchangedState");
   });
 
   it('dispatch claim loser -> reads durable state via readDurableRefundState', () => {

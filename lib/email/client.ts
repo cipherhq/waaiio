@@ -15,12 +15,18 @@ interface SendEmailOptions {
   replyTo?: string;
   /** Disable application retries for durably claimed delivery attempts. */
   noRetry?: boolean;
+  /**
+   * Resend's Idempotency-Key: an email with this key already sent in the last 24
+   * hours is not sent again. A 409 invalid_idempotent_request means one was sent
+   * under this very key (callers make the key per attempt): reported as already sent.
+   */
+  idempotencyKey?: string;
 }
 
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 500;
 
-export async function sendEmail({ to, subject, html, from, replyTo, noRetry = false }: SendEmailOptions) {
+export async function sendEmail({ to, subject, html, from, replyTo, noRetry = false, idempotencyKey }: SendEmailOptions) {
   if (!resend) {
     logger.debug(`[EMAIL-DEV] To: ${to} | Subject: ${subject}`);
     return { success: true, dev: true };
@@ -37,10 +43,13 @@ export async function sendEmail({ to, subject, html, from, replyTo, noRetry = fa
         subject,
         html,
         ...(replyTo ? { reply_to: replyTo } : {}),
-      });
+      }, idempotencyKey ? { idempotencyKey } : undefined);
 
       if (error) {
         lastError = error;
+        if (idempotencyKey && (error as { name?: string }).name === 'invalid_idempotent_request') {
+          return { success: true, alreadySent: true };
+        }
         // Don't retry on 4xx client errors (bad request, unauthorized, etc.)
         const status = (error as { statusCode?: number }).statusCode;
         if (status && status >= 400 && status < 500) {

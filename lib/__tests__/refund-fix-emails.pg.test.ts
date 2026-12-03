@@ -100,10 +100,19 @@ async function generate() {
 }
 const open = async (biz: string) => q(`SELECT id, net_amount FROM public.business_payouts WHERE business_id = $1 AND status IN ('pending', 'held', 'approved') ORDER BY created_at, id`, [biz]);
 
-/** The switch-on run is once ever: each test starts before it has run. */
-const resetSwitchOnRun = () => q(`DELETE FROM public.payout_email_marks WHERE kind = 'switch_on_run'`);
+/**
+ * The switch-on time (M581: the platform payouts_on mark) and the switch-on run are
+ * once ever: each test starts before payouts were switched on and before the run.
+ */
+const resetSwitchOnRun = () => q(`DELETE FROM public.payout_email_marks WHERE kind IN ('switch_on_run', 'payouts_on')`);
 /** Payouts switched on a minute ago (the switch-on run has happened). */
-const switchedOn = async () => { await resetSwitchOnRun(); await q(`INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at) VALUES ('switch_on_run', now() - interval '1 minute', now())`); };
+const switchedOn = async () => {
+  await resetSwitchOnRun();
+  await q(`INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at) VALUES ('payouts_on', now() - interval '1 minute', now() - interval '1 minute'),
+    ('switch_on_run', now() - interval '1 minute', now())`);
+};
+/** Payouts switched on a minute ago; the switch-on run has not happened yet. */
+const payoutsOnSince = () => q(`INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at) VALUES ('payouts_on', now() - interval '1 minute', now() - interval '1 minute')`);
 const runMarks = () => q(`SELECT claimed_at IS NOT NULL AS claimed, sent_at IS NOT NULL AS finished FROM public.payout_email_marks WHERE kind = 'switch_on_run'`);
 
 const N32 = 'A refund of NGN 100,000 was made before we paid you for that sale. Your payment provider keeps its fee of NGN 1,600, which will come out of your next payouts.';
@@ -231,7 +240,8 @@ describe('M580 switch-on (F62, B30)', () => {
     process.env.ENABLE_PAYOUTS = 'true';
     expect(await sendSwitchOnEmails(h.service)).toMatchObject({ ran: true });
     expect(subjects(w)).toEqual([N32]);
-    expect((await marks(w.biz)).map(m => [m.kind, m.sent])).toEqual([['switch_on', true]]);
+    // M581: the refund the email names gets its N32 mark, so nothing later emails it again.
+    expect((await marks(w.biz)).map(m => [m.kind, m.sent])).toEqual([['switch_on', true], ['N32', true]]);
     expect(await runMarks()).toEqual([{ claimed: true, finished: true }]);
     expect(await sendSwitchOnEmails(h.service)).toMatchObject({ ran: false });
     expect(mailsTo(w)).toHaveLength(1);
@@ -245,15 +255,18 @@ describe('M580 switch-on (F62, B30)', () => {
       expect(await w.refund(sale, 100000)).toMatchObject({ state: 'success' });
     }
     process.env.ENABLE_PAYOUTS = 'true';
+    // M581: a run not yet finished is carried on by any worker; the per-shop mark keeps it to one email.
     const runs = await Promise.all([sendSwitchOnEmails(h.service), sendSwitchOnEmails(h.service)]);
-    expect(runs.map(r => r.ran).sort()).toEqual([false, true]);
-    expect(await runMarks()).toHaveLength(1);
+    expect(runs.some(r => r.ran)).toBe(true);
+    expect(runs.reduce((n, r) => n + r.sent, 0)).toBe(1);
+    expect(await runMarks()).toEqual([{ claimed: true, finished: true }]);
     expect(subjects(w)).toEqual(['3 refunds were made before we paid you for those sales. Your payment provider keeps its fees of NGN 4,800 in total, which will come out of your next payouts.']);
     await sendSwitchOnEmails(h.service);
     expect(mailsTo(w)).toHaveLength(1);
   });
 
   it('A14 with payouts on: the first refund made no debt (checked, no email), the second gets N32; the first weekly run sends no second email', async () => {
+    await payoutsOnSince();
     const w = await shop('a14-on');
     const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
     const b = await w.pay({ at: '2026-11-04T10:00:00Z', label: 'B' });
@@ -267,6 +280,7 @@ describe('M580 switch-on (F62, B30)', () => {
   });
 
   it('an absorbed refund, then a W13 refund: the first weekly run sends no duplicate W13', async () => {
+    await payoutsOnSince();
     const w = await shop('absorbed');
     const x = await w.pay({ at: '2026-11-03T10:00:00Z', label: 'X' });
     const y = await w.pay({ at: '2026-11-04T10:00:00Z', label: 'Y' });
@@ -281,6 +295,7 @@ describe('M580 switch-on (F62, B30)', () => {
   });
 
   it('payouts on throughout: a paid-out part refund R1 leaves no debt, a later fee-only R2 gets N32; the next weekly run sends nothing', async () => {
+    await payoutsOnSince();
     const w = await shop('b-r1-r2');
     const x = await w.pay({ at: '2026-11-03T10:00:00Z', label: 'X' });
     await w.paidPayout('2026-11-02', '2026-11-08', 95400);
@@ -304,12 +319,13 @@ describe('M580 switch-on (F62, B30)', () => {
     const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
     expect(await w.refund(a, 100000)).toMatchObject({ state: 'success' });
     process.env.ENABLE_PAYOUTS = 'true';
-    expect(await sendSwitchOnEmails(h.service)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(h.service)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0, open: 0 });
     expect(mailsTo(w)).toEqual([]);
     expect(await marks(w.biz)).toEqual([]);
   });
 
   it('a debt already emailed at the time gets no switch-on email', async () => {
+    await payoutsOnSince();
     const w = await shop('switch-on-already');
     const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
     expect(await w.refund(a, 100000)).toMatchObject({ state: 'success' });
@@ -347,7 +363,8 @@ describe('M580 the W16 clause (F62)', () => {
     const { w, payout, refundId } = await waitingForAnswer('w16-sent');
     expect(mailsTo(w)).toEqual([]);
     expect((await h.service.rpc('svc_refund_debt_email', { p_refund_id: refundId })).data).toMatchObject({ kind: null, reason: 'bank_payout_unanswered' });
-    expect(await marks(w.biz)).toEqual([]); // not checked yet: the answer decides
+    // Not checked yet: the answer decides; M581 records which payout holds it back.
+    expect((await marks(w.biz)).map(m => [m.kind, m.refund_id, m.payout_id])).toEqual([['debt_held', refundId, payout]]);
     expect(await answer('record-sent', payout, { reference: 'BANK-1', attestation: true }, { attestation: true, reference: 'BANK-1' })).toMatchObject({ http: 200, status: 'paid' });
     expect(subjects(w)).toEqual(['A refund of NGN 40,000 was made after we paid you for that sale. NGN 38,800 will come out of your next payouts.']);
     expect(await sendRefundDebtEmail(h.service, refundId)).toBe('skipped');
@@ -358,7 +375,7 @@ describe('M580 the W16 clause (F62)', () => {
     const { w, payout, refundId } = await waitingForAnswer('w16-not-sent');
     expect(await answer('cancel-unsent', payout, { reason: 'Not sent', attestation: true }, { attestation: true, reason: 'Not sent' })).toMatchObject({ http: 200, status: 'rejected' });
     expect(mailsTo(w).filter(m => m.subject.startsWith('A refund of'))).toEqual([]);
-    expect((await marks(w.biz)).filter(m => m.refund_id === refundId).map(m => m.kind)).toEqual(['debt_checked']);
+    expect((await marks(w.biz)).filter(m => m.refund_id === refundId).map(m => m.kind)).toEqual(['debt_held', 'debt_checked']);
   });
 });
 

@@ -116,14 +116,27 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
     in(c: string, v: unknown[]) { return this.test(c, 'in', v); }
     not(c: string, op: string, v: unknown) { return this.test(c, op, v, true); }
     match(v: Row) { for (const [k, x] of Object.entries(v)) this.eq(k, x); return this; }
+    /** PostgREST's or=(…): comma-separated conditions, and(…) groups, "quoted" values. */
+    private static group(filter: string, joiner: ' OR ' | ' AND ', add: (v: unknown) => string): string {
+      return `(${filter.split(/,(?![^(]*\))/).map(part => {
+        const nested = /^(and|or)\((.*)\)$/.exec(part);
+        if (nested) return Query.group(nested[2], nested[1] === 'and' ? ' AND ' : ' OR ', add);
+        const [col, first, ...rest] = part.split('.');
+        const not = first === 'not';
+        const [op, ...v] = not ? rest : [first, ...rest];
+        const value = v.join('.');
+        return Query.cond(col, op, /^".*"$/.test(value) ? value.slice(1, -1) : value, add, not);
+      }).join(joiner)})`;
+    }
     or(filter: string) {
-      this.where.push(add => `(${filter.split(/,(?![^(]*\))/).map(part => {
-        const [col, op, ...v] = part.split('.');
-        return Query.cond(col, op, v.join('.'), add);
-      }).join(' OR ')})`);
+      this.where.push(add => Query.group(filter, ' OR ', add));
       return this;
     }
-    order(c: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) { this.orderBy.push(`${column(c)} ${o.ascending === false ? 'DESC NULLS LAST' : 'ASC'}`); return this; }
+    order(c: string, o: { ascending?: boolean; nullsFirst?: boolean } = {}) {
+      const nulls = o.nullsFirst === undefined ? '' : o.nullsFirst ? ' NULLS FIRST' : ' NULLS LAST';
+      this.orderBy.push(`${column(c)} ${o.ascending === false ? `DESC${nulls || ' NULLS LAST'}` : `ASC${nulls}`}`);
+      return this;
+    }
     limit(n: number) { this.max = ` LIMIT ${n}`; return this; }
     range(a: number, b: number) { this.max = ` LIMIT ${b - a + 1} OFFSET ${a}`; return this; }
     single() { this.one = 'single'; return this; }

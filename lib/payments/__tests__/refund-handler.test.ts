@@ -274,6 +274,42 @@ describe('processRefund', () => {
     expect(providerCallCount).toBe(1);
   });
 
+  // ── Refund fix PR 7a (Codex P1): a resumed Stripe send whose body differs from the first one ──
+
+  it('Tier-1 recovery that meets a Stripe idempotency conflict stays unknown: never failed, payouts not rebuilt', async () => {
+    const { supabase } = setupMocks({
+      insertError: { code: '23505' },
+      payment: { id: 'pay-1', amount: 5000, currency: 'USD', refund_amount: 0, status: 'success', gateway: 'stripe', gateway_reference: 'pi_1', booking_id: null, metadata: null, business_id: 'biz-1' },
+      existingNonTerminal: { id: 'ref-int-t1', status: 'pending', gateway: 'stripe', dispatched_at: new Date().toISOString(), provider_connection_id: null, connect_account_id: null },
+      refundRow: { id: 'ref-int-t1', amount: 5000, gateway: 'stripe', refund_type: 'full', reason: null, connect_account_id: null, provider_connection_id: null, is_direct_split: false },
+    });
+    // The real Stripe adapter; Stripe answers the reused key (first sent without an amount) with idempotency_error.
+    const { StripeGateway } = await vi.importActual<typeof import('../stripe')>('../stripe');
+    const prevKey = process.env.STRIPE_SECRET_KEY;
+    process.env.STRIPE_SECRET_KEY = ['not', 'a', 'real', 'key'].join('-');
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 400, headers: { get: () => null },
+      json: async () => ({ error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters' } }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    mockGetGateway.mockReturnValue(new StripeGateway());
+    try {
+      const r = await processRefund({ supabase: supabase as any, paymentId: 'pay-1', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+      expect(r).toMatchObject({ success: false, state: 'provider_ambiguous' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const from = (mockServiceClient as Record<string, unknown>).from as ReturnType<typeof vi.fn>;
+      const tables = from.mock.calls.map((c: unknown[]) => c[0]);
+      // The failure path rebuilds stopped payouts (it reads business_payouts first); this path never does.
+      expect(tables).not.toContain('business_payouts');
+      const results = from.mock.results as { value: { update?: ReturnType<typeof vi.fn> } }[];
+      const updates = results.filter((_, i) => from.mock.calls[i][0] === 'refunds')
+        .flatMap((res) => res.value.update?.mock.calls ?? []).map((c: unknown[]) => (c[0] as { status?: string }).status);
+      expect(updates).toContain('provider_ambiguous');
+      expect(updates).not.toContain('failed');
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevKey === undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY = prevKey;
+    }
+  });
+
   // ── Post-dispatch persistence failure → recovery-required, no replacement ──
 
   it('post-dispatch persistence failure returns recovery-required without replacement attempt', async () => {
@@ -285,6 +321,17 @@ describe('processRefund', () => {
     expect(r.errorMessage).toContain('persistence failed');
     // Only one provider call — no replacement attempt
     expect(providerCallCount).toBe(1);
+  });
+
+  // ── Refund fix PR 7a: the status check uses the same connected account as the send ──
+
+  it('reconciliation with no credential row asks with the refund row\'s own connect_account_id (as the send did)', async () => {
+    const { supabase, mockQueryStatus } = setupMocks({
+      insertError: { code: '23505' },
+      existingNonTerminal: { id: 'ref-split', status: 'provider_pending', gateway: 'paystack', dispatched_at: new Date().toISOString(), provider_refund_id: 'psr_9', provider_connection_id: null, connect_account_id: 'ACCT_shop_9' },
+    });
+    await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(mockQueryStatus).toHaveBeenCalledWith('psr_9', { byoSecretKey: undefined, connectAccountId: 'ACCT_shop_9' });
   });
 
   // ── BYO credential identity honored on reconciliation ──
