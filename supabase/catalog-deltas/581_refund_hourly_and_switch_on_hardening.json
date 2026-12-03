@@ -116,7 +116,7 @@
      }
     ],
     "arguments": "p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid DEFAULT NULL::uuid",
-    "body_sha256": "4067069368e1d9cde0ebca3ac68b3a02f574f7cda52ef181bb5f30596c37ad6d",
+    "body_sha256": "426671ec83e15482faae6439477acebb8b68a0cb5f549328d6c4427684d61432",
     "config": [
      "search_path=\"\""
     ],
@@ -130,7 +130,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "c9b9d1bbb116968f3ce344c596d3b741cd9d11ba4e2a05bf1ded069af0775aa2",
+   "after_sha256": "47b231ba18ea930b35c0ed60ac833d70d20f3f5539ba19b1fa300e42bedf488b",
    "identity": "function:private.claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid)",
    "operation": "modify"
   },
@@ -354,6 +354,41 @@
       "privilege": "EXECUTE"
      }
     ],
+    "arguments": "",
+    "body_sha256": "44a89d860137fc99b9e73016bed852db159752856bcd4b0e26196466016db695",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(business_id uuid, currency text)",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "8aadbd480e186f18b3c827db37120bd5cc6da6cdeaf48b27172a4e5b87dad1cf",
+   "identity": "function:private.switch_on_candidates()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
     "arguments": "p_business_id uuid, p_currency text",
     "body_sha256": "5073631688d1a00135501ce1e9f77214e90ce15c3c7fa65f17d09855a7cc1ee0",
     "config": [
@@ -515,6 +550,41 @@
   },
   {
    "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "dcf45c826f9548dd4f73d5d368bd10c3445041161b34b729b7e600f6c4e5de5e",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(business_id uuid, currency text)",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "498ab9cd2e99f8c068f3e78ca224002ea337b2220c717fde9e185135ecda9f6c",
+   "identity": "function:public.svc_switch_on_candidates()",
+   "operation": "add"
+  },
+  {
+   "after": {
     "definition": "CREATE UNIQUE INDEX payout_email_marks_debt_held_581 ON public.payout_email_marks USING btree (refund_id, payout_id) WHERE (kind = 'debt_held'::text)",
     "predicate": "(kind = 'debt_held'::text)",
     "primary": false,
@@ -563,7 +633,7 @@
   }
  ],
  "migration": "581_refund_hourly_and_switch_on_hardening.sql",
- "migration_sha256": "49d150e7c2ce451622cd6fbca87985daee8d1455f2aa97aab36363423fdec1eb",
+ "migration_sha256": "473012c06770ce24a24f33cb2215071254239b514a86a8eba8c4e0f30af3f569",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
