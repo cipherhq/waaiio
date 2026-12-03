@@ -39,8 +39,9 @@ function money(amount: number, currency: string | null): string {
 }
 
 /**
- * refreshSignal: given by Admin Payments, bumped after each of its reads,
- * successful or not (every 30 seconds). The queue then reads again, except
+ * refreshSignal: given by Admin Payments, bumped after each of its successful
+ * reads (every 30 seconds; during a Payments outage the page shows its error
+ * view and the queue is not shown). The queue then reads again, except
  * while a decision request is in flight, so nothing typed is lost. Without it
  * the queue reads once.
  *
