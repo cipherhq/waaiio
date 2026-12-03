@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
@@ -267,6 +267,26 @@ describe('#762 mounted Payments read truth', () => {
     expect(updates).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();
   });
+});
+
+it('a background refresh keeps the approval queue mounted: a typed decline reason survives (refund fix PR 5c)', async () => {
+  rows('refunds', [{ id: 'waiting-1', amount: 25, business_id: 'ordinary', payment_id: original.id, created_at: original.created_at }]);
+  render(<Payments />); await screen.findByRole('button', { name: 'Export CSV' });
+  const queue = await screen.findByTestId('refund-approval-queue');
+  fireEvent.click(within(queue).getByRole('button', { name: 'Decline' }));
+  fireEvent.change(within(queue).getByRole('textbox'), { target: { value: 'Typed before the refresh' } });
+  // Hold the refresh's read open so the page is really refreshing.
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  const payments = plans.payments;
+  plans.payments = async () => { await held; return payments(); };
+  let polling!: Promise<void>;
+  await act(async () => { polling = h.refresh!(); });
+  // Mid-refresh the page is hidden behind the spinner, but the queue is still mounted.
+  expect(queue.isConnected).toBe(true);
+  await act(async () => { release(); await polling; });
+  expect(screen.getByTestId('refund-approval-queue')).toBe(queue);
+  expect((within(queue).getByRole('textbox') as HTMLInputElement).value).toBe('Typed before the refresh');
 });
 
 it('keeps unknown currency explicit in ordinary detail and MFA cues', async () => {

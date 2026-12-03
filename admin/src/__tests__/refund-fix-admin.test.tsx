@@ -413,6 +413,19 @@ describe('Admin Payments: refunds waiting for approval (AT-34b)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(words);
   });
 
+  it('a network failure after the code is entered (the step-up dialog runs the callback) shows "not saved"', async () => {
+    // The real hook runs the callback after the code and keeps a thrown error to itself.
+    m.execute.mockImplementation(async ({ onAuthorized }: { onAuthorized: (id: string) => Promise<void> }) => { onAuthorized('qa-step-up').catch(() => {}); });
+    m.fetch.mockImplementation(async (url: string) => {
+      if (String(url).includes('/decide')) throw new TypeError('Failed to fetch');
+      if (String(url).includes('/payouts/figures')) return new Response(JSON.stringify({ figures: { debt_view: -97000 } }), { status: 200 });
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+    render(<RefundApprovalQueue canDecide />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve refund' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The decision was not saved. Please try again.');
+  });
+
   it('the payment currency cannot be read: the read error shows, no assumed currency, "—" and Approve disabled', async () => {
     m.failed.add('payments');
     render(<RefundApprovalQueue canDecide />);

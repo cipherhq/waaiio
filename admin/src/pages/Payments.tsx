@@ -49,6 +49,9 @@ export default function Payments() {
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<Array<{ id: string; payment_id: string; business_id: string; customer_name: string; customer_phone: string; amount: number; currency?: string; reason: string; status: string; created_at: string }>>([]);
   const [loading, setLoading] = useState(true);
+  // After the first load, a refresh hides the page instead of unmounting it, so the
+  // refund approval queue keeps its step-up, decline reason and notes (refund fix PR 5c).
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [readError, setReadError] = useState('');
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('all');
@@ -216,6 +219,7 @@ export default function Payments() {
       setReadError('Payment data unavailable. Previous results are stale; refund actions are disabled until a successful retry.');
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
       loadingRef.current = false;
     }
   }
@@ -380,7 +384,7 @@ export default function Payments() {
     }
   }
 
-  if (loading) {
+  if (loading && !loadedOnce) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
@@ -401,7 +405,14 @@ export default function Payments() {
   }
 
   return (
-    <div>
+    <>
+    {loading && (
+      <div className="flex min-h-[50vh] items-center justify-center" data-testid="payments-refreshing">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
+        {stepUp.state.phase === 'error' && <p role="alert" className="ml-3 text-red-800">{stepUp.state.error}</p>}
+      </div>
+    )}
+    <div hidden={loading}>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Payments <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>
@@ -795,5 +806,6 @@ export default function Payments() {
         )}
       </DetailModal>
     </div>
+    </>
   );
 }

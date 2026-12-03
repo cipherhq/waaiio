@@ -101,25 +101,31 @@ export function RefundApprovalQueue({ canDecide }: { canDecide: boolean }) {
     setError('');
     try {
       const onAuthorized = async (stepUpId: string) => {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData?.session?.access_token;
-        if (!token) { setError('Session expired — please re-login'); return; }
-        const apiUrl = import.meta.env.VITE_API_URL || '';
-        const res = await fetch(`${apiUrl}/api/admin/refunds/${row.id}/decide`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ decision, reason, stepUpId }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { setError(adminRefusal(data, DECISION_NOT_SAVED)); return; }
-        setDeclining(null); setDeclineReason('');
-        // Approved but not finished: say what happened (W4, W5, N1), or the server's reason
-        // for a refund that failed or is not sent yet. It stays approved; the note stays on screen.
-        if (decision === 'approve' && typeof data.state === 'string' && data.state !== 'success') {
-          const text = REFUND_STATE_WORDS[data.state] || (typeof data.message === 'string' && data.message) || APPROVED_STATE_WORDS[data.state] || data.state;
-          setNotices(n => [...n, `${row.shop}, ${money(row.amount, row.currency)}: ${text}`]);
+        // The step-up dialog runs this after the code is entered, outside decide()'s
+        // try: a failure here must still show (the hook would only keep it to itself).
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData?.session?.access_token;
+          if (!token) { setError('Session expired — please re-login'); return; }
+          const apiUrl = import.meta.env.VITE_API_URL || '';
+          const res = await fetch(`${apiUrl}/api/admin/refunds/${row.id}/decide`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ decision, reason, stepUpId }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { setError(adminRefusal(data, DECISION_NOT_SAVED)); return; }
+          setDeclining(null); setDeclineReason('');
+          // Approved but not finished: say what happened (W4, W5, N1), or the server's reason
+          // for a refund that failed or is not sent yet. It stays approved; the note stays on screen.
+          if (decision === 'approve' && typeof data.state === 'string' && data.state !== 'success') {
+            const text = REFUND_STATE_WORDS[data.state] || (typeof data.message === 'string' && data.message) || APPROVED_STATE_WORDS[data.state] || data.state;
+            setNotices(n => [...n, `${row.shop}, ${money(row.amount, row.currency)}: ${text}`]);
+          }
+          await load();
+        } catch {
+          setError(DECISION_NOT_SAVED);
         }
-        await load();
       };
       callbackRef.current = onAuthorized;
       await stepUp.execute({
