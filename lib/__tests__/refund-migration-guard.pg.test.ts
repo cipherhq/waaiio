@@ -67,6 +67,12 @@ function psqlError(statement: string): string {
   try { psql(statement); return ''; } catch (e) { return String((e as { stderr?: string }).stderr || e); }
 }
 
+// Grants as a set, sorted like the release gate's catalog (catalog-v3.sql): the order of
+// entries in relacl/attacl is not meaningful (a revoke and re-grant moves an entry to the end).
+const SORTED_ACL = (column: string) => `COALESCE((SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END
+    || '=' || a.privilege_type || '/' || pg_get_userbyid(a.grantor) || CASE WHEN a.is_grantable THEN '*' ELSE '' END, ','
+    ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END COLLATE "C", a.privilege_type COLLATE "C", pg_get_userbyid(a.grantor) COLLATE "C")
+  FROM aclexplode(${column}) a), '')`;
 // What M570 owns, read from the catalog.
 const SNAPSHOT = `SELECT json_build_object(
   'functions', (SELECT json_object_agg(p.oid::regprocedure::text, json_build_object('body', md5(p.prosrc), 'secdef', p.prosecdef,
@@ -78,9 +84,9 @@ const SNAPSHOT = `SELECT json_build_object(
     WHERE tgrelid = 'public.payout_adjustments'::regclass AND NOT tgisinternal),
   'columns', (SELECT json_agg(attname || ' ' || format_type(atttypid, atttypmod) ORDER BY attnum) FROM pg_attribute
     WHERE attrelid = 'public.payout_adjustments'::regclass AND attnum > 0 AND NOT attisdropped),
-  'acl', (SELECT json_agg(relname || ' ' || COALESCE(relacl::text, '') ORDER BY relname) FROM pg_class
+  'acl', (SELECT json_agg(relname || ' ' || ${SORTED_ACL('relacl')} ORDER BY relname) FROM pg_class
     WHERE oid IN ('public.payout_adjustments'::regclass, 'public.business_payouts'::regclass)),
-  'column_acl', (SELECT json_agg(attname || ' ' || attacl::text ORDER BY attname) FROM pg_attribute
+  'column_acl', (SELECT json_agg(attname || ' ' || ${SORTED_ACL('attacl')} ORDER BY attname) FROM pg_attribute
     WHERE attrelid = 'public.payout_adjustments'::regclass AND attacl IS NOT NULL))::text;`;
 
 const owner = randomUUID();
