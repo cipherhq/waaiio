@@ -596,9 +596,10 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
       for (const role of ['service_role', 'authenticated', 'anon']) for (const p of ['INSERT', 'UPDATE'])
         expect({ table, col, role, p, v: (await one(`SELECT has_column_privilege($1, $2, $3, $4) AS v`, [role, `public.${table}`, col, p])).v })
           .toEqual({ table, col, role, p, v: false });
-    // BEFORE triggers on refunds, in firing order (name order): the tax guard first, then the stamp.
+    // BEFORE triggers on refunds, in firing order (name order): the late payment refund guard (M576) first,
+    // then the tax guard, then the stamp.
     expect((await all(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
-      AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
+      AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname)).toEqual(['guard_late_payment_refund_576', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
     expect(await all(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'
       AND column_name IN ('accepted_at', 'checked_at', 'debt_rechecked_at') AND table_name IN ('refunds', 'outside_refund_events') ORDER BY table_name, column_name`)).toEqual([
       { table_name: 'outside_refund_events', column_name: 'checked_at', data_type: 'timestamp with time zone' },
