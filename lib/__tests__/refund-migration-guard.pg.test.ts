@@ -189,6 +189,23 @@ describe('AT-26 a second run changes nothing', () => {
   });
 });
 
+describe('M581 on an install whose M580 switch-on run already started', () => {
+  it('payouts_on takes the run\'s start time; with payouts_on already there, nothing changes', () => {
+    const out = psql(`BEGIN;
+      DELETE FROM public.payout_email_marks WHERE kind IN ('payouts_on', 'switch_on_run');
+      INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at) VALUES ('switch_on_run', '2026-12-01T09:00:00Z', '2026-12-01T09:05:00Z');
+      ${M581}
+      SELECT count(*) || '|' || min(claimed_at AT TIME ZONE 'UTC') FROM public.payout_email_marks WHERE kind = 'payouts_on';
+      ${M581}
+      SELECT count(*) || '|' || min(claimed_at AT TIME ZONE 'UTC') FROM public.payout_email_marks WHERE kind = 'payouts_on';
+      ROLLBACK;`).split('\n').filter(Boolean);
+    expect(out.slice(-2)).toEqual(['1|2026-12-01 09:00:00', '1|2026-12-01 09:00:00']);
+    const none = psql(`BEGIN; DELETE FROM public.payout_email_marks WHERE kind IN ('payouts_on', 'switch_on_run'); ${M581}
+      SELECT count(*) FROM public.payout_email_marks WHERE kind = 'payouts_on'; ROLLBACK;`).split('\n').filter(Boolean).at(-1);
+    expect(none).toBe('0');
+  });
+});
+
 describe('AT-26 grants as production has them', () => {
   it('with the hosted default grants on both tables, the migration leaves service_role SELECT and UPDATE(applied_to_payout_id) on lines, and UPDATE but no INSERT on payouts', () => {
     const out = psql(`BEGIN;

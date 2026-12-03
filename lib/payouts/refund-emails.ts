@@ -44,6 +44,8 @@ export type EmailResult = 'sent' | 'skipped' | 'off' | 'failed';
 const ADMIN_INBOX = 'hello@waaiio.com';
 /** Kinds that are real emails (a retry resends them); the rest are records. */
 const EMAIL_KINDS = ['W13', 'N32', 'N24', 'switch_on', 'W10', 'N14'];
+/** The hourly job looks at an item again only after this long (under an hour, so every run sees it). */
+export const RECHECK_AFTER_MS = 50 * 60 * 1000;
 /** Kinds that close a refund for the debt emails: it got one, or was checked. */
 const DEBT_DONE_KINDS = ['W13', 'N32', 'debt_checked'];
 
@@ -105,11 +107,13 @@ function emailParts(text: string, subject?: string) {
 
 /**
  * Send one claimed mark's email, then stamp the mark. One send per claim (the
- * mark's own retry is the only repeat), with the mark as Resend's idempotency key,
- * so if the stamp fails after a send the retry is not delivered twice.
+ * mark's own retry is the only repeat). Resend's idempotency key is the mark and
+ * the attempt, so a repeat of the same attempt is never delivered twice, and the
+ * retry is a request of its own.
  */
-async function deliver(service: SupabaseClient, markId: string, to: string, parts: { subject: string; html: string }): Promise<'sent' | 'failed'> {
-  const result = await sendEmail({ to, ...parts, noRetry: true, idempotencyKey: `payout-email-mark/${markId}` });
+async function deliver(service: SupabaseClient, markId: string, attempt: 1 | 2, to: string, parts: { subject: string; html: string }): Promise<'sent' | 'failed'> {
+  // One key per attempt: the retry is a new request (it may go to a new address), never answered from the first.
+  const result = await sendEmail({ to, ...parts, noRetry: true, idempotencyKey: `payout-email-mark/${markId}/${attempt}` });
   if (!result.success) return 'failed'; // retried once after an hour from the saved email (retryUnsentMarks)
   const { error } = await service.rpc('svc_stamp_email_mark', { p_mark_id: markId });
   if (error) Sentry.captureException(new Error(`email_mark_stamp_failed: ${error.message}`), { tags: { op: 'email_mark.stamp' }, extra: { mark_id: markId } });
@@ -129,7 +133,7 @@ async function sendOnce(service: SupabaseClient, mark: Mark, to: string | (() =>
   const { error: saveErr } = await service.rpc('svc_set_email_mark_payload', { p_mark_id: c.mark_id, p_subject: parts.subject, p_text: text });
   // Still sent: without its saved email the mark is listed (no retry), not lost silently.
   if (saveErr) Sentry.captureException(new Error(`email_payload_save_failed: ${saveErr.message}`), { tags: { op: 'email_mark.payload' }, extra: { mark_id: c.mark_id } });
-  return deliver(service, c.mark_id, typeof to === 'string' ? to : await to(), parts);
+  return deliver(service, c.mark_id, 1, typeof to === 'string' ? to : await to(), parts);
 }
 
 const money = (amount: unknown, currency: string) => formatCurrencyCode(Number(amount), currency);
@@ -316,7 +320,9 @@ export async function sendPayoutChangedEmails(
  * stamped, no run sends switch-on emails again. The refunds an email names get
  * their own W13 or N32 mark, so nothing later emails them again.
  */
-export async function sendSwitchOnEmails(service: SupabaseClient): Promise<{ ran: boolean; sent: number; skipped: number; failed: number; open: number }> {
+export async function sendSwitchOnEmails(
+  service: SupabaseClient, opts: { deadline?: number } = {},
+): Promise<{ ran: boolean; sent: number; skipped: number; failed: number; open: number }> {
   const tally = { ran: false, sent: 0, skipped: 0, failed: 0, open: 0 };
   if (!payoutsOn()) return tally;
   let runMark: string;
@@ -335,26 +341,34 @@ export async function sendSwitchOnEmails(service: SupabaseClient): Promise<{ ran
     return tally; // not stamped: the next run carries on
   }
   for (const s of shops) {
-    // Figures refused for now: the run stays open and this shop is tried again next hour.
-    if ('refused' in s) { if (s.payout_mode !== 'direct_split') tally.open += 1; continue; }
-    if (s.debt <= 0 || s.payout_mode === 'direct_split') continue;
+    // Out of time: the rest waits for the next run (the run stays open).
+    if (opts.deadline !== undefined && Date.now() >= opts.deadline) { tally.open += 1; break; }
+    if (s.payout_mode === 'direct_split') continue;
+    // No currency on its held sales: no switch-on email can ever name it, so it never holds the run open.
+    if (!s.currency) continue;
+    if (!('refused' in s) && s.debt <= 0) continue;
+    const currency = s.currency;
     try {
-      const { data, error } = await service.rpc('svc_switch_on_email', { p_business_id: s.business_id, p_currency: s.currency });
+      const { data, error } = await service.rpc('svc_switch_on_email', { p_business_id: s.business_id, p_currency: currency });
       if (error) throw new Error(`switch_on_email_failed: ${error.message}`);
-      const d = data as { kind: 'W13' | 'N32' | 'N36' | null; refused?: string; reason?: string; refund_ids?: string[]; refund_amount?: number; debt?: number; fee?: number; count?: number; total_fee?: number } | null;
-      // Not decidable yet (figures refused, or a bank payout still waiting for its answer): tried again next hour.
-      if (d?.refused || d?.reason === 'bank_payout_unanswered') { tally.open += 1; continue; }
+      const d = data as { kind: 'W13' | 'N32' | 'N36' | null; refused?: string; reason?: string; pending_refunds?: number; refund_ids?: string[]; refund_amount?: number; debt?: number; fee?: number; count?: number; total_fee?: number } | null;
+      // Not decidable yet (figures refused, or a bank payout still waiting for its answer): the run
+      // stays open for it only if it has refunds the email could still be about; otherwise it is done.
+      if (d?.refused || d?.reason === 'bank_payout_unanswered') {
+        if (Number(d.pending_refunds ?? 0) > 0) tally.open += 1; else tally.skipped += 1;
+        continue;
+      }
       if (!d?.kind) { tally.skipped += 1; continue; }
       const contact = await shopContact(service, s.business_id);
       if (!contact) { tally.skipped += 1; continue; }
-      const text = d.kind === 'W13' ? w13Text(money(d.refund_amount, s.currency), money(d.debt, s.currency))
-        : d.kind === 'N32' ? n32Text(money(d.refund_amount, s.currency), money(d.fee, s.currency))
-          : n36Text(Number(d.count), money(d.total_fee, s.currency));
-      const r = await sendOnce(service, { p_kind: 'switch_on', p_refund_id: null, p_business_id: s.business_id, p_currency: s.currency }, contact.email, text);
+      const text = d.kind === 'W13' ? w13Text(money(d.refund_amount, currency), money(d.debt, currency))
+        : d.kind === 'N32' ? n32Text(money(d.refund_amount, currency), money(d.fee, currency))
+          : n36Text(Number(d.count), money(d.total_fee, currency));
+      const r = await sendOnce(service, { p_kind: 'switch_on', p_refund_id: null, p_business_id: s.business_id, p_currency: currency }, contact.email, text);
       if (r === 'sent') {
         // The refunds this email names are done for the debt emails (W13 for W13, N32 for N32 and N36).
         for (const refundId of d.refund_ids ?? []) {
-          await record(service, { p_kind: d.kind === 'W13' ? 'W13' : 'N32', p_refund_id: refundId, p_business_id: s.business_id, p_currency: s.currency });
+          await record(service, { p_kind: d.kind === 'W13' ? 'W13' : 'N32', p_refund_id: refundId, p_business_id: s.business_id, p_currency: currency });
         }
       }
       tally[r === 'sent' || r === 'failed' ? r : 'skipped'] += 1;
@@ -427,7 +441,7 @@ export async function retryUnsentMarks(service: SupabaseClient, limit = 50): Pro
         if (!contact) { tally.retired += 1; continue; }
         to = contact.email;
       }
-      const result = await deliver(service, c.mark_id, to, { subject: payload.subject, html: wrap(p(esc(payload.text))) });
+      const result = await deliver(service, c.mark_id, 2, to, { subject: payload.subject, html: wrap(p(esc(payload.text))) });
       tally[result] += 1;
     } catch (err) {
       tally.failed += 1;
@@ -449,11 +463,16 @@ export async function recheckUncheckedRefunds(service: SupabaseClient, limit = 1
   if (switchedOn === null) return 0;
   const since = new Date(Math.max(switchedOn, Date.now() - 7 * 86400_000)).toISOString();
   let checked = 0;
-  // Paged, oldest first, so refunds that already carry a mark never hide newer ones.
+  const recheckedBefore = new Date(Date.now() - RECHECK_AFTER_MS).toISOString();
+  // Paged, least recently checked first (debt_rechecked_at, stamped below), skipping refunds checked
+  // within the last ~50 minutes, so refunds still refused never hold back the others.
+  // accepted_at only: a refund with none was accepted before M581, so before any switch-on
+  // time; the SQL's fallback (finalized_at, dispatched_at, created_at) places it there too.
   for (let from = 0; checked < limit; from += 200) {
     const { data: refunds, error } = await service.from('refunds').select('id')
-      .in('status', ACCEPTED).or(`accepted_at.gte."${since}",and(accepted_at.is.null,created_at.gte."${since}")`)
-      .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 199);
+      .in('status', ACCEPTED).gte('accepted_at', since).or(`debt_rechecked_at.is.null,debt_rechecked_at.lt."${recheckedBefore}"`)
+      .order('debt_rechecked_at', { ascending: true, nullsFirst: true }).order('accepted_at', { ascending: true }).order('id', { ascending: true })
+      .range(from, from + 199);
     if (error) throw new Error(`refunds_read_failed: ${error.message}`);
     const ids = ((refunds ?? []) as { id: string }[]).map((r) => r.id);
     if (ids.length === 0) break;
@@ -474,6 +493,8 @@ export async function recheckUncheckedRefunds(service: SupabaseClient, limit = 1
     for (const id of ids) {
       if (done.has(id) || waiting.has(id) || checked >= limit) continue;
       await sendRefundDebtEmail(service, id);
+      const { error: stampErr } = await service.rpc('svc_mark_debt_rechecked', { p_refund_ids: [id] });
+      if (stampErr) Sentry.captureException(new Error(`recheck_stamp_failed: ${stampErr.message}`), { tags: { op: 'refund.recheck' }, extra: { refund_id: id } });
       checked += 1;
     }
     if (ids.length < 200) break;

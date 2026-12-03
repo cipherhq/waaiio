@@ -556,13 +556,13 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = to_regprocedure($1)`, [sig])).id as string;
 
   it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE for service_role only; bodies as in the delta', async () => {
-    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)', 'private.mark_hourly_checked(uuid[],uuid[])']) {
+    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)', 'private.mark_hourly_checked(uuid[],uuid[])', 'private.mark_debt_rechecked(uuid[])']) {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
       expect(f.body).toBe(delta581Body(await identity(sig)));
     }
-    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)', 'public.svc_mark_hourly_checked(uuid[],uuid[])']) {
+    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)', 'public.svc_mark_hourly_checked(uuid[],uuid[])', 'public.svc_mark_debt_rechecked(uuid[])']) {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
@@ -592,7 +592,7 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
       service: false, anon: false, authenticated: false, public: false, body: undefined });
     expect(f.body).toBe(delta581Body('function:private.refund_accepted_at_581()'));
     // Only the trigger and mark_hourly_checked write these: no app role may (as M573's approval columns).
-    for (const [table, col] of [['refunds', 'accepted_at'], ['refunds', 'checked_at'], ['outside_refund_events', 'checked_at']])
+    for (const [table, col] of [['refunds', 'accepted_at'], ['refunds', 'checked_at'], ['refunds', 'debt_rechecked_at'], ['outside_refund_events', 'checked_at']])
       for (const role of ['service_role', 'authenticated', 'anon']) for (const p of ['INSERT', 'UPDATE'])
         expect({ table, col, role, p, v: (await one(`SELECT has_column_privilege($1, $2, $3, $4) AS v`, [role, `public.${table}`, col, p])).v })
           .toEqual({ table, col, role, p, v: false });
@@ -600,10 +600,11 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
     expect((await all(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
       AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
     expect(await all(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'
-      AND column_name IN ('accepted_at', 'checked_at') AND table_name IN ('refunds', 'outside_refund_events') ORDER BY table_name, column_name`)).toEqual([
+      AND column_name IN ('accepted_at', 'checked_at', 'debt_rechecked_at') AND table_name IN ('refunds', 'outside_refund_events') ORDER BY table_name, column_name`)).toEqual([
       { table_name: 'outside_refund_events', column_name: 'checked_at', data_type: 'timestamp with time zone' },
       { table_name: 'refunds', column_name: 'accepted_at', data_type: 'timestamp with time zone' },
       { table_name: 'refunds', column_name: 'checked_at', data_type: 'timestamp with time zone' },
+      { table_name: 'refunds', column_name: 'debt_rechecked_at', data_type: 'timestamp with time zone' },
     ]);
   });
 

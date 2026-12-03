@@ -5,7 +5,7 @@ import { verifyCronAuth } from '@/lib/cron-auth';
 import { createCronLogger } from '@/lib/observability/cron';
 import { dispatchApprovedRefund, finishUnfinishedRefund, settleCutOffApprovedRefund } from '@/lib/payments/refund-handler';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
-import { ensurePayoutsOn, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
+import { ensurePayoutsOn, RECHECK_AFTER_MS, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
 
 /**
  * GET /api/cron/refund-hourly (refund fix PR 7a; r7 F50, F52, F68, R2)
@@ -24,11 +24,13 @@ import { ensurePayoutsOn, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchO
  *  d. Outside refund events waiting for an in-app refund: for each payment with
  *     no in-app refund still active, matched again; an event that became
  *     reported stops its payouts (the database step) and they are rebuilt.
- *  e. Emails: the switch-on time and run, refunds whose debt check was refused,
- *     and the one retry of an email that was not sent.
+ *  e. Emails: refunds whose debt check was refused, the one retry of an email that
+ *     was not sent, then the switch-on run (last, with its own deadline: it reads
+ *     every shop's figures, so it can never starve the other two).
  * Rotation: every item a step looks at is stamped (checked_at, M581) and the
  * steps read the least recently checked first, skipping items checked within the
- * last hour, so items that stay unresolved can never hold back the rest.
+ * last 50 minutes (so every hourly run sees each one again), so items that stay
+ * unresolved can never hold back the rest.
  * Refunds waiting for approval, declined ones and reported events are never touched.
  * Each refund is claimed or locked by its own database step, so a second worker
  * running at the same time finds it already moved.
@@ -39,7 +41,6 @@ export const maxDuration = 60;
 const PER_STEP = 25;
 const BUDGET_MS = 40_000;
 const APPROVED_UNSENT_AFTER_MS = 15 * 60 * 1000;
-const RECHECK_AFTER_MS = 60 * 60 * 1000;
 /** An in-app refund on the payment still in progress (as private.payment_has_active_refund, M572). */
 const ACTIVE_REFUND = ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized', 'awaiting_approval'];
 
@@ -149,9 +150,9 @@ export async function GET(request: NextRequest) {
     }
 
     // e. Emails. Each step stands alone; a failed read is reported and the next step runs.
-    const switchOn = inTime() ? await sendSwitchOnEmails(service) : null;
     const rechecked = inTime() ? await recheckUncheckedRefunds(service).catch((err) => { failed('recheck', err, {}); return null; }) : null;
     const retried = inTime() ? await retryUnsentMarks(service).catch((err) => { failed('retry', err, {}); return null; }) : null;
+    const switchOn = inTime() ? await sendSwitchOnEmails(service, { deadline: started + BUDGET_MS }) : null;
     totals.out_of_time = !inTime();
 
     cron.completed({ successCount: totals.finished + totals.dispatched, skippedCount: totals.not_finished, failureCount: totals.errors });

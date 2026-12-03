@@ -258,7 +258,7 @@ async function resumeExistingRefund(
 ): Promise<ProcessRefundResult> {
   const { data: existing } = await service
     .from('refunds')
-    .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, provider_connection_id, connect_account_id')
+    .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, provider_connection_id, connect_account_id, gateway_response')
     .eq('payment_id', paymentId)
     .in('status', OPEN_REFUND_STATES)
     .limit(1).maybeSingle();
@@ -298,7 +298,10 @@ async function resumeExistingRefund(
       return dispatchAndFinalize(service, existing.id, rec.recovery_token as string, payment, isDirectSplit);
     }
     // Tier-2: mark ambiguous
-    await service.from('refunds').update({ status: 'provider_ambiguous', gateway_response: { error: 'interrupted_dispatch_tier2' } }).eq('id', existing.id);
+    // Merged with what the provider already answered, never replaced.
+    const previous = (existing.gateway_response && typeof existing.gateway_response === 'object' && !Array.isArray(existing.gateway_response))
+      ? existing.gateway_response as Record<string, unknown> : {};
+    await service.from('refunds').update({ status: 'provider_ambiguous', gateway_response: { ...previous, error: 'interrupted_dispatch_tier2' } }).eq('id', existing.id);
     return { success: false, refundId: existing.id, isDirectSplit, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
   }
 
@@ -676,17 +679,34 @@ const REPLAY_WINDOW_MS = 23 * 3600 * 1000;
  * - Tier 1 past those 23 hours, or Tier 2: never sent again; marked outcome-unknown
  *   so it is listed for admins (N26). The update is conditional on 'pending' with a
  *   claim, so a send finishing elsewhere is never overwritten.
+ * - A provider refund id already saved (the provider answered; saving its status
+ *   failed): never sent again; outcome-unknown with the id kept, so the provider
+ *   read finishes it.
  * Refunds the shop started (not approved) are never resent by the job: their
  * recovery stays the shop's "Refund" (resumeExistingRefund), as R4 says.
  */
 export async function settleCutOffApprovedRefund(refundId: string): Promise<ProcessRefundResult> {
   const service = createServiceClient();
   const { data: row, error } = await service.from('refunds')
-    .select('id, payment_id, business_id, status, gateway, approved_at, dispatched_at, provider_refund_id').eq('id', refundId).single();
+    .select('id, payment_id, business_id, status, gateway, approved_at, dispatched_at, provider_refund_id, gateway_response').eq('id', refundId).single();
   if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'pending' };
-  if (row.status !== 'pending' || !row.approved_at || !row.dispatched_at || row.provider_refund_id) {
+  if (row.status !== 'pending' || !row.approved_at || !row.dispatched_at) {
     return { success: false, refundId, errorMessage: 'Not a cut-off approved refund', state: row.status as RefundState };
   }
+  // Outcome unknown, kept with whatever the provider already answered (merged, never replaced).
+  const markUnknown = async (reason: string): Promise<ProcessRefundResult> => {
+    const previous = (row.gateway_response && typeof row.gateway_response === 'object' && !Array.isArray(row.gateway_response))
+      ? row.gateway_response as Record<string, unknown> : {};
+    const { data: moved, error: upErr } = await service.from('refunds')
+      .update({ status: 'provider_ambiguous', gateway_response: { ...previous, error: reason } })
+      .eq('id', refundId).eq('status', 'pending').not('dispatched_at', 'is', null).select('id');
+    if (upErr) return { success: false, refundId, errorMessage: 'Could not record the unknown outcome', state: 'pending' };
+    if (!moved?.length) return { success: false, refundId, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+    return { success: false, refundId, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
+  };
+  // The provider answered with a refund id, but saving its status failed: never sent again. It
+  // becomes outcome-unknown with its id kept, so the job's provider read (step a) finishes it.
+  if (row.provider_refund_id) return markUnknown('status_write_failed_after_provider_answer');
   const tier1 = TIER1_GATEWAYS.has((row.gateway as string) || '');
   if (tier1 && Date.now() - Date.parse(row.dispatched_at as string) < REPLAY_WINDOW_MS) {
     const { data: rec, error: recErr } = await service.rpc('recover_interrupted_dispatch', { p_refund_id: refundId });
@@ -702,11 +722,5 @@ export async function settleCutOffApprovedRefund(refundId: string): Promise<Proc
     const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
     return dispatchAndFinalize(service, refundId, r.recovery_token, payment, business?.payout_mode === 'direct_split');
   }
-  const reason = tier1 ? 'replay_window_expired' : 'interrupted_dispatch_tier2';
-  const { data: moved, error: upErr } = await service.from('refunds')
-    .update({ status: 'provider_ambiguous', gateway_response: { error: reason } })
-    .eq('id', refundId).eq('status', 'pending').not('dispatched_at', 'is', null).select('id');
-  if (upErr) return { success: false, refundId, errorMessage: 'Could not record the unknown outcome', state: 'pending' };
-  if (!moved?.length) return { success: false, refundId, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
-  return { success: false, refundId, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
+  return markUnknown(tier1 ? 'replay_window_expired' : 'interrupted_dispatch_tier2');
 }

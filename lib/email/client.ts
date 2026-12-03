@@ -18,7 +18,7 @@ interface SendEmailOptions {
   /**
    * Resend's Idempotency-Key: an email with this key already sent in the last 24
    * hours is not sent again. A 409 invalid_idempotent_request means one was sent
-   * (the same key, another payload): reported as already sent.
+   * under this very key (callers make the key per attempt): reported as already sent.
    */
   idempotencyKey?: string;
 }

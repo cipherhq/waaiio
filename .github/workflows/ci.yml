@@ -4944,7 +4944,7 @@ jobs:
           test -f lib/__tests__/refund-migration-guard.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_guard_test
           npx vitest run lib/__tests__/refund-migration-guard.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-migration-guard.json
-          node -e "const r=require('./refund-migration-guard.json');if(r.numTotalTests!==14||r.numPassedTests!==14||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 14 passed, 0 skipped');process.exit(1)}console.log('Refund migration guard: 14 passed, 0 skipped')"
+          node -e "const r=require('./refund-migration-guard.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 15 passed, 0 skipped');process.exit(1)}console.log('Refund migration guard: 15 passed, 0 skipped')"
       - name: "Refund fix cases (M570, payout outcomes PR 4, real refund and payout routes, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5113,7 +5113,7 @@ jobs:
           test -f lib/__tests__/refund-hourly-check.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_hourly_test
           npx vitest run lib/__tests__/refund-hourly-check.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-hourly-check.json
-          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==21||r.numPassedTests!==21||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 21 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 21 passed, 0 skipped')"
+          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 26 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 26 passed, 0 skipped')"
       - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

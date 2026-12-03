@@ -24,8 +24,9 @@
 -- refunds.checked_at and outside_refund_events.checked_at record when the hourly
 -- job last looked at an unfinished item, so it rotates through all of them.
 -- All app-reachable bodies are private SECURITY DEFINER with search_path ''
--- behind public.svc_* invoker wrappers, EXECUTE for service_role only. No data is
--- changed. Re-running the file changes nothing.
+-- behind public.svc_* invoker wrappers, EXECUTE for service_role only. The only data
+-- written: where M580's switch-on run already started, payouts_on takes its start time.
+-- Re-running the file changes nothing.
 -- ══════════════════════════════════════════════════════════
 
 -- ── 1. Source pins (the M580 bodies) ──
@@ -75,10 +76,20 @@ ALTER TABLE public.payout_email_marks ADD CONSTRAINT payout_email_mark_target CH
 CREATE UNIQUE INDEX IF NOT EXISTS payout_email_marks_n14_581 ON public.payout_email_marks (refund_id) WHERE kind = 'N14';
 CREATE UNIQUE INDEX IF NOT EXISTS payout_email_marks_payouts_on_581 ON public.payout_email_marks ((true)) WHERE kind = 'payouts_on';
 CREATE UNIQUE INDEX IF NOT EXISTS payout_email_marks_debt_held_581 ON public.payout_email_marks (refund_id, payout_id) WHERE kind = 'debt_held';
+-- An install where M580's switch-on run already started: that start is the switch-on time
+-- (payouts were on then), so refunds accepted since keep their own emails. One row at most;
+-- nothing when there is no run or payouts_on already exists.
+INSERT INTO public.payout_email_marks (kind, claimed_at, sent_at)
+SELECT 'payouts_on', m.claimed_at, m.claimed_at FROM public.payout_email_marks m
+ WHERE m.kind = 'switch_on_run' AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks x WHERE x.kind = 'payouts_on')
+ON CONFLICT DO NOTHING;
 
 -- ── 2b. When a refund was accepted; when the hourly job last looked at an item ──
 ALTER TABLE public.refunds ADD COLUMN IF NOT EXISTS accepted_at timestamptz;
 ALTER TABLE public.refunds ADD COLUMN IF NOT EXISTS checked_at timestamptz;
+-- The debt-email recheck's own stamp: separate from checked_at, so rechecking a refund's
+-- emails never delays the provider read of the same refund.
+ALTER TABLE public.refunds ADD COLUMN IF NOT EXISTS debt_rechecked_at timestamptz;
 ALTER TABLE public.outside_refund_events ADD COLUMN IF NOT EXISTS checked_at timestamptz;
 
 -- BEFORE triggers on refunds fire in name order: guard_merchant_tax_refund_980 first
@@ -95,7 +106,12 @@ AS $function$
 -- M581: the first time a refund reaches an accepted status, stamp when.
 BEGIN
   IF NEW.accepted_at IS NULL AND NEW.status IN ('success', 'provider_pending', 'provider_success_unfinalized') THEN
-    NEW.accepted_at := clock_timestamp();
+    IF TG_OP = 'UPDATE' AND OLD.status IN ('success', 'provider_pending', 'provider_success_unfinalized') THEN
+      -- Accepted before M581 (no stamp yet): the time it was accepted then, never the time of this update.
+      NEW.accepted_at := COALESCE(OLD.finalized_at, OLD.dispatched_at, OLD.created_at);
+    ELSE
+      NEW.accepted_at := clock_timestamp();
+    END IF;
   END IF;
   RETURN NEW;
 END
@@ -106,7 +122,7 @@ CREATE TRIGGER refund_accepted_at_581 BEFORE INSERT OR UPDATE OF status ON publi
   FOR EACH ROW EXECUTE FUNCTION private.refund_accepted_at_581();
 -- Only the trigger writes accepted_at and only mark_hourly_checked writes checked_at:
 -- no app role may write them (as M573's approval columns; verified below).
-REVOKE INSERT (accepted_at, checked_at), UPDATE (accepted_at, checked_at) ON public.refunds FROM service_role, anon, authenticated;
+REVOKE INSERT (accepted_at, checked_at, debt_rechecked_at), UPDATE (accepted_at, checked_at, debt_rechecked_at) ON public.refunds FROM service_role, anon, authenticated;
 REVOKE INSERT (checked_at), UPDATE (checked_at) ON public.outside_refund_events FROM service_role, anon, authenticated;
 
 -- The hourly job stamps each unfinished refund and deferred event it looked at, so
@@ -131,6 +147,24 @@ BEGIN
 END
 $function$;
 
+
+-- The hourly job's debt-email recheck stamps each accepted refund it checked again.
+CREATE OR REPLACE FUNCTION private.mark_debt_rechecked(p_refund_ids uuid[])
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+-- M581: the hourly job checked these accepted refunds' debt emails again.
+DECLARE n integer := 0;
+BEGIN
+  IF cardinality(COALESCE(p_refund_ids, '{}')) > 500 THEN RAISE EXCEPTION 'mark_debt_rechecked_too_many'; END IF;
+  UPDATE public.refunds SET debt_rechecked_at = now()
+   WHERE id = ANY (COALESCE(p_refund_ids, '{}')) AND status IN ('success', 'provider_pending', 'provider_success_unfinalized');
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END
+$function$;
 -- ── 3. Claim a mark (restated for the new kinds) ──
 CREATE OR REPLACE FUNCTION private.claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text,
   p_payout_id uuid DEFAULT NULL)
@@ -267,19 +301,28 @@ CREATE OR REPLACE FUNCTION private.switch_on_email(p_business_id uuid, p_currenc
 AS $function$
 -- M581: the switch-on email for a shop and currency.
 DECLARE f jsonb; v_debt numeric; r record; v_effect numeric; v_count integer; v_total numeric; s record; v_bank numeric; v_switched_on timestamptz;
-  v_ids jsonb;
+  v_ids jsonb; v_pending integer;
 BEGIN
   IF p_business_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$' THEN RAISE EXCEPTION 'switch_on_email_invalid'; END IF;
   -- The switch-on time: when payouts were first seen switched on (now, if asked before it).
   -- It covers the refunds the provider accepted before that time.
   v_switched_on := COALESCE((SELECT m.claimed_at FROM public.payout_email_marks m WHERE m.kind = 'payouts_on'), now());
+  -- The refunds this email could still be about: accepted before the switch-on, of a sale Waaiio
+  -- holds, not yet emailed or checked. When the answer cannot be decided now (figures refused, or a
+  -- bank payout waiting for its W16 answer), only a shop with such refunds keeps the run open.
+  SELECT count(*)::integer INTO v_pending FROM public.refunds x JOIN public.payments pay ON pay.id = x.payment_id
+   WHERE x.business_id = p_business_id AND pay.currency = p_currency
+     AND x.status IN ('success', 'provider_pending', 'provider_success_unfinalized')
+     AND COALESCE(x.accepted_at, x.finalized_at, x.dispatched_at, x.created_at) < v_switched_on
+     AND EXISTS (SELECT 1 FROM public.platform_fees fe WHERE fe.payment_id = pay.id AND fe.business_id = p_business_id AND fe.is_direct_transfer = false)
+     AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.id AND m.kind IN ('W13', 'N32', 'debt_checked'));
   f := private.payout_figures(p_business_id, p_currency);
-  IF f ? 'refused' THEN RETURN jsonb_build_object('kind', NULL, 'refused', f->>'refused'); END IF;
+  IF f ? 'refused' THEN RETURN jsonb_build_object('kind', NULL, 'refused', f->>'refused', 'pending_refunds', v_pending); END IF;
   v_debt := (f->>'debt_view')::numeric;
   IF v_debt >= 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
   SELECT COALESCE(sum(b.net_amount), 0) INTO v_bank FROM public.business_payouts b
    WHERE b.business_id = p_business_id AND b.currency = p_currency AND b.status = 'approved' AND b.transfer_method = 'manual_bank';
-  IF v_debt + v_bank >= 0 THEN RETURN jsonb_build_object('kind', NULL, 'reason', 'bank_payout_unanswered'); END IF;
+  IF v_debt + v_bank >= 0 THEN RETURN jsonb_build_object('kind', NULL, 'reason', 'bank_payout_unanswered', 'pending_refunds', v_pending); END IF;
 
   FOR r IN SELECT x.id, x.amount, x.status FROM public.refunds x JOIN public.payments pay ON pay.id = x.payment_id
             WHERE x.business_id = p_business_id AND pay.currency = p_currency
@@ -357,16 +400,19 @@ AS $function$ SELECT private.reconcile_ambiguous_refund(p_refund_id, p_provider_
 CREATE OR REPLACE FUNCTION public.svc_mark_hourly_checked(p_refund_ids uuid[], p_event_ids uuid[])
  RETURNS integer LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.mark_hourly_checked(p_refund_ids, p_event_ids) $function$;
+CREATE OR REPLACE FUNCTION public.svc_mark_debt_rechecked(p_refund_ids uuid[])
+ RETURNS integer LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
+AS $function$ SELECT private.mark_debt_rechecked(p_refund_ids) $function$;
 
 -- ── 9. Grants ──
 REVOKE ALL ON FUNCTION private.set_email_mark_payload(uuid, text, text), private.reconcile_ambiguous_refund(uuid, text, text),
-  private.mark_hourly_checked(uuid[], uuid[]) FROM PUBLIC, anon, authenticated;
+  private.mark_hourly_checked(uuid[], uuid[]), private.mark_debt_rechecked(uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.set_email_mark_payload(uuid, text, text), private.reconcile_ambiguous_refund(uuid, text, text),
-  private.mark_hourly_checked(uuid[], uuid[]) TO service_role;
+  private.mark_hourly_checked(uuid[], uuid[]), private.mark_debt_rechecked(uuid[]) TO service_role;
 REVOKE ALL ON FUNCTION public.svc_set_email_mark_payload(uuid, text, text), public.svc_reconcile_ambiguous_refund(uuid, text, text),
-  public.svc_mark_hourly_checked(uuid[], uuid[]) FROM PUBLIC, anon, authenticated;
+  public.svc_mark_hourly_checked(uuid[], uuid[]), public.svc_mark_debt_rechecked(uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.svc_set_email_mark_payload(uuid, text, text), public.svc_reconcile_ambiguous_refund(uuid, text, text),
-  public.svc_mark_hourly_checked(uuid[], uuid[]) TO service_role;
+  public.svc_mark_hourly_checked(uuid[], uuid[]), public.svc_mark_debt_rechecked(uuid[]) TO service_role;
 
 -- ── 10. The restated functions kept their attributes (DB-002) ──
 DO $m581_attributes$
@@ -387,7 +433,7 @@ DECLARE v_sig text;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY['private.claim_email_mark(text,uuid,uuid,text,uuid)', 'private.set_email_mark_payload(uuid,text,text)',
       'private.refund_debt_email(uuid)', 'private.switch_on_email(uuid,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)',
-      'private.mark_hourly_checked(uuid[],uuid[])'] LOOP
+      'private.mark_hourly_checked(uuid[],uuid[])', 'private.mark_debt_rechecked(uuid[])'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_sig::regprocedure AND prosecdef AND proconfig = ARRAY['search_path=""']
                      AND prosrc LIKE '%M581: %') THEN
       RAISE EXCEPTION 'M581 verify: % attributes', v_sig;
@@ -398,7 +444,7 @@ BEGIN
     END IF;
   END LOOP;
   FOREACH v_sig IN ARRAY ARRAY['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)',
-      'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)', 'public.svc_mark_hourly_checked(uuid[],uuid[])'] LOOP
+      'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)', 'public.svc_mark_hourly_checked(uuid[],uuid[])', 'public.svc_mark_debt_rechecked(uuid[])'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_sig::regprocedure AND NOT prosecdef) THEN
       RAISE EXCEPTION 'M581 verify: % is not an invoker wrapper', v_sig;
     END IF;
@@ -420,15 +466,16 @@ BEGIN
   END IF;
   IF has_column_privilege('service_role', 'public.refunds', 'accepted_at', 'UPDATE') OR has_column_privilege('service_role', 'public.refunds', 'accepted_at', 'INSERT')
      OR has_column_privilege('service_role', 'public.refunds', 'checked_at', 'UPDATE') OR has_column_privilege('service_role', 'public.refunds', 'checked_at', 'INSERT')
+     OR has_column_privilege('service_role', 'public.refunds', 'debt_rechecked_at', 'UPDATE') OR has_column_privilege('service_role', 'public.refunds', 'debt_rechecked_at', 'INSERT')
      OR has_column_privilege('service_role', 'public.outside_refund_events', 'checked_at', 'UPDATE')
      OR has_column_privilege('service_role', 'public.outside_refund_events', 'checked_at', 'INSERT') THEN
-    RAISE EXCEPTION 'M581 verify: service_role can write accepted_at or checked_at';
+    RAISE EXCEPTION 'M581 verify: service_role can write accepted_at, checked_at or debt_rechecked_at';
   END IF;
   IF NOT (SELECT prosecdef AND proconfig = ARRAY['search_path=""'] FROM pg_proc WHERE oid = 'private.refund_accepted_at_581()'::regprocedure) THEN
     RAISE EXCEPTION 'M581 verify: refund_accepted_at_581 attributes';
   END IF;
   IF (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
-        AND ((table_name = 'refunds' AND column_name IN ('accepted_at', 'checked_at')) OR (table_name = 'outside_refund_events' AND column_name = 'checked_at'))) <> 3 THEN
+        AND ((table_name = 'refunds' AND column_name IN ('accepted_at', 'checked_at', 'debt_rechecked_at')) OR (table_name = 'outside_refund_events' AND column_name = 'checked_at'))) <> 4 THEN
     RAISE EXCEPTION 'M581 verify: accepted_at / checked_at columns';
   END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.payout_email_marks'::regclass) THEN

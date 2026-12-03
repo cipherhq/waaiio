@@ -186,6 +186,9 @@ const rt = vi.hoisted(() => ({
   /** A clock the dispatch step can move forward (the 40-second budget). */
   clock: 0,
   advanceOnDispatch: 0,
+  /** The raw or() filters, to check the rotation cutoff exactly. */
+  rawOr: [] as string[],
+  switchOnDeadline: null as number | null,
 }));
 vi.mock('@/lib/cron-auth', () => ({ verifyCronAuth: (req: NextRequest) => (req.headers.get('authorization') === 'Bearer ok' ? null : new Response('no', { status: 401 })) }));
 
@@ -207,7 +210,11 @@ describe('GET /api/cron/refund-hourly', () => {
     }));
     vi.doMock('@/lib/payouts/refund-emails', () => ({
       ensurePayoutsOn: async () => { rt.calls.push('payouts_on'); return null; },
-      sendSwitchOnEmails: async () => { rt.calls.push('switch_on'); return { ran: false, sent: 0, skipped: 0, failed: 0 }; },
+      sendSwitchOnEmails: async (_s: unknown, opts: { deadline?: number } = {}) => {
+        rt.calls.push('switch_on'); rt.switchOnDeadline = opts.deadline ?? null;
+        return { ran: false, sent: 0, skipped: 0, failed: 0, open: 0 };
+      },
+      RECHECK_AFTER_MS: 50 * 60 * 1000,
       recheckUncheckedRefunds: async () => { rt.calls.push('recheck'); if (rt.failOn.has('recheck')) throw new Error('read failed'); return 0; },
       retryUnsentMarks: async () => { rt.calls.push('retry'); return { sent: 0, failed: 0, no_payload: 0 }; },
     }));
@@ -230,6 +237,7 @@ describe('GET /api/cron/refund-hourly', () => {
           const iso = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
           const note = (f: string) => (...a: unknown[]) => {
             if (f === 'in' && a[0] === 'id') ids = a[1] as string[];
+            if (f === 'or') rt.rawOr.push(a[0] as string);
             tag.push(`${f}(${a.map((x) => (typeof x === 'string' ? JSON.stringify(x.replace(iso, 'T')) : JSON.stringify(x))).join(',')})`);
             return q;
           };
@@ -255,7 +263,7 @@ describe('GET /api/cron/refund-hourly', () => {
   }
 
   beforeEach(() => {
-    rt.lists = {}; rt.filters = []; rt.calls = []; rt.failOn = new Set(); rt.reportedAfter = []; rt.active = []; rt.stamps = [];
+    rt.lists = {}; rt.filters = []; rt.calls = []; rt.failOn = new Set(); rt.reportedAfter = []; rt.active = []; rt.stamps = []; rt.rawOr = []; rt.switchOnDeadline = null;
     rt.clock = Date.parse('2026-12-03T10:00:00Z'); rt.advanceOnDispatch = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => rt.clock);
   });
@@ -292,7 +300,7 @@ describe('GET /api/cron/refund-hourly', () => {
     expect(rt.calls).toEqual([
       'payouts_on', 'dispatch:a1', 'finish:r1', 'finish:bad', 'finish:r2',
       'svc_rematch_outside_events:pay-1', 'rebuild:e2', 'svc_rematch_outside_events:pay-bad', 'svc_rematch_outside_events:pay-2',
-      'switch_on', 'recheck', 'retry',
+      'recheck', 'retry', 'switch_on',
     ]);
     expect(body).toMatchObject({ finished: 2, dispatched: 1, rematched: 2, rebuilt: 1, errors: 3, rechecked: null, out_of_time: false });
     // Every item looked at is stamped, whatever happened to it, so the next run starts with others.
@@ -306,6 +314,15 @@ describe('GET /api/cron/refund-hourly', () => {
     expect(rt.calls.slice(0, 3)).toEqual(['payouts_on', 'dispatch:a1', 'cut_off:c1']);
     expect(body).toMatchObject({ dispatched: 1, cut_off_listed: 1 });
     expect(rt.stamps.slice(0, 2)).toEqual(['a1', 'c1']);
+  });
+
+  it('items come back after 50 minutes (so every hourly run sees them); the switch-on run goes last with the run\'s own deadline', async () => {
+    await run();
+    const cutoff = new Date(rt.clock - 50 * 60 * 1000).toISOString();
+    expect(rt.rawOr.length).toBeGreaterThan(0);
+    for (const f of rt.rawOr) expect(f).toBe(`checked_at.is.null,checked_at.lt."${cutoff}"`);
+    expect(rt.calls.slice(-3)).toEqual(['recheck', 'retry', 'switch_on']);
+    expect(rt.switchOnDeadline).toBe(rt.clock + 40_000);
   });
 
   it('a payment with an in-app refund still active is not matched again (its events are stamped and wait)', async () => {

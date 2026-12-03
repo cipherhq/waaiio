@@ -103,7 +103,7 @@ export async function hostedGrants(pool: pg.Pool) {
       DO $g$ DECLARE v text; BEGIN
         SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO v FROM pg_attribute
          WHERE attrelid = 'public.refunds'::regclass AND attnum > 0 AND NOT attisdropped
-           AND attname NOT IN ('approved_at', 'approved_by', 'decision_step_up_id', 'accepted_at', 'checked_at'); -- M581: trigger / function only
+           AND attname NOT IN ('approved_at', 'approved_by', 'decision_step_up_id', 'accepted_at', 'checked_at', 'debt_rechecked_at'); -- M581: trigger / functions only
         REVOKE INSERT, UPDATE ON public.refunds FROM service_role;
         EXECUTE format('GRANT INSERT (%s), UPDATE (%s) ON public.refunds TO service_role', v, v);
       END $g$;`);

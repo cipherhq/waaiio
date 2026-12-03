@@ -87,7 +87,7 @@ export async function sendRefundWaitingAlert(service: SupabaseClient, refundId: 
     const { error: saveErr } = await service.rpc('svc_set_email_mark_payload', { p_mark_id: claimed.mark_id, p_subject: email.subject, p_text: email.text });
     if (saveErr) Sentry.captureException(new Error(`email_payload_save_failed: ${saveErr.message}`), { tags: { op: 'email_mark.payload' }, extra: { mark_id: claimed.mark_id } });
     const result = await sendEmail({ to: ADMIN_ALERT_ADDRESS, subject: email.subject, html: wrap(p(esc(email.text))), noRetry: true,
-      idempotencyKey: `payout-email-mark/${claimed.mark_id}` });
+      idempotencyKey: `payout-email-mark/${claimed.mark_id}/1` });
     if (!result.success) return 'failed'; // the mark stays claimed and is resent once after an hour (F63, the hourly job)
     const { error: stampErr } = await service.rpc('svc_stamp_email_mark', { p_mark_id: claimed.mark_id });
     if (stampErr) Sentry.captureException(new Error(`email_mark_stamp_failed: ${stampErr.message}`), { tags: { op: 'email_mark.stamp' }, extra: { mark_id: claimed.mark_id } });

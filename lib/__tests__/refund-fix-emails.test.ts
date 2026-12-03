@@ -55,7 +55,8 @@ function service() {
         return { data: m.claimAnswer?.(args) ?? { status: 'claimed', mark_id: 'mark-1' }, error: null };
       }
       if (name === 'svc_stamp_email_mark' || name === 'svc_set_email_mark_payload') return { data: true, error: null };
-      return { data: m.answers[name] ?? null, error: null };
+      const answer = m.answers[name];
+      return { data: (typeof answer === 'function' ? (answer as (a: Record<string, unknown>) => unknown)(args) : answer) ?? null, error: null };
     },
     from: (table: string) => {
       let id = '';
@@ -189,11 +190,13 @@ describe('switch-on', () => {
       { business_id: 'shop-3', name: 'Refused', payout_mode: 'platform_managed', currency: 'NGN', refused: 'old_records' },
       { business_id: 'split-1', name: 'Split Shop', payout_mode: 'direct_split', currency: 'NGN', owed_now: -100, debt: 100 },
     ];
-    m.answers.svc_switch_on_email = { kind: 'N36', count: 3, total_fee: 4800, debt: 4800 };
-    // The refused shop is not decided yet: the run stays open (not stamped) and carries on next hour.
+    m.answers.svc_switch_on_email = (a: Record<string, unknown>) => (a.p_business_id === 'shop-3'
+      ? { kind: null, refused: 'old_records', pending_refunds: 1 } : { kind: 'N36', count: 3, total_fee: 4800, debt: 4800 });
+    // The refused shop has a refund the email could still be about: the run stays open (not stamped).
     expect(await sendSwitchOnEmails(service())).toEqual({ ran: true, sent: 1, skipped: 0, failed: 0, open: 1 });
     expect(plain(m.mails[0].subject)).toBe('3 refunds were made before we paid you for those sales. Your payment provider keeps its fees of NGN 4,800 in total, which will come out of your next payouts.');
-    expect(m.rpc.filter(([n]) => n === 'svc_switch_on_email').map(([, a]) => a)).toEqual([{ p_business_id: 'shop-1', p_currency: 'NGN' }]);
+    expect(m.rpc.filter(([n]) => n === 'svc_switch_on_email').map(([, a]) => a)).toEqual([
+      { p_business_id: 'shop-1', p_currency: 'NGN' }, { p_business_id: 'shop-3', p_currency: 'NGN' }]);
     expect(claims()).toEqual([
       { p_kind: 'switch_on_run', p_refund_id: null, p_business_id: null, p_currency: null, p_payout_id: null },
       { p_kind: 'switch_on', p_refund_id: null, p_business_id: 'shop-1', p_currency: 'NGN', p_payout_id: null },
@@ -247,6 +250,7 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     const order = m.rpc.map(([n]) => n).filter((n) => n !== 'svc_refund_debt_email');
     expect(order.slice(-3)).toEqual(['svc_claim_email_mark', 'svc_set_email_mark_payload', 'svc_stamp_email_mark']);
     const [saved] = payloads();
+    expect(m.mails[0].idempotencyKey).toBe('payout-email-mark/mark-1/1'); // first send: attempt 1
     expect(Object.keys(saved).sort()).toEqual(['p_mark_id', 'p_subject', 'p_text']);
     expect(plain(String(saved.p_text))).toBe(plain(m.mails[0].subject));
     expect(JSON.stringify(saved)).not.toContain('owner@shop.test');
@@ -296,17 +300,31 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     expect(m.rpc.filter(([n]) => n === 'svc_stamp_email_mark').map(([, a]) => a.p_mark_id)).toContain('run-1');
   });
 
-  it('switch-on: a shop refused, waiting for a bank payout answer, or in error keeps the run open (not stamped); every shop decided closes it', async () => {
+  it('switch-on: a shop refused or waiting for a bank payout answer keeps the run open only with refunds the email could still be about; an error keeps it open; every shop decided closes it', async () => {
     m.claimAnswer = (a) => (a.p_kind === 'switch_on_run' ? { status: 'in_progress', mark_id: 'run-1' } : null);
     const runStamped = () => m.rpc.some(([n, a]) => n === 'svc_stamp_email_mark' && a.p_mark_id === 'run-1');
     const owing = { business_id: 'shop-1', name: 'Mama Put', payout_mode: 'platform_managed', currency: 'NGN', owed_now: -1600, debt: 1600 };
-    for (const answer of [{ kind: null, refused: 'accounting_hold' }, { kind: null, reason: 'bank_payout_unanswered' }]) {
-      m.rpc.length = 0; m.shops = [owing]; m.answers.svc_switch_on_email = answer;
+    const refused = { business_id: 'shop-3', name: 'Refused', payout_mode: 'platform_managed', currency: 'NGN', refused: 'old_records' };
+    for (const [shop, answer] of [[owing, { kind: null, refused: 'accounting_hold', pending_refunds: 2 }], [owing, { kind: null, reason: 'bank_payout_unanswered', pending_refunds: 1 }],
+      [refused, { kind: null, refused: 'old_records', pending_refunds: 1 }]] as [Record<string, unknown>, Record<string, unknown>][]) {
+      m.rpc.length = 0; m.shops = [shop]; m.answers.svc_switch_on_email = answer;
       expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, open: 1 });
       expect(runStamped()).toBe(false);
     }
-    m.rpc.length = 0; m.shops = [{ business_id: 'shop-3', name: 'Refused', payout_mode: 'platform_managed', currency: 'NGN', refused: 'old_records' }];
-    expect(await sendSwitchOnEmails(service())).toMatchObject({ open: 1 });
+    // Nothing the email could still be about (none accepted before switch-on, or all already emailed or checked): done.
+    for (const [shop, answer] of [[refused, { kind: null, refused: 'old_records', pending_refunds: 0 }], [owing, { kind: null, reason: 'bank_payout_unanswered', pending_refunds: 0 }]] as [Record<string, unknown>, Record<string, unknown>][]) {
+      m.rpc.length = 0; m.shops = [shop]; m.answers.svc_switch_on_email = answer;
+      expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, open: 0 });
+      expect(runStamped()).toBe(true);
+    }
+    // A refused shop with no currency on record can never be emailed: not read, never holds the run.
+    m.rpc.length = 0; m.shops = [{ ...refused, currency: null }];
+    expect(await sendSwitchOnEmails(service())).toMatchObject({ open: 0 });
+    expect(m.rpc.filter(([n]) => n === 'svc_switch_on_email')).toEqual([]);
+    // Past its deadline: no shop is read, the run stays open for the next run.
+    m.rpc.length = 0; m.shops = [owing]; m.answers.svc_switch_on_email = { kind: null };
+    expect(await sendSwitchOnEmails(service(), { deadline: Date.now() - 1 })).toMatchObject({ ran: true, open: 1 });
+    expect(m.rpc.filter(([n]) => n === 'svc_switch_on_email')).toEqual([]);
     expect(runStamped()).toBe(false);
     m.rpc.length = 0; m.shops = [owing]; m.answers.svc_switch_on_email = { kind: null };
     expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, open: 0 });
@@ -352,7 +370,8 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     // Sent: a (owner) and b (admin). Retired: d (split shop), e (refund failed), f (N24 figures still refused).
     expect(await retryUnsentMarks(service())).toEqual({ sent: 2, failed: 0, retired: 3, no_payload: 3 });
     expect(m.mails.map((x) => [x.to, x.subject, x.idempotencyKey])).toEqual([
-      ['owner@shop.test', 'S1', 'payout-email-mark/mark-r'], ['hello@waaiio.com', 'S2', 'payout-email-mark/mark-r']]);
+      // The retry is attempt 2: a key of its own, so it is a new request (it may go to a new address).
+      ['owner@shop.test', 'S1', 'payout-email-mark/mark-r/2'], ['hello@waaiio.com', 'S2', 'payout-email-mark/mark-r/2']]);
     expect(m.mails[0].html).toContain('T1');
     // Only marks with a saved email (or N24, built again) are read.
     expect(m.filters).toContain('payout_email_marks.or(["payload.not.is.null,kind.eq.N24"])');
@@ -390,8 +409,9 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     m.answers.svc_refund_debt_email = { kind: null, business_id: 'shop-1', currency: 'NGN' };
     expect(await recheckUncheckedRefunds(service())).toBe(2);
     expect(m.rpc.filter(([n]) => n === 'svc_refund_debt_email').map(([, a]) => a.p_refund_id)).toEqual(['r2', 'r4']);
-    // Read by when the provider accepted the refund.
-    expect(m.filters.some((f) => f.startsWith('refunds.or(') && f.includes('accepted_at.gte.'))).toBe(true);
+    // Rotated: least recently checked first, skipping those checked in the last ~50 minutes; each one checked is stamped.
+    expect(m.filters.some((f) => f.startsWith('refunds.or(') && f.includes('debt_rechecked_at.is.null,debt_rechecked_at.lt.'))).toBe(true);
+    expect(m.rpc.filter(([n]) => n === 'svc_mark_debt_rechecked').map(([, a]) => a.p_refund_ids)).toEqual([['r2'], ['r4']]);
     process.env.ENABLE_PAYOUTS = 'false';
     m.rpc.length = 0;
     expect(await recheckUncheckedRefunds(service())).toBe(0);

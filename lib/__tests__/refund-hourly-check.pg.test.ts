@@ -89,9 +89,12 @@ const sends = () => (h.calls as string[]).filter(c => c === 'POST api.paystack.c
 const asks = () => (h.calls as string[]).filter(c => c.startsWith('GET api.paystack.co/refund/'));
 const lines = async (refundId: string) => Number((await q(`SELECT count(*)::int AS n FROM public.payout_adjustments WHERE refund_id = $1`, [refundId]))[0].n);
 const marks = async (biz: string) => q(`SELECT kind, refund_id, sent_at IS NOT NULL AS sent, attempts, payload FROM public.payout_email_marks WHERE business_id = $1 ORDER BY created_at, id`, [biz]);
-/** An hour later: items the job looked at are due again (their checked_at stamp ages). */
-const anHourLater = () => q(`UPDATE public.refunds SET checked_at = checked_at - interval '61 minutes' WHERE checked_at IS NOT NULL;
-  UPDATE public.outside_refund_events SET checked_at = checked_at - interval '61 minutes' WHERE checked_at IS NOT NULL`);
+/**
+ * The next hourly run: 55 minutes on, a little under an hour (runs drift), so items
+ * the job looked at must be due again by then. A cutoff of a full hour would fail here.
+ */
+const anHourLater = () => q(`UPDATE public.refunds SET checked_at = checked_at - interval '55 minutes' WHERE checked_at IS NOT NULL;
+  UPDATE public.outside_refund_events SET checked_at = checked_at - interval '55 minutes' WHERE checked_at IS NOT NULL`);
 async function hourly() {
   const { GET } = await import('@/app/api/cron/refund-hourly/route');
   const res = await GET(new NextRequest('http://localhost/api/cron/refund-hourly'));
@@ -481,11 +484,27 @@ describe('approved refunds whose send was cut off (F52, F68; coordinator change 
     expect(await lines(id)).toBe(1);
   });
 
-  it('Tier 2 (Paystack): listed (outcome unknown), never sent again', async () => {
+  it('Tier 2 (Paystack): listed (outcome unknown), never sent again; what the provider answered is kept (merged)', async () => {
     const { ids: [id] } = await cutOff('hourly-cut-off-t2', 1, 'paystack', '20 minutes');
+    await q(`UPDATE public.refunds SET gateway_response = '{"provider_note": "kept"}'::jsonb WHERE id = $1`, [id]);
     expect(await hourly()).toMatchObject({ http: 200, cut_off_listed: 1 });
     expect(await status(id)).toBe('provider_ambiguous');
-    expect((await q(`SELECT gateway_response->>'error' AS e FROM public.refunds WHERE id = $1`, [id]))[0].e).toBe('interrupted_dispatch_tier2');
+    expect((await q(`SELECT gateway_response->>'error' AS e, gateway_response->>'provider_note' AS note FROM public.refunds WHERE id = $1`, [id]))[0])
+      .toEqual({ e: 'interrupted_dispatch_tier2', note: 'kept' });
+    expect(posts()).toEqual([]);
+  });
+
+  it('a provider refund id was saved but its status was not: outcome unknown with the id kept, then finished by the provider read; never sent again', async () => {
+    const { ids: [id] } = await cutOff('hourly-cut-off-saved-id', 1, 'paystack', '20 minutes');
+    await q(`UPDATE public.refunds SET provider_refund_id = 'psr_saved_id' WHERE id = $1`, [id]);
+    h.provider = { refundQuery: 'processed' };
+    await hourly();
+    const [r] = await q(`SELECT status, provider_refund_id, gateway_response->>'error' AS e FROM public.refunds WHERE id = $1`, [id]);
+    // Step a ran before the cut-off step this run, so the provider read comes on the next run.
+    expect(r).toEqual({ status: 'provider_ambiguous', provider_refund_id: 'psr_saved_id', e: 'status_write_failed_after_provider_answer' });
+    await anHourLater(); await hourly();
+    expect(await status(id)).toBe('success');
+    expect(await lines(id)).toBe(1);
     expect(posts()).toEqual([]);
   });
 
@@ -536,6 +555,76 @@ describe('refunds.accepted_at with the other refunds triggers', () => {
     await q(`UPDATE public.refunds SET status = 'success' WHERE id = $1`, [r.id]);
     expect((await q(`SELECT accepted_at FROM public.refunds WHERE id = $1`, [r.id]))[0].accepted_at).toEqual(r.accepted_at);
     await expect(q(`UPDATE public.refunds SET amount = amount + 1 WHERE id = $1`, [r.id])).rejects.toThrow(/tax_refund_identity_immutable/);
+  });
+});
+
+describe('review round 2: the switch-on run closes, legacy stamps, recheck rotation', () => {
+  const runOpen = async () => (await q(`SELECT sent_at IS NULL AS open FROM public.payout_email_marks WHERE kind = 'switch_on_run'`))[0]?.open;
+  const restart = async () => { await q(`DELETE FROM public.payout_email_marks WHERE kind IN ('payouts_on', 'switch_on_run')`); };
+
+  it('a shop refused for good with no refund from before the switch-on: the run closes', async () => {
+    const w = await shop('hourly-refused-nothing');
+    await w.pay({ at: '2026-11-03T10:00:00Z' });
+    await q('SELECT accounting_private.enroll_merchant_accounting_hold($1, $2, $3)', [w.biz, 'd'.repeat(64), ADMIN]);
+    await restart();
+    expect(await hourly()).toMatchObject({ http: 200, switch_on_emails: { ran: true, open: 0 } });
+    expect(await runOpen()).toBe(false);
+  });
+
+  it('a shop refused for good with an unchecked refund from before the switch-on: the run stays open (for 7b\'s list), and recheck and retry still run', async () => {
+    await restart();
+    process.env.ENABLE_PAYOUTS = 'false';
+    let w: World;
+    try {
+      w = await shop('hourly-refused-pending');
+      const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
+      expect(await w.refund(a, 100000)).toMatchObject({ state: 'success' });
+    } finally { process.env.ENABLE_PAYOUTS = 'true'; }
+    await q('SELECT accounting_private.enroll_merchant_accounting_hold($1, $2, $3)', [w.biz, 'e'.repeat(64), ADMIN]);
+    const run = await hourly();
+    expect(run).toMatchObject({ http: 200, out_of_time: false, switch_on_emails: { ran: true } });
+    expect(run.switch_on_emails.open).toBeGreaterThanOrEqual(1);
+    expect(run.rechecked).not.toBeNull();
+    expect(run.retried).not.toBeNull();
+    expect(await runOpen()).toBe(true);
+    // What 7b's list reads: the shop's refusal and how many refunds the email could still be about.
+    expect((await h.service.rpc('svc_switch_on_email', { p_business_id: w.biz, p_currency: 'NGN' })).data)
+      .toMatchObject({ kind: null, refused: 'accounting_hold', pending_refunds: 1 });
+    await q('UPDATE public.merchant_accounting_holds SET active = false WHERE business_id = $1', [w.biz]);
+    await q('DELETE FROM public.legacy_refund_accounting_membership WHERE business_id = $1', [w.biz]);
+  });
+
+  it('a refund accepted before M581 (no stamp) is stamped with when it was accepted then, not with the later update', async () => {
+    const w = await shop('hourly-legacy-stamp');
+    const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
+    const [r] = await q(`INSERT INTO public.refunds (payment_id, business_id, amount, reason, status, gateway, refund_type, provider_refund_id, dispatched_at, initiated_by_role)
+      VALUES ($1, $2, 1000, 'x', 'provider_pending', 'paystack', 'partial', 'psr_legacy', now() - interval '3 days', 'admin') RETURNING id, dispatched_at`, [a.id, w.biz]);
+    await q(`UPDATE public.refunds SET accepted_at = NULL WHERE id = $1`, [r.id]); // as before M581 (not a status change: no stamp)
+    await q(`UPDATE public.refunds SET status = 'provider_success_unfinalized' WHERE id = $1`, [r.id]);
+    expect((await q(`SELECT accepted_at FROM public.refunds WHERE id = $1`, [r.id]))[0].accepted_at).toEqual(r.dispatched_at);
+  });
+
+  it('the debt recheck rotates: refunds still refused never hold back the others', async () => {
+    const w = await shop('hourly-recheck-rotation');
+    const sales = [await w.pay({ at: '2026-11-03T10:00:00Z' }), await w.pay({ at: '2026-11-03T11:00:00Z', label: 'B' }), await w.pay({ at: '2026-11-03T12:00:00Z', label: 'C' })];
+    await q('SELECT accounting_private.enroll_merchant_accounting_hold($1, $2, $3)', [w.biz, 'f'.repeat(64), ADMIN]);
+    const ids: string[] = [];
+    for (const sale of sales) {
+      expect(await w.refund(sale, 1000, 'admin')).toMatchObject({ status: 200 });
+      ids.push((await refundOf(sale)).id);
+    }
+    const { recheckUncheckedRefunds } = await import('@/lib/payouts/refund-emails');
+    const stamped = async () => (await q(`SELECT count(*)::int AS n FROM public.refunds WHERE id = ANY($1) AND debt_rechecked_at IS NOT NULL`, [ids]))[0].n;
+    // Only this shop's refunds are due (every other refund was just rechecked).
+    await q(`UPDATE public.refunds SET debt_rechecked_at = now() WHERE id <> ALL($1)`, [ids]);
+    await recheckUncheckedRefunds(h.service, 2);
+    expect(await stamped()).toBe(2);          // still refused: no mark, but stamped
+    await recheckUncheckedRefunds(h.service, 2);
+    expect(await stamped()).toBe(3);          // the third gets its turn: the two just checked are skipped
+    // The provider read is not delayed by the recheck: its own stamp is untouched.
+    expect((await q(`SELECT count(*)::int AS n FROM public.refunds WHERE id = ANY($1) AND checked_at IS NOT NULL`, [ids]))[0].n).toBe(0);
+    await q('UPDATE public.merchant_accounting_holds SET active = false WHERE business_id = $1', [w.biz]);
+    await q('DELETE FROM public.legacy_refund_accounting_membership WHERE business_id = $1', [w.biz]);
   });
 });
 

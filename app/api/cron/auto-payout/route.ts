@@ -407,16 +407,17 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Switch-on (F62, B30): at most one email per owing shop and currency for the
-    // refunds made while payouts were off; the mark makes it once ever. Never throws.
-    const switchOn = await sendSwitchOnEmails(supabase);
-
     // R10: the run's W17 list is kept the way Generate keeps it (admin_audit_logs), so
-    // Admin can show the latest one. No actor: the weekly job runs on its own. Never throws.
+    // Admin can show the latest one. No actor: the weekly job runs on its own. Written
+    // before the switch-on emails, so a slow switch-on can never cut it. Never throws.
     await logAdminAudit({
       actorId: null, action: 'auto_payout_run', entityType: 'business_payout', entityId: null,
       details: { generated, auto_approved: autoApproved, transferred, held, released, needs_attention: listed },
     });
+
+    // Switch-on (F62, B30): at most one email per owing shop and currency for the
+    // refunds accepted while payouts were off; resumable, with its own deadline. Never throws.
+    const switchOn = await sendSwitchOnEmails(supabase, { deadline: Date.now() + 15_000 });
 
     cron.completed({ processedCount: (businesses ?? []).length, successCount: generated, skippedCount: listed.length });
 
