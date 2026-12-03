@@ -8,6 +8,7 @@ import { resolveTrialStatus } from '@/lib/trial-status';
 import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
 import { getCurrencyCode, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
+import { REVENUE_ORDER_STATUSES, refundComesOffOrderRevenue } from '@/lib/orders/revenue-statuses';
 
 // Payouts not yet paid, stopped or failed: N3 "Waiting to be paid" counts all of them.
 const OPEN_PAYOUT_STATUSES = ['pending', 'held', 'approved', 'processing', 'review_required'];
@@ -51,7 +52,8 @@ export async function GET(request: NextRequest) {
         .from('orders')
         .select('total_amount, status')
         .eq('business_id', businessId)
-        .in('status', ['confirmed', 'delivered']),
+        // Every paid order, whatever the shop has moved it to since (order-revenue fix).
+        .in('status', [...REVENUE_ORDER_STATUSES]),
       supabase
         .from('invoices')
         .select('total_amount, status')
@@ -65,7 +67,7 @@ export async function GET(request: NextRequest) {
 
     const { data: refunds } = await supabase
       .from('refunds')
-      .select('amount, payments(booking_id)')
+      .select('amount, payments(booking_id, order_id, orders!payments_order_id_fkey(status))')
       .eq('business_id', businessId)
       .eq('status', 'success');
 
@@ -86,8 +88,16 @@ export async function GET(request: NextRequest) {
         .in('id', refundBookingIds.slice(i, i + 200));
       for (const b of dropped || []) droppedBookings.add(b.id);
     }
+    // Order-revenue fix: a refund of an order that orderGross does not count (for
+    // example refunded, then cancelled) must not come off either.
+    const refundOrder = (r: { payments?: unknown }) => {
+      const p = (Array.isArray(r.payments) ? r.payments[0] : r.payments) as { order_id?: string | null; orders?: unknown } | null | undefined;
+      const o = (Array.isArray(p?.orders) ? p?.orders[0] : p?.orders) as { status?: string | null } | null | undefined;
+      return { id: p?.order_id ?? null, order: o };
+    };
     const totalRefunds = (refunds || [])
       .filter(r => { const id = refundBookingId(r); return !(id && droppedBookings.has(id)); })
+      .filter(r => { const { id, order } = refundOrder(r); return refundComesOffOrderRevenue(order, id); })
       .reduce((sum, r) => sum + Number(r.amount || 0), 0);
     // total_revenue: all completed business revenue regardless of custody (display only)
     const total_revenue = bookingGross + orderGross + invoiceGross - totalRefunds;
@@ -220,7 +230,7 @@ export async function GET(request: NextRequest) {
       .from('orders')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
-      .in('status', ['confirmed', 'processing', 'shipped', 'ready', 'delivered']);
+      .in('status', [...REVENUE_ORDER_STATUSES]);
 
     const { count: completedBookingCount } = await supabase
       .from('bookings')
