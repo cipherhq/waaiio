@@ -39,10 +39,18 @@ export function fetchStub() {
         ((h.sentAmounts ??= []) as unknown[]).push(JSON.parse(String(init.body ?? '{}')).amount ?? null);
         return ok({ status: true, data: { id: 'psr_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'processed' } });
       }
-      if (u.pathname.startsWith('/refund/')) return ok({ status: true, data: { id: u.pathname.slice(8), status: h.provider.refundQuery ?? 'processed' } });
+      if (u.pathname.startsWith('/refund/')) {
+        const id = u.pathname.slice(8);
+        // A per-refund answer (refundQueryById) wins over the one for all refunds.
+        return ok({ status: true, data: { id, status: (h.provider.refundQueryById as Row | undefined)?.[id] ?? h.provider.refundQuery ?? 'processed' } });
+      }
     }
     if (u.host === 'api.stripe.com') {
-      if (u.pathname === '/v1/refunds') return ok({ id: 're_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'succeeded', object: 'refund' });
+      if (u.pathname === '/v1/refunds') {
+        // The idempotency key each Stripe refund request carried (refund fix PR 7a: a resumed send reuses it).
+        ((h.idempotencyKeys ??= []) as unknown[]).push(((init.headers ?? {}) as Row)['Idempotency-Key'] ?? null);
+        return ok({ id: 're_' + randomUUID().slice(0, 8), status: h.provider.refund ?? 'succeeded', object: 'refund' });
+      }
       if (u.pathname.startsWith('/v1/refunds/')) return ok({ id: 're_q', status: 'succeeded' });
     }
     throw new Error('unexpected network call ' + u.host + u.pathname);

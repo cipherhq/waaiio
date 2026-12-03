@@ -15,7 +15,7 @@
  * The route: its filters, oldest first, capped; an item's error never stops the run;
  * deferred outside events matched again and only the reported ones rebuilt.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 vi.hoisted(() => { process.env.TOKEN_ENCRYPTION_KEY = 'c'.repeat(64); });
@@ -179,6 +179,13 @@ const rt = vi.hoisted(() => ({
   calls: [] as string[],
   failOn: new Set<string>(),
   reportedAfter: [] as Row[],
+  /** In-app refunds still active, as { payment_id }. */
+  active: [] as Row[],
+  /** Items stamped as looked at (svc_mark_hourly_checked). */
+  stamps: [] as string[],
+  /** A clock the dispatch step can move forward (the 40-second budget). */
+  clock: 0,
+  advanceOnDispatch: 0,
 }));
 vi.mock('@/lib/cron-auth', () => ({ verifyCronAuth: (req: NextRequest) => (req.headers.get('authorization') === 'Bearer ok' ? null : new Response('no', { status: 401 })) }));
 
@@ -191,7 +198,12 @@ describe('GET /api/cron/refund-hourly', () => {
         if (rt.failOn.has(id)) throw new Error('boom');
         return { success: true, refundId: id, state: 'success' };
       },
-      dispatchApprovedRefund: async (id: string) => { rt.calls.push(`dispatch:${id}`); if (rt.failOn.has(id)) throw new Error('boom'); return { success: true, state: 'success' }; },
+      settleCutOffApprovedRefund: async (id: string) => { rt.calls.push(`cut_off:${id}`); return { success: false, refundId: id, state: 'provider_ambiguous' }; },
+      dispatchApprovedRefund: async (id: string) => {
+        rt.calls.push(`dispatch:${id}`); rt.clock += rt.advanceOnDispatch;
+        if (rt.failOn.has(id)) throw new Error('boom');
+        return { success: true, state: 'success' };
+      },
     }));
     vi.doMock('@/lib/payouts/refund-emails', () => ({
       ensurePayoutsOn: async () => { rt.calls.push('payouts_on'); return null; },
@@ -203,6 +215,10 @@ describe('GET /api/cron/refund-hourly', () => {
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: () => ({
         rpc: async (name: string, args: Row) => {
+          if (name === 'svc_mark_hourly_checked') {
+            rt.stamps.push(...(args.p_refund_ids as string[]), ...(args.p_event_ids as string[]));
+            return { data: 1, error: null };
+          }
           rt.calls.push(`${name}:${args.p_payment_id}`);
           if (rt.failOn.has(String(args.p_payment_id))) return { data: null, error: { message: 'locked' } };
           return { data: 1, error: null };
@@ -211,12 +227,19 @@ describe('GET /api/cron/refund-hourly', () => {
           const tag: string[] = [];
           let ids: string[] = [];
           const q: Row = {};
-          const note = (f: string) => (...a: unknown[]) => { if (f === 'in' && a[0] === 'id') ids = a[1] as string[]; tag.push(`${f}(${a.map((x) => (typeof x === 'string' && /^\d{4}-/.test(x) ? 'T' : JSON.stringify(x))).join(',')})`); return q; };
-          for (const f of ['select', 'eq', 'in', 'is', 'not', 'lt', 'order']) q[f] = note(f);
+          const iso = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
+          const note = (f: string) => (...a: unknown[]) => {
+            if (f === 'in' && a[0] === 'id') ids = a[1] as string[];
+            tag.push(`${f}(${a.map((x) => (typeof x === 'string' ? JSON.stringify(x.replace(iso, 'T')) : JSON.stringify(x))).join(',')})`);
+            return q;
+          };
+          for (const f of ['select', 'eq', 'in', 'is', 'not', 'lt', 'order', 'or']) q[f] = note(f);
           const done = async () => {
             rt.filters.push(`${table}:${tag.join('.')}`);
-            const key = `${table}:${tag.find((t) => t.startsWith('eq(') || t.startsWith('in('))}`;
+            const cutOff = tag.includes('not("dispatched_at","is",null)') ? ':cut_off' : '';
+            const key = `${table}:${tag.find((t) => t.startsWith('eq(') || t.startsWith('in('))}${cutOff}`;
             if (table === 'outside_refund_events' && tag.some((t) => t.startsWith('in("id"'))) return { data: rt.reportedAfter.filter((e) => ids.includes(e.id as string)), error: null };
+            if (table === 'refunds' && tag.some((t) => t.startsWith('in("payment_id"'))) return { data: rt.active, error: null };
             return { data: rt.lists[key] ?? [], error: null };
           };
           q.limit = note('limit');
@@ -231,20 +254,27 @@ describe('GET /api/cron/refund-hourly', () => {
     return { status: res.status, body: await res.json().catch(() => null) };
   }
 
-  beforeEach(() => { rt.lists = {}; rt.filters = []; rt.calls = []; rt.failOn = new Set(); rt.reportedAfter = []; });
+  beforeEach(() => {
+    rt.lists = {}; rt.filters = []; rt.calls = []; rt.failOn = new Set(); rt.reportedAfter = []; rt.active = []; rt.stamps = [];
+    rt.clock = Date.parse('2026-12-03T10:00:00Z'); rt.advanceOnDispatch = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => rt.clock);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it('needs the cron secret', async () => {
     expect((await run('Bearer wrong')).status).toBe(401);
     expect(rt.calls).toEqual([]);
   });
 
-  it('reads only the refunds it may touch, oldest first and capped: never waiting, declined or reported ones', async () => {
+  it('reads only the items it may touch, least recently checked first, skipping those checked within the hour, capped: never waiting, declined or reported ones', async () => {
     await run();
+    const rotate = 'or("checked_at.is.null,checked_at.lt.\\"T\\"").order("checked_at",{"ascending":true,"nullsFirst":true})';
     expect(rt.filters).toEqual([
-      'refunds:select("id").in("status",["provider_pending","provider_ambiguous"]).not("provider_refund_id","is",null).order("created_at",{"ascending":true}).limit(25)',
-      'refunds:select("id").eq("status","provider_success_unfinalized").order("created_at",{"ascending":true}).limit(25)',
-      'refunds:select("id").eq("status","pending").not("approved_at","is",null).lt("approved_at",T).is("dispatched_at",null).order("approved_at",{"ascending":true}).limit(25)',
-      'outside_refund_events:select("id, payment_id").eq("state","deferred").order("created_at",{"ascending":true}).limit(25)',
+      `refunds:select("id").eq("status","pending").not("approved_at","is",null).lt("approved_at","T").is("dispatched_at",null).${rotate}.order("approved_at",{"ascending":true}).limit(25)`,
+      `refunds:select("id").eq("status","pending").not("approved_at","is",null).not("dispatched_at","is",null).lt("dispatched_at","T").${rotate}.order("dispatched_at",{"ascending":true}).limit(25)`,
+      `refunds:select("id").eq("status","provider_success_unfinalized").${rotate}.order("created_at",{"ascending":true}).limit(25)`,
+      `refunds:select("id").in("status",["provider_pending","provider_ambiguous"]).not("provider_refund_id","is",null).${rotate}.order("created_at",{"ascending":true}).limit(25)`,
+      `outside_refund_events:select("id, payment_id").eq("state","deferred").${rotate}.order("created_at",{"ascending":true}).limit(25)`,
     ]);
   });
 
@@ -260,10 +290,39 @@ describe('GET /api/cron/refund-hourly', () => {
     const { status, body } = await run();
     expect(status).toBe(200);
     expect(rt.calls).toEqual([
-      'payouts_on', 'finish:r1', 'finish:bad', 'finish:r2', 'dispatch:a1',
+      'payouts_on', 'dispatch:a1', 'finish:r1', 'finish:bad', 'finish:r2',
       'svc_rematch_outside_events:pay-1', 'rebuild:e2', 'svc_rematch_outside_events:pay-bad', 'svc_rematch_outside_events:pay-2',
       'switch_on', 'recheck', 'retry',
     ]);
-    expect(body).toMatchObject({ finished: 2, dispatched: 1, rematched: 2, rebuilt: 1, errors: 3, rechecked: null });
+    expect(body).toMatchObject({ finished: 2, dispatched: 1, rematched: 2, rebuilt: 1, errors: 3, rechecked: null, out_of_time: false });
+    // Every item looked at is stamped, whatever happened to it, so the next run starts with others.
+    expect(rt.stamps).toEqual(['a1', 'r1', 'bad', 'r2', 'e1', 'e2', 'e3', 'e4']);
+  });
+
+  it('an approved refund whose send was cut off goes to its own step, after the approved-unsent sends', async () => {
+    rt.lists['refunds:eq("status","pending")'] = [{ id: 'a1' }];
+    rt.lists['refunds:eq("status","pending"):cut_off'] = [{ id: 'c1' }];
+    const { body } = await run();
+    expect(rt.calls.slice(0, 3)).toEqual(['payouts_on', 'dispatch:a1', 'cut_off:c1']);
+    expect(body).toMatchObject({ dispatched: 1, cut_off_listed: 1 });
+    expect(rt.stamps.slice(0, 2)).toEqual(['a1', 'c1']);
+  });
+
+  it('a payment with an in-app refund still active is not matched again (its events are stamped and wait)', async () => {
+    rt.lists['outside_refund_events:eq("state","deferred")'] = [{ id: 'e1', payment_id: 'pay-1' }, { id: 'e2', payment_id: 'pay-2' }];
+    rt.active = [{ payment_id: 'pay-1' }];
+    await run();
+    expect(rt.calls.filter((c) => c.startsWith('svc_rematch'))).toEqual(['svc_rematch_outside_events:pay-2']);
+    expect(rt.stamps).toEqual(['e1', 'e2']);
+  });
+
+  it('no new item starts after 40 seconds: the rest waits for the next run', async () => {
+    rt.lists['refunds:eq("status","pending")'] = [{ id: 'a1' }, { id: 'a2' }];
+    rt.lists['refunds:eq("status","provider_success_unfinalized")'] = [{ id: 'r1' }];
+    rt.advanceOnDispatch = 41_000;
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(rt.calls).toEqual(['payouts_on', 'dispatch:a1']);
+    expect(body).toMatchObject({ dispatched: 1, finished: 0, out_of_time: true, switch_on_emails: null, rechecked: null, retried: null });
   });
 });

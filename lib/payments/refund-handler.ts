@@ -349,7 +349,8 @@ async function reconcileAndFinalize(
     }
     // Resolve credential from the persisted provider_connection_id (same as original dispatch)
     let byoSecretKey: string | undefined;
-    let connectAccountId: string | undefined;
+    // The same connected account the send used: the refund row's own, unless its credential names one.
+    let connectAccountId: string | undefined = (existing.connect_account_id as string | null) || undefined;
     const providerConnId = existing.provider_connection_id as string | undefined;
     if (providerConnId) {
       const { data: cred } = await service
@@ -658,4 +659,54 @@ export async function finishUnfinishedRefund(refundId: string): Promise<ProcessR
     return reconcileAndFinalize(service, existing, payment, isDirectSplit);
   }
   return { success: false, refundId, isDirectSplit, errorMessage: 'Nothing the hourly job can finish', state: existing.status as RefundState };
+}
+
+/** How long a provider remembers a refund's idempotency key (recover_interrupted_dispatch, M355). */
+const REPLAY_WINDOW_MS = 23 * 3600 * 1000;
+
+/**
+ * An approved refund whose send was cut off (refund fix PR 7a; F52, F68; the
+ * coordinator's change to R4 for approved refunds only): claimed for sending
+ * (dispatched_at set) more than 15 minutes ago, still 'pending', and no provider
+ * answer saved.
+ * - Tier 1 (replay-safe), within 23 hours of dispatched_at: resumed through
+ *   recover_interrupted_dispatch (its atomic lease, so one worker at most) and sent
+ *   again with the same refund id as the idempotency key: the provider returns the
+ *   first result, never a second refund.
+ * - Tier 1 past those 23 hours, or Tier 2: never sent again; marked outcome-unknown
+ *   so it is listed for admins (N26). The update is conditional on 'pending' with a
+ *   claim, so a send finishing elsewhere is never overwritten.
+ * Refunds the shop started (not approved) are never resent by the job: their
+ * recovery stays the shop's "Refund" (resumeExistingRefund), as R4 says.
+ */
+export async function settleCutOffApprovedRefund(refundId: string): Promise<ProcessRefundResult> {
+  const service = createServiceClient();
+  const { data: row, error } = await service.from('refunds')
+    .select('id, payment_id, business_id, status, gateway, approved_at, dispatched_at, provider_refund_id').eq('id', refundId).single();
+  if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'pending' };
+  if (row.status !== 'pending' || !row.approved_at || !row.dispatched_at || row.provider_refund_id) {
+    return { success: false, refundId, errorMessage: 'Not a cut-off approved refund', state: row.status as RefundState };
+  }
+  const tier1 = TIER1_GATEWAYS.has((row.gateway as string) || '');
+  if (tier1 && Date.now() - Date.parse(row.dispatched_at as string) < REPLAY_WINDOW_MS) {
+    const { data: rec, error: recErr } = await service.rpc('recover_interrupted_dispatch', { p_refund_id: refundId });
+    const r = rec as { recovered?: boolean; recovery_token?: string; reason?: string } | null;
+    if (recErr || !r?.recovered || !r.recovery_token) {
+      // Another worker holds the lease, or the database says the window has passed: nothing sent here.
+      return { success: false, refundId, errorMessage: `Not resumed: ${recErr?.message ?? r?.reason ?? 'unknown'}`, state: await readDurableRefundState(service, refundId) };
+    }
+    const { data: payment, error: payErr } = await service.from('payments')
+      .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+      .eq('id', row.payment_id).single();
+    if (payErr || !payment) return { success: false, refundId, errorMessage: 'Payment not found', state: 'pending' };
+    const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
+    return dispatchAndFinalize(service, refundId, r.recovery_token, payment, business?.payout_mode === 'direct_split');
+  }
+  const reason = tier1 ? 'replay_window_expired' : 'interrupted_dispatch_tier2';
+  const { data: moved, error: upErr } = await service.from('refunds')
+    .update({ status: 'provider_ambiguous', gateway_response: { error: reason } })
+    .eq('id', refundId).eq('status', 'pending').not('dispatched_at', 'is', null).select('id');
+  if (upErr) return { success: false, refundId, errorMessage: 'Could not record the unknown outcome', state: 'pending' };
+  if (!moved?.length) return { success: false, refundId, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+  return { success: false, refundId, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
 }

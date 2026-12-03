@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/nextjs';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { createCronLogger } from '@/lib/observability/cron';
-import { dispatchApprovedRefund, finishUnfinishedRefund } from '@/lib/payments/refund-handler';
+import { dispatchApprovedRefund, finishUnfinishedRefund, settleCutOffApprovedRefund } from '@/lib/payments/refund-handler';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { ensurePayoutsOn, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
 
@@ -11,16 +11,24 @@ import { ensurePayoutsOn, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchO
  * GET /api/cron/refund-hourly (refund fix PR 7a; r7 F50, F52, F68, R2)
  *
  * Every hour at :20 (vercel.json). Each item stands alone: one item's error is
- * reported and the run goes on (F29). At most PER_STEP items per step, oldest first.
+ * reported and the run goes on (F29). No new item starts after BUDGET_MS, so the
+ * run ends inside its limit; what is left waits for the next run.
+ *  c. Approved but not sent for 15 minutes: sent (F68). First, so a slow provider
+ *     read never delays a refund the shop is waiting for. An approved refund whose
+ *     send was cut off (claimed over 15 minutes ago, no answer) is never sent again
+ *     where repeating is unsafe: it becomes outcome-unknown and is listed (F52).
  *  a. Unfinished at the provider (pending, or unknown, with a provider refund id):
  *     the provider is asked (read only) and the refund finished if it now knows.
- *     Nothing is ever sent to the provider again by this job (F52).
+ *     Nothing is ever sent to the provider again by this step (F52).
  *  b. Confirmed by the provider but not recorded: recorded.
- *  c. Approved but not sent for 15 minutes: sent (F68).
- *  d. Outside refund events waiting for an in-app refund: matched again; one that
- *     became reported stops its payouts (the database step) and they are rebuilt.
+ *  d. Outside refund events waiting for an in-app refund: for each payment with
+ *     no in-app refund still active, matched again; an event that became
+ *     reported stops its payouts (the database step) and they are rebuilt.
  *  e. Emails: the switch-on time and run, refunds whose debt check was refused,
  *     and the one retry of an email that was not sent.
+ * Rotation: every item a step looks at is stamped (checked_at, M581) and the
+ * steps read the least recently checked first, skipping items checked within the
+ * last hour, so items that stay unresolved can never hold back the rest.
  * Refunds waiting for approval, declined ones and reported events are never touched.
  * Each refund is claimed or locked by its own database step, so a second worker
  * running at the same time finds it already moved.
@@ -29,78 +37,122 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const PER_STEP = 25;
+const BUDGET_MS = 40_000;
 const APPROVED_UNSENT_AFTER_MS = 15 * 60 * 1000;
+const RECHECK_AFTER_MS = 60 * 60 * 1000;
+/** An in-app refund on the payment still in progress (as private.payment_has_active_refund, M572). */
+const ACTIVE_REFUND = ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized', 'awaiting_approval'];
 
 export async function GET(request: NextRequest) {
   const authError = verifyCronAuth(request);
   if (authError) return authError;
 
+  const started = Date.now();
+  const inTime = () => Date.now() - started < BUDGET_MS;
   const cron = createCronLogger('refund-hourly');
   cron.started();
   const service = createServiceClient();
-  const totals = { finished: 0, not_finished: 0, dispatched: 0, rematched: 0, rebuilt: 0, errors: 0 };
+  const totals = { finished: 0, not_finished: 0, dispatched: 0, cut_off_listed: 0, rematched: 0, rebuilt: 0, errors: 0, out_of_time: false };
   const failed = (step: string, err: unknown, extra: Record<string, unknown>) => {
     totals.errors++;
     Sentry.captureException(err, { tags: { cron: `refund-hourly.${step}` }, extra });
+  };
+  const notCheckedSince = `checked_at.is.null,checked_at.lt."${new Date(started - RECHECK_AFTER_MS).toISOString()}"`;
+  /** Stamp one looked-at item (one at a time: one bad row never blocks the others). */
+  const stamp = async (refundId: string | null, eventId: string | null) => {
+    const { error } = await service.rpc('svc_mark_hourly_checked', { p_refund_ids: refundId ? [refundId] : [], p_event_ids: eventId ? [eventId] : [] });
+    if (error) failed('stamp', error, { refund_id: refundId, event_id: eventId });
   };
 
   try {
     // The switch-on time is claimed by the first run with payouts on (no-op while off).
     await ensurePayoutsOn(service).catch((err) => failed('payouts_on', err, {}));
 
+    // c. Approved, not sent for 15 minutes (F68): sent once; the dispatch claim keeps it to one worker.
+    const cutoff = new Date(started - APPROVED_UNSENT_AFTER_MS).toISOString();
+    const approved = await service.from('refunds').select('id').eq('status', 'pending')
+      .not('approved_at', 'is', null).lt('approved_at', cutoff).is('dispatched_at', null).or(notCheckedSince)
+      .order('checked_at', { ascending: true, nullsFirst: true }).order('approved_at', { ascending: true }).limit(PER_STEP);
+    if (approved.error) failed('approved_read', approved.error, {});
+    for (const r of (approved.data ?? []) as { id: string }[]) {
+      if (!inTime()) break;
+      try { await dispatchApprovedRefund(r.id); totals.dispatched++; } catch (err) { failed('dispatch', err, { refund_id: r.id }); }
+      await stamp(r.id, null);
+    }
+
+    // c'. Approved refunds whose send was cut off (claimed, no provider answer).
+    const cutOff = inTime() ? await service.from('refunds').select('id').eq('status', 'pending')
+      .not('approved_at', 'is', null).not('dispatched_at', 'is', null).lt('dispatched_at', cutoff).or(notCheckedSince)
+      .order('checked_at', { ascending: true, nullsFirst: true }).order('dispatched_at', { ascending: true }).limit(PER_STEP) : { data: [], error: null };
+    if (cutOff.error) failed('cut_off_read', cutOff.error, {});
+    for (const r of (cutOff.data ?? []) as { id: string }[]) {
+      if (!inTime()) break;
+      try {
+        const out = await settleCutOffApprovedRefund(r.id);
+        if (out.state === 'provider_ambiguous') totals.cut_off_listed++;
+      } catch (err) { failed('cut_off', err, { refund_id: r.id }); }
+      await stamp(r.id, null);
+    }
+
     // a + b. Unfinished refunds the provider can be asked about, or already confirmed.
-    const [asked, confirmed] = await Promise.all([
+    const [confirmed, asked] = await Promise.all([
+      service.from('refunds').select('id').eq('status', 'provider_success_unfinalized').or(notCheckedSince)
+        .order('checked_at', { ascending: true, nullsFirst: true }).order('created_at', { ascending: true }).limit(PER_STEP),
       service.from('refunds').select('id').in('status', ['provider_pending', 'provider_ambiguous'])
-        .not('provider_refund_id', 'is', null).order('created_at', { ascending: true }).limit(PER_STEP),
-      service.from('refunds').select('id').eq('status', 'provider_success_unfinalized')
-        .order('created_at', { ascending: true }).limit(PER_STEP),
+        .not('provider_refund_id', 'is', null).or(notCheckedSince)
+        .order('checked_at', { ascending: true, nullsFirst: true }).order('created_at', { ascending: true }).limit(PER_STEP),
     ]);
-    if (asked.error) failed('unfinished_read', asked.error, {});
     if (confirmed.error) failed('confirmed_read', confirmed.error, {});
+    if (asked.error) failed('unfinished_read', asked.error, {});
     for (const r of [...(confirmed.data ?? []), ...(asked.data ?? [])] as { id: string }[]) {
+      if (!inTime()) break;
       try {
         const out = await finishUnfinishedRefund(r.id);
         if (out.success) totals.finished++; else totals.not_finished++;
       } catch (err) { failed('finish', err, { refund_id: r.id }); }
+      await stamp(r.id, null);
     }
 
-    // c. Approved, not sent for 15 minutes (F68): sent once; the dispatch claim keeps it to one worker.
-    const cutoff = new Date(Date.now() - APPROVED_UNSENT_AFTER_MS).toISOString();
-    const approved = await service.from('refunds').select('id').eq('status', 'pending')
-      .not('approved_at', 'is', null).lt('approved_at', cutoff).is('dispatched_at', null)
-      .order('approved_at', { ascending: true }).limit(PER_STEP);
-    if (approved.error) failed('approved_read', approved.error, {});
-    for (const r of (approved.data ?? []) as { id: string }[]) {
-      try { await dispatchApprovedRefund(r.id); totals.dispatched++; } catch (err) { failed('dispatch', err, { refund_id: r.id }); }
-    }
-
-    // d. Deferred outside refund events, per payment (the database step locks the shop).
-    const deferred = await service.from('outside_refund_events').select('id, payment_id').eq('state', 'deferred')
-      .order('created_at', { ascending: true }).limit(PER_STEP);
+    // d. Deferred outside refund events, per payment with no in-app refund still active
+    //    (the database step locks the shop and reports them).
+    const deferred = inTime() ? await service.from('outside_refund_events').select('id, payment_id').eq('state', 'deferred').or(notCheckedSince)
+      .order('checked_at', { ascending: true, nullsFirst: true }).order('created_at', { ascending: true }).limit(PER_STEP) : { data: [], error: null };
     if (deferred.error) failed('deferred_read', deferred.error, {});
     const byPayment = new Map<string, string[]>();
     for (const e of (deferred.data ?? []) as { id: string; payment_id: string }[]) {
       byPayment.set(e.payment_id, [...(byPayment.get(e.payment_id) ?? []), e.id]);
     }
+    const busy = new Set<string>();
+    if (byPayment.size > 0) {
+      const { data: active, error } = await service.from('refunds').select('payment_id').in('payment_id', [...byPayment.keys()]).in('status', ACTIVE_REFUND);
+      if (error) failed('active_read', error, {});
+      for (const r of (active ?? []) as { payment_id: string }[]) busy.add(r.payment_id);
+      if (error) for (const id of byPayment.keys()) busy.add(id); // unknown: leave them for the next run
+    }
     for (const [paymentId, eventIds] of byPayment) {
-      try {
-        const { data: n, error } = await service.rpc('svc_rematch_outside_events', { p_payment_id: paymentId });
-        if (error) throw new Error(`rematch_failed: ${error.message}`);
-        totals.rematched += Number(n ?? 0);
-        const { data: reported, error: readErr } = await service.from('outside_refund_events').select('id')
-          .in('id', eventIds).eq('state', 'reported');
-        if (readErr) throw new Error(`reported_read_failed: ${readErr.message}`);
-        for (const e of (reported ?? []) as { id: string }[]) {
-          await rebuildStoppedPayouts(service, { eventId: e.id });
-          totals.rebuilt++;
-        }
-      } catch (err) { failed('rematch', err, { payment_id: paymentId }); }
+      if (!inTime()) break;
+      if (!busy.has(paymentId)) {
+        try {
+          const { data: n, error } = await service.rpc('svc_rematch_outside_events', { p_payment_id: paymentId });
+          if (error) throw new Error(`rematch_failed: ${error.message}`);
+          totals.rematched += Number(n ?? 0);
+          const { data: reported, error: readErr } = await service.from('outside_refund_events').select('id')
+            .in('id', eventIds).eq('state', 'reported');
+          if (readErr) throw new Error(`reported_read_failed: ${readErr.message}`);
+          for (const e of (reported ?? []) as { id: string }[]) {
+            await rebuildStoppedPayouts(service, { eventId: e.id });
+            totals.rebuilt++;
+          }
+        } catch (err) { failed('rematch', err, { payment_id: paymentId }); }
+      }
+      for (const id of eventIds) await stamp(null, id);
     }
 
     // e. Emails. Each step stands alone; a failed read is reported and the next step runs.
-    const switchOn = await sendSwitchOnEmails(service);
-    const rechecked = await recheckUncheckedRefunds(service).catch((err) => { failed('recheck', err, {}); return null; });
-    const retried = await retryUnsentMarks(service).catch((err) => { failed('retry', err, {}); return null; });
+    const switchOn = inTime() ? await sendSwitchOnEmails(service) : null;
+    const rechecked = inTime() ? await recheckUncheckedRefunds(service).catch((err) => { failed('recheck', err, {}); return null; }) : null;
+    const retried = inTime() ? await retryUnsentMarks(service).catch((err) => { failed('retry', err, {}); return null; }) : null;
+    totals.out_of_time = !inTime();
 
     cron.completed({ successCount: totals.finished + totals.dispatched, skippedCount: totals.not_finished, failureCount: totals.errors });
     return NextResponse.json({ ...totals, switch_on_emails: switchOn, rechecked, retried });

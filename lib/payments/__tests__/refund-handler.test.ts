@@ -299,8 +299,9 @@ describe('processRefund', () => {
       const tables = from.mock.calls.map((c: unknown[]) => c[0]);
       // The failure path rebuilds stopped payouts (it reads business_payouts first); this path never does.
       expect(tables).not.toContain('business_payouts');
-      const updates = from.mock.results.filter((_: unknown, i: number) => from.mock.calls[i][0] === 'refunds')
-        .flatMap((res: { value: { update?: ReturnType<typeof vi.fn> } }) => res.value.update?.mock.calls ?? []).map((c: unknown[]) => (c[0] as { status?: string }).status);
+      const results = from.mock.results as { value: { update?: ReturnType<typeof vi.fn> } }[];
+      const updates = results.filter((_, i) => from.mock.calls[i][0] === 'refunds')
+        .flatMap((res) => res.value.update?.mock.calls ?? []).map((c: unknown[]) => (c[0] as { status?: string }).status);
       expect(updates).toContain('provider_ambiguous');
       expect(updates).not.toContain('failed');
     } finally {
@@ -320,6 +321,17 @@ describe('processRefund', () => {
     expect(r.errorMessage).toContain('persistence failed');
     // Only one provider call — no replacement attempt
     expect(providerCallCount).toBe(1);
+  });
+
+  // ── Refund fix PR 7a: the status check uses the same connected account as the send ──
+
+  it('reconciliation with no credential row asks with the refund row\'s own connect_account_id (as the send did)', async () => {
+    const { supabase, mockQueryStatus } = setupMocks({
+      insertError: { code: '23505' },
+      existingNonTerminal: { id: 'ref-split', status: 'provider_pending', gateway: 'paystack', dispatched_at: new Date().toISOString(), provider_refund_id: 'psr_9', provider_connection_id: null, connect_account_id: 'ACCT_shop_9' },
+    });
+    await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(mockQueryStatus).toHaveBeenCalledWith('psr_9', { byoSecretKey: undefined, connectAccountId: 'ACCT_shop_9' });
   });
 
   // ── BYO credential identity honored on reconciliation ──

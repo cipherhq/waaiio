@@ -319,7 +319,7 @@ describe('M580 switch-on (F62, B30)', () => {
     const a = await w.pay({ at: '2026-11-03T10:00:00Z' });
     expect(await w.refund(a, 100000)).toMatchObject({ state: 'success' });
     process.env.ENABLE_PAYOUTS = 'true';
-    expect(await sendSwitchOnEmails(h.service)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(h.service)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0, open: 0 });
     expect(mailsTo(w)).toEqual([]);
     expect(await marks(w.biz)).toEqual([]);
   });

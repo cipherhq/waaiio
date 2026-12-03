@@ -345,9 +345,13 @@ export class FlutterwaveGateway implements PaymentGateway {
       return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
     }
     const status = (data.data?.status as string) || 'unknown';
+    // Flutterwave's refund statuses (developer.flutterwave.com/docs/payment-operations/refunds):
+    // plain "completed" means initiated and still pending disbursement; the refund is done
+    // only at a "completed-*" value (bank transfer, momo, mpgs, offline, preauth).
+    // "processing" and "pending-*" are still in progress.
     return {
       providerStatus: status,
-      outcome: status === 'succeeded' ? 'terminal_success'
+      outcome: status.startsWith('completed-') ? 'terminal_success'
         : status === 'failed' ? 'terminal_failure'
         : 'provider_pending',
       providerRefundId: data.data?.id?.toString(),

@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const m = vi.hoisted(() => ({
-  mails: [] as { to: string; subject: string; html: string }[],
+  mails: [] as { to: string; subject: string; html: string; idempotencyKey?: string }[],
   rpc: [] as [string, Record<string, unknown>][],
   answers: {} as Record<string, unknown>,
   rows: {} as Record<string, Record<string, unknown>>,
@@ -30,8 +30,12 @@ const m = vi.hoisted(() => ({
   lists: {} as Record<string, Record<string, unknown>[]>,
   claimAnswer: null as null | ((a: Record<string, unknown>) => Record<string, unknown> | null),
   sendOk: true,
+  /** Counts for head:true reads, by table. */
+  counts: {} as Record<string, number>,
+  /** The in/or filters each read used, as "table.method(args)". */
+  filters: [] as string[],
 }));
-vi.mock('@/lib/email/client', () => ({ sendEmail: async (x: { to: string; subject: string; html: string }) => { m.mails.push(x); return { success: m.sendOk }; } }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: async (x: { to: string; subject: string; html: string; idempotencyKey?: string }) => { m.mails.push(x); return { success: m.sendOk }; } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 vi.mock('@/lib/payouts/shop-figures', () => ({ shopFigures: async () => m.shops }));
 
@@ -55,9 +59,10 @@ function service() {
     },
     from: (table: string) => {
       let id = '';
-      const list = async () => ({ data: m.lists[table] ?? [], error: null });
+      const list = async () => ({ data: m.lists[table] ?? [], error: null, count: m.counts[table] ?? null });
       const q: Record<string, unknown> = {};
-      for (const f of ['select', 'neq', 'in', 'is', 'lt', 'gte', 'not', 'order']) q[f] = () => q;
+      for (const f of ['select', 'neq', 'is', 'lt', 'gte', 'not', 'order']) q[f] = () => q;
+      for (const f of ['in', 'or']) q[f] = (...a: unknown[]) => { m.filters.push(`${table}.${f}(${JSON.stringify(a)})`); return q; };
       q.eq = (col: string, v: string) => { if (col === 'id') id = v; return q; };
       q.single = async () => ({ data: m.rows[`${table}:${id}`] ?? null, error: m.rows[`${table}:${id}`] ? null : { message: 'not found' } });
       q.limit = list;
@@ -74,7 +79,7 @@ const payloads = () => m.rpc.filter(([n]) => n === 'svc_set_email_mark_payload')
 
 beforeEach(() => {
   process.env.ENABLE_PAYOUTS = 'true';
-  m.mails.length = 0; m.rpc.length = 0; m.answers = {}; m.shops = []; m.lists = {}; m.claimAnswer = null; m.sendOk = true;
+  m.mails.length = 0; m.rpc.length = 0; m.answers = {}; m.shops = []; m.lists = {}; m.claimAnswer = null; m.sendOk = true; m.counts = {}; m.filters = [];
   m.switchedOnAt = '2026-11-01T00:00:00Z'; m.payoutsOnStatus = 'already_sent'; // payouts switched on before these refunds
   m.rows = {
     'businesses:shop-1': { name: 'Mama Put', owner_id: 'owner-1', payout_mode: 'platform_managed' },
@@ -185,7 +190,8 @@ describe('switch-on', () => {
       { business_id: 'split-1', name: 'Split Shop', payout_mode: 'direct_split', currency: 'NGN', owed_now: -100, debt: 100 },
     ];
     m.answers.svc_switch_on_email = { kind: 'N36', count: 3, total_fee: 4800, debt: 4800 };
-    expect(await sendSwitchOnEmails(service())).toEqual({ ran: true, sent: 1, skipped: 0, failed: 0 });
+    // The refused shop is not decided yet: the run stays open (not stamped) and carries on next hour.
+    expect(await sendSwitchOnEmails(service())).toEqual({ ran: true, sent: 1, skipped: 0, failed: 0, open: 1 });
     expect(plain(m.mails[0].subject)).toBe('3 refunds were made before we paid you for those sales. Your payment provider keeps its fees of NGN 4,800 in total, which will come out of your next payouts.');
     expect(m.rpc.filter(([n]) => n === 'svc_switch_on_email').map(([, a]) => a)).toEqual([{ p_business_id: 'shop-1', p_currency: 'NGN' }]);
     expect(claims()).toEqual([
@@ -200,7 +206,7 @@ describe('switch-on', () => {
 
     m.mails.length = 0; m.rpc.length = 0;
     process.env.ENABLE_PAYOUTS = 'false';
-    expect(await sendSwitchOnEmails(service())).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(service())).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0, open: 0 });
     expect(m.rpc).toEqual([]);
   });
 
@@ -211,7 +217,7 @@ describe('switch-on', () => {
     const inner = svc.rpc;
     svc.rpc = async (n, a) => n === 'svc_claim_email_mark' && a.p_kind === 'switch_on_run'
       ? (m.rpc.push([n, a]), { data: { status: 'already_sent', mark_id: 'run-1' }, error: null }) : inner(n, a);
-    expect(await sendSwitchOnEmails(svc as never)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(svc as never)).toEqual({ ran: false, sent: 0, skipped: 0, failed: 0, open: 0 });
     expect(m.rpc.map(([n, a]) => `${n}:${a.p_kind}`)).toEqual(['svc_claim_email_mark:payouts_on', 'svc_claim_email_mark:switch_on_run']);
     expect(m.mails).toEqual([]);
   });
@@ -285,9 +291,26 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     m.answers.svc_switch_on_email = { kind: 'N36', count: 2, total_fee: 3200, debt: 3200, refund_ids: ['r1', 'r2'] };
     // A run claimed earlier and not stamped is carried on (in_progress), not skipped.
     m.claimAnswer = (a) => (a.p_kind === 'switch_on_run' ? { status: 'in_progress', mark_id: 'run-1' } : null);
-    expect(await sendSwitchOnEmails(service())).toEqual({ ran: true, sent: 1, skipped: 0, failed: 0 });
+    expect(await sendSwitchOnEmails(service())).toEqual({ ran: true, sent: 1, skipped: 0, failed: 0, open: 0 });
     expect(claims().map((c) => `${c.p_kind}:${c.p_refund_id ?? ''}`)).toEqual(['switch_on_run:', 'switch_on:', 'N32:r1', 'N32:r2']);
     expect(m.rpc.filter(([n]) => n === 'svc_stamp_email_mark').map(([, a]) => a.p_mark_id)).toContain('run-1');
+  });
+
+  it('switch-on: a shop refused, waiting for a bank payout answer, or in error keeps the run open (not stamped); every shop decided closes it', async () => {
+    m.claimAnswer = (a) => (a.p_kind === 'switch_on_run' ? { status: 'in_progress', mark_id: 'run-1' } : null);
+    const runStamped = () => m.rpc.some(([n, a]) => n === 'svc_stamp_email_mark' && a.p_mark_id === 'run-1');
+    const owing = { business_id: 'shop-1', name: 'Mama Put', payout_mode: 'platform_managed', currency: 'NGN', owed_now: -1600, debt: 1600 };
+    for (const answer of [{ kind: null, refused: 'accounting_hold' }, { kind: null, reason: 'bank_payout_unanswered' }]) {
+      m.rpc.length = 0; m.shops = [owing]; m.answers.svc_switch_on_email = answer;
+      expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, open: 1 });
+      expect(runStamped()).toBe(false);
+    }
+    m.rpc.length = 0; m.shops = [{ business_id: 'shop-3', name: 'Refused', payout_mode: 'platform_managed', currency: 'NGN', refused: 'old_records' }];
+    expect(await sendSwitchOnEmails(service())).toMatchObject({ open: 1 });
+    expect(runStamped()).toBe(false);
+    m.rpc.length = 0; m.shops = [owing]; m.answers.svc_switch_on_email = { kind: null };
+    expect(await sendSwitchOnEmails(service())).toMatchObject({ ran: true, open: 0 });
+    expect(runStamped()).toBe(true);
   });
 
   it('N14 "approved" once, through its mark, only for an approved refund the provider accepted; not tied to payouts', async () => {
@@ -308,39 +331,86 @@ describe('refund fix PR 7a: switch-on time, saved emails, retries and rechecks',
     expect(m.mails).toHaveLength(1);
   });
 
-  it('retries: the saved email is sent once to the recipient looked up now; no saved email is counted, not sent; payout emails wait while payouts are off', async () => {
+  it('retries: only sendable marks are read; the saved email goes once to the recipient looked up now, with the mark as idempotency key; emails no longer true are retired', async () => {
     m.rows['businesses:split-1'] = { name: 'Split Shop', owner_id: 'owner-2', payout_mode: 'direct_split' };
+    m.rows['refunds:r1'] = { id: 'r1', status: 'success' };
+    m.rows['refunds:r2'] = { id: 'r2', status: 'awaiting_approval', amount: 100000, business_id: 'shop-1', payment_id: 'pay-2' };
+    m.rows['refunds:r4'] = { id: 'r4', status: 'success' };
+    m.rows['refunds:r5'] = { id: 'r5', status: 'failed' };
+    m.rows['refunds:r6'] = { id: 'r6', status: 'awaiting_approval', amount: 100000, business_id: 'shop-1', payment_id: 'pay-2' };
+    m.rows['payments:pay-2'] = { currency: 'NGN' };
+    m.answers.svc_payout_figures = { refused: 'old_records' };
     m.lists.payout_email_marks = [
       { id: 'a', kind: 'W13', refund_id: 'r1', business_id: 'shop-1', currency: 'NGN', payout_id: null, payload: { subject: 'S1', text: 'T1' } },
       { id: 'b', kind: 'N24', refund_id: 'r2', business_id: 'shop-1', currency: 'NGN', payout_id: null, payload: { subject: 'S2', text: 'T2' } },
-      { id: 'c', kind: 'W10', refund_id: null, business_id: 'shop-1', currency: 'NGN', payout_id: 'p1', payload: null },
       { id: 'd', kind: 'W13', refund_id: 'r4', business_id: 'split-1', currency: 'NGN', payout_id: null, payload: { subject: 'S4', text: 'T4' } },
+      { id: 'e', kind: 'N14', refund_id: 'r5', business_id: 'shop-1', currency: 'NGN', payout_id: null, payload: { subject: 'S5', text: 'T5' } },
+      { id: 'f', kind: 'N24', refund_id: 'r6', business_id: 'shop-1', currency: 'NGN', payout_id: null, payload: null },
     ];
+    m.counts.payout_email_marks = 3; // marks claimed before 7a, nothing saved
     m.claimAnswer = () => ({ status: 'claimed', mark_id: 'mark-r', retry: true });
-    expect(await retryUnsentMarks(service())).toEqual({ sent: 2, failed: 0, no_payload: 1 });
-    expect(m.mails.map((x) => [x.to, x.subject])).toEqual([['owner@shop.test', 'S1'], ['hello@waaiio.com', 'S2']]);
+    // Sent: a (owner) and b (admin). Retired: d (split shop), e (refund failed), f (N24 figures still refused).
+    expect(await retryUnsentMarks(service())).toEqual({ sent: 2, failed: 0, retired: 3, no_payload: 3 });
+    expect(m.mails.map((x) => [x.to, x.subject, x.idempotencyKey])).toEqual([
+      ['owner@shop.test', 'S1', 'payout-email-mark/mark-r'], ['hello@waaiio.com', 'S2', 'payout-email-mark/mark-r']]);
     expect(m.mails[0].html).toContain('T1');
+    // Only marks with a saved email (or N24, built again) are read.
+    expect(m.filters).toContain('payout_email_marks.or(["payload.not.is.null,kind.eq.N24"])');
 
     m.mails.length = 0;
     m.claimAnswer = () => ({ status: 'already_sent' }); // another worker sent it, or the retry was used
-    expect(await retryUnsentMarks(service())).toEqual({ sent: 0, failed: 0, no_payload: 1 });
+    expect(await retryUnsentMarks(service())).toMatchObject({ sent: 0, retired: 0 });
     expect(m.mails).toEqual([]);
 
-    process.env.ENABLE_PAYOUTS = 'false';
-    m.claimAnswer = () => ({ status: 'claimed', mark_id: 'mark-r', retry: true });
-    expect(await retryUnsentMarks(service())).toEqual({ sent: 1, failed: 0, no_payload: 1 });
-    expect(m.mails.map((x) => x.to)).toEqual(['hello@waaiio.com']);
+    // Payouts off: only N24 and N14 are read.
+    process.env.ENABLE_PAYOUTS = 'false'; m.filters = [];
+    await retryUnsentMarks(service());
+    expect(m.filters).toContain('payout_email_marks.in(["kind",["N24","N14"]])');
   });
 
-  it('recheck: only accepted refunds without a debt mark are checked again; payouts off checks nothing', async () => {
-    m.lists.refunds = [{ id: 'r1' }, { id: 'r2' }];
-    m.lists.payout_email_marks = [{ refund_id: 'r1' }];
+  it('N24 with nothing saved is built again from the figures when they are back', async () => {
+    m.rows['refunds:r6'] = { id: 'r6', status: 'awaiting_approval', amount: 100000, business_id: 'shop-1', payment_id: 'pay-2' };
+    m.rows['payments:pay-2'] = { currency: 'NGN' };
+    m.answers.svc_payout_figures = { owed_now: -97000, debt_view: -97000 };
+    m.lists.payout_email_marks = [{ id: 'f', kind: 'N24', refund_id: 'r6', business_id: 'shop-1', currency: 'NGN', payout_id: null, payload: null }];
+    m.claimAnswer = () => ({ status: 'claimed', mark_id: 'mark-f', retry: true });
+    expect(await retryUnsentMarks(service())).toMatchObject({ sent: 1, retired: 0 });
+    expect(plain(m.mails[0].subject)).toBe('Refund waiting for approval: Mama Put');
+    expect(plain(m.mails[0].html)).toContain('Mama Put asked to refund NGN 100,000. It would leave the shop owing NGN 97,000.');
+  });
+
+  it('recheck: accepted refunds without a debt mark are checked again; one held back by a bank payout waits only while that payout is unanswered; payouts off checks nothing', async () => {
+    m.lists.refunds = [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }, { id: 'r4' }];
+    m.lists.payout_email_marks = [
+      { refund_id: 'r1', kind: 'W13', payout_id: null },
+      { refund_id: 'r3', kind: 'debt_held', payout_id: 'p9' }, // p9 still approved and unanswered
+      { refund_id: 'r4', kind: 'debt_held', payout_id: 'p8' }, // p8 answered: r4 is checked again
+    ];
+    m.lists.business_payouts = [{ id: 'p9' }];
     m.answers.svc_refund_debt_email = { kind: null, business_id: 'shop-1', currency: 'NGN' };
-    expect(await recheckUncheckedRefunds(service())).toBe(1);
-    expect(m.rpc.filter(([n]) => n === 'svc_refund_debt_email').map(([, a]) => a.p_refund_id)).toEqual(['r2']);
+    expect(await recheckUncheckedRefunds(service())).toBe(2);
+    expect(m.rpc.filter(([n]) => n === 'svc_refund_debt_email').map(([, a]) => a.p_refund_id)).toEqual(['r2', 'r4']);
+    // Read by when the provider accepted the refund.
+    expect(m.filters.some((f) => f.startsWith('refunds.or(') && f.includes('accepted_at.gte.'))).toBe(true);
     process.env.ENABLE_PAYOUTS = 'false';
     m.rpc.length = 0;
     expect(await recheckUncheckedRefunds(service())).toBe(0);
     expect(m.rpc).toEqual([]);
+  });
+
+  it('not a Waaiio-held sale: recorded as checked so the recheck never spends its limit on it', async () => {
+    m.answers.svc_refund_debt_email = { kind: null, reason: 'not_held', refund_id: 'r9', business_id: 'shop-1', currency: 'NGN' };
+    expect(await sendRefundDebtEmail(service(), 'r9')).toBe('skipped');
+    expect(claims()).toEqual([{ p_kind: 'debt_checked', p_refund_id: 'r9', p_business_id: 'shop-1', p_currency: 'NGN', p_payout_id: null }]);
+    expect(m.mails).toEqual([]);
+  });
+
+  it('N14: the mark is claimed and the email saved before the owner is looked up, so a failed lookup is retried', async () => {
+    m.rows['refunds:r1'] = { id: 'r1', amount: 100000, business_id: 'shop-x', payment_id: 'pay-1', status: 'success', approved_at: '2026-12-01T00:00:00Z' };
+    m.rows['payments:pay-1'] = { currency: 'NGN' };
+    expect(await sendApprovedRefundEmail(service(), 'r1')).toBe('failed'); // shop-x has no row: the lookup throws
+    expect(claims()).toEqual([{ p_kind: 'N14', p_refund_id: 'r1', p_business_id: 'shop-x', p_currency: 'NGN', p_payout_id: null }]);
+    expect(payloads()).toHaveLength(1);
+    expect(m.mails).toEqual([]);
   });
 });

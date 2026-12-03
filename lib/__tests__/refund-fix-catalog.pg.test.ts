@@ -556,13 +556,13 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = to_regprocedure($1)`, [sig])).id as string;
 
   it('new private bodies and wrappers: definer with search_path "" / invoker with public, pg_temp; EXECUTE for service_role only; bodies as in the delta', async () => {
-    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)']) {
+    for (const sig of ['private.set_email_mark_payload(uuid,text,text)', 'private.reconcile_ambiguous_refund(uuid,text,text)', 'private.mark_hourly_checked(uuid[],uuid[])']) {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
       expect(f.body).toBe(delta581Body(await identity(sig)));
     }
-    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)']) {
+    for (const sig of ['public.svc_set_email_mark_payload(uuid,text,text)', 'public.svc_reconcile_ambiguous_refund(uuid,text,text)', 'public.svc_mark_hourly_checked(uuid[],uuid[])']) {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'public', definer: false, config: ['search_path=public, pg_temp'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
@@ -582,6 +582,21 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
     expect(await one(`SELECT pronargdefaults FROM pg_proc WHERE oid = 'private.claim_email_mark(text,uuid,uuid,text,uuid)'::regprocedure`)).toEqual({ pronargdefaults: 1 });
     const src = (await all(`SELECT prosrc FROM pg_proc WHERE prosrc LIKE '%M581: %'`)).map(r => r.prosrc as string).join('\n');
     expect(src).not.toMatch(/digest\s*\(/);
+  });
+
+  it('refunds.accepted_at is stamped once, when a refund first reaches an accepted status (trigger, no app-role EXECUTE); checked_at columns exist', async () => {
+    const t = await one(`SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND tgname = 'refund_accepted_at_581'`);
+    expect(t.def).toBe('CREATE TRIGGER refund_accepted_at_581 BEFORE INSERT OR UPDATE OF status ON public.refunds FOR EACH ROW EXECUTE FUNCTION private.refund_accepted_at_581()');
+    const f = await one(FN, ['private.refund_accepted_at_581()']);
+    expect({ ...f, body: undefined }).toEqual({ schema: 'private', definer: false, config: ['search_path=""'], owner: 'postgres',
+      service: false, anon: false, authenticated: false, public: false, body: undefined });
+    expect(f.body).toBe(delta581Body('function:private.refund_accepted_at_581()'));
+    expect(await all(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'
+      AND column_name IN ('accepted_at', 'checked_at') AND table_name IN ('refunds', 'outside_refund_events') ORDER BY table_name, column_name`)).toEqual([
+      { table_name: 'outside_refund_events', column_name: 'checked_at', data_type: 'timestamp with time zone' },
+      { table_name: 'refunds', column_name: 'accepted_at', data_type: 'timestamp with time zone' },
+      { table_name: 'refunds', column_name: 'checked_at', data_type: 'timestamp with time zone' },
+    ]);
   });
 
   it('marks: the saved email holds only a subject and a text (no address); payouts_on is one platform row; debt_held needs its refund and payout', async () => {

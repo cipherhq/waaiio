@@ -193,10 +193,18 @@ describe('Flutterwave queryRefundStatus', () => {
     return { result, calls };
   }
 
-  it('succeeded → terminal_success', async () => {
-    const { result, calls } = await query({ body: { status: 'success', data: { id: 5501, status: 'succeeded' } } });
-    expect(result).toEqual({ providerStatus: 'succeeded', outcome: 'terminal_success', providerRefundId: '5501' });
+  it('a "completed-*" status (bank transfer, momo, mpgs, offline, preauth) → terminal_success', async () => {
+    const { result, calls } = await query({ body: { status: 'success', data: { id: 5501, status: 'completed-bank-transfer' } } });
+    expect(result).toEqual({ providerStatus: 'completed-bank-transfer', outcome: 'terminal_success', providerRefundId: '5501' });
     expect(calls[0].url).toBe('https://api.flutterwave.com/v3/refunds/5501');
+    for (const status of ['completed-momo', 'completed-mpgs', 'completed-offline', 'completed-preauth']) {
+      expect((await query({ body: { status: 'success', data: { id: 5501, status } } })).result.outcome).toBe('terminal_success');
+    }
+  });
+  it('plain "completed" (initiated, pending disbursement), "processing" and "pending-*" are still in progress; "succeeded" is not a Flutterwave status', async () => {
+    for (const status of ['completed', 'processing', 'pending-momo', 'pending-bank-transfer', 'pending-mpgs', 'succeeded']) {
+      expect((await query({ body: { status: 'success', data: { id: 5501, status } } })).result.outcome).toBe('provider_pending');
+    }
   });
   it('failed → terminal_failure', async () => {
     expect((await query({ body: { status: 'success', data: { id: 5501, status: 'failed' } } })).result.outcome).toBe('terminal_failure');
