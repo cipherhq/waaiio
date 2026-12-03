@@ -16,7 +16,7 @@ import { NextRequest } from 'next/server';
 // tested in refund-fix-emails(.pg).test.ts. Here only payout creation is counted.
 vi.mock('@/lib/payouts/refund-emails', async (orig) => ({
   ...(await orig() as object),
-  sendSwitchOnEmails: async () => ({ sent: 0, skipped: 0, failed: 0 }),
+  sendSwitchOnEmails: async () => ({ ran: false, sent: 0, skipped: 0, failed: 0 }),
 }));
 
 vi.setConfig({ testTimeout: 30_000 });

@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   answers: {} as Record<string, unknown>,
   rows: {} as Record<string, Record<string, unknown>>,
   shops: [] as Record<string, unknown>[],
+  runMark: [] as { claimed_at: string }[],
 }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: async (x: { to: string; subject: string; html: string }) => { m.mails.push(x); return { success: true }; } }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
@@ -46,6 +47,8 @@ function service() {
       q.select = () => q;
       q.eq = (col: string, v: string) => { if (col === 'id') id = v; return q; };
       q.single = async () => ({ data: m.rows[`${table}:${id}`] ?? null, error: m.rows[`${table}:${id}`] ? null : { message: 'not found' } });
+      // The switch-on run mark (payout_email_marks, kind switch_on_run).
+      q.limit = async () => ({ data: table === 'payout_email_marks' ? m.runMark : [], error: null });
       return q;
     },
   } as never;
@@ -56,6 +59,7 @@ const claims = () => m.rpc.filter(([n]) => n === 'svc_claim_email_mark').map(([,
 beforeEach(() => {
   process.env.ENABLE_PAYOUTS = 'true';
   m.mails.length = 0; m.rpc.length = 0; m.answers = {}; m.shops = [];
+  m.runMark = [{ claimed_at: '2026-11-01T00:00:00Z' }]; // payouts switched on before these refunds
   m.rows = {
     'businesses:shop-1': { name: 'Mama Put', owner_id: 'owner-1', payout_mode: 'platform_managed' },
     'businesses:split-1': { name: 'Split Shop', owner_id: 'owner-2', payout_mode: 'direct_split' },
@@ -105,7 +109,7 @@ describe('W10 after a rebuild', () => {
   });
 
   it('the refund went through: subject and text with the new amount; the mark is per stopped payout', async () => {
-    m.rows['refunds:r1'] = { status: 'success' };
+    m.rows['refunds:r1'] = { status: 'success', created_at: '2026-11-10T00:00:00Z' };
     expect(await sendPayoutChangedEmails(service(), { refundId: 'r1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual(['sent']);
     expect(m.mails[0].subject).toBe('Your payout changed: Mama Put');
     expect(plain(m.mails[0].html)).toContain('A refund was made while your payout of NGN 95,400 was waiting. The new amount is NGN 56,600. There is nothing to do.');
@@ -113,7 +117,7 @@ describe('W10 after a rebuild', () => {
   });
 
   it('no new payout yet: the "later payout" sentence; "this week already has a payout": nothing', async () => {
-    m.rows['refunds:r1'] = { status: 'success' };
+    m.rows['refunds:r1'] = { status: 'success', created_at: '2026-11-10T00:00:00Z' };
     await sendPayoutChangedEmails(service(), { refundId: 'r1' }, [
       { stopped_payout_id: 'stopped-1', result: 'waiting', reason: 'below_minimum' },
       { stopped_payout_id: 'stopped-1', result: 'waiting', reason: 'week_exists' },
@@ -125,18 +129,27 @@ describe('W10 after a rebuild', () => {
 
   it('declined or failed refund: no W10; an outside refund only once recorded', async () => {
     for (const status of ['declined', 'failed']) {
-      m.rows['refunds:r1'] = { status };
+      m.rows['refunds:r1'] = { status, created_at: '2026-11-10T00:00:00Z' };
       expect(await sendPayoutChangedEmails(service(), { refundId: 'r1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual(['skipped']);
     }
-    m.rows['outside_refund_events:e1'] = { state: 'closed' };
+    m.rows['outside_refund_events:e1'] = { state: 'closed', created_at: '2026-11-10T00:00:00Z' };
     expect(await sendPayoutChangedEmails(service(), { eventId: 'e1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual(['skipped']);
-    m.rows['outside_refund_events:e1'] = { state: 'recorded' };
+    m.rows['outside_refund_events:e1'] = { state: 'recorded', created_at: '2026-11-10T00:00:00Z' };
     expect(await sendPayoutChangedEmails(service(), { eventId: 'e1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual(['sent']);
     expect(m.mails).toHaveLength(1);
   });
 
+  it('B20: a payout stopped before payouts were switched on (or before the switch-on run) never gets a W10 later', async () => {
+    m.rows['refunds:r1'] = { status: 'success', created_at: '2026-10-20T00:00:00Z' };
+    expect(await sendPayoutChangedEmails(service(), { refundId: 'r1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual(['skipped']);
+    m.runMark = [];
+    m.rows['refunds:r1'] = { status: 'success', created_at: '2026-11-10T00:00:00Z' };
+    expect(await sendPayoutChangedEmails(service(), { refundId: 'r1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual(['skipped']);
+    expect(m.mails).toEqual([]);
+  });
+
   it('payouts off or a split shop: nothing', async () => {
-    m.rows['refunds:r1'] = { status: 'success' };
+    m.rows['refunds:r1'] = { status: 'success', created_at: '2026-11-10T00:00:00Z' };
     process.env.ENABLE_PAYOUTS = 'false';
     expect(await sendPayoutChangedEmails(service(), { refundId: 'r1' }, [{ stopped_payout_id: 'stopped-1', result: 'rebuilt', payout_id: 'new-1' }])).toEqual([]);
     process.env.ENABLE_PAYOUTS = 'true';

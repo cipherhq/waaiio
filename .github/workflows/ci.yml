@@ -5100,7 +5100,7 @@ jobs:
           test -f lib/__tests__/refund-fix-emails.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_emails_test
           npx vitest run lib/__tests__/refund-fix-emails.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-emails.json
-          node -e "const r=require('./refund-fix-emails.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Refund emails and preview: 17 passed, 0 skipped')"
+          node -e "const r=require('./refund-fix-emails.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Refund emails and preview: 23 passed, 0 skipped')"
       - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

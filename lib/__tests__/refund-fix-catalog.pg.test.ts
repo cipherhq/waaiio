@@ -477,6 +477,7 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
     ['private.switch_on_email(uuid,text)', true],
     ['private.claim_email_mark(text,uuid,uuid,text,uuid)', true],
     ['private.fee_only_sales(uuid,text,uuid)', false],
+    ['private.refund_done_effect(uuid)', false],
   ];
   const WRAPPERS = ['public.svc_refund_preview(uuid,uuid,numeric)', 'public.svc_refund_debt_email(uuid)',
     'public.svc_switch_on_email(uuid,text)', 'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)'];

@@ -12,6 +12,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import type { PlatformAdmin } from '@/lib/admin-auth';
 import { stepUpDbError, stepUpPresent } from '@/lib/admin-step-up-db';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
+import { sendHeldBackDebtEmails } from '@/lib/payouts/refund-emails';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -57,6 +58,8 @@ export async function answerChangedBankPayout(request: NextRequest, admin: Platf
     return NextResponse.json({ error: 'The answer was not saved. Please try again.' }, { status: 500 });
   }
 
+  // Refunds whose debt email waited only for this answer (F62): W13/N32 after "sent", none after "not sent".
+  await sendHeldBackDebtEmails(service, id, answer);
   if (answer === 'sent') {
     const r = (data ?? {}) as { status?: string; shortfall?: number };
     // N6 is shown by the admin screen with this shortfall.

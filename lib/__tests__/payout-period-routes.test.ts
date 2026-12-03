@@ -30,7 +30,7 @@ import { NextRequest } from 'next/server';
 // tested in refund-fix-emails(.pg).test.ts. Here only payout creation is counted.
 vi.mock('@/lib/payouts/refund-emails', async (orig) => ({
   ...(await orig() as object),
-  sendSwitchOnEmails: async () => ({ sent: 0, skipped: 0, failed: 0 }),
+  sendSwitchOnEmails: async () => ({ ran: false, sent: 0, skipped: 0, failed: 0 }),
 }));
 
 // ── Fixed clock ──
@@ -395,7 +395,6 @@ describe('cron/auto-payout: merchant-local period', () => {
     vi.doMock('@/lib/logger', () => ({ logger: { error: mockLoggerError, warn: mockLoggerWarn, info: vi.fn(), debug: vi.fn(), withContext: vi.fn(() => ({ error: mockLoggerError, warn: mockLoggerWarn, info: vi.fn(), debug: vi.fn() })) }, safeLogErrorContext: vi.fn(() => ({})) }));
     vi.doMock('@/lib/errors', () => ({ safeLogErrorContext: vi.fn(() => ({})) }));
     vi.doMock('@/lib/email/client', () => ({ sendEmail: vi.fn() }));
-    vi.doMock('@/lib/email/templates', () => ({ payoutFailedEmail: vi.fn() }));
     vi.doMock('@/lib/payouts/verification-limit', () => ({ checkVerificationLimit: vi.fn().mockResolvedValue({ allowed: true, limit: 999_999_999, used: 0, remaining: 999_999_999 }) }));
     vi.doMock('@/lib/payouts/auto-payout-decision', () => ({ decideAutoPayoutOutcome: vi.fn(({ holdReasons }: { holdReasons: string[] }) => ({ status: 'held', overLimit: false, flags: holdReasons.map((r: string) => ({ type: 'hold', message: r, severity: 'warning' })), structuredFlags: holdReasons.map((r: string) => ({ type: 'hold', message: r, severity: 'warning' })) })) }));
     vi.doMock('@/lib/payments/payout-classification', () => ({ classifyPaystackError: vi.fn(), isEligiblePaystackAccount: vi.fn().mockReturnValue(false) }));

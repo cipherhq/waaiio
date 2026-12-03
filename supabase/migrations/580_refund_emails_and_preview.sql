@@ -8,6 +8,7 @@
 --   private.refund_debt_email   W13 or N32 for one refund that created or deepened a debt
 --   private.switch_on_email     the one switch-on email for a shop and currency (W13, N32, N36)
 --   private.fee_only_sales      the sales behind a fee-only debt, one row each (internal)
+--   private.refund_done_effect  what a finished refund did to owed now (internal)
 -- private.fee_only_allowance (M573) is restated as the sum of private.fee_only_sales,
 -- so the refund gate and the emails read one source; its result is unchanged.
 -- Email marks gain W10 (once per stopped payout, a payout_id column),
@@ -182,6 +183,35 @@ BEGIN
 END
 $function$;
 
+-- ── 5b. What a finished refund did to owed now (internal) ──
+-- Its settlement lines, minus the sale's kept amount when it completed the sale
+-- (the fee row then leaves the figures): a refund completing an earlier part
+-- refund can have a positive line while it still lowers what the shop is owed.
+CREATE OR REPLACE FUNCTION private.refund_done_effect(p_refund_id uuid)
+ RETURNS numeric
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+-- M580: what a finished refund did to owed now.
+DECLARE r record; pay record; v_lines numeric; v_kept numeric := 0;
+BEGIN
+  SELECT x.id, x.payment_id, x.business_id, x.created_at INTO r FROM public.refunds x WHERE x.id = p_refund_id;
+  IF NOT FOUND THEN RETURN 0; END IF;
+  SELECT x.id, x.amount, x.refund_amount INTO pay FROM public.payments x WHERE x.id = r.payment_id;
+  IF NOT FOUND THEN RETURN 0; END IF;
+  SELECT COALESCE(sum(a.amount), 0) INTO v_lines FROM public.payout_adjustments a WHERE a.refund_id = r.id OR a.tax_refund_id = r.id;
+  IF COALESCE(pay.refund_amount, 0) >= pay.amount
+     AND NOT EXISTS (SELECT 1 FROM public.refunds r2 WHERE r2.payment_id = pay.id AND r2.status = 'success'
+                       AND (r2.created_at, r2.id) > (r.created_at, r.id)) THEN
+    SELECT COALESCE(sum(f.transaction_amount - CASE WHEN f.waived THEN 0 ELSE f.fee_total END - f.gateway_fee), 0) INTO v_kept
+      FROM public.platform_fees f WHERE f.payment_id = pay.id AND f.business_id = r.business_id AND f.is_direct_transfer = false;
+  END IF;
+  RETURN v_lines - v_kept;
+END
+$function$;
+
 -- ── 6. W13 or N32 for one refund that created or deepened a debt (F62) ──
 -- Called once the provider has accepted the refund. The debt is the debt view
 -- (an unfinished refund counted by its own effect). W13 when the sale had been
@@ -214,8 +244,7 @@ BEGIN
   IF f ? 'refused' THEN RETURN v_base || jsonb_build_object('kind', NULL, 'refused', f->>'refused'); END IF;
   v_debt := (f->>'debt_view')::numeric;
   IF r.status = 'success' THEN
-    SELECT COALESCE(sum(a.amount), 0) INTO v_effect FROM public.payout_adjustments a
-     WHERE a.refund_id = r.id OR a.tax_refund_id = r.id;
+    v_effect := private.refund_done_effect(r.id);
     v_full := COALESCE(pay.refund_amount, 0) >= pay.amount;
   ELSE
     v_effect := private.refund_owed_effect(r.id);
@@ -241,7 +270,8 @@ $function$;
 -- paid-out sale; otherwise, for a fee-only debt, N32 for one refund or N36 for
 -- several. Nothing while the debt exists only because of an approved bank
 -- payout still waiting for its W16 answer. The app runs it once ever (the
--- switch_on_run mark).
+-- switch_on_run mark); only refunds created before that run claimed it (the
+-- switch-on time) count.
 CREATE OR REPLACE FUNCTION private.switch_on_email(p_business_id uuid, p_currency text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -249,9 +279,11 @@ CREATE OR REPLACE FUNCTION private.switch_on_email(p_business_id uuid, p_currenc
  SET search_path TO ''
 AS $function$
 -- M580: the switch-on email for a shop and currency.
-DECLARE f jsonb; v_debt numeric; r record; v_effect numeric; v_count integer; v_total numeric; s record; v_bank numeric;
+DECLARE f jsonb; v_debt numeric; r record; v_effect numeric; v_count integer; v_total numeric; s record; v_bank numeric; v_switched_on timestamptz;
 BEGIN
   IF p_business_id IS NULL OR p_currency IS NULL OR p_currency !~ '^[A-Z]{3}$' THEN RAISE EXCEPTION 'switch_on_email_invalid'; END IF;
+  -- The switch-on time: when the one switch-on run claimed its mark (now, if asked before it).
+  v_switched_on := COALESCE((SELECT m.claimed_at FROM public.payout_email_marks m WHERE m.kind = 'switch_on_run'), now());
   f := private.payout_figures(p_business_id, p_currency);
   IF f ? 'refused' THEN RETURN jsonb_build_object('kind', NULL, 'refused', f->>'refused'); END IF;
   v_debt := (f->>'debt_view')::numeric;
@@ -261,7 +293,7 @@ BEGIN
   IF v_debt + v_bank >= 0 THEN RETURN jsonb_build_object('kind', NULL, 'reason', 'bank_payout_unanswered'); END IF;
 
   FOR r IN SELECT x.id, x.amount, x.status FROM public.refunds x JOIN public.payments pay ON pay.id = x.payment_id
-            WHERE x.business_id = p_business_id AND pay.currency = p_currency
+            WHERE x.business_id = p_business_id AND pay.currency = p_currency AND x.created_at < v_switched_on
               AND x.status IN ('success', 'provider_pending', 'provider_success_unfinalized')
               AND EXISTS (SELECT 1 FROM public.platform_fees fe WHERE fe.payment_id = pay.id AND fe.business_id = p_business_id
                             AND fe.is_direct_transfer = false)
@@ -269,7 +301,7 @@ BEGIN
               AND NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.id AND m.kind IN ('W13', 'N32', 'debt_checked'))
             ORDER BY x.created_at DESC, x.id DESC LOOP
     IF r.status = 'success' THEN
-      SELECT COALESCE(sum(a.amount), 0) INTO v_effect FROM public.payout_adjustments a WHERE a.refund_id = r.id OR a.tax_refund_id = r.id;
+      v_effect := private.refund_done_effect(r.id);
     ELSE
       v_effect := private.refund_owed_effect(r.id);
     END IF;
@@ -282,11 +314,13 @@ BEGIN
   IF v_debt + private.fee_only_allowance(p_business_id, p_currency, NULL) < 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
   SELECT count(*), COALESCE(sum(x.gateway_fee), 0) INTO v_count, v_total
     FROM private.fee_only_sales(p_business_id, p_currency, NULL) x
-   WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32', 'debt_checked'));
+   WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32', 'debt_checked'))
+     AND (SELECT rr.created_at FROM public.refunds rr WHERE rr.id = x.refund_id) < v_switched_on;
   IF v_count = 0 THEN RETURN jsonb_build_object('kind', NULL); END IF;
   IF v_count = 1 THEN
     SELECT x.refund_id, x.refund_amount, x.gateway_fee INTO s FROM private.fee_only_sales(p_business_id, p_currency, NULL) x
-     WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32', 'debt_checked'));
+     WHERE NOT EXISTS (SELECT 1 FROM public.payout_email_marks m WHERE m.refund_id = x.refund_id AND m.kind IN ('W13', 'N32', 'debt_checked'))
+       AND (SELECT rr.created_at FROM public.refunds rr WHERE rr.id = x.refund_id) < v_switched_on;
     RETURN jsonb_build_object('kind', 'N32', 'refund_id', s.refund_id, 'refund_amount', s.refund_amount, 'fee', s.gateway_fee, 'debt', -v_debt);
   END IF;
   RETURN jsonb_build_object('kind', 'N36', 'count', v_count, 'total_fee', v_total, 'debt', -v_debt);
@@ -364,7 +398,7 @@ AS $function$ SELECT private.switch_on_email(p_business_id, p_currency) $functio
 
 -- ── 10. Grants ──
 -- The internal row function: no EXECUTE for any app role.
-REVOKE ALL ON FUNCTION private.fee_only_sales(uuid, text, uuid) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.fee_only_sales(uuid, text, uuid), private.refund_done_effect(uuid) FROM PUBLIC, anon, authenticated, service_role;
 -- Bodies the wrappers call, and the wrappers: service_role only.
 REVOKE ALL ON FUNCTION private.refund_preview(uuid, uuid, numeric), private.refund_debt_email(uuid),
   private.switch_on_email(uuid, text), private.claim_email_mark(text, uuid, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
@@ -391,7 +425,7 @@ DROP TABLE pg_temp.m580_before;
 DO $m580_verify$
 DECLARE v_sig text;
 BEGIN
-  FOREACH v_sig IN ARRAY ARRAY['private.fee_only_sales(uuid,text,uuid)', 'private.fee_only_allowance(uuid,text,uuid)',
+  FOREACH v_sig IN ARRAY ARRAY['private.fee_only_sales(uuid,text,uuid)', 'private.refund_done_effect(uuid)', 'private.fee_only_allowance(uuid,text,uuid)',
       'private.refund_preview(uuid,uuid,numeric)', 'private.refund_debt_email(uuid)', 'private.switch_on_email(uuid,text)',
       'private.claim_email_mark(text,uuid,uuid,text,uuid)'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_sig::regprocedure AND prosecdef AND proconfig = ARRAY['search_path=""']
@@ -402,8 +436,9 @@ BEGIN
       RAISE EXCEPTION 'M580 verify: % grants', v_sig;
     END IF;
   END LOOP;
-  IF has_function_privilege('service_role', 'private.fee_only_sales(uuid,text,uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'M580 verify: fee_only_sales grants';
+  IF has_function_privilege('service_role', 'private.fee_only_sales(uuid,text,uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'private.refund_done_effect(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'M580 verify: internal function grants';
   END IF;
   FOREACH v_sig IN ARRAY ARRAY['public.svc_refund_preview(uuid,uuid,numeric)', 'public.svc_refund_debt_email(uuid)',
       'public.svc_switch_on_email(uuid,text)', 'public.svc_claim_email_mark(text,uuid,uuid,text,uuid)'] LOOP

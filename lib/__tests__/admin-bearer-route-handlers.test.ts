@@ -15,6 +15,12 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
+// Refund fix PR 6a: the weekly job's switch-on emails (their own run mark and figure reads) are
+// tested in refund-fix-emails(.pg).test.ts. Here only payout creation and release are counted.
+vi.mock('@/lib/payouts/refund-emails', async (orig) => ({
+  ...(await orig() as object),
+  sendSwitchOnEmails: async () => ({ ran: false, sent: 0, skipped: 0, failed: 0 }),
+}));
 // A placeholder, built at runtime so the secret scan does not mistake it for a key.
 const TEST_PAYSTACK_KEY = ['test', 'not', 'a', 'real', 'key'].join('-');
 
@@ -1058,7 +1064,6 @@ describe('cron auto-payout: one-sum creation, transfer gating and held payout re
     }));
     vi.doMock('@/lib/email/client', () => ({ sendEmail: vi.fn().mockResolvedValue(undefined) }));
     vi.doMock('@/lib/email/templates', () => ({
-      payoutFailedEmail: vi.fn(() => ({ subject: '', html: '' })),
     }));
     vi.doMock('@/lib/errors', () => ({
       safeLogErrorContext: vi.fn(() => ({})),

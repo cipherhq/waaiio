@@ -59,7 +59,8 @@ async function sendOnce(
   if (error) throw new Error(`email_mark_claim_failed: ${error.message}`);
   const claimed = data as { status?: string; mark_id?: string } | null;
   if (claimed?.status !== 'claimed' || !claimed.mark_id) return 'skipped';
-  const result = await sendEmail({ to, subject: (subject ?? text).replace(/[\r\n]+/g, ' ').slice(0, 200), html: wrap(p(esc(text))) });
+  // One send per claim: retries are the mark's own (once, after an hour), never inside one claim.
+  const result = await sendEmail({ to, subject: (subject ?? text).replace(/[\r\n]+/g, ' ').slice(0, 200), html: wrap(p(esc(text))), noRetry: true });
   // Not sent: the mark stays claimed and is retried once after an hour (F63).
   if (!result.success) return 'failed';
   await service.rpc('svc_stamp_email_mark', { p_mark_id: claimed.mark_id });
@@ -105,8 +106,11 @@ export async function sendRefundDebtEmail(service: SupabaseClient, refundId: str
   try {
     const { data, error } = await service.rpc('svc_refund_debt_email', { p_refund_id: refundId });
     if (error) throw new Error(`refund_debt_email_failed: ${error.message}`);
-    const d = data as { kind: 'W13' | 'N32' | null; business_id?: string; currency?: string; refund_amount?: number; debt?: number; fee?: number } | null;
+    const d = data as { kind: 'W13' | 'N32' | null; reason?: string; business_id?: string; currency?: string; refund_amount?: number; debt?: number; fee?: number } | null;
     if (!d?.business_id || !d.currency) return 'skipped'; // not a refund of a held sale
+    // Held back only by an approved bank payout waiting for its W16 answer: not checked yet;
+    // the answer decides (sendHeldBackDebtEmails).
+    if (!d.kind && d.reason === 'bank_payout_unanswered') return 'skipped';
     if (!d.kind) { await recordChecked(service, refundId, d.business_id, d.currency); return 'skipped'; }
     const contact = await shopContact(service, d.business_id);
     if (!contact) { await recordChecked(service, refundId, d.business_id, d.currency); return 'skipped'; }
@@ -121,6 +125,39 @@ export async function sendRefundDebtEmail(service: SupabaseClient, refundId: str
   }
 }
 
+/**
+ * After the W16 answer for an approved bank payout (F62): refunds whose debt
+ * email was held back only by that unanswered payout. "I already sent it": the
+ * sale is in a paid payout now, so each gets its W13 or N32 check again (once,
+ * through the usual marks). "I have not sent it": the payout is stopped and
+ * rebuilt, so no debt email is due; each is recorded as checked.
+ */
+export async function sendHeldBackDebtEmails(service: SupabaseClient, payoutId: string, answer: 'sent' | 'not_sent'): Promise<void> {
+  if (!payoutsOn()) return;
+  try {
+    const { data: payout, error } = await service.from('business_payouts')
+      .select('business_id, currency, approved_at').eq('id', payoutId).single();
+    if (error || !payout?.approved_at) throw new Error(`payout_read_failed: ${error?.message ?? 'no approval time'}`);
+    // Refunds since that payout was approved that were never checked (no W13, N32 or debt_checked mark).
+    const { data: refunds, error: refundsError } = await service.from('refunds')
+      .select('id, payment_id, status, created_at').eq('business_id', payout.business_id)
+      .in('status', ['success', 'provider_pending', 'provider_success_unfinalized']).gte('created_at', payout.approved_at);
+    if (refundsError) throw new Error(`refunds_read_failed: ${refundsError.message}`);
+    for (const r of (refunds ?? []) as { id: string; payment_id: string }[]) {
+      const { data: pay } = await service.from('payments').select('currency').eq('id', r.payment_id).single();
+      if (pay?.currency !== payout.currency) continue;
+      const { data: marked } = await service.from('payout_email_marks').select('id')
+        .eq('refund_id', r.id).in('kind', ['W13', 'N32', 'debt_checked']).limit(1);
+      if (marked && marked.length > 0) continue;
+      if (answer === 'sent') await sendRefundDebtEmail(service, r.id);
+      else await recordChecked(service, r.id, payout.business_id, payout.currency);
+    }
+  } catch (err) {
+    Sentry.captureException(err, { tags: { op: 'refund.held_back_debt_email' }, extra: { payout_id: payoutId } });
+    logger.error('[REFUND] Held-back debt emails not checked', { payout_id: payoutId, error: (err as Error).message });
+  }
+}
+
 /** W10, once per stopped payout, after its rebuild. */
 export async function sendPayoutChangedEmails(
   service: SupabaseClient, cause: { refundId: string } | { eventId: string }, outcomes: RebuildOutcome[],
@@ -130,9 +167,14 @@ export async function sendPayoutChangedEmails(
   try {
     // A refund that was declined or failed made no refund: the payout comes back unchanged, no W10.
     const went = 'refundId' in cause
-      ? (await service.from('refunds').select('status').eq('id', cause.refundId).single()).data?.status === 'success'
-      : (await service.from('outside_refund_events').select('state').eq('id', cause.eventId).single()).data?.state === 'recorded';
-    if (!went) return outcomes.map(() => 'skipped');
+      ? (await service.from('refunds').select('status, created_at').eq('id', cause.refundId).single()).data
+      : (await service.from('outside_refund_events').select('state, created_at').eq('id', cause.eventId).single()).data;
+    if (!went || ('status' in went ? went.status !== 'success' : went.state !== 'recorded')) return outcomes.map(() => 'skipped');
+    // B20: a payout stopped while payouts were off never gets a W10 later. Payouts are "on" from
+    // the switch-on run (its claimed_at); the stop happened when its refund or outside event did.
+    const { data: run } = await service.from('payout_email_marks').select('claimed_at').eq('kind', 'switch_on_run').limit(1);
+    const switchedOn = (run as { claimed_at: string }[] | null)?.[0]?.claimed_at;
+    if (!switchedOn || Date.parse(went.created_at as string) < Date.parse(switchedOn)) return outcomes.map(() => 'skipped');
     for (const o of outcomes) {
       try {
         // "Waiting" because this week already has a payout: nothing changed for the shop.
