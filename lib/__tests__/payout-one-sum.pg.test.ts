@@ -81,7 +81,8 @@ afterEach(() => { vi.useRealTimers(); s.minimum = { NG: 5000, US: 25, GB: 20, CA
 function at(iso: string) { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(iso)); }
 
 async function shop(name: string, o: { country?: string; account?: boolean } = {}) {
-  const w = new World(pool, o.country ? { country: o.country } : {}); await w.init(name);
+  // A refund that waits for approval is approved by an admin, as r7's harness rule says (refund fix PR 5).
+  const w = new World(pool, { approveWaiting: true, ...(o.country ? { country: o.country } : {}) }); await w.init(name);
   if (o.account !== false) {
     await q(`INSERT INTO public.payout_accounts (business_id, gateway, is_active, verified_at, bank_code, account_number, account_name)
       VALUES ($1, $2, true, now(), '058', '0000000000', 'Test')`, [w.biz, o.country === 'US' ? 'stripe' : 'paystack']);
@@ -141,7 +142,8 @@ describe('AT-10b F23 and the minimum', () => {
     await w.pay({ amount: 20, gw: 0, at: '2026-11-03T15:00:00Z' });
     await q(`UPDATE public.platform_fees SET fee_total = 0, fee_percentage = 0 WHERE business_id = $1`, [w.biz]);
     at('2026-11-11T12:00:00Z');
-    expect((await generate()).needs_attention).not.toContainEqual(expect.objectContaining({ business_id: w.biz }));
+    // Listed (N7 "below the minimum", refund fix PR 5), and nothing is made.
+    expect((await generate()).needs_attention).toContainEqual({ business_id: w.biz, currency: 'USD', reason: 'below_minimum' });
     expect(await payouts(w.biz)).toEqual([]);
     await w.pay({ amount: 15, gw: 0, at: '2026-11-10T15:00:00Z' });
     await q(`UPDATE public.platform_fees SET fee_total = 0, fee_percentage = 0 WHERE business_id = $1`, [w.biz]);

@@ -330,8 +330,9 @@ describe('Payout rejection is atomic (TOCTOU fix)', () => {
   const rejectSource = readFileSync('app/api/admin/payouts/[id]/reject/route.ts', 'utf-8');
 
   it('uses atomic RPC for reject + adjustment release', () => {
-    // The inline .update().in('status',) was replaced by an atomic RPC
-    expect(rejectSource).toContain('reject_payout_and_release_adjustments');
+    // The inline .update().in('status',) was replaced by an atomic RPC; from
+    // refund fix PR 5 the M573 reject-with-choice, which runs the same reject.
+    expect(rejectSource).toContain('svc_reject_payout_choice');
   });
 
   it('checks affected row count for conflict', () => {
@@ -710,7 +711,7 @@ describe('Step-up MFA enforced on payout mutations (E)', () => {
   it('payout reject calls consumeStepUp before mutation', () => {
     const stepUpIdx = rejectSource.indexOf('consumeStepUp');
     // The mutation is now an RPC call instead of inline .update()
-    const rpcIdx = rejectSource.indexOf("'reject_payout_and_release_adjustments'");
+    const rpcIdx = rejectSource.indexOf("'svc_reject_payout_choice'");
     expect(stepUpIdx).toBeGreaterThan(-1);
     expect(rpcIdx).toBeGreaterThan(stepUpIdx);
   });

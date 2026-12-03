@@ -6,9 +6,15 @@
  *
  * From M570 the app cannot create payouts, so "paid" payouts are written here
  * as the database owner. Settlement lines do not depend on payouts.
+ *
+ * From refund fix PR 5 a shop's refund that would leave it owing waits for an
+ * admin. A world made with `approveWaiting: true` has such a refund approved
+ * by an admin through the real decision function (step-up consumed in the
+ * database) and sent at once, as the approve route does (r7: "the harness
+ * approves it"), so the money outcome of each case is unchanged.
  */
 import { vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import pg from 'pg';
 import { createPgSupabase } from '../helpers/pg-supabase';
@@ -147,6 +153,26 @@ export class World {
     this.payments.push(s); return s;
   }
 
+  /** An admin approves a waiting refund (the real function, a real step-up), then it is sent at once. */
+  async approveWaitingRefund(refundId: string): Promise<Row> {
+    const admin = '00000000-0000-0000-0000-0000000000a5', session = 'harness-approval';
+    await this.q(`ALTER TABLE auth.users DISABLE TRIGGER ALL; INSERT INTO auth.users (id) VALUES ('${admin}') ON CONFLICT DO NOTHING;
+      ALTER TABLE auth.users ENABLE TRIGGER ALL;
+      INSERT INTO public.profiles (id, email) VALUES ('${admin}', 'harness-admin@test.local') ON CONFLICT DO NOTHING;`);
+    const [r] = await this.q('SELECT amount FROM public.refunds WHERE id=$1', [refundId]);
+    // The canonical text the database builds for an approval (M573 decide_waiting_refund).
+    const canonical = `{"amount":${JSON.stringify(Number(r.amount).toFixed(2))},"decision":"approve","reason":"Harness approval"}`;
+    const [g] = await this.q(`INSERT INTO public.admin_step_up_authorizations (admin_user_id, session_id, action_type, target_id, params_hash, verified_at, expires_at)
+      VALUES ($1, $2, 'refund_debt_approve', $3, $4, now(), now() + interval '5 minutes') RETURNING id`,
+      [admin, session, refundId, createHash('sha256').update(canonical, 'utf8').digest('hex')]);
+    const { error } = await h.service.rpc('svc_decide_waiting_refund', {
+      p_refund_id: refundId, p_admin_id: admin, p_session_id: session, p_step_up_id: g.id, p_decision: 'approve', p_reason: 'Harness approval',
+    });
+    if (error) throw new Error(`harness approval failed: ${error.message}`);
+    const { dispatchApprovedRefund } = await import('@/lib/payments/refund-handler');
+    return dispatchApprovedRefund(refundId);
+  }
+
   /** The merchant (dashboard) or admin refund route, as the app calls it. */
   async refund(p: Sale, amount: number, via: 'dashboard' | 'admin' = 'dashboard'): Promise<Row> {
     const body: Row = { paymentId: p.id, businessId: this.biz, amount, reason: 'test', stepUpId: 'su' };
@@ -158,6 +184,11 @@ export class World {
     const mod = via === 'dashboard' ? await import('@/app/api/payments/refund/route') : await import('@/app/api/admin/payments/refund/route');
     const res = await mod.POST(req); const j = await res.json();
     this.log.push(`refund ${p.label} ${amount} via ${via} -> ${res.status} ${j.error ?? j.state ?? 'ok'}`);
+    if (j.state === 'awaiting_approval' && this.opt.approveWaiting && j.refundId) {
+      const sent = await this.approveWaitingRefund(j.refundId);
+      this.log.push(`refund ${p.label} ${amount} approved by an admin -> ${sent.state}`);
+      return { ...sent, success: sent.success, state: sent.state, refundId: j.refundId, approved: true, status: res.status };
+    }
     return { ...j, status: res.status };
   }
 

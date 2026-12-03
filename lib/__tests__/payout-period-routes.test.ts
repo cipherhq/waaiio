@@ -551,6 +551,7 @@ describe('cron/auto-payout: merchant-local period', () => {
   it('M521: a shop whose recorded payout already covers this week gets no new payout; paired control does', async () => {
     resetFake({
       businesses: [lagosShop('ok-biz'), lagosShop('covered-biz')],
+      accounts: { 'ok-biz': { id: 'pa-ok' }, 'covered-biz': { id: 'pa-covered' } },
       heldSales: {
         'ok-biz': [{ payment_id: 'pay-1', created_at: '2026-10-29T12:00:00.000Z', currency: 'NGN' }],
         'covered-biz': [{ payment_id: 'pay-2', created_at: '2026-10-29T12:00:00.000Z', currency: 'NGN' }],

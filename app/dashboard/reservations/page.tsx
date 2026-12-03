@@ -9,6 +9,7 @@ import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { BookingCancelConfirmation, type CancellationBooking } from '@/components/dashboard/BookingCancelConfirmation';
 import { RefundModal } from '@/components/dashboard/RefundModal';
+import { RefundApprovalStatus } from '@/components/dashboard/RefundApprovalStatus';
 import { BookingIntakePanel } from '@/components/dashboard/BookingIntakePanel';
 import { PreBookingAnswers } from '@/components/dashboard/PreBookingAnswers';
 import { bookingCustomAnswers, preBookingAnswerLines, preBookingAnswersText } from '@/lib/bookings/pre-booking-answers';
@@ -1536,6 +1537,9 @@ export default function BookingsPage() {
                     className="mt-3 rounded-lg bg-brand px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-600 disabled:opacity-50">
                     {requestingBalance ? 'Sending...' : `Request Balance (${formatCurrency(selectedPaymentSummary.balanceDue, (business.country_code || 'NG') as CountryCode)})`}
                   </button>
+                )}
+                {selected.payment_id && (
+                  <RefundApprovalStatus businessId={business.id} paymentId={selected.payment_id} refreshKey={refundModalOpen} />
                 )}
                 {selected.payment_id && selected.deposit_status === 'paid' && (
                   (() => {

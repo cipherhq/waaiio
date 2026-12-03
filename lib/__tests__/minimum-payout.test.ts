@@ -119,13 +119,23 @@ function checkCreates(expectedMinimum: number) {
   expect(s.writes).toEqual([]);
 }
 
+/**
+ * The admin list (N7, refund fix PR 5): a payout under the minimum is listed
+ * "below the minimum"; a payout made for this fixture's shop (it has no bank
+ * account) is listed "no active bank account".
+ */
+function expectedList() {
+  const currency = s.creates[0]?.currency;
+  return [{ business_id: 'b1', currency, reason: s.created.length ? 'no_active_bank_account' : 'below_minimum' }];
+}
+
 async function runGenerate(expectedMinimum: number) {
   const { POST } = await import('@/app/api/admin/payouts/generate/route');
   const res = await POST(post('/g', { stepUpId: 'su' }));
   expect(res.status).toBe(200);
-  // A below-minimum refusal is quiet: nothing listed, nothing failed.
+  // Listed with its reason, never failed.
   const body = await res.json();
-  expect(body.needs_attention).toEqual([]);
+  expect(body.needs_attention).toEqual(expectedList());
   expect(body.failed).toBe(0);
   checkCreates(expectedMinimum);
   return s.created.map(p => [p.currency, p.net_amount]);
@@ -134,7 +144,7 @@ async function runAutoPayout(expectedMinimum: number) {
   const { GET } = await import('@/app/api/cron/auto-payout/route');
   const res = await GET(get('/a'));
   expect(res.status).toBe(200);
-  expect((await res.json()).listed).toEqual([]);
+  expect((await res.json()).listed).toEqual(expectedList());
   checkCreates(expectedMinimum);
   return s.created.map(p => [p.currency, p.net_amount]);
 }

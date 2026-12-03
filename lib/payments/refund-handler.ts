@@ -4,6 +4,9 @@
  * 6-state model: pending → provider_pending | provider_ambiguous
  *                         → provider_success_unfinalized → success
  *                         → failed
+ * plus the approval gate (M573, refund fix PR 5): a shop's first sending that
+ * would leave it owing Waaiio becomes awaiting_approval; an admin approves it
+ * (back to pending, sent at once) or declines it (declined, final).
  *
  * Provider outcome classification drives state transitions:
  *   terminal_success → provider_success_unfinalized → finalize
@@ -31,7 +34,14 @@ import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 const VALID_REFUND_STATES = new Set<RefundState>([
   'pending', 'provider_pending', 'provider_ambiguous',
   'provider_success_unfinalized', 'success', 'failed',
+  'awaiting_approval', 'declined',
 ]);
+
+/** Refunds still open on a payment (the active-refund unique index's statuses). */
+const OPEN_REFUND_STATES = ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized', 'awaiting_approval'];
+
+/** N30 (approved words): a refund an admin declined. */
+export const REFUND_NOT_APPROVED = 'Not approved';
 
 // Tier-1: proven provider-side idempotent replay (Stripe 24h, PayPal documented)
 const TIER1_GATEWAYS = new Set<string>(['stripe', 'paypal']);
@@ -57,6 +67,8 @@ interface ProcessRefundOpts {
  *   provider_success_unfinalized  — provider confirmed success, local finalization incomplete
  *   success                       — fully finalized
  *   failed                        — terminal failure (validation or provider)
+ *   awaiting_approval             — held by the gate for an admin (nothing sent)
+ *   declined                      — an admin declined it (final, nothing sent)
  */
 export type RefundState =
   | 'pending'
@@ -64,7 +76,9 @@ export type RefundState =
   | 'provider_ambiguous'
   | 'provider_success_unfinalized'
   | 'success'
-  | 'failed';
+  | 'failed'
+  | 'awaiting_approval'
+  | 'declined';
 
 export interface ProcessRefundResult {
   success: boolean;
@@ -150,6 +164,8 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
     if (reserved.reused) {
       if (reserved.status === 'success') return { success: true, refundId: reserved.refund_id, isDirectSplit, state: 'success' };
       if (reserved.status === 'failed') return { success: false, refundId: reserved.refund_id, isDirectSplit, errorMessage: 'Previous refund failed; use a new request ID after review.', state: 'failed' };
+      // A replayed request whose refund an admin declined: N30, not "already being processed".
+      if (reserved.status === 'declined') return { success: false, refundId: reserved.refund_id, isDirectSplit, errorMessage: REFUND_NOT_APPROVED, state: 'declined' };
       return resumeExistingRefund(service, paymentId, payment, isDirectSplit);
     }
     return dispatchAndFinalize(service, reserved.refund_id, null, payment, isDirectSplit);
@@ -214,7 +230,7 @@ async function guardSplitRefund(
     .from('refunds')
     .select('id, status, dispatched_at, amount, is_direct_split')
     .eq('payment_id', opts.paymentId)
-    .in('status', ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized'])
+    .in('status', OPEN_REFUND_STATES)
     .limit(1).maybeSingle();
   if (openErr) return unverified;
 
@@ -241,10 +257,14 @@ async function resumeExistingRefund(
     .from('refunds')
     .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, provider_connection_id, connect_account_id')
     .eq('payment_id', paymentId)
-    .in('status', ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized'])
+    .in('status', OPEN_REFUND_STATES)
     .limit(1).maybeSingle();
 
   if (!existing) return { success: false, errorMessage: 'A refund for this payment is already being processed', state: 'failed' };
+  // Waiting for an admin's approval (read from the row, never from a claim flag): nothing is sent.
+  if (existing.status === 'awaiting_approval') {
+    return { success: true, refundId: existing.id, isDirectSplit, state: 'awaiting_approval' };
+  }
   const isTier1 = TIER1_GATEWAYS.has(existing.gateway || '');
 
   // provider_success_unfinalized → finalize locally, NO provider call
@@ -383,16 +403,33 @@ async function dispatchAndFinalize(
     }
   }
 
-  // Atomic dispatch claim (token-bound if recovering)
-  const { data: claimResult } = await service.rpc('claim_refund_dispatch', {
+  // Atomic dispatch claim (token-bound if recovering), with the approval gate on
+  // (M573). The database gates only a shop's first sending (no token, not yet
+  // approved, role read from the row), so admin refunds and recoveries are as before.
+  const { data: claimResult, error: claimError } = await service.rpc('claim_refund_dispatch', {
     p_refund_id: refundId,
     p_recovery_token: recoveryToken || null,
+    p_gate: true,
   });
+  if (claimError) {
+    // Not "not claimed": the claim did not run (its transaction rolled back). Report
+    // the durable state, which is still what it was before the call.
+    logger.withContext({ op: 'refund.claim', refundId, ...safeLogErrorContext(claimError) }).error('[REFUND] Claim RPC failed');
+    const durableState = await readDurableRefundState(service, refundId);
+    return { success: false, refundId, isDirectSplit, errorMessage: 'The refund could not be started. Please try again.', state: durableState };
+  }
   const claim = (claimResult as Array<Record<string, unknown>>)?.[0];
+  if (claim?.awaiting_approval === true) {
+    // Held by the gate: it would leave the shop owing Waaiio. Nothing was sent.
+    return { success: true, refundId, isDirectSplit, state: 'awaiting_approval' };
+  }
   if (!claim?.claimed) {
     // Read the actual durable state — another caller may have advanced it
     const durableState = await readDurableRefundState(service, refundId);
     if (durableState === 'provider_success_unfinalized') return finalizeOnly(service, refundId, isDirectSplit);
+    // A refund already waiting (a re-claim says awaiting_approval = false): still waiting.
+    if (durableState === 'awaiting_approval') return { success: true, refundId, isDirectSplit, state: 'awaiting_approval' };
+    if (durableState === 'declined') return { success: false, refundId, isDirectSplit, errorMessage: REFUND_NOT_APPROVED, state: 'declined' };
     return { success: false, refundId, errorMessage: 'Failed to claim refund for dispatch', state: durableState };
   }
 
@@ -528,3 +565,28 @@ async function dispatchAndFinalize(
   // — never downgrade to 'failed', which is for true terminal failures only
   return { success: finalized, refundId, isDirectSplit, state: finalized ? 'success' : 'provider_success_unfinalized' };
 }
+
+/**
+ * Send a refund an admin has just approved (F68): it is pending again with
+ * approved_at set, so the gate lets it through. If this fails or crashes, the
+ * refund stays approved and unsent: the shop's "Refund" again sends it (and the
+ * hourly job, PR 7). Only an approved, never-sent refund is sent here.
+ */
+export async function dispatchApprovedRefund(refundId: string): Promise<ProcessRefundResult> {
+  const service = createServiceClient();
+  const { data: row, error } = await service.from('refunds')
+    .select('id, payment_id, business_id, status, approved_at, dispatched_at')
+    .eq('id', refundId).single();
+  if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'provider_ambiguous' };
+  if (row.status !== 'pending' || !row.approved_at || row.dispatched_at) {
+    const rowState = (VALID_REFUND_STATES.has(row.status as RefundState) ? row.status : 'provider_ambiguous') as RefundState;
+    return { success: rowState === 'success', refundId, errorMessage: 'This refund is not an approved refund waiting to be sent', state: rowState };
+  }
+  const { data: payment, error: payErr } = await service.from('payments')
+    .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+    .eq('id', row.payment_id).single();
+  if (payErr || !payment) return { success: false, refundId, errorMessage: 'Payment not found', state: 'pending' };
+  const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
+  return dispatchAndFinalize(service, refundId, null, payment, business?.payout_mode === 'direct_split');
+}
+

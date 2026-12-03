@@ -22,9 +22,15 @@ export async function POST(
 
   const body = await request.json();
   const { reason, stepUpId } = body;
+  // N15 (refund fix PR 5): "Pay in a later payout once fixed" (false) or "Withhold
+  // until an admin releases it (fraud)" (true). Absent = pay later, today's behaviour.
+  const withhold: boolean | undefined = body.withhold;
 
   if (!reason) {
     return NextResponse.json({ error: 'Rejection reason is required' }, { status: 400 });
+  }
+  if (withhold !== undefined && typeof withhold !== 'boolean') {
+    return NextResponse.json({ error: 'withhold must be true or false' }, { status: 400 });
   }
 
   // Fetch the payout BEFORE consuming step-up so we don't burn the token
@@ -53,22 +59,25 @@ export async function POST(
 
   // SEC-005 Layer 4: Consume operation-bound step-up authorization
   try {
-    await consumeStepUpOrPasskeyWaiver(admin, stepUpId, 'payout_reject', id, { reason });
+    // The step-up is bound to the choice when one is given, so a grant prepared
+    // for "pay later" cannot withhold; without a choice it is bound as before.
+    await consumeStepUpOrPasskeyWaiver(admin, stepUpId, 'payout_reject', id, withhold === undefined ? { reason } : { reason, withhold });
   } catch (err) {
     const msg = err instanceof StepUpError ? err.message : 'Step-up authorization required';
     return NextResponse.json({ error: msg, code: 'step_up_required' }, { status: 403 });
   }
 
-  // Atomic reject + adjustment release via plpgsql function.
-  // The function locks the payout row, verifies eligible status, sets rejected,
-  // and unlinks any payout_adjustments (applied_to_payout_id → NULL).
-  // Who-rejected is tracked in the admin audit log (logAdminAudit below),
-  // not in business_payouts which has no rejected_by/rejected_at columns.
+  // Atomic reject (M573 svc_reject_payout_choice): shop lock, the unchanged
+  // reject (eligible status, rejected, adjustments released), then, when
+  // withholding, the withheld marks (left out of the figures until released, F65).
+  // Who-rejected is tracked in the admin audit log (logAdminAudit below).
   const { data: rpcResult, error: rpcError } = await serviceClient.rpc(
-    'reject_payout_and_release_adjustments',
+    'svc_reject_payout_choice',
     {
       p_payout_id: id,
       p_reason: reason,
+      p_withhold: withhold ?? false,
+      p_admin_id: admin.id,
     },
   );
 
@@ -91,7 +100,7 @@ export async function POST(
     return NextResponse.json({ error: 'Failed to reject payout' }, { status: 500 });
   }
 
-  if (!rpcResult || (Array.isArray(rpcResult) && rpcResult.length === 0)) {
+  if (!rpcResult || (Array.isArray(rpcResult) && rpcResult.length === 0) || !(rpcResult as { rejected_id?: string }).rejected_id) {
     return NextResponse.json({ error: 'Payout status has changed — please refresh and try again' }, { status: 409 });
   }
 
@@ -106,6 +115,7 @@ export async function POST(
       amount: payout.net_amount,
       reason,
       adjustments_released: Array.isArray(rpcResult) ? rpcResult[0]?.adjustments_released : rpcResult?.adjustments_released,
+      withheld: withhold === true,
     },
   });
 

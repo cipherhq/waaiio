@@ -834,12 +834,12 @@ describe('payouts/generate: failure counting and one-sum creation (refund fix PR
     expect(body.held).toBe(1);
   });
 
-  it('generate: below-minimum and nothing-to-pay refusals are quiet (not listed)', async () => {
+  it('generate (refund fix PR 5, N7): below the minimum is listed', async () => {
     const seen = setup({ create: () => ({ data: null, error: { message: 'payout_create_refused: below_minimum' } }) });
     const { res, body } = await runGenerate();
     expect(res.status).toBe(200);
     expect(body.created).toBe(0);
-    expect(body.needs_attention).toEqual([]);
+    expect(body.needs_attention).toEqual([{ business_id: 'b1', currency: 'NGN', reason: 'below_minimum' }]);
     expect(seen.creates).toHaveLength(1);
   });
 

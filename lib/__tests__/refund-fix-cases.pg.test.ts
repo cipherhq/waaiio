@@ -71,7 +71,7 @@ type Step = { refund: number } | { paid: true };
  * untouched, and each refund of a Waaiio-held untaxed sale wrote one line.
  */
 async function runCase(name: string, o: { taxed?: boolean; amount?: number; two?: boolean; steps: Step[]; expect?: number; us?: boolean; gw?: number }) {
-  const w = new World(pool, o.us ? { country: 'US' } : {});
+  const w = new World(pool, { approveWaiting: true, ...(o.us ? { country: 'US' } : {}) });
   await w.init(name);
   const a = await w.pay({ label: 'A', at: o.us ? day(1, 2, '15:00:00') : day(1, 2), taxed: o.taxed, amount: o.amount, gw: o.gw });
   const b: Sale | null = o.two ? await w.pay({ label: 'B', at: day(1, 3), amount: o.us ? 10000 : undefined, gw: o.gw }) : null;
@@ -217,7 +217,7 @@ class PayoutWorld extends World {
 }
 
 async function payoutCase(name: string, fn: (w: PayoutWorld) => Promise<void>, o: { country?: string; owedAtEnd?: 'zero' | 'debt' } = {}) {
-  const w = await new PayoutWorld(pool, o.country ? { country: o.country } : {}).setup(name);
+  const w = await new PayoutWorld(pool, { approveWaiting: true, ...(o.country ? { country: o.country } : {}) }).setup(name);
   await fn(w);
   const r = await w.outcome();
   expect({ open: r.open, balance: round(r.paid + r.owed) }, w.log.join('\n')).toEqual({ open: 0, balance: r.should });

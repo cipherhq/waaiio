@@ -23,7 +23,7 @@ vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn(async () => { order.pus
 vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: vi.fn(async () => ({ payout_cooling_period_days: 7, fraud_velocity_threshold: 50, minimum_payout: {} })) }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 
-import { createPayoutFromSum, figuresRefused, minimumPayout, nextCoveredRange, payoutFigures } from '@/lib/payouts/one-sum';
+import { QUIET_REASONS, createPayoutFromSum, figuresRefused, minimumPayout, nextCoveredRange, payoutFigures } from '@/lib/payouts/one-sum';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 
 /** A minimal Supabase stand-in that records the calls it gets. */
@@ -160,6 +160,13 @@ describe('the local week start of a sale (daylight saving)', () => {
     // Lagos (no daylight saving), a Tuesday sale.
     expect(localWeekStartUtc(new Date('2026-11-03T10:00:00Z'), 'Africa/Lagos')).toBe('2026-11-01T23:00:00.000Z');
     expect(localWeekStartUtc(new Date('2026-11-03T10:00:00Z'), 'Not/AZone')).toBeNull();
+  });
+});
+
+describe('the admin list (N7, refund fix PR 5)', () => {
+  it('lists below the minimum; only "nothing to do yet" reasons stay quiet', () => {
+    expect([...QUIET_REASONS].sort()).toEqual(['nothing_new', 'nothing_to_pay', 'week_not_finished']);
+    expect(QUIET_REASONS.has('below_minimum')).toBe(false);
   });
 });
 

@@ -99,7 +99,8 @@ export async function POST(request: NextRequest) {
             if (!currency) { listed.push({ business_id: biz.id, currency: null, reason: 'old_records' }); continue; }
             const figures = await payoutFigures(supabase, biz.id, currency);
             if (figuresRefused(figures)) { skipped++; listed.push({ business_id: biz.id, currency, reason: figures.refused }); continue; }
-            if (figures.owed_now <= 0) { skipped++; continue; }
+            // N7 "shop owes money": listed; nothing owed either way is quiet.
+            if (figures.owed_now <= 0) { skipped++; if (figures.owed_now < 0) listed.push({ business_id: biz.id, currency, reason: 'shop_owes_money' }); continue; }
 
             const range = await nextCoveredRange(supabase, biz.id, currency, period, biz.timezone, oldest);
             if (!range.ok) { skipped++; continue; }
@@ -125,6 +126,8 @@ export async function POST(request: NextRequest) {
               continue;
             }
             if (result.payout.status === 'held') held++; else created++;
+            // N7 "no active bank account": made, but it cannot be paid until one is added.
+            if (!account) listed.push({ business_id: biz.id, currency, reason: 'no_active_bank_account' });
           } catch (err) {
             failed++;
             listed.push({ business_id: biz.id, currency: currency || null, reason: 'error' });
