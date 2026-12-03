@@ -236,13 +236,34 @@ describe('#762 mounted Payments read truth', () => {
     expect(updates).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();
   });
-  it('a 200 without state "success" is not a success: the server error shows, nothing is approved', async () => {
+  it('a 200 with no state (a main app without #1250) is a success: the request is approved and audited', async () => {
     answer(200, { refundId: 'r1' });
     render(<Payments />); await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
     fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
-    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Refund failed'));
+    await waitFor(() => expect(updates).toEqual(['refund_requests']));
+    expect(h.audit).toHaveBeenCalled();
+    expect(window.alert).not.toHaveBeenCalled();
+  });
+  it('detail refund form: a 200 with no state shows "Refund processed successfully"', async () => {
+    answer(200, { refundId: 'r1' });
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByText('Synthetic Store').closest('tr')!);
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Refund' }));
+    fireEvent.change(await screen.findByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    expect(await screen.findByText('Refund processed successfully')).toBeInTheDocument();
+    expect(h.audit).toHaveBeenCalled();
+  });
+  it('a 200 with any other state is not a success: an unknown state shows the server error, nothing is approved', async () => {
+    answer(200, { refundId: 'r1', state: 'failed', error: 'Provider refused' });
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Provider refused'));
     expect(updates).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();
   });

@@ -152,6 +152,18 @@ describe('actual Businesses financial summary', () => {
       'Owed now: —Waiting in payouts: M 7',
     ]);
   });
+  it('a currency whose held sales are all fully refunded still gets its line (the fee rows are refunded)', async () => {
+    f.payments = [{ id: 'pay-gh', status: 'refunded', amount: 10, refund_amount: 10, currency: 'GHS' }];
+    f.fees = [{ fee_total: 1, gateway_fee: 0, refunded_at: '2026-12-01', payment_id: 'pay-gh', is_direct_transfer: false }];
+    f.openPayouts = [];
+    f.owedBy = { NGN: 0, GHS: -5 };
+    render(<Businesses />); await open();
+    await waitFor(() => expect(screen.getAllByTestId('owed-line')).toHaveLength(2));
+    expect(f.figureCalls).toEqual(['NGN', 'GHS']);
+    expect(screen.getAllByTestId('owed-line')[1]).toHaveTextContent('Owed now: M -5');
+    // The collection cards still leave refunded fees out.
+    expect(card('Platform Fees')).toHaveTextContent('M 0');
+  });
   it('owed now is whatever the one sum says, never worked out from the collection rows', async () => {
     f.payments = [{ status: 'refunded', amount: 50, refund_amount: 50 }]; f.fees = []; f.payouts = []; f.owedNow = 0; f.openPayouts = [];
     render(<Businesses />); await open(); await screen.findByText('Owed now: M 0');

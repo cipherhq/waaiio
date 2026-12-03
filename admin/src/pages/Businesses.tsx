@@ -454,20 +454,22 @@ export default function Businesses() {
     const businessId = selectedId;
     Promise.all([
       adminDb.from('payments').select('id, amount, refund_amount, currency').eq('business_id', businessId).in('status', ['success', 'refunded']),
-      adminDb.from('platform_fees').select('fee_total, gateway_fee, payment_id, is_direct_transfer').eq('business_id', businessId).is('refunded_at', null),
+      adminDb.from('platform_fees').select('fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null),
       adminDb.from('business_payouts').select('net_amount, status').eq('business_id', businessId).in('status', ['paid', 'processing']),
       adminDb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', businessId),
       adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
       adminDb.from('business_payouts').select('net_amount, currency').eq('business_id', businessId).in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
-    ]).then(async ([payments, fees, payouts, bookings, payoutHistory, openPayouts]) => {
+      // Every Waaiio-held sale, refunded or not: a fully refunded currency is where a shop owes money.
+      adminDb.from('platform_fees').select('payment_id, is_direct_transfer').eq('business_id', businessId).eq('is_direct_transfer', false),
+    ]).then(async ([payments, fees, payouts, bookings, payoutHistory, openPayouts, heldFees]) => {
       if (!active || selectedIdRef.current !== businessId) return;
-      if ([payments, fees, payouts, bookings, payoutHistory, openPayouts].some(result => result.error)) {
+      if ([payments, fees, payouts, bookings, payoutHistory, openPayouts, heldFees].some(result => result.error)) {
         throw new Error('Financial summary could not be loaded. Please retry.');
       }
       // Owed now (r7 §6): the one sum per currency, for the home currency and each currency
       // with Waaiio-held sales (sales not paid straight to the shop) or open payouts.
       const home = getCurrencyCode((selectedCountryRef.current || 'NG') as CountryCode);
-      const heldPayments = new Set(((fees.data || []) as { payment_id?: string | null; is_direct_transfer?: boolean | null }[])
+      const heldPayments = new Set(((heldFees.data || []) as { payment_id?: string | null; is_direct_transfer?: boolean | null }[])
         .filter(f => f.payment_id && f.is_direct_transfer === false).map(f => f.payment_id as string));
       const open = (openPayouts.data || []) as { net_amount: number; currency: string | null }[];
       const others = new Set<string>();

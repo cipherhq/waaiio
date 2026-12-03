@@ -70,13 +70,16 @@ export type RefundOutcome = { kind: 'success' } | { kind: 'note'; text: string }
 
 /**
  * What a refund answer means for the admin screen (refund fix PR 5c): only a
- * finished refund (state "success") is a success; a refund waiting for approval
+ * finished refund (state "success", or a 200 with no state from a main app
+ * before #1250) is a success; a refund waiting for approval
  * (N22) or not finished at the provider (W4, W5, N1) is a note; anything else is
  * an error with the server's words. Only a success may mark a request approved.
  */
 export function refundOutcome(ok: boolean, data: { state?: unknown; code?: unknown; error?: unknown }): RefundOutcome {
   const state = typeof data.state === 'string' ? data.state : '';
-  if (ok && state === 'success') return { kind: 'success' };
+  // A 200 with no state comes from a main app without #1250 (the admin app can go live
+  // first, or the main app can be rolled back alone): there a 200 meant success.
+  if (ok && (state === 'success' || data.state === undefined)) return { kind: 'success' };
   if (state === 'awaiting_approval' || data.code === 'refund_waiting_for_approval') return { kind: 'note', text: WAITING_FOR_APPROVAL };
   if (REFUND_STATE_WORDS[state]) return { kind: 'note', text: REFUND_STATE_WORDS[state] };
   return { kind: 'error', text: typeof data.error === 'string' && data.error ? data.error : 'Refund failed' };
