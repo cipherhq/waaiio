@@ -284,7 +284,8 @@ export async function GET(request: NextRequest) {
             if (!currency) { listed.push({ business_id: biz.id, currency: null, reason: 'old_records' }); continue; }
             const figures = await payoutFigures(supabase, biz.id, currency);
             if (figuresRefused(figures)) { listed.push({ business_id: biz.id, currency, reason: figures.refused }); continue; }
-            if (figures.owed_now <= 0) continue;
+            // N7 "shop owes money": listed; nothing owed either way is quiet.
+            if (figures.owed_now <= 0) { if (figures.owed_now < 0) listed.push({ business_id: biz.id, currency, reason: 'shop_owes_money' }); continue; }
             const range = await nextCoveredRange(supabase, biz.id, currency, period, biz.timezone, oldest);
             if (!range.ok) continue;
 
@@ -334,6 +335,8 @@ export async function GET(request: NextRequest) {
               continue;
             }
             generated++;
+            // N7 "no active bank account": made (held), but it cannot be paid until one is added.
+            if (!payoutAccount) listed.push({ business_id: biz.id, currency, reason: 'no_active_bank_account' });
             // A payout the database created held (first under the sum, money that
             // did not go through, a shop now on split) is never sent by this job.
             if (result.payout.status === 'pending' && wantsTransfer && payoutAccount) {

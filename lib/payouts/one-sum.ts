@@ -177,7 +177,8 @@ export async function createPayoutFromSum(service: Service, input: CreateInput):
 /**
  * Admin list reasons (N7) for a shop and currency that got no payout. Figure
  * refusals keep their own codes (old_records, currency_review,
- * deferred_refunds, accounting_hold); a create refusal gives its reason.
- * Reasons that only mean "nothing to do yet" are not listed.
+ * deferred_refunds, accounting_hold); a create refusal gives its reason
+ * (below_minimum included, N7 "below the minimum"). Reasons that only mean
+ * "nothing to do yet" are not listed.
  */
-export const QUIET_REASONS = new Set(['nothing_to_pay', 'below_minimum', 'nothing_new', 'week_not_finished']);
+export const QUIET_REASONS = new Set(['nothing_to_pay', 'nothing_new', 'week_not_finished']);

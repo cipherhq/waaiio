@@ -609,6 +609,6 @@ Reserved by the coordinator 2026-12-02 for the fourth refund-fix migration; chec
 
 | Version | Name | Branch | Status |
 |---|---|---|---|
-| 579 | payout_create_minimum | claude/refund-fix-pr4 | Reserved; not applied |
+| 579 | payout_create_minimum | claude/refund-fix-pr4 | Applied: staging 20261203022731, production 20261203022811 (exact file; merged in #1249, 5f6daf51a) |
 
 Reserved by the coordinator 2026-12-02 for the refund fix PR 4 (576–578 are reserved for the late-payment work, 574 for security alerts PR4); checked against main through M573 (cf3586907), every remote branch and open PR (no 576–579 file). Restates `private.create_payout` (M573 body pinned: prosrc sha256 and functiondef md5) with an optional `minimum_amount` key: a payable amount under it is refused (`payout_create_refused: below_minimum`) and nothing is written. Signature, kind, security, `search_path`, owner and grants checked unchanged. No data changed.

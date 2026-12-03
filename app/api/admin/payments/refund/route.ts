@@ -77,8 +77,16 @@ export async function POST(request: NextRequest) {
       initiatedByRole: 'admin',
     });
 
+    // A shop refund of this payment is already waiting for Waaiio's approval: the
+    // admin's refund was not made (the open refund blocks a second one). Not a
+    // success, no "refund approved" audit; the waiting refund is decided in the queue.
+    if (result.state === 'awaiting_approval') {
+      return NextResponse.json({ error: 'Waiting for approval', code: 'refund_waiting_for_approval', state: result.state, refundId: result.refundId }, { status: 409 });
+    }
+
     if (!result.success) {
-      return NextResponse.json({ error: result.errorMessage }, { status: 400 });
+      // The state lets the admin screen say what happened (W4, W5, N1), not only that it failed.
+      return NextResponse.json({ error: result.errorMessage, state: result.state, refundId: result.refundId }, { status: 400 });
     }
 
     // Audit log for refund approval
@@ -102,6 +110,7 @@ export async function POST(request: NextRequest) {
       returnId: result.returnId,
       zeroValueReturn: result.zeroValueReturn,
       isDirectSplit: result.isDirectSplit,
+      state: result.state,
     });
   } catch (error) {
     logger.error('Admin refund API error:', error);

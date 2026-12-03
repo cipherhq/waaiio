@@ -41,6 +41,8 @@ export function RefundModal({
     | { type: 'provider_pending' }
     | { type: 'provider_ambiguous' }
     | { type: 'provider_success_unfinalized' }
+    | { type: 'awaiting_approval' }
+    | { type: 'declined' }
     | { type: 'failed'; message: string }
     | null
   >(null);
@@ -106,6 +108,13 @@ export function RefundModal({
 
       const data = await res.json();
 
+      // Waiting for Waaiio's approval (refund fix PR 5): the request worked but
+      // nothing was sent yet, so it is not shown as a finished refund.
+      if (res.ok && data.state === 'awaiting_approval') {
+        setResultState({ type: 'awaiting_approval' });
+        onSuccess();
+        return;
+      }
       if (res.ok && data.success) {
         setResultState({ type: 'success' });
         onSuccess();
@@ -122,6 +131,8 @@ export function RefundModal({
         setResultState({ type: 'provider_ambiguous' });
       } else if (state === 'provider_success_unfinalized') {
         setResultState({ type: 'provider_success_unfinalized' });
+      } else if (state === 'declined') {
+        setResultState({ type: 'declined' });
       } else {
         setResultState({ type: 'failed', message: data.error || 'Refund failed' });
       }
@@ -263,6 +274,19 @@ export function RefundModal({
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
               <p className="font-medium">Provider confirmed refund</p>
               <p className="mt-0.5 text-amber-700">The provider confirmed the refund but local finalization is incomplete. It will be retried automatically.</p>
+            </div>
+          )}
+          {resultState?.type === 'awaiting_approval' && (
+            <div data-testid="refund-awaiting-approval" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              {/* N22 and N12 (approved words) */}
+              <p className="font-medium">Waiting for approval</p>
+              <p className="mt-0.5 text-amber-700">This refund needs Waaiio&apos;s approval because it is more than your balance. We will tell you when it is done.</p>
+            </div>
+          )}
+          {resultState?.type === 'declined' && (
+            <div data-testid="refund-declined" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {/* N30 (approved words) */}
+              <p className="font-medium">Not approved</p>
             </div>
           )}
           {resultState?.type === 'failed' && (
