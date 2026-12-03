@@ -45,12 +45,13 @@ async function tableGrants(client: pg.PoolClient | pg.Pool, table: string): Prom
 
 async function columnGrants(client: pg.PoolClient | pg.Pool, roles: string[]): Promise<string[]> {
   const { rows } = await client.query(
-    `SELECT t.attrelid::regclass::text || '.' || t.attname || ':' || CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type AS g
-       FROM pg_attribute t CROSS JOIN LATERAL aclexplode(t.attacl) a
-      WHERE t.attrelid IN ('public.refunds'::regclass, 'public.business_payouts'::regclass, 'public.payout_adjustments'::regclass)
-        AND t.attnum > 0 AND NOT t.attisdropped
-        AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) = ANY($1::text[]))
-      ORDER BY 1 COLLATE "C"`, [roles]);
+    `SELECT g FROM (
+       SELECT t.attrelid::regclass::text || '.' || t.attname || ':' || CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type AS g
+         FROM pg_attribute t CROSS JOIN LATERAL aclexplode(t.attacl) a
+        WHERE t.attrelid IN ('public.refunds'::regclass, 'public.business_payouts'::regclass, 'public.payout_adjustments'::regclass)
+          AND t.attnum > 0 AND NOT t.attisdropped
+          AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) = ANY($1::text[]))) grants
+      ORDER BY g COLLATE "C"`, [roles]);
   return rows.map(r => r.g);
 }
 
