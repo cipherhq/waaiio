@@ -535,15 +535,18 @@ export async function handleCardPinStep(
       await localSend(from, 'Could not check your saved card. Try again.');
       return;
     }
-    if (currentCard && currentCard.stripe_payment_method_id && currentCard.stripe_payment_method_id !== pmId && d._save_card_offer_id) {
+    if (currentCard && currentCard.stripe_payment_method_id && d._save_card_offer_id) {
       // Only an offer made to replace exactly this saved card asks for the existing PIN.
       const { data: offer, error: offerError } = await supabase.from('payment_saved_card_offers')
-        .select('offer_type, current_method_id').eq('id', d._save_card_offer_id as string).maybeSingle();
+        .select('offer_type, current_method_id, state').eq('id', d._save_card_offer_id as string).maybeSingle();
       if (offerError) {
         await localSend(from, 'Could not check your saved card. Try again.');
         return;
       }
-      if (offer?.offer_type === 'replace' && (!offer.current_method_id || offer.current_method_id === currentCard.id)) {
+      // The saved card is already this payment's card while the offer is still open: an earlier
+      // try replaced it but could not record the offer, so this PIN finishes that replacement.
+      const replacing = currentCard.stripe_payment_method_id !== pmId || offer?.state === 'accepted';
+      if (replacing && offer?.offer_type === 'replace' && (!offer.current_method_id || offer.current_method_id === currentCard.id)) {
         await replaceStripeCard(supabase, localSend, from, session, pin, phoneP, phoneN, businessId, currentCard, auth);
         return;
       }
@@ -1106,64 +1109,84 @@ async function replaceStripeCard(
     return;
   }
 
-  const newVersion = (current.credential_version || 1) + 1;
-  const { data: updated, error: updateError } = await supabase.from('saved_payment_methods')
-    .update({
-      stripe_payment_method_id: newPm,
-      stripe_customer_id: newCustomer,
-      card_last4: (auth.card_last4 as string) || null,
-      card_brand: (auth.card_brand as string) || null,
-      card_exp_month: auth.card_exp_month ? Number(auth.card_exp_month) : null,
-      card_exp_year: auth.card_exp_year ? Number(auth.card_exp_year) : null,
-      credential_version: newVersion,
-      pin_attempts: 0,
-      pin_locked_until: null,
-      last_used_at: new Date().toISOString(),
-      // pin_hash NOT in SET → preserved
-    })
-    .eq('id', current.id)
-    .in('customer_phone', [phoneP, phoneN])
-    .eq('gateway', 'stripe')
-    .eq('is_active', true)
-    .eq('stripe_payment_method_id', current.stripe_payment_method_id)
-    .select('id, credential_version');
-  if (updateError) {
-    logger.error('[SAVED_CARDS] stripe-replacement-update-error:', updateError.message);
-    await localSend(from, 'Failed to update your card. Please try again.');
-    return;
-  }
-  let committedVersion = newVersion;
-  if (!updated || updated.length === 0) {
-    const { data: reRead } = await supabase.from('saved_payment_methods')
-      .select('stripe_payment_method_id, credential_version').eq('id', current.id).eq('is_active', true).maybeSingle();
-    if (reRead?.stripe_payment_method_id !== newPm) {
-      await localSend(from, 'Your card was already updated by another request. Type *save card* to check.');
-      await resetSession();
-      return;
-    }
-    committedVersion = (reRead.credential_version as number) || newVersion;
-    logger.info('[SAVED_CARDS] stripe-replacement-idempotent-success', { methodId: current.id });
-  }
-
-  // The replaced card is detached at Stripe by the provider cleanup worker.
-  const { error: cleanupError } = await supabase.from('provider_cleanup_operations').insert({
-    customer_phone: phoneP, gateway: 'stripe', provider_account_scope: 'platform', operation_type: 'detach',
-    provider_object_id: current.stripe_payment_method_id, source_event: 'replacement', source_offer_id: offerId || null,
-  });
-  if (cleanupError && cleanupError.code !== '23505') {
-    logger.error('[SAVED_CARDS] stripe-replacement-cleanup-enqueue-failed', { methodId: current.id, code: cleanupError.code });
-  }
-
+  // The PIN chat is taken before the card changes. A "cancel" that won first leaves this chat
+  // changed, so nothing is replaced; a later "cancel" finds no PIN question to cancel.
+  const pinStep = session.current_step;
   const cleanData = { ...d };
   delete cleanData._save_card_pending;
   delete cleanData._save_card_business_id;
   delete cleanData._save_card_gateway;
   delete cleanData._save_card_auth;
-  const { data: cleanCas } = await supabase.rpc('update_session_cas', {
+  const { data: claimed } = await supabase.rpc('update_session_cas', {
     p_session_id: session.id, p_expected_version: session.version ?? 0,
     p_current_step: 'select_capability', p_session_data: cleanData,
   });
-  if (cleanCas?.success) session.version = cleanCas.version;
+  if (!claimed?.success) {
+    logger.warn('[SAVED_CARDS] stripe-replacement-chat-changed', { methodId: current.id });
+    return;
+  }
+  session.version = claimed.version;
+  // Puts the PIN question back, unchanged, so the customer's next PIN tries again.
+  const reopenPinQuestion = async () => {
+    const { data } = await supabase.rpc('update_session_cas', {
+      p_session_id: session.id, p_expected_version: session.version ?? 0,
+      p_current_step: pinStep, p_session_data: d,
+    });
+    if (data?.success) session.version = data.version;
+  };
+
+  // An earlier try may already have put this card in place without recording the offer
+  // (see the check in handleCardPinStep): then only the offer is left to record.
+  let committedVersion = current.credential_version || 1;
+  if (current.stripe_payment_method_id !== newPm) {
+    const newVersion = committedVersion + 1;
+    const { data: updated, error: updateError } = await supabase.from('saved_payment_methods')
+      .update({
+        stripe_payment_method_id: newPm,
+        stripe_customer_id: newCustomer,
+        card_last4: (auth.card_last4 as string) || null,
+        card_brand: (auth.card_brand as string) || null,
+        card_exp_month: auth.card_exp_month ? Number(auth.card_exp_month) : null,
+        card_exp_year: auth.card_exp_year ? Number(auth.card_exp_year) : null,
+        credential_version: newVersion,
+        pin_attempts: 0,
+        pin_locked_until: null,
+        last_used_at: new Date().toISOString(),
+        // pin_hash NOT in SET → preserved
+      })
+      .eq('id', current.id)
+      .in('customer_phone', [phoneP, phoneN])
+      .eq('gateway', 'stripe')
+      .eq('is_active', true)
+      .eq('stripe_payment_method_id', current.stripe_payment_method_id)
+      .select('id, credential_version');
+    if (updateError) {
+      logger.error('[SAVED_CARDS] stripe-replacement-update-error:', updateError.message);
+      await reopenPinQuestion();
+      await localSend(from, 'Failed to update your card. Please try again.');
+      return;
+    }
+    committedVersion = newVersion;
+    if (!updated || updated.length === 0) {
+      const { data: reRead } = await supabase.from('saved_payment_methods')
+        .select('stripe_payment_method_id, credential_version').eq('id', current.id).eq('is_active', true).maybeSingle();
+      if (reRead?.stripe_payment_method_id !== newPm) {
+        await localSend(from, 'Your card was already updated by another request. Type *save card* to check.');
+        return;
+      }
+      committedVersion = (reRead.credential_version as number) || newVersion;
+      logger.info('[SAVED_CARDS] stripe-replacement-idempotent-success', { methodId: current.id });
+    }
+
+    // The replaced card is detached at Stripe by the provider cleanup worker.
+    const { error: cleanupError } = await supabase.from('provider_cleanup_operations').insert({
+      customer_phone: phoneP, gateway: 'stripe', provider_account_scope: 'platform', operation_type: 'detach',
+      provider_object_id: current.stripe_payment_method_id, source_event: 'replacement', source_offer_id: offerId || null,
+    });
+    if (cleanupError && cleanupError.code !== '23505') {
+      logger.error('[SAVED_CARDS] stripe-replacement-cleanup-enqueue-failed', { methodId: current.id, code: cleanupError.code });
+    }
+  }
 
   const newLabel = `${((auth.card_brand as string) || 'Card').toUpperCase()} ****${(auth.card_last4 as string) || '????'}`;
   logger.info('[SAVED_CARDS] stripe-card-replaced', { businessId, methodId: current.id });
@@ -1172,12 +1195,20 @@ async function replaceStripeCard(
     await finishTransactionCardStep(supabase, paymentId, from, businessId);
     return;
   }
-  const { data: committed } = await supabase.rpc('commit_saved_card_offer', {
+  const { data: committed, error: commitError } = await supabase.rpc('commit_saved_card_offer', {
     p_offer_id: offerId, p_customer_phone: phoneP, p_method_id: current.id,
     p_card_display: newLabel, p_credential_version: committedVersion,
   });
+  if (commitError) {
+    // The card is in place but the offer is not recorded: the PIN question is put back, and
+    // the customer's next right PIN records it.
+    logger.warn('[SAVED_CARDS] stripe-replacement-commit-error — PIN question put back', { offerId, code: commitError.code });
+    await reopenPinQuestion();
+    await localSend(from, 'Something went wrong. Please try again.');
+    return;
+  }
   if (!committed) {
-    logger.warn('[SAVED_CARDS] Stripe replacement commit RPC failed — card replaced but offer not committed', { offerId });
+    logger.warn('[SAVED_CARDS] Stripe replacement offer no longer open — card replaced but offer not committed', { offerId });
     return;
   }
   const { data: claim, error: claimError } = await supabase.rpc('claim_confirmation_delivery', { p_offer_id: offerId });

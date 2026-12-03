@@ -376,6 +376,48 @@ describe('case 6: Stripe "replace card"', () => {
     expect(await q(`SELECT operation_type, source_event FROM provider_cleanup_operations WHERE provider_object_id = $1`, [oldPm]))
       .toEqual([{ operation_type: 'detach', source_event: 'replacement' }]);
   });
+
+  async function savedStripeCard(b: Shop, from: string) {
+    const oldPm = `pm_old_${randomUUID()}`, newPm = `pm_new_${randomUUID()}`;
+    await q(`INSERT INTO saved_payment_methods (business_id, customer_phone, gateway, stripe_payment_method_id, stripe_customer_id, card_last4, card_brand, is_active, pin_hash, pin_attempts)
+      VALUES ($1, $2, 'stripe', $3, 'cus_same', '1111', 'visa', true, $4, 0)`, [b.id, `+${from}`, oldPm, pinHash('2468', from)]);
+    return { oldPm, newPm };
+  }
+
+  it('a cancel that went through first leaves the saved card as it was', async () => {
+    const b = await makeShop(US, 'US');
+    const from = customer();
+    const { oldPm, newPm } = await savedStripeCard(b, from);
+    const { payment } = await stripeConsent(b, from, US, newPm, '9999');
+    // The PIN message was read before the cancel went through.
+    const [stale] = await q(`SELECT * FROM bot_sessions WHERE whatsapp_number IN ($1, $2) AND business_id = $3 AND is_active
+      AND current_step IN ('save_card_pin', 'verify_card_pin')`, [from, `+${from}`, b.id]);
+    expect(stale).toBeTruthy();
+    expect(await rpc<{ success: boolean }>('cancel_transaction_card_setup', { p_session_id: stale.id, p_expected_version: stale.version,
+      p_payment_id: payment, p_customer_phone: `+${from}`, p_business_id: b.id, p_session_data: {} })).toMatchObject({ success: true });
+    const { handleCardPinStep } = await import('@/lib/bot/handlers/saved-cards');
+    const replies: string[] = [];
+    await handleCardPinStep(service as never, async (_to, t) => { replies.push(t); }, from, stale as never, '2468');
+    expect(replies.join('\n')).not.toContain('Card updated');
+    expect((await savedCards(from))[0]).toMatchObject({ stripe_payment_method_id: oldPm, card_last4: '1111', credential_version: 1 });
+    expect(await q(`SELECT 1 FROM provider_cleanup_operations WHERE provider_object_id = $1`, [oldPm])).toEqual([]);
+    expect(await one<string>(`SELECT state FROM payment_saved_card_offers WHERE payment_id = $1`, [payment])).toBe('declined');
+  });
+
+  it('the right PIN records a replacement an earlier try put in place without recording it', async () => {
+    const b = await makeShop(US, 'US');
+    const from = customer();
+    const { oldPm, newPm } = await savedStripeCard(b, from);
+    const { payment } = await stripeConsent(b, from, US, newPm, '9999');
+    // The earlier try changed the card, then could not record the offer.
+    await q(`UPDATE saved_payment_methods SET stripe_payment_method_id = $1, card_last4 = '9999', credential_version = 2 WHERE stripe_payment_method_id = $2`, [newPm, oldPm]);
+    const right = await text(US, from, '2468');
+    expect(texts(right)).toContain('Card updated to *VISA ****9999*');
+    const cards = await savedCards(from);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ stripe_payment_method_id: newPm, credential_version: 2, pin_hash: pinHash('2468', from) });
+    expect(['committed', 'confirmed']).toContain(await one<string>(`SELECT state FROM payment_saved_card_offers WHERE payment_id = $1`, [payment]));
+  });
 });
 
 describe('case 7: the activation retry worker and an expired PIN chat', () => {
