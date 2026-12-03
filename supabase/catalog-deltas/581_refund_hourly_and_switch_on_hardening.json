@@ -1,0 +1,340 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "jsonb"
+   },
+   "after_sha256": "64b143d87ef79d9abd82ed81c440484a73ca388318df93824a5f1157fd70c590",
+   "identity": "column:public.payout_email_marks.payload",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (\nCASE kind\n    WHEN 'switch_on_run'::text THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NULL AND currency IS NULL\n    WHEN 'payouts_on'::text THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NULL AND currency IS NULL\n    WHEN 'switch_on'::text THEN refund_id IS NULL AND payout_id IS NULL AND business_id IS NOT NULL AND currency IS NOT NULL\n    WHEN 'W10'::text THEN refund_id IS NULL AND payout_id IS NOT NULL AND business_id IS NOT NULL AND currency IS NOT NULL\n    WHEN 'debt_held'::text THEN refund_id IS NOT NULL AND payout_id IS NOT NULL AND business_id IS NOT NULL AND currency IS NOT NULL\n    ELSE refund_id IS NOT NULL AND payout_id IS NULL AND business_id IS NOT NULL AND currency IS NOT NULL\nEND)",
+    "validated": true
+   },
+   "after_sha256": "2c7c6d73aea07593ea393d05fa6bf65ca236a474e27c1214e4fee7c0d16d7996",
+   "identity": "constraint:public.payout_email_marks.payout_email_mark_target",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['W13'::text, 'N32'::text, 'N24'::text, 'switch_on'::text, 'W10'::text, 'debt_checked'::text, 'switch_on_run'::text, 'N14'::text, 'payouts_on'::text, 'debt_held'::text]))",
+    "validated": true
+   },
+   "after_sha256": "7a1bd3d08113f07e5f621495a5774fb47edc8d4c27ee50829f08cc3aee6830c6",
+   "identity": "constraint:public.payout_email_marks.payout_email_marks_kind_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (payload IS NULL OR jsonb_typeof(payload) = 'object'::text AND payload ?& ARRAY['subject'::text, 'text'::text] AND (payload - 'subject'::text - 'text'::text) = '{}'::jsonb AND jsonb_typeof(payload -> 'subject'::text) = 'string'::text AND jsonb_typeof(payload -> 'text'::text) = 'string'::text)",
+    "validated": true
+   },
+   "after_sha256": "25d3da2abb76c916af4567c4ef801475ee26063efb513b9e1ef217c38126f86c",
+   "identity": "constraint:public.payout_email_marks.payout_email_marks_payload_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid DEFAULT NULL::uuid",
+    "body_sha256": "4067069368e1d9cde0ebca3ac68b3a02f574f7cda52ef181bb5f30596c37ad6d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c9b9d1bbb116968f3ce344c596d3b741cd9d11ba4e2a05bf1ded069af0775aa2",
+   "identity": "function:private.claim_email_mark(p_kind text, p_refund_id uuid, p_business_id uuid, p_currency text, p_payout_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_provider_status text, p_terminal_outcome text",
+    "body_sha256": "e3676e72ca6b2af6391ff9d91f398a9c6df3c01597e186dac8c22700ada79357",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4c869de8737be4c7cb1719e51f2b05fde54cea9489774c0185fb790fc636fd6c",
+   "identity": "function:private.reconcile_ambiguous_refund(p_refund_id uuid, p_provider_status text, p_terminal_outcome text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid",
+    "body_sha256": "4f4788423439116e89b04ab0ad50b0ed4e7e9fadf8d59d309463bc09bff5331b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "426061dc544b3b1818e1de07a65e84130336e16130fec6e78b8a2aa1771b23eb",
+   "identity": "function:private.refund_debt_email(p_refund_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_mark_id uuid, p_subject text, p_text text",
+    "body_sha256": "946c610aa193b0ed67dc24f766dcf48735316bb7471da2b85c73e385f52e8a71",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8ae7aeba56ec6148e743f413346488fee4d5ef75de617884044efd911c165d1a",
+   "identity": "function:private.set_email_mark_payload(p_mark_id uuid, p_subject text, p_text text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_currency text",
+    "body_sha256": "4d5b396b467eafd9d95a372bd47d0f7c75202a68c3aecf6a875be08947bc2c81",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "fa5b59cbfc790fbf85756ea884c309a3f30b449d7f2653ffe86588389c4c41eb",
+   "identity": "function:private.switch_on_email(p_business_id uuid, p_currency text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_refund_id uuid, p_provider_status text, p_terminal_outcome text",
+    "body_sha256": "a555680d81ccdb7b9890447997326809a6b13868313dc56cbcbd4d2fe59aa1de",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "de4531beb234b52f6d3962ced025170cdbfbef5026a84422b15469403c8bcd50",
+   "identity": "function:public.svc_reconcile_ambiguous_refund(p_refund_id uuid, p_provider_status text, p_terminal_outcome text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_mark_id uuid, p_subject text, p_text text",
+    "body_sha256": "c8f770e0963cc38347357df473cf76a06c26f1e9db3051f7686237d4edc322d2",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8419854d406c1c3491ce081a9ccf6ee1f14760d20a888d59fe556d0b31a5d59e",
+   "identity": "function:public.svc_set_email_mark_payload(p_mark_id uuid, p_subject text, p_text text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX payout_email_marks_debt_held_581 ON public.payout_email_marks USING btree (refund_id, payout_id) WHERE (kind = 'debt_held'::text)",
+    "predicate": "(kind = 'debt_held'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "6fb837d8b4955a3f879e7abd86c13e1f480c286bab831d9746893c3f1c7bb3e3",
+   "identity": "index:public.payout_email_marks.payout_email_marks_debt_held_581",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX payout_email_marks_n14_581 ON public.payout_email_marks USING btree (refund_id) WHERE (kind = 'N14'::text)",
+    "predicate": "(kind = 'N14'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "20bad7cfc32595b9716048162ac7f5afe9b50c5edc147aed4aa4b1a09948abb8",
+   "identity": "index:public.payout_email_marks.payout_email_marks_n14_581",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX payout_email_marks_payouts_on_581 ON public.payout_email_marks USING btree ((true)) WHERE (kind = 'payouts_on'::text)",
+    "predicate": "(kind = 'payouts_on'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8cd887b19df1c74cf31ba7a9af930260d05d041c1bc1008c96a13de5c3f3b2ee",
+   "identity": "index:public.payout_email_marks.payout_email_marks_payouts_on_581",
+   "operation": "add"
+  }
+ ],
+ "migration": "581_refund_hourly_and_switch_on_hardening.sql",
+ "migration_sha256": "7655412db64b2527df9df4bf08f7d5025305c9efe0b65cf97c280416dbbdd520",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
