@@ -12,6 +12,7 @@ const noSleep = { sleep: async () => {}, log: () => {} };
 // Sample credential shapes are assembled at runtime so the repository's secret scan
 // never sees a literal; every value is fake.
 const PAT = ['github', 'pat', '11ABCDEFG0123456789_abcdefghij'].join('_');
+const CLASSIC_PAT = ['ghp', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'].join('_');
 const JWT_HEAD = ['eyJhbGci', 'OiJIUzI1NiJ9'].join('');
 const JWT = [JWT_HEAD, ['eyJzdWIi', 'OiIxIn0'].join(''), 'sig_part'].join('.');
 const PEM_KIND = ['PRIVATE', 'KEY'].join(' ');
@@ -126,7 +127,7 @@ describe('diagnostics: redaction pipeline', () => {
   it('patterns: Bearer, Authorization, --token, URL credentials with / and @, ghs_/github_pat_, JWT, PEM, bypass, query tokens, deployment URLs', () => {
     const cases: Array<[string, string]> = [
       ['Authorization: Bearer abc.def', 'abc.def'], ['bearer zzzzzzzz', 'zzzzzzzz'], ['--token=XYZtok999', 'XYZtok999'], ['--token XYZtok999', 'XYZtok999'],
-      ['git clone https://user:pa/ss@wo@rd@github.com/x', 'pa/ss@wo@rd'], ['ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345', 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'],
+      ['git clone https://user:pa/ss@wo@rd@github.com/x', 'pa/ss@wo@rd'], [CLASSIC_PAT, CLASSIC_PAT],
       [PAT, PAT], [JWT, JWT_HEAD],
       ['?x-vercel-protection-bypass=SeCrEt1&a=1', 'SeCrEt1'], ['x-vercel-protection-bypass: SeCrEt2', 'SeCrEt2'], ['https://h/p?access_token=SeCrEt3', 'SeCrEt3'],
       ['Inspect: https://vercel.com/team/proj/abc', 'vercel.com/team'], ['Production: https://waaiio-abc123.vercel.app', 'waaiio-abc123'],
