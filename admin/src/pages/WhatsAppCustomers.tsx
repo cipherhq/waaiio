@@ -41,7 +41,7 @@ interface Transaction {
   service_name: string | null;
   status: string;
   amount: number;
-  currency: string;
+  currency: string | null;
   date: string;
   reference: string | null;
 }
@@ -101,7 +101,8 @@ const emailKey = (value: string) => value.trim().toLowerCase();
 const emailCount = (n: number) => `${n} email${n === 1 ? '' : 's'}`;
 
 const COUNTRY_TO_CURRENCY: Record<string, string> = { US: 'USD', CA: 'CAD', GB: 'GBP', NG: 'NGN', GH: 'GHS', IN: 'INR' };
-const currencyFor = (country: string | null | undefined) => COUNTRY_TO_CURRENCY[country || 'NG'] || 'NGN';
+// Never guessed: an unknown country gives no currency, shown as "currency unavailable" (F18).
+const currencyFor = (country: string | null | undefined): string | null => (country && COUNTRY_TO_CURRENCY[country]) || null;
 
 export default function Customers() {
   const adminSession = useAdminSession();
@@ -988,7 +989,7 @@ export default function Customers() {
                       </div>
                       <div className="ml-3 text-right shrink-0">
                         <p className="font-medium text-gray-900">
-                          {tx.type === 'payment' ? '' : 'Total '}{tx.amount > 0 ? fmtCurrency(tx.amount, tx.currency) : '—'}
+                          {tx.type === 'payment' ? '' : 'Total '}{tx.amount > 0 ? (tx.currency ? fmtCurrency(tx.amount, tx.currency) : `${tx.amount.toLocaleString()} (currency unavailable)`) : '—'}
                         </p>
                         {tx.type !== 'payment' && (() => {
                           const st = paidState(tx.type === 'booking' ? 'bookings' : 'orders', tx.id);

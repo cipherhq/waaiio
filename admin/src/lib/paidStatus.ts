@@ -69,11 +69,13 @@ const cents = (n: number) => Math.round(n * 100);
  * No charge > Refunded > Cancelled > Fully paid > Part paid > Unpaid.
  */
 export function paidView(total: number | null, currency: string | null, status: string, summary: PaidSummary): PaidView {
+  // total_amount defaults to 0 in the schema; a missing total is read as 0.
   const totalCents = cents(Number(total ?? 0));
   const paid = summary.net_paid;
   const paidCurrencies = Object.keys(paid);
   const anyPaid = paidCurrencies.length > 0 || summary.unknown_currency_paid > 0;
-  const refundedSomething = Object.values(summary.refunded).some(v => v > 0) || summary.has_refunded_payment;
+  const refundedSomething = Object.values(summary.refunded).some(v => v > 0) || summary.has_refunded_payment
+    || summary.payments.some(p => p.refund_amount > 0);
 
   if (totalCents === 0 && summary.payments.length === 0) return { tag: 'no_charge', paid, due: null };
   if (summary.payments.length > 0 && !anyPaid && refundedSomething) return { tag: 'refunded', paid, due: null };
@@ -92,11 +94,20 @@ export function paidView(total: number | null, currency: string | null, status: 
 }
 
 /**
- * F19: label payments "Deposit" / "Balance" only when the record has a
- * deposit and at most two successful payments; otherwise "Payment 1, 2…".
+ * F19: name payments "Deposit" / "Balance" only when the record has a real
+ * deposit (more than 0 and less than the total — some flows store the full
+ * price as the deposit) and at most two successful payments. Otherwise the
+ * successful payments are numbered "Payment 1, 2…". A fully refunded payment
+ * is never called a deposit or a balance.
  */
-export function paymentLabels(payments: PaidSummaryPayment[], depositAmount: number | null | undefined): string[] {
+export function paymentLabels(payments: PaidSummaryPayment[], depositAmount: number | null | undefined, total: number | null | undefined): string[] {
+  const deposit = Number(depositAmount ?? 0);
   const successful = payments.filter(p => p.status === 'success').length;
-  const named = Number(depositAmount ?? 0) > 0 && successful <= 2;
-  return payments.map((_, i) => (named ? (i === 0 ? 'Deposit' : 'Balance') : `Payment ${i + 1}`));
+  const named = deposit > 0 && deposit < Number(total ?? 0) && successful <= 2;
+  let n = 0;
+  return payments.map(p => {
+    if (p.status !== 'success') return 'Refunded payment';
+    n += 1;
+    return named ? (n === 1 ? 'Deposit' : 'Balance') : `Payment ${n}`;
+  });
 }

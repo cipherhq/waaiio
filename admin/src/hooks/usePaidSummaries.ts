@@ -22,7 +22,6 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
   const signature = (['bookings', 'reservations', 'orders'] as PaidKind[]).map(k => `${k}:${(wanted[k] || []).join(',')}`).join('|');
 
   useEffect(() => {
-    let active = true;
     const refreshing = lastRefresh.current !== refreshKey;
     lastRefresh.current = refreshKey;
     const need: Array<[PaidKind, string]> = [];
@@ -32,12 +31,15 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
         if (refreshing || !current || current.state === 'error') need.push([kind, id]);
       }
     }
-    if (need.length === 0) return () => { active = false; };
+    if (need.length === 0) return;
 
     const mark = (state: PaidState, items: Array<[PaidKind, string]>) =>
       setStore(prev => ({ ...prev, ...Object.fromEntries(items.map(([k, id]) => [`${k}:${id}`, state])) }));
     if (!refreshing) mark({ state: 'loading' }, need);
 
+    // Results are written even if the screen moved on: they are keyed by id,
+    // so a row that comes back on screen shows them instead of staying on
+    // "Loading…" (nothing would ask for it again).
     void (async () => {
       for (let i = 0; i < need.length; i += MAX_IDS) {
         const part = need.slice(i, i + MAX_IDS);
@@ -47,7 +49,6 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
           const response = await adminApiFetch('/api/admin/paid-summaries', body);
           const json = await response.json().catch(() => null);
           if (!response.ok || !json?.data) throw new Error('paid summaries unavailable');
-          if (!active) return;
           setStore(prev => {
             const next = { ...prev };
             for (const [kind, id] of part) {
@@ -57,11 +58,10 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
             return next;
           });
         } catch {
-          if (active) mark({ state: 'error' }, part);
+          mark({ state: 'error' }, part);
         }
       }
     })();
-    return () => { active = false; };
     // signature captures the ids; wanted itself is a new object each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, refreshKey]);

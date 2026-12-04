@@ -4,19 +4,19 @@
   - **Bookings** (`admin/src/pages/Bookings.tsx`):
     - Rows now load from `GET /api/admin/bookings`, so support and operations see the same list as full admins. Giving organisations are still left out.
     - The list shows Total, Paid, Still to pay and a payment tag: No charge, Refunded, Cancelled, Fully paid, Part paid, Unpaid, or "Check — different currency".
-    - The detail panel's "Amount" and "Deposit Status" are replaced by "What the customer owes": the total, each payment (labelled Deposit/Balance only when there is a deposit and at most two payments), Paid and Still to pay.
+    - The detail panel's "Amount" and "Deposit Status" are replaced by "What the customer owes": the Total, each payment, Paid and Still to pay. Payments are labelled Deposit/Balance only when the deposit is more than 0 and less than the total (some flows store the full price as the deposit) and there are at most two successful payments; otherwise the successful payments are numbered, and a fully refunded payment is labelled "Refunded payment". The old "Deposit Status" line is removed on purpose: a deposit marked paid is not full payment.
     - A failed list read shows an error with a retry, and a capped list says so.
     - The currency is the shop country's currency from the server; it is never guessed as NGN.
-  - **Orders** (`admin/src/pages/Orders.tsx`): the same Paid, Still to pay and tag columns, and the same panel section.
-  - **Customer history** (`admin/src/pages/WhatsAppCustomers.tsx`): "Paid" appears next to "Total" for bookings and orders. A booking's Total is now its total, not its deposit when the total is 0.
+  - **Orders** (`admin/src/pages/Orders.tsx`): the same Paid, Still to pay and tag columns, and the same panel section. Order payments are numbered, because the orders route does not send the order's deposit; Deposit/Balance names for custom orders are a follow-up.
+  - **Customer history** (`admin/src/pages/WhatsAppCustomers.tsx`): "Paid" appears next to "Total" for bookings and orders. A booking's Total is now its total, not its deposit when the total is 0. A shop with an unknown country shows "(currency unavailable)" instead of an NGN guess.
   - **Shared code:**
     - `admin/src/lib/paidStatus.ts`: tag, Paid and Still to pay rules, worked in cents, never mixing currencies.
-    - `admin/src/hooks/usePaidSummaries.ts`: fetches only the rows on screen; a failed read is kept as "Couldn't load".
+    - `admin/src/hooks/usePaidSummaries.ts`: fetches only the rows on screen; a failed read is kept as "Couldn't load"; results are kept even if the screen changed, so a row never stays on "Loading…".
     - `admin/src/components/PaidAmounts.tsx`: the cells, the tag and the panel section.
 - **Never shown:** 0 or "Unpaid" when the paid read failed; it says "Couldn't load".
 - **Not changed:** no server, migration or RLS change in this step, and no money action anywhere. The customer history list itself is still read in the browser, so non-admin staff see it empty; that is a separate follow-up.
 - **Tests:**
-  - `admin/src/__tests__/part-paid-display.test.tsx` (21). The rules cover: deposit; deposit plus balance; partial refund; full refund; cancelled with money paid; no charge; unpaid; other or unknown currency; cent rounding; and Deposit/Balance labels. The rendered Bookings and Orders pages are tested against the routes: rows, columns, only on-screen ids asked for, a cancelled stay, Giving left out, a failed paid read showing "Couldn't load", list failure and retry, the cap notice, the panel, and no NGN guess.
+  - `admin/src/__tests__/part-paid-display.test.tsx` (26). The rules cover: deposit; deposit plus balance; partial refund; full refund; cancelled with money paid; no charge; unpaid; other or unknown currency; cent rounding; Deposit/Balance labels, including a deposit equal to the price and a refunded payment mixed with successful ones; and a refunded payment with no currency. The rendered Bookings and Orders pages are tested against the routes: rows, columns, only on-screen ids asked for, a cancelled stay, Giving left out, a failed paid read showing "Couldn't load", list failure and retry, the cap notice, the panel, no NGN guess, a reply missing an id, and a row that would have stayed on "Loading…" after a filter change (this test fails on the first version of the hook).
   - `customers-suspension-1103.test.tsx` (+2: Paid next to Total; a failed read says "Couldn't load").
   - Updated to the new Bookings route: `customer-link-actions.test.tsx` and `admin-remaining-1108.test.tsx`.
 - **Could break:** the Bookings page now depends on `/api/admin/bookings` (from step 1). If the main app is behind the admin, the page shows the load error with a retry instead of a list.

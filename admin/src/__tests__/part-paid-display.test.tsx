@@ -66,17 +66,27 @@ describe('paidView (F15–F18)', () => {
     expect(paidView(10, 'GBP', 'confirmed', summary([pay('p', 2, { currency: null })], { unknown_currency_paid: 2 }))).toMatchObject({ tag: 'check_currency', due: null });
     expect(paidView(10, null, 'confirmed', summary([pay('p', 2)]))).toMatchObject({ tag: 'check_currency', due: null });
   });
+  it('a success payment with no currency refunded in full is Refunded, not Unpaid', () => {
+    expect(paidView(10, 'GBP', 'confirmed', summary([pay('p', 10, { currency: null, refund_amount: 10 })]))).toMatchObject({ tag: 'refunded', due: null });
+  });
   it('rounds in cents (0.1 + 0.2 style sums do not leave a 1p balance)', () => {
     expect(paidView(0.3, 'GBP', 'confirmed', summary([pay('a', 0.1), pay('b', 0.2)], { net_paid: { GBP: 0.1 + 0.2 } }))).toMatchObject({ tag: 'fully_paid' });
   });
 });
 
 describe('paymentLabels (F19)', () => {
-  it('Deposit / Balance only with a deposit and at most two payments', () => {
-    expect(paymentLabels([pay('a', 2), pay('b', 8)], 2)).toEqual(['Deposit', 'Balance']);
-    expect(paymentLabels([pay('a', 2), pay('b', 4), pay('c', 4)], 2)).toEqual(['Payment 1', 'Payment 2', 'Payment 3']);
-    expect(paymentLabels([pay('a', 10)], 0)).toEqual(['Payment 1']);
-    expect(paymentLabels([pay('a', 10)], null)).toEqual(['Payment 1']);
+  it('Deposit / Balance only with a real deposit (0 < deposit < total) and at most two payments', () => {
+    expect(paymentLabels([pay('a', 2), pay('b', 8)], 2, 10)).toEqual(['Deposit', 'Balance']);
+    expect(paymentLabels([pay('a', 2), pay('b', 4), pay('c', 4)], 2, 10)).toEqual(['Payment 1', 'Payment 2', 'Payment 3']);
+    expect(paymentLabels([pay('a', 10)], 0, 10)).toEqual(['Payment 1']);
+    expect(paymentLabels([pay('a', 10)], null, 10)).toEqual(['Payment 1']);
+  });
+  it('a full payment is never called a deposit when the deposit stored equals the price', () => {
+    expect(paymentLabels([pay('a', 10)], 10, 10)).toEqual(['Payment 1']);
+  });
+  it('a refunded payment is never called the deposit; successful ones are numbered alone', () => {
+    expect(paymentLabels([pay('r', 2, { status: 'refunded', refund_amount: 2 }), pay('a', 2), pay('b', 8)], 2, 10)).toEqual(['Refunded payment', 'Deposit', 'Balance']);
+    expect(paymentLabels([pay('r', 5, { status: 'refunded', refund_amount: 5 }), pay('a', 10)], 0, 10)).toEqual(['Refunded payment', 'Payment 1']);
   });
 });
 
@@ -167,13 +177,21 @@ describe('Bookings page (F15–F21, F29)', () => {
     expect(await screen.findByText(/Showing the latest 999 bookings/)).toBeInTheDocument();
   });
 
+  it('a reply that leaves an id out shows "Couldn\'t load" for that row', async () => {
+    h.post.mockImplementation(async () => reply({ data: { bookings: {}, reservations: {}, orders: {} } }));
+    render(<Bookings />);
+    const row = await rowOf('Ayo');
+    expect(await within(row).findAllByText("Couldn't load")).toHaveLength(2);
+  });
+
   it('the detail panel lists each payment and what is still to pay', async () => {
     render(<Bookings />);
     fireEvent.click(await rowOf('Ayo'));
     expect(await screen.findByText('What the customer owes')).toBeInTheDocument();
     // The booking has a deposit and one payment, so it is labelled Deposit (F19).
     expect(screen.getByText(/^Deposit · /)).toBeInTheDocument();
-    expect(screen.getByText('Total price')).toBeInTheDocument();
+    // The table header and the panel both say "Total".
+    expect(screen.getAllByText('Total')).toHaveLength(2);
     // The table header and the panel both say "Still to pay".
     expect(screen.getAllByText('Still to pay')).toHaveLength(2);
     expect(screen.queryByText('Deposit Status')).not.toBeInTheDocument();
@@ -187,6 +205,23 @@ describe('Bookings page (F15–F21, F29)', () => {
 });
 
 describe('Orders page (F15–F21)', () => {
+  it('a row never stays on Loading… when the screen changes before the reply', async () => {
+    // The first reply is held; the list is filtered away and back before it arrives.
+    let release!: () => void;
+    const held = new Promise<void>(r => { release = r; });
+    const answer = h.post.getMockImplementation()!;
+    h.post.mockImplementationOnce(async (url: string, body: Record<string, string[]>) => { await held; return answer(url, body); });
+    render(<Orders />);
+    await screen.findByRole('cell', { name: 'Shop' });
+    const status = (await screen.findAllByRole('combobox'))[0];
+    fireEvent.change(status, { target: { value: 'cancelled' } });
+    fireEvent.change(status, { target: { value: 'all' } });
+    release();
+    const row = (await screen.findByRole('cell', { name: 'Shop' })).closest('tr')!;
+    expect(await within(row).findByText('Fully paid')).toBeInTheDocument();
+    expect(within(row).queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
   it('shows Paid and Fully paid for an order paid in two payments', async () => {
     render(<Orders />);
     const row = (await screen.findByRole('cell', { name: 'Shop' })).closest('tr')!;

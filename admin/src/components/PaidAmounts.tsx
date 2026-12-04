@@ -68,10 +68,10 @@ function Breakdown({ state, total, currency, status, depositAmount }: {
   state: Extract<PaidState, { state: 'ready' }>; total: number | null; currency: string | null; status: string; depositAmount?: number | null;
 }) {
   const view = paidView(total, currency, status, state.summary);
-  const labels = paymentLabels(state.summary.payments, depositAmount);
+  const labels = paymentLabels(state.summary.payments, depositAmount, total);
   return (
     <div className="space-y-2 text-sm">
-      <Line label="Total price" value={total != null ? money(Number(total), currency) : '—'} />
+      <Line label="Total" value={total != null ? money(Number(total), currency) : '—'} />
       {state.summary.payments.length === 0 ? (
         <p className="text-gray-500">No payments recorded.</p>
       ) : state.summary.payments.map((p, i) => (
