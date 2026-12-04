@@ -96,26 +96,45 @@ async function openShop() {
 describe('X3: Financial Summary per currency', () => {
   it('collections and refunds: one line per currency, never one added figure', async () => {
     await openShop();
-    expect(lines('Collections')).toEqual(['£30', '₦1,000']);
-    expect(lines('Refunds')).toEqual(['£0', '₦100']);
+    expect(lines('Collections')).toEqual(['£30 GBP', '₦1,000 NGN']);
+    expect(lines('Refunds')).toEqual(['£0 GBP', '₦100 NGN']);
     expect(card('Collections').textContent).not.toContain('1,030');
   });
 
   it('fees take their payment\'s currency (looked up by id when outside the list); a fee with no payment says so', async () => {
     await openShop();
-    expect(lines('Platform Fees')).toEqual(['£3', '₦57', '2 (currency not recorded)']);
-    expect(lines('Gateway Fees')).toEqual(['£1', '₦20', '1 (currency not recorded)']);
+    expect(lines('Platform Fees')).toEqual(['£3 GBP', '₦57 NGN', '2 (currency not recorded)']);
+    expect(lines('Gateway Fees')).toEqual(['£1 GBP', '₦20 NGN', '1 (currency not recorded)']);
     expect(f.idLookups).toEqual([['n-pend']]);
   });
 
   it('paid and processing payouts per currency; each recent payout in its own currency', async () => {
     await openShop();
-    expect(lines('Paid payouts')).toEqual(['£20', '₦400', '9 (currency not recorded)']);
-    expect(screen.getByText('Processing reservations: £15')).toBeTruthy();
+    expect(lines('Paid payouts')).toEqual(['£20 GBP', '₦400 NGN', '9 (currency not recorded)']);
+    expect(screen.getByText('Processing reservations: £15 GBP')).toBeTruthy();
     const recent = within(screen.getByText('Recent Payouts').parentElement!);
     expect(recent.getByText('₦400')).toBeTruthy();
-    expect(recent.getByText('£20')).toBeTruthy();
+    // not the home currency, so labelled
+    expect(recent.getByText('£20 GBP')).toBeTruthy();
     expect(recent.getByText('9 (currency not recorded)')).toBeTruthy();
+  });
+
+  it('CAD and USD (both "$") are told apart by their currency codes', async () => {
+    f.tables.payments = [pay('c1', 100, 'CAD'), pay('u1', 100, 'USD')];
+    f.tables.platform_fees = [];
+    f.tables.business_payouts = [
+      { id: 'pc', business_id: 'shop', net_amount: 50, status: 'paid', currency: 'CAD', period_start: '2026-11-01', period_end: '2026-11-07', paid_at: '2026-11-08', created_at: '2026-11-08' },
+      { id: 'pu', business_id: 'shop', net_amount: 50, status: 'paid', currency: 'USD', period_start: '2026-11-01', period_end: '2026-11-07', paid_at: '2026-11-08', created_at: '2026-11-07' },
+    ];
+    await openShop();
+    const collections = lines('Collections');
+    expect(collections).toHaveLength(2);
+    expect(collections[0]).toMatch(/100.* CAD$/);
+    expect(collections[1]).toMatch(/100.* USD$/);
+    expect(new Set(collections).size).toBe(2);
+    const recent = within(screen.getByText('Recent Payouts').parentElement!);
+    expect(recent.getByText(/50.* CAD$/)).toBeTruthy();
+    expect(recent.getByText(/50.* USD$/)).toBeTruthy();
   });
 
   it('a one-currency shop looks as before: one line in that currency', async () => {
@@ -134,7 +153,9 @@ describe('moneyByCurrency helpers', () => {
   it('sums apart by currency; empty means 0 in the home currency', () => {
     const sums = sumByCurrency([{ c: 'NGN', v: 2 }, { c: 'GBP', v: 1 }, { c: 'NGN', v: 3 }, { c: null, v: 4 }], r => r.c, r => r.v);
     expect([...sums.entries()]).toEqual([['NGN', 5], ['GBP', 1], [null, 4]]);
-    expect(formatByCurrency(sums, 'NGN')).toEqual(['£1', '₦5', '4 (currency not recorded)']);
+    expect(formatByCurrency(sums, 'NGN')).toEqual(['£1 GBP', '₦5 NGN', '4 (currency not recorded)']);
+    // home currency only: unlabelled, as before
+    expect(formatByCurrency(new Map([['NGN', 5]]), 'NGN')).toEqual(['₦5']);
     expect(formatByCurrency(new Map(), 'GBP')).toEqual(['£0']);
   });
 });
