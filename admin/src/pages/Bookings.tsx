@@ -96,7 +96,10 @@ export default function Bookings() {
         [...new Map(rows.map(r => [r.business_id, { id: r.business_id, name: r.business_name || 'Unknown' }])).values()]
           .sort((a, b) => a.name.localeCompare(b.name)),
       );
-      setBookings(rows.map(r => ({ ...r, guest_name: r.guest_name || r.customer_name || '—', service_name: r.service_name || '—' })));
+      const enriched = rows.map(r => ({ ...r, guest_name: r.guest_name || r.customer_name || '—', service_name: r.service_name || '—' }));
+      setBookings(enriched);
+      // An open panel follows the refreshed row (e.g. a booking cancelled meanwhile).
+      setSelected(prev => (prev ? enriched.find(r => r.id === prev.id && !!r._isStay === !!prev._isStay) ?? prev : prev));
       setTruncated(body.truncated?.bookings === true || body.truncated?.stays === true);
       setError('');
       setReloads(n => n + 1);

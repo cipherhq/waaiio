@@ -4,7 +4,7 @@
  * Unit cases for the tag/Paid/Still-to-pay rules, then the real Bookings and
  * Orders pages rendered against the read-only admin routes.
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { paidView, paymentLabels, type PaidSummary, type PaidSummaryPayment } from '@/lib/paidStatus';
 
@@ -209,6 +209,25 @@ describe('Bookings page (F15–F21, F29)', () => {
     // The table header and the panel both say "Still to pay".
     expect(screen.getAllByText('Still to pay')).toHaveLength(2);
     expect(screen.queryByText('Deposit Status')).not.toBeInTheDocument();
+  });
+
+  it('an open panel follows the refreshed row (a booking cancelled meanwhile owes nothing)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<Bookings />);
+      fireEvent.click(await rowOf('Ayo'));
+      expect(await screen.findByText('What the customer owes')).toBeInTheDocument();
+      const panel = () => screen.getByText('What the customer owes').parentElement!;
+      await waitFor(() => expect(within(panel()).getByText('Part paid')).toBeInTheDocument());
+      // The booking is cancelled; the next 60-second refresh brings the new status.
+      const cancelled = { ...bookingRow, status: 'cancelled' };
+      h.get.mockImplementation(async () => reply({ data: { bookings: [cancelled], stays: [] }, truncated: { bookings: false, stays: false } }));
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await waitFor(() => expect(within(panel()).getByText(/^Cancelled/)).toBeInTheDocument());
+      expect(within(panel()).queryByText('Part paid')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows "currency unavailable" instead of guessing NGN', async () => {
