@@ -118,6 +118,19 @@ describe('admin Bookings: confirmation link', () => {
       reservations: [{ id: STAY, business_id: BIZ, user_id: null, check_in: '2026-12-05', check_out: '2026-12-07', nights: 2, guests: 2, status: 'confirmed', guest_name: 'Sade Stayer', reference_code: 'RES-1', created_at: '2026-11-01T00:00:00Z' }],
       businesses: [{ id: BIZ, name: 'Sunny', category: 'salon', country_code: 'NG' }],
     };
+    // Bookings rows and paid amounts now come from the read-only admin routes (admin redesign step 2).
+    const rowsBody = {
+      data: {
+        bookings: (h.fixtures.bookings as Record<string, unknown>[]).map(b => ({ ...b, kind: 'booking', business_name: 'Sunny', business_category: 'salon', currency: 'NGN', customer_name: null, customer_email: null, service_name: null })),
+        stays: (h.fixtures.reservations as Record<string, unknown>[]).map(r => ({ ...r, kind: 'stay', business_name: 'Sunny', business_category: 'salon', currency: 'NGN', customer_name: null, customer_email: null, service_name: null })),
+      },
+      limit: 999, offset: 0, truncated: { bookings: false, stays: false },
+    };
+    h.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).endsWith('/api/admin/bookings')) return Promise.resolve(json(rowsBody));
+      if (String(url).endsWith('/api/admin/paid-summaries')) return Promise.resolve(json({ data: { bookings: {}, reservations: {}, orders: {} } }));
+      return Promise.resolve(api(String(url), JSON.parse(String(init?.body || '{}'))));
+    });
   });
 
   it('a booking shows Email link and Copy link and checks the booking link', async () => {

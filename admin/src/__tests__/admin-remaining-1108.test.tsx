@@ -264,7 +264,9 @@ describe('X4: real columns and enum values', () => {
   });
 
   it('Orders and Bookings: status filters offer the real enum values', async () => {
-    api = url => url.endsWith('/api/admin/orders') ? json({ data: [] }) : json({}, 500);
+    api = url => url.endsWith('/api/admin/orders') ? json({ data: [] })
+      : url.endsWith('/api/admin/bookings') ? json({ data: { bookings: [], stays: [] }, truncated: { bookings: false, stays: false } })
+      : json({}, 500);
     render(<Orders />);
     const orderSelect = (await screen.findAllByRole('combobox')).find(s => within(s).queryByText('All Statuses'))!;
     expect(within(orderSelect).getAllByRole('option').map(o => (o as HTMLOptionElement).value)).toEqual(
