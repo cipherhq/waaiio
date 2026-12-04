@@ -75,7 +75,9 @@ beforeEach(() => {
     if (url.endsWith('/api/admin/customers')) return Response.json({
       businesses: [{ id: 'shop-a', name: 'Alpha Shop', country_code: 'NG' }],
       profiles: [{ id: USER, first_name: 'Chi', last_name: 'Obi', email: 'chi@example.com', phone: null, canonical_phone: null }],
-      bookings: [{ id: 'bk-2', user_id: USER, business_id: 'shop-a', guest_name: 'Chi', guest_phone: null, guest_email: null, canonical_phone: null, status: 'confirmed', total_amount: 9000, deposit_amount: 0, created_at: '2026-11-09T10:00:00Z' }],
+      bookings: [
+        { id: 'bk-g', user_id: null, business_id: 'shop-a', guest_name: 'Guest Ada', guest_phone: '08012345678', guest_email: null, canonical_phone: '2348012345678', status: 'confirmed', total_amount: 100, deposit_amount: 0, created_at: '2026-11-10T10:00:00Z' },
+        { id: 'bk-2', user_id: USER, business_id: 'shop-a', guest_name: 'Chi', guest_phone: null, guest_email: null, canonical_phone: null, status: 'confirmed', total_amount: 9000, deposit_amount: 0, created_at: '2026-11-09T10:00:00Z' }],
       payments: [],
     });
     if (url.includes('/api/admin/customers/suspension')) return Response.json({ suspensions: [], emailBlocks: [], candidates: [] });
@@ -197,5 +199,14 @@ describe('"See all" lands in each page\'s own search box', () => {
     const box = await screen.findByPlaceholderText('Search by name, email, or phone...');
     expect(box).toHaveValue('');
     expect(takeSeeAll('payments')).toBe('kept');
+  });
+});
+
+describe('phone numbers typed in another form', () => {
+  it('Customers: "+234 801 234 5678" finds the guest stored as 08012345678', async () => {
+    requestSeeAll('customers', '+234 801 234 5678');
+    renderPage(<Customers />);
+    expect(await screen.findByText('Guest Ada')).toBeTruthy();
+    expect(screen.queryByText('Chi Obi')).toBeNull();
   });
 });

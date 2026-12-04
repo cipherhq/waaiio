@@ -216,6 +216,35 @@ describe('F10: "See all"', () => {
     ]);
   });
 
+  it('a Bookings or Orders link shows only when that kind was found', async () => {
+    h.post.mockImplementation(async () => reply({ groups: ['customers', 'records'], results: { customers: [], records: [RESULTS.results.records[0]] } }));
+    renderSearch();
+    await typeAndWait('WA-BK');
+    await screen.findByRole('listbox', { name: 'Search results' });
+    expect(screen.getAllByRole('button', { name: /^See all in / }).map(b => b.textContent)).toEqual(['See all in Bookings']);
+  });
+
+  it('the links are readable in dark mode, and Escape on a link closes the results', async () => {
+    renderSearch();
+    await typeAndWait('Ada');
+    const link = await screen.findByRole('button', { name: 'See all in Orders' });
+    expect(link.className).toContain('dark:text-indigo-300');
+    link.focus();
+    fireEvent.keyDown(link, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Search results' })).toBeNull();
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('"See all" for the page already open fills its box at once, without a new history entry', async () => {
+    h.get.mockImplementation(async () => reply({ data: [], truncated: false }));
+    render(<MemoryRouter initialEntries={['/orders']}><QuickSearch /><Routes><Route path="/orders" element={<Orders />} /></Routes><Where /></MemoryRouter>);
+    const box = await screen.findByRole('searchbox', { name: /Search by reference, customer or shop/ });
+    await typeAndWait('Ada');
+    fireEvent.click(await screen.findByRole('button', { name: 'See all in Orders' }));
+    expect(box).toHaveValue('Ada');
+    expect(screen.getByTestId('where').dataset.how).toBe('REPLACE');
+  });
+
   it('no "See all" when nothing matched or the role has no groups', async () => {
     h.post.mockImplementation(async () => reply({ groups: ['customers'], results: { customers: [] } }));
     renderSearch();
@@ -300,6 +329,21 @@ describe('F10 on the pages', () => {
     fireEvent.change(box, { target: { value: 'bola' } });
     expect(screen.queryByText(`${BOOKING.slice(0, 8)}...`)).toBeNull();
     expect(screen.getByText(`${OLD.slice(0, 8)}...`)).toBeTruthy();
+  });
+
+  it('Bookings: a phone typed in another form still matches, and the box resets to page 1', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...row(`${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`, `WA-BK-${i}`), guest_phone: i === 0 ? '+2348012345678' : null }));
+    h.get.mockImplementation(async () => reply({ data: { bookings: many, stays: [] }, truncated: { bookings: false, stays: false } }));
+    render(<MemoryRouter><Bookings /></MemoryRouter>);
+    const box = await screen.findByRole('searchbox', { name: /Search by reference, customer, shop or phone/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText(/Page 2 of/)).toBeTruthy();
+    // Only one row matches; it is visible, so the list went back to page 1.
+    for (const typed of ['08012345678', '0801 234 5678', '+234 801 234 5678', '0801234']) {
+      fireEvent.change(box, { target: { value: typed } });
+      expect(screen.getByText('00000000...')).toBeTruthy();
+      expect(screen.queryByText('00000001...')).toBeNull();
+    }
   });
 
   it('Orders: "See all" text lands in its search box and matches the order reference', async () => {

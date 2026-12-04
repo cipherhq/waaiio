@@ -127,7 +127,7 @@ export default function Bookings() {
   }, []);
 
   const filtered = bookings.filter(b => {
-    if (!matchesText(search, [b.reference_code, b.guest_name, b.business_name, b.guest_phone])) return false;
+    if (!matchesText(search, [b.reference_code, b.guest_name, b.business_name, b.guest_phone], [b.guest_phone])) return false;
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
     if (businessFilter !== 'all' && b.business_id !== businessFilter) return false;
     if (dateStart) {

@@ -17,8 +17,29 @@ export function ListSearchInput({ value, onChange, placeholder }: { value: strin
   );
 }
 
-/** True when the lower-cased text appears in any of the given values. */
-export function matchesText(text: string, values: Array<string | null | undefined>): boolean {
+/**
+ * True when the text appears in any of the given values (ignoring case), or,
+ * when the text is a phone number, when it matches one of `phones` in any of
+ * its stored forms (+234…, 234…, 080…), as quick search does.
+ */
+export function matchesText(text: string, values: Array<string | null | undefined>, phones: Array<string | null | undefined> = []): boolean {
   const q = text.trim().toLowerCase();
-  return !q || values.some(v => (v || '').toLowerCase().includes(q));
+  if (!q) return true;
+  if (values.some(v => (v || '').toLowerCase().includes(q))) return true;
+  return phones.some(phone => matchesPhone(q, phone));
+}
+
+/**
+ * Phone match that ignores the form a number was typed or stored in: compares
+ * digits only, on the last 9 digits (the part every form shares) for a full
+ * number, or without a leading 0 / 00 for a partial one.
+ */
+export function matchesPhone(text: string, phone: string | null | undefined): boolean {
+  if (!phone || !/^[+\d\s().-]+$/.test(text)) return false;
+  let typed = text.replace(/\D/g, '');
+  if (typed.length < 7) return false;
+  const stored = phone.replace(/\D/g, '');
+  if (typed.length >= 9) return stored.includes(typed.slice(-9));
+  typed = typed.replace(/^0+/, '');
+  return stored.includes(typed);
 }

@@ -1,17 +1,20 @@
 ## 2026-12-04 — Admin quick search: "See all" and search boxes on Payments, Bookings and Orders (admin redesign step 4, second half)
 
 - **What changed:**
-  - **"See all":** the quick-search results have "See all" links, one per group that found something:
+  - **"See all":** the quick-search results have "See all" links, shown only for what was found:
     - Shops → Accounts;
     - Customers → Customers;
-    - Bookings & orders → two links, Bookings and Orders;
+    - Bookings & orders → Bookings (bookings and stays) and Orders, each shown only when that kind was found;
     - Payments → Payments.
+  - The links are readable in dark mode, and Escape on a link closes the results.
   - A link opens that page with the search text in the page's own search box. The text is handed over in memory, never in the address bar or browser history.
   - **New search boxes:** each searches the rows already loaded on the page, like the Accounts and Customers boxes.
     - Payments: the reference shown, the provider reference and the shop.
     - Bookings: reference, customer, shop and phone.
     - Orders: reference, customer and shop.
   - **Accounts:** the existing box now also matches the bot code, so "See all" finds the same shops that quick search found.
+  - **Phone numbers:** the Bookings, Customers and Accounts boxes match a number typed in any form (`+234 801…`, `0801…`, with or without spaces) against any stored form, as quick search does. They compare digits only, on the last 9 digits of a full number.
+  - **Known gap:** a stay payment found in quick search by its stay reference (`WA-RS-…`) is not matched by the Payments box. The page doesn't load stay references, and adding that read is left for later.
   - Files:
     - `admin/src/components/QuickSearch.tsx`;
     - `admin/src/components/ListSearchInput.tsx` (new);
@@ -22,12 +25,16 @@
   - no server, database, permission or money change;
   - the boxes filter only what the page already shows to that role.
 - **Tests:**
-  - `admin/src/__tests__/quick-search.test.tsx` (25):
-    - which "See all" links show;
+  - `admin/src/__tests__/quick-search.test.tsx` (29):
+    - which "See all" links show, per kind;
     - none when nothing matched;
+    - dark mode and Escape;
     - the hand-over is in memory and taken once;
-    - Bookings and Orders fill and filter by the box.
-  - `admin/src/__tests__/quick-search-pages.test.tsx` (12):
+    - "See all" for the page already open;
+    - Bookings and Orders fill and filter by the box;
+    - phone forms and the reset to page 1.
+  - `admin/src/__tests__/quick-search-pages.test.tsx` (13):
     - Accounts (including bot code), Payments and Customers take the text;
+    - a phone in another form finds the customer;
     - text meant for another page is left alone.
 - **Could break:** nothing outside the admin app. The new boxes are one more filter; with no text they filter nothing.

@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { matchesPhone } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
@@ -781,7 +782,7 @@ export default function Businesses() {
     if (search) {
       const q = search.toLowerCase();
       // Bot code too, so "See all" from quick search (which matches it) finds the same shops.
-      if (!b.name.toLowerCase().includes(q) && !(b.phone || '').includes(q) && !(b.bot_code || '').toLowerCase().includes(q)) return false;
+      if (!b.name.toLowerCase().includes(q) && !(b.phone || '').includes(q) && !matchesPhone(q, b.phone) && !(b.bot_code || '').toLowerCase().includes(q)) return false;
     }
     if (categoryFilter !== 'all' && b.category !== categoryFilter) return false;
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
