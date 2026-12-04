@@ -94,7 +94,13 @@ export default function Orders() {
         const response = await adminApiGet(`/api/admin/orders?orderId=${encodeURIComponent(selected.id)}`);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Unable to load order items.');
-        if (active) { setOrderItems(body.data.items); setSelected(body.data); setDetailLoads(n => n + 1); }
+        if (active) {
+          setOrderItems(body.data.items); setSelected(body.data);
+          // The list row takes the refreshed order too, so the table never mixes fresh payments with a stale status.
+          const { items: _items, ...fresh } = body.data;
+          setOrders(prev => prev.map(o => (o.id === fresh.id ? { ...o, ...fresh } : o)));
+          setDetailLoads(n => n + 1);
+        }
       } catch (cause) {
         if (active) setItemsError(cause instanceof Error ? cause.message : 'Unable to load order items.');
       } finally { if (active) setItemsLoading(false); }

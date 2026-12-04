@@ -273,6 +273,23 @@ describe('Orders page (F15–F21)', () => {
     expect(await within(row).findByText('Part paid')).toBeInTheDocument();
   });
 
+  it('opening an order updates its list row too (cancelled meanwhile: no balance in the table)', async () => {
+    h.post.mockImplementation(async (_url: string, body: Record<string, string[]>) => reply({ data: { bookings: {}, reservations: {}, orders: Object.fromEntries((body.orderIds || []).map(id => [id, summary([pay('o1', 20, { currency: 'NGN' })])])) } }));
+    const base = h.get.getMockImplementation()!;
+    h.get.mockImplementation(async (url: string) => url.startsWith('/api/admin/orders?orderId=')
+      ? reply({ data: { id: ORDER, business_id: 'biz', user_id: 'u', business_name: 'Shop', customer_name: 'Cus', status: 'cancelled', total_amount: 50, currency: 'NGN', items_count: 1, created_at: '2026-11-11T12:00:00Z', items: [] } })
+      : base(url));
+    render(<Orders />);
+    const row = (await screen.findByRole('cell', { name: 'Shop' })).closest('tr')!;
+    expect(await within(row).findByText('Part paid')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('cell', { name: 'Shop' }));
+    await screen.findByText('What the customer owes');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const after = (await screen.findByRole('cell', { name: 'Shop' })).closest('tr')!;
+    expect(await within(after).findByText(/^Cancelled/)).toBeInTheDocument();
+    expect(within(after).queryByText('Part paid')).not.toBeInTheDocument();
+  });
+
   it('the order panel lists both payments as Payment 1 and Payment 2', async () => {
     render(<Orders />);
     fireEvent.click(await screen.findByRole('cell', { name: 'Shop' }));
