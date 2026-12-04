@@ -229,6 +229,17 @@ describe('Orders page (F15–F21)', () => {
     expect(h.post).toHaveBeenCalledWith('/api/admin/paid-summaries', { orderIds: [ORDER] });
   });
 
+  it('opening an order reads its paid amount again (it may have changed)', async () => {
+    let second = 30;
+    h.post.mockImplementation(async (_url: string, body: Record<string, string[]>) => reply({ data: { bookings: {}, reservations: {}, orders: Object.fromEntries((body.orderIds || []).map(id => [id, summary([pay('o1', 20, { currency: 'NGN' }), pay('o2', second, { currency: 'NGN' })])])) } }));
+    render(<Orders />);
+    const row = (await screen.findByRole('cell', { name: 'Shop' })).closest('tr')!;
+    expect(await within(row).findByText('Fully paid')).toBeInTheDocument();
+    second = 0;                                   // the second payment was refunded meanwhile
+    fireEvent.click(screen.getByRole('cell', { name: 'Shop' }));
+    expect(await within(row).findByText('Part paid')).toBeInTheDocument();
+  });
+
   it('the order panel lists both payments as Payment 1 and Payment 2', async () => {
     render(<Orders />);
     fireEvent.click(await screen.findByRole('cell', { name: 'Shop' }));

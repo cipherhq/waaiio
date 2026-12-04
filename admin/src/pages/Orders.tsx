@@ -62,6 +62,8 @@ export default function Orders() {
   const [itemsError, setItemsError] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [reload, setReload] = useState(0);
+  // Counts finished order-detail loads, so paid amounts are read again with each one.
+  const [detailLoads, setDetailLoads] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -92,7 +94,7 @@ export default function Orders() {
         const response = await adminApiGet(`/api/admin/orders?orderId=${encodeURIComponent(selected.id)}`);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Unable to load order items.');
-        if (active) { setOrderItems(body.data.items); setSelected(body.data); }
+        if (active) { setOrderItems(body.data.items); setSelected(body.data); setDetailLoads(n => n + 1); }
       } catch (cause) {
         if (active) setItemsError(cause instanceof Error ? cause.message : 'Unable to load order items.');
       } finally { if (active) setItemsLoading(false); }
@@ -122,7 +124,8 @@ export default function Orders() {
   }, { onSortChange: () => setPage(1) });
   const pageItems = sorted.slice((page - 1) * perPage, page * perPage);
   // Paid amounts for the rows on screen only (S5), from the read-only server route.
-  const paidState = usePaidSummaries({ orders: pageItems.map(o => o.id) }, reload);
+  // Both counters only go up, so their sum is a refresh round that only goes up.
+  const paidState = usePaidSummaries({ orders: pageItems.map(o => o.id) }, reload + detailLoads);
 
   if (loading) {
     return (

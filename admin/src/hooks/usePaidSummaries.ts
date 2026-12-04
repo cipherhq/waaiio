@@ -5,41 +5,59 @@ import type { PaidKind, PaidSummary } from '@/lib/paidStatus';
 /** What a row can show for its paid amount. */
 export type PaidState = { state: 'loading' } | { state: 'error' } | { state: 'ready'; summary: PaidSummary };
 
+/** A stored answer and the refresh round it belongs to. */
+type Entry = PaidState & { round: number };
+
 const BODY_KEY: Record<PaidKind, string> = { bookings: 'bookingIds', reservations: 'reservationIds', orders: 'orderIds' };
 const MAX_IDS = 100;
+const KINDS: PaidKind[] = ['bookings', 'reservations', 'orders'];
 
 /**
  * Loads paid summaries for the rows on screen only (S5), from the read-only
- * server route, and keeps them while the page stays open. A failed read is
- * kept as 'error' so the row says "Couldn't load", never 0 or Unpaid (F21).
+ * server route. A failed read is kept as 'error' so the row says
+ * "Couldn't load", never 0 or Unpaid (F21).
+ *
+ * `refreshKey` is the refresh round: when it goes up (the list or a detail
+ * reloaded), every stored answer from an earlier round is out of date. Rows on
+ * screen are read again at once; rows off screen are read again when they come
+ * back, showing their earlier answer meanwhile. Answers are written even if the
+ * screen moved on (keyed by id), and an older round's answer never replaces a
+ * newer one.
  */
 export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, refreshKey = 0) {
-  const [store, setStore] = useState<Record<string, PaidState>>({});
+  const [store, setStore] = useState<Record<string, Entry>>({});
   const storeRef = useRef(store);
   storeRef.current = store;
-  const lastRefresh = useRef(refreshKey);
   // The ids as one string, so a new `wanted` object with the same ids does not reload.
-  const signature = (['bookings', 'reservations', 'orders'] as PaidKind[]).map(k => `${k}:${(wanted[k] || []).join(',')}`).join('|');
+  const signature = KINDS.map(k => `${k}:${(wanted[k] || []).join(',')}`).join('|');
 
   useEffect(() => {
-    const refreshing = lastRefresh.current !== refreshKey;
-    lastRefresh.current = refreshKey;
+    const round = refreshKey;
     const need: Array<[PaidKind, string]> = [];
-    for (const kind of ['bookings', 'reservations', 'orders'] as PaidKind[]) {
+    for (const kind of KINDS) {
       for (const id of wanted[kind] || []) {
         const current = storeRef.current[`${kind}:${id}`];
-        if (refreshing || !current || current.state === 'error') need.push([kind, id]);
+        if (!current || current.state === 'error' || current.round < round) need.push([kind, id]);
       }
     }
     if (need.length === 0) return;
 
-    const mark = (state: PaidState, items: Array<[PaidKind, string]>) =>
-      setStore(prev => ({ ...prev, ...Object.fromEntries(items.map(([k, id]) => [`${k}:${id}`, state])) }));
-    if (!refreshing) mark({ state: 'loading' }, need);
+    const write = (items: Array<[PaidKind, string]>, valueFor: (kind: PaidKind, id: string) => PaidState) =>
+      setStore(prev => {
+        const next = { ...prev };
+        for (const [kind, id] of items) {
+          const key = `${kind}:${id}`;
+          const existing = prev[key];
+          if (existing && existing.round > round && existing.state !== 'loading') continue;
+          next[key] = { ...valueFor(kind, id), round };
+        }
+        return next;
+      });
 
-    // Results are written even if the screen moved on: they are keyed by id,
-    // so a row that comes back on screen shows them instead of staying on
-    // "Loading…" (nothing would ask for it again).
+    // Rows with nothing to show yet say "Loading…"; rows with an earlier answer keep it until the new one arrives.
+    const fresh = need.filter(([kind, id]) => !storeRef.current[`${kind}:${id}`]);
+    if (fresh.length) write(fresh, () => ({ state: 'loading' }));
+
     void (async () => {
       for (let i = 0; i < need.length; i += MAX_IDS) {
         const part = need.slice(i, i + MAX_IDS);
@@ -49,16 +67,12 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
           const response = await adminApiFetch('/api/admin/paid-summaries', body);
           const json = await response.json().catch(() => null);
           if (!response.ok || !json?.data) throw new Error('paid summaries unavailable');
-          setStore(prev => {
-            const next = { ...prev };
-            for (const [kind, id] of part) {
-              const summary = json.data[kind]?.[id] as PaidSummary | undefined;
-              next[`${kind}:${id}`] = summary ? { state: 'ready', summary } : { state: 'error' };
-            }
-            return next;
+          write(part, (kind, id) => {
+            const summary = json.data[kind]?.[id] as PaidSummary | undefined;
+            return summary ? { state: 'ready', summary } : { state: 'error' };
           });
         } catch {
-          mark({ state: 'error' }, part);
+          write(part, () => ({ state: 'error' }));
         }
       }
     })();
@@ -66,5 +80,10 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature, refreshKey]);
 
-  return (kind: PaidKind, id: string): PaidState => store[`${kind}:${id}`] ?? { state: 'loading' };
+  return (kind: PaidKind, id: string): PaidState => {
+    const entry = store[`${kind}:${id}`];
+    if (!entry) return { state: 'loading' };
+    const { round: _round, ...state } = entry;
+    return state as PaidState;
+  };
 }
