@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase', () => {
       let rows: Row[] = table === 'businesses'
         ? [business('synthetic-a', 'Alpha Shop'), business('synthetic-b', 'Beta Shop')]
         : table === 'payments' ? f.payments : table === 'platform_fees' ? f.fees
-          : table === 'business_payouts' && query.columns === 'net_amount, status' ? f.payouts
+          : table === 'business_payouts' && query.columns === 'net_amount, status, currency' ? f.payouts
             : table === 'business_payouts' && query.columns === 'net_amount, currency' ? f.openPayouts : [];
       if (statuses) rows = rows.filter(row => statuses!.includes(row.status));
       if (unrefunded) rows = rows.filter(row => row.refunded_at == null);
@@ -98,15 +98,16 @@ async function ready() { await waitFor(() => expect(toggle()).not.toBeDisabled()
 function card(label: string) { return screen.getByText(label).parentElement!; }
 beforeEach(() => {
   f.token = 'synthetic-token'; f.role = 'admin'; f.failTable = ''; f.financialWait = null;
+  // payments.currency is NOT NULL in the schema; a fee takes its payment's currency.
   f.payments = [
-    { status: 'success', amount: 100, refund_amount: 20 },
-    { status: 'refunded', amount: 50, refund_amount: 50 },
-    { status: 'success', amount: 200, refund_amount: 0 },
-    { status: 'pending', amount: 999, refund_amount: 0 },
-    { status: 'failed', amount: 999, refund_amount: 0 },
+    { id: 'pay-1', status: 'success', amount: 100, refund_amount: 20, currency: 'NGN' },
+    { id: 'pay-2', status: 'refunded', amount: 50, refund_amount: 50, currency: 'NGN' },
+    { id: 'pay-3', status: 'success', amount: 200, refund_amount: 0, currency: 'NGN' },
+    { id: 'pay-4', status: 'pending', amount: 999, refund_amount: 0, currency: 'NGN' },
+    { id: 'pay-5', status: 'failed', amount: 999, refund_amount: 0, currency: 'NGN' },
   ];
-  f.fees = [{ fee_total: 10, gateway_fee: 3, refunded_at: null }, { fee_total: 0, gateway_fee: 7, refunded_at: 'date' }];
-  f.payouts = [{ status: 'paid', net_amount: 40 }, { status: 'processing', net_amount: 30 }, { status: 'pending', net_amount: 999 }];
+  f.fees = [{ payment_id: 'pay-1', fee_total: 10, gateway_fee: 3, refunded_at: null }, { payment_id: 'pay-2', fee_total: 0, gateway_fee: 7, refunded_at: 'date' }];
+  f.payouts = [{ status: 'paid', net_amount: 40, currency: 'NGN' }, { status: 'processing', net_amount: 30, currency: 'NGN' }, { status: 'pending', net_amount: 999, currency: 'NGN' }];
   f.queries.length = 0; f.fetch.mockReset(); f.stepUp.mockReset();
   f.owedNow = 152; f.owedBy = {}; f.figureCalls = [];
   f.openPayouts = [{ status: 'pending', net_amount: 999, currency: 'NGN' }];

@@ -1,0 +1,30 @@
+## 2026-12-04 — Admin Accounts: Financial Summary per currency (X3)
+
+- **Why:** the Owner chose "Yes, fix separately (Recommended)" on 2026-12-04. The admin Accounts Financial Summary added all of a shop's payments, fees and payouts into one figure and labelled it with the shop's home currency. A shop paid in two currencies showed a wrong total.
+- **What changed:**
+  - Each card now shows one line per currency, never an added figure: Collections, Platform Fees, Gateway Fees, Paid payouts and Refunds.
+  - "Processing reservations" is also per currency.
+  - Each recent payout is shown in its own currency.
+  - A fee row has no currency of its own, so it takes its payment's currency. A fee whose payment is outside the loaded list is looked up by id, in batches of up to 100 ids.
+  - Each line names its currency code ("$100 CAD", "$100 USD") whenever a currency other than the shop's home currency appears, because symbols alone can be ambiguous: CAD and USD both print "$". This came from a Codex P2. A shop with only its home currency is unlabelled, as before.
+  - Money whose currency isn't recorded shows as "(currency not recorded)": a fee with no payment, or an old payout without a currency.
+  - With no money at all, a card shows 0 in the shop's home currency, as before. A one-currency shop looks the same as before.
+  - Files: `admin/src/pages/Businesses.tsx`, `admin/src/lib/moneyByCurrency.ts` (new).
+- **Not changed:**
+  - Display only: no money moves, and no payment, fee, refund or payout logic changes.
+  - Which rows are counted is unchanged.
+  - "Owed now" and "Waiting in payouts" were already per currency.
+  - No server, database or permission change.
+  - Support and operations totals (PR-4a) were already per currency.
+- **Tests:**
+  - `admin/src/__tests__/businesses-summary-per-currency.test.tsx` (6), rendered with the real money formatter:
+    - two currencies kept apart;
+    - each fee in its payment's currency, including the by-id lookup;
+    - a fee with no payment;
+    - paid and processing payouts and recent payouts per currency, including an old payout with no currency;
+    - CAD and USD told apart by their codes;
+    - a one-currency shop as before;
+    - the helper.
+  - These fail on the old page.
+  - `businesses-paging` and `businesses-financial-capabilities-762` now read the extra columns. Their sample payments carry a currency, as the schema requires.
+- **Could break:** nothing outside the admin Accounts panel.
