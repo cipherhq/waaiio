@@ -13,6 +13,8 @@ type Row = Record<string, unknown>;
 const f = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   byId: [] as Array<{ table: string; id: unknown }>,
+  /** When set, a read by id waits for this promise. */
+  holdById: null as Promise<void> | null,
 }));
 vi.mock('@/lib/supabase', () => {
   const from = (table: string) => {
@@ -21,7 +23,10 @@ vi.mock('@/lib/supabase', () => {
     const q: any = {};
     for (const m of ['select', 'in', 'is', 'gt', 'gte', 'lte', 'not', 'neq', 'order', 'limit', 'range', 'or', 'ilike']) q[m] = () => q;
     q.eq = (k: string, v: unknown) => { eqs.push([k, v]); return q; };
-    q.maybeSingle = async () => { if (eqs.some(([k]) => k === 'id')) f.byId.push({ table, id: eqs.find(([k]) => k === 'id')![1] }); return { data: rows()[0] ?? null, error: null }; };
+    q.maybeSingle = async () => {
+      if (eqs.some(([k]) => k === 'id')) { f.byId.push({ table, id: eqs.find(([k]) => k === 'id')![1] }); if (f.holdById) await f.holdById; }
+      return { data: rows()[0] ?? null, error: null };
+    };
     q.single = q.maybeSingle;
     // A list read never returns rows marked `_olderThanList` (as if past the
     // rows a page loads); a read by id does.
@@ -58,7 +63,7 @@ const business = (id: string, name: string) => ({
 const USER = '11111111-1111-4111-8111-111111111111';
 
 beforeEach(() => {
-  f.byId = [];
+  f.byId = []; f.holdById = null;
   f.tables = {
     businesses: [business('shop-a', 'Alpha Shop')],
     payments: [{ id: 'pay-1', business_id: 'shop-a', amount: 10, refund_amount: 0, currency: 'NGN', gateway: 'paystack', gateway_reference: 'ref-1', status: 'success', payment_method: 'card', booking_id: null, order_id: null, created_at: '2026-11-01T00:00:00Z' }],
@@ -98,6 +103,20 @@ describe('Accounts', () => {
     renderPage(<Businesses />);
     await waitFor(() => expect(f.byId).toEqual([{ table: 'businesses', id: 'shop-old' }]));
     expect(await screen.findByRole('heading', { level: 3, name: 'Old Shop' })).toBeTruthy();
+  });
+
+  it('a slow read of an older shop never replaces a shop chosen since, or reopens a closed panel', async () => {
+    let release = () => {};
+    f.holdById = new Promise<void>(resolve => { release = resolve; });
+    f.tables.businesses.push({ ...business('shop-old', 'Old Shop'), _olderThanList: true });
+    requestOpen({ page: 'businesses', id: 'shop-old' });
+    renderPage(<Businesses />);
+    await waitFor(() => expect(f.byId).toHaveLength(1));
+    (await screen.findByText('Alpha Shop')).click();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Alpha Shop' })).toBeTruthy();
+    await act(async () => { release(); });
+    expect(screen.queryByRole('heading', { level: 3, name: 'Old Shop' })).toBeNull();
+    expect(screen.getByRole('heading', { level: 3, name: 'Alpha Shop' })).toBeTruthy();
   });
 
   it('says so when the picked shop cannot be read', async () => {

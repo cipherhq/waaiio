@@ -69,9 +69,12 @@ export function QuickSearch() {
   useEffect(() => {
     const q = text.trim();
     if (q.length < MIN_CHARS) { setState({ status: 'idle', results: [], groups: [] }); return; }
+    // Results belong to the text they were found for: clear them at once, so
+    // Enter during the pause can never open a record from the earlier text.
+    setState({ status: 'loading', results: [], groups: [] });
+    setActive(-1);
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setState(prev => ({ ...prev, status: 'loading' }));
       try {
         const response = await adminApiFetch('/api/admin/search', { q }, 'POST', controller.signal);
         const body = await response.json().catch(() => null);

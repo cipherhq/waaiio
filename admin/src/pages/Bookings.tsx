@@ -70,6 +70,10 @@ export default function Bookings() {
   const [dateEnd, setDateEnd] = useState('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Booking | null>(null);
+  // Bumped on every choice of record (row click, close, search pick), so a slow
+  // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
+  const pickRef = useRef(0);
+  const choose = (b: Booking | null) => { pickRef.current += 1; setSelected(b); };
   const perPage = 20;
   const loadingRef = useRef(false);
 
@@ -156,13 +160,14 @@ export default function Bookings() {
   useSearchOpen('bookings', !loading, open => {
     const isStay = open.kind === 'stay';
     const found = bookings.find(b => b.id === open.id && !!b._isStay === isStay);
-    if (found) { setSelected(found); return; }
+    if (found) { choose(found); return; }
+    const pick = ++pickRef.current;
     void (async () => {
       try {
         const response = await adminApiGet(`/api/admin/bookings?id=${encodeURIComponent(open.id)}&kind=${isStay ? 'stay' : 'booking'}`);
         const body = await response.json().catch(() => null);
         const row = (isStay ? body?.data?.stays : body?.data?.bookings)?.[0] as ApiRow | undefined;
-        if (response.ok && row) setSelected(fromApi(row));
+        if (response.ok && row && pickRef.current === pick) setSelected(fromApi(row));
       } catch { /* the list stays as it is */ }
     })();
   });
@@ -262,7 +267,7 @@ export default function Bookings() {
               {pageItems.map(b => { const st = stateOf(b); const view = viewFor(st, b.total_amount, b.currency ?? null, b.status); return (
                 <tr
                   key={b.id}
-                  onClick={() => setSelected(b)}
+                  onClick={() => choose(b)}
                   className="cursor-pointer transition hover:bg-gray-50"
                 >
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">{b.id.slice(0, 8)}...</td>
@@ -293,7 +298,7 @@ export default function Bookings() {
       {/* Detail Modal */}
       <DetailModal
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => choose(null)}
         title="Booking Details"
       >
         {selected && (

@@ -24,9 +24,10 @@ import {
  * role and are enforced here (SEARCH_GROUPS_BY_ROLE); the admin app only
  * displays what comes back. POST keeps the search text out of URLs and
  * request logs, and the text is never logged. Only SELECTs with fixed field
- * lists and at most SEARCH_LIMIT rows per query; name matches are prefix-only
- * except the indexed business name; phone numbers are matched in their stored
- * forms and never returned in full.
+ * lists and a row limit on every read, at most SEARCH_LIMIT results per group;
+ * name matches are prefix-only except the business name; phone numbers are
+ * matched in their stored forms and shown only as their last 4 digits (a
+ * guest's result id is the Customers page key, which is their phone number).
  */
 
 const ROLES = ['admin', 'support', 'operations', 'finance'] as const;
@@ -90,28 +91,33 @@ async function searchCustomers(db: Db, q: string): Promise<Result[]> {
   const guestFields = 'id,user_id,business_id,guest_name,guest_email,guest_phone';
   // More guest rows than results: one guest can have many bookings.
   const GUEST_ROWS = SEARCH_LIMIT * 4;
-  // Accounts checked for being a customer (results stay capped at 5).
-  const PROFILE_CANDIDATES = SEARCH_LIMIT * 2;
+  // Accounts read per match, newest first, then checked for being a customer
+  // (results stay capped at 5). The check runs before the cap, so accounts that
+  // are not customers do not use up result places.
+  const PROFILE_ROWS = 20;
+  const PROFILE_CANDIDATES = 40;
+  // PostgREST answers at most 1,000 rows; a full batch may be cut short.
+  const CHECK_ROWS = 999;
 
   const profileQueries: PromiseLike<{ data: unknown; error: unknown }>[] = [];
   const guestQueries: PromiseLike<{ data: unknown; error: unknown }>[] = [];
   if (!q.includes(' ')) {
-    profileQueries.push(db.from('profiles').select(profileFields).ilike('email', `${esc}%`).limit(SEARCH_LIMIT));
+    profileQueries.push(db.from('profiles').select(profileFields).ilike('email', `${esc}%`).order('created_at', newest).limit(PROFILE_ROWS));
     guestQueries.push(db.from('bookings').select(guestFields).ilike('guest_email', `${esc}%`).order('created_at', newest).limit(GUEST_ROWS));
   }
   if (nameOk) {
     const [first, ...rest] = q.split(' ');
     if (rest.length) {
       // "Ada Obi": first name prefix AND last name prefix.
-      profileQueries.push(db.from('profiles').select(profileFields).ilike('first_name', `${likeEscape(first)}%`).ilike('last_name', `${likeEscape(rest.join(' '))}%`).limit(SEARCH_LIMIT));
+      profileQueries.push(db.from('profiles').select(profileFields).ilike('first_name', `${likeEscape(first)}%`).ilike('last_name', `${likeEscape(rest.join(' '))}%`).order('created_at', newest).limit(PROFILE_ROWS));
     } else {
-      profileQueries.push(db.from('profiles').select(profileFields).ilike('first_name', `${esc}%`).limit(SEARCH_LIMIT));
-      profileQueries.push(db.from('profiles').select(profileFields).ilike('last_name', `${esc}%`).limit(SEARCH_LIMIT));
+      profileQueries.push(db.from('profiles').select(profileFields).ilike('first_name', `${esc}%`).order('created_at', newest).limit(PROFILE_ROWS));
+      profileQueries.push(db.from('profiles').select(profileFields).ilike('last_name', `${esc}%`).order('created_at', newest).limit(PROFILE_ROWS));
     }
     guestQueries.push(db.from('bookings').select(guestFields).ilike('guest_name', `${esc}%`).order('created_at', newest).limit(GUEST_ROWS));
   }
   for (const form of phones ?? []) {
-    profileQueries.push(db.from('profiles').select(profileFields).like('phone', `${likeEscape(form)}%`).limit(SEARCH_LIMIT));
+    profileQueries.push(db.from('profiles').select(profileFields).like('phone', `${likeEscape(form)}%`).order('created_at', newest).limit(PROFILE_ROWS));
     guestQueries.push(db.from('bookings').select(guestFields).like('guest_phone', `${likeEscape(form)}%`).order('created_at', newest).limit(GUEST_ROWS));
   }
   const [matchedProfiles, guests] = await Promise.all([
@@ -119,16 +125,25 @@ async function searchCustomers(db: Db, q: string): Promise<Result[]> {
     Promise.all(guestQueries.map(rows<Guest>)).then(r => dedupe(r.flat())),
   ]);
 
-  // Customers only, as on the Customers page: a profile counts only if it has
-  // a booking or a payment. Shop owners and staff accounts are never returned.
-  // One row per account is enough to know; asking per account means a
-  // customer with many bookings cannot crowd another account out of the check.
+  // Customers only, as on the Customers page: an account counts only if it
+  // has a booking or a payment, so accounts with neither (staff, shop owners)
+  // are not returned. One read per table covers all candidates; if that read
+  // comes back full it may be cut short (one customer with many rows), so the
+  // accounts it did not show are then checked one by one.
   const candidates = matchedProfiles.slice(0, PROFILE_CANDIDATES);
-  const isCustomer = await Promise.all(candidates.map(p => Promise.all([
-    rows<{ user_id: string }>(db.from('bookings').select('user_id').in('user_id', [p.id]).limit(1)),
-    rows<{ user_id: string }>(db.from('payments').select('user_id').in('user_id', [p.id]).limit(1)),
-  ]).then(([b, pay]) => b.length > 0 || pay.length > 0)));
-  const profiles = candidates.filter((_, i) => isCustomer[i]);
+  const ids = candidates.map(p => p.id);
+  const customerIds = new Set<string>();
+  if (ids.length) {
+    await Promise.all((['bookings', 'payments'] as const).map(async table => {
+      const found = await rows<{ user_id: string }>(db.from(table).select('user_id').in('user_id', ids).limit(CHECK_ROWS));
+      for (const r of found) customerIds.add(r.user_id);
+      if (found.length < CHECK_ROWS) return;
+      const unseen = ids.filter(id => !customerIds.has(id));
+      const one = await Promise.all(unseen.map(id => rows<{ user_id: string }>(db.from(table).select('user_id').in('user_id', [id]).limit(1))));
+      one.forEach((r, i) => { if (r.length) customerIds.add(unseen[i]); });
+    }));
+  }
+  const profiles = candidates.filter(p => customerIds.has(p.id));
 
   // The same customer key the Customers page uses: user id, else the canonical
   // phone read in the shop's country, else the raw guest phone, else
@@ -151,19 +166,21 @@ async function searchCustomers(db: Db, q: string): Promise<Result[]> {
 
 async function searchRecords(db: Db, q: string): Promise<Result[]> {
   const esc = likeEscape(q);
-  type Row = { id: string; reference_code: string | null; status: string | null; business_id: string | null };
-  const fields = 'id,reference_code,status,business_id';
+  type Row = { id: string; reference_code: string | null; status: string | null; business_id: string | null; created_at: string | null };
+  const fields = 'id,reference_code,status,business_id,created_at';
   const read = (table: string, pattern: string) =>
     rows<Row>(db.from(table).select(fields).ilike('reference_code', pattern).order('created_at', { ascending: false }).limit(SEARCH_LIMIT));
-  // Exact references first (any kind), then prefix matches, newest first.
+  // Exact references first (any kind), then prefix matches of all kinds
+  // together, newest first.
   const [bExact, sExact, oExact, bookings, stays, orders] = await Promise.all([
     read('bookings', esc), read('reservations', esc), read('orders', esc),
     read('bookings', `${esc}%`), read('reservations', `${esc}%`), read('orders', `${esc}%`),
   ]);
   const tag = (list: Row[], kind: 'booking' | 'stay' | 'order') => list.map(r => ({ ...r, kind }));
+  const prefix = [...tag(bookings, 'booking'), ...tag(stays, 'stay'), ...tag(orders, 'order')]
+    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
   const tagged = [...new Map([
-    ...tag(bExact, 'booking'), ...tag(sExact, 'stay'), ...tag(oExact, 'order'),
-    ...tag(bookings, 'booking'), ...tag(stays, 'stay'), ...tag(orders, 'order'),
+    ...tag(bExact, 'booking'), ...tag(sExact, 'stay'), ...tag(oExact, 'order'), ...prefix,
   ].map(r => [`${r.kind}:${r.id}`, r])).values()].slice(0, SEARCH_LIMIT);
   const shops = await businessNames(db, tagged.map(r => r.business_id || ''));
   return tagged.map(r => ({

@@ -124,6 +124,17 @@ describe('F8/F9: results', () => {
     expect(await screen.findByText("Search isn't available for your role yet.")).toBeTruthy();
   });
 
+  it('Enter during the pause after new typing never opens a result of the earlier text', async () => {
+    renderSearch();
+    await typeAndWait('WA-OR');
+    await screen.findByRole('option', { name: /WA-OR-1/ });
+    fireEvent.change(input(), { target: { value: 'Ada Obi' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(screen.getByTestId('where').textContent).toBe('/dashboard');
+    expect(takeOpen('bookings')).toBeNull();
+    expect(screen.queryByRole('option')).toBeNull();
+  });
+
   it('closes when keyboard focus leaves the search box', async () => {
     renderSearch(<button type="button">elsewhere</button>);
     input().focus();
@@ -220,6 +231,23 @@ describe('F10 on the pages', () => {
     expect(await screen.findByText('Booking Details')).toBeTruthy();
     expect(h.get).toHaveBeenCalledWith(`/api/admin/bookings?id=${OLD}&kind=booking`);
     expect(screen.getAllByText('WA-BK-OLD').length).toBeGreaterThan(0);
+  });
+
+  it('a slow read of an older booking never replaces a booking chosen since, or reopens a closed panel', async () => {
+    let release: (r: Response) => void = () => {};
+    h.get.mockImplementation((url: string) => url.startsWith('/api/admin/bookings?id=')
+      ? new Promise<Response>(resolve => { release = resolve; })
+      : Promise.resolve(reply({ data: { bookings: [row(BOOKING, 'WA-BK-9994')], stays: [] }, truncated: { bookings: false, stays: false } })));
+    requestOpen({ page: 'bookings', id: OLD, kind: 'booking' });
+    render(<MemoryRouter><Bookings /></MemoryRouter>);
+    // Staff choose the listed booking from the table, then close it, while the read is pending.
+    fireEvent.click(await screen.findByText(`${BOOKING.slice(0, 8)}...`));
+    expect(await screen.findByText('Booking Details')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Booking Details')).toBeNull();
+    await act(async () => { release(reply({ data: { bookings: [row(OLD, 'WA-BK-OLD')], stays: [] }, truncated: { bookings: false, stays: false } })); });
+    expect(screen.queryByText('Booking Details')).toBeNull();
+    expect(screen.queryByText('WA-BK-OLD')).toBeNull();
   });
 
   it('Orders opens a picked order and loads its details by id', async () => {

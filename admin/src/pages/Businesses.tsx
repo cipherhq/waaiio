@@ -145,6 +145,10 @@ export default function Businesses() {
   const [showDemo, setShowDemo] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Business | null>(null);
+  // Bumped on every choice of account (row click, close, search pick), so a slow
+  // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
+  const pickRef = useRef(0);
+  const choose = (b: Business | null) => { pickRef.current += 1; setSelected(b); };
   const [searchMiss, setSearchMiss] = useState(false);
   const [selectedCaps, setSelectedCaps] = useState<string[]>([]);
   const [selectedOverrides, setSelectedOverrides] = useState<string[]>([]);
@@ -808,13 +812,15 @@ export default function Businesses() {
   useSearchOpen('businesses', !loading, open => {
     const found = businesses.find(b => b.id === open.id);
     setSearchMiss(false);
-    if (found) { setSelected(found); return; }
+    if (found) { choose(found); return; }
     // Older than the rows loaded here: read that one account by its id.
+    const pick = ++pickRef.current;
     adminDb.from('businesses').select(BUSINESS_FIELDS).eq('id', open.id).maybeSingle()
       .then(({ data, error }) => {
+        if (pickRef.current !== pick) return;
         if (error || !data) { setSearchMiss(true); return; }
         setSelected(data as Business);
-      }, () => setSearchMiss(true));
+      }, () => { if (pickRef.current === pick) setSearchMiss(true); });
   });
 
   if (loading) {
@@ -925,7 +931,7 @@ export default function Businesses() {
               {pageItems.map(b => (
                 <tr
                   key={b.id}
-                  onClick={() => setSelected(b)}
+                  onClick={() => choose(b)}
                   className="cursor-pointer transition hover:bg-gray-50"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
@@ -973,7 +979,7 @@ export default function Businesses() {
       {/* Detail Modal */}
       <DetailModal
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => choose(null)}
         title={selected?.name || ''}
         wide
       >

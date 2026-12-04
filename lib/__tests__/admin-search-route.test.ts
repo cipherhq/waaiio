@@ -249,9 +249,21 @@ describe('F8: what each group finds', () => {
 
   it('a customer with many bookings does not crowd another customer out of the check', async () => {
     f.tables.profiles.push({ id: 'u2', first_name: 'Adamu', last_name: 'Bello', email: 'adamu@example.invalid', phone: null });
-    f.tables.bookings.push(...Array.from({ length: 40 }, (_, i) => ({ ...f.tables.bookings[1], id: `many${i}` })));
+    // More rows than one read returns (999), all for u1, before u2's booking.
+    f.tables.bookings.push(...Array.from({ length: 1000 }, (_, i) => ({ ...f.tables.bookings[1], id: `many${i}` })));
     f.tables.bookings.push({ ...f.tables.bookings[1], id: 'u2bk', user_id: 'u2' });
     expect((await search('Ada')).results.customers.map((c: any) => c.id)).toEqual(expect.arrayContaining(['u1', 'u2']));
+  });
+
+  it('accounts that are not customers do not use up result places', async () => {
+    // Six newer staff/shop-owner accounts share the prefix; the customer is older.
+    f.tables.profiles = [
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `owner${i}`, first_name: 'Adeola', last_name: `Owner${i}`, email: `ad.owner${i}@example.invalid`, phone: null, created_at: `2026-11-1${i}T00:00:00Z` })),
+      { ...f.tables.profiles[0], created_at: '2026-01-01T00:00:00Z' },
+    ];
+    expect((await search('ad')).results.customers.map((c: any) => c.id)).toContain('u1');
+    expect((await search('Ade')).results.customers).toEqual([]);
+    for (const r of searchReads().filter(r => r.table === 'profiles')) expect(r.order).toBe('created_at:desc');
   });
 
   it('a guest customer is keyed as the Customers page keys them: the canonical phone, used only to open the record', async () => {
@@ -281,6 +293,14 @@ describe('F8: what each group finds', () => {
     expect(records[0]).toMatchObject({ id: 'bk2', title: 'WA-BK-1000' });
     expect(records.slice(1).map((r: any) => r.id)).toEqual(['n5', 'n4', 'n3', 'n2']);
     expect(new Set(records.map((r: any) => r.id)).size).toBe(5);
+  });
+
+  it('bookings & orders: prefix matches of all kinds are sorted together, newest first', async () => {
+    f.tables.bookings = Array.from({ length: 5 }, (_, i) => ({ ...f.tables.bookings[0], id: `jan${i}`, reference_code: `WA-BK-J${i}`, created_at: `2026-01-0${i + 1}T00:00:00Z` }));
+    f.tables.reservations = [{ ...f.tables.reservations[0], created_at: '2026-12-01T00:00:00Z' }];
+    f.tables.orders = [{ ...f.tables.orders[0], created_at: '2026-12-02T00:00:00Z' }];
+    const records = (await search('WA-')).results.records;
+    expect(records.map((r: any) => r.id)).toEqual(['or1', 'st1', 'jan4', 'jan3', 'jan2']);
   });
 
   it('bookings & orders: reference prefix across bookings, stays and orders', async () => {
