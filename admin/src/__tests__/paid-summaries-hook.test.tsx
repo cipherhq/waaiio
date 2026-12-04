@@ -52,6 +52,22 @@ describe('usePaidSummaries refresh rounds', () => {
     expect(paidOf(result.current('bookings', A))).toBe(7);
   });
 
+  it("within one round, an earlier request's late answer never replaces the newer one", async () => {
+    const { result, rerender } = renderHook(({ ids, round }) => usePaidSummaries({ bookings: ids }, round), { initialProps: { ids: [A], round: 0 } });
+    await waitFor(() => expect(paidOf(result.current('bookings', A))).toBe(2));
+    // Round 1 starts for A but its answer is held; staff leave and come back, so A is asked again.
+    let releaseFirst!: () => void;
+    const first = new Promise<void>(r => { releaseFirst = r; });
+    h.post.mockImplementationOnce(async (_url: string, body: { bookingIds: string[] }) => { await first; return reply(body.bookingIds, 2); });
+    rerender({ ids: [A], round: 1 });
+    rerender({ ids: [B], round: 1 });
+    amount = 7;
+    rerender({ ids: [A], round: 1 });
+    await waitFor(() => expect(paidOf(result.current('bookings', A))).toBe(7));
+    await act(async () => { releaseFirst(); await first; });
+    expect(paidOf(result.current('bookings', A))).toBe(7);
+  });
+
   it('a row never stays on Loading… after the screen changes mid-request', async () => {
     let release!: () => void;
     const held = new Promise<void>(r => { release = r; });

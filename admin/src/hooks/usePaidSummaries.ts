@@ -21,13 +21,17 @@ const KINDS: PaidKind[] = ['bookings', 'reservations', 'orders'];
  * reloaded), every stored answer from an earlier round is out of date. Rows on
  * screen are read again at once; rows off screen are read again when they come
  * back, showing their earlier answer meanwhile. Answers are written even if the
- * screen moved on (keyed by id), and an older round's answer never replaces a
- * newer one.
+ * screen moved on (keyed by id), and only the newest request's answer for a
+ * row is ever written.
  */
 export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, refreshKey = 0) {
   const [store, setStore] = useState<Record<string, Entry>>({});
   const storeRef = useRef(store);
   storeRef.current = store;
+  // The newest request number per row: only its answer may be written, so an
+  // earlier request's late answer (same round or not) never replaces a newer one.
+  const latestRequest = useRef<Record<string, number>>({});
+  const requestCounter = useRef(0);
   // The ids as one string, so a new `wanted` object with the same ids does not reload.
   const signature = KINDS.map(k => `${k}:${(wanted[k] || []).join(',')}`).join('|');
 
@@ -42,11 +46,12 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
     }
     if (need.length === 0) return;
 
-    const write = (items: Array<[PaidKind, string]>, valueFor: (kind: PaidKind, id: string) => PaidState) =>
+    const write = (items: Array<[PaidKind, string]>, valueFor: (kind: PaidKind, id: string) => PaidState, request?: number) =>
       setStore(prev => {
         const next = { ...prev };
         for (const [kind, id] of items) {
           const key = `${kind}:${id}`;
+          if (request !== undefined && latestRequest.current[key] !== request) continue; // superseded
           const existing = prev[key];
           if (existing && existing.round > round && existing.state !== 'loading') continue;
           next[key] = { ...valueFor(kind, id), round };
@@ -61,6 +66,8 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
     void (async () => {
       for (let i = 0; i < need.length; i += MAX_IDS) {
         const part = need.slice(i, i + MAX_IDS);
+        const request = ++requestCounter.current;
+        for (const [kind, id] of part) latestRequest.current[`${kind}:${id}`] = request;
         const body: Record<string, string[]> = {};
         for (const [kind, id] of part) (body[BODY_KEY[kind]] ||= []).push(id);
         try {
@@ -70,9 +77,9 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
           write(part, (kind, id) => {
             const summary = json.data[kind]?.[id] as PaidSummary | undefined;
             return summary ? { state: 'ready', summary } : { state: 'error' };
-          });
+          }, request);
         } catch {
-          write(part, () => ({ state: 'error' }));
+          write(part, () => ({ state: 'error' }), request);
         }
       }
     })();
