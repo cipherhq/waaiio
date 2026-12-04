@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
 import { supabase, adminDb } from '@/lib/supabase';
 import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
@@ -644,6 +645,12 @@ export default function Customers() {
     : (suspendTarget.phone
       ? (tickedCount > 0 ? `Unblock number and ${emailCount(tickedCount)}` : 'Unblock number')
       : `Unblock ${emailCount(tickedCount)}`);
+
+  // Quick search (F10): open the picked customer (same key as this page) once the list is loaded.
+  useSearchOpen('customers', !loading, open => {
+    const found = customers.find(c => c.id === open.id);
+    if (found) setSelected(found);
+  });
 
   if (loading) {
     return (

@@ -1,4 +1,5 @@
 import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type RefundLineChoice } from '../../../lib/tax/refund-ui';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { logAudit } from '@/lib/auditLog';
@@ -386,6 +387,12 @@ export default function Payments() {
       setRefundLoading(false);
     }
   }
+
+  // Quick search (F10): open the picked payment once the list is loaded.
+  useSearchOpen('payments', loadedOnce, open => {
+    const found = payments.find(p => p.id === open.id);
+    if (found) { setRequestToApprove(null); setSelected(found); }
+  });
 
   if (loading && !loadedOnce) {
     return (

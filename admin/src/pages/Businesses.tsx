@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { supabase, adminDb } from '@/lib/supabase';
@@ -798,6 +799,12 @@ export default function Businesses() {
   const suspended = realBusinesses.filter(b => b.status === 'suspended').length;
 
   const hasFilters = search || categoryFilter !== 'all' || statusFilter !== 'all' || tierFilter !== 'all';
+
+  // Quick search (F10): open the picked shop once the list is loaded.
+  useSearchOpen('businesses', !loading, open => {
+    const found = businesses.find(b => b.id === open.id);
+    if (found) setSelected(found);
+  });
 
   if (loading) {
     return (

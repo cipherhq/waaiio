@@ -8,6 +8,7 @@ import { IdleTimeout } from './IdleTimeout';
 import { EnvironmentIdentityBar } from './EnvironmentIdentityBar';
 import { AuditFailureNotice } from './AuditFailureNotice';
 import { AreaTabs } from './AreaTabs';
+import { QuickSearch } from './QuickSearch';
 import { LogOut, Moon, Sun } from 'lucide-react';
 
 const AdminSessionContext = createContext<AdminSession | null>(null);
@@ -101,7 +102,8 @@ export function AdminLayout() {
               </svg>
             </button>
             <img src="/logo.png" alt="Waaiio" className="h-6 lg:hidden" />
-            <p className="text-xs text-gray-400">Admin Console</p>
+            <p className="hidden text-xs text-gray-400 sm:block">Admin Console</p>
+            <div className="mx-2 flex-1"><QuickSearch /></div>
             <div className="ml-auto flex items-center gap-1">
               <button
                 onClick={() => {

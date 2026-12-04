@@ -1,0 +1,196 @@
+/**
+ * Admin redesign step 4 (requirements r5 F7–F10, S4): the top-bar quick search
+ * and the hand-over that opens the picked record on its page.
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+vi.mock('@/lib/adminApi', () => ({ adminApiFetch: h.post, adminApiGet: h.get, adminJson: async (r: Response) => r.json() }));
+vi.mock('@/lib/supabase', () => {
+  const from = () => { throw new Error('no browser table reads here'); };
+  return { adminDb: { from }, supabase: { from, auth: { getSession: async () => ({ data: { session: null } }) } } };
+});
+vi.mock('@/components/CustomerLinkActions', () => ({ CustomerLinkActions: () => null }));
+
+import { QuickSearch } from '@/components/QuickSearch';
+import { requestOpen, takeOpen } from '@/lib/searchHandoff';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
+import Bookings from '@/pages/Bookings';
+import Orders from '@/pages/Orders';
+
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const RESULTS = {
+  groups: ['customers', 'records'],
+  results: {
+    customers: [{ group: 'customers', id: 'u1', title: 'Ada Obi', detail: 'ada@example.invalid · •••• 5678' }],
+    records: [
+      { group: 'records', id: '11111111-1111-4111-8111-111111111111', kind: 'booking', title: 'WA-BK-9994', detail: 'Booking · Ayodeji · confirmed' },
+      { group: 'records', id: '33333333-3333-4333-8333-333333333333', kind: 'order', title: 'WA-OR-1', detail: 'Order · Shop · paid' },
+    ],
+  },
+};
+
+function Where() { const l = useLocation(); return <p data-testid="where">{l.pathname}{l.search}</p>; }
+function renderSearch(extra?: ReactElement) {
+  return render(<MemoryRouter initialEntries={['/dashboard']}><QuickSearch />{extra}<Where /></MemoryRouter>);
+}
+const input = () => screen.getByRole('combobox', { name: /Search shops, customers, bookings and payments/ });
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  h.post.mockReset().mockImplementation(async () => reply(RESULTS));
+  h.get.mockReset();
+  takeOpen('bookings'); takeOpen('orders'); takeOpen('customers'); takeOpen('payments'); takeOpen('businesses');
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+async function typeAndWait(text: string) {
+  fireEvent.change(input(), { target: { value: text } });
+  await act(async () => { vi.advanceTimersByTime(260); });
+}
+
+describe('F7: the search box', () => {
+  it('"/" focuses it, but not while typing in another field', () => {
+    render(<MemoryRouter><QuickSearch /><input aria-label="other" /></MemoryRouter>);
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement).toBe(input());
+    const other = screen.getByLabelText('other');
+    other.focus();
+    fireEvent.keyDown(other, { key: '/' });
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('keeps the text to 64 characters', () => {
+    renderSearch();
+    expect(input()).toHaveAttribute('maxLength', '64');
+  });
+});
+
+describe('S4: when it asks the server', () => {
+  it('does not search under 2 characters', async () => {
+    renderSearch();
+    await typeAndWait('a');
+    expect(h.post).not.toHaveBeenCalled();
+  });
+
+  it('waits for a pause, sends one POST with the last text, and cancels the earlier request', async () => {
+    renderSearch();
+    fireEvent.change(input(), { target: { value: 'Ad' } });
+    await act(async () => { vi.advanceTimersByTime(100); });
+    fireEvent.change(input(), { target: { value: 'Ada' } });
+    await act(async () => { vi.advanceTimersByTime(260); });
+    expect(h.post).toHaveBeenCalledTimes(1);
+    expect(h.post.mock.calls[0][0]).toBe('/api/admin/search');
+    expect(h.post.mock.calls[0][1]).toEqual({ q: 'Ada' });
+    expect(h.post.mock.calls[0][2]).toBe('POST');
+    const firstSignal = h.post.mock.calls[0][3] as AbortSignal;
+    fireEvent.change(input(), { target: { value: 'Adaeze' } });
+    expect(firstSignal.aborted).toBe(true);
+  });
+});
+
+describe('F8/F9: results', () => {
+  it('shows only the groups the server returned, with their results', async () => {
+    renderSearch();
+    await typeAndWait('Ada');
+    const list = await screen.findByRole('listbox', { name: 'Search results' });
+    expect(within(list).getByRole('group', { name: 'Customers' })).toBeTruthy();
+    expect(within(list).getByRole('group', { name: 'Bookings & orders' })).toBeTruthy();
+    expect(within(list).queryByRole('group', { name: 'Payments' })).toBeNull();
+    expect(within(list).getAllByRole('option').map(o => o.textContent)).toEqual([
+      'Ada Obiada@example.invalid · •••• 5678', 'WA-BK-9994Booking · Ayodeji · confirmed', 'WA-OR-1Order · Shop · paid',
+    ]);
+  });
+
+  it('a role with no search groups is told so, not shown "No matches"', async () => {
+    h.post.mockImplementation(async () => reply({ groups: [], results: {} }));
+    renderSearch();
+    await typeAndWait('pi_123');
+    expect(await screen.findByText("Search isn't available for your role yet.")).toBeTruthy();
+  });
+
+  it('a failed search says so', async () => {
+    h.post.mockImplementation(async () => reply({ error: 'x' }, 503));
+    renderSearch();
+    await typeAndWait('Ada');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Search is unavailable');
+  });
+});
+
+describe('F10: picking a result opens the record on its page', () => {
+  it('arrow keys and Enter pick; the page address carries no search text or id', async () => {
+    renderSearch();
+    await typeAndWait('Ada');
+    await screen.findByRole('listbox', { name: 'Search results' });
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    expect(input()).toHaveAttribute('aria-activedescendant');
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(screen.getByTestId('where').textContent).toBe('/bookings');
+    expect(takeOpen('bookings')).toEqual({ page: 'bookings', id: '11111111-1111-4111-8111-111111111111', kind: 'booking' });
+    expect((input() as HTMLInputElement).value).toBe('');
+  });
+
+  it('clicking an order goes to Orders with that order waiting', async () => {
+    renderSearch();
+    await typeAndWait('WA-OR');
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /WA-OR-1/ }));
+    expect(screen.getByTestId('where').textContent).toBe('/orders');
+    expect(takeOpen('orders')).toEqual({ page: 'orders', id: '33333333-3333-4333-8333-333333333333' });
+  });
+
+  it('useSearchOpen hands a pick over once the page is ready, and again for a new pick while on screen', () => {
+    const seen: string[] = [];
+    function Probe({ ready }: { ready: boolean }) { useSearchOpen('customers', ready, o => seen.push(o.id)); return null; }
+    requestOpen({ page: 'customers', id: 'first' });
+    const { rerender } = render(<Probe ready={false} />);
+    expect(seen).toEqual([]);
+    rerender(<Probe ready />);
+    expect(seen).toEqual(['first']);
+    act(() => { requestOpen({ page: 'customers', id: 'second' }); });
+    expect(seen).toEqual(['first', 'second']);
+    act(() => { requestOpen({ page: 'orders', id: 'other-page' }); });
+    expect(seen).toEqual(['first', 'second']);
+  });
+});
+
+describe('F10 on the pages', () => {
+  const BOOKING = '11111111-1111-4111-8111-111111111111';
+  const OLD = '99999999-9999-4999-8999-999999999999';
+  const row = (id: string, ref: string) => ({ id, kind: 'booking', business_id: 'b', business_name: 'Ayodeji', business_category: 'salon', currency: 'GBP', user_id: null, service_id: null, service_name: null, customer_name: null, customer_email: null, date: '2026-11-20', time: '10:00', party_size: 1, status: 'confirmed', flow_type: 'appointment', total_amount: 10, deposit_amount: 2, deposit_status: 'paid', guest_name: 'Ayo', guest_phone: null, staff_name: null, reference_code: ref, channel: 'whatsapp', notes: null, special_requests: null, created_at: '2026-11-15T17:36:00Z', updated_at: null });
+  beforeEach(() => {
+    h.post.mockImplementation(async (url: string) => url === '/api/admin/paid-summaries' ? reply({ data: { bookings: {}, reservations: {}, orders: {} } }) : reply(RESULTS));
+  });
+
+  it('Bookings opens a picked booking that is in the list', async () => {
+    h.get.mockImplementation(async () => reply({ data: { bookings: [row(BOOKING, 'WA-BK-9994')], stays: [] }, truncated: { bookings: false, stays: false } }));
+    requestOpen({ page: 'bookings', id: BOOKING, kind: 'booking' });
+    render(<MemoryRouter><Bookings /></MemoryRouter>);
+    expect(await screen.findByText('Booking Details')).toBeTruthy();
+    expect(screen.getAllByText('WA-BK-9994').length).toBeGreaterThan(0);
+  });
+
+  it('Bookings loads a picked booking older than the list by its id', async () => {
+    h.get.mockImplementation(async (url: string) => url.startsWith('/api/admin/bookings?id=')
+      ? reply({ data: { bookings: [row(OLD, 'WA-BK-OLD')], stays: [] }, truncated: { bookings: false, stays: false } })
+      : reply({ data: { bookings: [row(BOOKING, 'WA-BK-9994')], stays: [] }, truncated: { bookings: false, stays: false } }));
+    requestOpen({ page: 'bookings', id: OLD, kind: 'booking' });
+    render(<MemoryRouter><Bookings /></MemoryRouter>);
+    expect(await screen.findByText('Booking Details')).toBeTruthy();
+    expect(h.get).toHaveBeenCalledWith(`/api/admin/bookings?id=${OLD}&kind=booking`);
+    expect(screen.getAllByText('WA-BK-OLD').length).toBeGreaterThan(0);
+  });
+
+  it('Orders opens a picked order and loads its details by id', async () => {
+    const ORDER = '33333333-3333-4333-8333-333333333333';
+    h.get.mockImplementation(async (url: string) => url.startsWith('/api/admin/orders?orderId=')
+      ? reply({ data: { id: ORDER, business_id: 'b', user_id: 'u', business_name: 'Shop', customer_name: 'Cus', status: 'paid', total_amount: 50, currency: 'NGN', items_count: 0, created_at: '2026-11-11T12:00:00Z', items: [] } })
+      : reply({ data: [], truncated: false }));
+    requestOpen({ page: 'orders', id: ORDER });
+    render(<MemoryRouter><Routes><Route path="*" element={<Orders />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('Order Details')).toBeTruthy();
+    await waitFor(() => expect(h.get).toHaveBeenCalledWith(`/api/admin/orders?orderId=${ORDER}`));
+  });
+});

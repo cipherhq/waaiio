@@ -1,0 +1,46 @@
+## 2026-12-04 — Admin quick search in the top bar (admin redesign step 4, PR-3)
+
+- **What changed:** a search box in the admin top bar on every page. Press "/" to jump to it.
+  - It finds shops, customers, bookings and orders (by reference) and payments. Results are grouped, up to 5 per group, and open with the mouse or the keyboard (arrows and Enter).
+  - Picking a result opens that record's detail panel on its page, at the page's existing address. The record is handed over in memory, never through the address bar.
+  - A booking older than the Bookings list (newest 999) is loaded by id.
+  - Files:
+    - `admin/src/components/QuickSearch.tsx`, `admin/src/lib/searchHandoff.ts`, `admin/src/hooks/useSearchOpen.ts`;
+    - the Accounts, Customers, Bookings, Orders and Payments pages, which now open a picked record;
+    - `admin/src/components/AdminLayout.tsx`, which shows the box;
+    - `admin/src/lib/adminApi.ts`, where `adminApiFetch` takes an optional abort signal.
+- **Server:**
+  - New read-only `POST /api/admin/search` (`app/api/admin/search/route.ts`, `lib/admin-search.ts`).
+  - The server decides which groups each role may search:
+    - full admins: all four;
+    - support and operations: customers, and bookings & orders;
+    - shops follow for support and operations with the Accounts rows in step 5, and payments with the Payments page in step 6;
+    - finance gets nothing yet; its payment search comes with step 6, and never matches phone numbers.
+  - The search text travels only in the POST body and is never logged.
+  - Matching:
+    - `%`, `_` and `\` are escaped, and `*` is removed;
+    - every query uses `.eq`, `.like`, `.ilike` or `.in` with fixed field lists and at most 5 rows; there are no hand-built `.or()` strings;
+    - name matches are prefix-only, except the indexed business name;
+    - phone numbers are matched in their stored forms (`+CC…`, `CC…`, local `0…`) and returned only as their last 4 digits;
+    - payments are matched by exact provider reference or through matched bookings and orders.
+  - `GET /api/admin/bookings` adds `?id=<uuid>&kind=booking|stay` for one record, with the same roles and fields as the list.
+- **Not changed:** no migration, RLS or permission change, and no writes or money actions.
+- **Not in this step:** "See all" and the text search boxes on the Payments, Bookings and Orders pages (F10 second half). They follow in a small next PR.
+- **Tests:**
+  - `lib/__tests__/admin-search-route.test.ts` (29) covers:
+    - the role matrix, enforced on the server even when the body asks for other groups;
+    - aal1, invalid and absent sessions refused;
+    - input limits and escaping (`50%` matches literally);
+    - no `.or()` and no writes;
+    - the 5-result cap;
+    - each group's matching, including phone forms in both directions and the Customers page key;
+    - phone tails only, fixed fields, and no search text in logs.
+  - `lib/__tests__/admin-staff-read-service.test.ts` (+6): bookings by id, bad ids refused, and the same roles.
+  - `admin/src/__tests__/quick-search.test.tsx` (13) covers:
+    - "/" focus, 64-character cap, 2-character minimum, the pause before searching, and aborting the earlier request;
+    - groups shown only as returned, and the no-groups and error messages;
+    - keyboard picking, with no text or id in the address;
+    - the hand-over hook;
+    - Bookings opening a listed or older booking, and Orders loading by id.
+  - `admin-cors-routes.test.ts`: the search route is added.
+- **Could break:** the admin now needs the main app's `/api/admin/search` route; until the main app is deployed with it, the box shows "Search is unavailable".

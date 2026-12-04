@@ -33,7 +33,7 @@ export function getAdminApiBase(
  * Fails visibly if not authenticated or API base is missing.
  * Sends POST unless another JSON-body method (e.g. PATCH) is given.
  */
-export async function adminApiFetch(path: string, body: Record<string, unknown>, method = 'POST'): Promise<Response> {
+export async function adminApiFetch(path: string, body: Record<string, unknown>, method = 'POST', signal?: AbortSignal): Promise<Response> {
   const base = getAdminApiBase();
   const { data: session } = await supabase.auth.getSession();
   const token = session?.session?.access_token;
@@ -42,6 +42,7 @@ export async function adminApiFetch(path: string, body: Record<string, unknown>,
     method,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
+    signal,
   });
 }
 
