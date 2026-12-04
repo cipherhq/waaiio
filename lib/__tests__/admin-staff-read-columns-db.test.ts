@@ -3,6 +3,8 @@
  * lists. A misspelt or dropped column would make PostgREST fail the whole read
  * (the page would show "Couldn't load"), so this proves, on the fully migrated
  * disposable PostgreSQL, that every listed column exists in its final state.
+ * CI: the full-replay step "Admin staff read routes: fixed field lists exist"
+ * (database from waaiio_release_oracle, every migration applied).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
