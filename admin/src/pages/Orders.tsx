@@ -7,6 +7,8 @@ import { CustomerLinkActions } from '@/components/CustomerLinkActions';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
+import { usePaidSummaries } from '@/hooks/usePaidSummaries';
+import { DueCell, PaidCell, PaidTag, PaymentBreakdown, viewFor } from '@/components/PaidAmounts';
 
 interface Order {
   id: string;
@@ -119,6 +121,8 @@ export default function Orders() {
     date: o => sortTime(o.created_at),
   }, { onSortChange: () => setPage(1) });
   const pageItems = sorted.slice((page - 1) * perPage, page * perPage);
+  // Paid amounts for the rows on screen only (S5), from the read-only server route.
+  const paidState = usePaidSummaries({ orders: pageItems.map(o => o.id) }, reload);
 
   if (loading) {
     return (
@@ -199,12 +203,15 @@ export default function Orders() {
                 <SortableTh {...sortProps('customer')} className="px-4 py-3 text-left font-medium text-gray-500">Customer</SortableTh>
                 <SortableTh {...sortProps('items')} className="px-4 py-3 text-right font-medium text-gray-500">Items</SortableTh>
                 <SortableTh {...sortProps('total')} className="px-4 py-3 text-right font-medium text-gray-500">Total</SortableTh>
+                <th className="px-4 py-3 text-right font-medium text-gray-500">Paid</th>
+                <th className="px-4 py-3 text-right font-medium text-gray-500">Still to pay</th>
+                <th className="px-4 py-3 text-left font-medium text-gray-500">Payment</th>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
                 <SortableTh {...sortProps('date')} className="px-4 py-3 text-left font-medium text-gray-500">Date</SortableTh>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {pageItems.map(o => (
+              {pageItems.map(o => { const st = paidState('orders', o.id); const view = viewFor(st, o.total_amount, o.currency, o.status); return (
                 <tr
                   key={o.id}
                   onClick={() => setSelected(o)}
@@ -217,12 +224,15 @@ export default function Orders() {
                   <td className="px-4 py-3 text-right font-medium text-gray-900">
                     {money(o.total_amount, o.currency)}
                   </td>
+                  <td className="px-4 py-3 text-right text-gray-900"><PaidCell state={st} view={view} /></td>
+                  <td className="px-4 py-3 text-right"><DueCell state={st} view={view} currency={o.currency} /></td>
+                  <td className="px-4 py-3"><PaidTag state={st} view={view} /></td>
                   <td className="px-4 py-3">
                     <StatusBadge status={o.status} />
                   </td>
                   <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{fmtDate(o.created_at)}</td>
                 </tr>
-              ))}
+              ); })}
             </tbody>
           </table>
         )}
@@ -313,6 +323,8 @@ export default function Orders() {
                 <DetailRow label="Currency" value={selected.currency || 'Unavailable'} />
               </div>
             </div>
+
+            <PaymentBreakdown state={paidState('orders', selected.id)} total={selected.total_amount} currency={selected.currency} status={selected.status} />
 
             {(selected.delivery_address || selected.delivery_phone) && (
               <div className="mt-4 rounded-lg bg-gray-50 p-4">

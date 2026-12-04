@@ -9,6 +9,8 @@ import { StepUpDialog } from '@/components/StepUpDialog';
 import { useAdminSession } from '@/components/AdminLayout';
 import { useStepUp } from '@/hooks/useStepUp';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
+import { usePaidSummaries } from '@/hooks/usePaidSummaries';
+import { PaidCell, viewFor } from '@/components/PaidAmounts';
 import { maskPhone } from '@/lib/formatters';
 import { SummaryCard } from '@/components/SummaryCard';
 import { fmtDate, fmtDateTime, fmtRelative, fmtCurrency } from '@/lib/formatters';
@@ -364,7 +366,7 @@ export default function Customers() {
             business_name: bizMap.get(b.business_id)?.name || 'Unknown',
             service_name: (b.service_id && serviceMap.get(b.service_id)) || null,
             status: b.status,
-            amount: b.total_amount || b.deposit_amount || 0,
+            amount: b.total_amount || 0,
             currency: currencyFor(bizMap.get(b.business_id)?.country_code),
             date: b.date || b.created_at,
             reference: b.reference_code || null,
@@ -411,6 +413,12 @@ export default function Customers() {
 
     loadTransactions();
   }, [selected]);
+
+  // F20: Paid next to Total for this customer's bookings and orders (read-only server route).
+  const paidState = usePaidSummaries({
+    bookings: transactions.filter(t => t.type === 'booking').map(t => t.id),
+    orders: transactions.filter(t => t.type === 'order').map(t => t.id),
+  });
 
   /** Blocked emails that belong to this customer: linked to their number, or their own email. */
   function blockedEmailsFor(phone: string | null, email: string | null): EmailBlock[] {
@@ -980,8 +988,12 @@ export default function Customers() {
                       </div>
                       <div className="ml-3 text-right shrink-0">
                         <p className="font-medium text-gray-900">
-                          {tx.amount > 0 ? fmtCurrency(tx.amount, tx.currency) : '—'}
+                          {tx.type === 'payment' ? '' : 'Total '}{tx.amount > 0 ? fmtCurrency(tx.amount, tx.currency) : '—'}
                         </p>
+                        {tx.type !== 'payment' && (() => {
+                          const st = paidState(tx.type === 'booking' ? 'bookings' : 'orders', tx.id);
+                          return <p className="text-xs text-gray-600">Paid <PaidCell state={st} view={viewFor(st, tx.amount, tx.currency, tx.status)} /></p>;
+                        })()}
                         <StatusBadge status={tx.status} />
                       </div>
                     </div>

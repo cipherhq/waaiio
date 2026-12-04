@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { supabase, adminDb } from '@/lib/supabase';
+import { adminApiGet } from '@/lib/adminApi';
+import { usePaidSummaries } from '@/hooks/usePaidSummaries';
+import { DueCell, PaidCell, PaidTag, PaymentBreakdown, money, viewFor } from '@/components/PaidAmounts';
 import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
 import { CustomerLinkActions } from '@/components/CustomerLinkActions';
-import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
+import { fmtDate, fmtDateTime } from '@/lib/formatters';
 
 interface Booking {
   id: string;
@@ -33,7 +35,8 @@ interface Booking {
   // enriched
   business_name?: string;
   service_name?: string;
-  currency?: string;
+  /** The shop country's currency; null when unknown (never guessed). */
+  currency?: string | null;
   /** A property stay from the reservations table (no customer confirmation page yet). */
   _isStay?: boolean;
 }
@@ -59,88 +62,46 @@ export default function Bookings() {
   const perPage = 20;
   const loadingRef = useRef(false);
 
+  const [error, setError] = useState('');
+  const [truncated, setTruncated] = useState(false);
+  const [reloads, setReloads] = useState(0);
+
   async function loadBookings() {
     if (loadingRef.current) return;
     loadingRef.current = true;
-    setLoading(true);
 
     try {
-      // Load bookings + reservations
-      const [bookingsRes, reservationsRes] = await Promise.all([
-        adminDb.from('bookings').select('*').order('created_at', { ascending: false }),
-        adminDb.from('reservations').select('*').order('created_at', { ascending: false }),
-      ]);
-
-      // Map reservations to booking-like structure
-      const mappedReservations = (reservationsRes.data || []).map(r => ({
+      // Read-only server route (admin redesign S12d): the same rows for every
+      // role allowed to open this page, not only full admins.
+      const response = await adminApiGet('/api/admin/bookings');
+      const body = await response.json().catch(() => null);
+      if (!response.ok || !body?.data) throw new Error(body?.error || 'Unable to load bookings.');
+      type Row = Booking & { kind: 'booking' | 'stay'; business_category: string | null; customer_name: string | null; check_in?: string; check_out?: string | null; nights?: number | null; guests?: number | null };
+      const stays = (body.data.stays as Row[]).map(r => ({
         ...r,
-        date: r.check_in,
+        date: r.check_in || '',
         time: r.check_out ? `${r.nights || '?'} nights` : '',
         party_size: r.guests || 1,
         flow_type: 'reservation',
         _isStay: true,
         staff_name: null,
+        service_id: null,
         reference_code: r.reference_code || '',
       }));
-
-      const rows = [...(bookingsRes.data || []), ...mappedReservations]
+      const rows = [...(body.data.bookings as Row[]), ...stays]
+        .filter(r => !GIVING_CATEGORIES.includes(r.business_category || ''))
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-      // Load business names + categories to filter out giving orgs
-      const bizIds = [...new Set(rows.map(b => b.business_id).filter(Boolean))];
-      const { data: bizData } = bizIds.length > 0
-        ? await adminDb.from('businesses').select('id, name, category, country_code').in('id', bizIds)
-        : { data: [] };
-
-      // Build business → currency map
-      const COUNTRY_TO_CUR: Record<string, string> = { US: 'USD', CA: 'CAD', GB: 'GBP', NG: 'NGN', GH: 'GHS' };
-      const bizCurrencyMap = new Map((bizData || []).map(b => [b.id, COUNTRY_TO_CUR[b.country_code] || 'NGN']));
-
-      // Exclude giving-category businesses
-      const givingBizIds = new Set(
-        (bizData || []).filter(b => GIVING_CATEGORIES.includes(b.category)).map(b => b.id)
-      );
-
-      const bizMap = new Map((bizData || []).map(b => [b.id, b.name]));
       setBusinesses(
-        (bizData || [])
-          .filter(b => !GIVING_CATEGORIES.includes(b.category))
-          .map(b => ({ id: b.id, name: b.name }))
-          .sort((a, b) => a.name.localeCompare(b.name))
+        [...new Map(rows.map(r => [r.business_id, { id: r.business_id, name: r.business_name || 'Unknown' }])).values()]
+          .sort((a, b) => a.name.localeCompare(b.name)),
       );
-
-      // Load customer profiles
-      const customerIds = [...new Set(rows.map(b => b.user_id).filter(Boolean))];
-      const { data: profileData } = customerIds.length > 0
-        ? await adminDb.from('profiles').select('id, first_name, last_name, email').in('id', customerIds)
-        : { data: [] };
-
-      const profileMap = new Map(
-        (profileData || []).map(p => [p.id, { name: [p.first_name, p.last_name].filter(Boolean).join(' ') || '—', email: p.email || '—' }])
-      );
-
-      // Load service names
-      const serviceIds = [...new Set(rows.map(b => b.service_id).filter(Boolean))];
-      const { data: serviceData } = serviceIds.length > 0
-        ? await adminDb.from('services').select('id, name').in('id', serviceIds)
-        : { data: [] };
-
-      const serviceMap = new Map((serviceData || []).map(s => [s.id, s.name]));
-
-      // Filter out giving-category bookings, then enrich
-      const enriched: Booking[] = rows
-        .filter(b => !givingBizIds.has(b.business_id))
-        .map(b => ({
-          ...b,
-          business_name: bizMap.get(b.business_id) || 'Unknown',
-          guest_name: b.guest_name || profileMap.get(b.user_id)?.name || '—',
-          service_name: b.service_id ? serviceMap.get(b.service_id) || '—' : '—',
-          currency: bizCurrencyMap.get(b.business_id) || 'NGN',
-        }));
-
-      setBookings(enriched);
-    } catch (error) {
-      console.warn('Failed to load bookings:', error);
+      setBookings(rows.map(r => ({ ...r, guest_name: r.guest_name || r.customer_name || '—', service_name: r.service_name || '—' })));
+      setTruncated(body.truncated?.bookings === true || body.truncated?.stays === true);
+      setError('');
+      setReloads(n => n + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load bookings.');
     } finally {
       setLoading(false);
       loadingRef.current = false;
@@ -178,6 +139,12 @@ export default function Bookings() {
     amount: b => (b.total_amount != null ? Number(b.total_amount) : null),
   }, { onSortChange: () => setPage(1) });
   const pageItems = sorted.slice((page - 1) * perPage, page * perPage);
+  // Paid amounts for the rows on screen only (S5), refreshed with the list.
+  const paidState = usePaidSummaries({
+    bookings: pageItems.filter(b => !b._isStay).map(b => b.id),
+    reservations: pageItems.filter(b => b._isStay).map(b => b.id),
+  }, reloads);
+  const stateOf = (b: Booking) => paidState(b._isStay ? 'reservations' : 'bookings', b.id);
 
   if (loading) {
     return (
@@ -240,9 +207,19 @@ export default function Bookings() {
         )}
       </div>
 
+      {error && (
+        <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}{' '}
+          <button onClick={() => { setLoading(true); void loadBookings(); }} className="font-medium underline">Retry loading bookings</button>
+        </div>
+      )}
+      {truncated && (
+        <p className="mt-4 text-sm text-amber-700">Showing the latest 999 bookings and 999 stays; older ones are not listed here.</p>
+      )}
+
       {/* Table */}
       <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200 bg-white">
-        {pageItems.length === 0 ? (
+        {error && bookings.length === 0 ? null : pageItems.length === 0 ? (
           <div className="py-16 text-center text-sm text-gray-500">No bookings found</div>
         ) : (
           <table className="w-full text-sm">
@@ -254,11 +231,14 @@ export default function Bookings() {
                 <SortableTh {...sortProps('service')} className="px-4 py-3 text-left font-medium text-gray-500">Service</SortableTh>
                 <SortableTh {...sortProps('date')} className="px-4 py-3 text-left font-medium text-gray-500">Date</SortableTh>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
-                <SortableTh {...sortProps('amount')} className="px-4 py-3 text-right font-medium text-gray-500">Amount</SortableTh>
+                <SortableTh {...sortProps('amount')} className="px-4 py-3 text-right font-medium text-gray-500">Total</SortableTh>
+                <th className="px-4 py-3 text-right font-medium text-gray-500">Paid</th>
+                <th className="px-4 py-3 text-right font-medium text-gray-500">Still to pay</th>
+                <th className="px-4 py-3 text-left font-medium text-gray-500">Payment</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {pageItems.map(b => (
+              {pageItems.map(b => { const st = stateOf(b); const view = viewFor(st, b.total_amount, b.currency ?? null, b.status); return (
                 <tr
                   key={b.id}
                   onClick={() => setSelected(b)}
@@ -275,10 +255,13 @@ export default function Bookings() {
                     <StatusBadge status={b.status} />
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900">
-                    {b.total_amount != null ? fmtCurrency(b.total_amount, b.currency || 'NGN') : '—'}
+                    {b.total_amount != null ? money(Number(b.total_amount), b.currency ?? null) : '—'}
                   </td>
+                  <td className="px-4 py-3 text-right text-gray-900"><PaidCell state={st} view={view} /></td>
+                  <td className="px-4 py-3 text-right"><DueCell state={st} view={view} currency={b.currency ?? null} /></td>
+                  <td className="px-4 py-3"><PaidTag state={st} view={view} /></td>
                 </tr>
-              ))}
+              ); })}
             </tbody>
           </table>
         )}
@@ -329,14 +312,16 @@ export default function Bookings() {
               </div>
             </div>
 
+            <PaymentBreakdown
+              state={stateOf(selected)}
+              total={selected.total_amount}
+              currency={selected.currency ?? null}
+              status={selected.status}
+              depositAmount={selected.deposit_amount}
+            />
             <div className="mt-4 rounded-lg bg-gray-50 p-4">
-              <p className="text-xs font-semibold uppercase text-gray-500 mb-2">Payment</p>
+              <p className="text-xs font-semibold uppercase text-gray-500 mb-2">Booking channel</p>
               <div className="space-y-2">
-                <DetailRow
-                  label="Amount"
-                  value={selected.total_amount != null && selected.total_amount > 0 ? fmtCurrency(selected.total_amount, selected.currency || 'NGN') : '—'}
-                />
-                <DetailRow label="Deposit Status" value={selected.deposit_status || '—'} />
                 <DetailRow label="Channel" value={selected.channel || '—'} />
                 <DetailRow label="Reference" value={selected.reference_code || '—'} />
               </div>
