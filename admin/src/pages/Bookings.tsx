@@ -3,6 +3,7 @@ import { adminApiGet } from '@/lib/adminApi';
 import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
 import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
+import { BookingSummaryCards } from '@/components/BookingSummaryCards';
 import { usePaidSummaries } from '@/hooks/usePaidSummaries';
 import { DueCell, PaidCell, PaidTag, PaymentBreakdown, money, viewFor } from '@/components/PaidAmounts';
 import { Pagination } from '@/components/Pagination';
@@ -196,6 +197,9 @@ export default function Bookings() {
       <h1 className="text-2xl font-bold text-gray-900">Bookings <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>
       <p className="mt-1 text-sm text-gray-500">Manage all customer bookings across accounts</p>
       {searchMiss && <SearchMissNotice what="booking" onClose={() => setSearchMiss(false)} />}
+
+      {/* F11: the bookings on this page, per currency, from the same Paid/Due as the rows */}
+      <BookingSummaryCards rows={pageItems.map(b => ({ total: b.total_amount, currency: b.currency ?? null, status: b.status, state: stateOf(b) }))} />
 
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">

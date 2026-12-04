@@ -18,6 +18,7 @@ import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { Building2, CheckCircle, Clock, Ban, Search, FlaskConical, Shield } from 'lucide-react';
 import { getCurrencyCode, type CountryCode } from '@/lib/verification';
 import { formatByCurrency, sumByCurrency, type ByCurrency } from '@/lib/moneyByCurrency';
+import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { logAudit } from '@/lib/auditLog';
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type SubscriptionTier } from '@shared/capabilities';
@@ -853,6 +854,9 @@ export default function Businesses() {
   const homeCurrency = getCurrencyCode((selected?.country_code || 'NG') as CountryCode);
   const moneyLines = (sums: ByCurrency) => formatByCurrency(sums, homeCurrency).map((line, i) => <span key={i} className="block">{line}</span>);
 
+  // F11: the list was cut (staff route flag, or a 1,000-row browser read).
+  const listCapped = staffTruncated || businesses.length >= API_ROW_CAP;
+
   const hasFilters = search || categoryFilter !== 'all' || statusFilter !== 'all' || tierFilter !== 'all';
 
   // Quick search (F10): open the picked shop once the list is loaded.
@@ -898,10 +902,10 @@ export default function Businesses() {
 
       {/* Summary Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Registered" value={total} icon={Building2} color="blue" />
-        <SummaryCard label="Active" value={active} icon={CheckCircle} color="green" />
-        <SummaryCard label="Pending" value={pending} icon={Clock} color="yellow" />
-        <SummaryCard label="Demo Accounts" value={demoBusinesses.length} icon={FlaskConical} color="gray" />
+        <SummaryCard label={ofLoadedRows('Registered', listCapped)} value={total} icon={Building2} color="blue" />
+        <SummaryCard label={ofLoadedRows('Active', listCapped)} value={active} icon={CheckCircle} color="green" />
+        <SummaryCard label={ofLoadedRows('Pending', listCapped)} value={pending} icon={Clock} color="yellow" />
+        <SummaryCard label={ofLoadedRows('Demo Accounts', listCapped)} value={demoBusinesses.length} icon={FlaskConical} color="gray" />
       </div>
 
       {/* Filters */}

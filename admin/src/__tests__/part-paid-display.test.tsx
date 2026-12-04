@@ -206,8 +206,8 @@ describe('Bookings page (F15–F21, F29)', () => {
     expect(screen.getByText(/^Deposit · /)).toBeInTheDocument();
     // The table header and the panel both say "Total".
     expect(screen.getAllByText('Total')).toHaveLength(2);
-    // The table header and the panel both say "Still to pay".
-    expect(screen.getAllByText('Still to pay')).toHaveLength(2);
+    // The table header, the panel and the F11 "Still to pay · this page" card all say "Still to pay".
+    expect(screen.getAllByText('Still to pay')).toHaveLength(3);
     expect(screen.queryByText('Deposit Status')).not.toBeInTheDocument();
   });
 
