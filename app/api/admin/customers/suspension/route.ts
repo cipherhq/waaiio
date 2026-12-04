@@ -9,7 +9,7 @@ import { normalizeBlockEmail } from '@/lib/customer-block';
 /**
  * Platform-wide customer suspension (#1103), extended to emails (#1166).
  *
- * GET  — blocked numbers and blocked emails (admin, support).
+ * GET  — blocked numbers and blocked emails (admin, support, operations; read only).
  * POST — block or unblock (admin, with step-up):
  *   - with `emails` (an array, possibly empty): a phone and/or emails in one
  *     change, written with their audit rows by svc_set_customer_block (M559).
@@ -32,7 +32,7 @@ export async function OPTIONS(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   const cors = adminCorsHeaders(request.headers.get('origin'), METHODS);
-  const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'support'] });
+  const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'support', 'operations'] });
   if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 403, headers: cors });
 
   const db = createServiceClient();

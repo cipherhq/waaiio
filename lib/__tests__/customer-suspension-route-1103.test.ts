@@ -153,14 +153,14 @@ describe('POST suspend/unsuspend', () => {
 });
 
 describe('GET suspended numbers', () => {
-  it.each(['admin', 'support'])('%s can list them', async role => {
+  it.each(['admin', 'support', 'operations'])('%s can list them', async role => {
     f.role = role;
     const res = await GET(req('GET'));
     expect(res.status).toBe(200);
     expect((await res.json()).suspensions).toEqual([expect.objectContaining({ phone: '2348000000000', reason: 'spam', suspended_at: '2026-11-17T00:00:00Z' })]);
   });
 
-  it.each(['finance', 'operations', 'customer'])('%s cannot', async role => {
+  it.each(['finance', 'customer'])('%s cannot', async role => {
     f.role = role;
     expect((await GET(req('GET'))).status).toBe(403);
   });

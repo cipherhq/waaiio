@@ -255,7 +255,7 @@ describe('POST without emails: the #1103 phone-only change is unchanged', () => 
 });
 
 describe('GET (F5)', () => {
-  it.each(['admin', 'support'])('%s gets blocked numbers and blocked emails', async role => {
+  it.each(['admin', 'support', 'operations'])('%s gets blocked numbers and blocked emails', async role => {
     f.role = role;
     const res = await GET(req('GET'));
     expect(res.status).toBe(200);
@@ -264,7 +264,7 @@ describe('GET (F5)', () => {
     expect(body.emailBlocks).toEqual([expect.objectContaining({ email: 'solo@example.com', phone: null, reason: 'fraud', blocked_at: '2026-11-18T00:00:00Z' })]);
   });
 
-  it.each(['finance', 'operations', 'customer'])('%s cannot', async role => {
+  it.each(['finance', 'customer'])('%s cannot', async role => {
     f.role = role;
     expect((await GET(req('GET'))).status).toBe(403);
   });
