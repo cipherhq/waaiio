@@ -47,7 +47,7 @@ vi.mock('@/hooks/useStepUp', () => ({
 vi.mock('@/components/StepUpDialog', () => ({ StepUpDialog: () => null }));
 vi.mock('@/components/CustomerLinkActions', () => ({ CustomerLinkActions: () => null }));
 
-import { requestOpen } from '@/lib/searchHandoff';
+import { requestOpen, requestSeeAll, takeSeeAll } from '@/lib/searchHandoff';
 import Businesses from '@/pages/Businesses';
 import Payments from '@/pages/Payments';
 import Customers from '@/pages/WhatsAppCustomers';
@@ -64,6 +64,7 @@ const USER = '11111111-1111-4111-8111-111111111111';
 
 beforeEach(() => {
   f.byId = []; f.holdById = null;
+  for (const page of ['businesses', 'payments', 'customers'] as const) takeSeeAll(page);
   f.tables = {
     businesses: [business('shop-a', 'Alpha Shop')],
     payments: [{ id: 'pay-1', business_id: 'shop-a', amount: 10, refund_amount: 0, currency: 'NGN', gateway: 'paystack', gateway_reference: 'ref-1', status: 'success', payment_method: 'card', booking_id: null, order_id: null, created_at: '2026-11-01T00:00:00Z' }],
@@ -74,7 +75,9 @@ beforeEach(() => {
     if (url.endsWith('/api/admin/customers')) return Response.json({
       businesses: [{ id: 'shop-a', name: 'Alpha Shop', country_code: 'NG' }],
       profiles: [{ id: USER, first_name: 'Chi', last_name: 'Obi', email: 'chi@example.com', phone: null, canonical_phone: null }],
-      bookings: [{ id: 'bk-2', user_id: USER, business_id: 'shop-a', guest_name: 'Chi', guest_phone: null, guest_email: null, canonical_phone: null, status: 'confirmed', total_amount: 9000, deposit_amount: 0, created_at: '2026-11-09T10:00:00Z' }],
+      bookings: [
+        { id: 'bk-g', user_id: null, business_id: 'shop-a', guest_name: 'Guest Ada', guest_phone: '08012345678', guest_email: null, canonical_phone: '2348012345678', status: 'confirmed', total_amount: 100, deposit_amount: 0, created_at: '2026-11-10T10:00:00Z' },
+        { id: 'bk-2', user_id: USER, business_id: 'shop-a', guest_name: 'Chi', guest_phone: null, guest_email: null, canonical_phone: null, status: 'confirmed', total_amount: 9000, deposit_amount: 0, created_at: '2026-11-09T10:00:00Z' }],
       payments: [],
     });
     if (url.includes('/api/admin/customers/suspension')) return Response.json({ suspensions: [], emailBlocks: [], candidates: [] });
@@ -157,5 +160,53 @@ describe('Customers', () => {
     expect(await screen.findByText(/That customer isn't in the list shown here/)).toBeTruthy();
     await act(async () => { screen.getByRole('button', { name: 'Dismiss' }).click(); });
     expect(screen.queryByText(/isn't in the list shown here/)).toBeNull();
+  });
+});
+
+describe('"See all" lands in each page\'s own search box', () => {
+  it('Accounts: the text fills the box and also matches the bot code, as quick search does', async () => {
+    f.tables.businesses.push(business('shop-b', 'Beta Shop'));
+    requestSeeAll('businesses', 'shop-b');
+    renderPage(<Businesses />);
+    const box = await screen.findByPlaceholderText('Search by name, phone or bot code...');
+    expect(box).toHaveValue('shop-b');
+    expect(screen.getByText('Beta Shop')).toBeTruthy();
+    expect(screen.queryByText('Alpha Shop')).toBeNull();
+  });
+
+  it('Payments: the new box matches the reference shown and the shop', async () => {
+    f.tables.businesses.push(business('shop-b', 'Beta Shop'));
+    f.tables.payments.push({ ...f.tables.payments[0], id: 'pay-2', business_id: 'shop-b', gateway_reference: 'pi_BETA', created_at: '2026-11-02T00:00:00Z' });
+    requestSeeAll('payments', 'pi_beta');
+    renderPage(<Payments />);
+    const box = await screen.findByRole('searchbox', { name: 'Search by reference or shop...' });
+    expect(box).toHaveValue('pi_beta');
+    await waitFor(() => expect(screen.getByText('Beta Shop')).toBeTruthy());
+    expect(screen.queryByText('Alpha Shop')).toBeNull();
+  });
+
+  it('Customers: the text fills the existing box', async () => {
+    requestSeeAll('customers', 'chi@');
+    renderPage(<Customers />);
+    const box = await screen.findByPlaceholderText('Search by name, email, or phone...');
+    expect(box).toHaveValue('chi@');
+    expect(await screen.findByText('Chi Obi')).toBeTruthy();
+  });
+
+  it('a "See all" for another page is left for that page', async () => {
+    requestSeeAll('payments', 'kept');
+    renderPage(<Customers />);
+    const box = await screen.findByPlaceholderText('Search by name, email, or phone...');
+    expect(box).toHaveValue('');
+    expect(takeSeeAll('payments')).toBe('kept');
+  });
+});
+
+describe('phone numbers typed in another form', () => {
+  it('Customers: "+234 801 234 5678" finds the guest stored as 08012345678', async () => {
+    requestSeeAll('customers', '+234 801 234 5678');
+    renderPage(<Customers />);
+    expect(await screen.findByText('Guest Ada')).toBeTruthy();
+    expect(screen.queryByText('Chi Obi')).toBeNull();
   });
 });

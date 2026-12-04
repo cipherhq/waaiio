@@ -2,12 +2,24 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import { useLocation, useNavigate } from 'react-router';
 import { Search } from 'lucide-react';
 import { adminApiFetch } from '@/lib/adminApi';
-import { requestOpen, type SearchPage } from '@/lib/searchHandoff';
+import { requestOpen, requestSeeAll, type SearchPage } from '@/lib/searchHandoff';
 
 type Group = 'shops' | 'customers' | 'records' | 'payments';
 interface Result { group: Group; id: string; kind?: 'booking' | 'stay' | 'order'; title: string; detail: string | null }
 
 const GROUP_LABEL: Record<Group, string> = { shops: 'Shops', customers: 'Customers', records: 'Bookings & orders', payments: 'Payments' };
+/**
+ * "See all" opens a page with the text in that page's search box (F10). A link
+ * shows only when a result it covers was found; bookings and stays both live
+ * on the Bookings page, orders on the Orders page.
+ */
+const SEE_ALL: Array<{ label: string; path: string; page: SearchPage; covers: (r: Result) => boolean }> = [
+  { label: 'See all in Accounts', path: '/businesses', page: 'businesses', covers: r => r.group === 'shops' },
+  { label: 'See all in Customers', path: '/customers', page: 'customers', covers: r => r.group === 'customers' },
+  { label: 'See all in Bookings', path: '/bookings', page: 'bookings', covers: r => r.group === 'records' && r.kind !== 'order' },
+  { label: 'See all in Orders', path: '/orders', page: 'orders', covers: r => r.group === 'records' && r.kind === 'order' },
+  { label: 'See all in Payments', path: '/payments', page: 'payments', covers: r => r.group === 'payments' },
+];
 const DEBOUNCE_MS = 250;
 const MIN_CHARS = 2;
 const MAX_CHARS = 64;
@@ -101,6 +113,13 @@ export function QuickSearch() {
     navigate(to.path, { replace: location.pathname === to.path });
   }
 
+  function seeAll(link: { path: string; page: SearchPage }) {
+    requestSeeAll(link.page, text.trim());
+    setOpen(false);
+    setText('');
+    navigate(link.path, { replace: location.pathname === link.path });
+  }
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Escape') { setOpen(false); return; }
     if (!state.results.length) return;
@@ -119,6 +138,8 @@ export function QuickSearch() {
       ref={boxRef}
       // Close when keyboard focus leaves the search box and its results.
       onBlur={e => { if (!boxRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}
+      // Escape closes the results from anywhere inside, including the "See all" buttons.
+      onKeyDown={e => { if (e.key === 'Escape') { inputRef.current?.focus(); setOpen(false); } }}
     >
       <label htmlFor={`${listId}-input`} className="sr-only">Search shops, customers, bookings and payments</label>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
@@ -177,6 +198,15 @@ export function QuickSearch() {
               );
             })}
           </ul>
+          {state.status === 'ready' && state.results.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 border-t border-gray-100 px-3 pb-1 pt-2 dark:border-gray-700">
+              {SEE_ALL.filter(link => state.results.some(link.covers)).map(link => (
+                <button key={link.page} type="button" onClick={() => seeAll(link)} className="text-xs font-medium text-brand hover:underline dark:text-indigo-300">
+                  {link.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

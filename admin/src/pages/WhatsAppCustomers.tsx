@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { matchesPhone } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { supabase, adminDb } from '@/lib/supabase';
 import { Pagination } from '@/components/Pagination';
@@ -116,6 +117,7 @@ export default function Customers() {
   const [search, setSearch] = useState('');
   const [businessFilter, setBusinessFilter] = useState('all');
   const [page, setPage] = useState(1);
+  useSeeAllText('customers', text => { setSearch(text); setPage(1); });
   const perPage = 20;
 
   // Detail state
@@ -581,7 +583,9 @@ export default function Customers() {
       if (
         !c.name.toLowerCase().includes(q) &&
         !c.email.toLowerCase().includes(q) &&
-        !c.phone.includes(q)
+        !c.phone.includes(q) &&
+        // A number typed in another form (+234… vs 080…), as quick search matches it.
+        !matchesPhone(q, c.phone)
       ) return false;
     }
     if (businessFilter !== 'all') {

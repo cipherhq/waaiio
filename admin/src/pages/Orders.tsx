@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { adminApiGet } from '@/lib/adminApi';
 import { Pagination } from '@/components/Pagination';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -25,6 +26,7 @@ interface Order {
   notes: string | null;
   created_at: string;
   updated_at: string | null;
+  reference_code?: string | null;
   // enriched
   business_name?: string;
   customer_name?: string;
@@ -55,6 +57,8 @@ export default function Orders() {
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  useSeeAllText('orders', text => { setSearch(text); setPage(1); });
   const [selected, setSelected] = useState<Order | null>(null);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
@@ -112,6 +116,7 @@ export default function Orders() {
   const money = (amount: number | null, currency: string | null) => amount == null ? '—' : currency ? fmtCurrency(amount, currency) : `${amount.toLocaleString()} (currency unavailable)`;
 
   const filtered = orders.filter(o => {
+    if (!matchesText(search, [o.reference_code, o.customer_name, o.business_name])) return false;
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
     if (businessFilter !== 'all' && o.business_id !== businessFilter) return false;
     if (dateStart && o.created_at < dateStart) return false;
@@ -158,6 +163,7 @@ export default function Orders() {
       {truncated && <p role="status">Showing the latest 500 orders. Filters and totals on this page cover these loaded orders only.</p>}
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
+        <ListSearchInput value={search} onChange={text => { setSearch(text); setPage(1); }} placeholder="Search by reference, customer or shop..." />
         <select
           value={statusFilter}
           onChange={e => { setStatusFilter(e.target.value); setPage(1); }}

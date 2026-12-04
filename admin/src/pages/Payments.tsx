@@ -1,5 +1,6 @@
 import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type RefundLineChoice } from '../../../lib/tax/refund-ui';
-import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
@@ -30,6 +31,7 @@ interface PaymentRecord {
   currency: string | null;
   gateway: string | null;
   gateway_ref: string | null;
+  gateway_reference?: string | null;
   status: string;
   payment_method: string | null;
   booking_id: string | null;
@@ -58,6 +60,8 @@ export default function Payments() {
   const [queueRefresh, setQueueRefresh] = useState(0);
   const [readError, setReadError] = useState('');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  useSeeAllText('payments', text => { setSearch(text); setPage(1); });
   const [statusFilter, setStatusFilter] = useState('all');
   const [gatewayFilter, setGatewayFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
@@ -238,6 +242,7 @@ export default function Payments() {
 
   // Apply filters
   const filtered = payments.filter(p => {
+    if (!matchesText(search, [p.gateway_ref, p.gateway_reference, p.business_name])) return false;
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     if (gatewayFilter !== 'all' && p.gateway !== gatewayFilter) return false;
     if (dateFrom && p.created_at < dateFrom) return false;
@@ -567,6 +572,7 @@ export default function Payments() {
 
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
+        <ListSearchInput value={search} onChange={text => { setSearch(text); setPage(1); }} placeholder="Search by reference or shop..." />
         <select
           value={statusFilter}
           onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
