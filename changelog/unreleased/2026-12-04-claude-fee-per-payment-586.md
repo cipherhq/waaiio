@@ -1,0 +1,31 @@
+## 2026-12-04 — Platform fees recorded per payment, and stay balance payments (M586, M587)
+
+- **Owner decision 2026-12-04:**
+  - each payment on a booking, order or stay gets its own platform fee;
+  - a stay accepts a later payment only from a Waaiio balance link (the manual "Request balance", or the day-before reminder that shops can switch off), and never above the amount still owed;
+  - any other second payment on a stay, such as an accidental second deposit, stays refused (`payment_conflict`).
+- **Fees (M586):**
+  - Migration `586_platform_fees_one_row_per_payment.sql` drops the one-row-per-item indexes `idx_platform_fees_booking_unique`, `idx_platform_fees_order_unique` and `idx_platform_fees_reservation_unique`, as M310 did for invoices and campaigns. The per-payment key `idx_platform_fees_payment_unique` and the plain lookup indexes stay, and the migration checks its final state.
+  - `recordPlatformFee` (`lib/payments/process-success.ts`) treats an insert error as "already recorded" only when it is a 23505 on `idx_platform_fees_payment_unique` (the same payment finished twice), on the v1 and legacy paths. Any other error fails the fee step (`*_platform_fee_failed`) and is reported.
+- **Stay balance (M587):**
+  - **Database.** Migration `587_stay_balance_payment.sql` replaces `confirm_reservation_payment_atomic`. A payment marked `metadata.balance_request = true` is accepted when it is not above the amount still owed, in the same states as a later booking payment under #381: any status but cancelled and no_show, and a pending stay is confirmed. The amount owed is the stay's total less every other successful payment net of refunds, the same rule as the app's balance (#381). A marked payment above that amount is refused (`balance_exceeds_amount_owed`). The stay's first payment stays its `payment_id`. Signature, SECURITY DEFINER, `search_path = public`, owner and grants (EXECUTE for service_role only) are unchanged and self-checked.
+  - **Marking the link.** `initializePayment` (`lib/bot/flows/shared/payment.ts`) has a new `balanceRequest` option. It writes the mark before any link is returned, including on a reused pending checkout. If the mark cannot be saved on reuse, no link is sent.
+  - **Request balance route.** `app/api/bookings/request-balance/route.ts` now links a stay's balance through `reservationId`; before, it passed the stay id as `bookingId`, which the payments table refused. It marks its links.
+  - **Reminder cron.** The stay path of `app/api/cron/balance-reminder/route.ts` marks its link and works out the amount with `getEntityBalance`, not total less deposit. So a stay whose balance is already paid gets no reminder, and the link is never for more than is owed. The booking path of the cron is unchanged.
+- **Affects:**
+  - the fee rows of later payments on a booking, order or stay, and so platform fee totals, payout figures (`private.payout_figures`) and direct-fee invoicing;
+  - stay balance payments, which can now complete;
+  - stay balance reminders, which now show the real amount owed.
+  - Custody rules and fee rates are unchanged.
+- **Tests:**
+  - `lib/__tests__/platform-fees-per-payment-586.pg.test.ts`: real PostgreSQL 17 on a catalog oracle clone, own CI step, 19 tests, fails rather than skips, with the real stay confirmation function. It covers:
+    - deposit + balance on bookings, orders and stays on both custody routes, with payout figures, on the v1 and legacy paths;
+    - same-payment replays, a non-payment unique violation failing loudly, a refund, and two shops;
+    - for stays: a second deposit refused, an overpay refused, several balance links up to the amount owed, refunds counted, completed and checked-in/out accepted, cancelled and no-show refused, a duplicate webhook giving one fee, and the function's final state.
+  - `lib/__tests__/stay-balance-reminder-587.test.ts`: the cron sends a marked link for the amount owed and nothing for a paid stay.
+  - `booking-request-balance-route.test.ts`: a stay balance uses `reservationId` and the mark. `pay-link-exact-id.test.ts`: the mark on new and reused checkouts, and no link when it cannot be saved.
+  - `payment-idempotency`, `webhook-idempotency` and `campaign-v1-fee-authority` are updated for the strict rule. The duplicate mocks in `split-custody`, `verified-fee-persistence-762`, `fee-round-to-cent-routes`, `merchant-pays-gateway-fees` and `console-error-cleanup` now return the real error (code 23505, message naming the payment key).
+- **Order:** both migrations ship before the app change (Release V3 database first). If the app ran first, a later payment on an item with an existing fee row would fail its fee step and be reported, and a stay balance would still be refused until M587.
+- **Could break:**
+  - anything that relied on one fee row per booking, order or stay (none found: fee lookups, refunds and payouts key on `payment_id`);
+  - a stay balance link created before this release carries no mark, so it is still refused. There are no real orders yet.

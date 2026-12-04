@@ -52,10 +52,12 @@ describe('Webhook idempotency patterns', () => {
       expect(processSuccessSource).toContain("supabase.rpc('apply_campaign_donation'");
     });
 
-    it('platform fee insert handles duplicate gracefully', () => {
-      // recordPlatformFee logs but does not throw on duplicate key violations
-      expect(processSuccessSource).toContain("includes('duplicate')");
-      expect(processSuccessSource).toContain("includes('unique')");
+    it('platform fee insert treats only a same-payment repeat as already recorded', () => {
+      // recordPlatformFee does not throw when this payment's fee row already exists
+      // (23505 on the payment-level key); any other error throws (M586).
+      expect(processSuccessSource).toContain("err.code === '23505'");
+      expect(processSuccessSource).toContain("includes('idx_platform_fees_payment_unique')");
+      expect(processSuccessSource).not.toContain("feeErr.message?.includes('duplicate')");
     });
   });
 

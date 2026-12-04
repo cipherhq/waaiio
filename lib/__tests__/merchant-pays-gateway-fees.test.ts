@@ -358,7 +358,7 @@ describe('Fee ledger (real recordPlatformFee)', () => {
     const { client } = makeSupabase((table, op) => {
       if (table === 'payments') return { data: { business_id: 'biz-1', amount: 10000, currency: 'NGN', tax_allocation: null, tax_fee_basis: null }, error: null };
       if (table === 'businesses') return { data: { subscription_tier: 'free', trial_ends_at: null, payout_mode: 'platform_managed', custom_fee_percentage: null, custom_fee_flat: null, reseller_id: null }, error: null };
-      if (table === 'platform_fees' && op === 'insert') return { data: null, error: { message: 'duplicate key value violates unique constraint' } };
+      if (table === 'platform_fees' && op === 'insert') return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "idx_platform_fees_payment_unique"' } };
       return { data: null, error: null };
     });
     const { recordPlatformFee } = await import('@/lib/payments/process-success');

@@ -581,6 +581,17 @@ export async function confirmBookingPayment(
 }
 
 /**
+ * A fee insert error counts as "already recorded" only when this same payment
+ * already has its fee row: a unique violation on the payment-level key (M310).
+ * Bookings, orders and stays can take several payments (deposit, then balance),
+ * so any other error, including any other unique violation, is a real failure.
+ * PostgREST reports the constraint name only in the message.
+ */
+function isSamePaymentFeeReplay(err: { code?: string; message?: string }): boolean {
+  return err.code === '23505' && (err.message ?? '').includes('idx_platform_fees_payment_unique');
+}
+
+/**
  * Record platform fee for a transaction.
  * Looks up business tier, checks payout_mode, calculates fee, inserts record.
  * Skips for direct_split businesses (gateway already collected the fee).
@@ -762,8 +773,7 @@ export async function recordPlatformFee(
       is_direct_transfer: v1IsDirectTransfer,
     });
     if (feeErr) {
-      const isDuplicate = feeErr.message?.includes('duplicate') || feeErr.message?.includes('unique');
-      if (!isDuplicate) {
+      if (!isSamePaymentFeeReplay(feeErr)) {
         Sentry.captureException(new Error(`V1 platform fee insert error: ${feeErr.message}`));
         throw new Error(`V1 platform fee insert failed: ${feeErr.message}`);
       }
@@ -832,7 +842,7 @@ export async function recordPlatformFee(
     is_direct_transfer: legacyIsDirectTransfer,
   });
   if (feeErr) {
-    const isDuplicate = feeErr.message?.includes('duplicate') || feeErr.message?.includes('unique');
+    const isDuplicate = isSamePaymentFeeReplay(feeErr);
     logger.withContext({ op: 'platform-fee.insert', ...(typeof feeErr?.code === 'string' && isSafeIdentifier(feeErr.code) ? { errorCode: feeErr.code } : {}) }).error('[PLATFORM-FEE] Insert error (possible duplicate)');
     if (!isDuplicate) {
       Sentry.captureException(new Error(`Platform fee insert error: ${feeErr.message}`), {
