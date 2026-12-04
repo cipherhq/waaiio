@@ -126,20 +126,24 @@ async function searchCustomers(db: Db, q: string): Promise<Result[]> {
   ]);
 
   // Customers only, as on the Customers page: an account counts only if it
-  // has a booking or a payment, so accounts with neither (staff, shop owners)
-  // are not returned. One read per table covers all candidates; if that read
+  // has a booking (any status) or a successful payment, so accounts with
+  // neither (staff, shop owners) are not returned. One read per table covers all candidates; if that read
   // comes back full it may be cut short (one customer with many rows), so the
   // accounts it did not show are then checked one by one.
   const candidates = matchedProfiles.slice(0, PROFILE_CANDIDATES);
   const ids = candidates.map(p => p.id);
   const customerIds = new Set<string>();
+  const activity = (table: 'bookings' | 'payments', list: string[], limit: number) => {
+    const query = db.from(table).select('user_id').in('user_id', list);
+    return rows<{ user_id: string }>((table === 'payments' ? query.eq('status', 'success') : query).limit(limit));
+  };
   if (ids.length) {
     await Promise.all((['bookings', 'payments'] as const).map(async table => {
-      const found = await rows<{ user_id: string }>(db.from(table).select('user_id').in('user_id', ids).limit(CHECK_ROWS));
+      const found = await activity(table, ids, CHECK_ROWS);
       for (const r of found) customerIds.add(r.user_id);
       if (found.length < CHECK_ROWS) return;
       const unseen = ids.filter(id => !customerIds.has(id));
-      const one = await Promise.all(unseen.map(id => rows<{ user_id: string }>(db.from(table).select('user_id').in('user_id', [id]).limit(1))));
+      const one = await Promise.all(unseen.map(id => activity(table, [id], 1)));
       one.forEach((r, i) => { if (r.length) customerIds.add(unseen[i]); });
     }));
   }

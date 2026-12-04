@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApiGet } from '@/lib/adminApi';
 import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { usePaidSummaries } from '@/hooks/usePaidSummaries';
 import { DueCell, PaidCell, PaidTag, PaymentBreakdown, money, viewFor } from '@/components/PaidAmounts';
 import { Pagination } from '@/components/Pagination';
@@ -74,6 +75,7 @@ export default function Bookings() {
   // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
   const pickRef = useRef(0);
   const choose = (b: Booking | null) => { pickRef.current += 1; setSelected(b); };
+  const [searchMiss, setSearchMiss] = useState(false);
   const perPage = 20;
   const loadingRef = useRef(false);
 
@@ -160,6 +162,7 @@ export default function Bookings() {
   useSearchOpen('bookings', !loading, open => {
     const isStay = open.kind === 'stay';
     const found = bookings.find(b => b.id === open.id && !!b._isStay === isStay);
+    setSearchMiss(false);
     if (found) { choose(found); return; }
     const pick = ++pickRef.current;
     void (async () => {
@@ -167,8 +170,12 @@ export default function Bookings() {
         const response = await adminApiGet(`/api/admin/bookings?id=${encodeURIComponent(open.id)}&kind=${isStay ? 'stay' : 'booking'}`);
         const body = await response.json().catch(() => null);
         const row = (isStay ? body?.data?.stays : body?.data?.bookings)?.[0] as ApiRow | undefined;
-        if (response.ok && row && pickRef.current === pick) setSelected(fromApi(row));
-      } catch { /* the list stays as it is */ }
+        if (pickRef.current !== pick) return;
+        if (response.ok && row) setSelected(fromApi(row));
+        else setSearchMiss(true);
+      } catch {
+        if (pickRef.current === pick) setSearchMiss(true);
+      }
     })();
   });
 
@@ -184,6 +191,7 @@ export default function Bookings() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">Bookings <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>
       <p className="mt-1 text-sm text-gray-500">Manage all customer bookings across accounts</p>
+      {searchMiss && <SearchMissNotice what="booking" onClose={() => setSearchMiss(false)} />}
 
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">

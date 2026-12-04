@@ -233,6 +233,16 @@ describe('F10 on the pages', () => {
     expect(screen.getAllByText('WA-BK-OLD').length).toBeGreaterThan(0);
   });
 
+  it('a picked booking that cannot be loaded says so instead of doing nothing', async () => {
+    h.get.mockImplementation(async (url: string) => url.startsWith('/api/admin/bookings?id=')
+      ? reply({ error: 'x' }, 503)
+      : reply({ data: { bookings: [row(BOOKING, 'WA-BK-9994')], stays: [] }, truncated: { bookings: false, stays: false } }));
+    requestOpen({ page: 'bookings', id: OLD, kind: 'booking' });
+    render(<MemoryRouter><Bookings /></MemoryRouter>);
+    expect(await screen.findByText(/That booking isn't in the list shown here/)).toBeTruthy();
+    expect(screen.queryByText('Booking Details')).toBeNull();
+  });
+
   it('a slow read of an older booking never replaces a booking chosen since, or reopens a closed panel', async () => {
     let release: (r: Response) => void = () => {};
     h.get.mockImplementation((url: string) => url.startsWith('/api/admin/bookings?id=')

@@ -3,7 +3,7 @@
 - **What changed:** a search box in the admin top bar on every page. Press "/" to jump to it.
   - It finds:
     - shops;
-    - customers (only people who have a booking or a payment, as on the Customers page; staff and shop-owner accounts are never returned);
+    - customers (only people who have a booking or a successful payment, as on the Customers page; staff and shop-owner accounts are never returned);
     - bookings and orders (by reference; an exact reference comes first, then matches of every kind together, newest first);
     - payments.
   - Results are grouped, up to 5 per group, newest first. They open with the mouse or the keyboard (arrows and Enter). Results are cleared as soon as the text changes, so Enter never opens a result of the earlier text.
@@ -12,7 +12,8 @@
     - a booking older than the Bookings list (newest 999) is loaded by its id;
     - an older shop is loaded by its id on Accounts;
     - on Payments and Customers, a visible notice says the record isn't in the list shown, rather than doing nothing;
-    - on Bookings and Accounts, a slow by-id read never replaces a record chosen since, or reopens a panel that was closed.
+    - on Bookings and Accounts, a slow by-id read never replaces a record chosen since, or reopens a panel that was closed;
+    - on Bookings, a picked booking that cannot be loaded shows the same notice.
   - Payments uses a notice instead of loading the record, so the refund checks, which compare against the loaded list, are untouched.
   - The box closes when focus leaves it. The highlighted row is readable in dark mode. Picking a record on the page already open adds no extra history entry. On small screens the "Dark Mode" and "Sign Out" words are hidden (still read out to screen readers) to leave room for the box.
   - Files:
@@ -35,7 +36,7 @@
     - phone numbers are matched in their stored forms (`+CC…`, `CC…`, local `0…`) and shown only as their last 4 digits;
     - payments are matched by exact provider reference or through matched bookings and orders.
   - Customer check:
-    - up to 20 accounts per match (newest first, 40 in all) are checked for a booking or payment before the 5-result cap, so other accounts don't use up result places;
+    - up to 20 accounts per match (newest first, 40 in all) are checked for a booking (any status) or a successful payment before the 5-result cap, so other accounts don't use up result places;
     - the check reads only `bookings.user_id` and `payments.user_id`, as the Customers page does for the same roles; if a read comes back full (999 rows), the accounts it did not show are checked one by one;
     - payments are never searched by reference for support or operations.
   - A guest's result id is the same key the Customers page uses: the account id; else the guest's canonical phone number; else the raw phone; else `anon-<booking id>`. For a guest that id is their phone number. It is used only to open the record on the Customers page and is not displayed; staff see the last 4 digits.
@@ -43,7 +44,7 @@
 - **Not changed:** no migration, RLS or permission change, and no writes or money actions.
 - **Not in this step:** "See all" and the text search boxes on the Payments, Bookings and Orders pages (F10 second half). They follow in a small next PR.
 - **Tests:**
-  - `lib/__tests__/admin-search-route.test.ts` (41) covers:
+  - `lib/__tests__/admin-search-route.test.ts` (42) covers:
     - the role matrix, enforced on the server even when the body asks for other groups;
     - aal1, invalid and absent sessions refused;
     - input limits and escaping (`50%`, `a,b`, `a)b`, `a"b`, `a.b`, `**`);
@@ -51,18 +52,19 @@
     - row limits on every read;
     - each group's matching, including full names, exact-first references, and phone forms in both directions;
     - customers only (a staff account is not found, including by support), other accounts not using up result places, and a customer with more rows than one read returns not crowding others out;
+    - a pending or failed payment not making an account a customer;
     - prefix matches of all kinds sorted together, newest first;
     - guest keys (phone, `anon-`);
     - phone tails only, fixed fields, and no search text in logs.
   - These are handler tests with Supabase mocked at its boundary; the escaping is proven against the mock, not a live database.
   - `lib/__tests__/admin-staff-read-service.test.ts` (+6): bookings by id, bad ids refused, and the same roles.
-  - `admin/src/__tests__/quick-search.test.tsx` (19) covers:
+  - `admin/src/__tests__/quick-search.test.tsx` (20) covers:
     - "/" focus, the 64-character cap, the 2-character minimum, the pause before searching, aborting the earlier request, ignoring a late reply, and Enter after new typing;
     - closing on focus loss, the dark-mode highlight, and no extra history entry;
     - groups shown only as returned, and the no-groups and error messages;
     - keyboard picking, with no text or id in the address;
     - the hand-over hook;
-    - Bookings opening a listed or older booking, a slow older-booking read not overriding a later choice, and Orders loading by id.
+    - Bookings opening a listed or older booking, a slow older-booking read not overriding a later choice, a failed read showing a notice, and Orders loading by id.
   - `admin/src/__tests__/quick-search-pages.test.tsx` (8): Accounts, Payments and Customers open a picked record, Accounts reads an older shop by id (and a slow read does not override a later choice), and the not-in-list notice shows.
   - `admin-cors-routes.test.ts`: the search route is added.
 - **Could break:** the admin now needs the main app's `/api/admin/search` route; until the main app is deployed with it, the box shows "Search is unavailable".

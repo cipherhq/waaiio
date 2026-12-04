@@ -116,7 +116,7 @@ describe('S12b: the server enforces which groups each role may search', () => {
     // customers from other accounts. It is never searched by reference.
     for (const r of searchReads().filter(r => r.table === 'payments')) {
       expect(r.columns).toBe('user_id');
-      expect(r.filters.map(([op, k]) => `${op}:${k}`)).toEqual(['in:user_id']);
+      expect(r.filters.map(([op, k]) => `${op}:${k}`)).toEqual(['in:user_id', 'eq:status']);
     }
     // businesses is read only for shop names/countries by id, never searched by name or phone
     for (const r of f.reads.filter(r => r.table === 'businesses')) expect(r.filters.map(([op]) => op)).toEqual(['in']);
@@ -253,6 +253,15 @@ describe('F8: what each group finds', () => {
     f.tables.bookings.push(...Array.from({ length: 1000 }, (_, i) => ({ ...f.tables.bookings[1], id: `many${i}` })));
     f.tables.bookings.push({ ...f.tables.bookings[1], id: 'u2bk', user_id: 'u2' });
     expect((await search('Ada')).results.customers.map((c: any) => c.id)).toEqual(expect.arrayContaining(['u1', 'u2']));
+  });
+
+  it('a pending or failed payment does not make an account a customer (as on the Customers page)', async () => {
+    for (const status of ['pending', 'failed']) {
+      f.tables.payments = [{ ...f.tables.payments[0], id: `p-${status}`, user_id: 'staff1', status }];
+      expect((await search('Adanna')).results.customers).toEqual([]);
+    }
+    f.tables.payments = [{ ...f.tables.payments[0], id: 'p-ok', user_id: 'staff1', status: 'success' }];
+    expect((await search('Adanna')).results.customers.map((c: any) => c.id)).toEqual(['staff1']);
   });
 
   it('accounts that are not customers do not use up result places', async () => {
