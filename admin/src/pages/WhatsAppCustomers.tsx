@@ -119,6 +119,8 @@ export default function Customers() {
   // Detail state
   const [selected, setSelected] = useState<Customer | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  // Counts finished history loads, so paid amounts are read again with each one.
+  const [txLoads, setTxLoads] = useState(0);
   const [loadingTx, setLoadingTx] = useState(false);
   const [txError, setTxError] = useState('');
 
@@ -408,6 +410,7 @@ export default function Customers() {
         setTxError(err instanceof Error ? err.message : 'Unable to load transactions');
       } finally {
         setTransactions(txs);
+        setTxLoads(n => n + 1);
         setLoadingTx(false);
       }
     }
@@ -419,7 +422,7 @@ export default function Customers() {
   const paidState = usePaidSummaries({
     bookings: transactions.filter(t => t.type === 'booking').map(t => t.id),
     orders: transactions.filter(t => t.type === 'order').map(t => t.id),
-  });
+  }, txLoads);
 
   /** Blocked emails that belong to this customer: linked to their number, or their own email. */
   function blockedEmailsFor(phone: string | null, email: string | null): EmailBlock[] {
