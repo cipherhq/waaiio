@@ -16,7 +16,7 @@ import {
   ShoppingCart, Sparkles, Store, Target, Ticket, TrendingDown, UserCog, Users, Wallet, Zap,
 } from 'lucide-react';
 import type { AdminRole } from '@/lib/adminAuth';
-import { ADMIN_PERMISSIONS } from '@/lib/permissions';
+import { hasAccess } from '@/lib/permissions';
 
 export interface NavTab {
   label: string;
@@ -133,8 +133,7 @@ export const NAV_AREAS: NavArea[] = [
 
 /** Whether a role may see a tab (display only; RoleGuard and the server still decide). */
 export function canSeeTab(tab: NavTab, role: AdminRole): boolean {
-  if (tab.permissionKey === null) return true;
-  return (ADMIN_PERMISSIONS[tab.permissionKey] ?? []).includes(role);
+  return tab.permissionKey === null || hasAccess(tab.permissionKey, role);
 }
 
 /** The areas a role can see, each with only its visible tabs; empty areas are left out (F3). */

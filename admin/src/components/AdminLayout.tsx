@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { requireAdminSession, type AdminSession } from '@/lib/adminAuth';
 import { supabase } from '@/lib/supabase';
@@ -20,6 +20,9 @@ export function AdminLayout() {
   const [checking, setChecking] = useState(true);
   const [session, setSession] = useState<AdminSession | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  // Closing the small-screen menu hands focus back to the button that opened it.
+  const closeMenu = useCallback(() => { setMobileOpen(false); menuButton.current?.focus(); }, []);
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -81,13 +84,15 @@ export function AdminLayout() {
   return (
     <AdminSessionContext.Provider value={session}>
       <div className="flex h-screen bg-gray-50 overflow-hidden">
-        <AdminSidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+        <AdminSidebar mobileOpen={mobileOpen} onClose={closeMenu} />
         <IdleTimeout />
         <div className="flex-1 flex flex-col overflow-hidden">
           {/* Top bar (admin redesign F6): menu on small screens, dark mode and Sign out everywhere */}
           <header className="flex shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-2 dark:border-gray-700 dark:bg-gray-900">
             <button
+              ref={menuButton}
               onClick={() => setMobileOpen(true)}
+              aria-expanded={mobileOpen}
               className="rounded-lg p-1.5 transition hover:bg-gray-100 lg:hidden"
               aria-label="Open menu"
             >
@@ -121,10 +126,10 @@ export function AdminLayout() {
           </header>
           <EnvironmentIdentityBar />
           <AreaTabs />
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+          <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
             <AuditFailureNotice />
             <Outlet />
-          </div>
+          </main>
         </div>
       </div>
     </AdminSessionContext.Provider>
