@@ -1,5 +1,6 @@
 import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type RefundLineChoice } from '../../../lib/tax/refund-ui';
 import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { logAudit } from '@/lib/auditLog';
@@ -62,6 +63,7 @@ export default function Payments() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [selected, setSelected] = useState<PaymentRecord | null>(null);
+  const [searchMiss, setSearchMiss] = useState(false);
   const [refundAmount, setRefundAmount] = useState('');
   const [requestToApprove,setRequestToApprove]=useState<{id:string;amount:number}|null>(null);
   const [refundReason, setRefundReason] = useState('');
@@ -391,6 +393,7 @@ export default function Payments() {
   // Quick search (F10): open the picked payment once the list is loaded.
   useSearchOpen('payments', loadedOnce, open => {
     const found = payments.find(p => p.id === open.id);
+    setSearchMiss(!found);
     if (found) { setRequestToApprove(null); setSelected(found); }
   });
 
@@ -423,6 +426,7 @@ export default function Payments() {
       </div>
     )}
     <div hidden={loading}>
+      {searchMiss && <SearchMissNotice what="payment" onClose={() => setSearchMiss(false)} />}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Payments <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>

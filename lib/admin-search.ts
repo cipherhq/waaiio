@@ -31,7 +31,9 @@ export const SEARCH_LIMIT = 5;
 /** Trim, collapse spaces, drop control characters; null if outside 2–64 chars. */
 export function cleanQuery(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  const text = raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  // `*` is PostgREST's wildcard and cannot be escaped, so it is dropped before
+  // the length check: "**" must not become a match-everything pattern.
+  const text = raw.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
   if (text.length < SEARCH_MIN_CHARS || text.length > SEARCH_MAX_CHARS) return null;
   return text;
 }

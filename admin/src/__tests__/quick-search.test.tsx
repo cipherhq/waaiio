@@ -4,7 +4,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
@@ -33,9 +33,9 @@ const RESULTS = {
   },
 };
 
-function Where() { const l = useLocation(); return <p data-testid="where">{l.pathname}{l.search}</p>; }
-function renderSearch(extra?: ReactElement) {
-  return render(<MemoryRouter initialEntries={['/dashboard']}><QuickSearch />{extra}<Where /></MemoryRouter>);
+function Where() { const l = useLocation(); const how = useNavigationType(); return <p data-testid="where" data-how={how}>{l.pathname}{l.search}</p>; }
+function renderSearch(extra?: ReactElement, at = '/dashboard') {
+  return render(<MemoryRouter initialEntries={[at]}><QuickSearch />{extra}<Where /></MemoryRouter>);
 }
 const input = () => screen.getByRole('combobox', { name: /Search shops, customers, bookings and payments/ });
 
@@ -90,6 +90,18 @@ describe('S4: when it asks the server', () => {
     fireEvent.change(input(), { target: { value: 'Adaeze' } });
     expect(firstSignal.aborted).toBe(true);
   });
+
+  it('a late reply to an earlier text never replaces the newer results', async () => {
+    let releaseOld: (r: Response) => void = () => {};
+    h.post.mockImplementationOnce(() => new Promise<Response>(resolve => { releaseOld = resolve; }));
+    renderSearch();
+    await typeAndWait('Ad');
+    await typeAndWait('Ada');
+    await screen.findByRole('option', { name: /WA-OR-1/ });
+    await act(async () => { releaseOld(reply({ groups: ['customers'], results: { customers: [{ group: 'customers', id: 'old', title: 'Stale Result', detail: null }] } })); });
+    expect(screen.queryByText('Stale Result')).toBeNull();
+    expect(screen.getByRole('option', { name: /WA-OR-1/ })).toBeTruthy();
+  });
 });
 
 describe('F8/F9: results', () => {
@@ -110,6 +122,24 @@ describe('F8/F9: results', () => {
     renderSearch();
     await typeAndWait('pi_123');
     expect(await screen.findByText("Search isn't available for your role yet.")).toBeTruthy();
+  });
+
+  it('closes when keyboard focus leaves the search box', async () => {
+    renderSearch(<button type="button">elsewhere</button>);
+    input().focus();
+    await typeAndWait('Ada');
+    await screen.findByRole('listbox', { name: 'Search results' });
+    fireEvent.blur(input(), { relatedTarget: screen.getByRole('button', { name: 'elsewhere' }) });
+    expect(screen.queryByRole('listbox', { name: 'Search results' })).toBeNull();
+    expect(input()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('the highlighted result is readable in dark mode too', async () => {
+    renderSearch();
+    await typeAndWait('Ada');
+    const [first] = await screen.findAllByRole('option');
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    expect(first.className).toContain('dark:bg-gray-700');
   });
 
   it('a failed search says so', async () => {
@@ -138,7 +168,16 @@ describe('F10: picking a result opens the record on its page', () => {
     await typeAndWait('WA-OR');
     fireEvent.mouseDown(await screen.findByRole('option', { name: /WA-OR-1/ }));
     expect(screen.getByTestId('where').textContent).toBe('/orders');
+    expect(screen.getByTestId('where').dataset.how).toBe('PUSH');
     expect(takeOpen('orders')).toEqual({ page: 'orders', id: '33333333-3333-4333-8333-333333333333' });
+  });
+
+  it('picking a record on the page already open adds no extra history entry', async () => {
+    renderSearch(undefined, '/orders');
+    await typeAndWait('WA-OR');
+    fireEvent.mouseDown(await screen.findByRole('option', { name: /WA-OR-1/ }));
+    expect(screen.getByTestId('where').textContent).toBe('/orders');
+    expect(screen.getByTestId('where').dataset.how).toBe('REPLACE');
   });
 
   it('useSearchOpen hands a pick over once the page is ready, and again for a new pick while on screen', () => {

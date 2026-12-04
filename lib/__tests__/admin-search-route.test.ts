@@ -35,17 +35,22 @@ function likeMatch(value: unknown, pattern: string, ci: boolean): boolean {
 }
 
 function makeQuery(table: string) {
-  const rec = { table, columns: '', filters: [] as Array<[string, string, unknown]> };
+  const rec = { table, columns: '', filters: [] as Array<[string, string, unknown]>, limit: undefined as number | undefined, order: undefined as string | undefined };
   f.reads.push(rec);
   const q: any = { max: Infinity };
   q.select = (c: string) => { rec.columns = c; return q; };
   for (const op of ['eq', 'in', 'like', 'ilike']) q[op] = (k: string, v: unknown) => { rec.filters.push([op, k, v]); return q; };
   q.or = () => { throw new Error('search must not build .or() strings'); };
-  q.limit = (n: number) => { q.max = n; return q; };
+  q.limit = (n: number) => { q.max = n; rec.limit = n; return q; };
+  q.order = (k: string, o?: { ascending?: boolean }) => { rec.order = `${k}:${o?.ascending === false ? 'desc' : 'asc'}`; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete', 'rpc']) q[w] = () => { throw new Error(`write ${w}`); };
   q.then = (resolve: any) => {
     const rows = (f.tables[table] || []).filter((r: any) => rec.filters.every(([op, k, v]) =>
       op === 'eq' ? r[k] === v : op === 'in' ? (v as unknown[]).includes(r[k]) : likeMatch(r[k], v as string, op === 'ilike')));
+    if (rec.order) {
+      const [k, dir] = rec.order.split(':');
+      rows.sort((a: any, b: any) => String(a[k] ?? '').localeCompare(String(b[k] ?? '')) * (dir === 'desc' ? -1 : 1));
+    }
     const picked = rows.slice(0, q.max).map((r: any) => Object.fromEntries(rec.columns.split(',').map(c => [c, r[c]])));
     return Promise.resolve({ data: picked, error: f.fail === table ? { message: 'internal secret' } : null }).then(resolve);
   };
@@ -60,9 +65,14 @@ beforeEach(() => {
       { id: BIZ, name: 'Mama Put Kitchen', country_code: 'NG', status: 'active', bot_code: 'MAMAPUT', phone: '+2348011112222', payout_mode: 'x' },
       { id: 'b2', name: '50% Off Store', country_code: 'GB', status: 'active', bot_code: 'HALF', phone: null },
     ],
-    profiles: [{ id: 'u1', first_name: 'Ada', last_name: 'Obi', email: 'ada@example.invalid', phone: '+2348012345678', role: 'customer' }],
+    profiles: [
+      { id: 'u1', first_name: 'Ada', last_name: 'Obi', email: 'ada@example.invalid', phone: '+2348012345678', role: 'customer' },
+      // A staff/shop-owner account: no bookings and no payments, so never a search result.
+      { id: 'staff1', first_name: 'Adanna', last_name: 'Staff', email: 'adanna.staff@example.invalid', phone: '+2348077776666', role: 'admin' },
+    ],
     bookings: [
-      { id: 'bk1', user_id: null, business_id: BIZ, guest_name: 'Adaeze Guest', guest_email: 'guest@example.invalid', guest_phone: '08099998888', reference_code: 'WA-BK-9994', status: 'confirmed', notes: 'secret' },
+      { id: 'bk1', user_id: null, business_id: BIZ, guest_name: 'Adaeze Guest', guest_email: 'guest@example.invalid', guest_phone: '08099998888', reference_code: 'WA-BK-9994', status: 'confirmed', notes: 'secret', created_at: '2026-11-01T00:00:00Z' },
+      { id: 'bk2', user_id: 'u1', business_id: BIZ, guest_name: null, guest_email: null, guest_phone: null, reference_code: 'WA-BK-1000', status: 'confirmed', notes: null, created_at: '2026-10-01T00:00:00Z' },
     ],
     reservations: [{ id: 'st1', business_id: BIZ, reference_code: 'WA-RS-1', status: 'confirmed' }],
     orders: [{ id: 'or1', business_id: BIZ, reference_code: 'WA-OR-1', status: 'paid' }],
@@ -102,7 +112,12 @@ describe('S12b: the server enforces which groups each role may search', () => {
     const body = await search('WA-BK');
     expect(body.groups).toEqual(['customers', 'records']);
     expect(Object.keys(body.results)).toEqual(['customers', 'records']);
-    expect(tablesRead().has('payments')).toBe(false);
+    // payments is read only as the Customers page reads it: user ids, to tell
+    // customers from other accounts. It is never searched by reference.
+    for (const r of searchReads().filter(r => r.table === 'payments')) {
+      expect(r.columns).toBe('user_id');
+      expect(r.filters.map(([op, k]) => `${op}:${k}`)).toEqual(['in:user_id']);
+    }
     // businesses is read only for shop names/countries by id, never searched by name or phone
     for (const r of f.reads.filter(r => r.table === 'businesses')) expect(r.filters.map(([op]) => op)).toEqual(['in']);
   });
@@ -111,7 +126,7 @@ describe('S12b: the server enforces which groups each role may search', () => {
     f.role = 'support';
     const body = await (await POST(req({ q: 'pi_ABC123', groups: ['payments'] }))).json();
     expect(body.results.payments).toBeUndefined();
-    expect(tablesRead().has('payments')).toBe(false);
+    expect(searchReads().some(r => r.table === 'payments' && r.filters.some(([, k]) => k === 'gateway_reference'))).toBe(false);
   });
 
   it('finance has no search groups yet (Payments opens to finance in step 6) and reads nothing', async () => {
@@ -154,6 +169,19 @@ describe('S4: input, escaping and limits', () => {
     expect(likeEscape('a_b*c\\d')).toBe('a\\_bc\\\\d');
   });
 
+  it.each([['a,b'], ['a)b'], ['a"b'], ['a.b']])('passes %s as one plain filter value (never parsed as filter syntax)', async (text) => {
+    f.tables.businesses.push({ id: 'b3', name: `Shop ${text}`, country_code: 'GB', status: 'active', bot_code: 'PUNCT', phone: null });
+    const body = await search(text);
+    expect(body.results.shops.map((s: any) => s.id)).toEqual(['b3']);
+    expect(f.reads.find(r => r.table === 'businesses' && r.filters.some(([, k]) => k === 'name'))!.filters).toContainEqual(['ilike', 'name', `%${text}%`]);
+  });
+
+  it('"**" is rejected, not turned into a match-everything pattern', async () => {
+    expect((await POST(req({ q: '**' }))).status).toBe(400);
+    expect((await POST(req({ q: 'a*' }))).status).toBe(400);
+    expect(searchReads()).toHaveLength(0);
+  });
+
   it('never builds .or() filters (the mock throws if it does) and never writes', async () => {
     await expect(search('Ada Obi')).resolves.toBeTruthy();
     const src = readFileSync('app/api/admin/search/route.ts', 'utf8');
@@ -164,7 +192,9 @@ describe('S4: input, escaping and limits', () => {
     f.tables.bookings = Array.from({ length: 9 }, (_, i) => ({ ...f.tables.bookings[0], id: `bk${i}`, reference_code: `WA-BK-${i}` }));
     const body = await search('WA-BK');
     expect(body.results.records).toHaveLength(5);
-    for (const r of f.reads) expect(Number.isFinite(r.filters.length)).toBe(true);
+    // every search read asks the database for a bounded number of rows
+    for (const r of searchReads()) expect(r.limit).toBeGreaterThan(0);
+    for (const r of searchReads().filter(r => r.table === 'reservations' || r.table === 'orders')) expect(r.limit).toBe(5);
   });
 
   it('a failed read is a generic 503 and the search text is never logged', async () => {
@@ -198,9 +228,44 @@ describe('F8: what each group finds', () => {
     expect((await search('08012345678')).results.customers.map((c: any) => c.id)).toEqual(['u1']);
   });
 
-  it('a guest customer is keyed as the Customers page keys them (canonical phone)', async () => {
-    const guest = (await search('Adaeze')).results.customers[0];
+  it('a full name matches first and last name together', async () => {
+    expect((await search('Ada Obi')).results.customers.map((c: any) => c.id)).toEqual(['u1']);
+    expect((await search('Ada Nwosu')).results.customers).toEqual([]);
+    const read = searchReads().filter(r => r.table === 'profiles' && r.filters.length === 2).at(-1)!;
+    expect(read.filters).toEqual([['ilike', 'first_name', 'Ada%'], ['ilike', 'last_name', 'Nwosu%']]);
+  });
+
+  it('only customers are returned: an account with no bookings or payments (staff, shop owners) is never found', async () => {
+    expect((await search('Adanna')).results.customers).toEqual([]);
+    expect((await search('adanna.staff@')).results.customers).toEqual([]);
+    expect((await search('+2348077776666')).results.customers).toEqual([]);
+    f.role = 'support';
+    expect((await search('adanna.staff@')).results.customers).toEqual([]);
+    // the same account becomes findable once it has a payment, as on the Customers page
+    f.role = 'admin';
+    f.tables.payments.push({ ...f.tables.payments[0], id: 'p2', user_id: 'staff1', gateway_reference: 'pi_X' });
+    expect((await search('Adanna')).results.customers.map((c: any) => c.id)).toEqual(['staff1']);
+  });
+
+  it('a customer with many bookings does not crowd another customer out of the check', async () => {
+    f.tables.profiles.push({ id: 'u2', first_name: 'Adamu', last_name: 'Bello', email: 'adamu@example.invalid', phone: null });
+    f.tables.bookings.push(...Array.from({ length: 40 }, (_, i) => ({ ...f.tables.bookings[1], id: `many${i}` })));
+    f.tables.bookings.push({ ...f.tables.bookings[1], id: 'u2bk', user_id: 'u2' });
+    expect((await search('Ada')).results.customers.map((c: any) => c.id)).toEqual(expect.arrayContaining(['u1', 'u2']));
+  });
+
+  it('a guest customer is keyed as the Customers page keys them: the canonical phone, used only to open the record', async () => {
+    const body = await search('Adaeze');
+    const guest = body.results.customers[0];
     expect(guest.id).toBe('2348099998888');
+    // what staff see is the last 4 digits only
+    expect(guest.title).toBe('Adaeze Guest');
+    expect(guest.detail).toBe('guest@example.invalid · •••• 8888');
+  });
+
+  it('a guest with no account and no phone is keyed anon-<booking id>, as on the Customers page', async () => {
+    f.tables.bookings.push({ id: 'bk9', user_id: null, business_id: BIZ, guest_name: 'Email Only', guest_email: 'emailonly@example.invalid', guest_phone: null, reference_code: 'WA-BK-9', status: 'confirmed', created_at: '2026-11-02T00:00:00Z' });
+    expect((await search('emailonly@')).results.customers.map((c: any) => c.id)).toEqual(['anon-bk9']);
   });
 
   it('never returns a full phone number, only its last 4 digits', async () => {
@@ -209,9 +274,18 @@ describe('F8: what each group finds', () => {
     expect(body).toContain('•••• 5678');
   });
 
+  it('bookings & orders: an exact reference comes first, then prefix matches newest first', async () => {
+    f.tables.bookings.push(...Array.from({ length: 6 }, (_, i) => ({ ...f.tables.bookings[0], id: `n${i}`, reference_code: `WA-BK-1000${i}`, created_at: `2026-12-0${i + 1}T00:00:00Z` })));
+    const records = (await search('WA-BK-1000')).results.records;
+    expect(records).toHaveLength(5);
+    expect(records[0]).toMatchObject({ id: 'bk2', title: 'WA-BK-1000' });
+    expect(records.slice(1).map((r: any) => r.id)).toEqual(['n5', 'n4', 'n3', 'n2']);
+    expect(new Set(records.map((r: any) => r.id)).size).toBe(5);
+  });
+
   it('bookings & orders: reference prefix across bookings, stays and orders', async () => {
     const records = (await search('wa-')).results.records;
-    expect(records.map((r: any) => r.kind).sort()).toEqual(['booking', 'order', 'stay']);
+    expect(records.map((r: any) => r.kind).sort()).toEqual(['booking', 'booking', 'order', 'stay']);
     expect(records.find((r: any) => r.kind === 'booking')).toMatchObject({ id: 'bk1', title: 'WA-BK-9994' });
   });
 
@@ -234,6 +308,8 @@ describe('helpers', () => {
     expect(cleanQuery('a')).toBeNull();
     expect(cleanQuery('x'.repeat(65))).toBeNull();
     expect(cleanQuery('a\u0000b')).toBe('ab');
+    expect(cleanQuery('**')).toBeNull();
+    expect(cleanQuery('a**b')).toBe('ab');
   });
   it('phoneForms covers international, plain and local forms; ignores short or non-numeric text', () => {
     expect(phoneForms('+234 801 234 5678')).toEqual(expect.arrayContaining(['2348012345678', '+2348012345678', '08012345678']));

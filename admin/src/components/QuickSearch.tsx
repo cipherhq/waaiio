@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Search } from 'lucide-react';
 import { adminApiFetch } from '@/lib/adminApi';
 import { requestOpen, type SearchPage } from '@/lib/searchHandoff';
@@ -35,6 +35,7 @@ function target(result: Result): { path: string; page: SearchPage; kind?: 'booki
  */
 export function QuickSearch() {
   const navigate = useNavigate();
+  const location = useLocation();
   const inputRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -74,6 +75,7 @@ export function QuickSearch() {
       try {
         const response = await adminApiFetch('/api/admin/search', { q }, 'POST', controller.signal);
         const body = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
         if (!response.ok || !body?.results) throw new Error('search failed');
         const groups = (body.groups || []) as Group[];
         const results = groups.flatMap(g => (body.results[g] || []) as Result[]);
@@ -91,7 +93,9 @@ export function QuickSearch() {
     requestOpen({ page: to.page, id: result.id, ...(to.kind ? { kind: to.kind } : {}) });
     setOpen(false);
     setText('');
-    navigate(to.path);
+    // Already on that page: the page takes the pick from the hand-over event,
+    // so the history gets no duplicate entry.
+    navigate(to.path, { replace: location.pathname === to.path });
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
@@ -107,7 +111,12 @@ export function QuickSearch() {
   let index = -1;
 
   return (
-    <div className="relative w-full max-w-md" ref={boxRef}>
+    <div
+      className="relative w-full max-w-md"
+      ref={boxRef}
+      // Close when keyboard focus leaves the search box and its results.
+      onBlur={e => { if (!boxRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}
+    >
       <label htmlFor={`${listId}-input`} className="sr-only">Search shops, customers, bookings and payments</label>
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
       <input
@@ -153,7 +162,7 @@ export function QuickSearch() {
                           aria-selected={i === active}
                           onMouseDown={e => { e.preventDefault(); pick(result); }}
                           onMouseEnter={() => setActive(i)}
-                          className={`cursor-pointer px-3 py-2 ${i === active ? 'bg-brand-50' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}`}
+                          className={`cursor-pointer px-3 py-2 ${i === active ? 'bg-brand-50 dark:bg-gray-700' : 'hover:bg-gray-50 dark:hover:bg-gray-700'}`}
                         >
                           <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{result.title}</p>
                           {result.detail && <p className="text-xs text-gray-500">{result.detail}</p>}

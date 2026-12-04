@@ -114,15 +114,18 @@ export function AdminLayout() {
               >
                 <Sun className="hidden h-4 w-4 dark:block" aria-hidden="true" />
                 <Moon className="block h-4 w-4 dark:hidden" aria-hidden="true" />
-                <span className="hidden dark:inline">Light Mode</span>
-                <span className="inline dark:hidden">Dark Mode</span>
+                {/* On small screens the words stay for screen readers only, leaving room for search. */}
+                <span className="sr-only sm:not-sr-only">
+                  <span className="hidden dark:inline">Light Mode</span>
+                  <span className="inline dark:hidden">Dark Mode</span>
+                </span>
               </button>
               <button
                 onClick={async () => { await supabase.auth.signOut(); navigate('/login'); }}
                 className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-gray-500 transition hover:bg-red-50 hover:text-red-600"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span>Sign Out</span>
+                <span className="sr-only sm:not-sr-only">Sign Out</span>
               </button>
             </div>
           </header>

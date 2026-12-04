@@ -1,8 +1,8 @@
 /**
  * Quick search → page hand-over (admin redesign F10, S4): when staff pick a
  * search result, the record to open is kept in memory here and the page takes
- * it once its data is loaded. Nothing goes into the address bar or browser
- * history, so search text and record ids never land in URLs or logs.
+ * it once its data is loaded. The search text and the record id are not put in
+ * the address bar or browser history (only the page's own path is).
  */
 export type SearchPage = 'businesses' | 'customers' | 'bookings' | 'orders' | 'payments';
 
