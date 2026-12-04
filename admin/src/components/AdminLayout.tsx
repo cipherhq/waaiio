@@ -7,6 +7,8 @@ import { AdminSidebar } from './AdminSidebar';
 import { IdleTimeout } from './IdleTimeout';
 import { EnvironmentIdentityBar } from './EnvironmentIdentityBar';
 import { AuditFailureNotice } from './AuditFailureNotice';
+import { AreaTabs } from './AreaTabs';
+import { LogOut, Moon, Sun } from 'lucide-react';
 
 const AdminSessionContext = createContext<AdminSession | null>(null);
 
@@ -82,21 +84,43 @@ export function AdminLayout() {
         <AdminSidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
         <IdleTimeout />
         <div className="flex-1 flex flex-col overflow-hidden">
-          {/* Mobile header */}
-          <div className="lg:hidden flex items-center gap-3 px-4 py-3 bg-white border-b border-gray-200 shrink-0">
+          {/* Top bar (admin redesign F6): menu on small screens, dark mode and Sign out everywhere */}
+          <header className="flex shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 py-2 dark:border-gray-700 dark:bg-gray-900">
             <button
               onClick={() => setMobileOpen(true)}
-              className="p-1.5 rounded-lg hover:bg-gray-100 transition"
-              aria-label="Open sidebar"
+              className="rounded-lg p-1.5 transition hover:bg-gray-100 lg:hidden"
+              aria-label="Open menu"
             >
-              <svg className="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="h-6 w-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
               </svg>
             </button>
-            <img src="/logo.png" alt="Waaiio" className="h-6" />
-            <p className="text-[10px] text-gray-400">Admin</p>
-          </div>
+            <img src="/logo.png" alt="Waaiio" className="h-6 lg:hidden" />
+            <p className="text-xs text-gray-400">Admin Console</p>
+            <div className="ml-auto flex items-center gap-1">
+              <button
+                onClick={() => {
+                  const isDark = document.documentElement.classList.toggle('dark');
+                  localStorage.setItem('admin-theme', isDark ? 'dark' : 'light');
+                }}
+                className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-gray-500 transition hover:bg-gray-100 dark:hover:bg-gray-800"
+              >
+                <Sun className="hidden h-4 w-4 dark:block" aria-hidden="true" />
+                <Moon className="block h-4 w-4 dark:hidden" aria-hidden="true" />
+                <span className="hidden dark:inline">Light Mode</span>
+                <span className="inline dark:hidden">Dark Mode</span>
+              </button>
+              <button
+                onClick={async () => { await supabase.auth.signOut(); navigate('/login'); }}
+                className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-gray-500 transition hover:bg-red-50 hover:text-red-600"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </header>
           <EnvironmentIdentityBar />
+          <AreaTabs />
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
             <AuditFailureNotice />
             <Outlet />

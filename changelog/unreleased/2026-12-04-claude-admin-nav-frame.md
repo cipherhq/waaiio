@@ -1,0 +1,21 @@
+## 2026-12-04 — New admin menu: 8 areas with tabs (admin redesign step 3, PR-2)
+
+- **What changed:** the long admin sidebar (62 links in 9 groups) is replaced by an icon rail of 8 areas: Home, Shops, People, Sales & bookings, Money, Messages & bot, Marketing, Safety & system (Owner-approved Option B).
+  - Each area's pages show as tabs above the page. Up to 6 tabs are in the row and the rest are under "More ▾"; the current page always stays in the row.
+  - Clicking an area opens its first page the signed-in role can see.
+  - On small screens the rail becomes a menu listing every area and its pages, and the tabs become a drop-down.
+  - Dark mode and Sign out move to a new top bar that shows on every screen size.
+  - Every page keeps its existing address.
+  - Files: `admin/src/lib/navMap.ts` (one typed map: area → pages, each with its routes.tsx address and the permission key its RoleGuard uses), `admin/src/components/AdminSidebar.tsx` (rail and small-screen menu), `admin/src/components/AreaTabs.tsx` (new), `admin/src/components/AdminLayout.tsx` (top bar and tabs).
+- **Access:** areas and pages a role cannot open are hidden, using the same `ADMIN_PERMISSIONS` keys as the page guards. Hiding is display only: page guards, RLS and server routes are unchanged. No permission, route, server or database change.
+- **Accessibility:**
+  - The rail has visible text labels and marks the current area.
+  - Tabs are navigation links marked as the current page.
+  - "More" is a menu that closes with Escape.
+  - The small-screen menu has headed sections and a close button.
+- **Tests:** `admin/src/__tests__/nav-frame.test.tsx` (25):
+  - the map holds all 62 pages exactly once, in step with routes.tsx (address and permission key, parsed from the source); this was checked to fail if a page is dropped or a key changed;
+  - each of the 4 roles sees exactly the pages it can open;
+  - an area opens its first allowed page;
+  - More and Escape, the current page kept in the row, the small-screen drop-down and menu, and navigation to existing addresses.
+- **Could break:** staff used to scanning the old long list will find pages under their area instead. Quick search (step 4) will make jumping to a page faster.
