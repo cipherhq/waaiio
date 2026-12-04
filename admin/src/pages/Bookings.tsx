@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApiGet } from '@/lib/adminApi';
-import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { usePaidSummaries } from '@/hooks/usePaidSummaries';
 import { DueCell, PaidCell, PaidTag, PaymentBreakdown, money, viewFor } from '@/components/PaidAmounts';
@@ -70,6 +71,8 @@ export default function Bookings() {
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  useSeeAllText('bookings', text => { setSearch(text); setPage(1); });
   const [selected, setSelected] = useState<Booking | null>(null);
   // Bumped on every choice of record (row click, close, search pick), so a slow
   // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
@@ -124,6 +127,7 @@ export default function Bookings() {
   }, []);
 
   const filtered = bookings.filter(b => {
+    if (!matchesText(search, [b.reference_code, b.guest_name, b.business_name, b.guest_phone])) return false;
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
     if (businessFilter !== 'all' && b.business_id !== businessFilter) return false;
     if (dateStart) {
@@ -195,6 +199,7 @@ export default function Bookings() {
 
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
+        <ListSearchInput value={search} onChange={text => { setSearch(text); setPage(1); }} placeholder="Search by reference, customer, shop or phone..." />
         <select
           value={statusFilter}
           onChange={e => { setStatusFilter(e.target.value); setPage(1); }}

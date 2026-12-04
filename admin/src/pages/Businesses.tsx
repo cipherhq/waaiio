@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
@@ -144,6 +144,7 @@ export default function Businesses() {
   const [tierFilter, setTierFilter] = useState('all');
   const [showDemo, setShowDemo] = useState(false);
   const [page, setPage] = useState(1);
+  useSeeAllText('businesses', text => { setSearch(text); setPage(1); });
   const [selected, setSelected] = useState<Business | null>(null);
   // Bumped on every choice of account (row click, close, search pick), so a slow
   // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
@@ -779,7 +780,8 @@ export default function Businesses() {
   const filtered = displayList.filter(b => {
     if (search) {
       const q = search.toLowerCase();
-      if (!b.name.toLowerCase().includes(q) && !(b.phone || '').includes(q)) return false;
+      // Bot code too, so "See all" from quick search (which matches it) finds the same shops.
+      if (!b.name.toLowerCase().includes(q) && !(b.phone || '').includes(q) && !(b.bot_code || '').toLowerCase().includes(q)) return false;
     }
     if (categoryFilter !== 'all' && b.category !== categoryFilter) return false;
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
@@ -853,7 +855,7 @@ export default function Businesses() {
             type="text"
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Search by name or phone..."
+            placeholder="Search by name, phone or bot code..."
             className="rounded-lg border border-gray-300 py-2 pl-10 pr-3 text-sm text-gray-700 focus:border-brand focus:outline-none sm:w-64"
           />
         </div>

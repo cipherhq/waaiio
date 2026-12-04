@@ -16,7 +16,7 @@ vi.mock('@/lib/supabase', () => {
 vi.mock('@/components/CustomerLinkActions', () => ({ CustomerLinkActions: () => null }));
 
 import { QuickSearch } from '@/components/QuickSearch';
-import { requestOpen, takeOpen } from '@/lib/searchHandoff';
+import { requestOpen, requestSeeAll, takeOpen, takeSeeAll } from '@/lib/searchHandoff';
 import { useSearchOpen } from '@/hooks/useSearchOpen';
 import Bookings from '@/pages/Bookings';
 import Orders from '@/pages/Orders';
@@ -43,7 +43,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   h.post.mockReset().mockImplementation(async () => reply(RESULTS));
   h.get.mockReset();
-  takeOpen('bookings'); takeOpen('orders'); takeOpen('customers'); takeOpen('payments'); takeOpen('businesses');
+  for (const page of ['bookings', 'orders', 'customers', 'payments', 'businesses'] as const) { takeOpen(page); takeSeeAll(page); }
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -206,6 +206,35 @@ describe('F10: picking a result opens the record on its page', () => {
   });
 });
 
+describe('F10: "See all"', () => {
+  it('shows one link per returned group with results, and two for bookings & orders', async () => {
+    renderSearch();
+    await typeAndWait('Ada');
+    await screen.findByRole('listbox', { name: 'Search results' });
+    expect(screen.getAllByRole('button', { name: /^See all in / }).map(b => b.textContent)).toEqual([
+      'See all in Customers', 'See all in Bookings', 'See all in Orders',
+    ]);
+  });
+
+  it('no "See all" when nothing matched or the role has no groups', async () => {
+    h.post.mockImplementation(async () => reply({ groups: ['customers'], results: { customers: [] } }));
+    renderSearch();
+    await typeAndWait('zzz');
+    await screen.findByText('No matches.');
+    expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
+  });
+
+  it('opens the page with the text handed over in memory, never in the address', async () => {
+    renderSearch();
+    await typeAndWait('Ada');
+    fireEvent.click(await screen.findByRole('button', { name: 'See all in Orders' }));
+    expect(screen.getByTestId('where').textContent).toBe('/orders');
+    expect(takeSeeAll('orders')).toBe('Ada');
+    expect(takeSeeAll('orders')).toBeNull();
+    expect((input() as HTMLInputElement).value).toBe('');
+  });
+});
+
 describe('F10 on the pages', () => {
   const BOOKING = '11111111-1111-4111-8111-111111111111';
   const OLD = '99999999-9999-4999-8999-999999999999';
@@ -258,6 +287,32 @@ describe('F10 on the pages', () => {
     await act(async () => { release(reply({ data: { bookings: [row(OLD, 'WA-BK-OLD')], stays: [] }, truncated: { bookings: false, stays: false } })); });
     expect(screen.queryByText('Booking Details')).toBeNull();
     expect(screen.queryByText('WA-BK-OLD')).toBeNull();
+  });
+
+  it('Bookings: "See all" text lands in its search box and filters the list; typing filters too', async () => {
+    h.get.mockImplementation(async () => reply({ data: { bookings: [row(BOOKING, 'WA-BK-9994'), { ...row(OLD, 'WA-BK-1234'), guest_name: 'Bola' }], stays: [] }, truncated: { bookings: false, stays: false } }));
+    requestSeeAll('bookings', 'wa-bk-99');
+    render(<MemoryRouter><Bookings /></MemoryRouter>);
+    const box = await screen.findByRole('searchbox', { name: /Search by reference, customer, shop or phone/ });
+    expect(box).toHaveValue('wa-bk-99');
+    expect(screen.getByText(`${BOOKING.slice(0, 8)}...`)).toBeTruthy();
+    expect(screen.queryByText(`${OLD.slice(0, 8)}...`)).toBeNull();
+    fireEvent.change(box, { target: { value: 'bola' } });
+    expect(screen.queryByText(`${BOOKING.slice(0, 8)}...`)).toBeNull();
+    expect(screen.getByText(`${OLD.slice(0, 8)}...`)).toBeTruthy();
+  });
+
+  it('Orders: "See all" text lands in its search box and matches the order reference', async () => {
+    const A = '33333333-3333-4333-8333-333333333333';
+    const B = '44444444-4444-4444-8444-444444444444';
+    const order = (id: string, ref: string, customer: string) => ({ id, reference_code: ref, business_id: 'b', user_id: 'u', business_name: 'Shop', customer_name: customer, status: 'paid', total_amount: 50, currency: 'NGN', items_count: 1, created_at: '2026-11-11T12:00:00Z' });
+    h.get.mockImplementation(async () => reply({ data: [order(A, 'WA-OR-1', 'Cus'), order(B, 'WA-OR-2', 'Dee')], truncated: false }));
+    requestSeeAll('orders', 'WA-OR-2');
+    render(<MemoryRouter><Routes><Route path="*" element={<Orders />} /></Routes></MemoryRouter>);
+    const box = await screen.findByRole('searchbox', { name: /Search by reference, customer or shop/ });
+    expect(box).toHaveValue('WA-OR-2');
+    await waitFor(() => expect(screen.getByText('Dee')).toBeTruthy());
+    expect(screen.queryByText('Cus')).toBeNull();
   });
 
   it('Orders opens a picked order and loads its details by id', async () => {

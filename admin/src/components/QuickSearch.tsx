@@ -2,12 +2,22 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import { useLocation, useNavigate } from 'react-router';
 import { Search } from 'lucide-react';
 import { adminApiFetch } from '@/lib/adminApi';
-import { requestOpen, type SearchPage } from '@/lib/searchHandoff';
+import { requestOpen, requestSeeAll, type SearchPage } from '@/lib/searchHandoff';
 
 type Group = 'shops' | 'customers' | 'records' | 'payments';
 interface Result { group: Group; id: string; kind?: 'booking' | 'stay' | 'order'; title: string; detail: string | null }
 
 const GROUP_LABEL: Record<Group, string> = { shops: 'Shops', customers: 'Customers', records: 'Bookings & orders', payments: 'Payments' };
+/** "See all" for a group opens its page with the text in that page's search box (F10). */
+const SEE_ALL: Record<Group, Array<{ label: string; path: string; page: SearchPage }>> = {
+  shops: [{ label: 'See all in Accounts', path: '/businesses', page: 'businesses' }],
+  customers: [{ label: 'See all in Customers', path: '/customers', page: 'customers' }],
+  records: [
+    { label: 'See all in Bookings', path: '/bookings', page: 'bookings' },
+    { label: 'See all in Orders', path: '/orders', page: 'orders' },
+  ],
+  payments: [{ label: 'See all in Payments', path: '/payments', page: 'payments' }],
+};
 const DEBOUNCE_MS = 250;
 const MIN_CHARS = 2;
 const MAX_CHARS = 64;
@@ -101,6 +111,13 @@ export function QuickSearch() {
     navigate(to.path, { replace: location.pathname === to.path });
   }
 
+  function seeAll(link: { path: string; page: SearchPage }) {
+    requestSeeAll(link.page, text.trim());
+    setOpen(false);
+    setText('');
+    navigate(link.path, { replace: location.pathname === link.path });
+  }
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Escape') { setOpen(false); return; }
     if (!state.results.length) return;
@@ -177,6 +194,15 @@ export function QuickSearch() {
               );
             })}
           </ul>
+          {state.status === 'ready' && state.results.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 border-t border-gray-100 px-3 pb-1 pt-2 dark:border-gray-700">
+              {state.groups.filter(g => state.results.some(r => r.group === g)).flatMap(g => SEE_ALL[g]).map(link => (
+                <button key={link.page} type="button" onClick={() => seeAll(link)} className="text-xs font-medium text-brand hover:underline">
+                  {link.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

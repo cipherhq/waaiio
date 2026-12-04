@@ -1,0 +1,33 @@
+## 2026-12-04 — Admin quick search: "See all" and search boxes on Payments, Bookings and Orders (admin redesign step 4, second half)
+
+- **What changed:**
+  - **"See all":** the quick-search results have "See all" links, one per group that found something:
+    - Shops → Accounts;
+    - Customers → Customers;
+    - Bookings & orders → two links, Bookings and Orders;
+    - Payments → Payments.
+  - A link opens that page with the search text in the page's own search box. The text is handed over in memory, never in the address bar or browser history.
+  - **New search boxes:** each searches the rows already loaded on the page, like the Accounts and Customers boxes.
+    - Payments: the reference shown, the provider reference and the shop.
+    - Bookings: reference, customer, shop and phone.
+    - Orders: reference, customer and shop.
+  - **Accounts:** the existing box now also matches the bot code, so "See all" finds the same shops that quick search found.
+  - Files:
+    - `admin/src/components/QuickSearch.tsx`;
+    - `admin/src/components/ListSearchInput.tsx` (new);
+    - `admin/src/lib/searchHandoff.ts` (`requestSeeAll`/`takeSeeAll`);
+    - `admin/src/hooks/useSearchOpen.ts` (`useSeeAllText`);
+    - the Accounts, Customers, Payments, Bookings and Orders pages.
+- **Not changed:**
+  - no server, database, permission or money change;
+  - the boxes filter only what the page already shows to that role.
+- **Tests:**
+  - `admin/src/__tests__/quick-search.test.tsx` (25):
+    - which "See all" links show;
+    - none when nothing matched;
+    - the hand-over is in memory and taken once;
+    - Bookings and Orders fill and filter by the box.
+  - `admin/src/__tests__/quick-search-pages.test.tsx` (12):
+    - Accounts (including bot code), Payments and Customers take the text;
+    - text meant for another page is left alone.
+- **Could break:** nothing outside the admin app. The new boxes are one more filter; with no text they filter nothing.
