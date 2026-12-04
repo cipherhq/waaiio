@@ -309,7 +309,8 @@ describe('Orders page (F15–F21)', () => {
     await screen.findByText('What the customer owes');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     const after = (await screen.findByRole('cell', { name: 'Shop' })).closest('tr')!;
-    expect(await within(after).findByText(/^Cancelled/)).toBeInTheDocument();
+    // Both the order status tag (plain words, F12) and the payment tag now say "Cancelled".
+    expect(await within(after).findAllByText(/^Cancelled/)).toHaveLength(2);
     expect(within(after).queryByText('Part paid')).not.toBeInTheDocument();
   });
 

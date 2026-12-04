@@ -12,7 +12,9 @@ import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
-import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { SummaryCard } from '@/components/SummaryCard';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { Building2, CheckCircle, Clock, Ban, Search, FlaskConical, Shield } from 'lucide-react';
@@ -995,7 +997,10 @@ export default function Businesses() {
                 <tr
                   key={b.id}
                   onClick={() => choose(b)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(b); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
                     <span className="flex items-center gap-2">
@@ -1029,7 +1034,7 @@ export default function Businesses() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={b.status} />
+                    <StatusBadge status={b.status} label={plainStatus('account', b.status)} />
                   </td>
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(b.created_at)}</td>
                 </tr>
@@ -1042,11 +1047,10 @@ export default function Businesses() {
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => choose(null)}
         title={selected?.name || ''}
-        wide
       >
         {selected && staffView && (
           <StaffAccountPanel
@@ -1357,7 +1361,7 @@ export default function Businesses() {
                         <div key={p.id} className="flex items-center justify-between rounded bg-white px-2 py-1.5 text-xs">
                           <span className="text-gray-600">{fmtDate(p.period_start)} — {fmtDate(p.period_end)}</span>
                           <span className="font-medium text-gray-900">{formatByCurrency(new Map([[p.currency || null, Number(p.net_amount)]]), homeCurrency)[0]}</span>
-                          <StatusBadge status={p.status} />
+                          <StatusBadge status={p.status} label={plainStatus('payout', p.status)} />
                         </div>
                       ))}
                     </div>
@@ -1562,7 +1566,7 @@ export default function Businesses() {
             </div>
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
       <StepUpDialog
         open={!!stepUpCallbackRef.current && (stepUp.state.phase === 'awaiting-code' || stepUp.state.phase === 'verifying')}
         description={stepUp.state.description} method={stepUp.state.method}
