@@ -98,7 +98,7 @@ describe('Admin Businesses: sums over more than 1,000 rows (R8.6)', () => {
     // Read in pages of 1,000 until a short page.
     const pagesOf = (t: string) => f.pages.filter(p => p.table === t).map(p => [p.from, p.to]);
     expect(pagesOf('payments:id, amount, refund_amount, currency')).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
-    expect(pagesOf('platform_fees:fee_total, gateway_fee')).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+    expect(pagesOf('platform_fees:payment_id, fee_total, gateway_fee')).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
     expect(pagesOf('platform_fees:payment_id, is_direct_transfer')).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
   });
 

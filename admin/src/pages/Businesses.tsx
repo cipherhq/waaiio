@@ -17,6 +17,7 @@ import { SummaryCard } from '@/components/SummaryCard';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { Building2, CheckCircle, Clock, Ban, Search, FlaskConical, Shield } from 'lucide-react';
 import { getCurrencyCode, type CountryCode } from '@/lib/verification';
+import { formatByCurrency, sumByCurrency, type ByCurrency } from '@/lib/moneyByCurrency';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { logAudit } from '@/lib/auditLog';
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type SubscriptionTier } from '@shared/capabilities';
@@ -162,14 +163,15 @@ export default function Businesses() {
   const [selectedCaps, setSelectedCaps] = useState<string[]>([]);
   const [selectedOverrides, setSelectedOverrides] = useState<string[]>([]);
   const [selectedFinancials, setSelectedFinancials] = useState<{
-    totalRevenue: number;
-    totalFees: number;
-    totalGatewayFees: number;
-    totalPayouts: number;
-    processingPayouts: number;
-    totalRefunds: number;
+    // Per currency (X3): never one figure added across currencies.
+    totalRevenue: ByCurrency;
+    totalFees: ByCurrency;
+    totalGatewayFees: ByCurrency;
+    totalPayouts: ByCurrency;
+    processingPayouts: ByCurrency;
+    totalRefunds: ByCurrency;
     bookingCount: number;
-    payoutHistory: Array<{ id: string; net_amount: number; status: string; period_start: string; period_end: string; paid_at: string | null }>;
+    payoutHistory: Array<{ id: string; net_amount: number; status: string; period_start: string; period_end: string; paid_at: string | null; currency: string | null }>;
     /**
      * Per currency (home first, then each currency with Waaiio-held sales or open payouts):
      * owed now from the one sum (refund fix PR 5c; null when refused or unavailable) and
@@ -507,12 +509,12 @@ export default function Businesses() {
       readAllPages<{ id?: string; amount?: number; refund_amount?: number; currency?: string | null }>((from, to) =>
         adminDb.from('payments').select('id, amount, refund_amount, currency').eq('business_id', businessId).in('status', ['success', 'refunded'])
           .order('id', { ascending: true }).range(from, to)),
-      readAllPages<{ fee_total?: number; gateway_fee?: number }>((from, to) =>
-        adminDb.from('platform_fees').select('fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null)
+      readAllPages<{ payment_id?: string | null; fee_total?: number; gateway_fee?: number }>((from, to) =>
+        adminDb.from('platform_fees').select('payment_id, fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null)
           .order('id', { ascending: true }).range(from, to)),
-      adminDb.from('business_payouts').select('net_amount, status').eq('business_id', businessId).in('status', ['paid', 'processing']),
+      adminDb.from('business_payouts').select('net_amount, status, currency').eq('business_id', businessId).in('status', ['paid', 'processing']),
       adminDb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', businessId),
-      adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
+      adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at, currency').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
       adminDb.from('business_payouts').select('net_amount, currency').eq('business_id', businessId).in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
       // Every Waaiio-held sale, refunded or not: a fully refunded currency is where a shop owes money.
       readAllPages<{ payment_id?: string | null; is_direct_transfer?: boolean | null }>((from, to) =>
@@ -548,13 +550,28 @@ export default function Businesses() {
         const waitingInPayouts = open.filter(p => p.currency === currency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
         owed.push({ currency, owedNow, waitingInPayouts });
       }
+      // A fee row has no currency of its own: it takes its payment's currency.
+      // Fees whose payment is outside the success/refunded list are looked up by id.
+      const feeRows = (fees.data || []) as { payment_id?: string | null; fee_total?: number; gateway_fee?: number }[];
+      const currencyOf = new Map(((payments.data || []) as { id?: string; currency?: string | null }[])
+        .filter(p => p.id).map(p => [p.id as string, p.currency || null]));
+      const missing = [...new Set(feeRows.map(f => f.payment_id).filter((id): id is string => !!id && !currencyOf.has(id)))];
+      for (let i = 0; i < missing.length; i += 100) {
+        const lookup = await adminDb.from('payments').select('id, currency').in('id', missing.slice(i, i + 100));
+        if (lookup.error || !Array.isArray(lookup.data)) throw new Error('Financial summary could not be loaded. Please retry.');
+        for (const p of lookup.data as { id: string; currency: string | null }[]) currencyOf.set(p.id, p.currency || null);
+      }
+      if (!active || selectedIdRef.current !== businessId) return;
+      const paymentRows = (payments.data || []) as { amount?: number; refund_amount?: number; currency?: string | null }[];
+      const payoutRows = (payouts.data || []) as { net_amount?: number; status?: string; currency?: string | null }[];
+      const feeCurrency = (f: { payment_id?: string | null }) => (f.payment_id ? currencyOf.get(f.payment_id) : null) ?? null;
       setSelectedFinancials({
-        totalRevenue: (payments.data || []).reduce((sum, p) => sum + Number(p.amount || 0), 0),
-        totalRefunds: (payments.data || []).reduce((sum, p) => sum + Number(p.refund_amount || 0), 0),
-        totalFees: (fees.data || []).reduce((sum, f) => sum + Number(f.fee_total || 0), 0),
-        totalGatewayFees: (fees.data || []).reduce((sum, f) => sum + Number(f.gateway_fee || 0), 0),
-        totalPayouts: (payouts.data || []).filter(p => p.status === 'paid').reduce((sum, p) => sum + Number(p.net_amount || 0), 0),
-        processingPayouts: (payouts.data || []).filter(p => p.status === 'processing').reduce((sum, p) => sum + Number(p.net_amount || 0), 0),
+        totalRevenue: sumByCurrency(paymentRows, p => p.currency, p => Number(p.amount || 0)),
+        totalRefunds: sumByCurrency(paymentRows, p => p.currency, p => Number(p.refund_amount || 0)),
+        totalFees: sumByCurrency(feeRows, feeCurrency, f => Number(f.fee_total || 0)),
+        totalGatewayFees: sumByCurrency(feeRows, feeCurrency, f => Number(f.gateway_fee || 0)),
+        totalPayouts: sumByCurrency(payoutRows.filter(p => p.status === 'paid'), p => p.currency, p => Number(p.net_amount || 0)),
+        processingPayouts: sumByCurrency(payoutRows.filter(p => p.status === 'processing'), p => p.currency, p => Number(p.net_amount || 0)),
         bookingCount: bookings.count || 0,
         payoutHistory: payoutHistory.data || [],
         owed,
@@ -831,6 +848,10 @@ export default function Businesses() {
   const active = realBusinesses.filter(b => b.status === 'active').length;
   const pending = realBusinesses.filter(b => b.status === 'pending').length;
   const suspended = realBusinesses.filter(b => b.status === 'suspended').length;
+
+  // The open shop's home currency, and its money one line per currency (X3).
+  const homeCurrency = getCurrencyCode((selected?.country_code || 'NG') as CountryCode);
+  const moneyLines = (sums: ByCurrency) => formatByCurrency(sums, homeCurrency).map((line, i) => <span key={i} className="block">{line}</span>);
 
   const hasFilters = search || categoryFilter !== 'all' || statusFilter !== 'all' || tierFilter !== 'all';
 
@@ -1291,29 +1312,29 @@ export default function Businesses() {
                 <p className="text-xs font-semibold text-gray-500 uppercase mb-3">Financial Summary</p>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-gray-900">{fmtCurrency(selectedFinancials.totalRevenue, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-gray-900">{moneyLines(selectedFinancials.totalRevenue)}</p>
                     <p className="text-[10px] text-gray-500">Collections</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-brand">{fmtCurrency(selectedFinancials.totalFees, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-brand">{moneyLines(selectedFinancials.totalFees)}</p>
                     <p className="text-[10px] text-gray-500">Platform Fees</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-orange-500">{fmtCurrency(selectedFinancials.totalGatewayFees, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-orange-500">{moneyLines(selectedFinancials.totalGatewayFees)}</p>
                     <p className="text-[10px] text-gray-500">Gateway Fees</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-green-600">{fmtCurrency(selectedFinancials.totalPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-green-600">{moneyLines(selectedFinancials.totalPayouts)}</p>
                     <p className="text-[10px] text-gray-500">Paid payouts</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-red-500">{fmtCurrency(selectedFinancials.totalRefunds, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-red-500">{moneyLines(selectedFinancials.totalRefunds)}</p>
                     <p className="text-[10px] text-gray-500">Refunds</p>
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-4 text-xs text-gray-500">
                   <span>{selectedFinancials.bookingCount} total bookings</span>
-                  <span>Processing reservations: {fmtCurrency(selectedFinancials.processingPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
+                  <span>Processing reservations: {formatByCurrency(selectedFinancials.processingPayouts, homeCurrency).join(' · ')}</span>
                 </div>
                 {/* Waaiio-held money, from the one sum (r7 §6), per currency */}
                 {selectedFinancials.owed.map(o => (
@@ -1331,7 +1352,7 @@ export default function Businesses() {
                       {selectedFinancials.payoutHistory.map(p => (
                         <div key={p.id} className="flex items-center justify-between rounded bg-white px-2 py-1.5 text-xs">
                           <span className="text-gray-600">{fmtDate(p.period_start)} — {fmtDate(p.period_end)}</span>
-                          <span className="font-medium text-gray-900">{fmtCurrency(Number(p.net_amount), getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
+                          <span className="font-medium text-gray-900">{formatByCurrency(new Map([[p.currency || null, Number(p.net_amount)]]), homeCurrency)[0]}</span>
                           <StatusBadge status={p.status} />
                         </div>
                       ))}
