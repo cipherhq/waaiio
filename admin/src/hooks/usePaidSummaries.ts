@@ -63,11 +63,20 @@ export function usePaidSummaries(wanted: Partial<Record<PaidKind, string[]>>, re
     const fresh = need.filter(([kind, id]) => !storeRef.current[`${kind}:${id}`]);
     if (fresh.length) write(fresh, () => ({ state: 'loading' }));
 
+    // Reserve every batch's request number now, before awaiting any of them, so
+    // a newer round's request always outranks a batch this round sends later.
+    const batches: Array<{ part: Array<[PaidKind, string]>; request: number }> = [];
+    for (let i = 0; i < need.length; i += MAX_IDS) {
+      const part = need.slice(i, i + MAX_IDS);
+      const request = ++requestCounter.current;
+      for (const [kind, id] of part) latestRequest.current[`${kind}:${id}`] = request;
+      batches.push({ part, request });
+    }
+
     void (async () => {
-      for (let i = 0; i < need.length; i += MAX_IDS) {
-        const part = need.slice(i, i + MAX_IDS);
-        const request = ++requestCounter.current;
-        for (const [kind, id] of part) latestRequest.current[`${kind}:${id}`] = request;
+      for (const { part, request } of batches) {
+        // Every row of this batch was claimed by a newer request: do not send it.
+        if (part.every(([kind, id]) => latestRequest.current[`${kind}:${id}`] !== request)) continue;
         const body: Record<string, string[]> = {};
         for (const [kind, id] of part) (body[BODY_KEY[kind]] ||= []).push(id);
         try {

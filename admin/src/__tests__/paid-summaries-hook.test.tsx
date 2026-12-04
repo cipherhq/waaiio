@@ -68,6 +68,24 @@ describe('usePaidSummaries refresh rounds', () => {
     expect(paidOf(result.current('bookings', A))).toBe(7);
   });
 
+  it("an older round's later batch never outranks a newer round (more than 100 rows)", async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    let releaseOld!: () => void;
+    const oldFirst = new Promise<void>(r => { releaseOld = r; });
+    // Round 0's first batch is held, so its second batch is still waiting to be sent.
+    h.post.mockImplementationOnce(async (_url: string, body: { bookingIds: string[] }) => { await oldFirst; return reply(body.bookingIds, 2); });
+    const { result, rerender } = renderHook(({ round }) => usePaidSummaries({ bookings: ids }, round), { initialProps: { round: 0 } });
+    amount = 7;
+    rerender({ round: 1 });                                   // the history reloads: a newer round
+    await waitFor(() => expect(paidOf(result.current('bookings', ids[100]))).toBe(7));
+    const sent = h.post.mock.calls.length;
+    await act(async () => { releaseOld(); await oldFirst; });
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    for (const id of [ids[0], ids[100]]) expect(paidOf(result.current('bookings', id))).toBe(7);
+    // The old round's second batch, now fully claimed by the newer round, is never sent.
+    expect(h.post.mock.calls.length).toBe(sent);
+  });
+
   it('a row never stays on Loading… after the screen changes mid-request', async () => {
     let release!: () => void;
     const held = new Promise<void>(r => { release = r; });
