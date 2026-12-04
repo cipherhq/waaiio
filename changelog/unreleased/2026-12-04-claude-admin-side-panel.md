@@ -9,9 +9,11 @@
     - Esc, ✕ ("Close panel") or Close shuts it.
     - Keyboard focus moves into the panel and stays there (Tab wraps), then returns to the row on close.
     - Rows open with Enter or Space as well as a click (S8).
-    - A dialog opened on top of the panel (the step-up code, Customers' suspend confirmation) keeps its own keys.
+    - When a dialog or overlay is open on top of the panel (the step-up code, Customers' suspend confirmation, the idle warning), Esc is left to that dialog. Tab from inside the panel moves into it, so it can always be reached and finished from the keyboard.
+    - With nothing on top, Esc closes the panel even after focus moved outside it (another row clicked), and focus returns to the last row used.
+    - While open, the panel keeps keyboard focus: `aria-modal`, as S8 asks. The list stays visible beside it.
     - The panel content and every action and its gate are unchanged.
-  - **F12 plain words**, on those five pages plus Payouts. Any value not on the list shows as before.
+  - **F12 plain words**, on those five pages plus Payouts. Customers' history uses the words for each record's own kind (booking, order or payment). Any value not on the list shows as before: underscores as spaces, first letter capital.
 
     | Kind | Raw value → shown |
     |---|---|
@@ -30,11 +32,14 @@
   - Customers' suspend confirmation stays a dialog.
   - No data, route, server, database, permission or money change.
 - **Tests:**
-  - `admin/src/__tests__/side-panel-tags-f12-f13.test.tsx` (12) covers:
+  - `admin/src/__tests__/side-panel-tags-f12-f13.test.tsx` (13) covers:
     - the exact approved word list, and the fallback for unlisted values;
-    - the panel: the list stays; focus moves in; Tab and Shift+Tab wrap; Esc, ✕ and Close close it; focus returns to the row; keys in a dialog on top are left to that dialog; full width on phones;
+    - the panel: the list stays; focus moves in; Tab and Shift+Tab wrap; Esc, ✕ and Close close it; focus returns to the row; keys in a dialog on top are left to that dialog; Esc after focus moved outside; full width on phones;
     - Bookings: plain tags for bookings and stays; Enter opens the panel next to the still-visible list; Esc returns focus to the row;
     - Orders: plain tags; Space opens the panel.
+  - `customers-email-block.test.tsx` (+2, real Customers page):
+    - from the panel, Tab moves into the suspend confirmation, and Esc does not close the panel underneath;
+    - the history shows a booking's word ("Waiting to confirm") and a payment's ("Paid"), never payment words for a booking.
   - `payouts-late-errors.test.tsx` (+1): Payouts shows "Waiting" and "Approved, not yet paid", the money buttons stay in the table, and there is no panel.
   - Updated older tests:
     - `businesses-save-truth`: the row now reads "Waiting for approval" or "Active".

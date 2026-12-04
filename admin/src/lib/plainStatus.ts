@@ -31,5 +31,10 @@ export const PLAIN_STATUS: Record<StatusKind, Record<string, string>> = {
 
 export function plainStatus(kind: StatusKind, status: string | null | undefined): string {
   const s = status || 'unknown';
-  return PLAIN_STATUS[kind][s] ?? s.replace(/_/g, ' ');
+  const listed = PLAIN_STATUS[kind][s];
+  if (listed) return listed;
+  // Not on the list: as before — underscores as spaces, first letter capital
+  // (the badge used to capitalise it with CSS).
+  const text = s.replace(/_/g, ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

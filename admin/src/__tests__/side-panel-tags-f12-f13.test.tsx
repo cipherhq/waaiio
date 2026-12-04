@@ -38,9 +38,10 @@ describe('F12: the plain-word list, exactly as the Owner approved', () => {
       payout: { pending: 'Waiting', held: 'On hold', review_required: 'Needs review', approved: 'Approved, not yet paid', processing: 'Being paid', paid: 'Paid', rejected: 'Rejected', failed: 'Failed' },
     });
   });
-  it('a status not on the list shows as before (underscores as spaces)', () => {
-    expect(plainStatus('order', 'out_for_delivery')).toBe('out for delivery');
-    expect(plainStatus('payment', null)).toBe('unknown');
+  it('a status not on the list shows as before (underscores as spaces, first letter capital)', () => {
+    expect(plainStatus('order', 'out_for_delivery')).toBe('Out for delivery');
+    expect(plainStatus('order', 'refunded')).toBe('Refunded');
+    expect(plainStatus('payment', null)).toBe('Unknown');
   });
 });
 
@@ -54,7 +55,7 @@ function Harness({ withTopDialog = false }: { withTopDialog?: boolean }) {
         <button type="button">First action</button>
         {withTopDialog && <button type="button" onClick={() => setTop(true)}>Open confirm</button>}
       </SidePanel>
-      {top && <div data-testid="top-dialog"><input aria-label="Code" /></div>}
+      {top && <div data-testid="top-dialog" className="fixed inset-0"><input aria-label="Code" /></div>}
     </div>
   );
 }
@@ -101,6 +102,19 @@ describe('F13 / S8: the side panel', () => {
     expect(document.activeElement).toBe(code);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'Details of A' })).toBeInTheDocument();
+  });
+
+  it('with nothing on top, Esc still closes after focus moved outside (another row clicked), and focus goes back to that row', () => {
+    render(<><Harness /><button type="button" data-testid="other-row">Row B</button></>);
+    fireEvent.keyDown(screen.getByTestId('row'), { key: 'Enter' });
+    const other = screen.getByTestId('other-row');
+    other.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);   // Tab comes back inside
+    other.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(other);
   });
 
   it('full width on phones, a side column on wider screens (Q4)', () => {

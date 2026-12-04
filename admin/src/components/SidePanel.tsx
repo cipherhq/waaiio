@@ -30,9 +30,20 @@ export function SidePanel({ open, onClose, title, children }: SidePanelProps) {
       const panel = panelRef.current;
       if (!panel) return;
       const active = document.activeElement;
-      // A dialog opened on top (step-up code, suspend confirmation) owns the keys.
-      const ours = !active || active === document.body || panel.contains(active);
-      if (!ours) return;
+      // A dialog or overlay opened on top (step-up code, suspend confirmation)
+      // owns the keys: Esc is left to it, and Tab from inside the panel moves
+      // into it, so it can always be reached and finished from the keyboard.
+      const onTop = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"], .fixed.inset-0')]
+        .find(el => el !== panel && !panel.contains(el));
+      if (onTop) {
+        if (event.key === 'Tab' && (!active || active === document.body || panel.contains(active))) {
+          const target = onTop.querySelector<HTMLElement>(FOCUSABLE);
+          if (target) { event.preventDefault(); target.focus(); }
+        }
+        return;
+      }
+      // Nothing on top: the keys are the panel's, wherever focus is (another
+      // row clicked, the search box) — Esc closes, Tab comes back inside.
       if (event.key === 'Escape') { event.preventDefault(); close.current(); return; }
       if (event.key !== 'Tab') return;
       const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
@@ -43,9 +54,20 @@ export function SidePanel({ open, onClose, title, children }: SidePanelProps) {
       else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
       else if (!panel.contains(active)) { event.preventDefault(); first.focus(); }
     };
+    // Focus returns to the last row (or control) used outside the panel,
+    // e.g. another row clicked while the panel was open.
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      const panel = panelRef.current;
+      if (!target || !panel || panel.contains(target)) return;
+      if (target.closest('[aria-modal="true"], .fixed.inset-0')) return;
+      returnTo.current = target;
+    };
     document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocusIn);
     return () => {
       document.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocusIn);
       // Back to the row (or whatever opened the panel), if it is still on the page.
       const target = returnTo.current;
       if (target && document.contains(target)) target.focus();

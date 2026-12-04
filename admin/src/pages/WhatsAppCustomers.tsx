@@ -1021,7 +1021,7 @@ export default function Customers() {
                           const st = paidState(tx.type === 'booking' ? 'bookings' : 'orders', tx.id);
                           return <p className="text-xs text-gray-600">Paid <PaidCell state={st} view={viewFor(st, tx.amount, tx.currency, tx.status)} /></p>;
                         })()}
-                        <StatusBadge status={tx.status} label={plainStatus('payment', tx.status)} />
+                        <StatusBadge status={tx.status} label={plainStatus(tx.type === 'booking' ? 'booking' : tx.type === 'order' ? 'order' : 'payment', tx.status)} />
                       </div>
                     </div>
                   ))}
