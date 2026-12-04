@@ -77,7 +77,8 @@ export async function POST(request: NextRequest) {
 
     // Initialize payment for the balance
     const result = await initializePayment(serviceClient, {
-      bookingId: booking.id,
+      // A stay's payment links through reservation_id, never booking_id.
+      ...(dbTable === 'reservations' ? { reservationId: booking.id } : { bookingId: booking.id }),
       userId: booking.user_id || '00000000-0000-0000-0000-000000000000',
       amount: balance,
       referenceCode: `${booking.reference_code}-BAL`,
@@ -90,6 +91,8 @@ export async function POST(request: NextRequest) {
       // #381: Balance requests create a new linked payment row but must not
       // replace the successful deposit payment that confirmed the booking.
       preserveEntityPaymentLink: true,
+      // M587: a stay accepts a later payment only from a Waaiio balance link.
+      balanceRequest: true,
     });
 
     if (!result) {

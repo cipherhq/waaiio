@@ -1,6 +1,8 @@
 /**
  * M586: one platform fee row per payment, for bookings, orders and stays that
  * take more than one payment (a deposit, then a balance).
+ * M587: a stay accepts a later payment only from a Waaiio balance link
+ * (metadata.balance_request) and never above the amount still owed.
  *
  * Real PostgreSQL with every migration replayed (CI: a clone of the catalog
  * oracle's database). The real processSuccessfulPayment -> recordPlatformFee
@@ -14,11 +16,7 @@
  * (platform) payments enter the payout figures; merchant-connected (connect)
  * payments never do and keep a direct fee row for fee invoicing.
  *
- * Stays: the stay confirmation step (confirm_reservation_payment_atomic) is
- * stubbed with the other effects after the fee, so the stay cases prove fee
- * recording for a second stay payment only. Whether a second payment on a
- * paid stay is accepted at all is decided by that function, which is out of
- * scope here.
+ * Stays run through the real confirm_reservation_payment_atomic (M587).
  *
  * Fails, never skips, without a disposable local database.
  */
@@ -86,13 +84,21 @@ function supabaseOver(): SupabaseClient {
     };
     return chain;
   };
-  // Effects after the fee (spend, stock, promo, stay confirmation) are not under test.
+  // Effects after the fee (spend, stock, promo) are not under test; the stay confirmation is real.
   const stubs: Row = {
     apply_payment_spend_once: { applied: true }, apply_order_stock_once: { applied: true },
     finalize_promo_reservation: { reason: 'no_reservation' }, apply_customer_spend_once: { applied: true },
-    confirm_reservation_payment_atomic: { confirmed: true },
   };
-  const rpc = async (name: string) => (name in stubs ? { data: stubs[name], error: null } : { data: null, error: { message: `unexpected rpc ${name}` } });
+  const rpc = async (name: string, params: Row) => {
+    if (name === 'confirm_reservation_payment_atomic') {
+      try {
+        const [row] = await q('SELECT public.confirm_reservation_payment_atomic(p_reservation_id => $1, p_payment_id => $2) AS r',
+          [params.p_reservation_id, params.p_payment_id]);
+        return { data: row.r, error: null };
+      } catch (error) { return { data: null, error: { code: (error as Row).code, message: (error as Error).message } }; }
+    }
+    return name in stubs ? { data: stubs[name], error: null } : { data: null, error: { message: `unexpected rpc ${name}` } };
+  };
   return { from, rpc } as unknown as SupabaseClient;
 }
 
@@ -134,10 +140,13 @@ async function item(kind: Kind, shopId: string): Promise<string> {
   return id;
 }
 
-/** A successful payment on the item. v0 = legacy fee path (what a balance request creates); v1 = pinned fee policy. */
-async function paid(kind: Kind, itemId: string, shopId: string, amount: number, route: Route, policy: 0 | 1 = 0): Promise<Row> {
+/**
+ * A successful payment on the item. v0 = legacy fee path (what a balance request creates); v1 = pinned fee policy.
+ * balance = created by a Waaiio balance link (metadata.balance_request, M587).
+ */
+async function paid(kind: Kind, itemId: string, shopId: string, amount: number, route: Route, policy: 0 | 1 = 0, balance = false): Promise<Row> {
   const id = randomUUID();
-  const metadata = route === 'connect' ? { payment_origin: 'connect' } : {};
+  const metadata = { ...(route === 'connect' ? { payment_origin: 'connect' } : {}), ...(balance ? { balance_request: true } : {}) };
   const v1 = policy === 1
     ? { fee_policy_version: 1, provider_init_state: 'pre_dispatch', config_version_id: configId, transaction_category: 'scheduling',
         fee_basis: { payment_routing: route, tier: 'free', is_in_trial: false, custom_fee_percentage: null, custom_fee_flat: null } }
@@ -178,7 +187,7 @@ describe('deposit then balance on the same item: one fee row per payment', () =>
         h.sentry.length = 0;
         const deposit = await paid(kind, i, s, 30, route);
         expect(await finish(deposit)).toEqual({ criticalSuccess: true });
-        const balance = await paid(kind, i, s, 70, route);
+        const balance = await paid(kind, i, s, 70, route, 0, true);
         expect(await finish(balance)).toEqual({ criticalSuccess: true });
         expect(h.sentry).toEqual([]);
 
@@ -295,5 +304,97 @@ describe('duplicates and failures', () => {
     expect((await feeRows(b)).map(f => f.payment_id)).toEqual([payments[1].id, payments[3].id]);
     expect(await figures(a)).toMatchObject({ sales: 100, platform_fees: 3, owed_now: 97 });
     expect(await figures(b)).toMatchObject({ sales: 200, platform_fees: 6, owed_now: 194 });
+  });
+});
+
+describe('M587: a later payment on a stay', () => {
+  const stayPaymentId = async (stay: string) => (await q('SELECT payment_id, status, deposit_status FROM public.reservations WHERE id = $1', [stay]))[0];
+  const conflict = { criticalSuccess: false, errors: ['reservation_payment_conflict'] };
+  const overpay = { criticalSuccess: false, errors: ['reservation_confirmation_rejected:balance_exceeds_amount_owed'] };
+
+  async function paidStay(route: Route = 'platform') {
+    const s = await shop(`stay ${route}`);
+    const i = await item('reservation', s);
+    const deposit = await paid('reservation', i, s, 30, route);
+    expect(await finish(deposit)).toEqual({ criticalSuccess: true });
+    return { s, i, deposit };
+  }
+
+  it('keeps the function SECURITY DEFINER with search_path public and EXECUTE for service_role only', async () => {
+    const [fn] = await q(`SELECT p.prosecdef, p.proconfig,
+        ARRAY(SELECT DISTINCT COALESCE(pg_get_userbyid(a.grantee)::text, 'PUBLIC') FROM aclexplode(p.proacl) a
+              WHERE a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner ORDER BY 1) AS executors
+      FROM pg_proc p WHERE p.oid = 'public.confirm_reservation_payment_atomic(uuid,uuid)'::regprocedure`);
+    expect(fn).toEqual({ prosecdef: true, proconfig: ['search_path=public'], executors: ['service_role'] });
+  });
+
+  it('an accidental second deposit (not from a balance link) is still refused, with no fee and no payout', async () => {
+    for (const route of ['platform', 'connect'] as const) {
+      const { s, i, deposit } = await paidStay(route);
+      const second = await paid('reservation', i, s, 30, route);
+      expect(await finish(second)).toEqual(conflict);
+      expect((await feeRows(s)).map(f => f.payment_id)).toEqual([deposit.id]);
+      expect((await stayPaymentId(i)).payment_id).toBe(deposit.id);
+      if (route === 'platform') expect(await figures(s)).toMatchObject({ sales: 30, platform_fees: 0.9, owed_now: 29.1 });
+    }
+  });
+
+  it('a balance link above the amount still owed is refused, with no fee', async () => {
+    const { s, i, deposit } = await paidStay();
+    const tooMuch = await paid('reservation', i, s, 80, 'platform', 0, true);
+    expect(await finish(tooMuch)).toEqual(overpay);
+    expect((await feeRows(s)).map(f => f.payment_id)).toEqual([deposit.id]);
+    expect(await figures(s)).toMatchObject({ sales: 30, platform_fees: 0.9, owed_now: 29.1 });
+  });
+
+  it('balance links are accepted up to the amount owed, the deposit stays the stay\'s payment, and the next one is refused', async () => {
+    const { s, i, deposit } = await paidStay();
+    const first = await paid('reservation', i, s, 40, 'platform', 0, true);
+    const second = await paid('reservation', i, s, 30, 'platform', 0, true);
+    expect(await finish(first)).toEqual({ criticalSuccess: true });
+    expect(await finish(second)).toEqual({ criticalSuccess: true });
+    const extra = await paid('reservation', i, s, 10, 'platform', 0, true);
+    expect(await finish(extra)).toEqual(overpay);
+    const fees = (await feeRows(s)).map(f => [f.payment_id, f.fee_total]);
+    expect(fees).toHaveLength(3);
+    expect(fees).toEqual(expect.arrayContaining([[deposit.id, 0.9], [first.id, 1.2], [second.id, 0.9]]));
+    expect(await stayPaymentId(i)).toEqual({ payment_id: deposit.id, status: 'confirmed', deposit_status: 'paid' });
+    expect(await figures(s)).toMatchObject({ sales: 100, platform_fees: 3, owed_now: 97 });
+  });
+
+  it('the amount owed counts recorded refunds, like the app\'s balance (#381)', async () => {
+    const { s, i } = await paidStay();
+    await q('UPDATE public.payments SET refund_amount = 10 WHERE reservation_id = $1', [i]);
+    const balance = await paid('reservation', i, s, 80, 'platform', 0, true);
+    expect(await finish(balance)).toEqual({ criticalSuccess: true });
+  });
+
+  it('a stay accepts its balance link in the same states as a booking (#381): not when cancelled or a no-show', async () => {
+    for (const status of ['completed', 'checked_in', 'checked_out'] as const) {
+      const { s, i } = await paidStay();
+      await q('UPDATE public.reservations SET status = $2 WHERE id = $1', [i, status]);
+      const balance = await paid('reservation', i, s, 70, 'platform', 0, true);
+      expect(await finish(balance)).toEqual({ criticalSuccess: true });
+      expect((await stayPaymentId(i)).status).toBe(status);
+      expect(await feeRows(s)).toHaveLength(2);
+    }
+    const { s, i } = await paidStay();
+    await q("UPDATE public.reservations SET status = 'cancelled' WHERE id = $1", [i]);
+    const late = await paid('reservation', i, s, 70, 'platform', 0, true);
+    expect(await finish(late)).toEqual({ criticalSuccess: false, errors: ['reservation_cancelled_at_payment'] });
+    expect(await feeRows(s)).toHaveLength(1);
+    const noShow = await paidStay();
+    await q("UPDATE public.reservations SET status = 'no_show' WHERE id = $1", [noShow.i]);
+    const after = await paid('reservation', noShow.i, noShow.s, 70, 'platform', 0, true);
+    expect(await finish(after)).toEqual(conflict);
+    expect(await feeRows(noShow.s)).toHaveLength(1);
+  });
+
+  it('the same balance payment finished twice (webhook and "I\'ve Paid") is accepted once with one fee row', async () => {
+    const { s, i, deposit } = await paidStay();
+    const balance = await paid('reservation', i, s, 70, 'platform', 0, true);
+    for (let n = 0; n < 3; n++) expect(await finish(balance)).toEqual({ criticalSuccess: true });
+    expect((await feeRows(s)).map(f => f.payment_id)).toEqual([deposit.id, balance.id]);
+    expect(await figures(s)).toMatchObject({ sales: 100, platform_fees: 3, owed_now: 97 });
   });
 });

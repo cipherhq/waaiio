@@ -55,6 +55,12 @@ export async function initializePayment(
     transactionCategory?: string;
     /** #381: Do not overwrite an entity's existing successful payment_id. */
     preserveEntityPaymentLink?: boolean;
+    /**
+     * M587: the checkout is a Waaiio balance link (manual "Request balance" or the
+     * day-before reminder). Stored as metadata.balance_request before any link is
+     * returned; a stay accepts a later payment only with this mark.
+     */
+    balanceRequest?: boolean;
   },
 ): Promise<{ url: string; reference: string } | null> {
   try {
@@ -198,11 +204,19 @@ export async function initializePayment(
             logger.info('[PAYMENT] Reusing existing pending payment for ' + entityCol + '=' + entityId);
             // #219: Update channel context on reuse — customer may be retrying from a different channel.
             // For WhatsApp-originated reuse, channel persistence is required — fail closed if write fails.
-            if (opts.inboundChannelId || opts.confirmationOrigin) {
+            const markBalance = opts.balanceRequest === true && meta.balance_request !== true;
+            if (opts.inboundChannelId || opts.confirmationOrigin || markBalance) {
               const reuseMeta = { ...meta };
               if (opts.inboundChannelId) reuseMeta._inbound_channel_id = opts.inboundChannelId;
               if (opts.confirmationOrigin) reuseMeta._confirmation_origin = opts.confirmationOrigin;
+              // M587: the reused checkout is the balance link we send, so it carries the mark.
+              if (markBalance) reuseMeta.balance_request = true;
               const { error: reuseUpdateErr } = await supabase.from('payments').update({ metadata: reuseMeta }).eq('id', existingPayment.id);
+              if (reuseUpdateErr && markBalance) {
+                logger.withContext({ op: 'payment.reuse-balance-mark', ...safeLogErrorContext(reuseUpdateErr) })
+                  .error('[PAYMENT] Balance link mark failed on checkout reuse — blocking');
+                return null;
+              }
               if (reuseUpdateErr && opts.confirmationOrigin === 'whatsapp') {
                 logger.withContext({ op: 'payment.reuse-channel-persist', ...safeLogErrorContext(reuseUpdateErr) })
                   .error('[PAYMENT] WhatsApp channel persistence failed on checkout reuse — blocking');
@@ -608,6 +622,7 @@ export async function initializePayment(
             ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
             ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
             ...splitMarker,
+            ...(opts.balanceRequest && { balance_request: true }),
           },
         })
         .eq('id', v1PaymentId)
@@ -682,6 +697,8 @@ export async function initializePayment(
         if (stripeAccountId) existingMeta.provider_account_id = stripeAccountId;
         // Square/Stripe payout: persist exact payout_accounts.id for rotation-safe verification
         if (payoutAccountId && !providerConnectionId) existingMeta.provider_connection_id = payoutAccountId;
+        // M587: balance link mark, written before the link is returned (fails closed below).
+        if (opts.balanceRequest) existingMeta.balance_request = true;
         const { error: identityError } = await supabase.from('payments').update({ metadata: existingMeta, payment_authority_version: 1 }).eq('id', paymentRecord.id);
         if (identityError) {
           // Identity persistence failed — do NOT return checkout URL

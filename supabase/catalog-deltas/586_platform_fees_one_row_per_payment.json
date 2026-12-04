@@ -1,0 +1,22 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "identity": "index:public.platform_fees.idx_platform_fees_booking_unique",
+   "operation": "remove"
+  },
+  {
+   "identity": "index:public.platform_fees.idx_platform_fees_order_unique",
+   "operation": "remove"
+  },
+  {
+   "identity": "index:public.platform_fees.idx_platform_fees_reservation_unique",
+   "operation": "remove"
+  }
+ ],
+ "migration": "586_platform_fees_one_row_per_payment.sql",
+ "migration_sha256": "6c5799a6c773ffc3b8f0e2f9c53c63b06dc4bc481b4172be899b31619c4efaa3",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

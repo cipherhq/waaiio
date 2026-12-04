@@ -4836,7 +4836,7 @@ jobs:
           test -f lib/__tests__/recurring-record-writes-566-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_m566_test
           npx vitest run lib/__tests__/recurring-record-writes-566-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=recurring-record-566.json
-          node -e "const r=require('./recurring-record-566.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M566 recurring record access proof: 11 passed, 0 skipped')"
+          node -e "const r=require('./recurring-record-566.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M566 recurring record access proof: 11 passed, 0 skipped')"
       - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5011,7 +5011,7 @@ jobs:
           test -f lib/__tests__/outside-refunds.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_outside_refunds_test
           npx vitest run lib/__tests__/outside-refunds.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=outside-refunds.json
-          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 12 passed, 0 skipped')"
+          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 12 passed, 0 skipped')"
       - name: "Refund approval gate (M573, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5063,7 +5063,7 @@ jobs:
           test -f lib/__tests__/write-off.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_write_off_test
           npx vitest run lib/__tests__/write-off.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=write-off.json
-          node -e "const r=require('./write-off.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Debt write-offs: 12 passed, 0 skipped')"
+          node -e "const r=require('./write-off.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Debt write-offs: 12 passed, 0 skipped')"
       - name: "One sum for payouts (refund fix PR 4, M579, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5129,7 +5129,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_money_grants_585_test
           npx vitest run lib/__tests__/money-table-grants-585.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=money-table-grants-585.json
           node -e "const r=require('./money-table-grants-585.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Money-table grants M585: 8 passed, 0 skipped')"
-      - name: "Platform fees, one row per payment (M586, full replay, real PostgreSQL 17)"
+      - name: "Platform fees per payment and stay balance (M586/M587, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
           PGPORT: 5432
@@ -5141,7 +5141,7 @@ jobs:
           test -f lib/__tests__/platform-fees-per-payment-586.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_fees_per_payment_586_test
           npx vitest run lib/__tests__/platform-fees-per-payment-586.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=platform-fees-per-payment-586.json
-          node -e "const r=require('./platform-fees-per-payment-586.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Platform fees per payment M586: 12 passed, 0 skipped')"
+          node -e "const r=require('./platform-fees-per-payment-586.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('Platform fees per payment and stay balance M586/M587: 19 passed, 0 skipped')"
       - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5209,7 +5209,7 @@ jobs:
           set -euo pipefail
           test -f scripts/__tests__/release-v3-catalog-scope.pg.test.ts
           npx vitest run scripts/__tests__/release-v3-catalog-scope.pg.test.ts --reporter=json --outputFile=catalog-scope.json
-          node -e "const r=require('./catalog-scope.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('catalog scope proof: 12 passed, 0 skipped')"
+          node -e "const r=require('./catalog-scope.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('catalog scope proof: 12 passed, 0 skipped')"
       - name: Upload generated oracle files
         if: failure()
         uses: actions/upload-artifact@v4
