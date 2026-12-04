@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
 import { matchesPhone } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
+import { StaffAccountPanel, type StaffAccount } from '@/components/StaffAccountPanel';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { supabase, adminDb } from '@/lib/supabase';
@@ -136,6 +137,12 @@ function isDemo(b: Business): boolean {
 export default function Businesses() {
   const adminSession = useAdminSession();
   const isFullAdmin = adminSession?.role === 'admin';
+  // Support and operations (F29): rows and one shop's totals come from the
+  // read-only /api/admin/accounts route, with the Owner-approved fields only;
+  // none of the admin reads or actions below run for them.
+  const staffView = !isFullAdmin;
+  const [staffListError, setStaffListError] = useState('');
+  const [staffTruncated, setStaffTruncated] = useState(false);
 
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [loading, setLoading] = useState(true);
@@ -226,31 +233,31 @@ export default function Businesses() {
     return result.ownerEmail;
   });
 
-  const payoutResource = useBusinessResource<PayoutAccount | null>(selectedId, async id => {
+  const payoutResource = useBusinessResource<PayoutAccount | null>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('payout_accounts')
       .select('id, gateway, bank_name, account_name, account_number_last4, is_active')
       .eq('business_id', id).eq('is_active', true).maybeSingle();
     if (error) throw error;
     return data;
   });
-  const statsResource = useBusinessResource<ServiceStats>(selectedId, async id => {
+  const statsResource = useBusinessResource<ServiceStats>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('services').select('id, billing_type, is_featured').eq('business_id', id);
     if (error || !Array.isArray(data)) throw new Error('Service statistics unavailable');
     return { total: data.length, recurring: data.filter(s => s.billing_type === 'recurring').length, featured: data.filter(s => s.is_featured).length };
   });
-  const servicesResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; duration_minutes: number | null; is_active: boolean; status: string | null }>>(selectedId, async id => {
+  const servicesResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; duration_minutes: number | null; is_active: boolean; status: string | null }>>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('services').select('id, name, price, duration_minutes, is_active, status')
       .eq('business_id', id).is('deleted_at', null).order('sort_order');
     if (error || !Array.isArray(data)) throw new Error('Services unavailable');
     return data;
   });
-  const productsResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; stock_quantity: number | null; is_active: boolean }>>(selectedId, async id => {
+  const productsResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; stock_quantity: number | null; is_active: boolean }>>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('products').select('id, name, price, stock_quantity, is_active')
       .eq('business_id', id).is('deleted_at', null).order('sort_order');
     if (error || !Array.isArray(data)) throw new Error('Products unavailable');
     return data;
   });
-  const bankResource = useBusinessResource<{ bank_name: string | null; account_number_last4: string | null; is_active: boolean | null; is_default: boolean | null } | null>(selectedId, async id => {
+  const bankResource = useBusinessResource<{ bank_name: string | null; account_number_last4: string | null; is_active: boolean | null; is_default: boolean | null } | null>(isFullAdmin ? selectedId : null, async id => {
     // business_bank_accounts has is_active/is_default, not status; selecting status failed the whole read (#1108 X4).
     const { data, error } = await adminDb.from('business_bank_accounts').select('bank_name, account_number_last4, is_active, is_default')
       .eq('business_id', id).order('is_default', { ascending: false }).limit(1).maybeSingle();
@@ -383,6 +390,21 @@ export default function Businesses() {
   }
 
   async function loadData() {
+    if (staffView) {
+      try {
+        const response = await adminApiGet('/api/admin/accounts');
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(body?.data)) throw new Error('accounts');
+        setBusinesses(body.data as Business[]);
+        setStaffTruncated(body.truncated === true);
+        setStaffListError('');
+      } catch {
+        setBusinesses([]);
+        setStaffListError("Couldn't load accounts. Please retry.");
+      }
+      setLoading(false);
+      return;
+    }
     const [bizRes, chRes] = await Promise.all([
       adminDb
         .from('businesses')
@@ -468,16 +490,17 @@ export default function Businesses() {
     setSelectedCaps([]);
     setSelectedOverrides([]);
     setCapLoad({ businessId: selectedId, status: 'loading', error: '' });
-    if (selectedId) void loadCapabilities(selectedId);
+    if (selectedId && isFullAdmin) void loadCapabilities(selectedId);
     return () => { ++capRequestRef.current; ++selectionGenerationRef.current; };
-  }, [selectedId, loadCapabilities]);
+  }, [selectedId, loadCapabilities, isFullAdmin]);
 
   useEffect(() => {
     let active = true;
     setSelectedFinancials(null);
     setFinancialBusinessId(null);
     setFinancialError('');
-    if (!selectedId) return;
+    // The financial summary is admin-only: support and operations get their totals from the route.
+    if (!selectedId || !isFullAdmin) return;
     const businessId = selectedId;
     Promise.all([
       // Paged past the API's 1,000-row cap, so the sums cover every row (refund fix PR 6b).
@@ -818,6 +841,16 @@ export default function Businesses() {
     if (found) { choose(found); return; }
     // Older than the rows loaded here: read that one account by its id.
     const pick = ++pickRef.current;
+    if (staffView) {
+      adminApiGet(`/api/admin/accounts?id=${encodeURIComponent(open.id)}`)
+        .then(async response => {
+          const body = await response.json().catch(() => null);
+          if (pickRef.current !== pick) return;
+          if (!response.ok || !body?.data) { setSearchMiss(true); return; }
+          setSelected(body.data as Business);
+        }, () => { if (pickRef.current === pick) setSearchMiss(true); });
+      return;
+    }
     adminDb.from('businesses').select(BUSINESS_FIELDS).eq('id', open.id).maybeSingle()
       .then(({ data, error }) => {
         if (pickRef.current !== pick) return;
@@ -839,6 +872,8 @@ export default function Businesses() {
       <h1 className="text-2xl font-bold text-gray-900">Accounts</h1>
       <p className="mt-1 text-sm text-gray-500">Manage all registered accounts (business and personal)</p>
       {searchMiss && <SearchMissNotice what="account" onClose={() => setSearchMiss(false)} />}
+      {staffListError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">{staffListError} <button type="button" className="underline" onClick={() => { setLoading(true); void loadData(); }}>Retry</button></p>}
+      {staffTruncated && <p role="status" className="mt-4 text-sm text-gray-500">Showing the newest 999 accounts. Filters and counts on this page cover these loaded accounts only.</p>}
 
       {/* Summary Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -924,7 +959,7 @@ export default function Businesses() {
                 <SortableTh {...sortProps('category')} className="px-4 py-3 text-left font-medium text-gray-500">Category</SortableTh>
                 <SortableTh {...sortProps('country')} className="px-4 py-3 text-left font-medium text-gray-500">Country</SortableTh>
                 <SortableTh {...sortProps('tier')} className="px-4 py-3 text-left font-medium text-gray-500">Tier</SortableTh>
-                <SortableTh {...sortProps('payoutMode')} className="px-4 py-3 text-left font-medium text-gray-500">Payout Mode</SortableTh>
+                {!staffView && <SortableTh {...sortProps('payoutMode')} className="px-4 py-3 text-left font-medium text-gray-500">Payout Mode</SortableTh>}
                 <SortableTh {...sortProps('verified')} className="px-4 py-3 text-left font-medium text-gray-500">Verified</SortableTh>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
                 <SortableTh {...sortProps('created')} className="px-4 py-3 text-left font-medium text-gray-500">Created</SortableTh>
@@ -952,13 +987,15 @@ export default function Businesses() {
                       {b.subscription_tier}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      b.payout_mode === 'direct_split' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-                    }`}>
-                      {b.payout_mode === 'direct_split' ? 'Direct Split' : 'Platform Managed'}
-                    </span>
-                  </td>
+                  {!staffView && (
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        b.payout_mode === 'direct_split' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
+                      }`}>
+                        {b.payout_mode === 'direct_split' ? 'Direct Split' : 'Platform Managed'}
+                      </span>
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       ({ unverified: 'bg-gray-100 text-gray-600', basic: 'bg-blue-100 text-blue-700', standard: 'bg-purple-100 text-purple-700', full: 'bg-green-100 text-green-700' } as Record<string, string>)[b.verification_level] || 'bg-gray-100 text-gray-600'
@@ -986,7 +1023,13 @@ export default function Businesses() {
         title={selected?.name || ''}
         wide
       >
-        {selected && (
+        {selected && staffView && (
+          <StaffAccountPanel
+            account={selected as unknown as StaffAccount}
+            accountType={isDemo(selected) ? 'Demo' : (selected.category === 'personal' ? 'Personal' : 'Business')}
+          />
+        )}
+        {selected && !staffView && (
           <div className="space-y-3 text-sm">
             <DetailRow label="ID" value={selected.id} />
             <DetailRow label="Bot Code" value={selected.bot_code} />

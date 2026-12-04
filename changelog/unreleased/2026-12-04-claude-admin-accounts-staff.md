@@ -1,0 +1,45 @@
+## 2026-12-04 — Accounts for support and operations (admin redesign step 5, PR-4a, F29)
+
+- **What changed:**
+  - Support and operations staff can now use the Accounts page. Before, it was empty for them, because the browser's shop read is admin-only.
+  - They see exactly the fields the Owner approved (D3, "Yes, as listed (Recommended)"):
+    - **List:** Name, Category, Country, Tier, Verified, Status, Created. The Payout Mode column is hidden for these roles.
+    - **Panel:** Name, Bot Code, Slug, Account Type, Flow Type, Country, Phone, Business contact email, Created.
+    - **Totals, one line per currency:** Collections, Refunds, Waaiio fees, Provider fees. Never one figure summed across currencies. "Couldn't load totals" with Retry on error.
+    - **"Admins and finance only":** Payout account, Bank account, Payout mode, Payment configuration, Payout history, Paid and processing payouts, Owed now, Waiting in payouts, Custom fee.
+    - **Not shown:** owner sign-in email, ID, verification review, services, products, capabilities, and all actions.
+  - Quick search finds shops for support and operations too (the Shops group, staged for step 5). Results carry only id, name, country, status and bot code.
+  - Admins: no change. The page still reads through the browser client and keeps every action.
+- **Server:** new read-only `GET /api/admin/accounts` (`app/api/admin/accounts/route.ts`). The coordinator decided D1: S12 wins, so a route goes in the PR that first uses it.
+  - Roles admin, support and operations (as `ADMIN_PERMISSIONS.businesses`), aal2.
+  - Fixed field lists in `lib/admin-staff-read-fields.ts`.
+  - The list returns the newest 999 shops with `truncated`, and `?offset=` for more.
+  - `?id=` returns one shop plus totals. Totals page past the 1,000-row cap. A fee row takes its payment's currency; if that is unknown it shows as "currency not recorded".
+  - Never reads payout, bank or payout-account tables, and never calls payout figures. No writes. Generic errors.
+- **Files:**
+  - Server: `app/api/admin/accounts/route.ts` (new), `lib/admin-staff-read-fields.ts`, `lib/admin-search.ts`.
+  - Admin app: `admin/src/components/StaffAccountPanel.tsx` (new), `admin/src/pages/Businesses.tsx`.
+  - CI: `.github/workflows/ci.yml`. The field-list check expects 12 instead of 9.
+- **Not changed:** no migration, RLS or permission change; every write route stays admin-only; finance still has no Accounts. The admin Financial Summary's cross-currency sum (X3) is a separate PR.
+- **Tests:**
+  - `lib/__tests__/admin-accounts-route.test.ts` (23) covers:
+    - the role matrix (finance and customer refused, aal1 and no session refused);
+    - per-role field snapshots (no payout, fee-setting, channel, suspension, city or owner fields);
+    - only businesses, payments and platform_fees read, with fixed lists;
+    - a source check: no payout, bank or figures access and no writes;
+    - per-currency totals and rows past 1,000;
+    - another shop's money not counted;
+    - the 400, 404 and 503 cases, and paging.
+  - `admin/src/__tests__/accounts-staff-f29.test.tsx` (11), rendered for support and operations:
+    - rows come through the route with no browser table reads;
+    - no Payout Mode column;
+    - exactly the approved panel fields;
+    - "Admins and finance only" on every listed item;
+    - no action controls;
+    - totals per currency, and the error and retry;
+    - an older quick-search pick read through the route;
+    - admin unchanged.
+  - Search: support and operations get the Shops group, with list fields only. `admin-search-route.test.ts` has 44 tests.
+  - `admin-staff-read-columns-db.test.ts`: the three new field lists are checked on the full-replay database (12 checks).
+  - Three older Accounts tests now expect the read-only panel for support (no edit, capability, profile or figures calls).
+- **Could break:** the admin app needs the main app's `/api/admin/accounts`. Until both are deployed together, support and operations see "Couldn't load accounts".

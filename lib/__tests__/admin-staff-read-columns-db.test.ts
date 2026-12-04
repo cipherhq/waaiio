@@ -15,24 +15,27 @@ const url = process.env.TEST_DATABASE_URL;
 if (process.env.REQUIRE_PG_TESTS === 'true' && !url) throw new Error('Disposable PostgreSQL required');
 const suite = url ? describe : describe.skip;
 
-const FIELD_LISTS: Record<string, string> = {
-  payments: PAID_SUMMARY_PAYMENT_FIELDS,
-  package_redemptions: PACKAGE_REDEMPTION_FIELDS,
-  bookings: F.ADMIN_BOOKING_FIELDS,
-  reservations: F.ADMIN_STAY_FIELDS,
-  businesses: F.ADMIN_BUSINESS_LOOKUP_FIELDS,
-  profiles: F.ADMIN_PROFILE_LOOKUP_FIELDS,
-  services: F.ADMIN_SERVICE_LOOKUP_FIELDS,
-  countries: F.ADMIN_COUNTRY_LOOKUP_FIELDS,
-};
+const FIELD_LISTS: Array<[table: string, label: string, list: string]> = [
+  ['payments', 'paid summary', PAID_SUMMARY_PAYMENT_FIELDS],
+  ['package_redemptions', 'paid summary', PACKAGE_REDEMPTION_FIELDS],
+  ['bookings', 'bookings rows', F.ADMIN_BOOKING_FIELDS],
+  ['reservations', 'stays rows', F.ADMIN_STAY_FIELDS],
+  ['businesses', 'shop lookup', F.ADMIN_BUSINESS_LOOKUP_FIELDS],
+  ['profiles', 'customer lookup', F.ADMIN_PROFILE_LOOKUP_FIELDS],
+  ['services', 'service lookup', F.ADMIN_SERVICE_LOOKUP_FIELDS],
+  ['countries', 'currency lookup', F.ADMIN_COUNTRY_LOOKUP_FIELDS],
+  ['businesses', 'accounts rows', F.ADMIN_ACCOUNT_FIELDS],
+  ['payments', 'account totals', F.ADMIN_ACCOUNT_PAYMENT_TOTAL_FIELDS],
+  ['platform_fees', 'account fee totals', F.ADMIN_ACCOUNT_FEE_TOTAL_FIELDS],
+];
 
 suite('admin staff read service — fixed field lists exist (final schema)', () => {
   let pool: pg.Pool;
   beforeAll(() => { pool = new pg.Pool({ connectionString: url }); });
   afterAll(async () => { await pool?.end(); });
 
-  for (const [table, list] of Object.entries(FIELD_LISTS)) {
-    it(`public.${table} has every listed column`, async () => {
+  for (const [table, label, list] of FIELD_LISTS) {
+    it(`public.${table} has every listed column (${label})`, async () => {
       const { rows } = await pool.query(
         `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
         [table],
