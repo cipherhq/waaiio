@@ -27,10 +27,12 @@ export interface PaidSummary {
   refunded: Record<string, number>;
   has_refunded_payment: boolean;
   has_unknown_currency: boolean;
+  /** An active package session covers this booking (Owner decision 2026-12-04). */
+  package_covered?: boolean;
   payments: PaidSummaryPayment[];
 }
 
-export type PaidTag = 'no_charge' | 'refunded' | 'cancelled' | 'fully_paid' | 'part_paid' | 'unpaid' | 'check_currency';
+export type PaidTag = 'no_charge' | 'refunded' | 'cancelled' | 'package' | 'fully_paid' | 'part_paid' | 'unpaid' | 'check_currency';
 
 export interface PaidView {
   tag: PaidTag;
@@ -44,6 +46,7 @@ export const PAID_TAG_LABEL: Record<PaidTag, string> = {
   no_charge: 'No charge',
   refunded: 'Refunded',
   cancelled: 'Cancelled',
+  package: 'Covered by package',
   fully_paid: 'Fully paid',
   part_paid: 'Part paid',
   unpaid: 'Unpaid',
@@ -54,6 +57,7 @@ export const PAID_TAG_STYLE: Record<PaidTag, string> = {
   no_charge: 'bg-gray-100 text-gray-600',
   refunded: 'bg-red-100 text-red-700',
   cancelled: 'bg-gray-100 text-gray-600',
+  package: 'bg-blue-100 text-blue-700',
   fully_paid: 'bg-green-100 text-green-700',
   part_paid: 'bg-yellow-100 text-yellow-800',
   unpaid: 'bg-gray-100 text-gray-700',
@@ -66,7 +70,7 @@ const cents = (n: number) => Math.round(n * 100);
 /**
  * F15–F18. `currency` is the record's currency (the shop country's), or null
  * when unknown. The first matching tag wins:
- * No charge > Refunded > Cancelled > Fully paid > Part paid > Unpaid.
+ * No charge > Refunded > Cancelled > Covered by package > Fully paid > Part paid > Unpaid.
  */
 export function paidView(total: number | null, currency: string | null, status: string, summary: PaidSummary): PaidView {
   // total_amount defaults to 0 in the schema; a missing total is read as 0.
@@ -80,6 +84,8 @@ export function paidView(total: number | null, currency: string | null, status: 
   if (totalCents === 0 && summary.payments.length === 0) return { tag: 'no_charge', paid, due: null };
   if (summary.payments.length > 0 && !anyPaid && refundedSomething) return { tag: 'refunded', paid, due: null };
   if (CANCELLED.has((status || '').toLowerCase())) return { tag: 'cancelled', paid, due: null };
+  // A package session pays for the booking; nothing is still to pay (Owner decision 2026-12-04).
+  if (summary.package_covered) return { tag: 'package', paid, due: null };
 
   // F18: a payment in another currency, or no currency, means no sum is safe.
   const mismatch = summary.has_unknown_currency || summary.unknown_currency_paid > 0

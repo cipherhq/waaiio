@@ -7,6 +7,7 @@ import {
   buildPaidSummaries,
   chunk,
   ENTITY_PAYMENT_COLUMN,
+  PACKAGE_REDEMPTION_FIELDS,
   PAID_SUMMARY_PAYMENT_FIELDS,
   PAID_SUMMARY_STATUSES,
   type PaidEntityKind,
@@ -21,7 +22,8 @@ import {
  * `payments` still see the real figure instead of 0.
  *
  * Roles: the roles that can open the pages showing Paid (Bookings, Orders,
- * Customers). Read only: one SELECT on `payments` with a fixed field list.
+ * Customers). Read only: SELECTs on `payments` and, for bookings,
+ * `package_redemptions`, each with a fixed field list.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
@@ -86,7 +88,19 @@ export async function POST(request: NextRequest) {
           if (result.data.length < PAGE) break;
         }
       }
-      data[kind] = buildPaidSummaries(kind, ids[kind], rows);
+      // Bookings only: an active package redemption covers the booking (Owner decision 2026-12-04).
+      const covered = new Set<string>();
+      if (kind === 'bookings') {
+        for (const part of chunk(ids[kind])) {
+          const result = await db.from('package_redemptions')
+            .select(PACKAGE_REDEMPTION_FIELDS)
+            .in('booking_id', part)
+            .eq('status', 'active');
+          if (result.error || !result.data) throw new Error('Package read failed');
+          for (const row of result.data as unknown as Array<{ booking_id: string }>) covered.add(row.booking_id);
+        }
+      }
+      data[kind] = buildPaidSummaries(kind, ids[kind], rows, covered);
     }
     return respond({ data });
   } catch {

@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
+import { PACKAGE_REDEMPTION_FIELDS, PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
 import * as F from '@/lib/admin-staff-read-fields';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -17,6 +17,7 @@ const suite = url ? describe : describe.skip;
 
 const FIELD_LISTS: Record<string, string> = {
   payments: PAID_SUMMARY_PAYMENT_FIELDS,
+  package_redemptions: PACKAGE_REDEMPTION_FIELDS,
   bookings: F.ADMIN_BOOKING_FIELDS,
   reservations: F.ADMIN_STAY_FIELDS,
   businesses: F.ADMIN_BUSINESS_LOOKUP_FIELDS,

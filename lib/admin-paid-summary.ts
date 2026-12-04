@@ -67,6 +67,13 @@ export interface PaidSummary {
   has_refunded_payment: boolean;
   /** At least one linked payment has no currency recorded. */
   has_unknown_currency: boolean;
+  /**
+   * A package session covers this booking (an active `package_redemptions`
+   * row). Such a booking keeps its price and has no payment of its own; the
+   * package was paid for when it was bought. Owner decision 2026-12-04: the
+   * admin shows "Covered by package" with nothing still to pay.
+   */
+  package_covered: boolean;
   /** Linked success/refunded payments, oldest first. */
   payments: PaidSummaryPayment[];
 }
@@ -82,6 +89,7 @@ export function buildPaidSummaries(
   kind: PaidEntityKind,
   ids: readonly string[],
   rows: readonly PaidSummaryPaymentRow[],
+  packageCovered: ReadonlySet<string> = new Set(),
 ): Record<string, PaidSummary> {
   const column = ENTITY_PAYMENT_COLUMN[kind];
   const cents = new Map<string, { net: Map<string, number>; unknownNet: number; refunded: Map<string, number>; payments: PaidSummaryPayment[]; hasRefunded: boolean; unknown: boolean }>();
@@ -133,6 +141,7 @@ export function buildPaidSummaries(
       refunded: fromCents(acc.refunded),
       has_refunded_payment: acc.hasRefunded,
       has_unknown_currency: acc.unknown,
+      package_covered: kind === 'bookings' && packageCovered.has(id),
       payments: acc.payments.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)),
     };
   }
@@ -140,6 +149,9 @@ export function buildPaidSummaries(
 }
 
 /** Split a list into chunks so `.in()` filters stay short (S5: ≤100 ids). */
+/** The package redemption fields read to tell a package-covered booking. */
+export const PACKAGE_REDEMPTION_FIELDS = 'booking_id,status';
+
 export function chunk<T>(items: readonly T[], size = 100): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));

@@ -25,7 +25,7 @@ import { POST as paidPOST, OPTIONS as paidOPTIONS } from '@/app/api/admin/paid-s
 import { GET as bookingsGET, OPTIONS as bookingsOPTIONS } from '@/app/api/admin/bookings/route';
 import { GET as customersGET } from '@/app/api/admin/customers/route';
 import { readFileSync } from 'node:fs';
-import { buildPaidSummaries, PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
+import { buildPaidSummaries, PACKAGE_REDEMPTION_FIELDS, PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
 
 const B1 = '11111111-1111-4111-8111-111111111111';
@@ -87,6 +87,10 @@ beforeEach(() => {
     profiles: [{ id: 'u1', first_name: 'Ayo', last_name: 'B', email: 'ayo@example.invalid', phone: '+447000000001', role: 'customer' }],
     services: [{ id: 'svc', name: 'Haircut', price: 10 }],
     countries: [{ code: 'GB', currency_code: 'GBP' }, { code: 'NG', currency_code: 'NGN' }],
+    package_redemptions: [
+      { booking_id: B2, status: 'active', enrollment_id: 'enr-secret' },
+      { booking_id: B1, status: 'released', enrollment_id: 'enr-old' },
+    ],
   };
   f.from.mockReset().mockImplementation((table: string) => makeQuery(table));
   f.authClient.mockReset().mockReturnValue({
@@ -163,11 +167,11 @@ describe('S12a paid summaries — input and limits', () => {
     for (const filter of f.filters) expect((filter.values as unknown[]).length).toBeLessThanOrEqual(100);
   });
 
-  it('reads only payments, with the fixed field list, and writes nothing', async () => {
+  it('reads only payments and package redemptions, with fixed field lists, and writes nothing', async () => {
     await paidPOST(paidReq({ bookingIds: [B1], reservationIds: [S1], orderIds: [O1] }));
-    expect(new Set(f.selects.map(s => s.table))).toEqual(new Set(['payments']));
+    expect(new Set(f.selects.map(s => s.table))).toEqual(new Set(['payments', 'package_redemptions']));
     for (const s of f.selects) {
-      expect(s.columns).toBe(PAID_SUMMARY_PAYMENT_FIELDS);
+      expect(s.columns).toBe(s.table === 'payments' ? PAID_SUMMARY_PAYMENT_FIELDS : PACKAGE_REDEMPTION_FIELDS);
       expect(s.columns).not.toContain('*');
       expect(s.columns).not.toContain('metadata');
     }
@@ -208,7 +212,20 @@ describe('S12a paid summaries — the canonical paid rule', () => {
   it('returns an empty summary for an id with no payments', async () => {
     const none = '55555555-5555-4555-8555-555555555555';
     const body = await (await paidPOST(paidReq({ orderIds: [none] }))).json();
-    expect(body.data.orders[none]).toEqual({ net_paid: {}, unknown_currency_paid: 0, refunded: {}, has_refunded_payment: false, has_unknown_currency: false, payments: [] });
+    expect(body.data.orders[none]).toEqual({ net_paid: {}, unknown_currency_paid: 0, refunded: {}, has_refunded_payment: false, has_unknown_currency: false, package_covered: false, payments: [] });
+  });
+
+  it('marks a booking covered only by an active package redemption, and only for bookings', async () => {
+    const body = await (await paidPOST(paidReq({ bookingIds: [B1, B2], reservationIds: [S1] }))).json();
+    expect(body.data.bookings[B2].package_covered).toBe(true);   // active redemption
+    expect(body.data.bookings[B1].package_covered).toBe(false);  // released redemption
+    expect(body.data.reservations[S1].package_covered).toBe(false);
+    expect(JSON.stringify(body)).not.toContain('enr-secret');
+  });
+
+  it('reports a failed package read as 503, never "not covered"', async () => {
+    f.fail = 'package_redemptions';
+    expect((await paidPOST(paidReq({ bookingIds: [B1] }))).status).toBe(503);
   });
 
   it('counts invalid negative amounts and refunds as 0', () => {
@@ -350,7 +367,7 @@ describe('S12 routes are read only (source check)', () => {
   for (const file of ['app/api/admin/paid-summaries/route.ts', 'app/api/admin/bookings/route.ts', 'lib/admin-paid-summary.ts', 'lib/admin-staff-read-fields.ts']) it(`${file} has no writes, RPCs or select('*')`, () => {
     const src = readFileSync(file, 'utf8');
     for (const banned of ['.rpc(', '.insert(', '.update(', '.upsert(', '.delete(', "select('*')", 'select("*")']) expect(src).not.toContain(banned);
-    expect(src).not.toMatch(/\.from\((?!table\)|'(payments|bookings|reservations|countries)'\))/);
+    expect(src).not.toMatch(/\.from\((?!table\)|'(payments|package_redemptions|bookings|reservations|countries)'\))/);
   });
 });
 

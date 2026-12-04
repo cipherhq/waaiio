@@ -55,6 +55,11 @@ describe('paidView (F15–F18)', () => {
     expect(paidView(10, 'GBP', 'cancelled', summary([pay('dep', 2)]))).toEqual({ tag: 'cancelled', paid: { GBP: 2 }, due: null });
     expect(paidView(10, 'GBP', 'cancelled', summary([]))).toMatchObject({ tag: 'cancelled', due: null });
   });
+  it('a booking covered by a package session says so and owes nothing (Owner decision 2026-12-04)', () => {
+    expect(paidView(100, 'GBP', 'confirmed', summary([], { package_covered: true }))).toEqual({ tag: 'package', paid: {}, due: null });
+    // A cancelled booking stays Cancelled even if a redemption row is still active.
+    expect(paidView(100, 'GBP', 'cancelled', summary([], { package_covered: true }))).toMatchObject({ tag: 'cancelled' });
+  });
   it('a free booking with no payments is No charge', () => {
     expect(paidView(0, 'GBP', 'confirmed', summary([]))).toMatchObject({ tag: 'no_charge', due: null });
   });
@@ -151,6 +156,15 @@ describe('Bookings page (F15–F21, F29)', () => {
     render(<Bookings />);
     await rowOf('Ayo');
     expect(screen.queryByText('Should Not Show')).not.toBeInTheDocument();
+  });
+
+  it('a package-covered booking shows "Covered by package" with nothing still to pay', async () => {
+    h.post.mockImplementation(async () => reply({ data: { bookings: { [BOOKING]: summary([], { package_covered: true }) }, reservations: { [STAY]: summary([]) }, orders: {} } }));
+    render(<Bookings />);
+    const row = await rowOf('Ayo');
+    expect(await within(row).findByText('Covered by package')).toBeInTheDocument();
+    expect(within(row).queryByText('Unpaid')).not.toBeInTheDocument();
+    expect(within(row).queryByText('£10', { selector: '.text-amber-700' })).not.toBeInTheDocument();
   });
 
   it('a failed paid read shows "Couldn\'t load", never Unpaid or 0', async () => {

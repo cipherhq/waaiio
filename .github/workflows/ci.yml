@@ -4920,7 +4920,7 @@ jobs:
           test -f lib/__tests__/admin-staff-read-columns-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_admin_staff_read_test
           npx vitest run lib/__tests__/admin-staff-read-columns-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=admin-staff-read.json
-          node -e "const r=require('./admin-staff-read.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Admin staff read field lists: 8 passed, 0 skipped')"
+          node -e "const r=require('./admin-staff-read.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Admin staff read field lists: 9 passed, 0 skipped')"
       - name: "Refund settlement (M570, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
