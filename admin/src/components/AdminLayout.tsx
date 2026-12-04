@@ -8,6 +8,7 @@ import { IdleTimeout } from './IdleTimeout';
 import { EnvironmentIdentityBar } from './EnvironmentIdentityBar';
 import { AuditFailureNotice } from './AuditFailureNotice';
 import { AreaTabs } from './AreaTabs';
+import { QuickSearch } from './QuickSearch';
 import { LogOut, Moon, Sun } from 'lucide-react';
 
 const AdminSessionContext = createContext<AdminSession | null>(null);
@@ -101,7 +102,8 @@ export function AdminLayout() {
               </svg>
             </button>
             <img src="/logo.png" alt="Waaiio" className="h-6 lg:hidden" />
-            <p className="text-xs text-gray-400">Admin Console</p>
+            <p className="hidden text-xs text-gray-400 sm:block">Admin Console</p>
+            <div className="mx-2 flex-1"><QuickSearch /></div>
             <div className="ml-auto flex items-center gap-1">
               <button
                 onClick={() => {
@@ -112,15 +114,18 @@ export function AdminLayout() {
               >
                 <Sun className="hidden h-4 w-4 dark:block" aria-hidden="true" />
                 <Moon className="block h-4 w-4 dark:hidden" aria-hidden="true" />
-                <span className="hidden dark:inline">Light Mode</span>
-                <span className="inline dark:hidden">Dark Mode</span>
+                {/* On small screens the words stay for screen readers only, leaving room for search. */}
+                <span className="sr-only sm:not-sr-only">
+                  <span className="hidden dark:inline">Light Mode</span>
+                  <span className="inline dark:hidden">Dark Mode</span>
+                </span>
               </button>
               <button
                 onClick={async () => { await supabase.auth.signOut(); navigate('/login'); }}
                 className="flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-gray-500 transition hover:bg-red-50 hover:text-red-600"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span>Sign Out</span>
+                <span className="sr-only sm:not-sr-only">Sign Out</span>
               </button>
             </div>
           </header>

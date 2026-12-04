@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApiGet } from '@/lib/adminApi';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { usePaidSummaries } from '@/hooks/usePaidSummaries';
 import { DueCell, PaidCell, PaidTag, PaymentBreakdown, money, viewFor } from '@/components/PaidAmounts';
 import { Pagination } from '@/components/Pagination';
@@ -41,6 +43,16 @@ interface Booking {
   _isStay?: boolean;
 }
 
+type ApiRow = Booking & { kind: 'booking' | 'stay'; business_category: string | null; customer_name: string | null; check_in?: string; check_out?: string | null; nights?: number | null; guests?: number | null };
+
+/** A row from /api/admin/bookings as this page shows it (stays mapped to the booking shape). */
+function fromApi(r: ApiRow): Booking & { business_category: string | null } {
+  const row = r.kind === 'stay'
+    ? { ...r, date: r.check_in || '', time: r.check_out ? `${r.nights || '?'} nights` : '', party_size: r.guests || 1, flow_type: 'reservation', _isStay: true, staff_name: null, service_id: null, reference_code: r.reference_code || '' }
+    : r;
+  return { ...row, guest_name: row.guest_name || r.customer_name || '—', service_name: row.service_name || '—' };
+}
+
 // Categories handled by the Giving page — excluded here
 const GIVING_CATEGORIES = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
 
@@ -59,6 +71,11 @@ export default function Bookings() {
   const [dateEnd, setDateEnd] = useState('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Booking | null>(null);
+  // Bumped on every choice of record (row click, close, search pick), so a slow
+  // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
+  const pickRef = useRef(0);
+  const choose = (b: Booking | null) => { pickRef.current += 1; setSelected(b); };
+  const [searchMiss, setSearchMiss] = useState(false);
   const perPage = 20;
   const loadingRef = useRef(false);
 
@@ -76,19 +93,8 @@ export default function Bookings() {
       const response = await adminApiGet('/api/admin/bookings');
       const body = await response.json().catch(() => null);
       if (!response.ok || !body?.data) throw new Error(body?.error || 'Unable to load bookings.');
-      type Row = Booking & { kind: 'booking' | 'stay'; business_category: string | null; customer_name: string | null; check_in?: string; check_out?: string | null; nights?: number | null; guests?: number | null };
-      const stays = (body.data.stays as Row[]).map(r => ({
-        ...r,
-        date: r.check_in || '',
-        time: r.check_out ? `${r.nights || '?'} nights` : '',
-        party_size: r.guests || 1,
-        flow_type: 'reservation',
-        _isStay: true,
-        staff_name: null,
-        service_id: null,
-        reference_code: r.reference_code || '',
-      }));
-      const rows = [...(body.data.bookings as Row[]), ...stays]
+      const rows = [...(body.data.bookings as ApiRow[]), ...(body.data.stays as ApiRow[])]
+        .map(fromApi)
         .filter(r => !GIVING_CATEGORIES.includes(r.business_category || ''))
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
@@ -96,7 +102,7 @@ export default function Bookings() {
         [...new Map(rows.map(r => [r.business_id, { id: r.business_id, name: r.business_name || 'Unknown' }])).values()]
           .sort((a, b) => a.name.localeCompare(b.name)),
       );
-      const enriched = rows.map(r => ({ ...r, guest_name: r.guest_name || r.customer_name || '—', service_name: r.service_name || '—' }));
+      const enriched = rows;
       setBookings(enriched);
       // An open panel follows the refreshed row (e.g. a booking cancelled meanwhile).
       setSelected(prev => (prev ? enriched.find(r => r.id === prev.id && !!r._isStay === !!prev._isStay) ?? prev : prev));
@@ -152,6 +158,27 @@ export default function Bookings() {
   }, reloads);
   const stateOf = (b: Booking) => paidState(b._isStay ? 'reservations' : 'bookings', b.id);
 
+  // Quick search (F10): open the picked booking or stay; one older than the list is loaded by id.
+  useSearchOpen('bookings', !loading, open => {
+    const isStay = open.kind === 'stay';
+    const found = bookings.find(b => b.id === open.id && !!b._isStay === isStay);
+    setSearchMiss(false);
+    if (found) { choose(found); return; }
+    const pick = ++pickRef.current;
+    void (async () => {
+      try {
+        const response = await adminApiGet(`/api/admin/bookings?id=${encodeURIComponent(open.id)}&kind=${isStay ? 'stay' : 'booking'}`);
+        const body = await response.json().catch(() => null);
+        const row = (isStay ? body?.data?.stays : body?.data?.bookings)?.[0] as ApiRow | undefined;
+        if (pickRef.current !== pick) return;
+        if (response.ok && row) setSelected(fromApi(row));
+        else setSearchMiss(true);
+      } catch {
+        if (pickRef.current === pick) setSearchMiss(true);
+      }
+    })();
+  });
+
   if (loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -164,6 +191,7 @@ export default function Bookings() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">Bookings <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>
       <p className="mt-1 text-sm text-gray-500">Manage all customer bookings across accounts</p>
+      {searchMiss && <SearchMissNotice what="booking" onClose={() => setSearchMiss(false)} />}
 
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -247,7 +275,7 @@ export default function Bookings() {
               {pageItems.map(b => { const st = stateOf(b); const view = viewFor(st, b.total_amount, b.currency ?? null, b.status); return (
                 <tr
                   key={b.id}
-                  onClick={() => setSelected(b)}
+                  onClick={() => choose(b)}
                   className="cursor-pointer transition hover:bg-gray-50"
                 >
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">{b.id.slice(0, 8)}...</td>
@@ -278,7 +306,7 @@ export default function Bookings() {
       {/* Detail Modal */}
       <DetailModal
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => choose(null)}
         title="Booking Details"
       >
         {selected && (

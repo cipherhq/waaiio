@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
 import { adminApiGet } from '@/lib/adminApi';
 import { Pagination } from '@/components/Pagination';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -134,6 +135,11 @@ export default function Orders() {
   // The open panel's order is always included, even if it is no longer on this page.
   const paidIds = selected && !pageItems.some(o => o.id === selected.id) ? [...pageItems.map(o => o.id), selected.id] : pageItems.map(o => o.id);
   const paidState = usePaidSummaries({ orders: paidIds }, reload + detailLoads);
+
+  // Quick search (F10): open the picked order; its details load by id even if it is not in the list.
+  useSearchOpen('orders', !loading, open => {
+    setSelected(orders.find(o => o.id === open.id) ?? ({ id: open.id, items_count: 0, total_amount: null, currency: null, status: '', created_at: '' } as unknown as Order));
+  });
 
   if (loading) {
     return (

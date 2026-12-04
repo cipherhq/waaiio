@@ -28,6 +28,7 @@ const ROLES = ['admin', 'support', 'operations'] as const;
 // PostgREST answers at most 1,000 rows, so read LIMIT + 1 = 1,000 to see a cut.
 // Further rows: ?offset=999, 1998, ...
 const LIMIT = 999;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 
 type Row = Record<string, unknown> & { id: string; business_id: string | null; user_id: string | null; created_at: string };
@@ -65,13 +66,25 @@ export async function GET(request: NextRequest) {
   const offsetParam = request.nextUrl.searchParams.get('offset') ?? '0';
   if (!/^\d{1,6}$/.test(offsetParam)) return respond({ error: 'Invalid offset' }, 400);
   const offset = Number(offsetParam);
+  // One record by id (quick search, F10): ?id=<uuid>&kind=booking|stay.
+  const idParam = request.nextUrl.searchParams.get('id');
+  const kindParam = request.nextUrl.searchParams.get('kind');
+  if (idParam !== null && (!UUID.test(idParam) || (kindParam !== 'booking' && kindParam !== 'stay'))) {
+    return respond({ error: 'Invalid id' }, 400);
+  }
 
   try {
     const db = createServiceClient();
-    const [bookings, stays] = await Promise.all([
-      db.from('bookings').select(ADMIN_BOOKING_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + LIMIT),
-      db.from('reservations').select(ADMIN_STAY_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + LIMIT),
-    ]);
+    const none = Promise.resolve({ data: [] as unknown[], error: null });
+    const [bookings, stays] = idParam
+      ? await Promise.all([
+        kindParam === 'booking' ? db.from('bookings').select(ADMIN_BOOKING_FIELDS).eq('id', idParam).limit(1) : none,
+        kindParam === 'stay' ? db.from('reservations').select(ADMIN_STAY_FIELDS).eq('id', idParam).limit(1) : none,
+      ])
+      : await Promise.all([
+        db.from('bookings').select(ADMIN_BOOKING_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + LIMIT),
+        db.from('reservations').select(ADMIN_STAY_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + LIMIT),
+      ]);
     if (bookings.error || !bookings.data || stays.error || !stays.data) throw new Error('Booking read failed');
     const bookingRows = (bookings.data as unknown as Row[]).slice(0, LIMIT);
     const stayRows = (stays.data as unknown as Row[]).slice(0, LIMIT);

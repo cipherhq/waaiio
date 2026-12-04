@@ -363,6 +363,29 @@ describe('S12d bookings rows — content', () => {
   });
 });
 
+describe('S12d bookings rows — one record by id (quick search, F10)', () => {
+  const at = (q: string) => new NextRequest(`https://staging.waaiio.com/api/admin/bookings${q}`, { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } });
+  it('returns just that booking, enriched like the list', async () => {
+    const body = await (await bookingsGET(at(`?id=${B1}&kind=booking`))).json();
+    expect(body.data.bookings.map((b: any) => b.id)).toEqual([B1]);
+    expect(body.data.stays).toEqual([]);
+    expect(body.data.bookings[0]).toMatchObject({ business_name: 'Ayodeji', currency: 'GBP' });
+  });
+  it('returns just that stay', async () => {
+    const body = await (await bookingsGET(at(`?id=${S1}&kind=stay`))).json();
+    expect(body.data.stays.map((b: any) => b.id)).toEqual([S1]);
+    expect(body.data.bookings).toEqual([]);
+  });
+  for (const q of ['?id=abc&kind=booking', `?id=${B1}`, `?id=${B1}&kind=order`]) it(`rejects ${q} with 400 before reading`, async () => {
+    expect((await bookingsGET(at(q))).status).toBe(400);
+    expect(f.selects).toHaveLength(0);
+  });
+  it('the same roles as the list (finance refused)', async () => {
+    f.role = 'finance';
+    expect((await bookingsGET(at(`?id=${B1}&kind=booking`))).status).toBe(403);
+  });
+});
+
 describe('S12 routes are read only (source check)', () => {
   for (const file of ['app/api/admin/paid-summaries/route.ts', 'app/api/admin/bookings/route.ts', 'lib/admin-paid-summary.ts', 'lib/admin-staff-read-fields.ts']) it(`${file} has no writes, RPCs or select('*')`, () => {
     const src = readFileSync(file, 'utf8');

@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { supabase, adminDb } from '@/lib/supabase';
@@ -19,6 +21,8 @@ import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequi
 
 // Canonical capability catalog imported from @shared/capabilities
 // ALL_CAPABILITIES, TIER_REQUIREMENTS, TIER_RANK are no longer hardcoded here
+
+const BUSINESS_FIELDS = 'id, name, slug, bot_code, category, flow_type, country_code, subscription_tier, payout_mode, status, phone, email, city, neighborhood, created_at, verification_level, verification_status, payout_limit_monthly, assigned_channel_id, custom_fee_percentage, custom_fee_flat, payment_channels, messaging_suspended';
 
 const TIER_BADGE_STYLE: Record<string, string> = {
   free: 'bg-gray-100 text-gray-600',
@@ -141,6 +145,11 @@ export default function Businesses() {
   const [showDemo, setShowDemo] = useState(false);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Business | null>(null);
+  // Bumped on every choice of account (row click, close, search pick), so a slow
+  // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
+  const pickRef = useRef(0);
+  const choose = (b: Business | null) => { pickRef.current += 1; setSelected(b); };
+  const [searchMiss, setSearchMiss] = useState(false);
   const [selectedCaps, setSelectedCaps] = useState<string[]>([]);
   const [selectedOverrides, setSelectedOverrides] = useState<string[]>([]);
   const [selectedFinancials, setSelectedFinancials] = useState<{
@@ -375,7 +384,7 @@ export default function Businesses() {
     const [bizRes, chRes] = await Promise.all([
       adminDb
         .from('businesses')
-        .select('id, name, slug, bot_code, category, flow_type, country_code, subscription_tier, payout_mode, status, phone, email, city, neighborhood, created_at, verification_level, verification_status, payout_limit_monthly, assigned_channel_id, custom_fee_percentage, custom_fee_flat, payment_channels, messaging_suspended')
+        .select(BUSINESS_FIELDS)
         .order('created_at', { ascending: false }),
       adminDb
         .from('whatsapp_channels')
@@ -799,6 +808,21 @@ export default function Businesses() {
 
   const hasFilters = search || categoryFilter !== 'all' || statusFilter !== 'all' || tierFilter !== 'all';
 
+  // Quick search (F10): open the picked shop once the list is loaded.
+  useSearchOpen('businesses', !loading, open => {
+    const found = businesses.find(b => b.id === open.id);
+    setSearchMiss(false);
+    if (found) { choose(found); return; }
+    // Older than the rows loaded here: read that one account by its id.
+    const pick = ++pickRef.current;
+    adminDb.from('businesses').select(BUSINESS_FIELDS).eq('id', open.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (pickRef.current !== pick) return;
+        if (error || !data) { setSearchMiss(true); return; }
+        setSelected(data as Business);
+      }, () => { if (pickRef.current === pick) setSearchMiss(true); });
+  });
+
   if (loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -811,6 +835,7 @@ export default function Businesses() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">Accounts</h1>
       <p className="mt-1 text-sm text-gray-500">Manage all registered accounts (business and personal)</p>
+      {searchMiss && <SearchMissNotice what="account" onClose={() => setSearchMiss(false)} />}
 
       {/* Summary Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -906,7 +931,7 @@ export default function Businesses() {
               {pageItems.map(b => (
                 <tr
                   key={b.id}
-                  onClick={() => setSelected(b)}
+                  onClick={() => choose(b)}
                   className="cursor-pointer transition hover:bg-gray-50"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
@@ -954,7 +979,7 @@ export default function Businesses() {
       {/* Detail Modal */}
       <DetailModal
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => choose(null)}
         title={selected?.name || ''}
         wide
       >

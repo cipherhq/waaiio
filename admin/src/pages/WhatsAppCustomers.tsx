@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchOpen } from '@/hooks/useSearchOpen';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { supabase, adminDb } from '@/lib/supabase';
 import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
@@ -118,6 +120,7 @@ export default function Customers() {
 
   // Detail state
   const [selected, setSelected] = useState<Customer | null>(null);
+  const [searchMiss, setSearchMiss] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   // Counts finished history loads, so paid amounts are read again with each one.
   const [txLoads, setTxLoads] = useState(0);
@@ -645,6 +648,13 @@ export default function Customers() {
       ? (tickedCount > 0 ? `Unblock number and ${emailCount(tickedCount)}` : 'Unblock number')
       : `Unblock ${emailCount(tickedCount)}`);
 
+  // Quick search (F10): open the picked customer (same key as this page) once the list is loaded.
+  useSearchOpen('customers', !loading, open => {
+    const found = customers.find(c => c.id === open.id);
+    setSearchMiss(!found);
+    if (found) setSelected(found);
+  });
+
   if (loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -657,6 +667,7 @@ export default function Customers() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">Customers</h1>
       <p className="mt-1 text-sm text-gray-500">End customers who booked, ordered, or made payments</p>
+      {searchMiss && <SearchMissNotice what="customer" onClose={() => setSearchMiss(false)} />}
 
       {loadError && (
         <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
