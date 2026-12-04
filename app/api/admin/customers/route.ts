@@ -13,7 +13,7 @@ export async function OPTIONS() {
 export async function GET(request: NextRequest) {
   const origin = request.headers.get('origin');
   const headers = adminCorsHeaders(origin, 'GET, OPTIONS');
-  const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'support'] });
+  const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'support', 'operations'] });
   if (!admin) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403, headers });
   }
