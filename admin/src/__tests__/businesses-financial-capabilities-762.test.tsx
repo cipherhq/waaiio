@@ -64,6 +64,7 @@ vi.mock('@/lib/auditLog', () => ({ logAudit: vi.fn() }));
 vi.mock('@/lib/adminApi', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/adminApi')>(),
   adminApiGet: async (path: string) => {
+    if (path.startsWith('/api/admin/accounts')) return f.fetch(path);
     if (!path.startsWith('/api/admin/payouts/figures')) return new Response(JSON.stringify({ businessId: path.split('/')[4], ownerEmail: null }), { status: 200 });
     const currency = new URL(path, 'https://x.invalid').searchParams.get('currency') || '';
     f.figureCalls.push(currency);
@@ -299,11 +300,16 @@ describe('secured selected-capability loading and mutation readback', () => {
     expect(f.fetch).toHaveBeenCalledTimes(3);
     expect(toggle()).toHaveAttribute('aria-checked', 'true');
   });
-  it('does not permit a non-admin to mutate selections', async () => {
-    f.role = 'support'; render(<Businesses />); await open();
-    await waitFor(() => expect(screen.queryByText('Loading selected capabilities…')).not.toBeInTheDocument());
-    expect(toggle()).toBeDisabled();
-    fireEvent.click(toggle());
+  it('a non-admin gets no capability controls and reads no capabilities (F29: read-only panel)', async () => {
+    f.role = 'support';
+    f.fetch.mockImplementation(async (url: string) => url.includes('/api/admin/accounts')
+      ? new Response(JSON.stringify(url.includes('?id=') ? { data: business('synthetic-a', 'Alpha Shop'), totals: [] } : { data: [business('synthetic-a', 'Alpha Shop')], truncated: false }), { status: 200 })
+      : stateResponse());
+    render(<Businesses />); await open();
+    expect(await screen.findByText('Business contact email')).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Selected ' + cap.label })).toBeNull();
+    expect(f.fetch.mock.calls.some(([url]) => String(url).includes('/capabilities'))).toBe(false);
     expect(f.fetch.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(0);
+    expect(f.figureCalls).toEqual([]);
   });
 });

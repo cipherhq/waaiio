@@ -34,6 +34,13 @@ beforeEach(() => {
   vi.stubEnv('VITE_API_URL', 'https://staging.example'); vi.stubGlobal('fetch', f.fetch); vi.stubGlobal('alert', vi.fn());
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+/** Support/operations read Accounts through /api/admin/accounts (F29). */
+function staffAccounts() {
+  const standard = f.fetch.getMockImplementation()!;
+  f.fetch.mockImplementation((url: string, options?: RequestInit) => url.includes('/api/admin/accounts')
+    ? Promise.resolve(response(url.includes('?id=') ? { data: biz('a', 'Alpha'), totals: [] } : { data: [biz('a', 'Alpha'), biz('b', 'Beta')], truncated: false }))
+    : standard(url, options));
+}
 async function open(name = 'Alpha') { await userEvent.click((await screen.findAllByText(name)).find(e => e.closest('tr'))!); }
 async function edit(field = 'name', value = 'Draft') {
   await userEvent.click(screen.getByRole('button', { name: 'Edit ' + field }));
@@ -81,8 +88,9 @@ describe('persisted admin save truth', () => {
     await act(async () => late.resolve(response({ businessId: 'a', ownerEmail: 'late@alpha.example' })));
     expect(screen.queryByText('late@alpha.example')).not.toBeInTheDocument();
   });
-  it('does not request or display the owner sign-in email for support', async () => {
-    f.role = 'support'; render(<Businesses />); await open();
+  it('does not request or display the owner sign-in email for support (F29: read-only panel)', async () => {
+    f.role = 'support'; staffAccounts(); render(<Businesses />); await open();
+    expect(await screen.findByText('Business contact email')).toBeInTheDocument();
     expect(screen.queryByText('Owner sign-in email')).not.toBeInTheDocument();
     expect(f.fetch.mock.calls.some(([url]) => url.endsWith('/profile'))).toBe(false);
   });
@@ -141,5 +149,11 @@ describe('persisted admin save truth', () => {
     render(<Businesses />); await open(); await changeStatus(); const authorize = f.authorized!; await open('Beta');
     await act(async () => authorize('grant')); expect(saves()).toHaveLength(0);
   });
-  it('disables profile edits for support', async () => { f.role = 'support'; render(<Businesses />); await open(); expect(screen.getByRole('button', { name: 'Edit name' })).toBeDisabled(); });
+  it('support gets no profile edit controls and sends no writes (F29: read-only panel)', async () => {
+    f.role = 'support'; staffAccounts(); render(<Businesses />); await open();
+    expect(await screen.findByText('Business contact email')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit name' })).toBeNull();
+    expect(saves()).toHaveLength(0);
+    expect(f.directWrite).not.toHaveBeenCalled();
+  });
 });

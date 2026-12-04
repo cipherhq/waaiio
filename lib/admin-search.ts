@@ -11,14 +11,15 @@ export type StaffRole = 'admin' | 'support' | 'finance' | 'operations';
  * Which groups each role may search (S12b, enforced on the server).
  * A group is on only where the role can open the group's page AND that page
  * can show the record today:
- * - Shops for support/operations waits for the Accounts rows of step 5;
+ * - Shops for support/operations: on from step 5, when Accounts loads its
+ *   rows for them through /api/admin/accounts (F29);
  * - Payments for support/operations and finance waits for the Payments page
  *   opening to them in step 6 (finance searches payments only, never phones).
  */
 export const SEARCH_GROUPS_BY_ROLE: Record<StaffRole, readonly SearchGroup[]> = {
   admin: ['shops', 'customers', 'records', 'payments'],
-  support: ['customers', 'records'],
-  operations: ['customers', 'records'],
+  support: ['shops', 'customers', 'records'],
+  operations: ['shops', 'customers', 'records'],
   finance: [],
 };
 
