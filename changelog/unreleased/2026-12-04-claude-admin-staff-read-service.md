@@ -1,0 +1,14 @@
+## 2026-12-04 — Read-only staff data service for the admin panel (admin redesign step 1, PR-1a)
+
+- **What changed:** Two new read-only admin routes serve data to every staff role that may open the page, instead of the admin browser reading tables that only full admins can read (support and operations saw empty lists and "Paid 0"):
+  - `POST /api/admin/paid-summaries` (`app/api/admin/paid-summaries/route.ts`, `lib/admin-paid-summary.ts`) returns the paid amount per booking, stay or order (1–100 ids). It uses the canonical rule from `lib/payments/entity-balance.ts`: successful payments minus refunds, per currency, with fully refunded payments flagged. Roles: admin, support, operations. One SELECT on `payments` with a fixed field list (no metadata).
+  - `GET /api/admin/bookings` (`app/api/admin/bookings/route.ts`, `lib/admin-staff-read-fields.ts`) returns Bookings page rows (bookings and property stays), with fixed field lists, shop currency taken from the `countries` table, and a `truncated` flag at 1,000 rows per kind. Roles: admin, support, operations.
+  - Operations can now read the Customers page data (`/api/admin/customers` GET and `/api/admin/customers/suspension` GET), view only, as `ADMIN_PERMISSIONS` already intended (Owner decision O3, 2026-12-04). Blocking and unblocking stay full-admin only.
+- **Not changed:** no migration, no RLS change, no admin page change (the pages switch to these routes in the next step). Every money action (refunds, payouts, subscriptions, recurring, tier, fee bank) stays full-admin only.
+- **Tests:**
+  - `lib/__tests__/admin-staff-read-service.test.ts` (41): role matrix, aal1/invalid/absent session refused, fixed fields, limits, failures, and the paid rule, including parity with `getEntityBalance`.
+  - `lib/__tests__/admin-money-routes-staff-refusal.test.ts` (74): support, finance and operations are refused by 16 money routes; support and operations are refused by 5 payout reads; a full admin passes the role check.
+  - `lib/__tests__/admin-staff-read-columns.pg.test.ts`: the listed columns exist in the migrated schema.
+  - Customer suspension and email-block route tests: operations may now read.
+  - `admin-cors-routes.test.ts`: the new routes are added.
+- **Could break:** nothing calls the new routes yet. Operations staff can now see customer names, phones and block lists on the Customers page (view only).

@@ -1,0 +1,50 @@
+/**
+ * Admin redesign S12a/S12d: the read-only staff routes select fixed field
+ * lists. A misspelt or dropped column would make PostgREST fail the whole read
+ * (the page would show "Couldn't load"), so this proves, on the fully migrated
+ * disposable PostgreSQL, that every listed column exists in its final state.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
+import * as F from '@/lib/admin-staff-read-fields';
+
+const url = process.env.TEST_DATABASE_URL;
+if (process.env.REQUIRE_PG_TESTS === 'true' && !url) throw new Error('Disposable PostgreSQL required');
+const suite = url ? describe : describe.skip;
+
+const FIELD_LISTS: Record<string, string> = {
+  payments: PAID_SUMMARY_PAYMENT_FIELDS,
+  bookings: F.ADMIN_BOOKING_FIELDS,
+  reservations: F.ADMIN_STAY_FIELDS,
+  businesses: F.ADMIN_BUSINESS_LOOKUP_FIELDS,
+  profiles: F.ADMIN_PROFILE_LOOKUP_FIELDS,
+  services: F.ADMIN_SERVICE_LOOKUP_FIELDS,
+  countries: F.ADMIN_COUNTRY_LOOKUP_FIELDS,
+};
+
+suite('admin staff read service — fixed field lists exist (final schema)', () => {
+  let pool: pg.Pool;
+  beforeAll(() => { pool = new pg.Pool({ connectionString: url }); });
+  afterAll(async () => { await pool?.end(); });
+
+  for (const [table, list] of Object.entries(FIELD_LISTS)) {
+    it(`public.${table} has every listed column`, async () => {
+      const { rows } = await pool.query(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+        [table],
+      );
+      const present = new Set(rows.map(r => r.column_name as string));
+      const missing = list.split(',').filter(c => !present.has(c));
+      expect(missing).toEqual([]);
+    });
+  }
+
+  it("payments.status allows the two statuses the summary reads", async () => {
+    const { rows } = await pool.query(
+      `SELECT e.enumlabel FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid WHERE t.typname = 'payment_status'`,
+    );
+    const labels = rows.map(r => r.enumlabel as string);
+    expect(labels).toEqual(expect.arrayContaining(['success', 'refunded']));
+  });
+});

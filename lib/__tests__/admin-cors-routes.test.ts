@@ -24,6 +24,8 @@ describe('Admin API CORS — route-level consistency (#435)', () => {
     'app/api/admin/step-up/verify/route.ts',
     'app/api/admin/query/route.ts',
     'app/api/admin/customers/route.ts',
+    'app/api/admin/paid-summaries/route.ts',
+    'app/api/admin/bookings/route.ts',
     'app/api/admin/class-sessions/route.ts',
     'app/api/admin/impersonate/route.ts',
     'app/api/admin/provider-config/route.ts',
