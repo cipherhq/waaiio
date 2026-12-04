@@ -1,0 +1,26 @@
+## 2026-12-04 — New admin menu: 8 areas with tabs (admin redesign step 3, PR-2)
+
+- **What changed:** the long admin sidebar (62 links in 9 groups) is replaced by an icon rail of 8 areas: Home, Shops, People, Sales & bookings, Money, Messages & bot, Marketing, Safety & system (Owner-approved Option B).
+  - Each area's pages show as tabs above the page. Up to 4 tabs are in the row (6 on screens at least 1,280px wide), so the row always fits, and the rest are under "More ▾"; the current page always stays in the row.
+  - Each area is a link to its first page the signed-in role can see. The rail, tabs, "More" items and menu items are real links, so pages can be opened in a new browser tab.
+  - On small screens the rail becomes a menu listing every area and its pages, and the tabs become a drop-down.
+  - Dark mode and Sign out move to a new top bar that shows on every screen size.
+  - Every page keeps its existing address.
+  - Files: `admin/src/lib/navMap.ts` (one typed map: area → pages, each with its routes.tsx address and the permission key its RoleGuard uses), `admin/src/components/AdminSidebar.tsx` (rail and small-screen menu), `admin/src/components/AreaTabs.tsx` (new), `admin/src/components/AdminLayout.tsx` (top bar and tabs).
+- **Access:** areas and pages a role cannot open are hidden, using the same `ADMIN_PERMISSIONS` keys as the page guards. Hiding is display only: page guards, RLS and server routes are unchanged. No permission, route, server or database change.
+- **Accessibility:**
+  - The rail has visible 12px text labels and marks the current area.
+  - Tabs are links marked as the current page. They are navigation links, not ARIA tabs, because they move between pages.
+  - "More" is an open/close list (`aria-expanded`, `aria-controls`) that closes with Escape and hands focus back to its button.
+  - The small-screen menu is a dialog (`aria-modal`) with headed sections. It takes focus when it opens, closes on Escape, and returns focus to "Open menu".
+  - The page content is in a `main` landmark.
+- **Tests:** `admin/src/__tests__/nav-frame.test.tsx` (26) and `admin/src/__tests__/nav-layout.test.tsx` (5):
+  - the map holds all 62 pages exactly once, in step with routes.tsx (address and permission key, parsed from the source); this was checked to fail if a page is dropped or a key changed;
+  - each of the 4 roles sees exactly the pages it can open;
+  - all 62 pages in their §5 order, and every `path:` in routes.tsx accounted for;
+  - an area links to its first allowed page;
+  - 4 or 6 tabs by screen width;
+  - keyboard: Escape and focus return for More and for the small-screen menu;
+  - the rendered layout: main landmark, dark mode saved, Sign out to `/login`, Open menu and focus return, and the menu closing on page change;
+  - More and Escape, the current page kept in the row, the small-screen drop-down and menu, and navigation to existing addresses.
+- **Could break:** staff used to scanning the old long list will find pages under their area instead. Quick search (step 4) will make jumping to a page faster.
