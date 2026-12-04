@@ -143,9 +143,12 @@ export default function Bookings() {
   }, { onSortChange: () => setPage(1) });
   const pageItems = sorted.slice((page - 1) * perPage, page * perPage);
   // Paid amounts for the rows on screen only (S5), refreshed with the list.
+  // The open panel's booking is always included, even if a refresh moved it off this page.
+  const paidRows = selected && !pageItems.some(b => b.id === selected.id && !!b._isStay === !!selected._isStay)
+    ? [...pageItems, selected] : pageItems;
   const paidState = usePaidSummaries({
-    bookings: pageItems.filter(b => !b._isStay).map(b => b.id),
-    reservations: pageItems.filter(b => b._isStay).map(b => b.id),
+    bookings: paidRows.filter(b => !b._isStay).map(b => b.id),
+    reservations: paidRows.filter(b => b._isStay).map(b => b.id),
   }, reloads);
   const stateOf = (b: Booking) => paidState(b._isStay ? 'reservations' : 'bookings', b.id);
 

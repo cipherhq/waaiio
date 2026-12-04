@@ -230,6 +230,29 @@ describe('Bookings page (F15–F21, F29)', () => {
     }
   });
 
+  it('an open panel keeps its paid amount fresh even after its row leaves the page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let paidNow = 2;
+      h.post.mockImplementation(async (_url: string, body: Record<string, string[]>) => reply({ data: {
+        bookings: Object.fromEntries((body.bookingIds || []).map(id => [id, summary([pay('dep', paidNow)])])),
+        reservations: Object.fromEntries((body.reservationIds || []).map(id => [id, summary([])])),
+        orders: {},
+      } }));
+      render(<Bookings />);
+      fireEvent.click(await rowOf('Ayo'));
+      const panel = () => screen.getByText('What the customer owes').parentElement!;
+      await waitFor(() => expect(within(panel()).getByText('Part paid')).toBeInTheDocument());
+      // The row leaves the page (a filter here; in real use, newer bookings pushing it to page 2).
+      fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'cancelled' } });
+      paidNow = 10;                                             // the balance is paid meanwhile
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await waitFor(() => expect(within(panel()).getByText('Fully paid')).toBeInTheDocument());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows "currency unavailable" instead of guessing NGN', async () => {
     h.get.mockImplementation(async () => reply({ data: { bookings: [{ ...bookingRow, currency: null }], stays: [] }, truncated: { bookings: false, stays: false } }));
     render(<Bookings />);

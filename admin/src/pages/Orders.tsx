@@ -131,7 +131,9 @@ export default function Orders() {
   const pageItems = sorted.slice((page - 1) * perPage, page * perPage);
   // Paid amounts for the rows on screen only (S5), from the read-only server route.
   // Both counters only go up, so their sum is a refresh round that only goes up.
-  const paidState = usePaidSummaries({ orders: pageItems.map(o => o.id) }, reload + detailLoads);
+  // The open panel's order is always included, even if it is no longer on this page.
+  const paidIds = selected && !pageItems.some(o => o.id === selected.id) ? [...pageItems.map(o => o.id), selected.id] : pageItems.map(o => o.id);
+  const paidState = usePaidSummaries({ orders: paidIds }, reload + detailLoads);
 
   if (loading) {
     return (
