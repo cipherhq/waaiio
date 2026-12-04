@@ -1,0 +1,13 @@
+## 2026-12-04 — Platform fees recorded per payment for items that take more than one payment (M586)
+
+- **What:** bookings, orders and stays can take more than one payment (a deposit, then a balance). Each payment now gets its own platform fee row, as invoices and campaigns already do since M310.
+  - Migration `586_platform_fees_one_row_per_payment.sql` drops the one-row-per-item indexes `idx_platform_fees_booking_unique`, `idx_platform_fees_order_unique` and `idx_platform_fees_reservation_unique`.
+  - The per-payment key `idx_platform_fees_payment_unique` and the plain lookup indexes stay.
+  - The migration checks its own final state.
+- **Code:** `recordPlatformFee` (`lib/payments/process-success.ts`) treats an insert error as "already recorded" only when it is a unique violation (23505) on `idx_platform_fees_payment_unique`, meaning the same payment was finished twice (webhook and "I've Paid"). This applies on both the pinned (v1) and legacy fee paths. Any other error, including any other unique violation, now fails the fee step (`*_platform_fee_failed`) and is reported, instead of passing as recorded.
+- **Affects:** the fee rows of later payments on a booking, order or stay, and so the platform fee totals, payout figures (`private.payout_figures`) and direct-fee invoicing that read them. Custody rules are unchanged: Waaiio-held payments count toward payouts, merchant-connected ones do not. Fee rates are unchanged.
+- **Tests:**
+  - `lib/__tests__/platform-fees-per-payment-586.pg.test.ts`: real PostgreSQL 17 on a catalog oracle clone, own CI step, 12 tests, fails rather than skips. It covers deposit + balance on bookings, orders and stays on both custody routes, with payout figures; v1 and legacy fee paths; same-payment replays; a non-payment unique violation failing loudly; a full refund of the balance matching a separate single-payment sale; and two shops kept apart.
+  - `payment-idempotency.test.ts`, `webhook-idempotency.test.ts` and `campaign-v1-fee-authority.test.ts` are updated for the new rule. The duplicate mocks in `split-custody.test.ts`, `verified-fee-persistence-762.test.ts`, `fee-round-to-cent-routes.test.ts`, `merchant-pays-gateway-fees.test.ts` and `console-error-cleanup.test.ts` now return the real error (code 23505, message naming the payment key).
+- **Order:** the migration ships before the app change (Release V3 database first). If the app ran first, a later payment on an item with an existing fee row would fail its fee step and be reported, not pass silently.
+- **Could break:** anything that relied on one fee row per booking, order or stay. None was found: fee lookups, refunds and payouts key on `payment_id`.

@@ -96,11 +96,17 @@ describe('Migration 310 — payment-level idempotency schema', () => {
     expect(migrationSql).toContain('DROP INDEX IF EXISTS idx_platform_fees_campaign_unique');
   });
 
-  it('preserves entity-level indexes for single-payment entities (booking, order, reservation)', () => {
-    // These should NOT be dropped
-    expect(migrationSql).not.toContain('DROP INDEX IF EXISTS idx_platform_fees_booking_unique');
-    expect(migrationSql).not.toContain('DROP INDEX IF EXISTS idx_platform_fees_order_unique');
-    expect(migrationSql).not.toContain('DROP INDEX IF EXISTS idx_platform_fees_reservation_unique');
+  it('M586 drops the booking, order and reservation per-item indexes (they take several payments too)', () => {
+    // M310 kept them; M586 drops them so a balance payment after a deposit gets
+    // its own fee row. The payment-level index above stays the only fee key.
+    const m586 = fs.readFileSync(
+      path.resolve(__dirname, '../../../supabase/migrations/586_platform_fees_one_row_per_payment.sql'),
+      'utf-8',
+    );
+    expect(m586).toContain('DROP INDEX IF EXISTS public.idx_platform_fees_booking_unique');
+    expect(m586).toContain('DROP INDEX IF EXISTS public.idx_platform_fees_order_unique');
+    expect(m586).toContain('DROP INDEX IF EXISTS public.idx_platform_fees_reservation_unique');
+    expect(m586).not.toMatch(/DROP INDEX[^;]*idx_platform_fees_payment_unique/);
   });
 
   it('revokes RPC execution from PUBLIC/anon/authenticated and grants to service_role only', () => {

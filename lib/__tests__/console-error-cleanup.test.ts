@@ -468,7 +468,7 @@ describe('Executable: recordPlatformFee Sentry preservation', () => {
 
   it('duplicate error: no Sentry capture, safe structured log emitted', async () => {
     const { sentryCapture, mockSupabase } = setupMocks({
-      message: 'duplicate key value violates unique constraint "platform_fees_booking_id_key" for customer admin@corp.com',
+      message: 'duplicate key value violates unique constraint "idx_platform_fees_payment_unique" for customer admin@corp.com',
       code: '23505',
     });
 

@@ -91,7 +91,7 @@ describe('process-success recordPlatformFee (v0) rounds to the cent', () => {
   it('duplicate insert (webhook + "I\'ve Paid" race) stays idempotent', async () => {
     const { client, inserts } = stub({
       rows: { businesses: BIZ },
-      insertError: { message: 'duplicate key value violates unique constraint', code: '23505' },
+      insertError: { message: 'duplicate key value violates unique constraint "idx_platform_fees_payment_unique"', code: '23505' },
     });
     await expect(recordPlatformFee(client, { businessId: 'biz-a', paymentAmount: 50, paymentRouting: 'platform' })).resolves.toBeUndefined();
     expect(inserts).toHaveLength(1);

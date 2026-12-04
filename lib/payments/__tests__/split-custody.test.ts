@@ -46,7 +46,7 @@ function db() {
         return { data: terminal === 'list' ? out : out[0] ?? null, error: null };
       }
       if (table === 'platform_fees' && op === 'insert') {
-        if (w.fees.some(f => f.payment_id === payload.payment_id)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+        if (w.fees.some(f => f.payment_id === payload.payment_id)) return { data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "idx_platform_fees_payment_unique"' } };
         w.fees.push(payload);
         return { data: null, error: null };
       }

@@ -64,7 +64,7 @@ function fixture() {
           if(Number(Number(values.gateway_fee).toFixed(2))!==values.gateway_fee||values.gateway_fee<0||values.gateway_fee>2147483647)
             return {data:null,error:{message:'invalid fee'}};
           if(tables.platform_fees.some(row=>row.payment_id===values.payment_id))
-            return {data:null,error:{message:'duplicate unique payment',code:'23505'}};
+            return {data:null,error:{message:'duplicate key value violates unique constraint "idx_platform_fees_payment_unique"',code:'23505'}};
         }
         (tables[table] ||= []).push({...values});
         return {data:null,error:null};
