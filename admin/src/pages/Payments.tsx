@@ -2,6 +2,7 @@ import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type
 import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
 import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
+import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { logAudit } from '@/lib/auditLog';
@@ -56,6 +57,8 @@ export default function Payments() {
   // After the first load, a refresh hides the page instead of unmounting it, so the
   // refund approval queue keeps its step-up, decline reason and notes (refund fix PR 5c).
   const [loadedOnce, setLoadedOnce] = useState(false);
+  // F11: the payments read reached the API's row cap, so the cards cover loaded rows only.
+  const [rowsCapped, setRowsCapped] = useState(false);
   // Bumped after each successful read: the approval queue re-reads with the page.
   const [queueRefresh, setQueueRefresh] = useState(0);
   const [readError, setReadError] = useState('');
@@ -139,6 +142,7 @@ export default function Payments() {
         .order('created_at', { ascending: false });
 
       if (paymentsError || !Array.isArray(paymentData)) throw new Error('Payments read unavailable');
+      setRowsCapped(paymentData.length >= API_ROW_CAP);
 
       // Resolve business IDs: directly from payment, via booking, or via order
       const bookingIds = [...new Set((paymentData || []).map(p => p.booking_id).filter(Boolean))];
@@ -553,19 +557,19 @@ export default function Payments() {
       {/* Summary cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-4">
         <div className="rounded-xl border border-blue-100 bg-blue-50 p-4">
-          <p className="text-xs font-medium text-gray-500">Collected: successful payments only</p>
+          <p className="text-xs font-medium text-gray-500">{ofLoadedRows('Collected: successful payments only', rowsCapped)}</p>
           <p className="mt-1 text-xl font-bold text-gray-900">{totalDisplay}</p>
         </div>
         <div className="rounded-xl border border-green-100 bg-green-50 p-4">
-          <p className="text-xs font-medium text-gray-500">Successful (of {filtered.length})</p>
+          <p className="text-xs font-medium text-gray-500">{ofLoadedRows(`Successful (of ${filtered.length})`, rowsCapped)}</p>
           <p className="mt-1 text-xl font-bold text-gray-900">{successCount}</p>
         </div>
         <div className="rounded-xl border border-red-100 bg-red-50 p-4">
-          <p className="text-xs font-medium text-gray-500">Failed</p>
+          <p className="text-xs font-medium text-gray-500">{ofLoadedRows('Failed', rowsCapped)}</p>
           <p className="mt-1 text-xl font-bold text-gray-900">{failedCount}</p>
         </div>
         <div className="rounded-xl border border-orange-100 bg-orange-50 p-4">
-          <p className="text-xs font-medium text-gray-500">Refunded ({refundedCount})</p>
+          <p className="text-xs font-medium text-gray-500">{ofLoadedRows(`Refunded (${refundedCount})`, rowsCapped)}</p>
           <p className="mt-1 text-xl font-bold text-gray-900">{refundDisplay}</p>
         </div>
       </div>

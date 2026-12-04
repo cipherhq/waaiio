@@ -16,6 +16,7 @@ import { usePaidSummaries } from '@/hooks/usePaidSummaries';
 import { PaidCell, viewFor } from '@/components/PaidAmounts';
 import { maskPhone } from '@/lib/formatters';
 import { SummaryCard } from '@/components/SummaryCard';
+import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { fmtDate, fmtDateTime, fmtRelative, fmtCurrency } from '@/lib/formatters';
 import { Users, UserCheck, CreditCard, Building2, Search, Ban } from 'lucide-react';
 
@@ -115,6 +116,8 @@ export default function Customers() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
+  // F11: the bookings or payments behind this list reached the API's row cap.
+  const [rowsCapped, setRowsCapped] = useState(false);
   const [businessFilter, setBusinessFilter] = useState('all');
   const [page, setPage] = useState(1);
   useSeeAllText('customers', text => { setSearch(text); setPage(1); });
@@ -188,6 +191,7 @@ export default function Customers() {
 
       const bookings = apiData.bookings || [];
       const payments = apiData.payments || [];
+      setRowsCapped(bookings.length >= API_ROW_CAP || payments.length >= API_ROW_CAP);
       const bizData = apiData.businesses || [];
       const profileData = apiData.profiles || [];
 
@@ -686,10 +690,10 @@ export default function Customers() {
 
       {/* Stats */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Total Customers" value={totalCustomers} icon={Users} color="blue" />
-        <SummaryCard label="With Bookings" value={withBookings} icon={UserCheck} color="green" />
-        <SummaryCard label="Successful Payments" value={revenueDisplay} icon={CreditCard} color="purple" />
-        <SummaryCard label="Businesses" value={uniqueBiz} icon={Building2} color="yellow" />
+        <SummaryCard label={ofLoadedRows('Total Customers', rowsCapped)} value={totalCustomers} icon={Users} color="blue" />
+        <SummaryCard label={ofLoadedRows('With Bookings', rowsCapped)} value={withBookings} icon={UserCheck} color="green" />
+        <SummaryCard label={ofLoadedRows('Successful Payments', rowsCapped)} value={revenueDisplay} icon={CreditCard} color="purple" />
+        <SummaryCard label={ofLoadedRows('Businesses', rowsCapped)} value={uniqueBiz} icon={Building2} color="yellow" />
       </div>
 
       {/* Filters */}

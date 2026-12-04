@@ -1,0 +1,37 @@
+## 2026-12-04 — Bookings summary cards and "of loaded rows" labels (admin redesign step 5, PR-4b-1, F11)
+
+- **Decisions (2026-12-04):**
+  - Owner Q5 earlier: "yes", the Bookings cards.
+  - Coordinator Q2: split 4b, cards first.
+- **What changed:**
+  - **Bookings has three new cards** for the bookings on the current page, each labelled "this page":
+    - **Booked value:** the totals of rows not tagged Cancelled, Refunded or No charge.
+    - **Paid:** net paid by the canonical rule, every row, so a kept deposit on a cancelled booking still counts.
+    - **Still to pay:** the rows' Due. Rows showing "—" or "Check — different currency" have no Due and are skipped.
+    - Each card shows one line per currency and never one summed figure. When more than one currency shows, every line names its code.
+    - The cards are worked out from the same Paid and Due the rows show (the existing paid-summaries read), so there are no new reads and every role sees the same figures.
+    - A row that is still loading shows "Loading…". A row that failed to load makes the cards say "Couldn't load", never 0.
+  - **Accounts, Customers and Payments** card labels add "(of loaded rows)" when the list was cut short: the staff accounts route said `truncated`, or a read came back with the API's 1,000-row cap. Otherwise the labels are unchanged.
+  - **Files:**
+    - `admin/src/components/BookingSummaryCards.tsx` (new);
+    - `admin/src/lib/loadedRows.ts` (new);
+    - `admin/src/pages/Bookings.tsx`, `Businesses.tsx`, `WhatsAppCustomers.tsx`, `Payments.tsx`.
+- **Not changed:**
+  - **Money rules:** the cards reuse the rows' Paid and Due.
+  - **Server and data:** no route, server, database or permission change; no new reads.
+  - **Other pages:** Orders and Payouts get no cards, as F11 says.
+- **Tests:**
+  - `admin/src/__tests__/bookings-cards-f11.test.tsx` (9) covers:
+    - part paid, fully paid and unpaid rows;
+    - Cancelled (with a kept deposit), Refunded and No charge rows left out of Booked value;
+    - the different-currency row skipped;
+    - two currencies kept apart, with codes;
+    - loading and error, and an empty page;
+    - the rendered Bookings page (cards, labels, and "Couldn't load" never 0).
+  - `admin/src/__tests__/loaded-rows-labels-f11.test.tsx` (5), rendered:
+    - Accounts admin at 1,000 rows is labelled, and at 999 rows is not;
+    - Accounts support with the truncated flag is labelled;
+    - Payments at 1,000 rows is labelled, and with fewer is not;
+    - Customers with 1,000 bookings is labelled, and with fewer is not.
+  - `part-paid-display.test.tsx`: the "Still to pay" text count goes from 2 to 3, because the new card says it too.
+- **Could break:** nothing outside these four admin pages.
