@@ -23,6 +23,8 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { g
 
 import { POST as paidPOST, OPTIONS as paidOPTIONS } from '@/app/api/admin/paid-summaries/route';
 import { GET as bookingsGET, OPTIONS as bookingsOPTIONS } from '@/app/api/admin/bookings/route';
+import { GET as customersGET } from '@/app/api/admin/customers/route';
+import { readFileSync } from 'node:fs';
 import { buildPaidSummaries, PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
 
@@ -37,12 +39,13 @@ function pay(id: string, link: Record<string, string>, amount: number, status = 
 }
 
 function makeQuery(table: string) {
-  const q: any = { cols: '*', conds: [] as Array<(r: any) => boolean>, offset: 0, end: Infinity, max: Infinity };
+  // PostgREST max-rows: every response is capped at 1,000 rows, as in production.
+  const q: any = { cols: '*', conds: [] as Array<(r: any) => boolean>, offset: 0, end: Infinity, max: 1000 };
   q.select = (columns: string) => { f.selects.push({ table, columns }); q.cols = columns; return q; };
   q.eq = (key: string, value: unknown) => { q.conds.push((r: any) => r[key] === value); return q; };
   q.in = (key: string, values: unknown[]) => { f.filters.push({ table, key, values }); q.conds.push((r: any) => values.includes(r[key])); return q; };
   q.order = () => q;
-  q.limit = (n: number) => { q.max = n; return q; };
+  q.limit = (n: number) => { q.max = Math.min(n, 1000); return q; };
   q.range = (start: number, end: number) => { q.offset = start; q.end = end; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete']) q[w] = () => { f.writes.push(`${table}.${w}`); return q; };
   q.then = (resolve: any) => {
@@ -141,6 +144,9 @@ describe('S12a paid summaries — input and limits', () => {
     ['an array', [B1]],
     ['no ids', {}],
     ['an unknown key', { paymentIds: [B1] }],
+    ['an inherited key (constructor)', { constructor: [B1] }],
+    ['an inherited key (__proto__)', '{"__proto__":["' + B1 + '"]}'],
+    ['an inherited key (toString) alongside a real one', { toString: [B1], bookingIds: [B1] }],
     ['a non-uuid id', { bookingIds: ['abc'] }],
     ['a non-array', { bookingIds: B1 }],
     ['101 ids', { bookingIds: Array.from({ length: 101 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`) }],
@@ -195,13 +201,26 @@ describe('S12a paid summaries — the canonical paid rule', () => {
   it('keeps currencies apart and flags an unknown currency', async () => {
     const body = await (await paidPOST(paidReq({ reservationIds: [S1], orderIds: [O1] }))).json();
     expect(body.data.reservations[S1].net_paid).toEqual({ NGN: 100 });
-    expect(body.data.orders[O1]).toMatchObject({ net_paid: { UNKNOWN: 30 }, has_unknown_currency: true });
+    // A payment with no currency is never mixed into a currency total.
+    expect(body.data.orders[O1]).toMatchObject({ net_paid: {}, unknown_currency_paid: 30, has_unknown_currency: true });
   });
 
   it('returns an empty summary for an id with no payments', async () => {
     const none = '55555555-5555-4555-8555-555555555555';
     const body = await (await paidPOST(paidReq({ orderIds: [none] }))).json();
-    expect(body.data.orders[none]).toEqual({ net_paid: {}, refunded: {}, has_refunded_payment: false, has_unknown_currency: false, payments: [] });
+    expect(body.data.orders[none]).toEqual({ net_paid: {}, unknown_currency_paid: 0, refunded: {}, has_refunded_payment: false, has_unknown_currency: false, payments: [] });
+  });
+
+  it('counts invalid negative amounts and refunds as 0', () => {
+    const rows = [pay('neg-amt', { booking_id: B1 }, -5), pay('neg-ref', { booking_id: B1 }, 4, 'success', { refund_amount: -3 })];
+    expect(buildPaidSummaries('bookings', [B1], rows)[B1].net_paid).toEqual({ GBP: 4 });
+  });
+
+  it('reads every page of payments under the 1,000-row server cap', async () => {
+    f.tables.payments = Array.from({ length: 1201 }, (_, i) => pay(`m-${String(i).padStart(4, '0')}`, { booking_id: B1 }, 1));
+    const body = await (await paidPOST(paidReq({ bookingIds: [B1] }))).json();
+    expect(body.data.bookings[B1].net_paid).toEqual({ GBP: 1201 });
+    expect(body.data.bookings[B1].payments).toHaveLength(1201);
   });
 
   it('counts a payment once even if it appears twice', () => {
@@ -255,6 +274,28 @@ describe('S12d bookings rows — access', () => {
 });
 
 describe('S12d bookings rows — content', () => {
+  for (const role of ['admin', 'support', 'operations']) it(`${role} gets the same fixed fields`, async () => {
+    f.role = role;
+    const body = await (await bookingsGET(bookingsReq())).json();
+    expect(Object.keys(body.data.bookings[0]).sort()).toEqual([...'id,business_id,user_id,service_id,date,time,party_size,status,flow_type,total_amount,deposit_amount,deposit_status,guest_name,guest_phone,staff_name,reference_code,channel,notes,special_requests,created_at,updated_at'.split(','), 'kind', 'business_name', 'business_category', 'currency', 'customer_name', 'customer_email', 'service_name'].sort());
+  });
+
+  it('pages with ?offset and rejects a bad offset before reading', async () => {
+    f.tables.bookings = Array.from({ length: 1200 }, (_, i) => ({ ...f.tables.bookings[0], id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` }));
+    const first = await (await bookingsGET(bookingsReq())).json();
+    const second = await (await bookingsGET(new NextRequest('https://staging.waaiio.com/api/admin/bookings?offset=999', { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } }))).json();
+    expect(first.data.bookings).toHaveLength(999);
+    expect(second.data.bookings).toHaveLength(201);
+    expect(second.offset).toBe(999);
+    expect(second.truncated.bookings).toBe(false);
+    expect(second.data.bookings[0].id).toBe(f.tables.bookings[999].id);
+    f.selects = [];
+    for (const bad of ['-1', 'abc', '1e3', '9999999']) {
+      expect((await bookingsGET(new NextRequest(`https://staging.waaiio.com/api/admin/bookings?offset=${bad}`, { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } }))).status).toBe(400);
+    }
+    expect(f.selects).toHaveLength(0);
+  });
+
   it('enriches rows with shop, currency from the country table, customer and service', async () => {
     const body = await (await bookingsGET(bookingsReq())).json();
     expect(body.data.bookings[0]).toMatchObject({ id: B1, kind: 'booking', business_name: 'Ayodeji', business_category: 'salon', currency: 'GBP', customer_name: 'Ayo B', customer_email: 'ayo@example.invalid', service_name: 'Haircut', total_amount: 10, deposit_amount: 2 });
@@ -276,11 +317,19 @@ describe('S12d bookings rows — content', () => {
     expect(body.data.bookings[0].currency).toBeNull();
   });
 
-  it('flags a capped list instead of silently cutting it', async () => {
-    f.tables.bookings = Array.from({ length: 1001 }, (_, i) => ({ ...f.tables.bookings[0], id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` }));
+  it('flags a capped list instead of silently cutting it (under the 1,000-row server cap)', async () => {
+    f.tables.bookings = Array.from({ length: 1500 }, (_, i) => ({ ...f.tables.bookings[0], id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` }));
     const body = await (await bookingsGET(bookingsReq())).json();
-    expect(body.data.bookings).toHaveLength(1000);
+    expect(body.data.bookings).toHaveLength(999);
     expect(body.truncated.bookings).toBe(true);
+    expect(body.limit).toBe(999);
+  });
+
+  it('does not flag exactly 999 rows as cut', async () => {
+    f.tables.bookings = Array.from({ length: 999 }, (_, i) => ({ ...f.tables.bookings[0], id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}` }));
+    const body = await (await bookingsGET(bookingsReq())).json();
+    expect(body.data.bookings).toHaveLength(999);
+    expect(body.truncated.bookings).toBe(false);
   });
 
   it('keeps lookup .in() lists at 100 or fewer', async () => {
@@ -294,5 +343,33 @@ describe('S12d bookings rows — content', () => {
     const res = await bookingsGET(bookingsReq());
     expect(res.status).toBe(503);
     expect(JSON.stringify(await res.json())).not.toContain('internal secret');
+  });
+});
+
+describe('S12 routes are read only (source check)', () => {
+  for (const file of ['app/api/admin/paid-summaries/route.ts', 'app/api/admin/bookings/route.ts', 'lib/admin-paid-summary.ts', 'lib/admin-staff-read-fields.ts']) it(`${file} has no writes, RPCs or select('*')`, () => {
+    const src = readFileSync(file, 'utf8');
+    for (const banned of ['.rpc(', '.insert(', '.update(', '.upsert(', '.delete(', "select('*')", 'select("*")']) expect(src).not.toContain(banned);
+    expect(src).not.toMatch(/\.from\((?!table\)|'(payments|bookings|reservations|countries)'\))/);
+  });
+});
+
+describe('O3: Customers page data (GET /api/admin/customers)', () => {
+  const customersReq = () => new NextRequest('https://staging.waaiio.com/api/admin/customers', { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } });
+  for (const role of ['admin', 'support', 'operations']) it(`${role} (aal2) can read it`, async () => {
+    f.role = role;
+    const res = await customersGET(customersReq());
+    expect(res.status).toBe(200);
+    expect((await res.json()).bookings).toHaveLength(1);
+  });
+  for (const role of ['finance', 'customer']) it(`${role} is refused before reading`, async () => {
+    f.role = role;
+    expect((await customersGET(customersReq())).status).toBe(403);
+    expect(f.selects).toHaveLength(0);
+  });
+  it('aal1 is refused before reading', async () => {
+    f.role = 'operations'; f.aal = 'aal1';
+    expect((await customersGET(customersReq())).status).toBe(403);
+    expect(f.selects).toHaveLength(0);
   });
 });

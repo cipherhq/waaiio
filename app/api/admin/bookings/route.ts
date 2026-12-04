@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
+import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
 import {
   ADMIN_BOOKING_FIELDS,
@@ -19,12 +20,14 @@ import {
  * The admin browser reads `bookings` under RLS, which is admin-only, so
  * support and operations — who may open this page — saw an empty list. This
  * route serves the same rows to the roles the page allows, with fixed field
- * lists (never `*`), the newest LIMIT of each kind, and a `truncated` flag
+ * lists (never `*`), the newest 999 of each kind, and a `truncated` flag
  * instead of a silent server cap. Read only.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
-const LIMIT = 1000;
+// PostgREST answers at most 1,000 rows, so read LIMIT + 1 = 1,000 to see a cut.
+// Further rows: ?offset=999, 1998, ...
+const LIMIT = 999;
 
 
 type Row = Record<string, unknown> & { id: string; business_id: string | null; user_id: string | null; created_at: string };
@@ -58,12 +61,16 @@ export async function GET(request: NextRequest) {
   const respond = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: headers(request) });
   const admin = await requirePlatformAdmin(request, { requiredRole: [...ROLES] });
   if (!admin) return respond({ error: 'Unauthorized' }, 403);
+  // Paging: `offset` skips that many of the newest rows of each kind.
+  const offsetParam = request.nextUrl.searchParams.get('offset') ?? '0';
+  if (!/^\d{1,6}$/.test(offsetParam)) return respond({ error: 'Invalid offset' }, 400);
+  const offset = Number(offsetParam);
 
   try {
     const db = createServiceClient();
     const [bookings, stays] = await Promise.all([
-      db.from('bookings').select(ADMIN_BOOKING_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(LIMIT + 1),
-      db.from('reservations').select(ADMIN_STAY_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(LIMIT + 1),
+      db.from('bookings').select(ADMIN_BOOKING_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + LIMIT),
+      db.from('reservations').select(ADMIN_STAY_FIELDS).order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + LIMIT),
     ]);
     if (bookings.error || !bookings.data || stays.error || !stays.data) throw new Error('Booking read failed');
     const bookingRows = (bookings.data as unknown as Row[]).slice(0, LIMIT);
@@ -110,9 +117,11 @@ export async function GET(request: NextRequest) {
         stays: stayRows.map(r => enrich(r, 'stay')),
       },
       limit: LIMIT,
+      offset,
       truncated: { bookings: bookings.data.length > LIMIT, stays: stays.data.length > LIMIT },
     });
-  } catch {
+  } catch (error) {
+    logger.withContext({ op: 'admin.bookings.read', step: error instanceof Error ? error.message : 'unknown' }).error('[ADMIN] Bookings read failed');
     return respond({ error: 'Unable to load bookings. Please retry.' }, 503);
   }
 }

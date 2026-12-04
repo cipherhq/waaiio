@@ -107,18 +107,22 @@ describe('admin + finance payout reads refuse support and operations', () => {
 
 describe('control: the refusal comes from the role check', () => {
   for (const [path, handler, method] of MONEY_ROUTES) {
-    it(`a full admin is not refused by ${method} ${path.replace('@/app', '')}`, async () => {
-      f.role = 'admin';
+    it(`a full admin gets past the role check of ${method} ${path.replace('@/app', '')}`, async () => {
       const mod = await import(/* @vite-ignore */ path);
-      // A full admin gets past the role check: anything but the role refusal
-      // (a later step-up or validation answer is fine; a thrown mock error too).
-      let refusedByRole = false;
+      // What a refused staff member gets from this route.
+      f.role = 'support'; f.tables = []; f.rpcs = [];
+      const staff = await mod[handler](req(method, '/api/admin/x'), ctx);
+      const staffSeen = { status: staff.status, body: await staff.clone().json().catch(() => null) };
+      // A full admin must get something else, or reach a table or function.
+      f.role = 'admin'; f.tables = []; f.rpcs = [];
+      let adminSeen: { status: number; body: unknown } | null = null;
       try {
         const res = await mod[handler](req(method, '/api/admin/x'), ctx);
-        const body = await res.clone().json().catch(() => ({}));
-        refusedByRole = res.status === 403 && body?.error === 'Unauthorized' && !body?.code;
-      } catch { refusedByRole = false; }
-      expect(refusedByRole).toBe(false);
+        adminSeen = { status: res.status, body: await res.clone().json().catch(() => null) };
+      } catch { adminSeen = null; }
+      const reachedData = f.tables.some(t => !['admin_sessions', 'admin_audit_log'].includes(t)) || f.rpcs.length > 0;
+      const answeredDifferently = adminSeen !== null && JSON.stringify(adminSeen) !== JSON.stringify(staffSeen);
+      expect(reachedData || answeredDifferently).toBe(true);
     });
   }
 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
+import { logger } from '@/lib/logger';
 import {
   buildPaidSummaries,
   chunk,
@@ -25,7 +26,8 @@ import {
 
 const ROLES = ['admin', 'support', 'operations'] as const;
 const MAX_IDS = 100;
-const PAGE = 1000;
+// Below PostgREST's 1,000-row cap, so a short page always means the last page.
+const PAGE = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BODY_KEYS: Record<string, PaidEntityKind> = { bookingIds: 'bookings', reservationIds: 'reservations', orderIds: 'orders' };
 
@@ -43,8 +45,8 @@ function parseBody(body: unknown): Record<PaidEntityKind, string[]> | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const out: Record<PaidEntityKind, string[]> = { bookings: [], reservations: [], orders: [] };
   for (const [key, value] of Object.entries(body as Record<string, unknown>)) {
+    if (!Object.hasOwn(BODY_KEYS, key)) return null;
     const kind = BODY_KEYS[key];
-    if (!kind) return null;
     if (!Array.isArray(value) || value.some(v => typeof v !== 'string' || !UUID.test(v))) return null;
     out[kind] = [...new Set((value as string[]).map(v => v.toLowerCase()))];
   }
@@ -88,6 +90,7 @@ export async function POST(request: NextRequest) {
     }
     return respond({ data });
   } catch {
+    logger.withContext({ op: 'admin.paid_summaries.read' }).error('[ADMIN] Paid summaries read failed');
     return respond({ error: 'Unable to load paid amounts. Please retry.' }, 503);
   }
 }

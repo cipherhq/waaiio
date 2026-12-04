@@ -11,6 +11,9 @@
  *
  * Fully refunded payments (status 'refunded') never add to Paid; they are
  * returned so the admin can show a "Refunded" tag instead of "Unpaid".
+ * A payment with no currency is kept apart (unknown_currency_paid), never
+ * added to a currency total. Invalid negative amounts or refunds count as 0
+ * (entity-balance.ts would add a negative refund; such rows are not valid data).
  * Nothing here writes or locks anything.
  */
 
@@ -56,6 +59,8 @@ export interface PaidSummaryPayment {
 export interface PaidSummary {
   /** Net paid per currency (canonical rule). Empty when nothing was paid. */
   net_paid: Record<string, number>;
+  /** Net paid on payments with no currency recorded (never mixed into net_paid). */
+  unknown_currency_paid: number;
   /** Money returned per currency, across success and refunded payments. */
   refunded: Record<string, number>;
   /** At least one linked payment was fully refunded (status 'refunded'). */
@@ -71,7 +76,6 @@ const toCents = (value: number | string | null | undefined): number => {
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 };
 
-const UNKNOWN_CURRENCY = 'UNKNOWN';
 
 /** Build one summary per requested id from already-filtered payment rows. */
 export function buildPaidSummaries(
@@ -80,8 +84,8 @@ export function buildPaidSummaries(
   rows: readonly PaidSummaryPaymentRow[],
 ): Record<string, PaidSummary> {
   const column = ENTITY_PAYMENT_COLUMN[kind];
-  const cents = new Map<string, { net: Map<string, number>; refunded: Map<string, number>; payments: PaidSummaryPayment[]; hasRefunded: boolean; unknown: boolean }>();
-  for (const id of ids) cents.set(id, { net: new Map(), refunded: new Map(), payments: [], hasRefunded: false, unknown: false });
+  const cents = new Map<string, { net: Map<string, number>; unknownNet: number; refunded: Map<string, number>; payments: PaidSummaryPayment[]; hasRefunded: boolean; unknown: boolean }>();
+  for (const id of ids) cents.set(id, { net: new Map(), unknownNet: 0, refunded: new Map(), payments: [], hasRefunded: false, unknown: false });
 
   const seen = new Set<string>();
   for (const row of rows) {
@@ -92,25 +96,27 @@ export function buildPaidSummaries(
     if (row.status !== 'success' && row.status !== 'refunded') continue;
 
     const acc = cents.get(entityId)!;
-    const currency = row.currency ? row.currency.toUpperCase() : UNKNOWN_CURRENCY;
-    if (!row.currency) acc.unknown = true;
+    const currency = row.currency ? row.currency.toUpperCase() : null;
+    if (!currency) acc.unknown = true;
     const amount = Math.max(0, toCents(row.amount));
     const refund = Math.max(0, toCents(row.refund_amount));
 
     if (row.status === 'success') {
-      acc.net.set(currency, (acc.net.get(currency) ?? 0) + Math.max(0, amount - refund));
-      if (refund > 0) acc.refunded.set(currency, (acc.refunded.get(currency) ?? 0) + Math.min(refund, amount));
+      const net = Math.max(0, amount - refund);
+      if (currency) acc.net.set(currency, (acc.net.get(currency) ?? 0) + net);
+      else acc.unknownNet += net;
+      if (refund > 0 && currency) acc.refunded.set(currency, (acc.refunded.get(currency) ?? 0) + Math.min(refund, amount));
     } else {
       acc.hasRefunded = true;
       // A fully refunded payment returned its amount; older rows may lack refund_amount.
       const returned = refund > 0 ? Math.min(refund, amount) : amount;
-      acc.refunded.set(currency, (acc.refunded.get(currency) ?? 0) + returned);
+      if (currency) acc.refunded.set(currency, (acc.refunded.get(currency) ?? 0) + returned);
     }
     acc.payments.push({
       id: row.id,
       amount: amount / 100,
       refund_amount: refund / 100,
-      currency: row.currency ? row.currency.toUpperCase() : null,
+      currency,
       status: row.status,
       gateway: row.gateway,
       payment_method: row.payment_method,
@@ -123,6 +129,7 @@ export function buildPaidSummaries(
     const fromCents = (m: Map<string, number>) => Object.fromEntries([...m].filter(([, v]) => v > 0).map(([c, v]) => [c, v / 100]));
     out[id] = {
       net_paid: fromCents(acc.net),
+      unknown_currency_paid: acc.unknownNet / 100,
       refunded: fromCents(acc.refunded),
       has_refunded_payment: acc.hasRefunded,
       has_unknown_currency: acc.unknown,
