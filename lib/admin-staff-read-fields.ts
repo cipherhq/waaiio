@@ -23,3 +23,20 @@ export const ADMIN_ACCOUNT_FIELDS =
 export const ADMIN_ACCOUNT_PAYMENT_TOTAL_FIELDS = 'id,amount,refund_amount,currency,status';
 /** Per-currency totals for one account: Waaiio and provider fees (fee rows not refunded). */
 export const ADMIN_ACCOUNT_FEE_TOTAL_FIELDS = 'id,payment_id,fee_total,gateway_fee';
+
+/**
+ * Payments for every staff role (admin redesign F28, step 6 PR-5a). Never
+ * metadata, fee_basis or tax_allocation; customer contact comes from the
+ * linked profile, booking or stay, with no phone for finance (Owner Q1).
+ */
+export const ADMIN_PAYMENT_LIST_FIELDS =
+  'id,business_id,booking_id,order_id,reservation_id,user_id,amount,refund_amount,currency,gateway,gateway_reference,status,payment_method,created_at';
+export const ADMIN_PAYMENT_DETAIL_FIELDS = `${ADMIN_PAYMENT_LIST_FIELDS},refunded_at,paid_at`;
+export const ADMIN_PAYMENT_LINK_BOOKING_FIELDS = 'id,business_id,reference_code,user_id,guest_name,guest_email,guest_phone';
+export const ADMIN_PAYMENT_LINK_STAY_FIELDS = 'id,business_id,reference_code,user_id,guest_name,guest_email,guest_phone';
+export const ADMIN_PAYMENT_LINK_ORDER_FIELDS = 'id,business_id,reference_code,user_id';
+export const ADMIN_PAYMENT_CUSTOMER_FIELDS = 'id,first_name,last_name,email,phone';
+/** Customer refund requests for finance (view only): never the customer's phone. */
+export const ADMIN_REFUND_REQUEST_FIELDS = 'id,payment_id,business_id,customer_name,amount,reason,status,created_at';
+/** Refunds waiting for Waaiio's approval (finance views, admin decides). */
+export const ADMIN_WAITING_REFUND_FIELDS = 'id,amount,business_id,payment_id,created_at';

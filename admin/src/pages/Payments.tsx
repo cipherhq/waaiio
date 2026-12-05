@@ -6,7 +6,7 @@ import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { logAudit } from '@/lib/auditLog';
-import { adminApiFetch } from '@/lib/adminApi';
+import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { useAdminSession } from '@/components/AdminLayout';
 import { isFullAdmin } from '@/lib/adminAuth';
 import { downloadCSV } from '@/lib/csv';
@@ -54,6 +54,12 @@ interface PaymentRecord {
 export default function Payments() {
   const adminSession = useAdminSession();
   const canMutate = isFullAdmin(adminSession);
+  // F28: support, finance and operations read Payments through the read-only
+  // /api/admin/payments route (the browser's table reads are admin-only). The
+  // refund queues are for admins and finance only (finance views).
+  const staffView = !canMutate;
+  const seesQueues = canMutate || adminSession?.role === 'finance';
+  const [customer, setCustomer] = useState<{ id: string; status: 'loading' | 'ready' | 'error'; name?: string | null; email?: string | null; phone?: string | null } | null>(null);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<Array<{ id: string; payment_id: string; business_id: string; customer_name: string; customer_phone: string; amount: number; currency?: string; reason: string; status: string; created_at: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -93,13 +99,31 @@ export default function Payments() {
   const taxRequestRef=useRef<{key:string;id:string}|null>(null);
   useEffect(()=>{
     let active=true;setTaxLines(null);setTaxReadError('');setPartialTax(false);setZeroReturn(false);setLineAmounts({});taxRequestRef.current=null;
-    if(!selected?.tax_allocation){setTaxLoading(false);return;}
+    if(!canMutate||!selected?.tax_allocation){setTaxLoading(false);return;}
     setTaxLoading(true);
     loadTaxRefundLines(adminDb as unknown as Parameters<typeof loadTaxRefundLines>[0],selected.id,selected.business_id).then(lines=>{if(active)setTaxLines(lines);})
       .catch(()=>{if(active)setTaxReadError('Refund item details unavailable. Close and retry.');})
       .finally(()=>{if(active)setTaxLoading(false);});
     return()=>{active=false;};
   },[selected?.id,selected?.refund_amount,selected?.tax_allocation]);
+
+  // The open payment's customer, from the read-only route for every role (replaces the
+  // old Customer ID/Email/Name rows, which read columns payments does not have).
+  useEffect(() => {
+    if (!selected) { setCustomer(null); return; }
+    const id = selected.id;
+    let active = true;
+    setCustomer({ id, status: 'loading' });
+    void (async () => {
+      try {
+        const res = await adminApiGet(`/api/admin/payments?id=${encodeURIComponent(id)}`);
+        const body = await res.json().catch(() => null);
+        if (!res.ok || !body?.data) throw new Error('customer');
+        if (active) setCustomer({ id, status: 'ready', ...(body.data.customer || {}) });
+      } catch { if (active) setCustomer({ id, status: 'error' }); }
+    })();
+    return () => { active = false; };
+  }, [selected?.id]);
 
   const stepUp = useStepUp();
   const stepUpCallbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);
@@ -137,6 +161,29 @@ export default function Payments() {
     loadingRef.current = true;
     setLoading(true);
     readableRef.current = false;
+
+    if (staffView) {
+      try {
+        const res = await adminApiGet('/api/admin/payments');
+        const body = await res.json().catch(() => null);
+        if (!res.ok || !Array.isArray(body?.data)) throw new Error('Payments read unavailable');
+        const rows = (body.data as Array<PaymentRecord & { ref?: string; business_category?: string | null }>)
+          .filter(p => !GIVING_CATEGORIES.includes(p.business_category || ''))
+          .map(p => ({ ...p, gateway_ref: p.ref || p.gateway_ref || null, metadata: null }));
+        setRowsCapped(body.truncated === true);
+        setPayments(rows);
+        setRefundRequests(Array.isArray(body.refundRequests) ? body.refundRequests : []);
+        setSelected(previous => previous ? rows.find(payment => payment.id === previous.id) || null : null);
+        setReadError('');
+        setQueueRefresh(n => n + 1);
+      } catch {
+        setPayments([]); setRefundRequests([]); setSelected(null);
+        setReadError('Payment data unavailable. Please retry.');
+      } finally {
+        setLoading(false); setLoadedOnce(true); loadingRef.current = false;
+      }
+      return;
+    }
 
     try {
       const { data: paymentData, error: paymentsError } = await adminDb
@@ -472,10 +519,10 @@ export default function Payments() {
       )}
 
       {/* N29 / N13: shop refunds waiting for Waaiio's approval (not customer requests) */}
-      <RefundApprovalQueue canDecide={canMutate} refreshSignal={queueRefresh} />
+      {seesQueues && <RefundApprovalQueue canDecide={canMutate} refreshSignal={queueRefresh} fromRoute={staffView} />}
 
       {/* Pending Refund Requests */}
-      {refundRequests.filter(r => r.status === 'pending').length > 0 && (
+      {seesQueues && refundRequests.filter(r => r.status === 'pending').length > 0 && (
         <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-4">
           <h3 className="text-sm font-semibold text-orange-800">
             Pending Refund Requests ({refundRequests.filter(r => r.status === 'pending').length})
@@ -484,11 +531,12 @@ export default function Payments() {
             {refundRequests.filter(r => r.status === 'pending').slice(0, 5).map(req => (
               <div key={req.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
                 <div>
-                  <span className="font-medium text-gray-900">{req.customer_name || req.customer_phone}</span>
+                  {/* Finance never receives the customer's phone (B5, Owner Q1). */}
+                  <span className="font-medium text-gray-900">{req.customer_name || req.customer_phone || 'Customer'}</span>
                   <span className="ml-2 text-gray-500">{fmtCurrency(req.amount, req.currency || 'UNKNOWN')}</span>
                   {req.reason && <span className="ml-2 text-xs text-gray-400">— {req.reason}</span>}
                 </div>
-                <div className="flex gap-2">
+                {canMutate && <div className="flex gap-2">
                   <button
                     onClick={async () => {
                       if (!canMutate || !readableRef.current || loadingRef.current || !confirm(`Approve and process refund of ${fmtCurrency(req.amount, req.currency || 'UNKNOWN')} to ${req.customer_name || req.customer_phone}?`)) return;
@@ -567,7 +615,7 @@ export default function Payments() {
                   >
                     Reject
                   </button>
-                </div>
+                </div>}
               </div>
             ))}
           </div>
@@ -744,19 +792,23 @@ export default function Payments() {
               label="Booking / Order"
               value={selected.booking_id ? selected.booking_id.slice(0, 8) + '...' : selected.order_id ? selected.order_id.slice(0, 8) + '...' : null}
             />
-            <DetailRow label="Customer ID" value={selected.customer_id ? selected.customer_id.slice(0, 8) + '...' : null} />
-            <DetailRow label="Customer Email" value={selected.customer_email} />
-            <DetailRow label="Customer Name" value={selected.customer_name} />
+            {/* The customer from the linked profile, booking or stay (finance: no phone). */}
+            {customer?.id === selected.id && customer.status === 'loading' && <p className="text-xs text-gray-400">Loading customer…</p>}
+            {customer?.id === selected.id && customer.status === 'error' && <p role="alert" className="text-xs text-red-600">Customer details couldn't load.</p>}
+            {customer?.id === selected.id && customer.status === 'ready' && <>
+              <DetailRow label="Customer Name" value={customer.name || '—'} />
+              <DetailRow label="Customer Email" value={customer.email || '—'} />
+              {adminSession?.role !== 'finance' && <DetailRow label="Customer Phone" value={customer.phone || '—'} />}
+            </>}
 
             <div className="my-3 border-t border-gray-100" />
 
             <DetailRow label="Created" value={fmtDateTime(selected.created_at)} />
-            <DetailRow label="Updated" value={selected.updated_at ? fmtDateTime(selected.updated_at) : null} />
             <DetailRow label="Refunded At" value={selected.refunded_at ? fmtDateTime(selected.refunded_at) : null} />
-            <DetailRow label="Failure Reason" value={selected.failure_reason} />
-            <RefundApprovalNote paymentId={selected.id} />
+            {canMutate && <RefundApprovalNote paymentId={selected.id} />}
 
-            {selected.metadata && Object.keys(selected.metadata).length > 0 && (
+            {/* F28: the raw Metadata block is for full admins only. */}
+            {canMutate && selected.metadata && Object.keys(selected.metadata).length > 0 && (
               <>
                 <div className="my-3 border-t border-gray-100" />
                 <div className="rounded-lg bg-gray-50 p-3">
@@ -769,7 +821,8 @@ export default function Payments() {
             )}
 
             {/* Refund Section */}
-            {(selected.status === 'success' || (selected.status === 'refunded' && Number(selected.refund_amount || 0) < Number(selected.amount))) && (
+            {/* Issue Refund: full admins only (hidden for other roles, not only refused by the server). */}
+            {canMutate && (selected.status === 'success' || (selected.status === 'refunded' && Number(selected.refund_amount || 0) < Number(selected.amount))) && (
               <>
                 <div className="my-3 border-t border-gray-100" />
                 <div className="rounded-lg border border-red-100 bg-red-50 p-4">

@@ -29,7 +29,8 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'promotions': ['admin', 'support', 'operations'],
   'bookings': ['admin', 'support', 'operations'],
   'orders': ['admin', 'support', 'operations'],
-  'payments': ['admin', 'finance'],
+  // F28 (step 6): every staff role views Payments; money actions stay full-admin only.
+  'payments': ['admin', 'finance', 'support', 'operations'],
   'subscriptions': ['admin', 'finance'],
   'recurring': ['admin', 'finance'],
   'pending-transfers': ['admin', 'finance'],
