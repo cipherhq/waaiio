@@ -64,7 +64,9 @@ export type StepUpAction =
   | 'refund_debt_approve'
   | 'payout_release_withheld'
   | 'debt_writeoff_prepare'
-  | 'debt_writeoff_approve';
+  | 'debt_writeoff_approve'
+  // Deciding a customer refund request (M588): consumed by the route, never passkey-waivable
+  | 'refund_request_decide';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

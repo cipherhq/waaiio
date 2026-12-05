@@ -45,6 +45,7 @@ const ctx = { params: Promise.resolve({ id: ID }) };
 const MONEY_ROUTES: Array<[string, string, string]> = [
   ['@/app/api/admin/payments/refund/route', 'POST', 'POST'],
   ['@/app/api/admin/refunds/[id]/decide/route', 'POST', 'POST'],
+  ['@/app/api/admin/refund-requests/[id]/decide/route', 'POST', 'POST'],
   ['@/app/api/admin/payouts/[id]/approve/route', 'POST', 'POST'],
   ['@/app/api/admin/payouts/[id]/cancel-unsent/route', 'POST', 'POST'],
   ['@/app/api/admin/payouts/[id]/confirm-settlement/route', 'POST', 'POST'],

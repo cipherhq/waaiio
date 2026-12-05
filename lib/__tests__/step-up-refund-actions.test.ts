@@ -63,8 +63,8 @@ describe('AT-32 refund and payout fix step-up actions', () => {
     expect(state.prepared.map(p => p[1])).toEqual([...NEW_ACTIONS]);
   });
 
-  it('the TypeScript action list matches the database action list (M572) exactly', () => {
-    const sql = readFileSync('supabase/migrations/572_payout_create_and_outside_refunds.sql', 'utf8');
+  it('the TypeScript action list matches the database action list (its last definition, M588) exactly', () => {
+    const sql = readFileSync('supabase/migrations/588_refund_request_decide_step_up.sql', 'utf8');
     const check = sql.slice(sql.indexOf('ADD CONSTRAINT admin_step_up_authorizations_action_type_check'));
     const dbActions = [...check.slice(0, check.indexOf('));')).matchAll(/'([a-z_]+)'/g)].map(m => m[1]).sort();
     const route = readFileSync('app/api/admin/step-up/prepare/route.ts', 'utf8');
