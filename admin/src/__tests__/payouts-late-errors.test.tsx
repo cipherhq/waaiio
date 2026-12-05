@@ -67,6 +67,20 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+describe('Payouts: plain-word tags only (F12; Owner Q3 "Tags only for now")', () => {
+  it('statuses read in plain words, and the money buttons stay in the table', async () => {
+    m.routes['/api/admin/payouts'] = { body: { payouts: [payout(), payout({ id: 'p2', status: 'approved', transfer_method: 'manual_bank' })], total_pages: 1 } };
+    render(<Payouts />);
+    expect(await screen.findByText('Waiting')).toBeInTheDocument();
+    expect(screen.getByText('Approved, not yet paid')).toBeInTheDocument();
+    expect(screen.queryByText('pending')).not.toBeInTheDocument();
+    // Tags only: no side panel; the actions are where they were.
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm Settlement' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
 describe('Payouts: a failure after the step-up code (R8.4)', () => {
   it('Approve: a network failure shows "The decision was not saved." and reads the payouts again', async () => {
     m.routes['/api/admin/payouts'] = { body: { payouts: [payout()], total_pages: 1 } };

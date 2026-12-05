@@ -8,6 +8,8 @@ import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { useAdminSession } from '@/components/AdminLayout';
 import { useStepUp } from '@/hooks/useStepUp';
@@ -751,7 +753,10 @@ export default function Customers() {
                 <tr
                   key={c.id}
                   onClick={() => setSelected(c)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(c); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
                     {c.name}
@@ -866,11 +871,10 @@ export default function Customers() {
       )}
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => setSelected(null)}
         title={selected ? selected.name : ''}
-        wide
       >
         {selected && (
           <div className="space-y-4 text-sm">
@@ -1017,7 +1021,7 @@ export default function Customers() {
                           const st = paidState(tx.type === 'booking' ? 'bookings' : 'orders', tx.id);
                           return <p className="text-xs text-gray-600">Paid <PaidCell state={st} view={viewFor(st, tx.amount, tx.currency, tx.status)} /></p>;
                         })()}
-                        <StatusBadge status={tx.status} />
+                        <StatusBadge status={tx.status} label={plainStatus(tx.type === 'booking' ? 'booking' : tx.type === 'order' ? 'order' : 'payment', tx.status)} />
                       </div>
                     </div>
                   ))}
@@ -1026,7 +1030,7 @@ export default function Customers() {
             </div>
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
 
       {/* Block / unblock confirmation (#1103, emails #1166) */}
       <DetailModal

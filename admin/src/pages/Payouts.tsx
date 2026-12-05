@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { plainStatus } from '@/lib/plainStatus';
 import { supabase, adminDb } from '@/lib/supabase';
 import { useAdminSession } from '@/components/AdminLayout';
 import { downloadCSV } from '@/lib/csv';
@@ -920,7 +921,7 @@ export default function Payouts() {
                       {p.status === 'processing' && (
                         <div className="h-2.5 w-2.5 animate-spin rounded-full border border-blue-500 border-t-transparent" />
                       )}
-                      {p.status}
+                      {plainStatus('payout', p.status)}
                     </span>
                     {/* W15 marks, on every tab */}
                     {rowMarks(p).length > 0 && (

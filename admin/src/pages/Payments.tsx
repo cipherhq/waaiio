@@ -13,7 +13,9 @@ import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
-import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
@@ -655,7 +657,10 @@ export default function Payments() {
                 <tr
                   key={p.id}
                   onClick={() => {setRequestToApprove(null);setSelected(p);}}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); {setRequestToApprove(null);setSelected(p);} } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 font-mono text-xs text-gray-600">
                     {p.gateway_ref || p.id.slice(0, 8)}
@@ -666,7 +671,7 @@ export default function Payments() {
                   </td>
                   <td className="px-4 py-3 text-gray-600 capitalize">{p.gateway || '—'}</td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={p.status} />
+                    <StatusBadge status={p.status} label={plainStatus('payment', p.status)} />
                   </td>
                   <td className="px-4 py-3 text-gray-600 capitalize">{p.payment_method || '—'}</td>
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(p.created_at)}</td>
@@ -693,7 +698,7 @@ export default function Payments() {
       />
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => { setRequestToApprove(null);setSelected(null); setRefundAmount(''); setRefundReason(''); setRefundError(''); setRefundSuccess(''); setRefundStateNote(''); }}
         title="Payment Details"
@@ -828,7 +833,7 @@ export default function Payments() {
             )}
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
     </div>
     </>
   );

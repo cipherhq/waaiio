@@ -4,7 +4,9 @@ import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { adminApiGet } from '@/lib/adminApi';
 import { Pagination } from '@/components/Pagination';
 import { StatusBadge } from '@/components/StatusBadge';
-import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { CustomerLinkActions } from '@/components/CustomerLinkActions';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { SortableTh } from '@/components/SortableTh';
@@ -238,7 +240,10 @@ export default function Orders() {
                 <tr
                   key={o.id}
                   onClick={() => setSelected(o)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(o); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">{o.id.slice(0, 8)}...</td>
                   <td className="px-4 py-3 font-medium text-gray-900">{o.business_name}</td>
@@ -251,7 +256,7 @@ export default function Orders() {
                   <td className="px-4 py-3 text-right"><DueCell state={st} view={view} currency={o.currency} /></td>
                   <td className="px-4 py-3"><PaidTag state={st} view={view} /></td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={o.status} />
+                    <StatusBadge status={o.status} label={plainStatus('order', o.status)} />
                   </td>
                   <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{fmtDate(o.created_at)}</td>
                 </tr>
@@ -264,11 +269,10 @@ export default function Orders() {
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => setSelected(null)}
         title="Order Details"
-        wide
       >
         {selected && (
           <div className="space-y-3 text-sm">
@@ -372,7 +376,7 @@ export default function Orders() {
             )}
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
     </div>
   );
 }

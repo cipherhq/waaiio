@@ -87,7 +87,7 @@ for (const role of ['support', 'operations']) describe(`Accounts for ${role}`, (
     renderPage();
     fireEvent.click(await screen.findByText('Alpha'));
     await screen.findAllByTestId('totals-line');
-    const panel = screen.getByRole('heading', { level: 3, name: 'Alpha' }).closest('div.rounded-2xl') as HTMLElement;
+    const panel = screen.getByRole('dialog', { name: 'Alpha' });
     const labels = panelLabels(panel);
     expect(labels.slice(0, 9)).toEqual(['Name', 'Bot Code', 'Slug', 'Account Type', 'Flow Type', 'Country', 'Phone', 'Business contact email', 'Created']);
     // one line per currency, never one summed figure

@@ -10,7 +10,9 @@ import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
-import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { CustomerLinkActions } from '@/components/CustomerLinkActions';
 import { fmtDate, fmtDateTime } from '@/lib/formatters';
 
@@ -285,7 +287,10 @@ export default function Bookings() {
                 <tr
                   key={b.id}
                   onClick={() => choose(b)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(b); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">{b.id.slice(0, 8)}...</td>
                   <td className="px-4 py-3 font-medium text-gray-900">{b.business_name}</td>
@@ -295,7 +300,7 @@ export default function Bookings() {
                     {b.date ? fmtDate(b.date) : fmtDate(b.created_at)}
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={b.status} />
+                    <StatusBadge status={b.status} label={plainStatus(b._isStay ? 'stay' : 'booking', b.status)} />
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900">
                     {b.total_amount != null ? money(Number(b.total_amount), b.currency ?? null) : '—'}
@@ -313,7 +318,7 @@ export default function Bookings() {
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => choose(null)}
         title="Booking Details"
@@ -384,7 +389,7 @@ export default function Bookings() {
             )}
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
     </div>
   );
 }

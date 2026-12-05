@@ -129,21 +129,21 @@ describe('persisted admin save truth', () => {
     expect(saves()).toHaveLength(0); expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actionType: 'business_status', targetId: 'a', params: { business_id: 'a', previous_status: 'active', status: 'pending' } }));
     await act(async () => f.authorized!('grant'));
     expect(JSON.parse(saves()[0][1].body)).toEqual({ previous_status: 'active', status: 'pending', stepUpId: 'grant' });
-    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('pending');
+    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('Waiting for approval');
     expect(f.directWrite).not.toHaveBeenCalled();
   });
   it('status failure keeps table and summary state unchanged', async () => {
     save = async () => response({ error: 'Conflict' }, 409); render(<Businesses />); await open(); await changeStatus();
     await act(async () => { await expect(f.authorized!('grant')).rejects.toThrow('Conflict'); });
     expect(alert).toHaveBeenCalledWith('Conflict');
-    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('active');
+    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('Active');
   });
   it('ignores late status result after switching merchant', async () => {
     const late = deferred(); save = () => late.promise; render(<Businesses />); await open(); await changeStatus();
     let pending!: Promise<void>; act(() => { pending = f.authorized!('grant'); }); await open('Beta');
     await act(async () => { late.resolve(response({ business: { id: 'a', status: 'pending' } })); await pending; });
     expect(screen.getByRole('heading', { name: 'Beta' })).toBeInTheDocument();
-    expect(screen.getAllByText('Beta').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('active');
+    expect(screen.getAllByText('Beta').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('Active');
   });
   it('does not dispatch an obsolete status authorization after selection changes', async () => {
     render(<Businesses />); await open(); await changeStatus(); const authorize = f.authorized!; await open('Beta');
