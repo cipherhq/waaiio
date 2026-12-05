@@ -70,6 +70,8 @@ beforeEach(() => {
     if (url.endsWith('/step-up/prepare')) return response({ stepUpId: 'synthetic-step-up', factorId: 'synthetic-factor', challengeId: 'synthetic-challenge' });
     if (url.endsWith('/step-up/verify')) return response({ session: { access_token: 'synthetic-after-mfa', refresh_token: 'synthetic-refresh' } });
     if (url.endsWith('/payments/refund')) return response({ refundId: 'synthetic-refund', state: 'success' });
+    // The panel's customer (F28, read-only route) for every role.
+    if (url.includes('/api/admin/payments?id=')) return response({ data: { customer: { name: 'Synthetic Customer', email: null, phone: null } } });
     throw new Error('Unexpected synthetic endpoint: ' + url);
   });
   vi.stubGlobal('fetch', h.fetch);
@@ -268,12 +270,18 @@ describe('#762 mounted Payments read truth', () => {
     expect(calls('/payments/refund')).toHaveLength(0);
   });
 
-  it('Reject is not offered to a role that cannot decide (finance)', async () => {
+  it('Approve & Refund and Reject are not offered to a role that cannot decide (finance)', async () => {
     h.role = 'finance';
-    render(<Payments />); await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    const inner = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init?: unknown) => String(url).endsWith('/api/admin/payments')
+      ? response({ data: [{ ...original, ref: 'WA-BK-1', business_name: 'Synthetic Store', business_category: 'retail' }], truncated: false,
+        refundRequests: [{ id: request.id, payment_id: original.id, business_id: 'ordinary', customer_name: 'Synthetic Customer', amount: 25, reason: 'Synthetic reason', status: 'pending', created_at: original.created_at, currency: 'USD' }] })
+      : String(url).includes('/api/admin/payments?queue=waiting') ? response({ data: [] }) : inner(url, init));
+    render(<Payments />);
+    expect(await screen.findByText('Synthetic Customer')).toBeInTheDocument();   // finance sees the request (view only)
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve & Refund' })).toBeNull();
     expect(calls('/step-up/prepare')).toHaveLength(0);
-    expect(calls(`/refund-requests/${request.id}/decide`)).toHaveLength(0);
     expect(updates).toEqual([]);
   });
 

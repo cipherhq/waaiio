@@ -107,17 +107,14 @@ describe('S12b: the server enforces which groups each role may search', () => {
     expect(Object.keys(body.results)).toEqual(['shops', 'customers', 'records', 'payments']);
   });
 
-  for (const role of ['support', 'operations']) it(`${role} gets shops, customers and bookings & orders — no payments read`, async () => {
+  for (const role of ['support', 'operations']) it(`${role} gets every group, payments included (F28, step 6)`, async () => {
     f.role = role;
-    const body = await search('WA-BK');
-    expect(body.groups).toEqual(['shops', 'customers', 'records']);
-    expect(Object.keys(body.results)).toEqual(['shops', 'customers', 'records']);
-    // payments is read only as the Customers page reads it: user ids, to tell
-    // customers from other accounts. It is never searched by reference.
-    for (const r of searchReads().filter(r => r.table === 'payments')) {
-      expect(r.columns).toBe('user_id');
-      expect(r.filters.map(([op, k]) => `${op}:${k}`)).toEqual(['in:user_id', 'eq:status']);
-    }
+    const body = await search('WA-BK-9994');
+    expect(body.groups).toEqual(['shops', 'customers', 'records', 'payments']);
+    expect(Object.keys(body.results)).toEqual(['shops', 'customers', 'records', 'payments']);
+    expect(body.results.payments.map((p: any) => p.id)).toEqual(['p1']);
+    // payment results carry no metadata or phone
+    expect(JSON.stringify(body.results.payments)).not.toMatch(/metadata|\+447000000000/);
     // shop results carry only the list fields Accounts shows these roles (F29, Owner D3)
     for (const r of searchReads().filter(r => r.table === 'businesses')) expect(r.columns.split(',').every(c => ['id', 'name', 'country_code', 'status', 'bot_code'].includes(c))).toBe(true);
   });
@@ -130,18 +127,28 @@ describe('S12b: the server enforces which groups each role may search', () => {
     expect((await search('08011112222')).results.shops.map((s: any) => s.id)).toEqual([BIZ]);
   });
 
-  it('support cannot get payments by asking for them directly', async () => {
-    f.role = 'support';
-    const body = await (await POST(req({ q: 'pi_ABC123', groups: ['payments'] }))).json();
-    expect(body.results.payments).toBeUndefined();
-    expect(searchReads().some(r => r.table === 'payments' && r.filters.some(([, k]) => k === 'gateway_reference'))).toBe(false);
+  it('finance cannot get other groups by asking for them directly', async () => {
+    f.role = 'finance';
+    const body = await (await POST(req({ q: 'Adaeze', groups: ['customers', 'records', 'shops'] }))).json();
+    expect(body.groups).toEqual(['payments']);
+    expect(Object.keys(body.results)).toEqual(['payments']);
   });
 
-  it('finance has no search groups yet (Payments opens to finance in step 6) and reads nothing', async () => {
+  it('finance: payments only, by provider reference or customer name or email (O1)', async () => {
     f.role = 'finance';
-    const body = await search('pi_ABC123');
-    expect(body).toEqual({ groups: [], results: {} });
-    expect(searchReads()).toHaveLength(0);
+    expect((await search('pi_ABC123')).results.payments.map((p: any) => p.id)).toEqual(['p1']);
+    // the booking's guest name and email find its payment
+    expect((await search('Adaeze')).results.payments.map((p: any) => p.id)).toEqual(['p1']);
+    expect((await search('guest@ex')).results.payments.map((p: any) => p.id)).toEqual(['p1']);
+    // a booking reference is not a finance match (O1 lists provider reference, name and email)
+    expect((await search('WA-BK-9994')).results.payments).toEqual([]);
+  });
+
+  it('finance never matches by phone: no phone filter is ever read', async () => {
+    f.role = 'finance';
+    expect((await search('08099998888')).results.payments).toEqual([]);
+    expect((await search('+2348099998888')).results.payments).toEqual([]);
+    for (const r of searchReads()) expect(r.filters.some(([, k]) => /phone/.test(String(k)))).toBe(false);
   });
 
   for (const role of ['customer', 'anon']) it(`refuses role ${role} before reading`, async () => {
@@ -158,7 +165,7 @@ describe('S12b: the server enforces which groups each role may search', () => {
   });
 
   it('the matrix in code matches the requirements decision', () => {
-    expect(SEARCH_GROUPS_BY_ROLE).toEqual({ admin: ['shops', 'customers', 'records', 'payments'], support: ['shops', 'customers', 'records'], operations: ['shops', 'customers', 'records'], finance: [] });
+    expect(SEARCH_GROUPS_BY_ROLE).toEqual({ admin: ['shops', 'customers', 'records', 'payments'], support: ['shops', 'customers', 'records', 'payments'], operations: ['shops', 'customers', 'records', 'payments'], finance: ['payments'] });
   });
 });
 

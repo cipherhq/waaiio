@@ -193,12 +193,45 @@ async function searchRecords(db: Db, q: string): Promise<Result[]> {
   }));
 }
 
-async function searchPayments(db: Db, q: string, records: Result[]): Promise<Result[]> {
+/**
+ * Finance's people match (O1): the accounts and guests whose email (prefix) or
+ * name (prefix, 3+ characters) matches. Never a phone number.
+ */
+async function financePeople(db: Db, q: string): Promise<{ userIds: string[]; bookingIds: string[] }> {
+  const esc = likeEscape(q);
+  const ROWS = SEARCH_LIMIT * 4;
+  const people: PromiseLike<{ data: unknown; error: unknown }>[] = [];
+  const guests: PromiseLike<{ data: unknown; error: unknown }>[] = [];
+  if (!q.includes(' ')) {
+    people.push(db.from('profiles').select('id').ilike('email', `${esc}%`).limit(ROWS));
+    guests.push(db.from('bookings').select('id').ilike('guest_email', `${esc}%`).limit(ROWS));
+  }
+  if (q.length >= SEARCH_NAME_MIN_CHARS && !phoneForms(q)) {
+    const [first, ...rest] = q.split(' ');
+    if (rest.length) people.push(db.from('profiles').select('id').ilike('first_name', `${likeEscape(first)}%`).ilike('last_name', `${likeEscape(rest.join(' '))}%`).limit(ROWS));
+    else {
+      people.push(db.from('profiles').select('id').ilike('first_name', `${esc}%`).limit(ROWS));
+      people.push(db.from('profiles').select('id').ilike('last_name', `${esc}%`).limit(ROWS));
+    }
+    guests.push(db.from('bookings').select('id').ilike('guest_name', `${esc}%`).limit(ROWS));
+  }
+  const [p, g] = await Promise.all([
+    Promise.all(people.map(rows<{ id: string }>)), Promise.all(guests.map(rows<{ id: string }>)),
+  ]);
+  return { userIds: [...new Set(p.flat().map(r => r.id))], bookingIds: [...new Set(g.flat().map(r => r.id))] };
+}
+
+async function searchPayments(db: Db, q: string, records: Result[], finance = false): Promise<Result[]> {
   type Row = { id: string; amount: number | null; currency: string | null; status: string | null; gateway: string | null; business_id: string | null };
   const fields = 'id,amount,currency,status,gateway,business_id';
   const queries: PromiseLike<{ data: unknown; error: unknown }>[] = [
     db.from('payments').select(fields).eq('gateway_reference', q).limit(SEARCH_LIMIT),
   ];
+  if (finance) {
+    const { userIds, bookingIds } = await financePeople(db, q);
+    if (userIds.length) queries.push(db.from('payments').select(fields).in('user_id', userIds.slice(0, 100)).order('created_at', { ascending: false }).limit(SEARCH_LIMIT));
+    if (bookingIds.length) queries.push(db.from('payments').select(fields).in('booking_id', bookingIds.slice(0, 100)).order('created_at', { ascending: false }).limit(SEARCH_LIMIT));
+  }
   const by = (kind: 'booking' | 'stay' | 'order') => records.filter(r => r.kind === kind).map(r => r.id);
   if (by('booking').length) queries.push(db.from('payments').select(fields).in('booking_id', by('booking')).limit(SEARCH_LIMIT));
   if (by('stay').length) queries.push(db.from('payments').select(fields).in('reservation_id', by('stay')).limit(SEARCH_LIMIT));
@@ -228,9 +261,11 @@ export async function POST(request: NextRequest) {
     const [shops, customers, records] = await Promise.all([
       groups.includes('shops') ? searchShops(db, q) : Promise.resolve([]),
       groups.includes('customers') ? searchCustomers(db, q) : Promise.resolve([]),
-      groups.includes('records') || groups.includes('payments') ? searchRecords(db, q) : Promise.resolve([]),
+      // Payments are also found through matched references, except for finance (O1:
+      // provider reference and customer name or email only).
+      groups.includes('records') || (groups.includes('payments') && admin.role !== 'finance') ? searchRecords(db, q) : Promise.resolve([]),
     ]);
-    const payments = groups.includes('payments') ? await searchPayments(db, q, records) : [];
+    const payments = groups.includes('payments') ? await searchPayments(db, q, records, admin.role === 'finance') : [];
     return respond({
       groups,
       results: {

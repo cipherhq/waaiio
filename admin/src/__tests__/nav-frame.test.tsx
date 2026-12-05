@@ -112,10 +112,10 @@ describe('F2: each area is a link to its first page this role can see, at its ex
     fireEvent.click(money);
     expect(where()).toBe('/payments');
   });
-  it('support: Money is hidden until the Payments page opens to support (step 6)', () => {
+  it('support: Money opens on Payments now that Payments is open to support (F28, step 6)', () => {
     s.role = 'support';
     renderAt('/dashboard', <AdminSidebar />);
-    expect(screen.queryByRole('link', { name: /Money/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /Money/ })).toHaveAttribute('href', '/payments');
   });
   it('operations: People links to Customers', () => {
     s.role = 'operations';
@@ -193,7 +193,7 @@ describe('F4/F5: area tabs', () => {
 
   it('a page a role cannot see shows no tabs (the page guard still decides access)', () => {
     s.role = 'support';
-    const { container } = renderAt('/payments', <AreaTabs />);
+    const { container } = renderAt('/payouts', <AreaTabs />);
     expect(container.querySelector('nav')).toBeNull();
   });
 });

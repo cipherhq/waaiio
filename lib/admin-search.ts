@@ -13,14 +13,15 @@ export type StaffRole = 'admin' | 'support' | 'finance' | 'operations';
  * can show the record today:
  * - Shops for support/operations: on from step 5, when Accounts loads its
  *   rows for them through /api/admin/accounts (F29);
- * - Payments for support/operations and finance waits for the Payments page
- *   opening to them in step 6 (finance searches payments only, never phones).
+ * - Payments for every role from step 6, when the Payments page opens to all
+ *   of them (F28); finance searches payments only, never by phone (O1).
  */
 export const SEARCH_GROUPS_BY_ROLE: Record<StaffRole, readonly SearchGroup[]> = {
   admin: ['shops', 'customers', 'records', 'payments'],
-  support: ['shops', 'customers', 'records'],
-  operations: ['shops', 'customers', 'records'],
-  finance: [],
+  support: ['shops', 'customers', 'records', 'payments'],
+  operations: ['shops', 'customers', 'records', 'payments'],
+  // Finance: payments only, by provider reference or customer name or email, never phone (O1).
+  finance: ['payments'],
 };
 
 export const SEARCH_MIN_CHARS = 2;
