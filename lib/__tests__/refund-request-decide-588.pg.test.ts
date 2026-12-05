@@ -99,6 +99,9 @@ beforeAll(async () => {
   const parsed = new URL(url!);
   parsed.pathname = `/${database}`;
   pool = new pg.Pool({ connectionString: parsed.toString(), max: 4, statement_timeout: 5000 });
+  // DROP DATABASE ... WITH (FORCE) at the end terminates any connection still open
+  // (57P01); that is the teardown, not a test failure.
+  pool.on('error', () => {});
   await q('CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY)');
   for (const role of ['anon', 'authenticated', 'service_role']) {
     if (!(await q('SELECT 1 FROM pg_roles WHERE rolname=$1', [role])).rowCount) await q(`CREATE ROLE ${role}`);
@@ -131,7 +134,7 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
-  await pool?.end();
+  await pool?.end().catch(() => {});
   await control?.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   await control?.end();
 }, 35_000);
