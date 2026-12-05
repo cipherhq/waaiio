@@ -153,7 +153,8 @@ describe('#762 mounted Payments read truth', () => {
     expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('$25'));
     expect(await screen.findByText('Approve refund request of $25 for Synthetic Customer')).toBeInTheDocument();
     const prepare = calls('/step-up/prepare')[0][1];
-    expect(JSON.parse(prepare.body)).toEqual({ actionType: 'refund', targetId: original.id, params: { businessId: 'ordinary', amount: 25, reason: 'Synthetic reason' } });
+    // The customer's request is bound into the refund step-up (M588 follow-up).
+    expect(JSON.parse(prepare.body)).toEqual({ actionType: 'refund', targetId: original.id, params: { businessId: 'ordinary', amount: 25, reason: 'Synthetic reason', refundRequestId: request.id } });
     expect(calls('/payments/refund')).toHaveLength(0);
   });
   it.each(['missing currency', 'missing payment'])('shows unknown without inventing NGN when %s', async kind => {
@@ -187,10 +188,12 @@ describe('#762 mounted Payments read truth', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
     fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
-    await waitFor(() => expect(updates).toEqual(['refund_requests']));
+    await waitFor(() => expect(calls('/payments/refund')).toHaveLength(1));
     const sent = calls('/payments/refund')[0][1];
     expect(sent.headers.Authorization).toBe('Bearer synthetic-after-mfa');
-    expect(JSON.parse(sent.body)).toEqual({ paymentId: original.id, businessId: 'ordinary', amount: 25, reason: 'Synthetic reason', stepUpId: 'synthetic-step-up' });
+    expect(JSON.parse(sent.body)).toEqual({ paymentId: original.id, businessId: 'ordinary', amount: 25, reason: 'Synthetic reason', stepUpId: 'synthetic-step-up', refundRequestId: request.id });
+    // The server approves the request after the refund; the browser never writes refund_requests.
+    expect(updates).toEqual([]);
   });
   // Refund fix PR 5c: only a finished refund (state "success") is a success. A refund waiting
   // for Waaiio's approval (409 from PR 5a, or a 200) shows N22; one the provider has not
@@ -236,15 +239,52 @@ describe('#762 mounted Payments read truth', () => {
     expect(updates).toEqual([]);
     expect(h.audit).not.toHaveBeenCalled();
   });
-  it('a 200 with no state (a main app without #1250) is a success: the request is approved and audited', async () => {
-    answer(200, { refundId: 'r1' });
+  it('a 200 with no state (a main app without #1250) is a success: the server approved the request; no browser write', async () => {
+    answer(200, { refundId: 'r1', refundRequest: 'approved' });
     render(<Payments />); await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
     fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
-    await waitFor(() => expect(updates).toEqual(['refund_requests']));
-    expect(h.audit).toHaveBeenCalled();
+    await waitFor(() => expect(calls('/payments/refund')).toHaveLength(1));
+    await waitFor(() => expect(h.from.mock.calls.filter(([t]) => t === 'refund_requests').length).toBeGreaterThan(1));
+    expect(updates).toEqual([]);
     expect(window.alert).not.toHaveBeenCalled();
+  });
+
+  it('Reject: a step-up bound to this request and the decision, then the server route; never a browser write', async () => {
+    const inner = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init?: unknown) => String(url).endsWith(`/refund-requests/${request.id}/decide`)
+      ? response({ success: true, status: 'rejected' })
+      : inner(url, init));
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(await screen.findByText('Reject refund request of $25 for Synthetic Customer')).toBeInTheDocument();
+    expect(JSON.parse(calls('/step-up/prepare')[0][1].body)).toEqual({ actionType: 'refund_request_decide', targetId: request.id, params: { decision: 'reject', reason: '' } });
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(calls(`/refund-requests/${request.id}/decide`)).toHaveLength(1));
+    expect(JSON.parse(calls(`/refund-requests/${request.id}/decide`)[0][1].body)).toEqual({ decision: 'reject', reason: '', stepUpId: 'synthetic-step-up' });
+    expect(updates).toEqual([]);
+    expect(calls('/payments/refund')).toHaveLength(0);
+  });
+
+  it('Reject is not offered to a role that cannot decide (finance)', async () => {
+    h.role = 'finance';
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    expect(calls('/step-up/prepare')).toHaveLength(0);
+    expect(calls(`/refund-requests/${request.id}/decide`)).toHaveLength(0);
+    expect(updates).toEqual([]);
+  });
+
+  it('a success where the server did not mark the request approved says so', async () => {
+    answer(200, { refundId: 'r1', state: 'success' });
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Refund processed; the refund request was not marked approved. Reload to check it.'));
+    expect(updates).toEqual([]);
   });
   it('detail refund form: a 200 with no state shows "Refund processed successfully"', async () => {
     answer(200, { refundId: 'r1' });
@@ -384,9 +424,11 @@ describe('#779 pending refund authorization across refreshes', () => {
       const sent = calls('/payments/refund')[0][1];
       expect(sent.headers.Authorization).toBe('Bearer synthetic-after-mfa');
       expect(JSON.parse(sent.body)).toEqual({ paymentId: original.id, businessId: 'ordinary', amount: 25,
-        ...(kind === 'request' ? { reason: 'Synthetic reason' } : {}), stepUpId: 'synthetic-step-up' });
+        ...(kind === 'request' ? { reason: 'Synthetic reason' } : {}), stepUpId: 'synthetic-step-up',
+        ...(kind === 'request' ? { refundRequestId: request.id } : {}) });
       expect(prepared).toEqual({ actionType: 'refund', targetId: original.id,
-        params: { businessId: 'ordinary', amount: 25, reason: kind === 'request' ? 'Synthetic reason' : null } });
+        params: { businessId: 'ordinary', amount: 25, reason: kind === 'request' ? 'Synthetic reason' : null,
+          ...(kind === 'request' ? { refundRequestId: request.id } : {}) } });
       expect(h.setSession).toHaveBeenCalledTimes(1);
     });
     it(kind + ': unrelated rows and presentation-only changes preserve target authorization', async () => {
@@ -490,7 +532,9 @@ describe('#779 retire authorization when its financial request dispatches', () =
       h.fetch.mockImplementation(async (url: string, init: RequestInit) => {
         if (url.endsWith('/payments/refund')) {
           rows('payments', [{ ...original, status: 'refunded', refund_amount: 25 }]);
-          return pollDuringRequest ? completion : response({ refundId: 'synthetic-refund', state: 'success' });
+          // The server marks the request approved after the refund (M588 follow-up).
+          if (kind === 'request') rows('refund_requests', [{ ...request, status: 'approved' }]);
+          return pollDuringRequest ? completion : response({ refundId: 'synthetic-refund', state: 'success', ...(kind === 'request' ? { refundRequest: 'approved' } : {}) });
         }
         return normalFetch(url, init);
       });
@@ -520,9 +564,9 @@ describe('#779 retire authorization when its financial request dispatches', () =
         await refresh();
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         expect(document.body).not.toHaveTextContent('Restart the refund authorization');
-        await act(async () => { release(response({ refundId: 'synthetic-refund', state: 'success' })); await completion; });
+        await act(async () => { release(response({ refundId: 'synthetic-refund', state: 'success', ...(kind === 'request' ? { refundRequest: 'approved' } : {}) })); await completion; });
       }
-      if (kind === 'request') await waitFor(() => expect(updates).toEqual(['refund_requests']));
+      if (kind === 'request') { await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve & Refund' })).not.toBeInTheDocument()); expect(updates).toEqual([]); }
       else await screen.findByText('Refund processed successfully');
       await waitFor(() => expect(screen.queryByText('Confirm operation')).not.toBeInTheDocument());
       await refresh();

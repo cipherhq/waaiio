@@ -6,6 +6,9 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
 import { logger } from '@/lib/logger';
 import { logAdminAudit } from '@/lib/admin-audit';
+import { createServiceClient } from '@/lib/supabase/service';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
   try {
@@ -46,6 +49,25 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Invalid refund selection or request ID' }, { status: 400 });
     }
+
+    // A customer's refund request this refund approves (M588 follow-up): it must
+    // be pending and for this payment and shop. It is marked approved only after
+    // the refund succeeds, and is bound into the step-up below.
+    const refundRequestId = body.refundRequestId;
+    if (refundRequestId !== undefined && (typeof refundRequestId !== 'string' || !UUID.test(refundRequestId))) {
+      return NextResponse.json({ error: 'Invalid refund request' }, { status: 400 });
+    }
+    const service = refundRequestId ? createServiceClient() : null;
+    if (service && refundRequestId) {
+      const found = await service.from('refund_requests').select('id,status,payment_id,business_id').eq('id', refundRequestId).maybeSingle();
+      if (found.error) return NextResponse.json({ error: 'Refund request could not be read. Please retry.' }, { status: 500 });
+      if (!found.data || found.data.payment_id !== paymentId || found.data.business_id !== businessId) {
+        return NextResponse.json({ error: 'Refund request does not match this payment', code: 'refund_request_mismatch' }, { status: 409 });
+      }
+      if (found.data.status !== 'pending') {
+        return NextResponse.json({ error: 'This refund request was already decided.', code: 'refund_request_not_pending' }, { status: 409 });
+      }
+    }
     if (amount === 0 && taxSelection?.mode !== 'items') {
       return NextResponse.json({ error: 'Zero-value returns require item quantities' }, { status: 400 });
     }
@@ -59,6 +81,7 @@ export async function POST(request: NextRequest) {
         reason: reason ?? null,
         ...(taxSelection ? { taxSelection } : {}),
         ...(requestId ? { requestId } : {}),
+        ...(refundRequestId ? { refundRequestId } : {}),
       });
     } catch (err) {
       const msg = err instanceof StepUpError ? err.message : 'Step-up authorization required';
@@ -104,7 +127,30 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    // The refund succeeded: mark the customer's request approved, only while it
+    // is still pending and for this payment (a decision made meanwhile stays).
+    let refundRequest: 'approved' | 'not_updated' | undefined;
+    if (service && refundRequestId) {
+      const marked = await service.from('refund_requests')
+        .update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId })
+        .eq('id', refundRequestId).eq('payment_id', paymentId).eq('status', 'pending')
+        .select('id');
+      refundRequest = !marked.error && marked.data && marked.data.length > 0 ? 'approved' : 'not_updated';
+      if (refundRequest === 'approved') {
+        await logAdminAudit({
+          actorId: admin.id,
+          action: 'refund_request_approved',
+          entityType: 'refund_request',
+          entityId: refundRequestId,
+          details: { payment_id: paymentId, business_id: businessId, amount, refund_id: result.refundId },
+        });
+      } else {
+        logger.withContext({ op: 'refund_request.approve_mark' }).error('[REFUND REQUEST] Refund made; request not marked approved');
+      }
+    }
+
     return NextResponse.json({
+      ...(refundRequest ? { refundRequest } : {}),
       success: true,
       refundId: result.refundId,
       returnId: result.returnId,

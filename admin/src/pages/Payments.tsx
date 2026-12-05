@@ -6,6 +6,7 @@ import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { logAudit } from '@/lib/auditLog';
+import { adminApiFetch } from '@/lib/adminApi';
 import { useAdminSession } from '@/components/AdminLayout';
 import { isFullAdmin } from '@/lib/adminAuth';
 import { downloadCSV } from '@/lib/csv';
@@ -322,6 +323,8 @@ export default function Payments() {
       const reason = refundReason.trim();
 
       const authorizationEpoch = captureAuthorization(paymentId,requestToApprove?.id);
+      // The customer's request this refund approves, fixed when the step-up is prepared.
+      const approvingRequestId = requestToApprove?.id;
       const onAuthorized = async (stepUpId: string) => {
         assertAuthorization(authorizationEpoch);
         const apiUrl = import.meta.env.VITE_API_URL || '';
@@ -344,6 +347,7 @@ export default function Payments() {
             reason: reason || undefined,
             stepUpId,
             ...(taxSelection?{taxSelection,requestId:taxRequestId}:{}),
+            ...(approvingRequestId?{refundRequestId:approvingRequestId}:{}),
           }),
         });
 
@@ -363,11 +367,10 @@ export default function Payments() {
           return;
         }
 
-        if(requestToApprove){
-          const {error:requestError}=await adminDb.from('refund_requests').update({status:'approved',reviewed_at:new Date().toISOString(),reviewed_by:sessionData?.session?.user?.id})
-            .eq('id',requestToApprove.id).eq('payment_id',paymentId).eq('status','pending');
-          if(requestError)throw new Error('Refund processed; request approval update needs retry');
+        // The server marks the customer's request approved after the refund succeeds (and audits it).
+        if(approvingRequestId){
           setRequestToApprove(null);
+          if(data.refundRequest!=='approved')setActionError('Refund processed; the refund request was not marked approved. Reload to check it.');
         }
 
         await logAudit({
@@ -389,7 +392,7 @@ export default function Payments() {
       await stepUp.execute({
         actionType: 'refund',
         targetId: paymentId,
-        params: { businessId, amount: amt, reason: reason || null, ...(taxSelection?{taxSelection,requestId:taxRequestId}:{}) },
+        params: { businessId, amount: amt, reason: reason || null, ...(taxSelection?{taxSelection,requestId:taxRequestId}:{}), ...(approvingRequestId?{refundRequestId:approvingRequestId}:{}) },
         description: `Refund ${fmtCurrency(amt, selected.currency || 'UNKNOWN')} for payment ${paymentId.slice(0, 8)}...`,
         onAuthorized,
       });
@@ -513,15 +516,14 @@ export default function Payments() {
                           const res = await fetch(`${apiUrl}/api/admin/payments/refund`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                            body: JSON.stringify({ paymentId, businessId, amount, reason, stepUpId }),
+                            body: JSON.stringify({ paymentId, businessId, amount, reason, stepUpId, refundRequestId: reqId }),
                           });
                           const data = await res.json();
                           // Only a finished refund approves the request (N22, W4, W5, N1 leave it pending, no audit).
                           const outcome = refundOutcome(res.ok, data);
                           if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note') await loadData(); return; }
-                          // Mark request as approved
-                          await adminDb.from('refund_requests').update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: session?.session?.user?.id }).eq('id', reqId);
-                          await logAudit({ action: 'approve_refund_request', entity_type: 'refund_request', entity_id: reqId, details: { payment_id: paymentId, amount } });
+                          // The server marked the request approved after the refund and audited it.
+                          if (data.refundRequest !== 'approved') alert('Refund processed; the refund request was not marked approved. Reload to check it.');
                           await loadData();
                         };
 
@@ -529,7 +531,7 @@ export default function Payments() {
                         await stepUp.execute({
                           actionType: 'refund',
                           targetId: paymentId,
-                          params: { businessId, amount, reason },
+                          params: { businessId, amount, reason, refundRequestId: reqId },
                           description: `Approve refund request of ${fmtCurrency(amount, req.currency || 'UNKNOWN')} for ${req.customer_name || req.customer_phone}`,
                           onAuthorized,
                         });
@@ -542,8 +544,24 @@ export default function Payments() {
                   <button
                     onClick={async () => {
                       if (!canMutate || !readableRef.current || loadingRef.current || !confirm('Reject this refund request?')) return;
-                      await adminDb.from('refund_requests').update({ status: 'rejected', reviewed_at: new Date().toISOString() }).eq('id', req.id);
-                      await loadData();
+                      // Rejected on the server with a step-up bound to this request, and audited (M588).
+                      const reqId = req.id;
+                      const onAuthorized = async (stepUpId: string) => {
+                        const res = await adminApiFetch(`/api/admin/refund-requests/${encodeURIComponent(reqId)}/decide`, { decision: 'reject', reason: '', stepUpId });
+                        const data = await res.json().catch(() => null);
+                        if (!res.ok) alert(data?.error || 'The decision was not saved. Please try again.');
+                        await loadData();
+                      };
+                      try {
+                        stepUpCallbackRef.current = onAuthorized;
+                        await stepUp.execute({
+                          actionType: 'refund_request_decide',
+                          targetId: reqId,
+                          params: { decision: 'reject', reason: '' },
+                          description: `Reject refund request of ${fmtCurrency(req.amount, req.currency || 'UNKNOWN')} for ${req.customer_name || req.customer_phone}`,
+                          onAuthorized,
+                        });
+                      } catch { alert('The decision was not saved. Please try again.'); }
                     }}
                     className="rounded px-2 py-1 text-xs font-medium text-red-700 bg-red-100 hover:bg-red-200"
                   >

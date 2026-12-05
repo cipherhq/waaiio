@@ -1,0 +1,51 @@
+## 2026-12-05 — Refund-request decisions on a server route with step-up and audit (M588)
+
+- **Decision:** the Owner, 2026-12-04, "Yes, fix first (Recommended)". This is a step 6 prerequisite. The coordinator chose Option A and reserved M588.
+- **What changed:** a customer's refund request is now decided on the server, never written from the admin browser.
+  - **Reject:** new `POST /api/admin/refund-requests/[id]/decide` with `{ decision: 'reject', reason?, stepUpId }`.
+    - Full admins only.
+    - The request must still be pending.
+    - It needs a single-use step-up (action `refund_request_decide`) bound to the request and the decision, and the step-up is used only if the request is pending.
+    - It changes the request only while it is still pending, and writes the audit entry `refund_request_rejected`.
+  - **Approve:** the admin refund route (`POST /api/admin/payments/refund`) takes an optional `refundRequestId`, bound into its existing `refund` step-up.
+    - The request must be pending and for the same payment and shop, or the call is refused before the step-up or the refund.
+    - Only after the refund succeeds does the route mark the request approved, still only if pending, and write the audit entry `refund_request_approved`.
+    - A failed or held refund leaves the request pending.
+  - **Admin Payments page:** "Approve & Refund", the detail refund form (when approving a request) and "Reject" now use these routes. The browser no longer updates `refund_requests`.
+- **Migration M588:** `admin_step_up_authorizations_action_type_check` is re-declared as M572's full list plus `'refund_request_decide'`, with a verify block. No table, column, function, grant or RLS change.
+- **Not changed:**
+  - The refund itself (`processRefund`) and both custody routes: merchant-connected split, and Waaiio-held.
+  - Every other money route and its role gate.
+  - RLS.
+- **Files:**
+  - `supabase/migrations/588_refund_request_decide_step_up.sql`
+  - `app/api/admin/refund-requests/[id]/decide/route.ts` (new)
+  - `app/api/admin/payments/refund/route.ts`
+  - `app/api/admin/step-up/prepare/route.ts`, `lib/admin-step-up.ts`
+  - `admin/src/pages/Payments.tsx`
+  - `docs/MIGRATION_REGISTRY.md`
+  - `.github/workflows/ci.yml` (the new real-PostgreSQL test runs in the isolated-database job and is excluded from the unit job)
+  - `supabase/catalog-deltas/588_refund_request_decide_step_up.json`
+- **Tests:**
+  - `lib/__tests__/refund-request-decide-588.pg.test.ts` (20, real PostgreSQL, real `consumeStepUp`):
+    - **The migration:**
+      - M572's actions are kept in order, plus the new one;
+      - M572 was the last earlier definition;
+      - unknown actions are refused;
+      - there is one CHECK, and the table is otherwise identical;
+      - the file touches only the CHECK and its verify block;
+      - it applies twice.
+    - **Reject:**
+      - succeeds and is audited;
+      - a request that isn't pending is unchanged, and the step-up is not used;
+      - a reused or mismatched step-up (other action, other request, other reason, unverified) is refused;
+      - support, finance and operations get 403.
+    - **Approve:**
+      - marked only after success, for the same payment, and bound into the step-up;
+      - a failed or held refund leaves the request pending;
+      - a request for another payment or shop, or already decided, is refused before the step-up;
+      - both custody routes call the refund exactly as before.
+  - `step-up-refund-actions.test.ts`: the TypeScript action list matches the last DB definition (now M588).
+  - `admin-money-routes-staff-refusal.test.ts`: the new route refuses support, finance and operations.
+  - `payments-financial-read-truth-762.test.tsx` covers the request bound into the step-up, no browser writes, the Reject step-up and route, and an alert when the server did not mark the request.
+- **Could break:** the admin app needs the main app's new route and refund-route field, and the database needs M588. All three must be deployed together.
