@@ -54,3 +54,8 @@
     - `nav-frame`: Money now shows for support;
     - `payments-financial-read-truth-762`: the panel's customer lookup is stubbed; finance gets no decision buttons.
 - **Could break:** the admin app needs the main app's `/api/admin/payments`. Until both are deployed, non-admin roles see "Payment data unavailable".
+
+**Follow-up commit (same PR):**
+- `admin/src/components/QuickSearch.tsx`: finance no longer gets "See all in Payments". Finance finds payments by customer name or email, which the Payments list doesn't carry, so the hand-over would have hidden the matches. Each result still opens directly.
+- `admin/src/__tests__/admin-permissions-truthful-422.test.tsx`: support can now open Payments; the "support cannot" example moves to Payouts.
+- Could break: nothing for admin, support or operations; their See-all links are unchanged.

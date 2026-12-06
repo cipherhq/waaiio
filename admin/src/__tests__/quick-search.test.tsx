@@ -7,7 +7,8 @@ import type { ReactElement } from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), session: null as null | { userId: string; email: string; role: string } }));
+vi.mock('@/components/AdminLayout', async orig => ({ ...(await orig() as object), useAdminSession: () => h.session }));
 vi.mock('@/lib/adminApi', () => ({ adminApiFetch: h.post, adminApiGet: h.get, adminJson: async (r: Response) => r.json() }));
 vi.mock('@/lib/supabase', () => {
   const from = () => { throw new Error('no browser table reads here'); };
@@ -43,6 +44,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   h.post.mockReset().mockImplementation(async () => reply(RESULTS));
   h.get.mockReset();
+  h.session = null;
   for (const page of ['bookings', 'orders', 'customers', 'payments', 'businesses'] as const) { takeOpen(page); takeSeeAll(page); }
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -251,6 +253,26 @@ describe('F10: "See all"', () => {
     await typeAndWait('zzz');
     await screen.findByText('No matches.');
     expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
+  });
+
+  it('finance gets no "See all in Payments" (its name/email matches are not in the list); each result still opens', async () => {
+    h.session = { userId: 'me', email: 'me@example.test', role: 'finance' };
+    h.post.mockImplementation(async () => reply({ groups: ['payments'], results: { payments: [{ group: 'payments', id: 'p1', title: '100 GBP', detail: 'Shop · stripe · success' }] } }));
+    renderSearch();
+    await typeAndWait('Adaeze');
+    const option = await screen.findByRole('option', { name: /100 GBP/ });
+    expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
+    fireEvent.mouseDown(option);
+    expect(screen.getByTestId('where').textContent).toBe('/payments');
+    expect(takeOpen('payments')).toEqual({ page: 'payments', id: 'p1' });
+  });
+
+  it('other roles keep "See all in Payments"', async () => {
+    h.session = { userId: 'me', email: 'me@example.test', role: 'support' };
+    h.post.mockImplementation(async () => reply({ groups: ['payments'], results: { payments: [{ group: 'payments', id: 'p1', title: '100 GBP', detail: null }] } }));
+    renderSearch();
+    await typeAndWait('pi_ref');
+    expect(await screen.findByRole('button', { name: 'See all in Payments' })).toBeInTheDocument();
   });
 
   it('opens the page with the text handed over in memory, never in the address', async () => {

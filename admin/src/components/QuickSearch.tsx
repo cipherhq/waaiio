@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import { useLocation, useNavigate } from 'react-router';
 import { Search } from 'lucide-react';
 import { adminApiFetch } from '@/lib/adminApi';
+import { useAdminSession } from '@/components/AdminLayout';
 import { requestOpen, requestSeeAll, type SearchPage } from '@/lib/searchHandoff';
 
 type Group = 'shops' | 'customers' | 'records' | 'payments';
@@ -55,6 +56,11 @@ export function QuickSearch() {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'error' | 'ready'; results: Result[]; groups: Group[] }>({ status: 'idle', results: [], groups: [] });
   const [active, setActive] = useState(-1);
+  // Finance finds payments by the customer's name or email, which the Payments
+  // list does not carry, so "See all" there would hide the very matches found.
+  // Finance opens each result instead.
+  const role = useAdminSession()?.role;
+  const seeAllLinks = SEE_ALL.filter(link => !(role === 'finance' && link.page === 'payments'));
 
   // "/" focuses the search box, unless staff are already typing somewhere.
   useEffect(() => {
@@ -200,7 +206,7 @@ export function QuickSearch() {
           </ul>
           {state.status === 'ready' && state.results.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 border-t border-gray-100 px-3 pb-1 pt-2 dark:border-gray-700">
-              {SEE_ALL.filter(link => state.results.some(link.covers)).map(link => (
+              {seeAllLinks.filter(link => state.results.some(link.covers)).map(link => (
                 <button key={link.page} type="button" onClick={() => seeAll(link)} className="text-xs font-medium text-brand hover:underline dark:text-indigo-300">
                   {link.label}
                 </button>

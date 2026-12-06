@@ -38,8 +38,11 @@ describe('#422 truthful Admin permissions reference', () => {
     expect(ADMIN_PERMISSIONS.businesses).toContain('support');
     expect(screen.getByLabelText('support can access businesses')).toBeInTheDocument();
 
-    expect(ADMIN_PERMISSIONS.payments).not.toContain('support');
-    expect(screen.getByLabelText('support cannot access payments')).toBeInTheDocument();
+    // Payments opened read-only to every staff role (admin redesign F28); Payouts stays admin + finance.
+    expect(ADMIN_PERMISSIONS.payments).toContain('support');
+    expect(screen.getByLabelText('support can access payments')).toBeInTheDocument();
+    expect(ADMIN_PERMISSIONS.payouts).not.toContain('support');
+    expect(screen.getByLabelText('support cannot access payouts')).toBeInTheDocument();
 
     expect(ADMIN_PERMISSIONS.payments).toContain('finance');
     expect(screen.getByLabelText('finance can access payments')).toBeInTheDocument();
