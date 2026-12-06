@@ -22,7 +22,7 @@
     - every row at a Giving-category shop on any table with `business_id` (rows with no shop, such as platform alerts, stay);
     - every campaign;
     - bookings and recurring subscriptions for a giving service;
-    - at shops with crowdfunding on, `type='payment'` notifications with no booking (how donation notices are written today; a test pins the writer);
+    - at shops that have or ever had crowdfunding (a capability row, on or off, or any campaign), `type='payment'` notifications with no booking. This is how donation notices are written today, and a test pins the writer. Switching crowdfunding off does not bring old notices back. Another test fails if a new notification type is ever added, so the rule gets a fresh look;
     - notifications about a giving booking;
     - bot sessions in a crowdfunding step.
     It filters in the database, so counts and limits stay right; notification counts are worked out page by page. A failed Giving read is a 503.

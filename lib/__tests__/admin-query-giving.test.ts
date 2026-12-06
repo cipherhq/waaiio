@@ -16,7 +16,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const f = vi.hoisted(() => ({
   role: 'support', fail: '' as string,
@@ -79,10 +79,10 @@ beforeEach(() => {
       { id: SALON, name: 'Ayodeji', category: 'salon' },
       { id: CAFE, name: 'Cafe', category: 'restaurant' },
     ],
-    // The salon has crowdfunding switched on; the cafe does not.
+    // The salon has crowdfunding switched on; the cafe never had it.
     business_capabilities: [
       { id: uuid(31), business_id: SALON, capability: 'crowdfunding', is_enabled: true },
-      { id: uuid(32), business_id: CAFE, capability: 'crowdfunding', is_enabled: false },
+      { id: uuid(32), business_id: CAFE, capability: 'chat', is_enabled: true },
     ],
     services: [
       { id: GIVE_SVC, business_id: SALON, service_type: 'giving' },
@@ -167,6 +167,14 @@ for (const role of ['support', 'operations']) describe(`${role}: no Giving rows`
     expect(ids(await query({ table: 'alerts' }))).toEqual(['a-platform']);
   });
 
+  it('a shop that switched crowdfunding off, or only ever ran a campaign, keeps its old donation notices hidden', async () => {
+    f.tables.business_capabilities[0].is_enabled = false;
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-cut', 'n-reminder']);
+    f.tables.business_capabilities = [];
+    f.tables.campaigns = [{ id: 'c-old', business_id: SALON, name: 'Old fund', deleted_at: '2026-01-01' }];
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-cut', 'n-reminder']);
+  });
+
   it('a failed read for the Giving rule is a 503, never unfiltered rows', async () => {
     f.fail = 'business_capabilities';
     expect((await query({ table: 'notifications' })).status).toBe(503);
@@ -201,6 +209,15 @@ describe('the rule itself', () => {
     const src = readFileSync('lib/bot/flows/crowdfunding.flow.ts', 'utf8');
     const stepIds = [...src.matchAll(/^  id: '([a-z_]+)',$/gm)].map(m => m[1]);
     expect([...CROWDFUNDING_STEPS].sort()).toEqual([...new Set(stepIds)].sort());
+  });
+
+  it('the notification types are still the five in migration 001 (a new type needs a look at the donation rule)', () => {
+    const dir = 'supabase/migrations';
+    const sql = readdirSync(dir).filter(n => n.endsWith('.sql')).map(n => readFileSync(`${dir}/${n}`, 'utf8')).join('\n');
+    expect(sql).toMatch(/CREATE TYPE notification_type AS ENUM \('booking_confirmation', 'reminder_24h', 'reminder_2h', 'payment', 'system'\)/);
+    // e.g. crowdfunding.flow.ts inserts 'transfer_proof_received' with a donor's name; it cannot be stored today.
+    expect(sql).not.toMatch(/ALTER TYPE\s+(public\.)?notification_type/i);
+    expect(sql).not.toMatch(/notifications[\s\S]{0,80}ALTER COLUMN type/i);
   });
 
   it('donation notices are written with type payment and no booking (pins send-confirmation.ts)', () => {

@@ -523,7 +523,8 @@ describe('FIN-001: Admin query column restrictions', () => {
               // query under test, so they do not overwrite the captured select.
               const givingScopeRead = (fromTable === 'businesses' && selectStr === 'id')
                 || (fromTable === 'services' && selectStr === 'id,business_id')
-                || (fromTable === 'business_capabilities' && selectStr === 'business_id');
+                || (fromTable === 'business_capabilities' && selectStr === 'business_id')
+                || (fromTable === 'campaigns' && selectStr === 'business_id');
               if (!givingScopeRead) capturedSelectArg = selectStr;
               const result = { data: givingScopeRead ? [] : tableData, error: null, count: null };
               const chainable: Record<string, unknown> = {};
