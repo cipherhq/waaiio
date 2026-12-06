@@ -115,8 +115,10 @@ async function allIds(read: (from: number, to: number) => PromiseLike<{ data: un
  * - `crowdfundingShops`: shops that have, or ever had, crowdfunding: a
  *   crowdfunding capability row (on or off), any campaign (deleted ones too),
  *   or a Giving-category shop (crowdfunding is on there by default). At these
- *   shops a `type='payment'` notification with no booking is a donation notice
- *   (send-confirmation.ts writes those with no booking, metadata or link).
+ *   shops a `type='payment'` notification with no booking and no
+ *   `metadata.payment_id` is a donation notice (send-confirmation.ts writes
+ *   those with no booking, metadata or link; ordinary order and invoice
+ *   payment notices carry `metadata.payment_id`, payment-notification.ts).
  * Throws when a read fails or the ids go past MAX_QUERY_FILTER_IDS.
  */
 export async function givingQueryScope(db: Db, need: { services: boolean; crowdfunding: boolean }) {

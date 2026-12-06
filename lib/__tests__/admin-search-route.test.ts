@@ -37,11 +37,12 @@ function likeMatch(value: unknown, pattern: string, ci: boolean): boolean {
 function makeQuery(table: string) {
   const rec = { table, columns: '', filters: [] as Array<[string, string, unknown]>, limit: undefined as number | undefined, order: undefined as string | undefined };
   f.reads.push(rec);
-  const q: any = { max: Infinity };
+  const q: any = { max: Infinity, from: 0 };
   q.select = (c: string) => { rec.columns = c; return q; };
   for (const op of ['eq', 'in', 'like', 'ilike']) q[op] = (k: string, v: unknown) => { rec.filters.push([op, k, v]); return q; };
   q.or = () => { throw new Error('search must not build .or() strings'); };
   q.limit = (n: number) => { q.max = n; rec.limit = n; return q; };
+  q.range = (a: number, b: number) => { q.from = a; q.max = b - a + 1; rec.limit = q.max; return q; };
   q.order = (k: string, o?: { ascending?: boolean }) => { rec.order = `${k}:${o?.ascending === false ? 'desc' : 'asc'}`; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete', 'rpc']) q[w] = () => { throw new Error(`write ${w}`); };
   q.then = (resolve: any) => {
@@ -51,7 +52,7 @@ function makeQuery(table: string) {
       const [k, dir] = rec.order.split(':');
       rows.sort((a: any, b: any) => String(a[k] ?? '').localeCompare(String(b[k] ?? '')) * (dir === 'desc' ? -1 : 1));
     }
-    const picked = rows.slice(0, q.max).map((r: any) => Object.fromEntries(rec.columns.split(',').map(c => [c, r[c]])));
+    const picked = rows.slice(q.from, q.from + q.max).map((r: any) => Object.fromEntries(rec.columns.split(',').map(c => [c, r[c]])));
     return Promise.resolve({ data: picked, error: f.fail === table ? { message: 'internal secret' } : null }).then(resolve);
   };
   return q;
@@ -436,6 +437,15 @@ describe('Giving (Owner 2026-12-06): support and operations find no donations; a
     expect((await search('pi_ORPHAN')).results.payments).toEqual([]);
     f.role = 'admin';
     expect((await search('pi_ORPHAN')).results.payments.map((p: any) => p.id)).toEqual(['p-orphan']);
+  });
+
+  it('the one-by-one customer check reads further pages until a non-donation payment turns up', async () => {
+    f.role = 'support';
+    f.tables.profiles.push({ id: 'u-many', first_name: 'Manny', last_name: 'Giver', email: 'manny@example.invalid', phone: null, role: 'customer' });
+    // 1,500 campaign payments, then one ordinary payment at the salon; no bookings.
+    for (let i = 0; i < 1500; i++) f.tables.payments.push({ id: `pm-${String(i).padStart(4, '0')}`, amount: 1, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: `pi_M${i}`, booking_id: null, reservation_id: null, order_id: null, campaign_id: 'camp-m', user_id: 'u-many' });
+    f.tables.payments.push({ id: 'pm-zzzz', amount: 5, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: 'pi_MSALON', booking_id: null, reservation_id: null, order_id: null, campaign_id: null, user_id: 'u-many' });
+    expect((await search('Manny')).results.customers.map((c: any) => c.id)).toEqual(['u-many']);
   });
 
   it('the one-by-one customer check looks past Giving rows when the first read comes back full', async () => {

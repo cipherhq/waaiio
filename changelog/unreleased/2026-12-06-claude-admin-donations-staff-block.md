@@ -22,7 +22,7 @@
   - **`POST /api/admin/query`** (generic; support and operations only). Donation data only, at every shop. There is no shop-wide filter, so a church's support tickets, alerts, staff, services and ordinary bookings stay visible. Hidden:
     - every campaign;
     - bookings and recurring subscriptions for a giving service;
-    - at shops that have or ever had crowdfunding, `type='payment'` notifications with no booking. That means a capability row (on or off), any campaign, or a Giving-category shop, where crowdfunding is on by default. This is how donation notices are written today, and a test pins the writer. Switching crowdfunding off does not bring old notices back. Another test fails if a new notification type is ever added, so the rule gets a fresh look;
+    - at shops that have or ever had crowdfunding, `type='payment'` notifications with no booking and no `metadata.payment_id`. That means a capability row (on or off), any campaign, or a Giving-category shop, where crowdfunding is on by default. Ordinary order and invoice payment notices carry `metadata.payment_id` and stay visible (Codex P2 on #1272). This is how donation notices are written today, and a test pins the writer. Switching crowdfunding off does not bring old notices back. Another test fails if a new notification type is ever added, so the rule gets a fresh look;
     - notifications about a giving booking;
     - bot sessions in a crowdfunding step.
     It filters in the database, so counts and limits stay right; notification counts are worked out page by page. A failed Giving read is a 503.
@@ -33,7 +33,7 @@
   - **`POST /api/admin/search`:** for support and operations:
     - no Giving guest, record or payment comes back; a payment with no shop is checked through its linked booking, stay or order;
     - donations are removed before the 5-result cut, so support still gets up to 5 results;
-    - an account counts as a customer only through activity at a known non-Giving shop;
+    - an account counts as a customer only through activity at a known non-Giving shop. The one-by-one check reads page after page, up to 20, until such a row turns up (Codex P2 on #1272);
     - shops themselves stay searchable.
   - **Finance search** (Codex P2) now also matches stay guests' name or email (`reservations`), never their phone.
   - **"Refunded At"** (Codex P2) now shows for staff: `refunded_at` moved into `ADMIN_PAYMENT_LIST_FIELDS`, and the detail list is the list plus `paid_at`.

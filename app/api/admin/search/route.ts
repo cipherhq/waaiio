@@ -144,9 +144,22 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   const customerIds = new Set<string>();
   type Activity = { id?: string; user_id: string; business_id?: string | null; booking_id?: string | null; campaign_id?: string | null };
   const ACTIVITY_FIELDS = { bookings: 'id,user_id,business_id', payments: 'id,user_id,business_id,booking_id,campaign_id' } as const;
-  const activity = (table: 'bookings' | 'payments', list: string[], limit: number) => {
+  const activity = (table: 'bookings' | 'payments', list: string[], limit: number, from?: number) => {
     const query = db.from(table).select(hideGiving ? ACTIVITY_FIELDS[table] : 'user_id').in('user_id', list);
-    return rows<Activity>((table === 'payments' ? query.eq('status', 'success') : query).limit(limit));
+    const filtered = table === 'payments' ? query.eq('status', 'success') : query;
+    return rows<Activity>(from === undefined ? filtered.limit(limit) : filtered.order('id', { ascending: true }).range(from, from + limit - 1));
+  };
+  // One account at a time, for roles that do not see Giving: read page after
+  // page until a row that counts turns up, or the rows run out. Past
+  // MAX_PAGES the account is not shown (fails closed).
+  const MAX_PAGES = 20;
+  const hasCountingRow = async (table: 'bookings' | 'payments', id: string) => {
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const found = await activity(table, [id], CHECK_ROWS, page * CHECK_ROWS);
+      if ((await counting(table, found)).length) return true;
+      if (found.length < CHECK_ROWS) return false;
+    }
+    return false;
   };
   // The rows that make a customer: any row; for roles that do not see Giving,
   // only a row at a known shop that is not Giving, and not a donation (fails closed).
@@ -166,8 +179,8 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
       if (found.length < CHECK_ROWS) return;
       const unseen = ids.filter(id => !customerIds.has(id));
       // One row is enough unless Giving rows must be looked past.
-      const one = await Promise.all(unseen.map(async id => counting(table, await activity(table, [id], hideGiving ? CHECK_ROWS : 1))));
-      one.forEach((r, i) => { if (r.length) customerIds.add(unseen[i]); });
+      const one = await Promise.all(unseen.map(async id => hideGiving ? hasCountingRow(table, id) : (await activity(table, [id], 1)).length > 0));
+      one.forEach((found, i) => { if (found) customerIds.add(unseen[i]); });
     }));
   }
   const profiles = candidates.filter(p => customerIds.has(p.id));
