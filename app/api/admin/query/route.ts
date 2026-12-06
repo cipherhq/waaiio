@@ -358,19 +358,22 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Owner 2026-12-06: support and operations get no Giving rows here (rules in
-    // lib/admin-giving-scope.ts), filtered in the database so counts and limits
-    // hold. Admin and finance are unchanged.
+    // Owner 2026-12-06: support and operations get no donation data here (rules
+    // in lib/admin-giving-scope.ts), filtered in the database so counts and
+    // limits hold. Only donation rows go: a Giving-category shop's other rows
+    // (tickets, alerts, staff, services) stay ("No, keep tickets visible").
+    // Admin and finance are unchanged.
     const hideGiving = !seesGiving(admin.role);
     const givingUnavailable = () => NextResponse.json({ error: 'Unable to load this data. Please retry.' }, { status: 503, headers: cors });
     if (hideGiving && table === 'campaigns') {
       // Every campaign is crowdfunding.
       return NextResponse.json({ data: count === 'exact' ? null : [], count: count === 'exact' ? 0 : null }, { headers: cors });
     }
+    const givingServiceTable = table === 'bookings' || table === 'customer_subscriptions';
     let scope: Awaited<ReturnType<typeof givingQueryScope>> | null = null;
-    if (hideGiving && approvedCols?.includes('business_id')) {
+    if (hideGiving && (givingServiceTable || table === 'notifications')) {
       try {
-        scope = await givingQueryScope(supabase, { services: table === 'bookings' || table === 'customer_subscriptions', crowdfunding: table === 'notifications' });
+        scope = await givingQueryScope(supabase, { services: givingServiceTable, crowdfunding: table === 'notifications' });
       } catch {
         logger.withContext({ op: 'admin-query', table }).error('[ADMIN QUERY] giving scope unavailable');
         return givingUnavailable();
@@ -408,17 +411,14 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Giving: ids are uuids checked in givingQueryScope; steps are constants.
-      if (scope) {
-        if (scope.shops.length) query = query.or(`business_id.is.null,business_id.not.in.(${scope.shops.join(',')})`);
-        if (scope.givingServices.length && (table === 'bookings' || table === 'customer_subscriptions')) {
-          query = query.or(`service_id.is.null,service_id.not.in.(${scope.givingServices.join(',')})`);
-        }
-        if (scope.crowdfundingShops.length && table === 'notifications') {
-          query = query.or(`type.neq.payment,booking_id.not.is.null,business_id.not.in.(${scope.crowdfundingShops.join(',')})`);
-        }
-        if (table === 'bot_sessions') query = query.or(`current_step.is.null,current_step.not.in.(${CROWDFUNDING_STEPS.join(',')})`);
+      // Donations: ids are uuids checked in givingQueryScope; steps are constants.
+      if (scope?.givingServices.length && givingServiceTable) {
+        query = query.or(`service_id.is.null,service_id.not.in.(${scope.givingServices.join(',')})`);
       }
+      if (scope?.crowdfundingShops.length && table === 'notifications') {
+        query = query.or(`type.neq.payment,booking_id.not.is.null,business_id.not.in.(${scope.crowdfundingShops.join(',')})`);
+      }
+      if (hideGiving && table === 'bot_sessions') query = query.or(`current_step.is.null,current_step.not.in.(${CROWDFUNDING_STEPS.join(',')})`);
       return query;
     };
 

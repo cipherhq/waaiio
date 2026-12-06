@@ -522,7 +522,7 @@ describe('FIN-001: Admin query column restrictions', () => {
               // no Giving shops, services or crowdfunding here; they are not the
               // query under test, so they do not overwrite the captured select.
               const givingScopeRead = (fromTable === 'businesses' && selectStr === 'id')
-                || (fromTable === 'services' && selectStr === 'id,business_id')
+                || (fromTable === 'services' && selectStr === 'id')
                 || (fromTable === 'business_capabilities' && selectStr === 'business_id')
                 || (fromTable === 'campaigns' && selectStr === 'business_id');
               if (!givingScopeRead) capturedSelectArg = selectStr;

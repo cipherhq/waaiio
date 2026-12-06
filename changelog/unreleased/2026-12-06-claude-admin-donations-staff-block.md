@@ -8,6 +8,7 @@
     - no `type='payment'` notice without a booking at a shop with crowdfunding on;
     - no bot session in a crowdfunding step;
     - pay links stay visible.
+  - Owner, same day: "No, keep tickets visible (Recommended)". On the generic query route, a Giving-category shop's operational rows stay visible to support and operations (tickets, alerts, staff, services, ordinary bookings). Only donation data is hidden there.
   - Coordinator: fold in the two Codex P2s from #1271.
 - **What changed:**
   - **Shared rule (`lib/admin-giving-scope.ts`).**
@@ -18,11 +19,10 @@
     - a crowdfunding payment carries `campaign_id`;
     - a giving payment's booking is for a service with `service_type='giving'`.
     These are applied on every route below. `campaign_id` is read but never returned.
-  - **`POST /api/admin/query`** (generic, support and operations only):
-    - every row at a Giving-category shop on any table with `business_id` (rows with no shop, such as platform alerts, stay);
+  - **`POST /api/admin/query`** (generic; support and operations only). Donation data only, at every shop. There is no shop-wide filter, so a church's support tickets, alerts, staff, services and ordinary bookings stay visible. Hidden:
     - every campaign;
     - bookings and recurring subscriptions for a giving service;
-    - at shops that have or ever had crowdfunding (a capability row, on or off, or any campaign), `type='payment'` notifications with no booking. This is how donation notices are written today, and a test pins the writer. Switching crowdfunding off does not bring old notices back. Another test fails if a new notification type is ever added, so the rule gets a fresh look;
+    - at shops that have or ever had crowdfunding, `type='payment'` notifications with no booking. That means a capability row (on or off), any campaign, or a Giving-category shop, where crowdfunding is on by default. This is how donation notices are written today, and a test pins the writer. Switching crowdfunding off does not bring old notices back. Another test fails if a new notification type is ever added, so the rule gets a fresh look;
     - notifications about a giving booking;
     - bot sessions in a crowdfunding step.
     It filters in the database, so counts and limits stay right; notification counts are worked out page by page. A failed Giving read is a 503.
@@ -46,5 +46,5 @@
   - Support and operations no longer see donations or donor-only accounts anywhere in the admin. That is intended.
   - Support and operations no longer see a payment or record whose shop can't be found, such as old payments with no shop link. Admin and finance still do.
   - **Not covered:** payments through pay links or QR codes have no field that marks a donation, so they stay visible as normal payments.
-  - **Scale limit:** the query route puts the Giving shop, service and crowdfunding-shop ids into the request. Past 300 ids it refuses with 503 for support and operations instead of filtering only part of the list. A database-side view can lift this limit later.
+  - **Scale limit:** the query route puts the giving-service ids (bookings and subscriptions) or the crowdfunding-shop ids (notifications) into the request. Past 300 ids it refuses with 503 for support and operations instead of filtering only part of the list. A database-side view can lift this limit later.
   - **Unchanged:** orders, chat history and the accounts list.

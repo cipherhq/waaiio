@@ -1,15 +1,18 @@
 /**
- * Owner 2026-12-06 ("Yes, include it"; "Also block those"; "Smart hide"):
- * the generic POST /api/admin/query gives support and operations no Giving
- * rows. Runs the real handler through the real requirePlatformAdmin, with
- * Supabase stood in at its boundary. The stand-in evaluates the `.or()`
- * filters the route sends with SQL NULL rules, so counts are checked too.
+ * Owner 2026-12-06 ("Yes, include it"; "Also block those"; "Smart hide";
+ * "No, keep tickets visible"): the generic POST /api/admin/query gives support
+ * and operations no donation data, at any shop, and keeps every other row,
+ * Giving-category shops' tickets, alerts and ordinary bookings included. Runs
+ * the real handler through the real requirePlatformAdmin, with Supabase stood
+ * in at its boundary. The stand-in evaluates the `.or()` filters the route
+ * sends with SQL NULL rules, so counts are checked too.
  *
- * - every row at a Giving-category shop (any table with business_id);
+ * Hidden for support and operations:
  * - every campaign;
  * - bookings and recurring subscriptions for a giving service, at any shop;
- * - at a shop with crowdfunding on: type='payment' notifications with no
- *   booking (how send-confirmation.ts writes donation notices today);
+ * - at a shop that has or had crowdfunding (Giving-category shops by default):
+ *   type='payment' notifications with no booking (how send-confirmation.ts
+ *   writes donation notices today);
  * - notifications about a giving booking;
  * - bot sessions in a crowdfunding step.
  * Admin and finance are unchanged.
@@ -34,7 +37,8 @@ import { CROWDFUNDING_STEPS, MAX_QUERY_FILTER_IDS } from '@/lib/admin-giving-sco
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CHURCH = uuid(1), SALON = uuid(2), CAFE = uuid(3);
 const GIVE_SVC = uuid(11), CUT_SVC = uuid(12), CHURCH_SVC = uuid(13);
-const BK_CUT = uuid(21), BK_GIVE = uuid(22), BK_CHURCH = uuid(23);
+const BK_CUT = uuid(21), BK_GIVE = uuid(22), BK_CHURCH = uuid(23), BK_CHURCH_VISIT = uuid(25);
+const VISIT_SVC = uuid(14);
 
 /** One `.or()` condition, with SQL NULL rules (a comparison with NULL is not true). */
 function holds(row: any, cond: string): boolean {
@@ -88,11 +92,14 @@ beforeEach(() => {
       { id: GIVE_SVC, business_id: SALON, service_type: 'giving' },
       { id: CUT_SVC, business_id: SALON, service_type: 'booking' },
       { id: CHURCH_SVC, business_id: CHURCH, service_type: 'giving' },
+      { id: VISIT_SVC, business_id: CHURCH, service_type: 'booking' },
     ],
     bookings: [
       { id: BK_CUT, business_id: SALON, service_id: CUT_SVC, status: 'confirmed', created_at: '2026-12-01' },
       { id: BK_GIVE, business_id: SALON, service_id: GIVE_SVC, status: 'confirmed', created_at: '2026-12-01' },
       { id: BK_CHURCH, business_id: CHURCH, service_id: CHURCH_SVC, status: 'confirmed', created_at: '2026-12-01' },
+      // An ordinary booking at the church (a pastoral visit): not a donation.
+      { id: BK_CHURCH_VISIT, business_id: CHURCH, service_id: VISIT_SVC, status: 'confirmed', created_at: '2026-12-01' },
       { id: uuid(24), business_id: CAFE, service_id: null, status: 'confirmed', created_at: '2026-12-01' },
     ],
     notifications: [
@@ -103,6 +110,13 @@ beforeEach(() => {
       { id: 'n-reminder', business_id: SALON, booking_id: null, type: 'reminder_24h', body: 'Reminder' },
       { id: 'n-cafe', business_id: CAFE, booking_id: null, type: 'payment', body: 'Payment received at the cafe' },
       { id: 'n-church', business_id: CHURCH, booking_id: null, type: 'system', body: 'Grace Chapel news' },
+      // The church has no capability rows: crowdfunding is on there by default, so this is a donation notice.
+      { id: 'n-church-donation', business_id: CHURCH, booking_id: null, type: 'payment', body: 'New donation of 50 from Church Donor' },
+      { id: 'n-church-give', business_id: CHURCH, booking_id: BK_CHURCH, type: 'payment', body: 'Payment received: Tithe' },
+    ],
+    support_tickets: [
+      { id: 't-church', business_id: CHURCH, subject: 'Bot not replying', status: 'open' },
+      { id: 't-salon', business_id: SALON, subject: 'Change hours', status: 'open' },
     ],
     campaigns: [{ id: 'c1', business_id: SALON, name: 'Roof fund', raised: 500, goal: 1000 }],
     customer_subscriptions: [
@@ -138,20 +152,26 @@ const query = async (body: Record<string, unknown>) => {
 };
 const ids = (r: { body: any }) => (r.body.data as any[]).map(x => x.id).sort();
 
-for (const role of ['support', 'operations']) describe(`${role}: no Giving rows`, () => {
+for (const role of ['support', 'operations']) describe(`${role}: no donation rows, everything else stays`, () => {
   beforeEach(() => { f.role = role; });
 
-  it('notifications: no donation notice at a crowdfunding shop, no giving-booking notice, nothing from a Giving shop; the rest stays', async () => {
-    const r = await query({ table: 'notifications' });
-    expect(r.status).toBe(200);
-    expect(ids(r)).toEqual(['n-cafe', 'n-cut', 'n-reminder']);
-    expect(JSON.stringify(r.body)).not.toMatch(/Donor Dee|Tither|Grace Chapel|booking_id/);
-    expect((await query({ table: 'notifications', select: 'id', count: 'exact' })).body.count).toBe(3);
+  it('a church\'s support ticket is visible; so is the salon\'s (no shop-wide filter)', async () => {
+    expect(ids(await query({ table: 'support_tickets' }))).toEqual(['t-church', 't-salon']);
+    expect((await query({ table: 'support_tickets', select: 'id', count: 'exact' })).body.count).toBe(2);
+    expect(f.ors.filter(o => o.startsWith('support_tickets:'))).toEqual([]);
   });
 
-  it('bookings: no giving booking at any shop, nothing at a Giving shop; counts agree', async () => {
-    expect(ids(await query({ table: 'bookings' }))).toEqual([BK_CUT, uuid(24)].sort());
-    expect((await query({ table: 'bookings', select: 'id', count: 'exact' })).body.count).toBe(2);
+  it('notifications: no donation notice (church or crowdfunding shop) and no giving-booking notice; the church\'s other notices stay', async () => {
+    const r = await query({ table: 'notifications' });
+    expect(r.status).toBe(200);
+    expect(ids(r)).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-reminder']);
+    expect(JSON.stringify(r.body)).not.toMatch(/Donor|Tither|Tithe|booking_id/);
+    expect((await query({ table: 'notifications', select: 'id', count: 'exact' })).body.count).toBe(4);
+  });
+
+  it('bookings: no giving booking at any shop (the church\'s included); the church\'s ordinary booking stays; counts agree', async () => {
+    expect(ids(await query({ table: 'bookings' }))).toEqual([BK_CUT, uuid(24), BK_CHURCH_VISIT].sort());
+    expect((await query({ table: 'bookings', select: 'id', count: 'exact' })).body.count).toBe(3);
   });
 
   it('campaigns: none (every campaign is crowdfunding)', async () => {
@@ -163,16 +183,16 @@ for (const role of ['support', 'operations']) describe(`${role}: no Giving rows`
     expect(ids(await query({ table: 'customer_subscriptions' }))).toEqual(['s-cut']);
   });
 
-  it('a row with no shop (a platform alert) stays; a Giving shop\'s alert goes', async () => {
-    expect(ids(await query({ table: 'alerts' }))).toEqual(['a-platform']);
+  it('alerts stay, a church\'s included', async () => {
+    expect(ids(await query({ table: 'alerts' }))).toEqual(['a-church', 'a-platform']);
   });
 
   it('a shop that switched crowdfunding off, or only ever ran a campaign, keeps its old donation notices hidden', async () => {
     f.tables.business_capabilities[0].is_enabled = false;
-    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-cut', 'n-reminder']);
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-reminder']);
     f.tables.business_capabilities = [];
     f.tables.campaigns = [{ id: 'c-old', business_id: SALON, name: 'Old fund', deleted_at: '2026-01-01' }];
-    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-cut', 'n-reminder']);
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-reminder']);
   });
 
   it('a failed read for the Giving rule is a 503, never unfiltered rows', async () => {
@@ -181,7 +201,7 @@ for (const role of ['support', 'operations']) describe(`${role}: no Giving rows`
   });
 
   it(`past ${MAX_QUERY_FILTER_IDS} ids the route refuses (503) instead of sending a partial filter`, async () => {
-    for (let i = 0; i < MAX_QUERY_FILTER_IDS; i++) f.tables.businesses.push({ id: uuid(1000 + i), name: `Chapel ${i}`, category: 'church' });
+    for (let i = 0; i < MAX_QUERY_FILTER_IDS; i++) f.tables.services.push({ id: uuid(1000 + i), business_id: SALON, service_type: 'giving' });
     expect((await query({ table: 'bookings' })).status).toBe(503);
   });
 });
@@ -197,8 +217,8 @@ describe('operations: bot sessions', () => {
 for (const role of ['admin', 'finance']) describe(`${role}: unchanged`, () => {
   beforeEach(() => { f.role = role; });
   it('gets every row, with no Giving filter sent', async () => {
-    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-donation', 'n-give', 'n-reminder']);
-    expect(ids(await query({ table: 'bookings' }))).toHaveLength(4);
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-church-donation', 'n-church-give', 'n-cut', 'n-donation', 'n-give', 'n-reminder']);
+    expect(ids(await query({ table: 'bookings' }))).toHaveLength(5);
     expect(ids(await query({ table: 'campaigns' }))).toEqual(['c1']);
     expect(f.ors).toEqual([]);
   });
