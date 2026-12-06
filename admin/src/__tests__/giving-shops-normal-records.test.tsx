@@ -6,6 +6,7 @@
  * admin's and finance's Payments pages are unchanged.
  */
 import { cleanup, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -57,7 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const page = (el: JSX.Element) => render(<MemoryRouter>{el}</MemoryRouter>);
+const page = (el: ReactElement) => render(<MemoryRouter>{el}</MemoryRouter>);
 
 for (const role of ['support', 'operations']) describe(`${role}`, () => {
   beforeEach(() => { h.role = role; });
