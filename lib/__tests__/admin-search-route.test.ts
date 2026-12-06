@@ -478,3 +478,30 @@ describe('Finance finds stay guests (Codex P2 on #1271)', () => {
     expect(searchReads().filter(r => r.table === 'reservations').flatMap(r => r.filters.map(x => x[1]))).not.toContain('guest_phone');
   });
 });
+
+describe('Donations at an ordinary shop are not found by support and operations (Owner 2026-12-06)', () => {
+  beforeEach(() => {
+    f.tables.services = [{ id: 'svc-give', service_type: 'giving' }];
+    f.tables.profiles.push({ id: 'u-tither', first_name: 'Tither', last_name: 'Tee', email: 'tither@example.invalid', phone: '+447000000777', role: 'customer' });
+    f.tables.bookings.push({ id: 'bk-tithe', user_id: 'u-tither', business_id: BIZ, service_id: 'svc-give', guest_name: 'Tither Guest', guest_email: 'tither.guest@example.invalid', guest_phone: '+447000000778', reference_code: 'WA-BK-T1', status: 'confirmed', notes: null, created_at: '2026-11-07T00:00:00Z' });
+    f.tables.payments.push(
+      { id: 'p-tithe', amount: 20, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: 'pi_TITHE', booking_id: 'bk-tithe', reservation_id: null, order_id: null, campaign_id: null, user_id: 'u-tither' },
+      { id: 'p-camp', amount: 15, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: 'pi_CAMP', booking_id: null, reservation_id: null, order_id: null, campaign_id: 'camp-1', user_id: 'u-tither' },
+    );
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: no giving booking, tither or campaign payment; the shop's other records stay`, async () => {
+    f.role = role;
+    for (const q of ['Tither', 'tither', '+447000000777', '+447000000778', 'WA-BK-T1', 'pi_TITHE', 'pi_CAMP']) {
+      expect(JSON.stringify((await search(q)).results), q).not.toMatch(/Tither|tither|0777|0778|WA-BK-T1|p-tithe|p-camp/);
+    }
+    expect((await search('WA-BK-9994')).results.payments.map((p: any) => p.id)).toEqual(['p1']);
+  });
+
+  it('admin and finance still find them', async () => {
+    expect((await search('WA-BK-T1')).results.records.map((r: any) => r.id)).toEqual(['bk-tithe']);
+    expect((await search('pi_CAMP')).results.payments.map((p: any) => p.id)).toEqual(['p-camp']);
+    f.role = 'finance';
+    expect((await search('pi_TITHE')).results.payments.map((p: any) => p.id)).toEqual(['p-tithe']);
+  });
+});

@@ -139,7 +139,7 @@ describe('fields', () => {
 
   it('list rows: fixed fields plus shop and the linked reference', async () => {
     const { data } = await get();
-    expect(Object.keys(data[0]).sort()).toEqual([...ADMIN_PAYMENT_LIST_FIELDS.split(',').filter(c => c !== 'user_id'), 'business_name', 'business_category', 'ref'].sort());
+    expect(Object.keys(data[0]).sort()).toEqual([...ADMIN_PAYMENT_LIST_FIELDS.split(',').filter(c => c !== 'user_id' && c !== 'campaign_id'), 'business_name', 'business_category', 'ref'].sort());
     expect(data.map((p: any) => p.ref)).toEqual(['WA-BK-1', 'WA-OR-1', 'WA-RS-1']);
     // a payment without its own shop takes the linked record's shop
     expect(data[1]).toMatchObject({ business_id: 'biz', business_name: 'Ayodeji' });
@@ -259,6 +259,27 @@ describe('Giving (Owner 2026-12-06: support and operations get no donations; adm
     for (const role of ['admin', 'finance']) {
       f.role = role;
       expect((await get()).data.map((p: any) => p.id)).toContain(PX);
+    }
+  });
+
+  it('at an ordinary shop, donations are left out for support and operations, and its normal payments stay', async () => {
+    const PC = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const PG = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    // A salon with crowdfunding and a giving service: a campaign payment, and a payment for a giving booking.
+    f.tables.services = [{ id: 'svc-give', service_type: 'giving' }, { id: 'svc-cut', service_type: 'booking' }];
+    f.tables.bookings.push({ id: 'bk-give', business_id: 'biz', service_id: 'svc-give', reference_code: 'WA-BK-T', user_id: null, guest_name: 'Tither Tee', guest_email: 'tither@example.invalid', guest_phone: '+447000000777' });
+    f.tables.bookings[0].service_id = 'svc-cut';
+    f.tables.payments.push(pay(PC, { campaign_id: 'camp1' }), pay(PG, { booking_id: 'bk-give' }));
+    for (const role of ['support', 'operations']) {
+      f.role = role;
+      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+      for (const id of [PC, PG]) expect((await GET(req(`?id=${id}`))).status).toBe(404);
+    }
+    for (const role of ['admin', 'finance']) {
+      f.role = role;
+      const ids = (await get()).data.map((p: any) => p.id);
+      expect(ids).toEqual(expect.arrayContaining([P1, P2, P3, PC, PG]));
+      expect(JSON.stringify(await get())).not.toMatch(/campaign_id/);
     }
   });
 

@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
-import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
+import { donationPaymentIds, givingBookingIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   SEARCH_GROUPS_BY_ROLE,
   SEARCH_LIMIT,
@@ -31,9 +31,10 @@ import {
  * guest's result id is the Customers page key, which is their phone number).
  *
  * Support and operations get no Giving-category records, payments or donors
- * (Owner 2026-12-06): a guest, record or payment at a Giving-category shop, or
- * whose shop is unknown, is left out (fails closed), and an account counts as
- * a customer only through activity at a known non-Giving shop. Shop checks
+ * (Owner 2026-12-06): a guest, record or payment at a Giving-category shop or
+ * an unknown shop, or that is a donation at any shop (a giving booking or a
+ * campaign payment), is left out (fails closed), and an account counts as a
+ * customer only through other activity at a known non-Giving shop. Shop checks
  * read every id, 100 at a time. Shops themselves stay searchable. Admin and finance
  * are unchanged.
  */
@@ -141,26 +142,31 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   const candidates = matchedProfiles.slice(0, PROFILE_CANDIDATES);
   const ids = candidates.map(p => p.id);
   const customerIds = new Set<string>();
-  type Activity = { user_id: string; business_id?: string | null };
+  type Activity = { id?: string; user_id: string; business_id?: string | null; booking_id?: string | null; campaign_id?: string | null };
+  const ACTIVITY_FIELDS = { bookings: 'id,user_id,business_id', payments: 'id,user_id,business_id,booking_id,campaign_id' } as const;
   const activity = (table: 'bookings' | 'payments', list: string[], limit: number) => {
-    const query = db.from(table).select(hideGiving ? 'user_id,business_id' : 'user_id').in('user_id', list);
+    const query = db.from(table).select(hideGiving ? ACTIVITY_FIELDS[table] : 'user_id').in('user_id', list);
     return rows<Activity>((table === 'payments' ? query.eq('status', 'success') : query).limit(limit));
   };
   // The rows that make a customer: any row; for roles that do not see Giving,
-  // only a row at a known shop that is not Giving (fails closed).
-  const counting = async (found: Activity[]) => {
+  // only a row at a known shop that is not Giving, and not a donation (fails closed).
+  const counting = async (table: 'bookings' | 'payments', found: Activity[]) => {
     if (!hideGiving) return found;
-    const hidden = await hiddenShopIds(db, found.map(r => r.business_id));
-    return found.filter(r => !!r.business_id && !hidden.has(r.business_id));
+    const withId = found as Array<Activity & { id: string }>;
+    const [hidden, donations] = await Promise.all([
+      hiddenShopIds(db, found.map(r => r.business_id)),
+      table === 'bookings' ? givingBookingIds(db, withId.map(r => r.id)) : donationPaymentIds(db, withId),
+    ]);
+    return withId.filter(r => !!r.business_id && !hidden.has(r.business_id) && !donations.has(r.id));
   };
   if (ids.length) {
     await Promise.all((['bookings', 'payments'] as const).map(async table => {
       const found = await activity(table, ids, CHECK_ROWS);
-      for (const r of await counting(found)) customerIds.add(r.user_id);
+      for (const r of await counting(table, found)) customerIds.add(r.user_id);
       if (found.length < CHECK_ROWS) return;
       const unseen = ids.filter(id => !customerIds.has(id));
       // One row is enough unless Giving rows must be looked past.
-      const one = await Promise.all(unseen.map(async id => counting(await activity(table, [id], hideGiving ? CHECK_ROWS : 1))));
+      const one = await Promise.all(unseen.map(async id => counting(table, await activity(table, [id], hideGiving ? CHECK_ROWS : 1))));
       one.forEach((r, i) => { if (r.length) customerIds.add(unseen[i]); });
     }));
   }
@@ -172,14 +178,16 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   // that page; it is used only to open the record and is never displayed —
   // what is shown is the last 4 digits.
   const countries = await businessNames(db, guests.map(g => g.business_id || ''));
-  const hiddenGuestShops = hideGiving ? await hiddenShopIds(db, guests.map(g => g.business_id)) : null;
+  const [hiddenGuestShops, givingGuests] = hideGiving
+    ? await Promise.all([hiddenShopIds(db, guests.map(g => g.business_id)), givingBookingIds(db, guests.map(g => g.id))])
+    : [null, null];
   const out = new Map<string, Result>();
   for (const p of profiles) {
     const name = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Customer';
     out.set(p.id, { group: 'customers', id: p.id, title: name, detail: [p.email, phoneTail(p.phone)].filter(Boolean).join(' · ') || null });
   }
   for (const g of guests) {
-    if (hiddenGuestShops && (!g.business_id || hiddenGuestShops.has(g.business_id))) continue;
+    if (hiddenGuestShops && (!g.business_id || hiddenGuestShops.has(g.business_id) || givingGuests?.has(g.id))) continue;
     const key = g.user_id || canonicalCustomerPhone(g.guest_phone, countries.get(g.business_id || '')?.country_code) || g.guest_phone || `anon-${g.id}`;
     if (out.has(key)) continue;
     out.set(key, { group: 'customers', id: key, title: g.guest_name || g.guest_email || 'Guest', detail: [g.guest_email, phoneTail(g.guest_phone)].filter(Boolean).join(' · ') || null });
@@ -205,8 +213,12 @@ async function searchRecords(db: Db, q: string, hideGiving: boolean): Promise<Re
   const candidates = [...new Map([
     ...tag(bExact, 'booking'), ...tag(sExact, 'stay'), ...tag(oExact, 'order'), ...prefix,
   ].map(r => [`${r.kind}:${r.id}`, r])).values()];
-  const hiddenShops = hideGiving ? await hiddenShopIds(db, candidates.map(r => r.business_id)) : null;
-  const tagged = (hiddenShops ? candidates.filter(r => !!r.business_id && !hiddenShops.has(r.business_id)) : candidates).slice(0, SEARCH_LIMIT);
+  const [hiddenShops, givingBookings] = hideGiving
+    ? await Promise.all([hiddenShopIds(db, candidates.map(r => r.business_id)), givingBookingIds(db, candidates.filter(r => r.kind === 'booking').map(r => r.id))])
+    : [null, null];
+  const tagged = (hiddenShops
+    ? candidates.filter(r => !!r.business_id && !hiddenShops.has(r.business_id) && !(r.kind === 'booking' && givingBookings?.has(r.id)))
+    : candidates).slice(0, SEARCH_LIMIT);
   const shops = await businessNames(db, tagged.map(r => r.business_id || ''));
   return tagged.map(r => ({
     group: 'records', id: r.id, kind: r.kind, title: r.reference_code || r.id.slice(0, 8),
@@ -246,8 +258,11 @@ async function financePeople(db: Db, q: string): Promise<{ userIds: string[]; bo
   return { userIds: [...new Set(p.flat().map(r => r.id))], bookingIds: [...new Set(g.flat().map(r => r.id))], stayIds: [...new Set(s.flat().map(r => r.id))] };
 }
 
-/** Payments at a known shop that is not Giving: the payment's shop, else its linked booking, stay or order's shop. */
-async function withoutGiving<T extends { business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null }>(db: Db, payments: T[]): Promise<T[]> {
+/**
+ * Payments at a known shop that is not Giving (the payment's shop, else its
+ * linked booking, stay or order's shop), and not a donation at any shop.
+ */
+async function withoutGiving<T extends { id: string; business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null; campaign_id?: string | null }>(db: Db, payments: T[]): Promise<T[]> {
   const links: Array<[string, 'booking_id' | 'order_id' | 'reservation_id']> = [['bookings', 'booking_id'], ['orders', 'order_id'], ['reservations', 'reservation_id']];
   const linked = new Map<string, string | null>();
   for (const [table, key] of links) {
@@ -255,14 +270,14 @@ async function withoutGiving<T extends { business_id: string | null; booking_id?
     if (ids.length) for (const r of await rows<{ id: string; business_id: string | null }>(db.from(table).select('id,business_id').in('id', ids).limit(ids.length))) linked.set(`${key}:${r.id}`, r.business_id);
   }
   const shopOf = (p: T) => p.business_id || links.map(([, key]) => p[key] && linked.get(`${key}:${p[key]}`)).find(Boolean) || null;
-  const hidden = await hiddenShopIds(db, payments.map(shopOf));
-  return payments.filter(p => { const shop = shopOf(p); return !!shop && !hidden.has(shop); });
+  const [hidden, donations] = await Promise.all([hiddenShopIds(db, payments.map(shopOf)), donationPaymentIds(db, payments)]);
+  return payments.filter(p => { const shop = shopOf(p); return !!shop && !hidden.has(shop) && !donations.has(p.id); });
 }
 
 async function searchPayments(db: Db, q: string, records: Result[], finance: boolean, hideGiving: boolean): Promise<Result[]> {
-  type Row = { id: string; amount: number | null; currency: string | null; status: string | null; gateway: string | null; business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null };
+  type Row = { id: string; amount: number | null; currency: string | null; status: string | null; gateway: string | null; business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null; campaign_id?: string | null };
   // Roles that do not see Giving also read the linked record, to find the shop when the payment has none.
-  const fields = hideGiving ? 'id,amount,currency,status,gateway,business_id,booking_id,order_id,reservation_id' : 'id,amount,currency,status,gateway,business_id';
+  const fields = hideGiving ? 'id,amount,currency,status,gateway,business_id,booking_id,order_id,reservation_id,campaign_id' : 'id,amount,currency,status,gateway,business_id';
   const queries: PromiseLike<{ data: unknown; error: unknown }>[] = [
     db.from('payments').select(fields).eq('gateway_reference', q).limit(SEARCH_LIMIT),
   ];

@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
-import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
+import { givingServiceIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BOOKING_FIELDS,
   ADMIN_BUSINESS_LOOKUP_FIELDS,
@@ -24,9 +24,9 @@ import {
  * lists (never `*`), the newest 999 of each kind, and a `truncated` flag
  * instead of a silent server cap. Read only.
  *
- * Bookings and stays at Giving-category shops (donations), or whose shop is
- * unknown, are left out for support and operations, in the list and by id
- * (Owner 2026-12-06; fails closed); admin still gets them. `truncated` still
+ * For support and operations, in the list and by id (Owner 2026-12-06; fails
+ * closed): no booking or stay at a Giving-category shop or an unknown shop,
+ * and no giving booking (a giving service) at any shop. Admin still gets them. `truncated` still
  * describes the rows read.
  */
 
@@ -130,8 +130,14 @@ export async function GET(request: NextRequest) {
       };
     };
 
-    const hidden = seesGiving(admin.role) ? null : await hiddenShopIds(db, all.map(r => r.business_id));
-    const visible = <T extends { business_id: string | null }>(list: T[]) => hidden ? list.filter(r => !!r.business_id && !hidden.has(r.business_id)) : list;
+    const hide = !seesGiving(admin.role);
+    const [hidden, givingServices] = hide
+      ? await Promise.all([hiddenShopIds(db, all.map(r => r.business_id)), givingServiceIds(db, serviceIds)])
+      : [new Set<string>(), new Set<string>()];
+    // A giving booking (its service is a giving service) is a donation at any shop.
+    const visible = <T extends { business_id: string | null; service_id?: unknown }>(list: T[]) => hide
+      ? list.filter(r => !!r.business_id && !hidden.has(r.business_id) && !(typeof r.service_id === 'string' && givingServices.has(r.service_id)))
+      : list;
     return respond({
       data: {
         bookings: visible(bookingRows.map(r => enrich(r, 'booking'))),
