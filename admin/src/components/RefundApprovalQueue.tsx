@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
+import { adminApiGet } from '@/lib/adminApi';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { adminRefusal, APPROVED_STATE_WORDS, btrimSpaces, DECISION_NOT_SAVED, REFUND_STATE_WORDS } from '@/lib/payoutWords';
@@ -50,7 +51,7 @@ function money(amount: number, currency: string | null): string {
  * error of a decision are kept apart: a refresh clears only the read error; a
  * refused decision stays until the admin's next decision or Dismiss.
  */
-export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: boolean; refreshSignal?: number }) {
+export function RefundApprovalQueue({ canDecide, refreshSignal, fromRoute = false }: { canDecide: boolean; refreshSignal?: number; fromRoute?: boolean }) {
   const [rows, setRows] = useState<Waiting[]>([]);
   const [readError, setReadError] = useState('');
   // The last read of the waiting refunds failed: the rows shown are the previous ones.
@@ -70,26 +71,44 @@ export function RefundApprovalQueue({ canDecide, refreshSignal }: { canDecide: b
   async function load() {
     const gen = ++loadGen.current;
     const current = () => gen === loadGen.current;
-    const { data: refunds, error: refundsError } = await adminDb.from('refunds')
-      .select('id, amount, business_id, payment_id, created_at')
-      .eq('status', 'awaiting_approval').order('created_at', { ascending: true });
-    if (!current()) return;
-    if (refundsError || !Array.isArray(refunds)) {
-      // Keep the rows (and an open decline field with its reason); no decision until a read succeeds.
-      setReadError(UNREAD); setStale(true); return;
+    let refunds: Array<{ id: string; amount: number; business_id: string; payment_id: string; created_at: string }>;
+    let names: Map<string, string>;
+    let currencies: Map<string, string>;
+    let partReadFailed = false;
+    if (fromRoute) {
+      // Finance (view only, F28): the read-only route; the browser's table reads are admin-only.
+      const res = await adminApiGet('/api/admin/payments?queue=waiting').catch(() => null);
+      const body = res && res.ok ? await res.json().catch(() => null) : null;
+      if (!current()) return;
+      if (!Array.isArray(body?.data)) { setReadError(UNREAD); setStale(true); return; }
+      const data = body.data as Array<{ id: string; amount: number; business_id: string; payment_id: string; created_at: string; shop: string; currency: string | null }>;
+      refunds = data;
+      names = new Map(data.map(r => [r.business_id, r.shop]));
+      currencies = new Map(data.filter(r => r.currency).map(r => [r.payment_id, r.currency as string]));
+    } else {
+      const { data, error: refundsError } = await adminDb.from('refunds')
+        .select('id, amount, business_id, payment_id, created_at')
+        .eq('status', 'awaiting_approval').order('created_at', { ascending: true });
+      if (!current()) return;
+      if (refundsError || !Array.isArray(data)) {
+        // Keep the rows (and an open decline field with its reason); no decision until a read succeeds.
+        setReadError(UNREAD); setStale(true); return;
+      }
+      refunds = data;
+      if (refunds.length === 0) { setRows([]); setReadError(''); setStale(false); return; }
+      const shopIds = [...new Set(refunds.map(r => r.business_id as string))];
+      const paymentIds = [...new Set(refunds.map(r => r.payment_id as string))];
+      const [{ data: shops, error: shopsError }, { data: payments, error: paymentsError }] = await Promise.all([
+        adminDb.from('businesses').select('id, name').in('id', shopIds),
+        adminDb.from('payments').select('id, currency').in('id', paymentIds),
+      ]);
+      if (!current()) return;
+      // A failed read is said, not filled with a default (no assumed currency).
+      partReadFailed = !!(shopsError || paymentsError);
+      names = new Map((shops || []).map((b: { id: string; name: string }) => [b.id, b.name]));
+      currencies = new Map((payments || []).map((p: { id: string; currency: string }) => [p.id, p.currency]));
     }
     if (refunds.length === 0) { setRows([]); setReadError(''); setStale(false); return; }
-    const shopIds = [...new Set(refunds.map(r => r.business_id as string))];
-    const paymentIds = [...new Set(refunds.map(r => r.payment_id as string))];
-    const [{ data: shops, error: shopsError }, { data: payments, error: paymentsError }] = await Promise.all([
-      adminDb.from('businesses').select('id, name').in('id', shopIds),
-      adminDb.from('payments').select('id, currency').in('id', paymentIds),
-    ]);
-    if (!current()) return;
-    // A failed read is said, not filled with a default (no assumed currency).
-    const partReadFailed = !!(shopsError || paymentsError);
-    const names = new Map((shops || []).map((b: { id: string; name: string }) => [b.id, b.name]));
-    const currencies = new Map((payments || []).map((p: { id: string; currency: string }) => [p.id, p.currency]));
 
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData?.session?.access_token;

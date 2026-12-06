@@ -27,6 +27,14 @@ const FIELD_LISTS: Array<[table: string, label: string, list: string]> = [
   ['businesses', 'accounts rows', F.ADMIN_ACCOUNT_FIELDS],
   ['payments', 'account totals', F.ADMIN_ACCOUNT_PAYMENT_TOTAL_FIELDS],
   ['platform_fees', 'account fee totals', F.ADMIN_ACCOUNT_FEE_TOTAL_FIELDS],
+  ['payments', 'payments list', F.ADMIN_PAYMENT_LIST_FIELDS],
+  ['payments', 'payment detail', F.ADMIN_PAYMENT_DETAIL_FIELDS],
+  ['bookings', 'payment link: booking', F.ADMIN_PAYMENT_LINK_BOOKING_FIELDS],
+  ['reservations', 'payment link: stay', F.ADMIN_PAYMENT_LINK_STAY_FIELDS],
+  ['orders', 'payment link: order', F.ADMIN_PAYMENT_LINK_ORDER_FIELDS],
+  ['profiles', 'payment customer', F.ADMIN_PAYMENT_CUSTOMER_FIELDS],
+  ['refund_requests', 'refund requests (finance view)', F.ADMIN_REFUND_REQUEST_FIELDS],
+  ['refunds', 'refunds waiting for approval', F.ADMIN_WAITING_REFUND_FIELDS],
 ];
 
 suite('admin staff read service — fixed field lists exist (final schema)', () => {

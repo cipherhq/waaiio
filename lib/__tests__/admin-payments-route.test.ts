@@ -1,0 +1,227 @@
+/**
+ * Admin redesign step 6, PR-5a (F28, S12c; Owner Q1 "Name+email+phone; finance
+ * no phone"): GET /api/admin/payments — read-only Payments for every staff role.
+ *
+ * Real handler through the real requirePlatformAdmin (Supabase mocked at its
+ * boundary): role matrix, fixed fields (never metadata, fee_basis,
+ * tax_allocation), the linked customer per role (finance: no phone), the
+ * refund queues for admin and finance only (finance: no customer phone),
+ * paging, input checks, generic errors, no writes and no payout figures.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import { readFileSync } from 'node:fs';
+
+const f = vi.hoisted(() => ({
+  role: 'admin', aal: 'aal2', valid: true, fail: '' as string,
+  selects: [] as Array<{ table: string; columns: string }>,
+  writes: [] as string[],
+  tables: {} as Record<string, any[]>,
+  authClient: vi.fn(),
+}));
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: f.authClient }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }) }));
+vi.mock('@/lib/logger', () => ({ logger: { withContext: () => ({ error: () => {}, warn: () => {}, info: () => {} }) } }));
+
+import { GET, OPTIONS } from '@/app/api/admin/payments/route';
+import { ADMIN_PAYMENT_DETAIL_FIELDS, ADMIN_PAYMENT_LIST_FIELDS, ADMIN_REFUND_REQUEST_FIELDS } from '@/lib/admin-staff-read-fields';
+
+const P1 = '11111111-1111-4111-8111-111111111111';
+const P2 = '22222222-2222-4222-8222-222222222222';
+const P3 = '33333333-3333-4333-8333-333333333333';
+const ORIGIN = 'https://admin-staging.waaiio.com';
+
+function makeQuery(table: string) {
+  const q: any = { cols: '', conds: [] as Array<(r: any) => boolean>, offset: 0, end: Infinity, max: 1000 };
+  q.select = (columns: string) => { f.selects.push({ table, columns }); q.cols = columns; return q; };
+  q.eq = (k: string, v: unknown) => { q.conds.push((r: any) => r[k] === v); return q; };
+  q.in = (k: string, v: unknown[]) => { q.conds.push((r: any) => v.includes(r[k])); return q; };
+  q.is = (k: string, v: unknown) => { q.conds.push((r: any) => (r[k] ?? null) === v); return q; };
+  q.order = () => q;
+  q.limit = (n: number) => { q.max = Math.min(n, 1000); return q; };
+  q.range = (a: number, b: number) => { q.offset = a; q.end = b; return q; };
+  for (const w of ['insert', 'update', 'upsert', 'delete', 'rpc']) q[w] = () => { f.writes.push(`${table}.${w}`); return q; };
+  q.then = (resolve: any) => {
+    const rows = (f.tables[table] || []).filter((r: any) => q.conds.every((c: any) => c(r)));
+    const picked = rows.slice(q.offset, Math.min(q.end + 1, q.offset + q.max, rows.length))
+      .map((r: any) => Object.fromEntries(q.cols.split(',').map((c: string) => [c, r[c]])));
+    return Promise.resolve({ data: picked, error: f.fail === table ? { message: 'internal secret detail' } : null }).then(resolve);
+  };
+  return q;
+}
+
+const pay = (id: string, over: Record<string, unknown>) => ({
+  id, business_id: 'biz', booking_id: null, order_id: null, reservation_id: null, user_id: null, amount: 100, refund_amount: 0,
+  currency: 'GBP', gateway: 'stripe', gateway_reference: `pi_${id.slice(0, 4)}ABCDEFGHIJKLMNOP`, status: 'success', payment_method: 'card',
+  created_at: '2026-11-01T00:00:00Z', refunded_at: null, paid_at: '2026-11-01T00:00:00Z',
+  // never returned:
+  metadata: { customer_phone: '+447000000999', secret: 'meta' }, fee_basis: { payment_routing: 'platform' }, tax_allocation: { v: 1 },
+  ...over,
+});
+
+beforeEach(() => {
+  f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = [];
+  f.tables = {
+    payments: [
+      pay(P1, { booking_id: 'bk1' }),
+      pay(P2, { user_id: 'u1', order_id: 'or1', business_id: null }),
+      pay(P3, { reservation_id: 'st1' }),
+    ],
+    bookings: [{ id: 'bk1', business_id: 'biz', reference_code: 'WA-BK-1', user_id: null, guest_name: 'Guest One', guest_email: 'guest@example.invalid', guest_phone: '+447000000111' }],
+    orders: [{ id: 'or1', business_id: 'biz', reference_code: 'WA-OR-1', user_id: 'u1' }],
+    reservations: [{ id: 'st1', business_id: 'biz', reference_code: 'WA-RS-1', user_id: null, guest_name: 'Stay Guest', guest_email: 'stay@example.invalid', guest_phone: '+447000000333' }],
+    profiles: [{ id: 'u1', first_name: 'Ada', last_name: 'Obi', email: 'ada@example.invalid', phone: '+447000000222' }],
+    businesses: [{ id: 'biz', name: 'Ayodeji', category: 'salon', country_code: 'GB' }],
+    refund_requests: [
+      { id: 'rr1', payment_id: P1, business_id: 'biz', customer_name: 'Guest One', customer_phone: '+447000000111', amount: 50, reason: 'late', status: 'pending', created_at: '2026-11-02T00:00:00Z' },
+      { id: 'rr2', payment_id: P1, business_id: 'biz', customer_name: 'Old', customer_phone: '+447000000444', amount: 10, reason: 'x', status: 'rejected', created_at: '2026-11-01T00:00:00Z' },
+    ],
+    refunds: [
+      { id: 'rf1', amount: 30, business_id: 'biz', payment_id: P2, created_at: '2026-11-03T00:00:00Z', status: 'awaiting_approval' },
+      { id: 'rf2', amount: 99, business_id: 'biz', payment_id: P2, created_at: '2026-11-03T00:00:00Z', status: 'success' },
+    ],
+  };
+  f.authClient.mockReset().mockReturnValue({
+    from: (t: string) => makeQuery(t),
+    auth: {
+      getClaims: async () => ({ data: f.valid ? { claims: { sub: 'actor', session_id: 'session', aal: f.aal } } : null }),
+      getUser: async () => ({ data: { user: { id: 'actor', email: 'staff@example.invalid', app_metadata: { role: f.role } } } }),
+    },
+    rpc: () => ({ maybeSingle: async () => ({ data: { session_exists: true }, error: null }) }),
+  });
+});
+
+const req = (query = '', auth = true) => new NextRequest(`https://staging.waaiio.com/api/admin/payments${query}`, {
+  headers: { Origin: ORIGIN, ...(auth ? { Authorization: 'Bearer test' } : {}) },
+});
+const AUTH_TABLES = ['admin_audit_logs', 'admin_sessions'];
+const reads = () => f.selects.filter(s => !AUTH_TABLES.includes(s.table));
+const get = async (query = '') => (await GET(req(query))).json();
+const NEVER = ['metadata', 'fee_basis', 'tax_allocation', 'user_id', 'secret', '+447000000999'];
+
+describe('access', () => {
+  for (const role of ['admin', 'support', 'finance', 'operations']) it(`${role} (aal2) reads the list and one payment`, async () => {
+    f.role = role;
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect((await res.json()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+    expect((await GET(req(`?id=${P1}`))).status).toBe(200);
+  });
+
+  it('refuses a non-staff role, aal1, invalid and absent sessions before reading', async () => {
+    f.role = 'customer'; expect((await GET(req())).status).toBe(403);
+    f.role = 'admin'; f.aal = 'aal1'; expect((await GET(req())).status).toBe(403);
+    f.aal = 'aal2'; f.valid = false; expect((await GET(req())).status).toBe(403);
+    f.valid = true; expect((await GET(req('', false))).status).toBe(403);
+    expect(reads()).toHaveLength(0);
+  });
+
+  for (const role of ['support', 'operations']) it(`${role} cannot read the refund-approval queue`, async () => {
+    f.role = role;
+    expect((await GET(req('?queue=waiting'))).status).toBe(403);
+    expect(reads()).toHaveLength(0);
+  });
+
+  it('preflight allows only GET', async () => {
+    const res = await OPTIONS(req());
+    expect(res.status).toBe(204);
+    expect(res.headers.get('access-control-allow-methods')).toBe('GET, OPTIONS');
+  });
+});
+
+describe('fields', () => {
+  for (const role of ['admin', 'support', 'finance', 'operations']) it(`${role}: never metadata, fee_basis, tax_allocation or the account id`, async () => {
+    f.role = role;
+    const text = JSON.stringify([await get(), await get(`?id=${P1}`), await get(`?id=${P2}`)]);
+    for (const hidden of NEVER) expect(text).not.toContain(hidden);
+  });
+
+  it('list rows: fixed fields plus shop and the linked reference', async () => {
+    const { data } = await get();
+    expect(Object.keys(data[0]).sort()).toEqual([...ADMIN_PAYMENT_LIST_FIELDS.split(',').filter(c => c !== 'user_id'), 'business_name', 'business_category', 'ref'].sort());
+    expect(data.map((p: any) => p.ref)).toEqual(['WA-BK-1', 'WA-OR-1', 'WA-RS-1']);
+    // a payment without its own shop takes the linked record's shop
+    expect(data[1]).toMatchObject({ business_id: 'biz', business_name: 'Ayodeji' });
+  });
+
+  it('reads only fixed columns: payments with the list/detail lists, never *', async () => {
+    await get(); await get(`?id=${P1}`);
+    for (const r of reads()) expect(r.columns).not.toContain('*');
+    const paymentCols = reads().filter(r => r.table === 'payments').map(r => r.columns);
+    for (const c of paymentCols) expect([ADMIN_PAYMENT_LIST_FIELDS, ADMIN_PAYMENT_DETAIL_FIELDS, 'id,currency']).toContain(c);
+    expect(f.writes).toEqual([]);
+  });
+
+  it('the route never calls payout figures, RPCs or writes, and never selects metadata', () => {
+    const src = readFileSync('app/api/admin/payments/route.ts', 'utf8');
+    for (const banned of ['payouts/figures', 'payout_figures', '.rpc(', '.insert(', '.update(', '.upsert(', '.delete(', "select('*')"]) expect(src).not.toContain(banned);
+    const fields = readFileSync('lib/admin-staff-read-fields.ts', 'utf8');
+    const payLists = fields.slice(fields.indexOf('ADMIN_PAYMENT_LIST_FIELDS'), fields.indexOf('ADMIN_WAITING_REFUND_FIELDS'));
+    for (const banned of ['metadata', 'fee_basis', 'tax_allocation', 'customer_phone']) expect(payLists).not.toContain(banned);
+  });
+});
+
+describe('the customer on one payment (Owner Q1)', () => {
+  for (const role of ['admin', 'support', 'operations']) it(`${role}: name, email and phone, from the profile, the booking guest or the stay guest`, async () => {
+    f.role = role;
+    expect((await get(`?id=${P1}`)).data.customer).toEqual({ name: 'Guest One', email: 'guest@example.invalid', phone: '+447000000111' });
+    expect((await get(`?id=${P2}`)).data.customer).toEqual({ name: 'Ada Obi', email: 'ada@example.invalid', phone: '+447000000222' });
+    expect((await get(`?id=${P3}`)).data.customer).toEqual({ name: 'Stay Guest', email: 'stay@example.invalid', phone: '+447000000333' });
+  });
+
+  it('finance: name and email only, never a phone', async () => {
+    f.role = 'finance';
+    for (const id of [P1, P2, P3]) {
+      const body = await get(`?id=${id}`);
+      expect(Object.keys(body.data.customer).sort()).toEqual(['email', 'name']);
+      expect(JSON.stringify(body)).not.toMatch(/\+4470000001|\+4470000002|\+4470000003/);
+    }
+  });
+});
+
+describe('refund queues (admin and finance; finance views)', () => {
+  it('finance: pending customer requests come with the list, without the customer phone', async () => {
+    f.role = 'finance';
+    const body = await get();
+    expect(body.refundRequests.map((r: any) => r.id)).toEqual(['rr1']);
+    expect(Object.keys(body.refundRequests[0]).sort()).toEqual([...ADMIN_REFUND_REQUEST_FIELDS.split(','), 'currency'].sort());
+    expect(body.refundRequests[0].currency).toBe('GBP');
+    expect(JSON.stringify(body)).not.toContain('+447000000111');
+  });
+
+  for (const role of ['admin', 'support', 'operations']) it(`${role}: no refund requests in the list response`, async () => {
+    f.role = role;
+    expect((await get()).refundRequests).toBeUndefined();
+  });
+
+  for (const role of ['admin', 'finance']) it(`${role}: the waiting queue lists refunds waiting for approval with shop and currency`, async () => {
+    f.role = role;
+    expect((await get('?queue=waiting')).data).toEqual([{ id: 'rf1', amount: 30, business_id: 'biz', payment_id: P2, created_at: '2026-11-03T00:00:00Z', shop: 'Ayodeji', currency: 'GBP' }]);
+  });
+});
+
+describe('input, paging and errors', () => {
+  it.each([['bad id', '?id=nope'], ['bad offset', '?offset=-1'], ['bad queue', '?queue=all']])('rejects %s with 400 before reading', async (_n, q) => {
+    expect((await GET(req(q))).status).toBe(400);
+    expect(reads()).toHaveLength(0);
+  });
+
+  it('unknown id is 404', async () => {
+    expect((await GET(req('?id=99999999-9999-4999-8999-999999999999'))).status).toBe(404);
+  });
+
+  it('newest 999 with a truncated flag', async () => {
+    f.tables.payments = Array.from({ length: 1200 }, (_, i) => pay(`${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`, {}));
+    const body = await get();
+    expect(body.data).toHaveLength(999);
+    expect(body.truncated).toBe(true);
+  });
+
+  for (const table of ['payments', 'businesses', 'refund_requests']) it(`a failed ${table} read is a generic 503`, async () => {
+    f.role = 'finance'; f.fail = table;
+    const res = await GET(req());
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(await res.json())).not.toContain('internal secret');
+  });
+});
