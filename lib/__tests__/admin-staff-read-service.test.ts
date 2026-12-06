@@ -53,7 +53,7 @@ function makeQuery(table: string) {
     const picked = rows.slice(q.offset, Math.min(q.end + 1, q.offset + q.max, rows.length)).map((r: any) => {
       if (q.cols === '*') return r;
       const out: any = {};
-      for (const c of q.cols.split(',')) out[c] = r[c];
+      for (const c of q.cols.split(',').map((x: string) => x.trim())) out[c] = r[c];
       return out;
     });
     return Promise.resolve({ data: picked, error: f.fail === table ? { message: 'internal secret detail' } : null }).then(resolve);
@@ -390,7 +390,9 @@ describe('S12 routes are read only (source check)', () => {
   for (const file of ['app/api/admin/paid-summaries/route.ts', 'app/api/admin/bookings/route.ts', 'lib/admin-paid-summary.ts', 'lib/admin-staff-read-fields.ts']) it(`${file} has no writes, RPCs or select('*')`, () => {
     const src = readFileSync(file, 'utf8');
     for (const banned of ['.rpc(', '.insert(', '.update(', '.upsert(', '.delete(', "select('*')", 'select("*")']) expect(src).not.toContain(banned);
-    expect(src).not.toMatch(/\.from\((?!table\)|'(payments|package_redemptions|bookings|reservations|countries)'\))/);
+    // `.from(kind)`: paid-summaries reads a record's shop, and `kind` is only ever
+    // bookings, reservations or orders (parseBody's BODY_KEYS).
+    expect(src).not.toMatch(/\.from\((?!table\)|kind\)|'(payments|package_redemptions|bookings|reservations|countries)'\))/);
   });
 });
 
@@ -411,5 +413,138 @@ describe('O3: Customers page data (GET /api/admin/customers)', () => {
     f.role = 'operations'; f.aal = 'aal1';
     expect((await customersGET(customersReq())).status).toBe(403);
     expect(f.selects).toHaveLength(0);
+  });
+});
+
+describe('Giving (Owner 2026-12-06): support and operations get no donations; admin unchanged', () => {
+  const GB1 = '77777777-7777-4777-8777-777777777777';
+  const GS1 = '88888888-8888-4888-8888-888888888888';
+  const customersReq = () => new NextRequest('https://staging.waaiio.com/api/admin/customers', { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } });
+  const oneReq = (id: string, kind: string) => new NextRequest(`https://staging.waaiio.com/api/admin/bookings?id=${id}&kind=${kind}`, { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } });
+  const DONOR = /Donor Dee|donor@example|\+447000000555|u-donor|Grace Chapel/;
+  beforeEach(() => {
+    f.tables.businesses.push({ id: 'biz-church', name: 'Grace Chapel', category: 'church', country_code: 'GB' });
+    f.tables.bookings.push({ id: GB1, business_id: 'biz-church', user_id: 'u-donor', service_id: null, status: 'confirmed', flow_type: 'payment', total_amount: 50, deposit_amount: 0, guest_name: 'Donor Dee', guest_phone: '+447000000555', guest_email: 'donor@example.invalid', reference_code: 'WA-BK-G1', created_at: '2026-11-17T00:00:00Z' });
+    f.tables.reservations.push({ id: GS1, business_id: 'biz-church', user_id: null, status: 'confirmed', guest_name: 'Donor Dee', guest_phone: '+447000000555', reference_code: 'WA-RS-G1', created_at: '2026-11-17T00:00:00Z' });
+    // A donation with no shop of its own: its shop comes from the booking.
+    f.tables.payments.push(pay('p-give', { booking_id: GB1 }, 50, 'success', { business_id: null, user_id: 'u-donor' }));
+    f.tables.profiles.push({ id: 'u-donor', first_name: 'Donor', last_name: 'Dee', email: 'donor@example.invalid', phone: '+447000000555', role: 'customer' });
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: Bookings has no Giving booking or stay, in the list or by id`, async () => {
+    f.role = role;
+    const body = await (await bookingsGET(bookingsReq())).json();
+    expect(body.data.bookings.map((r: any) => r.id)).toEqual([B1]);
+    expect(body.data.stays.map((r: any) => r.id)).toEqual([S1]);
+    expect(JSON.stringify(body)).not.toMatch(DONOR);
+    expect((await (await bookingsGET(oneReq(GB1, 'booking'))).json()).data.bookings).toEqual([]);
+    expect((await (await bookingsGET(oneReq(GS1, 'stay'))).json()).data.stays).toEqual([]);
+  });
+
+  it('admin: Bookings still has the Giving booking and stay', async () => {
+    const body = await (await bookingsGET(bookingsReq())).json();
+    expect(body.data.bookings.map((r: any) => r.id).sort()).toEqual([B1, GB1].sort());
+    expect(body.data.stays.map((r: any) => r.id).sort()).toEqual([S1, GS1].sort());
+    expect((await (await bookingsGET(oneReq(GB1, 'booking'))).json()).data.bookings[0].guest_name).toBe('Donor Dee');
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: Customers has no Giving booking, payment, shop or donor`, async () => {
+    f.role = role;
+    const res = await customersGET(customersReq());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.bookings.map((b: any) => b.id)).toEqual([B1]);
+    expect(body.payments.some((p: any) => p.booking_id === GB1)).toBe(false);
+    expect(body.profiles.map((p: any) => p.id)).toEqual(['u1']);
+    expect(body.businesses.map((b: any) => b.id)).not.toContain('biz-church');
+    expect(JSON.stringify(body)).not.toMatch(DONOR);
+  });
+
+  it('admin: Customers still has the donor, unchanged in shape (no category key)', async () => {
+    const body = await (await customersGET(customersReq())).json();
+    expect(body.bookings.map((b: any) => b.id)).toContain(GB1);
+    expect(body.profiles.map((p: any) => p.id)).toContain('u-donor');
+    expect(body.businesses.find((b: any) => b.id === 'biz-church')).toEqual({ id: 'biz-church', name: 'Grace Chapel', country_code: 'GB' });
+  });
+
+  it('Customers checks every shop, past the 1,000-row server cap', async () => {
+    f.role = 'support';
+    // 1,000 payments at 1,000 other shops come first, so one shop read would stop before the church.
+    for (let i = 999; i >= 0; i--) {
+      f.tables.businesses.unshift({ id: `f-${i}`, name: `Shop ${i}`, category: 'salon', country_code: 'GB' });
+      f.tables.payments.unshift(pay(`p-f-${i}`, {}, 1, 'success', { business_id: `f-${i}` }));
+    }
+    const body = await (await customersGET(customersReq())).json();
+    expect(body.bookings.map((b: any) => b.id)).toEqual([B1]);
+    expect(JSON.stringify(body)).not.toMatch(DONOR);
+    // The Giving check reads all 1,002 shops, 100 at a time: 11 reads.
+    expect(f.selects.filter(x => x.table === 'businesses' && x.columns === 'id,category')).toHaveLength(11);
+  });
+
+  it('Bookings and Paid leave out a record whose shop cannot be found (fails closed)', async () => {
+    f.role = 'operations';
+    f.tables.bookings.push({ ...f.tables.bookings[0], id: '99999999-9999-4999-8999-999999999999', business_id: 'gone', reference_code: 'WA-BK-X' });
+    expect((await (await bookingsGET(bookingsReq())).json()).data.bookings.map((r: any) => r.id)).toEqual([B1]);
+    expect(Object.keys((await (await paidPOST(paidReq({ bookingIds: ['99999999-9999-4999-8999-999999999999'] }))).json()).data.bookings)).toEqual([]);
+  });
+
+  it('a failed shop read is an error for support, never a list that may hold donations', async () => {
+    f.role = 'support'; f.fail = 'businesses';
+    expect((await customersGET(customersReq())).status).toBe(500);
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: no Paid figures for a Giving booking or stay`, async () => {
+    f.role = role;
+    const body = await (await paidPOST(paidReq({ bookingIds: [B1, GB1], reservationIds: [S1, GS1] }))).json();
+    expect(Object.keys(body.data.bookings)).toEqual([B1]);
+    expect(Object.keys(body.data.reservations)).toEqual([S1]);
+  });
+
+  it('admin: Paid figures for the Giving booking are unchanged', async () => {
+    const body = await (await paidPOST(paidReq({ bookingIds: [B1, GB1] }))).json();
+    expect(body.data.bookings[GB1].net_paid).toEqual({ GBP: 50 });
+  });
+
+  it('a failed record read is 503 for support, never figures that may be donations', async () => {
+    f.role = 'support'; f.fail = 'reservations';
+    expect((await paidPOST(paidReq({ reservationIds: [GS1] }))).status).toBe(503);
+  });
+});
+
+describe('Donations at an ordinary shop (Owner 2026-12-06: "Also block those")', () => {
+  const GB2 = '99999999-9999-4999-8999-999999999990';
+  const customersReq = () => new NextRequest('https://staging.waaiio.com/api/admin/customers', { headers: { Origin: ORIGIN, Authorization: 'Bearer test' } });
+  const TITHE = /Tither Tee|tither@example|\+447000000777|u-tither|camp-1/;
+  beforeEach(() => {
+    // The salon (biz-gb) also has a giving service and a crowdfunding campaign.
+    f.tables.services.push({ id: 'svc-give', name: 'Tithe', service_type: 'giving' });
+    f.tables.bookings.push({ id: GB2, business_id: 'biz-gb', user_id: 'u-tither', service_id: 'svc-give', status: 'confirmed', flow_type: 'payment', total_amount: 20, deposit_amount: 0, guest_name: 'Tither Tee', guest_phone: '+447000000777', guest_email: 'tither@example.invalid', reference_code: 'WA-BK-T1', created_at: '2026-11-18T00:00:00Z' });
+    f.tables.payments.push(
+      pay('p-tithe', { booking_id: GB2 }, 20, 'success', { business_id: 'biz-gb', user_id: 'u-tither' }),
+      pay('p-camp', {}, 15, 'success', { business_id: 'biz-gb', campaign_id: 'camp-1', user_id: 'u-tither' }),
+    );
+    f.tables.profiles.push({ id: 'u-tither', first_name: 'Tither', last_name: 'Tee', email: 'tither@example.invalid', phone: '+447000000777', role: 'customer' });
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: the salon's normal bookings, customers and Paid stay; its donations go`, async () => {
+    f.role = role;
+    const bookings = await (await bookingsGET(bookingsReq())).json();
+    expect(bookings.data.bookings.map((r: any) => r.id)).toEqual([B1]);
+    const customers = await (await customersGET(customersReq())).json();
+    expect(customers.bookings.map((b: any) => b.id)).toEqual([B1]);
+    expect(customers.profiles.map((p: any) => p.id)).toEqual(['u1']);
+    expect(JSON.stringify(customers)).not.toMatch(TITHE);
+    expect(JSON.stringify(customers)).not.toMatch(/campaign_id/);
+    const paid = await (await paidPOST(paidReq({ bookingIds: [B1, GB2] }))).json();
+    expect(Object.keys(paid.data.bookings)).toEqual([B1]);
+  });
+
+  it('admin: unchanged, the donations are there and no campaign link is returned', async () => {
+    const bookings = await (await bookingsGET(bookingsReq())).json();
+    expect(bookings.data.bookings.map((r: any) => r.id).sort()).toEqual([B1, GB2].sort());
+    const customers = await (await customersGET(customersReq())).json();
+    expect(customers.profiles.map((p: any) => p.id)).toContain('u-tither');
+    expect(JSON.stringify(customers)).not.toMatch(/campaign_id/);
+    expect((await (await paidPOST(paidReq({ bookingIds: [GB2] }))).json()).data.bookings[GB2].net_paid).toEqual({ GBP: 20 });
   });
 });

@@ -139,7 +139,7 @@ describe('fields', () => {
 
   it('list rows: fixed fields plus shop and the linked reference', async () => {
     const { data } = await get();
-    expect(Object.keys(data[0]).sort()).toEqual([...ADMIN_PAYMENT_LIST_FIELDS.split(',').filter(c => c !== 'user_id'), 'business_name', 'business_category', 'ref'].sort());
+    expect(Object.keys(data[0]).sort()).toEqual([...ADMIN_PAYMENT_LIST_FIELDS.split(',').filter(c => c !== 'user_id' && c !== 'campaign_id'), 'business_name', 'business_category', 'ref'].sort());
     expect(data.map((p: any) => p.ref)).toEqual(['WA-BK-1', 'WA-OR-1', 'WA-RS-1']);
     // a payment without its own shop takes the linked record's shop
     expect(data[1]).toMatchObject({ business_id: 'biz', business_name: 'Ayodeji' });
@@ -223,5 +223,80 @@ describe('input, paging and errors', () => {
     const res = await GET(req());
     expect(res.status).toBe(503);
     expect(JSON.stringify(await res.json())).not.toContain('internal secret');
+  });
+});
+
+describe('Giving (Owner 2026-12-06: support and operations get no donations; admin and finance unchanged)', () => {
+  const G1 = '55555555-5555-4555-8555-555555555555';
+  const G2 = '66666666-6666-4666-8666-666666666666';
+  beforeEach(() => {
+    f.tables.businesses.push({ id: 'church', name: 'Grace Chapel', category: 'church', country_code: 'GB' });
+    f.tables.bookings.push({ id: 'gbk', business_id: 'church', reference_code: 'WA-BK-G', user_id: null, guest_name: 'Donor Dee', guest_email: 'donor@example.invalid', guest_phone: '+447000000555' });
+    // One donation carries its shop; one has none and is found through its booking.
+    f.tables.payments.push(pay(G1, { business_id: 'church' }), pay(G2, { business_id: null, booking_id: 'gbk' }));
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: no Giving payments in the list, and a donation by id is not found`, async () => {
+    f.role = role;
+    const body = await get();
+    expect(body.data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+    expect(JSON.stringify(body)).not.toMatch(/Grace Chapel|church/);
+    for (const id of [G1, G2]) {
+      const res = await GET(req(`?id=${id}`));
+      expect(res.status).toBe(404);
+      expect(JSON.stringify(await res.json())).not.toMatch(/Donor Dee|donor@example|\+447000000555/);
+    }
+  });
+
+  it('a payment whose shop cannot be found is left out for support (fails closed), kept for admin and finance', async () => {
+    const PX = '99999999-9999-4999-8999-999999999999';
+    f.tables.payments.push(pay(PX, { business_id: null }), pay('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', { business_id: 'gone' }));
+    for (const role of ['support', 'operations']) {
+      f.role = role;
+      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+      expect((await GET(req(`?id=${PX}`))).status).toBe(404);
+    }
+    for (const role of ['admin', 'finance']) {
+      f.role = role;
+      expect((await get()).data.map((p: any) => p.id)).toContain(PX);
+    }
+  });
+
+  it('at an ordinary shop, donations are left out for support and operations, and its normal payments stay', async () => {
+    const PC = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const PG = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    // A salon with crowdfunding and a giving service: a campaign payment, and a payment for a giving booking.
+    f.tables.services = [{ id: 'svc-give', service_type: 'giving' }, { id: 'svc-cut', service_type: 'booking' }];
+    f.tables.bookings.push({ id: 'bk-give', business_id: 'biz', service_id: 'svc-give', reference_code: 'WA-BK-T', user_id: null, guest_name: 'Tither Tee', guest_email: 'tither@example.invalid', guest_phone: '+447000000777' });
+    f.tables.bookings[0].service_id = 'svc-cut';
+    f.tables.payments.push(pay(PC, { campaign_id: 'camp1' }), pay(PG, { booking_id: 'bk-give' }));
+    for (const role of ['support', 'operations']) {
+      f.role = role;
+      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+      for (const id of [PC, PG]) expect((await GET(req(`?id=${id}`))).status).toBe(404);
+    }
+    for (const role of ['admin', 'finance']) {
+      f.role = role;
+      const ids = (await get()).data.map((p: any) => p.id);
+      expect(ids).toEqual(expect.arrayContaining([P1, P2, P3, PC, PG]));
+      expect(JSON.stringify(await get())).not.toMatch(/campaign_id/);
+    }
+  });
+
+  for (const role of ['admin', 'finance']) it(`${role}: still gets Giving payments, in the list and by id`, async () => {
+    f.role = role;
+    expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3, G1, G2]);
+    const one = await get(`?id=${G2}`);
+    expect(one.data.business_category).toBe('church');
+    expect(one.data.customer.name).toBe('Donor Dee');
+  });
+});
+
+describe('Refunded At for staff (Codex P2 on #1271)', () => {
+  for (const role of ['support', 'finance', 'operations']) it(`${role}: the list carries refunded_at`, async () => {
+    f.role = role;
+    f.tables.payments[0].refunded_at = '2026-11-05T10:00:00Z';
+    const row = (await get()).data.find((p: any) => p.id === P1);
+    expect(row.refunded_at).toBe('2026-11-05T10:00:00Z');
   });
 });

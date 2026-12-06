@@ -13,6 +13,7 @@ import {
   type PaidEntityKind,
   type PaidSummaryPaymentRow,
 } from '@/lib/admin-paid-summary';
+import { givingBookingIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 
 /**
  * POST /api/admin/paid-summaries — read-only "Paid" figures for the admin panel
@@ -24,6 +25,11 @@ import {
  * Roles: the roles that can open the pages showing Paid (Bookings, Orders,
  * Customers). Read only: SELECTs on `payments` and, for bookings,
  * `package_redemptions`, each with a fixed field list.
+ *
+ * Support and operations get no figures for records at Giving-category shops
+ * (Owner 2026-12-06): those ids, giving bookings at any shop, and ids whose
+ * shop is unknown are left out of the reply, as on the list routes. Their
+ * shop is read first (`id,business_id`); admin is unchanged.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
@@ -69,6 +75,25 @@ export async function POST(request: NextRequest) {
   try {
     const db = createServiceClient();
     const data: Record<PaidEntityKind, Record<string, unknown>> = { bookings: {}, reservations: {}, orders: {} };
+    if (!seesGiving(admin.role)) {
+      for (const kind of Object.keys(ids) as PaidEntityKind[]) {
+        if (ids[kind].length === 0) continue;
+        const shopOf = new Map<string, string | null>();
+        for (const part of chunk(ids[kind])) {
+          const result = await db.from(kind).select('id,business_id').in('id', part);
+          if (result.error || !result.data) throw new Error('Record read failed');
+          for (const r of result.data as unknown as Array<{ id: string; business_id: string | null }>) shopOf.set(r.id, r.business_id);
+        }
+        // Kept only at a known shop that is not Giving (fails closed).
+        const hidden = await hiddenShopIds(db, [...shopOf.values()]);
+        ids[kind] = ids[kind].filter(id => { const shop = shopOf.get(id); return !!shop && !hidden.has(shop); });
+      }
+      // A giving booking (a giving service) is a donation at any shop.
+      if (ids.bookings.length) {
+        const giving = await givingBookingIds(db, ids.bookings);
+        ids.bookings = ids.bookings.filter(id => !giving.has(id));
+      }
+    }
     for (const kind of Object.keys(ids) as PaidEntityKind[]) {
       if (ids[kind].length === 0) continue;
       const column = ENTITY_PAYMENT_COLUMN[kind];

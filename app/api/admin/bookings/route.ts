@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
+import { givingServiceIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BOOKING_FIELDS,
   ADMIN_BUSINESS_LOOKUP_FIELDS,
@@ -22,6 +23,11 @@ import {
  * route serves the same rows to the roles the page allows, with fixed field
  * lists (never `*`), the newest 999 of each kind, and a `truncated` flag
  * instead of a silent server cap. Read only.
+ *
+ * For support and operations, in the list and by id (Owner 2026-12-06; fails
+ * closed): no booking or stay at a Giving-category shop or an unknown shop,
+ * and no giving booking (a giving service) at any shop. Admin still gets them. `truncated` still
+ * describes the rows read.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
@@ -124,10 +130,18 @@ export async function GET(request: NextRequest) {
       };
     };
 
+    const hide = !seesGiving(admin.role);
+    const [hidden, givingServices] = hide
+      ? await Promise.all([hiddenShopIds(db, all.map(r => r.business_id)), givingServiceIds(db, serviceIds)])
+      : [new Set<string>(), new Set<string>()];
+    // A giving booking (its service is a giving service) is a donation at any shop.
+    const visible = <T extends { business_id: string | null; service_id?: unknown }>(list: T[]) => hide
+      ? list.filter(r => !!r.business_id && !hidden.has(r.business_id) && !(typeof r.service_id === 'string' && givingServices.has(r.service_id)))
+      : list;
     return respond({
       data: {
-        bookings: bookingRows.map(r => enrich(r, 'booking')),
-        stays: stayRows.map(r => enrich(r, 'stay')),
+        bookings: visible(bookingRows.map(r => enrich(r, 'booking'))),
+        stays: visible(stayRows.map(r => enrich(r, 'stay'))),
       },
       limit: LIMIT,
       offset,

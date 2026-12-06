@@ -30,8 +30,8 @@ export const ADMIN_ACCOUNT_FEE_TOTAL_FIELDS = 'id,payment_id,fee_total,gateway_f
  * linked profile, booking or stay, with no phone for finance (Owner Q1).
  */
 export const ADMIN_PAYMENT_LIST_FIELDS =
-  'id,business_id,booking_id,order_id,reservation_id,user_id,amount,refund_amount,currency,gateway,gateway_reference,status,payment_method,created_at';
-export const ADMIN_PAYMENT_DETAIL_FIELDS = `${ADMIN_PAYMENT_LIST_FIELDS},refunded_at,paid_at`;
+  'id,business_id,booking_id,order_id,reservation_id,campaign_id,user_id,amount,refund_amount,refunded_at,currency,gateway,gateway_reference,status,payment_method,created_at';
+export const ADMIN_PAYMENT_DETAIL_FIELDS = `${ADMIN_PAYMENT_LIST_FIELDS},paid_at`;
 export const ADMIN_PAYMENT_LINK_BOOKING_FIELDS = 'id,business_id,reference_code,user_id,guest_name,guest_email,guest_phone';
 export const ADMIN_PAYMENT_LINK_STAY_FIELDS = 'id,business_id,reference_code,user_id,guest_name,guest_email,guest_phone';
 export const ADMIN_PAYMENT_LINK_ORDER_FIELDS = 'id,business_id,reference_code,user_id';

@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
+import { donationPaymentIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BUSINESS_LOOKUP_FIELDS,
   ADMIN_PAYMENT_CUSTOMER_FIELDS,
@@ -29,6 +30,11 @@ import {
  * - `?queue=waiting`: refunds waiting for Waaiio's approval, for admin and
  *   finance only (finance views; only a full admin decides, elsewhere).
  *
+ * For support and operations, in the list and by id (Owner 2026-12-06; fails
+ * closed): no payment at a Giving-category shop or an unknown shop, and no
+ * donation at any shop (a campaign payment, or a giving booking's payment).
+ * Admin and finance still get them.
+ *
  * Never returns metadata, fee_basis or tax_allocation, never calls the payout
  * figures function and never writes. Money actions stay on their own
  * admin-only routes.
@@ -42,7 +48,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Db = ReturnType<typeof createServiceClient>;
 type Row = Record<string, unknown>;
-type Payment = Row & { id: string; business_id: string | null; booking_id: string | null; order_id: string | null; reservation_id: string | null; user_id: string | null; gateway_reference: string | null; currency: string | null };
+type Payment = Row & { id: string; business_id: string | null; booking_id: string | null; order_id: string | null; reservation_id: string | null; user_id: string | null; campaign_id?: string | null; gateway_reference: string | null; currency: string | null };
 
 const headers = (request: NextRequest) => ({
   ...adminCorsHeaders(request.headers.get('origin'), 'GET, OPTIONS'),
@@ -84,8 +90,9 @@ async function enrich(db: Db, payments: Payment[]) {
     rows: payments.map(p => {
       const shop = shopOf(p);
       const linked = (p.booking_id && b.get(p.booking_id)) || (p.order_id && o.get(p.order_id)) || (p.reservation_id && s.get(p.reservation_id)) || null;
-      const { user_id: _user, ...rest } = p;
-      void _user;
+      // The account id and campaign link are read only to work things out, never returned.
+      const { user_id: _user, campaign_id: _campaign, ...rest } = p;
+      void _user; void _campaign;
       return {
         ...rest,
         business_id: shop,
@@ -98,11 +105,18 @@ async function enrich(db: Db, payments: Payment[]) {
   };
 }
 
+/** For roles that do not see Giving: the rows at a known shop that is not Giving, and not a donation. */
+async function visibleTo<T extends { id: string; business_id: string | null }>(db: Db, rows: T[], payments: Payment[]): Promise<T[]> {
+  const [hidden, donations] = await Promise.all([hiddenShopIds(db, rows.map(r => r.business_id)), donationPaymentIds(db, payments)]);
+  return rows.filter(r => !!r.business_id && !hidden.has(r.business_id) && !donations.has(r.id));
+}
+
 export async function GET(request: NextRequest) {
   const respond = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: headers(request) });
   const admin = await requirePlatformAdmin(request, { requiredRole: [...ROLES] });
   if (!admin) return respond({ error: 'Unauthorized' }, 403);
   const finance = admin.role === 'finance';
+  const hideGiving = !seesGiving(admin.role);
   const params = request.nextUrl.searchParams;
   const idParam = params.get('id');
   const queue = params.get('queue');
@@ -134,6 +148,8 @@ export async function GET(request: NextRequest) {
       if (one.data.length === 0) return respond({ error: 'Payment not found' }, 404);
       const payment = one.data[0] as unknown as Payment;
       const { rows, links } = await enrich(db, [payment]);
+      // A donation is answered as not found for roles that do not see Giving.
+      if (hideGiving && !(await visibleTo(db, rows, [payment])).length) return respond({ error: 'Payment not found' }, 404);
       // The customer: the linked profile, else the guest on the linked booking or stay.
       const guest = (payment.booking_id && links.b.get(payment.booking_id)) || (payment.reservation_id && links.s.get(payment.reservation_id)) || null;
       const userId = payment.user_id || (guest?.user_id as string | null) || (payment.order_id ? (links.o.get(payment.order_id)?.user_id as string | null) : null);
@@ -157,7 +173,8 @@ export async function GET(request: NextRequest) {
       const cur = new Map((await readIn<{ id: string; currency: string | null }>(db, 'payments', 'id,currency', reqs.map(r => r.payment_id))).map(x => [x.id, x.currency]));
       refundRequests = reqs.map(r => ({ ...r, currency: cur.get(r.payment_id) ?? null }));
     }
-    return respond({ data: rows, limit: LIMIT, offset: Number(offsetParam), truncated: list.data.length > LIMIT, ...(refundRequests ? { refundRequests } : {}) });
+    const visible = hideGiving ? await visibleTo(db, rows, payments) : rows;
+    return respond({ data: visible, limit: LIMIT, offset: Number(offsetParam), truncated: list.data.length > LIMIT, ...(refundRequests ? { refundRequests } : {}) });
   } catch (error) {
     logger.withContext({ op: 'admin.payments.read', step: error instanceof Error ? error.message : 'unknown' }).error('[ADMIN] Payments read failed');
     return respond({ error: 'Unable to load payments. Please retry.' }, 503);
