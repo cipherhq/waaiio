@@ -72,3 +72,68 @@ export async function donationPaymentIds(db: Db, payments: Array<{ id: string; c
   const givingBookings = await givingBookingIds(db, payments.filter(p => !p.campaign_id).map(p => p.booking_id));
   return new Set(payments.filter(p => !!p.campaign_id || (!!p.booking_id && givingBookings.has(p.booking_id))).map(p => p.id));
 }
+
+/** Bot steps that exist only in the crowdfunding flow (lib/bot/flows/crowdfunding.flow.ts). */
+export const CROWDFUNDING_STEPS: readonly string[] = [
+  'select_campaign', 'campaign_view', 'enter_donation_amount', 'enter_donor_name',
+  'confirm_donation', 'donation_payment', 'await_donation_payment',
+];
+
+/**
+ * The generic admin query route filters in the database, so counts and limits
+ * stay right; the ids go into the request. Past this many ids it refuses
+ * (503) rather than risk an over-long request or a partial filter.
+ */
+export const MAX_QUERY_FILTER_IDS = 300;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Every id from a paged read of one column. A failed read throws. */
+async function allIds(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>, column: string): Promise<string[]> {
+  const out: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const result = await read(from, from + 999);
+    if (result.error || !Array.isArray(result.data)) throw new Error('giving scope read failed');
+    for (const row of result.data as Array<Record<string, unknown>>) {
+      const id = row[column];
+      if (typeof id !== 'string' || !UUID.test(id)) throw new Error('giving scope id is not a uuid');
+      out.push(id);
+    }
+    if (result.data.length < 1000) return out;
+  }
+}
+
+/**
+ * What the generic query route leaves out for roles that do not see Giving:
+ * - `shops`: Giving-category shops (every row of theirs);
+ * - `givingServices`: giving services at other shops (their bookings and
+ *   recurring subscriptions are donations);
+ * - `crowdfundingShops`: other shops with crowdfunding switched on, where a
+ *   `type='payment'` notification with no booking is a donation notice
+ *   (send-confirmation.ts writes those with no booking, metadata or link).
+ * Throws when a read fails or the ids go past MAX_QUERY_FILTER_IDS.
+ */
+export async function givingQueryScope(db: Db, need: { services: boolean; crowdfunding: boolean }) {
+  const shops = await allIds((a, b) => db.from('businesses').select('id').in('category', [...GIVING_CATEGORIES]).order('id').range(a, b), 'id');
+  const atGivingShop = new Set(shops);
+  const givingServices = need.services
+    ? (await allServices(db)).filter(s => !atGivingShop.has(s.business_id)).map(s => s.id)
+    : [];
+  const crowdfundingShops = need.crowdfunding
+    ? [...new Set(await allIds((a, b) => db.from('business_capabilities').select('business_id').eq('capability', 'crowdfunding').eq('is_enabled', true).order('business_id').range(a, b), 'business_id'))].filter(id => !atGivingShop.has(id))
+    : [];
+  if (shops.length + givingServices.length + crowdfundingShops.length > MAX_QUERY_FILTER_IDS) throw new Error('giving scope too large');
+  return { shops, givingServices, crowdfundingShops };
+}
+
+async function allServices(db: Db): Promise<Array<{ id: string; business_id: string }>> {
+  const out: Array<{ id: string; business_id: string }> = [];
+  for (let from = 0; ; from += 1000) {
+    const result = await db.from('services').select('id,business_id').eq('service_type', 'giving').order('id').range(from, from + 999);
+    if (result.error || !Array.isArray(result.data)) throw new Error('giving services read failed');
+    for (const s of result.data as Array<{ id: string; business_id: string }>) {
+      if (!UUID.test(s.id)) throw new Error('giving service id is not a uuid');
+      out.push(s);
+    }
+    if (result.data.length < 1000) return out;
+  }
+}

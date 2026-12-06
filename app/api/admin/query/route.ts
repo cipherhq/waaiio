@@ -4,6 +4,7 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { adminCorsHeaders } from '@/lib/admin-cors';
+import { CROWDFUNDING_STEPS, givingBookingIds, givingQueryScope, seesGiving } from '@/lib/admin-giving-scope';
 
 export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, { status: 204, headers: adminCorsHeaders(request.headers.get('origin')) });
@@ -357,32 +358,87 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    let query: any = count === 'exact'
-      ? supabase.from(table).select(safeSelect, { count: 'exact', head: true })
-      : supabase.from(table).select(safeSelect);
-
-    // Apply filters
-    for (const f of filters) {
-      const { column, op, value } = f;
-
-      // Validate column name — alphanumeric + underscores only (prevents JSONB operator injection)
-      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-        continue; // Skip invalid column names silently
-      }
-
-      switch (op) {
-        case 'eq': query = query.eq(column, value); break;
-        case 'neq': query = query.neq(column, value); break;
-        case 'gt': query = query.gt(column, value); break;
-        case 'gte': query = query.gte(column, value); break;
-        case 'lt': query = query.lt(column, value); break;
-        case 'lte': query = query.lte(column, value); break;
-        case 'like': query = query.like(column, String(value).replace(/\\/g, '\\\\')); break;
-        case 'ilike': query = query.ilike(column, String(value).replace(/\\/g, '\\\\')); break;
-        case 'in': query = query.in(column, value); break;
-        case 'is': query = query.is(column, value); break;
+    // Owner 2026-12-06: support and operations get no Giving rows here (rules in
+    // lib/admin-giving-scope.ts), filtered in the database so counts and limits
+    // hold. Admin and finance are unchanged.
+    const hideGiving = !seesGiving(admin.role);
+    const givingUnavailable = () => NextResponse.json({ error: 'Unable to load this data. Please retry.' }, { status: 503, headers: cors });
+    if (hideGiving && table === 'campaigns') {
+      // Every campaign is crowdfunding.
+      return NextResponse.json({ data: count === 'exact' ? null : [], count: count === 'exact' ? 0 : null }, { headers: cors });
+    }
+    let scope: Awaited<ReturnType<typeof givingQueryScope>> | null = null;
+    if (hideGiving && approvedCols?.includes('business_id')) {
+      try {
+        scope = await givingQueryScope(supabase, { services: table === 'bookings' || table === 'customer_subscriptions', crowdfunding: table === 'notifications' });
+      } catch {
+        logger.withContext({ op: 'admin-query', table }).error('[ADMIN QUERY] giving scope unavailable');
+        return givingUnavailable();
       }
     }
+    // A notification about a giving booking is a donation notice too; it is left
+    // out after the read, so its booking link is read (and not returned unless asked).
+    const checkGivingBookings = !!scope && table === 'notifications';
+
+    const build = (selectColumns: string, head: boolean) => {
+      let query: any = head
+        ? supabase.from(table).select(selectColumns, { count: 'exact', head: true })
+        : supabase.from(table).select(selectColumns);
+
+      // Apply filters
+      for (const f of filters) {
+        const { column, op, value } = f;
+
+        // Validate column name — alphanumeric + underscores only (prevents JSONB operator injection)
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+          continue; // Skip invalid column names silently
+        }
+
+        switch (op) {
+          case 'eq': query = query.eq(column, value); break;
+          case 'neq': query = query.neq(column, value); break;
+          case 'gt': query = query.gt(column, value); break;
+          case 'gte': query = query.gte(column, value); break;
+          case 'lt': query = query.lt(column, value); break;
+          case 'lte': query = query.lte(column, value); break;
+          case 'like': query = query.like(column, String(value).replace(/\\/g, '\\\\')); break;
+          case 'ilike': query = query.ilike(column, String(value).replace(/\\/g, '\\\\')); break;
+          case 'in': query = query.in(column, value); break;
+          case 'is': query = query.is(column, value); break;
+        }
+      }
+
+      // Giving: ids are uuids checked in givingQueryScope; steps are constants.
+      if (scope) {
+        if (scope.shops.length) query = query.or(`business_id.is.null,business_id.not.in.(${scope.shops.join(',')})`);
+        if (scope.givingServices.length && (table === 'bookings' || table === 'customer_subscriptions')) {
+          query = query.or(`service_id.is.null,service_id.not.in.(${scope.givingServices.join(',')})`);
+        }
+        if (scope.crowdfundingShops.length && table === 'notifications') {
+          query = query.or(`type.neq.payment,booking_id.not.is.null,business_id.not.in.(${scope.crowdfundingShops.join(',')})`);
+        }
+        if (table === 'bot_sessions') query = query.or(`current_step.is.null,current_step.not.in.(${CROWDFUNDING_STEPS.join(',')})`);
+      }
+      return query;
+    };
+
+    if (checkGivingBookings && count === 'exact') {
+      // Count what is left once giving-booking notices are taken out, a page at a time.
+      let total = 0;
+      for (let from = 0; ; from += 1000) {
+        if (from >= 20000) return givingUnavailable();
+        const page = await build('id,booking_id', false).order('id', { ascending: true }).range(from, from + 999);
+        if (page.error || !Array.isArray(page.data)) return givingUnavailable();
+        const rows = page.data as Array<{ booking_id: string | null }>;
+        const giving = await givingBookingIds(supabase, rows.map(r => r.booking_id)).catch(() => null);
+        if (!giving) return givingUnavailable();
+        total += rows.filter(r => !r.booking_id || !giving.has(r.booking_id)).length;
+        if (rows.length < 1000) break;
+      }
+      return NextResponse.json({ data: null, count: total }, { headers: cors });
+    }
+    const addedBookingId = checkGivingBookings && !safeSelect.split(',').includes('booking_id');
+    let query: any = build(addedBookingId ? `${safeSelect},booking_id` : safeSelect, count === 'exact');
 
     if (order) {
       // Validate order column name — alphanumeric + underscores only
@@ -404,9 +460,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Internal server error' }, { status: 500, headers: cors });
     }
 
+    let rowsOut = data;
+    if (checkGivingBookings && Array.isArray(data)) {
+      const read = data as Array<Record<string, unknown>>;
+      const giving = await givingBookingIds(supabase, read.map(r => r.booking_id as string | null)).catch(() => null);
+      if (!giving) return givingUnavailable();
+      rowsOut = read
+        .filter(r => !r.booking_id || !giving.has(r.booking_id as string))
+        .map(r => { if (!addedBookingId) return r; const { booking_id: _booking, ...rest } = r; void _booking; return rest; });
+    }
+
     // FIN-001: Defense-in-depth — scrub credential columns from all responses
     // and recursively scrub nested relationship objects.
-    if (Array.isArray(data)) {
+    if (Array.isArray(rowsOut)) {
       const scrubRow = (obj: Record<string, unknown>) => {
         for (const key of Object.keys(obj)) {
           if (CREDENTIAL_COLUMNS.has(key)) {
@@ -420,12 +486,12 @@ export async function POST(request: NextRequest) {
           }
         }
       };
-      for (const row of data) {
+      for (const row of rowsOut) {
         scrubRow(row);
       }
     }
 
-    return NextResponse.json({ data, count: rowCount }, { headers: cors });
+    return NextResponse.json({ data: rowsOut, count: rowCount }, { headers: cors });
   } catch (error) {
     logger.withContext({ op: 'admin-query', ...safeLogErrorContext(error) })
       .error('[ADMIN QUERY] error');

@@ -2,12 +2,30 @@
 
 - **Decisions:**
   - Owner, 2026-12-06: "Yes, block on server (Recommended)". Support and operations get no Giving-category payments or donor details from any admin read route. Admin and finance are unchanged.
+  - Owner, same day: "Yes, include it". The generic `/api/admin/query` route gets the same rule.
+  - Owner, same day: "Also block those". Donations at any shop are hidden, not only at Giving-category shops. At a shop that also takes donations, only the donations are hidden, never the shop's normal records.
+  - Owner, same day: "Smart hide (Recommended)". Donations are found by how they are recorded:
+    - no `type='payment'` notice without a booking at a shop with crowdfunding on;
+    - no bot session in a crowdfunding step;
+    - pay links stay visible.
   - Coordinator: fold in the two Codex P2s from #1271.
 - **What changed:**
   - **Shared rule (`lib/admin-giving-scope.ts`).**
     - Giving-category shops are church, mosque, ngo and crowdfunding_org, the same categories the Payments and Bookings pages already hid in the browser.
     - Only admin and finance see them. Any other role is kept out, so the rule fails closed.
     - For those other roles, anything whose shop can't be found is also left out. Shops are checked 100 at a time, so no server row cap (1,000 rows, or the 100-id name lookup) can let a Giving shop through. This was the fix for the review findings on the first commit: two from Codex, plus reviewer-A P2-1 and reviewer-B P2/P3.
+  - **Donations at any shop** are found by how they are recorded, never by `transaction_category`, which is NULL on older rows and 'payment' for giving:
+    - a crowdfunding payment carries `campaign_id`;
+    - a giving payment's booking is for a service with `service_type='giving'`.
+    These are applied on every route below. `campaign_id` is read but never returned.
+  - **`POST /api/admin/query`** (generic, support and operations only):
+    - every row at a Giving-category shop on any table with `business_id` (rows with no shop, such as platform alerts, stay);
+    - every campaign;
+    - bookings and recurring subscriptions for a giving service;
+    - at shops with crowdfunding on, `type='payment'` notifications with no booking (how donation notices are written today; a test pins the writer);
+    - notifications about a giving booking;
+    - bot sessions in a crowdfunding step.
+    It filters in the database, so counts and limits stay right; notification counts are worked out page by page. A failed Giving read is a 503.
   - **`GET /api/admin/payments`:** for support and operations, donations are left out of the list, and a donation asked for by id answers 404.
   - **`GET /api/admin/bookings`:** for support and operations, bookings and stays at Giving shops are left out of the list and of `?id=`. Admin is unchanged.
   - **`GET /api/admin/customers`:** for support and operations, Giving bookings, payments, shops and donor-only accounts are left out, along with anything whose shop is unknown. A payment with no shop is checked through its booking. If the booking or shop read fails, the route returns 500 instead of a list that might hold donations. Admin is unchanged.
@@ -27,4 +45,6 @@
 - **What could break:**
   - Support and operations no longer see donations or donor-only accounts anywhere in the admin. That is intended.
   - Support and operations no longer see a payment or record whose shop can't be found, such as old payments with no shop link. Admin and finance still do.
-  - **Not covered:** giving by activity at a non-Giving shop (a "giving" service at a salon); the Giving page itself uses that wider rule. Orders, chat history and accounts lists are unchanged.
+  - **Not covered:** payments through pay links or QR codes have no field that marks a donation, so they stay visible as normal payments.
+  - **Scale limit:** the query route puts the Giving shop, service and crowdfunding-shop ids into the request. Past 300 ids it refuses with 503 for support and operations instead of filtering only part of the list. A database-side view can lift this limit later.
+  - **Unchanged:** orders, chat history and the accounts list.
