@@ -225,3 +225,43 @@ describe('input, paging and errors', () => {
     expect(JSON.stringify(await res.json())).not.toContain('internal secret');
   });
 });
+
+describe('Giving (Owner 2026-12-06: support and operations get no donations; admin and finance unchanged)', () => {
+  const G1 = '55555555-5555-4555-8555-555555555555';
+  const G2 = '66666666-6666-4666-8666-666666666666';
+  beforeEach(() => {
+    f.tables.businesses.push({ id: 'church', name: 'Grace Chapel', category: 'church', country_code: 'GB' });
+    f.tables.bookings.push({ id: 'gbk', business_id: 'church', reference_code: 'WA-BK-G', user_id: null, guest_name: 'Donor Dee', guest_email: 'donor@example.invalid', guest_phone: '+447000000555' });
+    // One donation carries its shop; one has none and is found through its booking.
+    f.tables.payments.push(pay(G1, { business_id: 'church' }), pay(G2, { business_id: null, booking_id: 'gbk' }));
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: no Giving payments in the list, and a donation by id is not found`, async () => {
+    f.role = role;
+    const body = await get();
+    expect(body.data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+    expect(JSON.stringify(body)).not.toMatch(/Grace Chapel|church/);
+    for (const id of [G1, G2]) {
+      const res = await GET(req(`?id=${id}`));
+      expect(res.status).toBe(404);
+      expect(JSON.stringify(await res.json())).not.toMatch(/Donor Dee|donor@example|\+447000000555/);
+    }
+  });
+
+  for (const role of ['admin', 'finance']) it(`${role}: still gets Giving payments, in the list and by id`, async () => {
+    f.role = role;
+    expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3, G1, G2]);
+    const one = await get(`?id=${G2}`);
+    expect(one.data.business_category).toBe('church');
+    expect(one.data.customer.name).toBe('Donor Dee');
+  });
+});
+
+describe('Refunded At for staff (Codex P2 on #1271)', () => {
+  for (const role of ['support', 'finance', 'operations']) it(`${role}: the list carries refunded_at`, async () => {
+    f.role = role;
+    f.tables.payments[0].refunded_at = '2026-11-05T10:00:00Z';
+    const row = (await get()).data.find((p: any) => p.id === P1);
+    expect(row.refunded_at).toBe('2026-11-05T10:00:00Z');
+  });
+});

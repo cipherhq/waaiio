@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
+import { isGivingCategory, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BOOKING_FIELDS,
   ADMIN_BUSINESS_LOOKUP_FIELDS,
@@ -22,6 +23,10 @@ import {
  * route serves the same rows to the roles the page allows, with fixed field
  * lists (never `*`), the newest 999 of each kind, and a `truncated` flag
  * instead of a silent server cap. Read only.
+ *
+ * Bookings and stays at Giving-category shops (donations) are left out for
+ * support and operations, in the list and by id (Owner 2026-12-06); admin
+ * still gets them. `truncated` still describes the rows read.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
@@ -124,10 +129,12 @@ export async function GET(request: NextRequest) {
       };
     };
 
+    const hideGiving = !seesGiving(admin.role);
+    const visible = <T extends { business_category: string | null }>(list: T[]) => hideGiving ? list.filter(r => !isGivingCategory(r.business_category)) : list;
     return respond({
       data: {
-        bookings: bookingRows.map(r => enrich(r, 'booking')),
-        stays: stayRows.map(r => enrich(r, 'stay')),
+        bookings: visible(bookingRows.map(r => enrich(r, 'booking'))),
+        stays: visible(stayRows.map(r => enrich(r, 'stay'))),
       },
       limit: LIMIT,
       offset,

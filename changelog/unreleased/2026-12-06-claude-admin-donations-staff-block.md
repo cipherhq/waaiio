@@ -1,0 +1,28 @@
+## 2026-12-06 — Donations kept from support and operations on the server; finance stay-guest search; Refunded At for staff
+
+- **Decisions:**
+  - Owner, 2026-12-06: "Yes, block on server (Recommended)". Support and operations get no Giving-category payments or donor details from any admin read route. Admin and finance are unchanged.
+  - Coordinator: fold in the two Codex P2s from #1271.
+- **What changed:**
+  - **Shared rule (`lib/admin-giving-scope.ts`).**
+    - Giving-category shops are church, mosque, ngo and crowdfunding_org, the same categories the Payments and Bookings pages already hid in the browser.
+    - Only admin and finance see them. Any other role is kept out, so the rule fails closed.
+  - **`GET /api/admin/payments`:** for support and operations, donations are left out of the list, and a donation asked for by id answers 404.
+  - **`GET /api/admin/bookings`:** for support and operations, bookings and stays at Giving shops are left out of the list and of `?id=`. Admin is unchanged.
+  - **`GET /api/admin/customers`:** for support and operations, Giving bookings, payments, shops and donor-only accounts are left out. A payment with no shop is checked through its booking. If the booking or shop read fails, the route returns 500 instead of a list that might hold donations. Admin is unchanged; the `category` used for the check is not returned.
+  - **`POST /api/admin/paid-summaries`:** for support and operations, ids at Giving shops are left out of the reply. A failed read of the record's shop returns 503.
+  - **`POST /api/admin/search`:** for support and operations:
+    - no Giving guest, record or payment comes back; a payment with no shop is checked through its linked booking, stay or order;
+    - an account counts as a customer only through activity at a known non-Giving shop;
+    - shops themselves stay searchable.
+  - **Finance search** (Codex P2) now also matches stay guests' name or email (`reservations`), never their phone.
+  - **"Refunded At"** (Codex P2) now shows for staff: `refunded_at` moved into `ADMIN_PAYMENT_LIST_FIELDS`, and the detail list is the list plus `paid_at`.
+- **Files:**
+  - `lib/admin-giving-scope.ts` (new);
+  - `app/api/admin/{payments,bookings,customers,paid-summaries,search}/route.ts`;
+  - `lib/admin-staff-read-fields.ts`;
+  - tests in `lib/__tests__/admin-{payments-route,search-route,staff-read-service}.test.ts`.
+- **What could break:**
+  - Support and operations no longer see donations or donor-only accounts anywhere in the admin. That is intended.
+  - A support/operations customer search hides an account whose only activity has no known shop.
+  - **Not covered:** giving by activity at a non-Giving shop (a "giving" service at a salon); the Giving page itself uses that wider rule. Orders, chat history and accounts lists are unchanged.

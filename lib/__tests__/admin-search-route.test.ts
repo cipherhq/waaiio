@@ -115,8 +115,10 @@ describe('S12b: the server enforces which groups each role may search', () => {
     expect(body.results.payments.map((p: any) => p.id)).toEqual(['p1']);
     // payment results carry no metadata or phone
     expect(JSON.stringify(body.results.payments)).not.toMatch(/metadata|\+447000000000/);
-    // shop results carry only the list fields Accounts shows these roles (F29, Owner D3)
-    for (const r of searchReads().filter(r => r.table === 'businesses')) expect(r.columns.split(',').every(c => ['id', 'name', 'country_code', 'status', 'bot_code'].includes(c))).toBe(true);
+    // shop reads use only list fields Accounts shows these roles (F29, Owner D3); `category`
+    // is read to leave Giving out (Owner 2026-12-06) and is never returned
+    for (const r of searchReads().filter(r => r.table === 'businesses')) expect(r.columns.split(',').every(c => ['id', 'name', 'country_code', 'status', 'bot_code', 'category'].includes(c))).toBe(true);
+    expect(JSON.stringify(body.results)).not.toMatch(/category|salon/);
   });
 
   for (const role of ['support', 'operations']) it(`${role} finds a shop by name, bot code and phone, with list fields only`, async () => {
@@ -364,5 +366,68 @@ describe('helpers', () => {
   it('phoneTail shows only the last 4 digits', () => {
     expect(phoneTail('+2348012345678')).toBe('•••• 5678');
     expect(phoneTail('12')).toBeNull();
+  });
+});
+
+describe('Giving (Owner 2026-12-06): support and operations find no donations; admin and finance unchanged', () => {
+  const DONOR = /Donor|donor@example|0555|WA-BK-G1|pg1|pg2/;
+  beforeEach(() => {
+    f.tables.businesses.push({ id: 'church', name: 'Grace Chapel', category: 'church', country_code: 'GB', status: 'active', bot_code: 'GRACE', phone: null });
+    f.tables.profiles.push({ id: 'u-donor', first_name: 'Donor', last_name: 'Dee', email: 'donor@example.invalid', phone: '+447000000555', role: 'customer' });
+    f.tables.bookings.push({ id: 'gbk', user_id: 'u-donor', business_id: 'church', guest_name: 'Donor Guest', guest_email: 'donor.guest@example.invalid', guest_phone: '+447000000555', reference_code: 'WA-BK-G1', status: 'confirmed', notes: null, created_at: '2026-11-05T00:00:00Z' });
+    f.tables.payments.push(
+      { id: 'pg1', amount: 50, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: 'church', gateway_reference: 'pi_GIVE1', booking_id: 'gbk', reservation_id: null, order_id: null, user_id: 'u-donor' },
+      // No shop of its own: found to be Giving through its booking.
+      { id: 'pg2', amount: 20, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: null, gateway_reference: 'pi_GIVE2', booking_id: 'gbk', reservation_id: null, order_id: null, user_id: 'u-donor' },
+    );
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: no donor, Giving record or donation by name, email, phone, reference or provider reference`, async () => {
+    f.role = role;
+    for (const q of ['Donor', 'donor', '+447000000555', 'WA-BK-G1', 'pi_GIVE1', 'pi_GIVE2']) {
+      const body = await search(q);
+      expect(JSON.stringify(body.results), q).not.toMatch(DONOR);
+    }
+    // The shop itself stays searchable, as an account.
+    expect((await search('GRACE')).results.shops.map((s: any) => s.id)).toEqual(['church']);
+    // Other customers and records are unchanged.
+    expect((await search('WA-BK-9994')).results.payments.map((p: any) => p.id)).toEqual(['p1']);
+  });
+
+  it('a donor who is also a customer elsewhere is still found, through that activity only', async () => {
+    f.role = 'support';
+    f.tables.bookings.push({ id: 'bk-salon', user_id: 'u-donor', business_id: BIZ, guest_name: null, guest_email: null, guest_phone: null, reference_code: 'WA-BK-S1', status: 'confirmed', notes: null, created_at: '2026-11-06T00:00:00Z' });
+    expect((await search('Donor')).results.customers.map((c: any) => c.id)).toEqual(['u-donor']);
+  });
+
+  it('admin: donors, Giving records and donations are still found', async () => {
+    expect((await search('donor')).results.customers.map((c: any) => c.id)).toContain('u-donor');
+    expect((await search('WA-BK-G1')).results.records.map((r: any) => r.id)).toEqual(['gbk']);
+    expect((await search('pi_GIVE2')).results.payments.map((p: any) => p.id)).toEqual(['pg2']);
+  });
+
+  it('finance: donations are still found', async () => {
+    f.role = 'finance';
+    expect((await search('pi_GIVE1')).results.payments.map((p: any) => p.id)).toEqual(['pg1']);
+    expect((await search('donor')).results.payments.map((p: any) => p.id).sort()).toEqual(['pg1', 'pg2']);
+  });
+});
+
+describe('Finance finds stay guests (Codex P2 on #1271)', () => {
+  beforeEach(() => {
+    f.role = 'finance';
+    // The stay keeps the email given for it, not the account's.
+    f.tables.reservations.push({ id: 'st2', business_id: BIZ, reference_code: 'WA-RS-2', status: 'confirmed', user_id: 'u1', guest_name: 'Tola Stay', guest_email: 'tola.stay@example.invalid', guest_phone: '+447000000666' });
+    f.tables.payments.push({ id: 'p-stay2', amount: 80, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: 'pi_STAY2', booking_id: null, reservation_id: 'st2', order_id: null });
+  });
+
+  it('by the stay guest email and name', async () => {
+    expect((await search('tola.stay')).results.payments.map((p: any) => p.id)).toEqual(['p-stay2']);
+    expect((await search('Tola')).results.payments.map((p: any) => p.id)).toEqual(['p-stay2']);
+  });
+
+  it('never by the stay guest phone', async () => {
+    expect((await search('+447000000666')).results.payments).toEqual([]);
+    expect(searchReads().filter(r => r.table === 'reservations').flatMap(r => r.filters.map(x => x[1]))).not.toContain('guest_phone');
   });
 });
