@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
-import { donationPaymentIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
+import { donationPaymentIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BUSINESS_LOOKUP_FIELDS,
   ADMIN_PAYMENT_CUSTOMER_FIELDS,
@@ -30,10 +30,10 @@ import {
  * - `?queue=waiting`: refunds waiting for Waaiio's approval, for admin and
  *   finance only (finance views; only a full admin decides, elsewhere).
  *
- * For support and operations, in the list and by id (Owner 2026-12-06; fails
- * closed): no payment at a Giving-category shop or an unknown shop, and no
- * donation at any shop (a campaign payment, or a giving booking's payment).
- * Admin and finance still get them.
+ * For support and operations, in the list and by id (Owner 2026-12-06, "Yes,
+ * hide only donations"): no donation at any shop (a campaign payment, or a
+ * giving booking's payment). Every other payment shows, at Giving-category
+ * shops too. Admin and finance still get donations.
  *
  * Never returns metadata, fee_basis or tax_allocation, never calls the payout
  * figures function and never writes. Money actions stay on their own
@@ -105,10 +105,10 @@ async function enrich(db: Db, payments: Payment[]) {
   };
 }
 
-/** For roles that do not see Giving: the rows at a known shop that is not Giving, and not a donation. */
-async function visibleTo<T extends { id: string; business_id: string | null }>(db: Db, rows: T[], payments: Payment[]): Promise<T[]> {
-  const [hidden, donations] = await Promise.all([hiddenShopIds(db, rows.map(r => r.business_id)), donationPaymentIds(db, payments)]);
-  return rows.filter(r => !!r.business_id && !hidden.has(r.business_id) && !donations.has(r.id));
+/** For roles that do not see Giving: every row that is not a donation. */
+async function visibleTo<T extends { id: string }>(db: Db, rows: T[], payments: Payment[]): Promise<T[]> {
+  const donations = await donationPaymentIds(db, payments);
+  return rows.filter(r => !donations.has(r.id));
 }
 
 export async function GET(request: NextRequest) {

@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
-import { givingBookingIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
+import { givingBookingIds, seesGiving } from '@/lib/admin-giving-scope';
 
 const cors = adminCorsHeaders(null, 'GET, OPTIONS');
 
@@ -20,9 +20,10 @@ export async function GET(request: NextRequest) {
   }
 
   const supabase = createServiceClient();
-  // Owner 2026-12-06: support and operations get no Giving-category bookings,
-  // payments or donors here, no donation at any shop, and nothing whose shop is
-  // unknown (fails closed); admin still gets them. Those reads must succeed.
+  // Owner 2026-12-06 ("Yes, hide only donations"): support and operations get no
+  // donation at any shop (giving bookings, their payments, campaign payments)
+  // and no donor-only account; every other record shows, at Giving-category
+  // shops too. Admin still gets them. Those reads must succeed.
   const hideGiving = !seesGiving(admin.role);
   const unavailable = () => NextResponse.json({ error: 'Unable to load customer data' }, { status: 500, headers });
 
@@ -70,25 +71,18 @@ export async function GET(request: NextRequest) {
   for (const b of bookings) if (b.business_id) allBizIds.add(b.business_id);
   for (const p of payments) if (p.business_id) allBizIds.add(p.business_id);
 
-  let { data: businesses } = allBizIds.size > 0
+  const { data: businesses } = allBizIds.size > 0
     ? await supabase.from('businesses').select('id, name, country_code').in('id', [...allBizIds])
     : { data: [] };
   if (hideGiving) {
-    // Every shop id is checked, 100 at a time (no server row cap); a failed read is a 500.
-    // Donations at any shop go too: giving bookings (a giving service), their
-    // payments, and campaign payments. A booking that cannot be read counts as giving.
-    let hidden: Set<string>;
+    // Donations: giving bookings (a giving service), their payments, and campaign
+    // payments. A booking that cannot be read counts as giving; a failed read is a 500.
     let givingBookings: Set<string>;
     try {
-      [hidden, givingBookings] = await Promise.all([
-        hiddenShopIds(supabase, [...allBizIds]),
-        givingBookingIds(supabase, [...bookings.map(b => b.id), ...payments.map(p => p.booking_id)]),
-      ]);
+      givingBookings = await givingBookingIds(supabase, [...bookings.map(b => b.id), ...payments.map(p => p.booking_id)]);
     } catch { return unavailable(); }
-    const visible = (shop: string | null | undefined) => !!shop && !hidden.has(shop);
-    bookings = bookings.filter(b => visible(b.business_id) && !givingBookings.has(b.id));
-    payments = payments.filter(p => visible(p.business_id) && !p.campaign_id && !(p.booking_id && givingBookings.has(p.booking_id)));
-    businesses = (businesses || []).filter(b => visible(b.id));
+    bookings = bookings.filter(b => !givingBookings.has(b.id));
+    payments = payments.filter(p => !p.campaign_id && !(p.booking_id && givingBookings.has(p.booking_id)));
   }
 
   // Collect all user IDs

@@ -2,42 +2,24 @@ import type { createServiceClient } from '@/lib/supabase/service';
 import { chunk } from '@/lib/admin-paid-summary';
 
 /**
- * Giving (donations) on admin read routes (Owner decision 2026-12-06, "Yes,
- * block on server"): support and operations never get Giving-category payments
- * or donor details from an admin read route; admin and finance are unchanged.
+ * Giving (donations) on admin read routes (Owner decisions 2026-12-06, "Yes,
+ * block on server"; "Also block those"; "Yes, hide only donations"): support
+ * and operations never get a donation or donor detail from an admin read
+ * route, at any shop; every other record shows, Giving-category shops
+ * (church, mosque, ngo, crowdfunding_org) included. Admin and finance are
+ * unchanged.
  *
- * Two parts, both for roles other than admin and finance:
- * - Giving-category shops (the categories the admin pages already hid in the
- *   browser, Payments.tsx and Bookings.tsx): nothing from them.
- * - Donations at any shop (Owner, same day: "Also block those"), found by how
- *   they are recorded, never by `transaction_category` (NULL on older rows,
- *   and 'payment' for giving): a crowdfunding payment carries `campaign_id`;
- *   a giving payment's booking is for a service with service_type 'giving'.
+ * Donations are found by how they are recorded, never by
+ * `transaction_category` (NULL on older rows, and 'payment' for giving): a
+ * crowdfunding payment carries `campaign_id`; a giving payment's booking is
+ * for a service with service_type 'giving'.
  */
 export const GIVING_CATEGORIES: readonly string[] = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
 
 /** Only admin and finance see Giving; every other role is kept out (fails closed). */
 export const seesGiving = (role: string) => role === 'admin' || role === 'finance';
 
-export const isGivingCategory = (category: unknown) => typeof category === 'string' && GIVING_CATEGORIES.includes(category);
-
 type Db = ReturnType<typeof createServiceClient>;
-
-/**
- * The shops to leave out for roles that do not see Giving: Giving-category
- * shops, and any id with no shop row (fails closed). Every id is read, 100 at
- * a time, so no server row cap can let one through; a failed read throws.
- */
-export async function hiddenShopIds(db: Db, shopIds: Array<string | null | undefined>): Promise<Set<string>> {
-  const wanted = [...new Set(shopIds.filter((v): v is string => !!v))];
-  const hidden = new Set(wanted);
-  for (const part of chunk(wanted)) {
-    const result = await db.from('businesses').select('id,category').in('id', part);
-    if (result.error || !result.data) throw new Error('businesses read failed');
-    for (const b of result.data as Array<{ id: string; category: string | null }>) if (!isGivingCategory(b.category)) hidden.delete(b.id);
-  }
-  return hidden;
-}
 
 /** The ids among these that are services with service_type 'giving'. A failed read throws. */
 export async function givingServiceIds(db: Db, serviceIds: Array<string | null | undefined>): Promise<Set<string>> {

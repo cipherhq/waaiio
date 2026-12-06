@@ -226,67 +226,72 @@ describe('input, paging and errors', () => {
   });
 });
 
-describe('Giving (Owner 2026-12-06: support and operations get no donations; admin and finance unchanged)', () => {
-  const G1 = '55555555-5555-4555-8555-555555555555';
-  const G2 = '66666666-6666-4666-8666-666666666666';
+describe('Donations (Owner 2026-12-06, "Yes, hide only donations"): support and operations get a church\'s normal payments, never its gifts', () => {
+  const GTITHE = '55555555-5555-4555-8555-555555555555';
+  const GTITHE2 = '66666666-6666-4666-8666-666666666666';
+  const GCAMP = '77777777-7777-4777-8777-777777777777';
+  const GVISIT = '88888888-8888-4888-8888-888888888888';
+  const GIFTS = [GTITHE, GTITHE2, GCAMP];
   beforeEach(() => {
     f.tables.businesses.push({ id: 'church', name: 'Grace Chapel', category: 'church', country_code: 'GB' });
-    f.tables.bookings.push({ id: 'gbk', business_id: 'church', reference_code: 'WA-BK-G', user_id: null, guest_name: 'Donor Dee', guest_email: 'donor@example.invalid', guest_phone: '+447000000555' });
-    // One donation carries its shop; one has none and is found through its booking.
-    f.tables.payments.push(pay(G1, { business_id: 'church' }), pay(G2, { business_id: null, booking_id: 'gbk' }));
+    f.tables.services = [{ id: 'svc-tithe', service_type: 'giving' }, { id: 'svc-visit', service_type: 'booking' }];
+    f.tables.bookings.push(
+      { id: 'gbk', business_id: 'church', service_id: 'svc-tithe', reference_code: 'WA-BK-G', user_id: null, guest_name: 'Donor Dee', guest_email: 'donor@example.invalid', guest_phone: '+447000000555' },
+      { id: 'vbk', business_id: 'church', service_id: 'svc-visit', reference_code: 'WA-BK-V', user_id: null, guest_name: 'Visitor Vee', guest_email: 'visitor@example.invalid', guest_phone: '+447000000556' },
+    );
+    f.tables.payments.push(
+      pay(GTITHE, { business_id: 'church', booking_id: 'gbk' }),
+      // No shop on the payment: the tithe is still found through its booking.
+      pay(GTITHE2, { business_id: null, booking_id: 'gbk' }),
+      pay(GCAMP, { business_id: 'church', campaign_id: 'camp-roof' }),
+      pay(GVISIT, { business_id: 'church', booking_id: 'vbk' }),
+    );
   });
 
-  for (const role of ['support', 'operations']) it(`${role}: no Giving payments in the list, and a donation by id is not found`, async () => {
+  for (const role of ['support', 'operations']) it(`${role}: the church's normal payment shows; its tithe and crowdfunding gift do not, in the list or by id`, async () => {
     f.role = role;
     const body = await get();
-    expect(body.data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
-    expect(JSON.stringify(body)).not.toMatch(/Grace Chapel|church/);
-    for (const id of [G1, G2]) {
+    expect(body.data.map((p: any) => p.id)).toEqual([P1, P2, P3, GVISIT]);
+    expect(body.data.find((p: any) => p.id === GVISIT).business_name).toBe('Grace Chapel');
+    expect((await get(`?id=${GVISIT}`)).data.customer.name).toBe('Visitor Vee');
+    for (const id of GIFTS) {
       const res = await GET(req(`?id=${id}`));
       expect(res.status).toBe(404);
       expect(JSON.stringify(await res.json())).not.toMatch(/Donor Dee|donor@example|\+447000000555/);
     }
   });
 
-  it('a payment whose shop cannot be found is left out for support (fails closed), kept for admin and finance', async () => {
+  it('a payment whose shop cannot be found is not a donation, so it shows', async () => {
     const PX = '99999999-9999-4999-8999-999999999999';
-    f.tables.payments.push(pay(PX, { business_id: null }), pay('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', { business_id: 'gone' }));
-    for (const role of ['support', 'operations']) {
-      f.role = role;
-      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
-      expect((await GET(req(`?id=${PX}`))).status).toBe(404);
-    }
-    for (const role of ['admin', 'finance']) {
-      f.role = role;
-      expect((await get()).data.map((p: any) => p.id)).toContain(PX);
-    }
+    f.tables.payments.push(pay(PX, { business_id: null }));
+    f.role = 'support';
+    expect((await get()).data.map((p: any) => p.id)).toContain(PX);
+    expect((await GET(req(`?id=${PX}`))).status).toBe(200);
   });
 
-  it('at an ordinary shop, donations are left out for support and operations, and its normal payments stay', async () => {
+  it('at an ordinary shop too, donations are left out for support and operations, and its normal payments stay', async () => {
     const PC = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const PG = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-    // A salon with crowdfunding and a giving service: a campaign payment, and a payment for a giving booking.
-    f.tables.services = [{ id: 'svc-give', service_type: 'giving' }, { id: 'svc-cut', service_type: 'booking' }];
+    f.tables.services.push({ id: 'svc-give', service_type: 'giving' }, { id: 'svc-cut', service_type: 'booking' });
     f.tables.bookings.push({ id: 'bk-give', business_id: 'biz', service_id: 'svc-give', reference_code: 'WA-BK-T', user_id: null, guest_name: 'Tither Tee', guest_email: 'tither@example.invalid', guest_phone: '+447000000777' });
     f.tables.bookings[0].service_id = 'svc-cut';
     f.tables.payments.push(pay(PC, { campaign_id: 'camp1' }), pay(PG, { booking_id: 'bk-give' }));
     for (const role of ['support', 'operations']) {
       f.role = role;
-      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3, GVISIT]);
       for (const id of [PC, PG]) expect((await GET(req(`?id=${id}`))).status).toBe(404);
     }
     for (const role of ['admin', 'finance']) {
       f.role = role;
-      const ids = (await get()).data.map((p: any) => p.id);
-      expect(ids).toEqual(expect.arrayContaining([P1, P2, P3, PC, PG]));
+      expect((await get()).data.map((p: any) => p.id)).toEqual(expect.arrayContaining([P1, P2, P3, PC, PG]));
       expect(JSON.stringify(await get())).not.toMatch(/campaign_id/);
     }
   });
 
-  for (const role of ['admin', 'finance']) it(`${role}: still gets Giving payments, in the list and by id`, async () => {
+  for (const role of ['admin', 'finance']) it(`${role}: still gets the gifts, in the list and by id`, async () => {
     f.role = role;
-    expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3, G1, G2]);
-    const one = await get(`?id=${G2}`);
+    expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3, ...GIFTS, GVISIT]);
+    const one = await get(`?id=${GTITHE2}`);
     expect(one.data.business_category).toBe('church');
     expect(one.data.customer.name).toBe('Donor Dee');
   });
