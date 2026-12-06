@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
-import { isGivingCategory, seesGiving } from '@/lib/admin-giving-scope';
+import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BOOKING_FIELDS,
   ADMIN_BUSINESS_LOOKUP_FIELDS,
@@ -24,9 +24,10 @@ import {
  * lists (never `*`), the newest 999 of each kind, and a `truncated` flag
  * instead of a silent server cap. Read only.
  *
- * Bookings and stays at Giving-category shops (donations) are left out for
- * support and operations, in the list and by id (Owner 2026-12-06); admin
- * still gets them. `truncated` still describes the rows read.
+ * Bookings and stays at Giving-category shops (donations), or whose shop is
+ * unknown, are left out for support and operations, in the list and by id
+ * (Owner 2026-12-06; fails closed); admin still gets them. `truncated` still
+ * describes the rows read.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
@@ -129,8 +130,8 @@ export async function GET(request: NextRequest) {
       };
     };
 
-    const hideGiving = !seesGiving(admin.role);
-    const visible = <T extends { business_category: string | null }>(list: T[]) => hideGiving ? list.filter(r => !isGivingCategory(r.business_category)) : list;
+    const hidden = seesGiving(admin.role) ? null : await hiddenShopIds(db, all.map(r => r.business_id));
+    const visible = <T extends { business_id: string | null }>(list: T[]) => hidden ? list.filter(r => !!r.business_id && !hidden.has(r.business_id)) : list;
     return respond({
       data: {
         bookings: visible(bookingRows.map(r => enrich(r, 'booking'))),

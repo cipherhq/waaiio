@@ -7,12 +7,14 @@
   - **Shared rule (`lib/admin-giving-scope.ts`).**
     - Giving-category shops are church, mosque, ngo and crowdfunding_org, the same categories the Payments and Bookings pages already hid in the browser.
     - Only admin and finance see them. Any other role is kept out, so the rule fails closed.
+    - For those other roles, anything whose shop can't be found is also left out. Shops are checked 100 at a time, so no server row cap (1,000 rows, or the 100-id name lookup) can let a Giving shop through. This was the fix for the review findings on the first commit: two from Codex, plus reviewer-A P2-1 and reviewer-B P2/P3.
   - **`GET /api/admin/payments`:** for support and operations, donations are left out of the list, and a donation asked for by id answers 404.
   - **`GET /api/admin/bookings`:** for support and operations, bookings and stays at Giving shops are left out of the list and of `?id=`. Admin is unchanged.
-  - **`GET /api/admin/customers`:** for support and operations, Giving bookings, payments, shops and donor-only accounts are left out. A payment with no shop is checked through its booking. If the booking or shop read fails, the route returns 500 instead of a list that might hold donations. Admin is unchanged; the `category` used for the check is not returned.
+  - **`GET /api/admin/customers`:** for support and operations, Giving bookings, payments, shops and donor-only accounts are left out, along with anything whose shop is unknown. A payment with no shop is checked through its booking. If the booking or shop read fails, the route returns 500 instead of a list that might hold donations. Admin is unchanged.
   - **`POST /api/admin/paid-summaries`:** for support and operations, ids at Giving shops are left out of the reply. A failed read of the record's shop returns 503.
   - **`POST /api/admin/search`:** for support and operations:
     - no Giving guest, record or payment comes back; a payment with no shop is checked through its linked booking, stay or order;
+    - donations are removed before the 5-result cut, so support still gets up to 5 results;
     - an account counts as a customer only through activity at a known non-Giving shop;
     - shops themselves stay searchable.
   - **Finance search** (Codex P2) now also matches stay guests' name or email (`reservations`), never their phone.
@@ -24,5 +26,5 @@
   - tests in `lib/__tests__/admin-{payments-route,search-route,staff-read-service}.test.ts`.
 - **What could break:**
   - Support and operations no longer see donations or donor-only accounts anywhere in the admin. That is intended.
-  - A support/operations customer search hides an account whose only activity has no known shop.
+  - Support and operations no longer see a payment or record whose shop can't be found, such as old payments with no shop link. Admin and finance still do.
   - **Not covered:** giving by activity at a non-Giving shop (a "giving" service at a salon); the Giving page itself uses that wider rule. Orders, chat history and accounts lists are unchanged.

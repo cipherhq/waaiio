@@ -248,6 +248,20 @@ describe('Giving (Owner 2026-12-06: support and operations get no donations; adm
     }
   });
 
+  it('a payment whose shop cannot be found is left out for support (fails closed), kept for admin and finance', async () => {
+    const PX = '99999999-9999-4999-8999-999999999999';
+    f.tables.payments.push(pay(PX, { business_id: null }), pay('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', { business_id: 'gone' }));
+    for (const role of ['support', 'operations']) {
+      f.role = role;
+      expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3]);
+      expect((await GET(req(`?id=${PX}`))).status).toBe(404);
+    }
+    for (const role of ['admin', 'finance']) {
+      f.role = role;
+      expect((await get()).data.map((p: any) => p.id)).toContain(PX);
+    }
+  });
+
   for (const role of ['admin', 'finance']) it(`${role}: still gets Giving payments, in the list and by id`, async () => {
     f.role = role;
     expect((await get()).data.map((p: any) => p.id)).toEqual([P1, P2, P3, G1, G2]);

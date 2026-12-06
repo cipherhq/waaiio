@@ -13,7 +13,7 @@ import {
   type PaidEntityKind,
   type PaidSummaryPaymentRow,
 } from '@/lib/admin-paid-summary';
-import { givingShopIds, seesGiving } from '@/lib/admin-giving-scope';
+import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 
 /**
  * POST /api/admin/paid-summaries — read-only "Paid" figures for the admin panel
@@ -27,8 +27,8 @@ import { givingShopIds, seesGiving } from '@/lib/admin-giving-scope';
  * `package_redemptions`, each with a fixed field list.
  *
  * Support and operations get no figures for records at Giving-category shops
- * (Owner 2026-12-06): those ids are left out of the reply, as on the list
- * routes. Their shop is read first (`id,business_id`); admin is unchanged.
+ * (Owner 2026-12-06): those ids, and ids whose shop is unknown, are left out
+ * of the reply, as on the list routes. Their shop is read first (`id,business_id`); admin is unchanged.
  */
 
 const ROLES = ['admin', 'support', 'operations'] as const;
@@ -83,8 +83,9 @@ export async function POST(request: NextRequest) {
           if (result.error || !result.data) throw new Error('Record read failed');
           for (const r of result.data as unknown as Array<{ id: string; business_id: string | null }>) shopOf.set(r.id, r.business_id);
         }
-        const giving = await givingShopIds(db, [...shopOf.values()]);
-        ids[kind] = ids[kind].filter(id => !giving.has(shopOf.get(id) || ''));
+        // Kept only at a known shop that is not Giving (fails closed).
+        const hidden = await hiddenShopIds(db, [...shopOf.values()]);
+        ids[kind] = ids[kind].filter(id => { const shop = shopOf.get(id); return !!shop && !hidden.has(shop); });
       }
     }
     for (const kind of Object.keys(ids) as PaidEntityKind[]) {

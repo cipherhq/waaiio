@@ -406,6 +406,53 @@ describe('Giving (Owner 2026-12-06): support and operations find no donations; a
     expect((await search('pi_GIVE2')).results.payments.map((p: any) => p.id)).toEqual(['pg2']);
   });
 
+  it('a donor guest is left out even when the matches span more than 100 shops (every shop is read)', async () => {
+    f.role = 'support';
+    // 7 phone forms x 20 guests, each booking at its own shop: 120 shops come before the donor
+    // guest, who is first in the last form. The other guests share two customer keys, so the
+    // donor guest would be within the 5 results if its shop were not checked.
+    const forms = ['0700000', '234700000', '+234700000', '233700000', '+233700000', '44700000', '+44700000'];
+    forms.forEach((form, fi) => {
+      for (let i = 0; i < 20; i++) {
+        const donor = fi === forms.length - 1 && i === 0;
+        const shop = donor ? 'church' : `shop-${fi}-${i}`;
+        if (!donor) f.tables.businesses.unshift({ id: shop, name: `Shop ${fi}-${i}`, category: 'salon', country_code: 'GB', status: 'active', bot_code: null, phone: null });
+        // The 234/233 forms belong to an existing customer account, so they add no new result.
+        const account = fi >= 1 && fi <= 4 ? 'u-donor' : null;
+        f.tables.bookings.push({ id: `bk-${fi}-${i}`, user_id: account, business_id: shop, guest_name: donor ? 'Donor Far' : `Guest ${fi}`, guest_email: null, guest_phone: donor ? '+447000009999' : `${form}1234`, reference_code: null, status: 'confirmed', notes: null, created_at: `2026-10-${String(28 - i).padStart(2, '0')}T00:00:00Z` });
+      }
+    });
+    const body = await search('0700000');
+    expect(body.results.customers.length).toBeGreaterThan(0);
+    expect(JSON.stringify(body.results)).not.toMatch(/Donor Far|9999/);
+    // Admin, for contrast, gets the donor guest within the same 5 results.
+    f.role = 'admin';
+    expect(JSON.stringify((await search('0700000')).results.customers)).toMatch(/Donor Far/);
+  });
+
+  it('a payment whose shop cannot be found is left out (fails closed); admin still finds it', async () => {
+    f.tables.payments.push({ id: 'p-orphan', amount: 9, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: null, gateway_reference: 'pi_ORPHAN', booking_id: null, reservation_id: null, order_id: null });
+    f.role = 'support';
+    expect((await search('pi_ORPHAN')).results.payments).toEqual([]);
+    f.role = 'admin';
+    expect((await search('pi_ORPHAN')).results.payments.map((p: any) => p.id)).toEqual(['p-orphan']);
+  });
+
+  it('the one-by-one customer check looks past Giving rows when the first read comes back full', async () => {
+    f.role = 'support';
+    // "Zed One" fills the first read with 999 Giving bookings; "Zed Two" gave once, then booked a salon.
+    f.tables.profiles.push(
+      { id: 'u-zed1', first_name: 'Zed', last_name: 'One', email: 'zed1@example.invalid', phone: null, role: 'customer' },
+      { id: 'u-zed2', first_name: 'Zed', last_name: 'Two', email: 'zed2@example.invalid', phone: null, role: 'customer' },
+    );
+    for (let i = 0; i < 999; i++) f.tables.bookings.unshift({ id: `z1-${i}`, user_id: 'u-zed1', business_id: 'church', guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-01T00:00:00Z' });
+    f.tables.bookings.push(
+      { id: 'z2-give', user_id: 'u-zed2', business_id: 'church', guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-02T00:00:00Z' },
+      { id: 'z2-salon', user_id: 'u-zed2', business_id: BIZ, guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-03T00:00:00Z' },
+    );
+    expect((await search('Zed')).results.customers.map((c: any) => c.id)).toEqual(['u-zed2']);
+  });
+
   it('finance: donations are still found', async () => {
     f.role = 'finance';
     expect((await search('pi_GIVE1')).results.payments.map((p: any) => p.id)).toEqual(['pg1']);

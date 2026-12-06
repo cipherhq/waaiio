@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
-import { givingShopIds, isGivingCategory, seesGiving } from '@/lib/admin-giving-scope';
+import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   SEARCH_GROUPS_BY_ROLE,
   SEARCH_LIMIT,
@@ -31,9 +31,10 @@ import {
  * guest's result id is the Customers page key, which is their phone number).
  *
  * Support and operations get no Giving-category records, payments or donors
- * (Owner 2026-12-06): a guest, record or payment at a Giving-category shop is
- * left out, and an account counts as a customer only through activity at a
- * known non-Giving shop. Shops themselves stay searchable. Admin and finance
+ * (Owner 2026-12-06): a guest, record or payment at a Giving-category shop, or
+ * whose shop is unknown, is left out (fails closed), and an account counts as
+ * a customer only through activity at a known non-Giving shop. Shop checks
+ * read every id, 100 at a time. Shops themselves stay searchable. Admin and finance
  * are unchanged.
  */
 
@@ -60,11 +61,11 @@ async function rows<T>(query: PromiseLike<{ data: unknown; error: unknown }>): P
 
 const dedupe = <T extends { id: string }>(items: T[]) => [...new Map(items.map(i => [i.id, i])).values()];
 
-async function businessNames(db: Db, ids: string[]): Promise<Map<string, { name: string | null; country_code: string | null; category: string | null }>> {
+async function businessNames(db: Db, ids: string[]): Promise<Map<string, { name: string | null; country_code: string | null }>> {
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) return new Map();
-  const list = await rows<{ id: string; name: string | null; country_code: string | null; category: string | null }>(
-    db.from('businesses').select('id,name,country_code,category').in('id', unique.slice(0, 100)).limit(100),
+  const list = await rows<{ id: string; name: string | null; country_code: string | null }>(
+    db.from('businesses').select('id,name,country_code').in('id', unique.slice(0, 100)).limit(100),
   );
   return new Map(list.map(b => [b.id, b]));
 }
@@ -149,8 +150,8 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   // only a row at a known shop that is not Giving (fails closed).
   const counting = async (found: Activity[]) => {
     if (!hideGiving) return found;
-    const giving = await givingShopIds(db, found.map(r => r.business_id));
-    return found.filter(r => !!r.business_id && !giving.has(r.business_id));
+    const hidden = await hiddenShopIds(db, found.map(r => r.business_id));
+    return found.filter(r => !!r.business_id && !hidden.has(r.business_id));
   };
   if (ids.length) {
     await Promise.all((['bookings', 'payments'] as const).map(async table => {
@@ -171,13 +172,14 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   // that page; it is used only to open the record and is never displayed —
   // what is shown is the last 4 digits.
   const countries = await businessNames(db, guests.map(g => g.business_id || ''));
+  const hiddenGuestShops = hideGiving ? await hiddenShopIds(db, guests.map(g => g.business_id)) : null;
   const out = new Map<string, Result>();
   for (const p of profiles) {
     const name = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Customer';
     out.set(p.id, { group: 'customers', id: p.id, title: name, detail: [p.email, phoneTail(p.phone)].filter(Boolean).join(' · ') || null });
   }
   for (const g of guests) {
-    if (hideGiving && isGivingCategory(countries.get(g.business_id || '')?.category)) continue;
+    if (hiddenGuestShops && (!g.business_id || hiddenGuestShops.has(g.business_id))) continue;
     const key = g.user_id || canonicalCustomerPhone(g.guest_phone, countries.get(g.business_id || '')?.country_code) || g.guest_phone || `anon-${g.id}`;
     if (out.has(key)) continue;
     out.set(key, { group: 'customers', id: key, title: g.guest_name || g.guest_email || 'Guest', detail: [g.guest_email, phoneTail(g.guest_phone)].filter(Boolean).join(' · ') || null });
@@ -203,11 +205,9 @@ async function searchRecords(db: Db, q: string, hideGiving: boolean): Promise<Re
   const candidates = [...new Map([
     ...tag(bExact, 'booking'), ...tag(sExact, 'stay'), ...tag(oExact, 'order'), ...prefix,
   ].map(r => [`${r.kind}:${r.id}`, r])).values()];
-  // At most 6 reads x SEARCH_LIMIT rows, so every candidate's shop is read.
-  const shops = await businessNames(db, candidates.map(r => r.business_id || ''));
-  const tagged = candidates
-    .filter(r => !hideGiving || !isGivingCategory(shops.get(r.business_id || '')?.category))
-    .slice(0, SEARCH_LIMIT);
+  const hiddenShops = hideGiving ? await hiddenShopIds(db, candidates.map(r => r.business_id)) : null;
+  const tagged = (hiddenShops ? candidates.filter(r => !!r.business_id && !hiddenShops.has(r.business_id)) : candidates).slice(0, SEARCH_LIMIT);
+  const shops = await businessNames(db, tagged.map(r => r.business_id || ''));
   return tagged.map(r => ({
     group: 'records', id: r.id, kind: r.kind, title: r.reference_code || r.id.slice(0, 8),
     detail: [r.kind === 'stay' ? 'Stay' : r.kind === 'order' ? 'Order' : 'Booking', shops.get(r.business_id || '')?.name, r.status].filter(Boolean).join(' · '),
@@ -246,7 +246,7 @@ async function financePeople(db: Db, q: string): Promise<{ userIds: string[]; bo
   return { userIds: [...new Set(p.flat().map(r => r.id))], bookingIds: [...new Set(g.flat().map(r => r.id))], stayIds: [...new Set(s.flat().map(r => r.id))] };
 }
 
-/** Payments not at a Giving-category shop: the payment's shop, else its linked booking, stay or order's shop. */
+/** Payments at a known shop that is not Giving: the payment's shop, else its linked booking, stay or order's shop. */
 async function withoutGiving<T extends { business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null }>(db: Db, payments: T[]): Promise<T[]> {
   const links: Array<[string, 'booking_id' | 'order_id' | 'reservation_id']> = [['bookings', 'booking_id'], ['orders', 'order_id'], ['reservations', 'reservation_id']];
   const linked = new Map<string, string | null>();
@@ -255,8 +255,8 @@ async function withoutGiving<T extends { business_id: string | null; booking_id?
     if (ids.length) for (const r of await rows<{ id: string; business_id: string | null }>(db.from(table).select('id,business_id').in('id', ids).limit(ids.length))) linked.set(`${key}:${r.id}`, r.business_id);
   }
   const shopOf = (p: T) => p.business_id || links.map(([, key]) => p[key] && linked.get(`${key}:${p[key]}`)).find(Boolean) || null;
-  const giving = await givingShopIds(db, payments.map(shopOf));
-  return payments.filter(p => !giving.has(shopOf(p) || ''));
+  const hidden = await hiddenShopIds(db, payments.map(shopOf));
+  return payments.filter(p => { const shop = shopOf(p); return !!shop && !hidden.has(shop); });
 }
 
 async function searchPayments(db: Db, q: string, records: Result[], finance: boolean, hideGiving: boolean): Promise<Result[]> {
@@ -276,8 +276,10 @@ async function searchPayments(db: Db, q: string, records: Result[], finance: boo
   if (by('booking').length) queries.push(db.from('payments').select(fields).in('booking_id', by('booking')).limit(SEARCH_LIMIT));
   if (by('stay').length) queries.push(db.from('payments').select(fields).in('reservation_id', by('stay')).limit(SEARCH_LIMIT));
   if (by('order').length) queries.push(db.from('payments').select(fields).in('order_id', by('order')).limit(SEARCH_LIMIT));
-  let found = dedupe((await Promise.all(queries.map(rows<Row>))).flat()).slice(0, SEARCH_LIMIT);
+  let found = dedupe((await Promise.all(queries.map(rows<Row>))).flat());
+  // Donations are removed before the cut, so support still gets up to SEARCH_LIMIT results.
   if (hideGiving) found = await withoutGiving(db, found);
+  found = found.slice(0, SEARCH_LIMIT);
   const shops = await businessNames(db, found.map(p => p.business_id || ''));
   return found.map(p => ({
     group: 'payments', id: p.id,

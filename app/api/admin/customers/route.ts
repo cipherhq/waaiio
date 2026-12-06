@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
-import { isGivingCategory, seesGiving } from '@/lib/admin-giving-scope';
+import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 
 const cors = adminCorsHeaders(null, 'GET, OPTIONS');
 
@@ -21,8 +21,8 @@ export async function GET(request: NextRequest) {
 
   const supabase = createServiceClient();
   // Owner 2026-12-06: support and operations get no Giving-category bookings,
-  // payments or donors here; admin still gets them. Those reads must then
-  // succeed, or a donation could pass as "shop unknown".
+  // payments or donors here, and nothing whose shop is unknown (fails closed);
+  // admin still gets them. Those reads must then succeed.
   const hideGiving = !seesGiving(admin.role);
   const unavailable = () => NextResponse.json({ error: 'Unable to load customer data' }, { status: 500, headers });
 
@@ -69,16 +69,17 @@ export async function GET(request: NextRequest) {
   for (const b of bookings) if (b.business_id) allBizIds.add(b.business_id);
   for (const p of payments) if (p.business_id) allBizIds.add(p.business_id);
 
-  const { data: allBusinesses, error: businessesError } = allBizIds.size > 0
-    ? await supabase.from('businesses').select('id, name, country_code, category').in('id', [...allBizIds])
-    : { data: [], error: null };
-  if (hideGiving && businessesError) return unavailable();
-  let businesses = allBusinesses;
+  let { data: businesses } = allBizIds.size > 0
+    ? await supabase.from('businesses').select('id, name, country_code').in('id', [...allBizIds])
+    : { data: [] };
   if (hideGiving) {
-    const giving = new Set((businesses || []).filter(b => isGivingCategory(b.category)).map(b => b.id));
-    bookings = bookings.filter(b => !giving.has(b.business_id));
-    payments = payments.filter(p => !p.business_id || !giving.has(p.business_id));
-    businesses = (businesses || []).filter(b => !giving.has(b.id));
+    // Every shop id is checked, 100 at a time (no server row cap); a failed read is a 500.
+    let hidden: Set<string>;
+    try { hidden = await hiddenShopIds(supabase, [...allBizIds]); } catch { return unavailable(); }
+    const visible = (shop: string | null | undefined) => !!shop && !hidden.has(shop);
+    bookings = bookings.filter(b => visible(b.business_id));
+    payments = payments.filter(p => visible(p.business_id));
+    businesses = (businesses || []).filter(b => visible(b.id));
   }
 
   // Collect all user IDs
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     bookings,
     payments,
-    businesses: (businesses || []).map(({ category: _category, ...b }) => b),
+    businesses: businesses || [],
     profiles: (profiles || []).map(p => ({ ...p, canonical_phone: canonicalCustomerPhone(p.phone) })),
   }, { headers });
 }

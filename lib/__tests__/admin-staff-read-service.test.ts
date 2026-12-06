@@ -467,6 +467,27 @@ describe('Giving (Owner 2026-12-06): support and operations get no donations; ad
     expect(body.businesses.find((b: any) => b.id === 'biz-church')).toEqual({ id: 'biz-church', name: 'Grace Chapel', country_code: 'GB' });
   });
 
+  it('Customers checks every shop, past the 1,000-row server cap', async () => {
+    f.role = 'support';
+    // 1,000 payments at 1,000 other shops come first, so one shop read would stop before the church.
+    for (let i = 999; i >= 0; i--) {
+      f.tables.businesses.unshift({ id: `f-${i}`, name: `Shop ${i}`, category: 'salon', country_code: 'GB' });
+      f.tables.payments.unshift(pay(`p-f-${i}`, {}, 1, 'success', { business_id: `f-${i}` }));
+    }
+    const body = await (await customersGET(customersReq())).json();
+    expect(body.bookings.map((b: any) => b.id)).toEqual([B1]);
+    expect(JSON.stringify(body)).not.toMatch(DONOR);
+    // The Giving check reads all 1,002 shops, 100 at a time: 11 reads.
+    expect(f.selects.filter(x => x.table === 'businesses' && x.columns === 'id,category')).toHaveLength(11);
+  });
+
+  it('Bookings and Paid leave out a record whose shop cannot be found (fails closed)', async () => {
+    f.role = 'operations';
+    f.tables.bookings.push({ ...f.tables.bookings[0], id: '99999999-9999-4999-8999-999999999999', business_id: 'gone', reference_code: 'WA-BK-X' });
+    expect((await (await bookingsGET(bookingsReq())).json()).data.bookings.map((r: any) => r.id)).toEqual([B1]);
+    expect(Object.keys((await (await paidPOST(paidReq({ bookingIds: ['99999999-9999-4999-8999-999999999999'] }))).json()).data.bookings)).toEqual([]);
+  });
+
   it('a failed shop read is an error for support, never a list that may hold donations', async () => {
     f.role = 'support'; f.fail = 'businesses';
     expect((await customersGET(customersReq())).status).toBe(500);

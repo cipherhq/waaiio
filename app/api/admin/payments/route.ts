@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
-import { isGivingCategory, seesGiving } from '@/lib/admin-giving-scope';
+import { hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   ADMIN_BUSINESS_LOOKUP_FIELDS,
   ADMIN_PAYMENT_CUSTOMER_FIELDS,
@@ -30,9 +30,9 @@ import {
  * - `?queue=waiting`: refunds waiting for Waaiio's approval, for admin and
  *   finance only (finance views; only a full admin decides, elsewhere).
  *
- * Giving-category payments (donations) are left out for support and
- * operations, in the list and by id (Owner 2026-12-06); admin and finance
- * still get them.
+ * Giving-category payments (donations), and payments whose shop is unknown,
+ * are left out for support and operations, in the list and by id (Owner
+ * 2026-12-06; fails closed); admin and finance still get them.
  *
  * Never returns metadata, fee_basis or tax_allocation, never calls the payout
  * figures function and never writes. Money actions stay on their own
@@ -103,6 +103,12 @@ async function enrich(db: Db, payments: Payment[]) {
   };
 }
 
+/** For roles that do not see Giving: the rows at a known shop that is not Giving. */
+async function visibleTo<T extends { business_id: string | null }>(db: Db, rows: T[]): Promise<T[]> {
+  const hidden = await hiddenShopIds(db, rows.map(r => r.business_id));
+  return rows.filter(r => !!r.business_id && !hidden.has(r.business_id));
+}
+
 export async function GET(request: NextRequest) {
   const respond = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: headers(request) });
   const admin = await requirePlatformAdmin(request, { requiredRole: [...ROLES] });
@@ -141,7 +147,7 @@ export async function GET(request: NextRequest) {
       const payment = one.data[0] as unknown as Payment;
       const { rows, links } = await enrich(db, [payment]);
       // A donation is answered as not found for roles that do not see Giving.
-      if (hideGiving && isGivingCategory(rows[0].business_category)) return respond({ error: 'Payment not found' }, 404);
+      if (hideGiving && !(await visibleTo(db, rows)).length) return respond({ error: 'Payment not found' }, 404);
       // The customer: the linked profile, else the guest on the linked booking or stay.
       const guest = (payment.booking_id && links.b.get(payment.booking_id)) || (payment.reservation_id && links.s.get(payment.reservation_id)) || null;
       const userId = payment.user_id || (guest?.user_id as string | null) || (payment.order_id ? (links.o.get(payment.order_id)?.user_id as string | null) : null);
@@ -165,7 +171,7 @@ export async function GET(request: NextRequest) {
       const cur = new Map((await readIn<{ id: string; currency: string | null }>(db, 'payments', 'id,currency', reqs.map(r => r.payment_id))).map(x => [x.id, x.currency]));
       refundRequests = reqs.map(r => ({ ...r, currency: cur.get(r.payment_id) ?? null }));
     }
-    const visible = hideGiving ? rows.filter(r => !isGivingCategory(r.business_category)) : rows;
+    const visible = hideGiving ? await visibleTo(db, rows) : rows;
     return respond({ data: visible, limit: LIMIT, offset: Number(offsetParam), truncated: list.data.length > LIMIT, ...(refundRequests ? { refundRequests } : {}) });
   } catch (error) {
     logger.withContext({ op: 'admin.payments.read', step: error instanceof Error ? error.message : 'unknown' }).error('[ADMIN] Payments read failed');
