@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminApiGet } from '@/lib/adminApi';
+import { useAdminSession } from '@/components/AdminLayout';
 import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
 import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { SearchMissNotice } from '@/components/SearchMissNotice';
@@ -66,6 +67,11 @@ interface BusinessOption {
 }
 
 export default function Bookings() {
+  // Owner 2026-12-06 ("Yes, hide only donations"): for support and operations
+  // the server already leaves donations out, so a church's (mosque's, NGO's)
+  // normal bookings show here. Admin's page is unchanged.
+  const role = useAdminSession()?.role;
+  const showsGivingShops = role === 'support' || role === 'operations';
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [businesses, setBusinesses] = useState<BusinessOption[]>([]);
@@ -101,7 +107,7 @@ export default function Bookings() {
       if (!response.ok || !body?.data) throw new Error(body?.error || 'Unable to load bookings.');
       const rows = [...(body.data.bookings as ApiRow[]), ...(body.data.stays as ApiRow[])]
         .map(fromApi)
-        .filter(r => !GIVING_CATEGORIES.includes(r.business_category || ''))
+        .filter(r => showsGivingShops || !GIVING_CATEGORIES.includes(r.business_category || ''))
         .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
       setBusinesses(
