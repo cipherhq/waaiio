@@ -132,7 +132,8 @@ export default function CampaignsPage() {
       .eq('campaign_id', campaignId)
       .order('created_at', { ascending: false })
       .limit(50);
-    setDonations((data || []) as Donation[]);
+    // payment_id is many-to-one, so PostgREST embeds one payment object (or null), not an array.
+    setDonations((data || []) as unknown as Donation[]);
     setDonationsLoading(false);
   }
 
