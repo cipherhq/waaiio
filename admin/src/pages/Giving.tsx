@@ -9,6 +9,7 @@ import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { Heart, Building2, Users, TrendingUp, Search } from 'lucide-react';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
+import { PAID_BY_COLUMN_TITLE, paidByLabel } from '@shared/donation-paid-by';
 
 // Records come from GET /api/admin/giving (#1105): giving-service bookings and
 // crowdfunding donations at any business, whatever its category.
@@ -117,6 +118,7 @@ export default function Giving() {
     type: r => givingTypeLabel(r.business_category),
     purpose: r => r.service_name || 'General Giving',
     status: r => r.status,
+    paid_by: r => paidByLabel(r),
     amount: r => r.amount,
     date: r => sortTime(r.created_at),
   }, { onSortChange: () => setPage(1) });
@@ -172,6 +174,7 @@ export default function Giving() {
               amount: r.amount,
               currency: r.currency || '',
               status: r.status,
+              paid_by: paidByLabel(r),
               gateway: r.gateway || '',
               date: r.created_at,
             })),
@@ -307,6 +310,7 @@ export default function Giving() {
                 <SortableTh {...sortProps('type')} className="px-4 py-3 text-left font-medium text-gray-500">Type</SortableTh>
                 <SortableTh {...sortProps('purpose')} className="px-4 py-3 text-left font-medium text-gray-500">Purpose</SortableTh>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
+                <SortableTh {...sortProps('paid_by')} className="px-4 py-3 text-left font-medium text-gray-500">{PAID_BY_COLUMN_TITLE}</SortableTh>
                 <SortableTh {...sortProps('amount')} className="px-4 py-3 text-right font-medium text-gray-500">Amount</SortableTh>
                 <SortableTh {...sortProps('date')} className="px-4 py-3 text-left font-medium text-gray-500">Date</SortableTh>
               </tr>
@@ -338,6 +342,7 @@ export default function Giving() {
                   <td className="px-4 py-3">
                     <StatusBadge status={r.status} />
                   </td>
+                  <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{paidByLabel(r)}</td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900">
                     {r.amount > 0 && r.currency ? fmtCurrency(r.amount, r.currency) : r.amount > 0 ? String(r.amount) : '—'}
                   </td>
