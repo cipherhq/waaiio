@@ -144,12 +144,15 @@ describe('F22 amounts and F25 rules', () => {
     expect(p.shop_gets.label).toBe('Refunded — not in shop balance');
   });
 
-  it('a pending or failed attempt is never shown as received, and the shop gets nothing from it', () => {
+  it('a pending or failed attempt is never shown as received (the approved status words instead), and the shop gets nothing from it', () => {
+    // The same words as the payment status tag (admin/src/lib/plainStatus.ts).
+    const tag = readFileSync('admin/src/lib/plainStatus.ts', 'utf8');
+    expect(tag).toContain("pending: 'Waiting for payment', failed: 'Failed'");
     const pending = panel({ fee: null, payment: { status: 'pending' } });
-    expect(pending.not_received).toBe('Not received — waiting for payment');
+    expect(pending.not_received).toBe('Waiting for payment');
     expect(pending.shop_gets).toEqual({ amount: null, label: '—' });
     const failed = panel({ payment: { status: 'failed' } });
-    expect(failed.not_received).toBe('Not received — payment failed');
+    expect(failed.not_received).toBe('Failed');
     expect(failed.shop_gets).toEqual({ amount: null, label: '—' });
     expect(panel({ payment: { status: 'success' } }).not_received).toBeNull();
     expect(panel({ payment: { status: 'refunded', refund_amount: 100 } }).not_received).toBeNull();

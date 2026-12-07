@@ -107,8 +107,9 @@ export function buildPaymentPanel(input: {
   const kind = routeOf(payment, fee);
   const held = kind === 'held';
   // payment_status is pending | success | failed | refunded: only success and refunded collected money.
-  const notReceived = payment.status === 'pending' ? 'Not received — waiting for payment'
-    : payment.status === 'failed' ? 'Not received — payment failed' : null;
+  // An uncollected attempt shows its approved status words (admin plainStatus) instead of an amount.
+  const notReceived = payment.status === 'pending' ? 'Waiting for payment'
+    : payment.status === 'failed' ? 'Failed' : null;
   const received = fee ? money(fee.transaction_amount) : money(payment.amount);
   const refundAmount = money(payment.refund_amount);
   const refundedRow = !!fee?.refunded_at;
