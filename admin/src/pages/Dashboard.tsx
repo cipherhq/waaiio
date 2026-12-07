@@ -117,17 +117,21 @@ type MoneyLine = {
 type PerCurrency = Array<{ currency: string | null; count: number; amount: number }>;
 type MoneyBody = {
   currencies: MoneyLine[]; other_currencies: MoneyLine[]; not_recorded: MoneyLine | null;
-  payouts_waiting: { pending: PerCurrency; held: number; flagged: number; automatic?: boolean };
+  payouts_waiting: { pending: PerCurrency; held: number; flagged: number };
   refunds_waiting: { count: number; by_currency: PerCurrency };
 };
 type OwedBody = { currencies: Record<string, { owed_now: number; owed_by_shops: number; shops: number }>; refused_count: number };
+/** A kept section over the server's size cap (F27); the other sections still show. */
+type TooLarge = { error: 'too_large' };
 type KeptBody = {
-  error?: 'too_large';
-  by_category?: Array<{ category: string; shops: number; bookings: number; payments?: Array<{ currency: string | null; amount: number }> }>;
-  feature_adoption?: Array<{ capability: string; count: number }>;
-  capability_overrides?: { shops: number };
-  ai_intent?: { total: number; llm_used: number; average_confidence: number | null };
+  by_category?: Array<{ category: string; shops: number; bookings: number; payments?: Array<{ currency: string | null; amount: number }> }> | TooLarge;
+  feature_adoption?: Array<{ capability: string; count: number }> | TooLarge;
+  capability_overrides?: { shops: number } | TooLarge;
+  ai_intent?: { total: number; llm_used: number; average_confidence: number | null | TooLarge };
 };
+const TOO_LARGE_TEXT = 'Too much to add up here — see Finance';
+const isTooLarge = (v: unknown): v is TooLarge => !!v && typeof v === 'object' && (v as TooLarge).error === 'too_large';
+const listOf = <T,>(v: T[] | TooLarge | undefined): T[] => (Array.isArray(v) ? v : []);
 
 // ── Loading one part ─────────────────────────────────────────────────────
 
@@ -333,7 +337,7 @@ const ACTION_ITEMS: Array<{ key: string; label: string; path: string; tone: 'red
   { key: 'failed_payments_today', label: 'Failed payments today', path: '/payments', tone: 'red' },
   { key: 'shops_waiting_approval', label: 'Shops waiting for approval', path: '/businesses', tone: 'amber' },
   { key: 'pending_verification_documents', label: 'Pending verification reviews', path: '/verification', tone: 'amber' },
-  { key: 'unverified_live_shops', label: 'Unverified active accounts', path: '/businesses', tone: 'amber' },
+  { key: 'unverified_live_shops', label: 'Unverified live shops', path: '/businesses', tone: 'amber' },
 ];
 
 function ActionStrip({ state, role }: { state: ReturnType<typeof usePart<ActionBody>>; role: AdminRole }) {
@@ -540,9 +544,6 @@ function WaitingSection({ money: m, owed, role, tz }: { money: ReturnType<typeof
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
                   <MaybeLink to="/payouts" role={role}>Payout records waiting for approval</MaybeLink>
                 </h3>
-                {data.payouts_waiting.automatic === false && (
-                  <p className="mt-0.5 text-xs text-gray-500">Payouts are paid by hand, then marked paid</p>
-                )}
                 <PerCurrencyList lines={data.payouts_waiting.pending} empty="None waiting" />
                 <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
                   Held {data.payouts_waiting.held.toLocaleString('en-GB')} · Flagged {data.payouts_waiting.flagged.toLocaleString('en-GB')}
@@ -582,8 +583,10 @@ function PerCurrencyList({ lines, empty }: { lines: PerCurrency; empty: string }
 function KeptSections({ counts, kept, role, words }: { counts: ReturnType<typeof usePart<CountsBody>>; kept: ReturnType<typeof usePart<KeptBody>>; role: AdminRole; words: string }) {
   const c = counts.data;
   const k = kept.data;
-  const tooLarge = k?.error === 'too_large';
-  const categories = useMemo(() => k?.by_category ?? [], [k]);
+  const categories = useMemo(() => listOf(k?.by_category), [k]);
+  const adoption = k?.feature_adoption;
+  const overrides = k?.capability_overrides;
+  const average = k?.ai_intent?.average_confidence;
   const sort = useTableSort(categories, {
     category: cat => cat.category.replace(/_/g, ' '),
     accounts: cat => cat.shops,
@@ -598,7 +601,9 @@ function KeptSections({ counts, kept, role, words }: { counts: ReturnType<typeof
           <Stat testId="kept-tickets" label="Open Tickets" to="/support" role={role} value={c.tickets_open} />
           {c.bot_sessions_active !== undefined && <Stat testId="kept-bot-sessions" label="Active Bot Sessions" to="/bot-management" role={role} value={c.bot_sessions_active} />}
           {c.users && <Stat testId="kept-users" label="Total Users" to="/users" role={role} value={c.users.total} sub={`${c.users.new.count.toLocaleString('en-GB')} new ${words}`} />}
-          {k?.capability_overrides && <Stat testId="kept-overrides" label="Capability Overrides" role={role} value={k.capability_overrides.shops} sub="accounts" />}
+          {overrides && (isTooLarge(overrides)
+            ? <Stat testId="kept-overrides" label="Capability Overrides" role={role} value={null} sub={TOO_LARGE_TEXT} />
+            : <Stat testId="kept-overrides" label="Capability Overrides" role={role} value={overrides.shops} sub="accounts" />)}
         </div>
       )}
       <div className="grid gap-4 lg:grid-cols-3">
@@ -616,7 +621,7 @@ function KeptSections({ counts, kept, role, words }: { counts: ReturnType<typeof
             <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{k.ai_intent.total.toLocaleString('en-GB')}</p>
             <p className="text-xs text-gray-500">
               {k.ai_intent.llm_used.toLocaleString('en-GB')} used LLM · {(k.ai_intent.total - k.ai_intent.llm_used).toLocaleString('en-GB')} regex only
-              {k.ai_intent.average_confidence !== null && ` · avg confidence ${Math.round(k.ai_intent.average_confidence * 100)}%`}
+              {typeof average === 'number' && ` · avg confidence ${Math.round(average * 100)}%`}
             </p>
           </Card>
         )}
@@ -638,17 +643,18 @@ function KeptSections({ counts, kept, role, words }: { counts: ReturnType<typeof
             </ul>
           </Card>
         )}
-        {k?.feature_adoption && (
+        {adoption && (
           <Card testId="kept-adoption">
             <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Feature Adoption</h3>
             <p className="mt-0.5 text-xs text-gray-500">Which capabilities accounts enable</p>
             <ul className="mt-3 space-y-2">
-              {k.feature_adoption.length === 0 && <li className="text-xs text-gray-400">No data yet</li>}
-              {k.feature_adoption.slice(0, 10).map(f => (
+              {isTooLarge(adoption) && <li className="text-xs text-gray-500">{TOO_LARGE_TEXT}</li>}
+              {listOf(adoption).length === 0 && !isTooLarge(adoption) && <li className="text-xs text-gray-400">No data yet</li>}
+              {listOf(adoption).slice(0, 10).map(f => (
                 <li key={f.capability} className="flex items-center gap-2">
                   <span className="w-28 truncate text-xs capitalize text-gray-600 dark:text-gray-300">{f.capability.replace(/_/g, ' ')}</span>
                   <span className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
-                    <span className="block h-2 rounded-full bg-[#6C2BD9]" style={{ width: `${Math.round((f.count / (k.feature_adoption![0]?.count || 1)) * 100)}%` }} />
+                    <span className="block h-2 rounded-full bg-[#6C2BD9]" style={{ width: `${Math.round((f.count / (listOf(adoption)[0]?.count || 1)) * 100)}%` }} />
                   </span>
                   <span className="w-8 text-right text-xs font-medium text-gray-700 dark:text-gray-200">{f.count}</span>
                 </li>
@@ -657,7 +663,7 @@ function KeptSections({ counts, kept, role, words }: { counts: ReturnType<typeof
           </Card>
         )}
       </div>
-      {tooLarge && <Card><p className="text-sm text-gray-500">Too much to add up here — see Finance</p></Card>}
+      {isTooLarge(k?.by_category) && <Card testId="kept-categories"><p className="text-sm text-gray-500">By Category: {TOO_LARGE_TEXT}</p></Card>}
       {!k && <PartGate state={kept} retry={() => kept.load()} rows={1}>{() => null}</PartGate>}
       {categories.length > 0 && (
         <Card testId="kept-categories" className="p-0">

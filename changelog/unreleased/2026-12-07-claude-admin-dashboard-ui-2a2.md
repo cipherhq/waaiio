@@ -12,15 +12,17 @@
     - Key counts: shops (live, suspended), active shops, new shops, customer records (admin and finance), bookings and orders. Trends show on period counts only; snapshot counts have none (F19, F38).
     - Payouts and refunds waiting, for admin and finance:
       - Owed to shops now, loaded on open and on "Refresh money" only. Shops that could not be worked out are counted and linked.
-      - Payout records waiting per currency, with NULL currency on its own line and "Payouts are paid by hand, then marked paid" when automatic payouts are off.
+      - Payout records waiting per currency, with NULL currency on its own line. There is no "paid by hand" phrase: F20b's "otherwise dropped" branch applies, because `ENABLE_PAYOUTS` is the payouts kill switch, not an automatic/manual flag.
       - Held and flagged counts, and refunds waiting per currency (F20, F21).
-    - Kept sections: open tickets, active bot sessions, total users, capability overrides, booking channels, LLM intent detection, recent alerts, feature adoption and the by-category table. Category money is in the payment's own currency (F23).
+    - The strip says "Unverified live shops" (was "Unverified active accounts").
+    - Kept sections: open tickets, active bot sessions, total users, capability overrides, booking channels, LLM intent detection, recent alerts, feature adoption and the by-category table. Category money is in the payment's own currency, and the table covers live shops only (F23). A kept section over the size cap shows "Too much to add up here — see Finance" on its own, and the others still show (F27). "Returning customers" is not kept (not in F23).
     - Quick actions show only for pages the role can open (F23a).
     - States: a skeleton per widget, "Couldn't load this. Try again." with Retry (never 0), and the last figures kept on a failed reload (F25–F28).
     - Refresh cadence (F28):
-      - counts and the action strip every 60 s;
-      - kept sections and money every 5 minutes and on "Refresh money";
-      - owed now never on a timer.
+      - counts and the action strip every 60 s, and on a period change. Booking channels are exact head counts in this group, a deviation from F28's 5-minute group because they cost less;
+      - the kept sections every 5 minutes and on a period change. "Refresh money" does not reload them;
+      - money every 5 minutes, on a period change and on "Refresh money";
+      - owed now only on open and on "Refresh money", never on a timer or a period change.
     - No "Trial" or "fees waived" wording (F29). Waaiio purple; the grids stack on phones and the period buttons scroll.
     - Removed:
       - the old revenue panel with the country filter;
@@ -30,16 +32,18 @@
   - **`admin/src/lib/formatters.ts`:** `fmtCurrency` gains an optional `{ distinctSymbol: true }`, which prints CAD as "CA$5". The default is unchanged, so every existing caller still prints "$5" (F30).
   - **`app/api/admin/dashboard-summary/route.ts`** (server gaps for the kept sections; no SQL, no migration, no grant change):
     - `part=counts` adds open tickets and recent alerts (all roles), and booking channels (all roles; Giving bookings left out for support and operations).
-    - It also adds active bot sessions (admin and operations; crowdfunding steps left out for operations) and users (admin).
+    - It also adds active bot sessions (admin and operations; crowdfunding steps left out for operations) and users (admin). The Giving services list is read once per call (was four times).
     - A new `part=kept` (5-minute cache) returns:
       - by category for all roles, with payments per currency for admin and finance only;
       - feature adoption and capability overrides (admin, operations);
-      - LLM intent stats (admin).
-    - `part=money` adds `payouts_waiting.automatic` (`ENABLE_PAYOUTS`, the auto-payout cron's switch) for the F20b wording.
+      - LLM intent stats (admin): total and LLM-used are exact head counts; only the average reads rows.
+    - Each kept section reports `{ error: 'too_large' }` on its own.
   - **Tests:**
-    - New `admin/src/__tests__/dashboard.test.tsx` (27 rendered tests) and `admin/src/lib/__tests__/formatters.test.ts` (2).
+    - New `admin/src/__tests__/dashboard.test.tsx` (28 rendered tests) and `admin/src/lib/__tests__/formatters.test.ts` (2).
     - `lib/__tests__/admin-dashboard-summary.test.ts` grows from 30 to 40 for the route additions.
+    - `lib/__tests__/admin-dashboard-summary-giving.pg.test.ts` (real PostgreSQL 17) grows from 5 to 8: booking channels, by category, and bot sessions leave donations out for support and operations. The exact count in its `ci.yml` step changes from 5 to 8.
     - The #1108 Dashboard test now checks that suspended shops come from the server summary, with no direct table read.
+- **Release order:** ship together with PR-2b. This PR removes the old revenue panel, Payment Health, Customer Insights and Top Accounts, and PR-2b brings the charts, Top shops and Latest payments.
 - **What could break:**
   - Staff who used the country filter or the removed panels lose them until PR-2b.
   - Support and operations no longer see any money figure on the Dashboard (Owner Q4 A). Before, those reads failed and showed 0.

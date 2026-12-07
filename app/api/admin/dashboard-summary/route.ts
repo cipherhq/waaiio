@@ -110,10 +110,9 @@ async function bookingsIn(db: Db, w: Window, hideGiving: boolean) {
  * all bookings minus those for a giving service (the ids are read in full; a
  * failed read throws, so donations are never counted by mistake).
  */
-async function bookingCount(db: Db, w: Window, hideGiving: boolean, extra: (q: any) => any = q => q): Promise<number> { // eslint-disable-line @typescript-eslint/no-explicit-any
+async function bookingCount(db: Db, w: Window, giving: string[] | null, extra: (q: any) => any = q => q): Promise<number> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const all = await headCount(db, 'bookings', q => inWindow(extra(q), w));
-  if (!hideGiving) return all;
-  const giving = (await allRows<{ id: string }>(db, 'services', 'id', q => q.eq('service_type', 'giving'))).map(r => r.id);
+  if (!giving) return all;
   let givingBookings = 0;
   for (const ids of chunk(giving)) givingBookings += await headCount(db, 'bookings', q => inWindow(extra(q).in('service_id', ids), w));
   return all - givingBookings;
@@ -154,8 +153,10 @@ async function counts(db: Db, role: string, cur: Window, prev: Window | null, ca
     prev ? headCount(db, 'orders', q => inWindow(q, prev)) : null,
   ]);
   // Admin and finance: exact head counts. Support and operations: Giving bookings removed from the rows.
-  const bookings = await bookingCount(db, cur, hideGiving);
-  const bookingsPrev = prev ? await bookingCount(db, prev, hideGiving) : null;
+  // The giving services are read once per call (null: this role sees Giving).
+  const giving = hideGiving ? (await allRows<{ id: string }>(db, 'services', 'id', q => q.eq('service_type', 'giving'))).map(r => r.id) : null;
+  const bookings = await bookingCount(db, cur, giving);
+  const bookingsPrev = prev ? await bookingCount(db, prev, giving) : null;
   let active: ReturnType<typeof withTrend> | { error: 'too_large' };
   try {
     const { value } = await cached(`active|${cacheKey}`, now, false, async () => ({
@@ -173,8 +174,8 @@ async function counts(db: Db, role: string, cur: Window, prev: Window | null, ca
     orders: withTrend(orders, ordersPrev),
     tickets_open: await headCount(db, 'support_tickets', q => q.in('status', ['open', 'in_progress', 'waiting'])),
     booking_channels: {
-      whatsapp: await bookingCount(db, cur, hideGiving, q => q.eq('channel', 'whatsapp')),
-      web: await bookingCount(db, cur, hideGiving, q => q.eq('channel', 'web')),
+      whatsapp: await bookingCount(db, cur, giving, q => q.eq('channel', 'whatsapp')),
+      web: await bookingCount(db, cur, giving, q => q.eq('channel', 'web')),
     },
     alerts_recent: await recentAlerts(db),
   };
@@ -269,9 +270,7 @@ async function money(db: Db, period: DashboardPeriod, tz: string, cur: Window, p
     messaging_status: 'not_checked',
     weekly: { from: new Date(week.from).toISOString(), weeks: week.weeks, series: weeklySeries(series, week.weeks) },
     top_shops: topShops(current),
-    // F20b: automatic payouts run only when the auto-payout cron is switched on
-    // (ENABLE_PAYOUTS, app/api/cron/auto-payout/route.ts); otherwise staff pay by hand.
-    payouts_waiting: { pending: perCurrency(pending, r => r.currency, r => r.net_amount), held, flagged, automatic: process.env.ENABLE_PAYOUTS === 'true' },
+    payouts_waiting: { pending: perCurrency(pending, r => r.currency, r => r.net_amount), held, flagged },
     refunds_waiting: { count: refunds.length, by_currency: perCurrency(refunds, r => refundCurrency.get(r.payment_id), r => r.amount) },
   };
 }
@@ -284,47 +283,67 @@ async function money(db: Db, period: DashboardPeriod, tz: string, cur: Window, p
  */
 async function kept(db: Db, role: string, cur: Window) {
   const hideGiving = !seesGiving(role);
-  const shops = await allRows<{ id: string; category: string | null }>(db, 'businesses', 'id,category', q => q.eq('status', 'active'));
-  const categoryOf = new Map(shops.map(b => [b.id, b.category || 'other']));
-  const cats = new Map<string, { shops: number; bookings: number; pay: Array<{ currency: string | null; amount: number }> }>();
-  const cat = (c: string) => { let v = cats.get(c); if (!v) cats.set(c, v = { shops: 0, bookings: 0, pay: [] }); return v; };
-  for (const b of shops) cat(b.category || 'other').shops += 1;
-  for (const b of await bookingsIn(db, cur, hideGiving)) {
-    const c = b.business_id ? categoryOf.get(b.business_id) : undefined;
-    if (c) cat(c).bookings += 1;
-  }
-  const money = MONEY_ROLES.has(role);
-  if (money) {
-    const paid = await allRows<{ business_id: string | null; amount: unknown; refund_amount: unknown; currency: unknown }>(db, 'payments',
-      'id,business_id,amount,refund_amount,currency', q => inWindow(q.eq('status', 'success'), cur));
-    for (const p of paid) {
-      const c = p.business_id ? categoryOf.get(p.business_id) : undefined;
-      if (c) cat(c).pay.push({ currency: currencyKey(p.currency), amount: (toCents(p.amount) - toCents(p.refund_amount ?? 0)) / 100 });
+  const body: Record<string, unknown> = {};
+  // Each section on its own: one section over the size cap (S5) says so without hiding the others (F27).
+  const section = async (key: string, read: () => Promise<unknown>) => {
+    try { body[key] = await read(); } catch (e) {
+      if (!(e instanceof TooLarge)) throw e;
+      body[key] = { error: 'too_large' };
     }
-  }
-  const body: Record<string, unknown> = {
-    by_category: [...cats.entries()].sort(([a, x], [b, y]) => y.shops - x.shops || a.localeCompare(b)).map(([category, v]) => ({
+  };
+  await section('by_category', async () => {
+    const shops = await allRows<{ id: string; category: string | null }>(db, 'businesses', 'id,category', q => q.eq('status', 'active'));
+    const categoryOf = new Map(shops.map(b => [b.id, b.category || 'other']));
+    const cats = new Map<string, { shops: number; bookings: number; pay: Array<{ currency: string | null; amount: number }> }>();
+    const cat = (c: string) => { let v = cats.get(c); if (!v) cats.set(c, v = { shops: 0, bookings: 0, pay: [] }); return v; };
+    for (const b of shops) cat(b.category || 'other').shops += 1;
+    for (const b of await bookingsIn(db, cur, hideGiving)) {
+      const c = b.business_id ? categoryOf.get(b.business_id) : undefined;
+      if (c) cat(c).bookings += 1;
+    }
+    const money = MONEY_ROLES.has(role);
+    if (money) {
+      const paid = await allRows<{ business_id: string | null; amount: unknown; refund_amount: unknown; currency: unknown }>(db, 'payments',
+        'id,business_id,amount,refund_amount,currency', q => inWindow(q.eq('status', 'success'), cur));
+      for (const p of paid) {
+        const c = p.business_id ? categoryOf.get(p.business_id) : undefined;
+        if (c) cat(c).pay.push({ currency: currencyKey(p.currency), amount: (toCents(p.amount) - toCents(p.refund_amount ?? 0)) / 100 });
+      }
+    }
+    return [...cats.entries()].sort(([a, x], [b, y]) => y.shops - x.shops || a.localeCompare(b)).map(([category, v]) => ({
       category, shops: v.shops, bookings: v.bookings,
       ...(money ? { payments: perCurrency(v.pay, r => r.currency, r => r.amount).map(({ currency, amount }) => ({ currency, amount })) } : {}),
-    })),
-  };
+    }));
+  });
   if (role === 'admin' || role === 'operations') {
-    const caps = await allRows<{ capability: string }>(db, 'business_capabilities', 'id,capability', q => q.eq('is_enabled', true));
-    const per = new Map<string, number>();
-    for (const c of caps) per.set(c.capability, (per.get(c.capability) ?? 0) + 1);
-    body.feature_adoption = [...per.entries()].map(([capability, count]) => ({ capability, count }))
-      .sort((a, b) => b.count - a.count || a.capability.localeCompare(b.capability));
-    const overrides = await allRows<{ business_id: string | null }>(db, 'capability_overrides', 'id,business_id', q => q);
-    body.capability_overrides = { shops: new Set(overrides.map(o => o.business_id).filter(Boolean)).size };
+    await section('feature_adoption', async () => {
+      const caps = await allRows<{ capability: string }>(db, 'business_capabilities', 'id,capability', q => q.eq('is_enabled', true));
+      const per = new Map<string, number>();
+      for (const c of caps) per.set(c.capability, (per.get(c.capability) ?? 0) + 1);
+      return [...per.entries()].map(([capability, count]) => ({ capability, count }))
+        .sort((a, b) => b.count - a.count || a.capability.localeCompare(b.capability));
+    });
+    await section('capability_overrides', async () => {
+      const overrides = await allRows<{ business_id: string | null }>(db, 'capability_overrides', 'id,business_id', q => q);
+      return { shops: new Set(overrides.map(o => o.business_id).filter(Boolean)).size };
+    });
   }
   if (role === 'admin') {
-    const rows = await allRows<{ confidence: unknown; llm_used: unknown }>(db, 'llm_classifications', 'id,confidence,llm_used', q => inWindow(q, cur));
-    const confident = rows.map(r => Number(r.confidence)).filter(c => Number.isFinite(c) && c > 0);
-    body.ai_intent = {
-      total: rows.length,
-      llm_used: rows.filter(r => r.llm_used === true).length,
-      average_confidence: confident.length ? confident.reduce((a, b) => a + b, 0) / confident.length : null,
-    };
+    // Total and LLM-used are exact head counts; only the average reads rows, so only it can be over the cap.
+    const [total, llmUsed] = await Promise.all([
+      headCount(db, 'llm_classifications', q => inWindow(q, cur)),
+      headCount(db, 'llm_classifications', q => inWindow(q.eq('llm_used', true), cur)),
+    ]);
+    let average: number | null | { error: 'too_large' } = null;
+    try {
+      const rows = await allRows<{ confidence: unknown }>(db, 'llm_classifications', 'id,confidence', q => inWindow(q.gt('confidence', 0), cur));
+      const values = rows.map(r => Number(r.confidence)).filter(c => Number.isFinite(c) && c > 0);
+      average = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    } catch (e) {
+      if (!(e instanceof TooLarge)) throw e;
+      average = { error: 'too_large' };
+    }
+    body.ai_intent = { total, llm_used: llmUsed, average_confidence: average };
   }
   return body;
 }
@@ -369,13 +388,8 @@ export async function GET(request: NextRequest) {
         return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
       }
       case 'kept': {
-        try {
-          const { value, at } = await cached(`kept|${cacheKey}`, now, refresh, async () => ({ meta, body: await kept(db, role, current) }));
-          return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
-        } catch (e) {
-          if (!(e instanceof TooLarge)) throw e;
-          return respond({ ...meta, error: 'too_large' }, 200);
-        }
+        const { value, at } = await cached(`kept|${cacheKey}`, now, refresh, async () => ({ meta, body: await kept(db, role, current) }));
+        return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
       }
       case 'latest': {
         const { rows, more } = await listPayments(db, { hideGiving: !seesGiving(role), want: 10 });

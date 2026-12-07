@@ -76,7 +76,7 @@ function fixtures(role: string): Record<string, unknown> {
       other_currencies: [line('GHS', { total: 120, fees: 120, customer_payments: 1000 })],
       not_recorded: line(null, { total: 3000, fees: 3000 }),
       messaging_status: 'not_checked',
-      payouts_waiting: { pending: [{ currency: 'NGN', count: 1, amount: 1000.5 }, { currency: null, count: 1, amount: 20 }], held: 0, flagged: 1, automatic: false },
+      payouts_waiting: { pending: [{ currency: 'NGN', count: 1, amount: 1000.5 }, { currency: null, count: 1, amount: 20 }], held: 0, flagged: 1 },
       refunds_waiting: { count: 1, by_currency: [{ currency: 'GBP', count: 1, amount: 30 }] },
     },
     owed: { updated_at: new Date().toISOString(), currencies: { NGN: { owed_now: 1500.5, owed_by_shops: 0, shops: 2 } }, refused: [{}], refused_count: 1 },
@@ -177,13 +177,13 @@ describe('money cards for admin and finance (F16, F16b, F42, F43, F30, Q4 A)', (
 });
 
 describe('payouts and refunds waiting (F20, F21)', () => {
-  it('owed now per currency, refused shops counted with a link, payout records with NULL currency apart, paid by hand', async () => {
+  it('owed now per currency, refused shops counted with a link, payout records with NULL currency apart', async () => {
     await show();
     const owed = await screen.findByTestId('owed-now');
     await waitFor(() => expect(text(owed)).toContain('₦1,500.50'));
     expect(text(owed)).toContain('1 shop could not be worked out — see Payouts');
     const payouts = text(screen.getByTestId('payouts-waiting'));
-    expect(payouts).toContain('Payouts are paid by hand, then marked paid');
+    expect(payouts).not.toMatch(/by hand|automatic/i); // F20b: no paid-by-hand phrase (review B P2-1)
     expect(payouts).toContain('NGN · 1');
     expect(payouts).toContain('₦1,000.50');
     expect(payouts).toContain('Currency not recorded · 1');
@@ -272,6 +272,18 @@ describe('counts and trends (F19, F38)', () => {
     expect(trendText({ direction: 'new' }, 'this_year')).toBe('new this year');
     expect(trendText({ direction: 'none' }, 'all_time')).toBe('');
     expect(trendText(null, 'this_month')).toBe('');
+  });
+
+  it('a kept section over the size cap says so; the other kept sections still show (F27)', async () => {
+    const k = fixtures('admin').kept as Record<string, unknown>;
+    k.feature_adoption = { error: 'too_large' };
+    k.ai_intent = { total: 10, llm_used: 4, average_confidence: { error: 'too_large' } };
+    h.body.kept = k;
+    await show();
+    expect(text(await screen.findByTestId('kept-adoption'))).toContain('Too much to add up here — see Finance');
+    expect(text(screen.getByTestId('kept-categories'))).toContain('salon');
+    expect(text(screen.getByTestId('kept-ai'))).not.toContain('avg confidence');
+    expect(text(screen.getByTestId('kept-overrides'))).toContain('2');
   });
 
   it('active shops over the size cap says so, never a smaller number (F27)', async () => {

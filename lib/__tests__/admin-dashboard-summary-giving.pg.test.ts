@@ -114,6 +114,39 @@ describe('counts leave donations out for support and operations (S3b)', () => {
   });
 });
 
+describe('kept widgets leave donations out for support and operations (S3b, F23)', () => {
+  it('booking channels: support and operations do not count the Giving booking', async () => {
+    // Both fixture bookings are WhatsApp (the column default).
+    const admin = (await call('counts', 'admin')).body.booking_channels;
+    for (const role of ['finance']) expect((await call('counts', role)).body.booking_channels).toEqual(admin);
+    for (const role of ['support', 'operations']) {
+      const own = (await call('counts', role)).body.booking_channels;
+      expect(own).toEqual({ whatsapp: admin.whatsapp - 1, web: admin.web });
+    }
+  });
+
+  it('by category: the church shows its Giving booking and donation for admin/finance only', async () => {
+    for (const role of ['admin', 'finance']) {
+      const church = (await call('kept', role)).body.by_category.find((c: { category: string }) => c.category === 'church');
+      expect(church).toMatchObject({ shops: 1, bookings: 1, payments: [{ currency: 'NGN', amount: 500 }] });
+    }
+    for (const role of ['support', 'operations']) {
+      const church = (await call('kept', role)).body.by_category.find((c: { category: string }) => c.category === 'church');
+      expect(church).toEqual({ category: 'church', shops: 1, bookings: 0 });
+    }
+  });
+
+  it('active bot sessions: operations leave out a session in a crowdfunding step; admin counts it', async () => {
+    await q(`INSERT INTO public.bot_sessions (whatsapp_number, current_step, session_data, is_active, updated_at)
+      VALUES ('+2348000000594', 'enter_donation_amount', '{}'::jsonb, true, now()), ('+2348000000595', 'select_capability', '{}'::jsonb, true, now())`);
+    const admin = (await call('counts', 'admin')).body.bot_sessions_active;
+    const ops = (await call('counts', 'operations')).body.bot_sessions_active;
+    expect(admin).toBeGreaterThanOrEqual(2);
+    expect(ops).toBe(admin - 1);
+    for (const role of ['support', 'finance']) expect((await call('counts', role)).body.bot_sessions_active).toBeUndefined();
+  });
+});
+
 describe('failed payments today (F37(c))', () => {
   it('260 failed today, 30 donations: admin/finance 260; support/ops "250+" from 5 pages of 50, never a smaller exact number', async () => {
     await payments(260, { status: 'failed', donation: i => i % 8 === 0 && i <= 240, startSec: 0 });

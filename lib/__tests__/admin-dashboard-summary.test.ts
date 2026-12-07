@@ -48,6 +48,7 @@ function makeQuery(table: string) {
   q.neq = (k: string, v: unknown) => { q.conds.push((r: any) => JSON.stringify(r[k] ?? null) !== v && r[k] !== v); return q; };
   q.in = (k: string, v: unknown[]) => { q.conds.push((r: any) => v.includes(r[k])); return q; };
   q.gte = (k: string, v: string) => { q.conds.push((r: any) => r[k] >= v); return q; };
+  q.gt = (k: string, v: number) => { q.conds.push((r: any) => r[k] > v); return q; };
   q.lt = (k: string, v: string) => { q.conds.push((r: any) => r[k] < v); return q; };
   q.not = (k: string, op: string, v: string) => { if (op !== 'like') throw new Error(op); q.conds.push((r: any) => r[k] !== null && r[k] !== undefined && !like(r[k], v)); return q; };
   q.or = (expr: string) => {
@@ -258,6 +259,7 @@ describe('counts (F19, S3a, S3b, F38)', () => {
     expect(body.booking_channels).toEqual({ whatsapp: 1, web: 0 });
     expect(body.users).toBeUndefined();
     expect(reads().some(r => r.table === 'profiles')).toBe(false);
+    expect(reads().filter(r => r.table === 'services' && r.columns === 'id')).toHaveLength(1); // the giving services list, read once (was 4)
   });
 
   for (const role of ['support', 'finance']) it(`${role}: tickets and alerts, but no bot sessions or users`, async () => {
@@ -356,18 +358,11 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
   });
 
   it('payout records and refunds waiting per currency; NULL currency is its own line', async () => {
-    vi.stubEnv('ENABLE_PAYOUTS', '');
     const { body } = await get('money');
-    vi.unstubAllEnvs();
     expect(body.payouts_waiting).toEqual({
-      pending: [{ currency: 'NGN', count: 1, amount: 1000.5 }, { currency: null, count: 1, amount: 20 }], held: 1, flagged: 1, automatic: false,
+      pending: [{ currency: 'NGN', count: 1, amount: 1000.5 }, { currency: null, count: 1, amount: 20 }], held: 1, flagged: 1,
     });
     expect(body.refunds_waiting).toEqual({ count: 1, by_currency: [{ currency: 'NGN', count: 1, amount: 30 }] });
-  });
-
-  it('says whether automatic payouts are on (F20b: ENABLE_PAYOUTS, as the auto-payout cron)', async () => {
-    vi.stubEnv('ENABLE_PAYOUTS', 'true');
-    try { expect((await get('money')).body.payouts_waiting.automatic).toBe(true); } finally { vi.unstubAllEnvs(); }
   });
 
   it('no "not yet collected" figure and no Trial wording anywhere (§1.8, F29)', async () => {
@@ -430,6 +425,16 @@ describe('kept sections (F23, S3a, S3b)', () => {
     expect(reads().some(r => r.table === 'payments' || r.table === 'llm_classifications')).toBe(false);
     expect(body.ai_intent).toBeUndefined();
     expect(body.feature_adoption !== undefined).toBe(role === 'operations');
+  });
+
+  it('one section over the size cap says so without hiding the others (F27)', async () => {
+    f.tables.business_capabilities = Array.from({ length: 50_000 }, (_, i) => ({ id: `c${String(i).padStart(6, '0')}`, business_id: 'shop-a', capability: 'x', is_enabled: true }));
+    const { status, body } = await get('kept');
+    expect(status).toBe(200);
+    expect(body.feature_adoption).toEqual({ error: 'too_large' });
+    expect(body.by_category[0].category).toBe('salon');
+    expect(body.capability_overrides).toEqual({ shops: 1 });
+    expect(body.ai_intent.total).toBe(2);
   });
 
   it('a failed read is an error, never figures', async () => {
