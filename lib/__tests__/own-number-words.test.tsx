@@ -141,6 +141,8 @@ describe.each([
     if (name.startsWith('public')) {
       expect(answer('How do bookings work?')).toMatch(/^A customer opens your link and messages you on WhatsApp\. The bot says hello/);
       expect(answer('How does the WhatsApp bot work?')).toMatch(/^When someone messages your shop on WhatsApp, the bot reads/);
+      // The booking reminder job sends at 24 and 2 hours (coordinator note, S4 questions 2026-12-02).
+      expect(answer('Does the bot send reminders?')).toContain('(usually 24 hours and 2 hours before)');
     } else {
       expect(answer('How do customers find my business?')).toBe('Share your Waaiio link or QR code from the QR Code & Link page. On Waaiio\'s shared number, customers can also send your bot code (e.g. "KINGS-CUTS").');
       expect(answer('How do bookings work?')).toMatch(/^When a customer messages you on WhatsApp, the bot shows/);
