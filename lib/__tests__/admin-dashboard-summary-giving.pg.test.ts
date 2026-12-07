@@ -73,12 +73,18 @@ beforeAll(async () => {
     await q(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, category, payout_mode)
       VALUES ($1, $2, $3, $4, '1 St', 'Lagos', '+2348000000593', 'active', 'free', 'NG', $5, 'platform_managed')`, [id, owner, name, `m592g-${id}`, category]);
   }
-  await q(`INSERT INTO public.services (id, business_id, name, service_type) VALUES ($1, $2, 'Offering', 'giving'), ($3, $4, 'Cut', 'appointment')`, [giving, church, cut, shop]);
+  // Column sets copied from inserts that already pass on a full replay in CI:
+  // services as acc-216-object-authorization-db, bookings as the refund-fix World
+  // fixture (catalog-oracle job), campaigns as merchant-alerts-562-db.
+  await q(`INSERT INTO public.services (id, business_id, name, service_type, billing_type, is_active, price, duration_minutes, deposit_amount)
+    VALUES ($1, $2, 'Offering', 'giving', 'one_time', true, 0, 30, 0), ($3, $4, 'Cut', 'appointment', 'one_time', true, 5000, 30, 0)`, [giving, church, cut, shop]);
   await q(`INSERT INTO public.campaigns (id, business_id, title) VALUES ($1, $2, 'Roof')`, [campaign, church]);
-  // bookings.user_id is required in the full schema: the fixture's own profile books both.
-  await q(`INSERT INTO public.bookings (id, business_id, service_id, user_id, guest_phone, created_at)
-    VALUES ($1, $2, $3, $8, '+2348012345678', $5), ($4, $6, $7, $8, '+2348012345678', $5)`,
-    [givingBooking, church, giving, cutBooking, NOW.replace('12:00', '09:00'), shop, cut, owner]);
+  for (const [id, biz, svc] of [[givingBooking, church, giving], [cutBooking, shop, cut]]) {
+    await q(`INSERT INTO public.bookings (id, reference_code, business_id, service_id, user_id, date, time, party_size, status,
+        deposit_status, deposit_amount, total_amount, guest_phone, created_at)
+      VALUES ($1::uuid, 'B' || left($1::text, 8), $2, $3, $4, '2033-06-15', '10:00', 1, 'confirmed', 'paid', 500, 500, '+2348012345678', $5)`,
+    [id, biz, svc, owner, NOW.replace('12:00', '09:00')]);
+  }
   // A successful donation for the Giving booking today (the church is active only through donations).
   await q(`INSERT INTO public.payments (id, business_id, booking_id, amount, currency, gateway, gateway_reference, status, created_at)
     VALUES (gen_random_uuid(), $1, $2, 500, 'NGN', 'paystack', 'm592g-give', 'success', $3)`, [church, givingBooking, NOW.replace('12:00', '09:30')]);
