@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const f = vi.hoisted(() => ({
-  role: 'admin', aal: 'aal2', valid: true, fail: '' as string,
+  role: 'admin', aal: 'aal2', valid: true, fail: '' as string, failHead: '' as string,
   selects: [] as Array<{ table: string; columns: string }>,
   writes: [] as string[],
   rpcCalls: [] as Array<Record<string, unknown>>,
@@ -67,7 +67,7 @@ function makeQuery(table: string) {
   q.limit = (n: number) => { q.end = q.offset + n - 1; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete']) q[w] = () => { f.writes.push(`${table}.${w}`); return q; };
   q.then = (resolve: any) => {
-    const error = f.fail === table ? { message: 'internal secret detail' } : null;
+    const error = f.fail === table || (q.head && f.failHead === table) ? { message: 'internal secret detail' } : null;
     const rows = (f.tables[table] || []).filter((r: any) => q.conds.every((c: any) => c(r)));
     rows.sort((a: any, b: any) => {
       for (const [k, asc] of q.orders) { const c = String(a[k] ?? '').localeCompare(String(b[k] ?? '')); if (c) return asc ? c : -c; }
@@ -100,7 +100,7 @@ const pay = (id: string, over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   resetDashboardCache();
-  f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = []; f.rpcCalls = [];
+  f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.failHead = ''; f.selects = []; f.writes = []; f.rpcCalls = [];
   f.money = SQL_MONEY; f.owedReads = 0;
   f.tables = {
     businesses: [
@@ -355,6 +355,34 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
     expect(body.top_shops.NGN).toEqual([{ business_id: 'shop-a', name: 'Shop A', revenue: 48200, fees: 48200, plans: 0, customer_payments: 3210000 }]);
     expect(body.top_shops.USD).toEqual([]);
     expect(JSON.stringify(body.top_shops)).not.toMatch(/user_id|email|phone/);
+  });
+
+  it('F18: successful and failed payments per listed week, from head counts; donations count for admin/finance; empty weeks 0', async () => {
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+    f.tables.payments.push(pay('p-old', { created_at: eightDaysAgo }), pay('p-ancient', { status: 'failed', created_at: '2001-01-01T00:00:00Z' }));
+    for (const role of ['admin', 'finance']) {
+      f.role = role; resetDashboardCache(); f.selects = [];
+      const { body } = await get('money');
+      const counts = body.weekly.payment_counts;
+      expect(counts.map((w: any) => w.week)).toEqual(body.weekly.weeks);
+      const last = counts[counts.length - 1];
+      // This week: p-ok and p-give succeeded, p-fail and the failed donation failed.
+      expect(last).toEqual({ week: last.week, success: 2, failed: 2 });
+      // p-old (8 days back) is in an earlier listed week, counted once.
+      expect(counts.slice(0, -1).reduce((n: number, w: any) => n + w.success, 0)).toBe(1);
+      expect(counts.reduce((n: number, w: any) => n + w.failed, 0)).toBe(2); // 2001 is outside every week
+      // Head counts only: no payment rows are read for the chart.
+      const paymentRowReads = f.selects.filter(x => x.table === 'payments' && x.columns !== 'id' && x.columns !== 'id,currency');
+      expect(paymentRowReads).toEqual([]);
+    }
+  });
+
+  it('F18: a failed payment count fails the money part (no partial chart)', async () => {
+    // Only the head counts on payments fail; every other payments read works.
+    f.failHead = 'payments';
+    expect((await get('money')).status).toBe(503);
+    f.failHead = '';
+    expect((await get('money')).status).toBe(200);
   });
 
   it('payout records and refunds waiting per currency; NULL currency is its own line', async () => {

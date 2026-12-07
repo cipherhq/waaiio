@@ -140,6 +140,19 @@ export function weeklyRange(period: DashboardPeriod, current: Window, tz: string
   return { from: zonedTime(tz, w.y, w.m, thisMonday - 7 * (count - 1)), to: now, weeks };
 }
 
+/**
+ * Each listed week (a Monday, YYYY-MM-DD on the viewer's clock) as a half-open
+ * window [Monday 00:00, next Monday 00:00) on that clock; the last week ends at
+ * `to` (now). Used for the weekly payment counts (F18).
+ */
+export function weekWindows(weeks: readonly string[], tz: string, to: number): Array<{ week: string; from: number; to: number }> {
+  const starts = weeks.map(week => {
+    const [y, m, d] = week.split('-').map(Number);
+    return zonedTime(tz, y, m, d);
+  });
+  return weeks.map((week, i) => ({ week, from: starts[i], to: i + 1 < starts.length ? starts[i + 1] : to }));
+}
+
 export type Trend =
   | { direction: 'up' | 'down'; percent: number; capped: boolean }
   | { direction: 'about_same' | 'same' | 'new' | 'none' };

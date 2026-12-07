@@ -5,7 +5,7 @@
  * rounding and wording rules.
  */
 import { describe, expect, it } from 'vitest';
-import { canonicalTimeZone, isValidTimeZone, periodWindows, trend, weeklyRange, zonedTime } from '@/lib/admin/dashboard-periods';
+import { canonicalTimeZone, isValidTimeZone, periodWindows, trend, weekWindows, weeklyRange, zonedTime } from '@/lib/admin/dashboard-periods';
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 const win = (period: Parameters<typeof periodWindows>[0], tz: string, now: string) => {
@@ -114,6 +114,36 @@ describe('weekly range (F44)', () => {
     expect(weeklyRange('this_year', periodWindows('this_year', 'Africa/Lagos', now).current, 'Africa/Lagos', now).weeks).toHaveLength(53);
     expect(weeklyRange('last_month', periodWindows('last_month', 'Africa/Lagos', now).current, 'Africa/Lagos', now).weeks).toHaveLength(12);
     expect(weeklyRange('all_time', periodWindows('all_time', 'Africa/Lagos', now).current, 'Africa/Lagos', now).weeks).toHaveLength(53);
+  });
+});
+
+describe('week windows for the payment counts (F18)', () => {
+  const H = 3600_000;
+  it('a non-UTC zone: each week is [Monday 00:00, next Monday 00:00) on the viewer\'s clock; the last week ends now', () => {
+    const now = Date.parse('2026-12-02T10:00:00Z');
+    const w = weekWindows(['2026-11-23', '2026-11-30'], 'Africa/Lagos', now);
+    expect(w.map(x => ({ week: x.week, from: iso(x.from), to: iso(x.to) }))).toEqual([
+      { week: '2026-11-23', from: '2026-11-22T23:00:00.000Z', to: '2026-11-29T23:00:00.000Z' },
+      { week: '2026-11-30', from: '2026-11-29T23:00:00.000Z', to: '2026-12-02T10:00:00.000Z' },
+    ]);
+  });
+
+  it('a clock-change week (Europe/London, 29 Mar 2026) is 167 hours; the windows meet with no gap or overlap', () => {
+    const now = Date.parse('2026-04-08T12:00:00Z');
+    const w = weekWindows(['2026-03-23', '2026-03-30', '2026-04-06'], 'Europe/London', now);
+    expect(w.map(x => iso(x.from))).toEqual(['2026-03-23T00:00:00.000Z', '2026-03-29T23:00:00.000Z', '2026-04-05T23:00:00.000Z']);
+    expect(w[0].to - w[0].from).toBe(167 * H);
+    expect(w[1].to - w[1].from).toBe(168 * H);
+    expect(w[0].to).toBe(w[1].from);
+    expect(w[1].to).toBe(w[2].from);
+    expect(w[2].to).toBe(now);
+  });
+
+  it('autumn clock change (Europe/London, 25 Oct 2026): that week is 169 hours', () => {
+    const w = weekWindows(['2026-10-19', '2026-10-26'], 'Europe/London', Date.parse('2026-10-27T00:00:00Z'));
+    expect(iso(w[0].from)).toBe('2026-10-18T23:00:00.000Z');
+    expect(iso(w[1].from)).toBe('2026-10-26T00:00:00.000Z');
+    expect(w[0].to - w[0].from).toBe(169 * H);
   });
 });
 

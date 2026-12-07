@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { seesGiving } from '@/lib/admin-giving-scope';
-import { enrichPayments as enrich, readIn, visibleTo, type Payment } from '@/lib/admin/payments-list';
+import { enrichPayments as enrich, listPayments, readIn, visibleTo, type Payment } from '@/lib/admin/payments-list';
 import { loadPaymentPanel, type PanelRole } from '@/lib/admin-payment-panel';
 import {
   ADMIN_BUSINESS_LOOKUP_FIELDS,
@@ -110,11 +110,10 @@ export async function GET(request: NextRequest) {
       return respond({ data: { ...rows[0], customer: { name, email, ...(finance ? {} : { phone }) }, panel } });
     }
 
-    const list = await db.from('payments').select(ADMIN_PAYMENT_LIST_FIELDS)
-      .order('created_at', { ascending: false }).order('id', { ascending: false }).range(Number(offsetParam), Number(offsetParam) + LIMIT);
-    if (list.error || !list.data) throw new Error('payments read failed');
-    const payments = (list.data as unknown as Payment[]).slice(0, LIMIT);
-    const { rows } = await enrich(db, payments);
+    // The shared list read (S15b): one page of LIMIT from the offset, donations
+    // removed for roles that do not see Giving; `more` = another row exists.
+    const list = await listPayments(db, { hideGiving, fields: ADMIN_PAYMENT_LIST_FIELDS, offset: Number(offsetParam), pageSize: LIMIT, maxPages: 1 });
+    const { rows } = await enrich(db, list.rows);
     let refundRequests: unknown[] | undefined;
     if (finance) {
       const pending = await db.from('refund_requests').select(ADMIN_REFUND_REQUEST_FIELDS).in('status', ['pending', 'processing']).order('created_at', { ascending: false }).limit(LIMIT);
@@ -123,8 +122,7 @@ export async function GET(request: NextRequest) {
       const cur = new Map((await readIn<{ id: string; currency: string | null }>(db, 'payments', 'id,currency', reqs.map(r => r.payment_id))).map(x => [x.id, x.currency]));
       refundRequests = reqs.map(r => ({ ...r, currency: cur.get(r.payment_id) ?? null }));
     }
-    const visible = hideGiving ? await visibleTo(db, rows, payments) : rows;
-    return respond({ data: visible, limit: LIMIT, offset: Number(offsetParam), truncated: list.data.length > LIMIT, ...(refundRequests ? { refundRequests } : {}) });
+    return respond({ data: rows, limit: LIMIT, offset: Number(offsetParam), truncated: list.more, ...(refundRequests ? { refundRequests } : {}) });
   } catch (error) {
     logger.withContext({ op: 'admin.payments.read', step: error instanceof Error ? error.message : 'unknown' }).error('[ADMIN] Payments read failed');
     return respond({ error: 'Unable to load payments. Please retry.' }, 503);

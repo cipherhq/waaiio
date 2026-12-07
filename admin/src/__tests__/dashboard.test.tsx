@@ -8,7 +8,8 @@
  * breakdown (F16, F16b, F42, F43, F30), messaging "not checked yet" (S19),
  * trend wording and snapshot counts without trends (F38), empty and error
  * states (F25–F27, F29), the period control (F13–F15), refresh cadence (F28),
- * the header (F40, F41) and the section order (F49).
+ * the header (F40, F41) and the section order (F49). The PR-2b charts, Top
+ * shops and Latest payments are in dashboard-charts.test.tsx.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -404,14 +405,14 @@ describe('period and header (F13–F15, F40, F41, F49)', () => {
     expect(greetingFor(Date.parse('2026-12-07T17:00:00Z'), 'Africa/Lagos')).toBe('Good evening');
   });
 
-  it('section order (F49): header, action, money, counts, waiting, kept, quick actions; support without money', async () => {
+  it('section order (F49): header, action, money, charts, counts, waiting, bottom row, kept, quick actions; support without money', async () => {
     const order = () => [...document.querySelectorAll('[data-testid="dashboard-header"], section[aria-labelledby]')]
       .map(el => el.getAttribute('aria-labelledby') ?? 'header');
     await show();
     await screen.findByTestId('currency-card-NGN');
-    expect(order()).toEqual(['header', 'needs-action', 'waaiio-revenue', 'key-counts', 'waiting', 'platform', 'quick-actions']);
+    expect(order()).toEqual(['header', 'needs-action', 'waaiio-revenue', 'weekly-charts', 'key-counts', 'waiting', 'top-shops', 'latest-payments', 'platform', 'quick-actions']);
     cleanup();
     h.role = 'support'; await show();
-    expect(order()).toEqual(['header', 'needs-action', 'key-counts', 'platform', 'quick-actions']);
+    expect(order()).toEqual(['header', 'needs-action', 'key-counts', 'latest-payments', 'platform', 'quick-actions']);
   });
 });

@@ -5240,7 +5240,7 @@ jobs:
           test -f lib/__tests__/admin-dashboard-summary-giving.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_admin_dashboard_giving_test
           npx vitest run lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-dashboard-giving.json
-          node -e "const r=require('./admin-dashboard-giving.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Admin dashboard donations: 8 passed, 0 skipped')"
+          node -e "const r=require('./admin-dashboard-giving.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Admin dashboard donations: 10 passed, 0 skipped')"
       - name: "Admin dashboard owed now (PG) (M592, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

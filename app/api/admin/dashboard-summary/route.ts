@@ -5,7 +5,7 @@ import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { CROWDFUNDING_STEPS, givingServiceIds, seesGiving } from '@/lib/admin-giving-scope';
 import { chunk } from '@/lib/admin-paid-summary';
-import { canonicalTimeZone, isDashboardPeriod, isoOrNull, periodWindows, trend, weeklyRange, type DashboardPeriod, type Window } from '@/lib/admin/dashboard-periods';
+import { canonicalTimeZone, isDashboardPeriod, isoOrNull, periodWindows, trend, weekWindows, weeklyRange, type DashboardPeriod, type Window } from '@/lib/admin/dashboard-periods';
 import { currencyKey, moneyCards, readPlatformMoney, topShops, weeklySeries } from '@/lib/admin/platform-money';
 import { dashboardPayments, listPayments, readIn } from '@/lib/admin/payments-list';
 import { owedSummary } from '@/lib/payouts/owed-summary';
@@ -30,7 +30,8 @@ export const dynamic = 'force-dynamic';
  *           are read in pages of 50 (at most 5) with donations removed.
  *   money   admin and finance only (Owner Q4 A): per-currency revenue (fees +
  *           plans; messaging not checked yet), reseller share, customer
- *           payments, previous period and trends, weekly series, top shops,
+ *           payments, previous period and trends, weekly series, successful
+ *           and failed payments per week (F18, head counts), top shops,
  *           payout records waiting and refunds waiting. 5-minute server cache;
  *           `refresh=1` reads again (at most every 30 s).
  *   owed    admin and finance only: owed to shops now (the Finance sum);
@@ -251,12 +252,33 @@ function perCurrency<T>(rows: T[], currencyOf: (r: T) => unknown, amountOf: (r: 
     .map(([currency, v]) => ({ currency, count: v.count, amount: v.cents / 100 }));
 }
 
+/**
+ * Successful and failed payments per week (F18), as exact head counts on
+ * [Monday, next Monday) on the viewer's clock: a count, not money, so every
+ * currency is together. Admin and finance only (Q4 A), so donations count, as
+ * they do for those roles everywhere. At most 53 weeks x 2 counts, run a few
+ * at a time; a failed count throws (no partial chart).
+ */
+async function weeklyPaymentCounts(db: Db, weeks: readonly string[], tz: string, to: number) {
+  const windows = weekWindows(weeks, tz, to);
+  const out: Array<{ week: string; success: number; failed: number }> = [];
+  for (const group of chunk(windows, 8)) {
+    out.push(...await Promise.all(group.map(async w => {
+      const [success, failed] = await Promise.all(['success', 'failed'].map(status =>
+        headCount(db, 'payments', q => inWindow(q.eq('status', status), { from: w.from, to: w.to }))));
+      return { week: w.week, success, failed };
+    })));
+  }
+  return out;
+}
+
 async function money(db: Db, period: DashboardPeriod, tz: string, cur: Window, prev: Window | null, now: number) {
   const week = weeklyRange(period, cur, tz, now);
-  const [current, previous, series] = await Promise.all([
+  const [current, previous, series, paymentCounts] = await Promise.all([
     readPlatformMoney(db, { window: cur, tz, topShops: 5 }),
     prev ? readPlatformMoney(db, { window: prev, tz }) : null,
     readPlatformMoney(db, { window: { from: week.from, to: week.to }, tz, bucket: 'week' }),
+    weeklyPaymentCounts(db, week.weeks, tz, week.to),
   ]);
   const [pending, held, flagged, refunds] = await Promise.all([
     allRows<{ net_amount: unknown; currency: unknown }>(db, 'business_payouts', 'id,net_amount,currency', q => q.eq('status', 'pending')),
@@ -268,7 +290,7 @@ async function money(db: Db, period: DashboardPeriod, tz: string, cur: Window, p
   return {
     ...moneyCards(current, previous),
     messaging_status: 'not_checked',
-    weekly: { from: new Date(week.from).toISOString(), weeks: week.weeks, series: weeklySeries(series, week.weeks) },
+    weekly: { from: new Date(week.from).toISOString(), weeks: week.weeks, series: weeklySeries(series, week.weeks), payment_counts: paymentCounts },
     top_shops: topShops(current),
     payouts_waiting: { pending: perCurrency(pending, r => r.currency, r => r.net_amount), held, flagged },
     refunds_waiting: { count: refunds.length, by_currency: perCurrency(refunds, r => refundCurrency.get(r.payment_id), r => r.amount) },
