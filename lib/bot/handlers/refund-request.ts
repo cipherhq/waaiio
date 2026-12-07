@@ -268,12 +268,12 @@ async function handleRefundReason(
     }
   }
 
-  // Check for duplicate request (same payment_id, pending)
+  // Check for duplicate request (same payment_id, still open: pending, or being refunded)
   const { data: existing } = await supabase
     .from('refund_requests')
     .select('id')
     .eq('payment_id', selected.id)
-    .eq('status', 'pending')
+    .in('status', ['pending', 'processing'])
     .limit(1)
     .maybeSingle();
 

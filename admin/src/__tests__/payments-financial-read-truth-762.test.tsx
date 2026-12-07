@@ -281,6 +281,26 @@ describe('#762 mounted Payments read truth', () => {
     expect(calls('/payments/refund')).toHaveLength(0);
   });
 
+  it('a request an admin refund holds (processing) shows "Refund in progress" with no actions (Owner D2)', async () => {
+    rows('refund_requests', [{ ...request, status: 'processing' }]);
+    render(<Payments />); await ready();
+    expect(screen.getByText('Pending Refund Requests (1)')).toBeInTheDocument();
+    expect(screen.getByText('Refund in progress')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve & Refund' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByLabelText('Reason for rejection (required)')).toBeNull();
+  });
+
+  it('pending requests come first: requests in progress never push one that needs a decision out of the five shown', async () => {
+    const inProgress = Array.from({ length: 5 }, (_, i) => ({ ...request, id: `request-processing-${i}`, customer_name: `In Progress ${i}`, status: 'processing' }));
+    rows('refund_requests', [...inProgress, { ...request, customer_name: 'Needs Decision' }]);
+    render(<Payments />); await ready();
+    expect(screen.getByText('Pending Refund Requests (6)')).toBeInTheDocument();
+    expect(screen.getByText('Needs Decision')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Reject' })).toHaveLength(1);
+    expect(screen.getAllByText('Refund in progress')).toHaveLength(4);
+  });
+
   it('Approve & Refund and Reject are not offered to a role that cannot decide (finance)', async () => {
     h.role = 'finance';
     const inner = h.fetch.getMockImplementation()!;
@@ -294,6 +314,19 @@ describe('#762 mounted Payments read truth', () => {
     expect(screen.queryByLabelText('Reason for rejection (required)')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve & Refund' })).toBeNull();
     expect(calls('/step-up/prepare')).toHaveLength(0);
+    expect(updates).toEqual([]);
+  });
+
+  it('an approval answered 409 "already being refunded" reloads the list so the request shows as in progress', async () => {
+    answer(409, { error: 'This refund request is already being refunded.', code: 'refund_request_processing' });
+    render(<Payments />); await ready();
+    const reads = () => h.from.mock.calls.filter(([t]) => t === 'refund_requests').length;
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('This refund request is already being refunded.'));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
     expect(updates).toEqual([]);
   });
 

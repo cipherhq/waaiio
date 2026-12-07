@@ -173,7 +173,7 @@ export async function GET(request: NextRequest) {
     const { rows } = await enrich(db, payments);
     let refundRequests: unknown[] | undefined;
     if (finance) {
-      const pending = await db.from('refund_requests').select(ADMIN_REFUND_REQUEST_FIELDS).eq('status', 'pending').order('created_at', { ascending: false }).limit(LIMIT);
+      const pending = await db.from('refund_requests').select(ADMIN_REFUND_REQUEST_FIELDS).in('status', ['pending', 'processing']).order('created_at', { ascending: false }).limit(LIMIT);
       if (pending.error || !pending.data) throw new Error('refund requests read failed');
       const reqs = pending.data as unknown as Array<{ payment_id: string } & Row>;
       const cur = new Map((await readIn<{ id: string; currency: string | null }>(db, 'payments', 'id,currency', reqs.map(r => r.payment_id))).map(x => [x.id, x.currency]));

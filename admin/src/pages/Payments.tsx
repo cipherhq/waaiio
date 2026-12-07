@@ -52,6 +52,9 @@ interface PaymentRecord {
   updated_at: string | null;
 }
 
+// A customer's refund request still open: waiting for a decision, or held by an admin's refund.
+const isOpenRequest = (r: { status: string }) => r.status === 'pending' || r.status === 'processing';
+
 export default function Payments() {
   const adminSession = useAdminSession();
   const canMutate = isFullAdmin(adminSession);
@@ -411,8 +414,9 @@ export default function Payments() {
         const data = await res.json();
 
         // Only a finished refund is a success. Waiting for approval (N22) or not
-        // finished at the provider (W4, W5, N1) is a note: the request stays pending
-        // and no audit entry is written.
+        // finished at the provider (W4, W5, N1) is a note and no audit entry is
+        // written: a request held for approval goes back to pending; one the provider
+        // has not finished stays "Refund in progress" until the refund settles (M591).
         const outcome = refundOutcome(res.ok, data);
         if (outcome.kind === 'note') {
           setRefundStateNote(outcome.text);
@@ -532,13 +536,14 @@ export default function Payments() {
       {seesQueues && <RefundApprovalQueue canDecide={canMutate} refreshSignal={queueRefresh} fromRoute={staffView} />}
 
       {/* Pending Refund Requests */}
-      {seesQueues && refundRequests.filter(r => r.status === 'pending').length > 0 && (
+      {seesQueues && refundRequests.filter(isOpenRequest).length > 0 && (
         <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-4">
           <h3 className="text-sm font-semibold text-orange-800">
-            Pending Refund Requests ({refundRequests.filter(r => r.status === 'pending').length})
+            Pending Refund Requests ({refundRequests.filter(isOpenRequest).length})
           </h3>
           <div className="mt-3 space-y-2">
-            {refundRequests.filter(r => r.status === 'pending').slice(0, 5).map(req => (
+            {/* Pending requests (the ones that need a decision) come first, so those in progress never push them out of the five shown. */}
+            {[...refundRequests.filter(r => r.status === 'pending'), ...refundRequests.filter(r => r.status === 'processing')].slice(0, 5).map(req => (
               <div key={req.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
                 <div>
                   {/* Finance never receives the customer's phone (B5, Owner Q1). */}
@@ -546,7 +551,9 @@ export default function Payments() {
                   <span className="ml-2 text-gray-500">{fmtCurrency(req.amount, req.currency || 'UNKNOWN')}</span>
                   {req.reason && <span className="ml-2 text-xs text-gray-400">— {req.reason}</span>}
                 </div>
-                {canMutate && <div className="flex gap-2">
+                {/* An admin's refund holds this request (Owner 2026-12-07, D2): no actions until it finishes. */}
+                {req.status === 'processing' && <span className="text-xs font-medium text-orange-700">Refund in progress</span>}
+                {canMutate && req.status === 'pending' && <div className="flex gap-2">
                   <button
                     onClick={async () => {
                       if (!canMutate || !readableRef.current || loadingRef.current || !confirm(`Approve and process refund of ${fmtCurrency(req.amount, req.currency || 'UNKNOWN')} to ${req.customer_name || req.customer_phone}?`)) return;
@@ -577,9 +584,11 @@ export default function Payments() {
                             body: JSON.stringify({ paymentId, businessId, amount, reason, stepUpId, refundRequestId: reqId }),
                           });
                           const data = await res.json();
-                          // Only a finished refund approves the request (N22, W4, W5, N1 leave it pending, no audit).
+                          // Only a finished refund approves the request now. N22 returns it to pending; W4, W5 and
+                          // N1 keep it "Refund in progress" until the refund settles (M591); no audit either way.
                           const outcome = refundOutcome(res.ok, data);
-                          if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note') await loadData(); return; }
+                          // Another approval holds the request (409 refund_request_processing): reload so it shows as "Refund in progress".
+                          if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note' || data?.code === 'refund_request_processing') await loadData(); return; }
                           // The server marked the request approved after the refund and audited it.
                           if (data.refundRequest !== 'approved') alert('Refund processed; the refund request was not marked approved. Reload to check it.');
                           await loadData();

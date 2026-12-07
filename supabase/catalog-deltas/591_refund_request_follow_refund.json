@@ -1,0 +1,134 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.refund_requests.claim_token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.refund_requests.refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (refund_id) REFERENCES refunds(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "663908b7ad29d197748c1e077c7da8997cb197c156528d77355027569c428c59",
+   "identity": "constraint:public.refund_requests.refund_requests_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "184ae7d2d860492f42d12de90b112587af7f4f0a016a60222fd3a4da676be752",
+    "config": [
+     "search_path=\"\"",
+     "lock_timeout=2s"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b90200790c5c41efe786958399f30d2f37acdff014deb45ba6b66687a1384c9a",
+   "identity": "function:private.refund_request_follow_refund_591()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_request_id uuid, p_claim_token uuid, p_refund_id uuid, p_admin_id uuid",
+    "body_sha256": "e0218a92ad9efa6b3f3f9dd0ee9de50e6a1f675de0731d8f7412cda219755579",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "327a4609ea057e23add40301cb191d5d2c4de3a53d1bd0ec7e32bb5dfeab9d71",
+   "identity": "function:public.refund_request_link_refund_591(p_request_id uuid, p_claim_token uuid, p_refund_id uuid, p_admin_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX idx_refund_requests_refund_id ON public.refund_requests USING btree (refund_id) WHERE (refund_id IS NOT NULL)",
+    "predicate": "(refund_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "c6115770bcc62824031a9bda640135775861a7d52224adad55c6dbc4b7f3a025",
+   "identity": "index:public.refund_requests.idx_refund_requests_refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER refund_request_follow_refund_591 AFTER UPDATE OF status ON refunds FOR EACH ROW WHEN (old.status IS DISTINCT FROM new.status) EXECUTE FUNCTION private.refund_request_follow_refund_591()",
+    "enabled": "O"
+   },
+   "after_sha256": "d2cd3fbb0e9e8119f4998163e93d164daa13a5f42013203271708ac3f5f377da",
+   "identity": "trigger:public.refunds.refund_request_follow_refund_591",
+   "operation": "add"
+  }
+ ],
+ "migration": "591_refund_request_follow_refund.sql",
+ "migration_sha256": "83a53da1cfb398006a1a30067c0720db63016d08694426d4a3fa7f56e10e3fde",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
