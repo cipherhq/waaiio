@@ -92,13 +92,13 @@ async function withFixture(run: (c: pg.PoolClient, f: Record<string, string>) =>
     await client.query(`ALTER TABLE auth.users ENABLE TRIGGER ALL`);
     // businesses.owner_id references profiles; with the auth trigger off, the profile rows are added here.
     for (const id of [f.admin, f.support, f.finance, f.owner, f.otherOwner]) {
-      await client.query(`INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ($1, 'Refund', 'Requests', 'rr590-' || $1::text || '@test.local')`, [id]);
+      await client.query(`INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ($1, 'Refund', 'Requests', $2)`, [id, `rr590-${id}@test.local`]);
     }
     for (const [shop, owner, pay, req] of [[f.shop, f.owner, f.pay, f.req], [f.otherShop, f.otherOwner, f.otherPay, f.otherReq]]) {
       await client.query(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code)
-        VALUES ($1::uuid, $2, 'Shop 590', 'rr590-' || $1::text, '1 St', 'Lagos', '+2348000000590', 'active', 'free', 'NG')`, [shop, owner]);
+        VALUES ($1, $2, 'Shop 590', $3, '1 St', 'Lagos', '+2348000000590', 'active', 'free', 'NG')`, [shop, owner, `rr590-${shop}`]);
       await client.query(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status)
-        VALUES ($1, $2, 5000, 'NGN', 'paystack', 'rr590_' || $1::text, 'success')`, [pay, shop]);
+        VALUES ($1, $2, 5000, 'NGN', 'paystack', $3, 'success')`, [pay, shop, `rr590_${pay}`]);
       await client.query(`INSERT INTO public.refund_requests (id, business_id, payment_id, customer_phone, customer_name, amount, reason)
         VALUES ($1, $2, $3, '2348000000000', 'Ada', 5000, 'late')`, [req, shop, pay]);
     }
