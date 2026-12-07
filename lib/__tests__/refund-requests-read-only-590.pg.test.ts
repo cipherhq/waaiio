@@ -138,11 +138,22 @@ describe('M590 final state', () => {
     expect(columns.rowCount).toBe(0);
   });
 
-  it('service_role keeps SELECT, INSERT and UPDATE (the bot and the server routes)', async () => {
-    const { rows } = await pool.query(`SELECT has_table_privilege('service_role', 'public.refund_requests', 'SELECT') AS s,
-      has_table_privilege('service_role', 'public.refund_requests', 'INSERT') AS i,
-      has_table_privilege('service_role', 'public.refund_requests', 'UPDATE') AS u`);
-    expect(rows[0]).toEqual({ s: true, i: true, u: true });
+  it('leaves service_role\'s table privileges exactly as they were', async () => {
+    // Production gives service_role table access through Supabase default privileges;
+    // the replay does not, so the access is given here first, then M590 must keep it.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('GRANT ALL ON public.refund_requests TO service_role');
+      const service = async () => (await tableGrants(client)).split(' ').filter(g => g.startsWith('service_role:'));
+      const before = await service();
+      expect(before).toEqual(expect.arrayContaining(['service_role:DELETE', 'service_role:INSERT', 'service_role:SELECT', 'service_role:UPDATE']));
+      await client.query(MIGRATION);
+      expect(await service()).toEqual(before);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 });
 
@@ -190,6 +201,9 @@ describe('M590 signed-in sessions are read-only', () => {
 
   it('service_role still inserts and updates requests (bot insert, decide and refund routes)', async () => {
     await withFixture(async (c, f) => {
+      // Production's default privileges for service_role (see above), then M590 again.
+      await c.query('GRANT SELECT, INSERT, UPDATE ON public.refund_requests TO service_role');
+      await c.query(MIGRATION);
       const insert = await asRole(c, 'service_role', null, `INSERT INTO public.refund_requests (business_id, payment_id, customer_phone, amount)
         VALUES ($1, $2, '2348000000002', 100) RETURNING id`, [f.shop, f.pay]);
       expect(insert.code).toBeNull();
