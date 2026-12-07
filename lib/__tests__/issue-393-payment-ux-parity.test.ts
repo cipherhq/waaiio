@@ -870,3 +870,36 @@ describe('#393 §10: pay_new after PIN → re-prompt shows payment link (not sav
     expect(hasSavedCardOffer(messages)).toBe(false);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+// Owner 2026-12-06 ("Close the transfer option"): a bank transfer offered
+// beside the online donation link names that checkout, so it closes once paid.
+// ═══════════════════════════════════════════════════════════════
+
+describe('giving dual option: the bank transfer names the online checkout', () => {
+  beforeEach(() => {
+    mockGetSavedMethods.mockReset().mockResolvedValue([]);
+    mockInitializePayment.mockReset().mockResolvedValue({ url: 'https://pay.test/link', reference: 'REF-ONLINE-1' });
+  });
+
+  it('createPendingTransfer receives the online payment reference', async () => {
+    const bt = await import('@/lib/bot/flows/shared/bank-transfer');
+    (bt.checkBankTransferEligibility as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      qualifies: true, bankAccount: { bank_name: 'Bank', account_number: '0123456789', account_name: 'Shop' },
+      platformSettings: { transfer_expiry_hours: 4 },
+    });
+    (bt.createPendingTransfer as ReturnType<typeof vi.fn>).mockReset().mockResolvedValue('WA-AB12');
+    const { crowdfundingFlow } = await import('@/lib/bot/flows/crowdfunding.flow');
+    const step = findStep(crowdfundingFlow, 'donation_payment');
+    const ctx = makeCtx({
+      campaign_id: 'camp-1', campaign_title: 'Test Campaign', donation_amount: 5000,
+      donor_display_name: 'Test Donor', active_capability: 'giving', _skip_saved_card: true,
+    });
+    await step.prompt(ctx);
+    expect(bt.createPendingTransfer).toHaveBeenCalledTimes(1);
+    expect((bt.createPendingTransfer as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
+      entityId: { campaign_id: 'camp-1' },
+      metadata: { online_payment_reference: 'REF-ONLINE-1' },
+    });
+  });
+});
