@@ -75,8 +75,10 @@ beforeAll(async () => {
   }
   await q(`INSERT INTO public.services (id, business_id, name, service_type) VALUES ($1, $2, 'Offering', 'giving'), ($3, $4, 'Cut', 'appointment')`, [giving, church, cut, shop]);
   await q(`INSERT INTO public.campaigns (id, business_id, title) VALUES ($1, $2, 'Roof')`, [campaign, church]);
-  await q(`INSERT INTO public.bookings (id, business_id, service_id, guest_phone, created_at) VALUES ($1, $2, $3, '+2348012345678', $5), ($4, $6, $7, '+2348012345678', $5)`,
-    [givingBooking, church, giving, cutBooking, NOW.replace('12:00', '09:00'), shop, cut]);
+  // bookings.user_id is required in the full schema: the fixture's own profile books both.
+  await q(`INSERT INTO public.bookings (id, business_id, service_id, user_id, guest_phone, created_at)
+    VALUES ($1, $2, $3, $8, '+2348012345678', $5), ($4, $6, $7, $8, '+2348012345678', $5)`,
+    [givingBooking, church, giving, cutBooking, NOW.replace('12:00', '09:00'), shop, cut, owner]);
   // A successful donation for the Giving booking today (the church is active only through donations).
   await q(`INSERT INTO public.payments (id, business_id, booking_id, amount, currency, gateway, gateway_reference, status, created_at)
     VALUES (gen_random_uuid(), $1, $2, 500, 'NGN', 'paystack', 'm592g-give', 'success', $3)`, [church, givingBooking, NOW.replace('12:00', '09:30')]);
