@@ -14,6 +14,7 @@ import { w17Reason } from '@/lib/payoutWords';
 export interface PaymentPanel {
   route: { kind: string; label: string };
   received: number;
+  not_received?: string | null;
   waaiio_fee: { amount: number | null; label: string | null; after_refund: boolean };
   provider_fee: { amount: number | null; label: string | null };
   shop_gets: { amount: number | null; label: string | null };
@@ -61,7 +62,7 @@ export function PaymentPanelDetails({ paymentId, panel, currency }: { paymentId:
   return (
     <section aria-label="What was paid to who" className="space-y-0.5">
       <DetailRow label="Who holds the money" value={panel.route.label} />
-      <DetailRow label="Received" value={money(panel.received, currency)} />
+      <DetailRow label="Received" value={panel.not_received ?? money(panel.received, currency)} />
       {panel.refunded && <DetailRow label="Refunded" value={money(panel.refunded.amount, currency)} />}
       <DetailRow label={panel.waaiio_fee.after_refund ? 'Waaiio fee (after refund)' : 'Waaiio fee'} value={shown(panel.waaiio_fee, currency)} />
       <DetailRow label="Provider fee" value={shown(panel.provider_fee, currency)} />

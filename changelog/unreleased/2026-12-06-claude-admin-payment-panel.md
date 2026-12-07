@@ -19,6 +19,9 @@
     - for admin and finance, the "Shop balance (all Waaiio-held sales)" box with "owed now" and the last payout;
     - support and operations see "Admins and finance only".
   - **CI:** the admin field-list check now also covers the panel's four column lists (count 20 → 24).
+- **Codex review of a2fb258b6 (two P2s, fixed):**
+  - A pending or failed payment shows "Not received — waiting for payment" or "Not received — payment failed" instead of a "Received" amount. "Shop gets" then shows "—".
+  - The panel reloads when the open payment's refund amount or status changes, for example after an admin refund, so it never shows the figures from before the refund.
 - **Known limits (recorded, not fixed):**
   - A zero fee outside the old-rounding rule can still be an old trial waiver.
   - A provider fee of 0 on merchant-connected routes means "not recorded".

@@ -144,6 +144,17 @@ describe('F22 amounts and F25 rules', () => {
     expect(p.shop_gets.label).toBe('Refunded — not in shop balance');
   });
 
+  it('a pending or failed attempt is never shown as received, and the shop gets nothing from it', () => {
+    const pending = panel({ fee: null, payment: { status: 'pending' } });
+    expect(pending.not_received).toBe('Not received — waiting for payment');
+    expect(pending.shop_gets).toEqual({ amount: null, label: '—' });
+    const failed = panel({ payment: { status: 'failed' } });
+    expect(failed.not_received).toBe('Not received — payment failed');
+    expect(failed.shop_gets).toEqual({ amount: null, label: '—' });
+    expect(panel({ payment: { status: 'success' } }).not_received).toBeNull();
+    expect(panel({ payment: { status: 'refunded', refund_amount: 100 } }).not_received).toBeNull();
+  });
+
   it('tax line only when recorded, in major units', () => {
     expect(panel().tax).toBeNull();
     expect(panel({ payment: { tax_allocation: { version: 1, currency: 'GBP', taxAmount: 1667, lines: [] } } }).tax).toBe(16.67);

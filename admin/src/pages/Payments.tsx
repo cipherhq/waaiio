@@ -129,7 +129,9 @@ export default function Payments() {
       } catch { if (active) setCustomer({ id, status: 'error' }); }
     })();
     return () => { active = false; };
-  }, [selected?.id]);
+    // Reloaded when the open payment changes after a refund (refund amount or status), so the
+    // panel's refund and fee lines never show the figures from before.
+  }, [selected?.id, selected?.refund_amount, selected?.status]);
 
   const stepUp = useStepUp();
   const stepUpCallbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);

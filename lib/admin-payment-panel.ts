@@ -33,13 +33,13 @@ export type RouteKind = keyof typeof ROUTE_LABELS;
 /** The fee row fields the panel reads. */
 export const PANEL_FEE_FIELDS = 'id,payment_id,transaction_amount,fee_total,fee_percentage,gateway_fee,waived,is_direct_transfer,refunded_at';
 /** Server-only payment fields: read to work the panel out, never returned. */
-export const PANEL_PAYMENT_INTERNAL_FIELDS = 'id,business_id,booking_id,order_id,reservation_id,invoice_id,campaign_id,amount,refund_amount,currency,gateway,metadata,fee_basis,tax_allocation';
+export const PANEL_PAYMENT_INTERNAL_FIELDS = 'id,business_id,booking_id,order_id,reservation_id,invoice_id,campaign_id,amount,refund_amount,currency,gateway,status,metadata,fee_basis,tax_allocation';
 export const PANEL_REFUND_FIELDS = 'id,status,amount,created_at';
 export const PANEL_PAYOUT_FIELDS = 'id,status,transfer_reference,gateway_transfer_code,net_amount,paid_at,created_at';
 
 export interface PanelPayment {
   id: string; business_id: string | null; booking_id: string | null; order_id: string | null; reservation_id: string | null;
-  invoice_id?: string | null; campaign_id?: string | null; amount: number; refund_amount: number | null; currency: string | null;
+  invoice_id?: string | null; campaign_id?: string | null; amount: number; refund_amount: number | null; currency: string | null; status?: string | null;
   gateway: string | null; metadata: unknown; fee_basis: unknown; tax_allocation: unknown;
 }
 export interface PanelFee {
@@ -87,6 +87,8 @@ function taxOf(payment: Pick<PanelPayment, 'tax_allocation' | 'currency'>): numb
 export interface PaymentPanel {
   route: { kind: RouteKind; label: string };
   received: number;
+  /** Set when the money was never collected (a pending or failed attempt): shown instead of "Received". */
+  not_received: string | null;
   waaiio_fee: { amount: number | null; label: string | null; after_refund: boolean };
   provider_fee: { amount: number | null; label: string | null };
   shop_gets: { amount: number | null; label: string | null };
@@ -104,6 +106,9 @@ export function buildPaymentPanel(input: {
   const { role, payment, fee, refunds, lastPayout } = input;
   const kind = routeOf(payment, fee);
   const held = kind === 'held';
+  // payment_status is pending | success | failed | refunded: only success and refunded collected money.
+  const notReceived = payment.status === 'pending' ? 'Not received — waiting for payment'
+    : payment.status === 'failed' ? 'Not received — payment failed' : null;
   const received = fee ? money(fee.transaction_amount) : money(payment.amount);
   const refundAmount = money(payment.refund_amount);
   const refundedRow = !!fee?.refunded_at;
@@ -132,7 +137,8 @@ export function buildPaymentPanel(input: {
 
   // Shop gets from this payment (before tax, refunds and adjustments).
   let shopGets: PaymentPanel['shop_gets'];
-  if (fullRefund) shopGets = { amount: null, label: 'Refunded — not in shop balance' };
+  if (notReceived) shopGets = { amount: null, label: '—' };
+  else if (fullRefund) shopGets = { amount: null, label: 'Refunded — not in shop balance' };
   else if (anyRefund) shopGets = { amount: null, label: '—, see shop balance' };
   else if (!held || !fee || oldRounding || providerFee.label === 'Not recorded') shopGets = { amount: null, label: '—' };
   else {
@@ -162,6 +168,7 @@ export function buildPaymentPanel(input: {
   return {
     route: { kind, label: ROUTE_LABELS[kind] },
     received,
+    not_received: notReceived,
     waaiio_fee: waaiioFee,
     provider_fee: providerFee,
     shop_gets: shopGets,

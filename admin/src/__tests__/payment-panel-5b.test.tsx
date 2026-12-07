@@ -119,3 +119,27 @@ it('a figures reply for an earlier payment is dropped', async () => {
   // The current payment's figure stays; the late reply does not replace it.
   expect(within(second).getByText(/£120\.5/)).toBeInTheDocument();
 });
+
+it('the panel reloads when the open payment is refunded (its refund amount or status changes)', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    h.role = 'finance';
+    let refunded = false;
+    const base = h.get.getMockImplementation()!;
+    h.get.mockImplementation(async (path: string) => {
+      if (path === '/api/admin/payments') return reply({ data: [{ ...row(P1, 'WA-BK-1'), ...(refunded ? { refund_amount: 100, status: 'refunded' } : {}) }, row(P2, 'WA-BK-2')], truncated: false });
+      if (path.startsWith('/api/admin/payments?id=') && refunded) {
+        return reply({ data: { ...row(P1, 'x'), customer: { name: 'Guest One' }, panel: { ...heldPanel('finance'), refunded: { amount: 100, full: true }, shop_gets: { amount: null, label: 'Refunded — not in shop balance' } } } });
+      }
+      return base(path);
+    });
+    render(<MemoryRouter><Payments /></MemoryRouter>);
+    const first = await open('WA-BK-1');
+    expect(within(first).getByText(/£93/)).toBeInTheDocument();
+    refunded = true;
+    // The page reads its list again (as after a refund); the open payment now carries the refund.
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(await screen.findByText('Refunded — not in shop balance')).toBeInTheDocument();
+    expect(h.get.mock.calls.filter(([p]) => p === `/api/admin/payments?id=${P1}`)).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
