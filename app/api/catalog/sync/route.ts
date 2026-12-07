@@ -6,6 +6,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { CatalogService, getCurrencyForCountry, assertDedicatedCatalogAccess } from '@/lib/channels/catalog';
 import { channelAccessToken } from '@/lib/channels/channel-key';
 import { logger } from '@/lib/logger';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { catalogNeedsOwnNumber } from '@/lib/own-number-setup-words';
 
 /**
  * POST /api/catalog/sync
@@ -51,7 +53,8 @@ export async function POST(request: NextRequest) {
   const wabaId = channel?.waba_id;
 
   if (!accessToken || !wabaId) {
-    return NextResponse.json({ error: 'No WhatsApp channel configured. Connect your WhatsApp number first.' }, { status: 400 });
+    // C23 (approved): no usable key or account on the shop's own number row.
+    return NextResponse.json({ error: catalogNeedsOwnNumber(await ownNumberOpenToEveryone()) }, { status: 400 });
   }
 
   // Load products

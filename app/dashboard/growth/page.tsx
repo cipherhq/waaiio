@@ -6,6 +6,7 @@ import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import EmptyState from '@/components/dashboard/EmptyState';
+import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 
 interface GrowthMetrics {
   totalContacts: number;
@@ -29,6 +30,8 @@ function formatDate(iso: string): string {
 
 export default function GrowthOverviewPage() {
   const business = useBusiness();
+  // I7 (Owner point 26): no campaigns for a shop on its own number.
+  const ownNumber = useOwnNumberInUse(business.id);
   const supabase = createClient();
 
   const [metrics, setMetrics] = useState<GrowthMetrics>({
@@ -159,12 +162,14 @@ export default function GrowthOverviewPage() {
             >
               Import Contacts
             </Link>
-            <Link
-              href="/dashboard/growth/campaigns"
-              className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-            >
-              Create Campaign
-            </Link>
+            {!ownNumber && (
+              <Link
+                href="/dashboard/growth/campaigns"
+                className="rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+              >
+                Create Campaign
+              </Link>
+            )}
           </div>
 
           {/* Recent activity */}

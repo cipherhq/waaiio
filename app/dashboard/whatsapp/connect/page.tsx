@@ -3,11 +3,13 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { buildEmbeddedSignupLoginOptions, extractAuthCode, buildDiscoverRequestBody } from '@/lib/whatsapp/embedded-signup-config';
 import { NoticeEmailStep } from '@/components/whatsapp/NoticeEmailStep';
 import { EmbeddedSignupSelection } from '@/components/whatsapp/EmbeddedSignupSelection';
 import type { SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { connectHelpLink, connectWords, CONTACT_SUPPORT } from '@/lib/own-number-setup-words';
+import { buildShortMerchantLink } from '@/lib/url';
 
 declare global {
   interface Window {
@@ -16,7 +18,8 @@ declare global {
   }
 }
 
-type Step = 'loading' | 'error' | 'existing' | 'choose' | 'mfa-verify' | 'pending-approval' | 'success';
+/** 'old-replacement': an old replacement waiting for an authenticator code; it can no longer be finished here (D18). */
+type Step = 'loading' | 'error' | 'existing' | 'choose' | 'old-replacement' | 'pending-approval' | 'success';
 
 interface CandidateAttempt {
   id: string; connection_source: string; status: string;
@@ -53,26 +56,27 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
   const [emailStep, setEmailStep] = useState(false);
   // The shop owner's email is confirmed first (M565 refuses a first connect without it).
   const [emailConfirmed, setEmailConfirmed] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connectedNumber, setConnectedNumber] = useState('');
-  const [candidateId, setCandidateId] = useState<string | null>(null);
   const [candidateAttempt, setCandidateAttempt] = useState<CandidateAttempt | null>(null);
   // A connected shop may always renew its Meta sign-in for the same number.
   const [canRefresh, setCanRefresh] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // MFA step-up state for number replacement
-  const [mfaStepUpId, setMfaStepUpId] = useState<string | null>(null);
-  const [mfaCode, setMfaCode] = useState('');
-  const [mfaError, setMfaError] = useState<string | null>(null);
-
   // FB SDK state
   const [fbSdkReady, setFbSdkReady] = useState(false);
   const fbSdkLoaded = useRef(false);
   const [fbConnecting, setFbConnecting] = useState(false);
   const [fbDiscovery, setFbDiscovery] = useState<Discovery | null>(null);
+
+  // Approved words show only once the switch is open to everyone: during the one-shop live test the test shop
+  // can still connect (`available`, `canRefresh`), but it reads today's words (approved S4 words, summary).
+  const open = useOwnNumberOpen(business.id);
+  const words = connectWords(open);
+  // Read by the script's error handler, so the words can change without reloading Facebook's script.
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
 
   const appId = (process.env.NEXT_PUBLIC_META_APP_ID || '').trim();
   const configId = (process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID || '').trim();
@@ -89,7 +93,6 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
     setRefusal(null);
     setExistingChannel(null);
     setCandidateAttempt(null);
-    setCandidateId(null);
     try {
       const res = await fetch(`/api/whatsapp/connection-status?business_id=${business.id}`, { cache: 'no-store' });
       if (!res.ok) return finish('error');
@@ -101,15 +104,14 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       setRefusal(typeof data.refusal === 'string' ? data.refusal : null);
       const attempt: CandidateAttempt | null = data.candidate ?? null;
       setCandidateAttempt(attempt);
-      setCandidateId(attempt?.id ?? null);
       setExistingChannel(data.active_channel ?? null);
 
-      // An old replacement waiting for its code. An own-number attempt is never finished that way.
-      if (attempt?.status === 'ready' && !attempt.own) return finish('mfa-verify');
+      // An old replacement waiting for its authenticator code (D18). An own-number attempt is never finished that way.
+      if (attempt?.status === 'ready' && !attempt.own) return finish('old-replacement');
       if (data.active_channel) return finish('existing');
-      const open = attempt?.connection_source === 'embedded_signup' && attempt.status !== 'failed'
+      const inProgress = attempt?.connection_source === 'embedded_signup' && attempt.status !== 'failed'
         && attempt.attempt !== 'ended' && attempt.attempt !== 'stuck';
-      return finish(open ? 'pending-approval' : 'choose');
+      return finish(inProgress ? 'pending-approval' : 'choose');
     } catch {
       return finish('error');
     }
@@ -134,84 +136,13 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
     script.src = 'https://connect.facebook.net/en_US/sdk.js';
     script.async = true;
     script.crossOrigin = 'anonymous';
-    script.onerror = () => setError('Meta could not load. Check your browser connection or continue with the shared number.');
+    script.onerror = () => setError(wordsRef.current.sdkFailed);
     document.body.appendChild(script);
   }, [available, canRefresh, showAdvanced, appId]);
 
-  // ── MFA step-up for number replacement ──
-  const initiateMfaStepUp = async () => {
-    if (!candidateId) { setMfaError('Select a ready number first.'); return; }
-    setMfaError(null);
-    try {
-      // Params are derived server-side from the ready candidate — never sent from client
-      const res = await fetch('/api/settings/whatsapp-channel/step-up/prepare', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          business_id: business.id,
-          action_type: 'channel_number_change',
-          candidate_id: candidateId,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.code === 'NO_TOTP_ENROLLED') {
-          setMfaError('Two-factor authentication is required to change your WhatsApp number. Please enable 2FA in Account Settings first.');
-          setStep('mfa-verify');
-          return;
-        }
-        setMfaError(data.error || 'Failed to start verification');
-        return;
-      }
-      setMfaStepUpId(data.stepUpId);
-      setStep('mfa-verify');
-    } catch {
-      setMfaError('Failed to start verification');
-    }
-  };
-
-  const handleMfaSubmit = async () => {
-    if (!mfaCode.trim() || mfaCode.length < 6) { setMfaError('Enter the 6-digit code from your authenticator app'); return; }
-    if (!mfaStepUpId) { setMfaError('No pending verification'); return; }
-    setMfaError(null);
-    setLoading(true);
-    try {
-      // Verify the TOTP code
-      const verifyRes = await fetch('/api/settings/whatsapp-channel/step-up/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stepUpId: mfaStepUpId, code: mfaCode.trim() }),
-      });
-      const verifyData = await verifyRes.json();
-      if (!verifyRes.ok) { setMfaError(verifyData.error || 'Verification failed'); setMfaStepUpId(null); setMfaCode(''); setLoading(false); return; }
-
-      // Update session with refreshed tokens
-      const supabase = createClient();
-      if (verifyData.session?.access_token && verifyData.session?.refresh_token) {
-        await supabase.auth.setSession({
-          access_token: verifyData.session.access_token,
-          refresh_token: verifyData.session.refresh_token,
-        });
-      }
-
-      // Now finish the promotion with the verified step-up
-      const finishRes = await fetch('/api/whatsapp/add-number/finish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, candidate_id: candidateId, step_up_id: mfaStepUpId }),
-      });
-      const finishData = await finishRes.json();
-      if (!finishRes.ok) { setMfaError(finishData.error || 'Activation failed'); setMfaStepUpId(null); setMfaCode(''); setLoading(false); return; }
-
-      setConnectedNumber('Connected');
-      setStep('success');
-    } catch { setMfaError('Something went wrong. Try again.'); }
-    setLoading(false);
-  };
-
   // ── Advanced flow: Facebook Embedded Signup ──
   function launchFacebookLogin() {
-    if (!appId || !configId) { setError('Meta connection is not configured for this environment. You can still use the shared number.'); return; }
+    if (!appId || !configId) { setError(words.notConfigured); return; }
     setFbDiscovery(null);
     if (!window.FB || !fbSdkLoaded.current) {
       setError('Facebook is still loading. Please wait.');
@@ -232,7 +163,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
             .then(({ ok, d }) => {
               if (!ok) { setError(d.message || 'Something went wrong. Please try again.'); setFbConnecting(false); return; }
               const wabas = d.wabas || [];
-              if (wabas.length === 0) { setError('No WhatsApp Business Account found.'); setFbConnecting(false); return; }
+              if (wabas.length === 0) { setError(words.noAccount); setFbConnecting(false); return; }
               if (!d.connection_id) { setError('Meta connection could not be saved. Please retry.'); setFbConnecting(false); return; }
               const discovery: Discovery = { connection_id: d.connection_id, accounts: wabas, refresh: d.refresh === true };
               // A refresh holds only the number the shop already has, so there is nothing to choose.
@@ -294,9 +225,9 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
           </>
         )}
       </button>
-      {(!appId || !configId) && <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">Meta connection is not configured yet. You can continue with the shared number.</p>}
-      {fbDiscovery && <EmbeddedSignupSelection accounts={fbDiscovery.accounts} busy={fbConnecting} onConfirm={(accountId, phoneId) => confirmFacebookNumber(fbDiscovery, accountId, phoneId)} onCancel={() => { setFbDiscovery(null); setError(null); }} />}
-      {appId && configId && !fbSdkReady && !fbConnecting && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">Loading Facebook SDK...</p>}
+      {(!appId || !configId) && <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{words.notConfiguredNote}</p>}
+      {fbDiscovery && <EmbeddedSignupSelection open={open} accounts={fbDiscovery.accounts} busy={fbConnecting} onConfirm={(accountId, phoneId) => confirmFacebookNumber(fbDiscovery, accountId, phoneId)} onCancel={() => { setFbDiscovery(null); setError(null); }} />}
+      {appId && configId && !fbSdkReady && !fbConnecting && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{words.loadingFacebook}</p>}
     </div>
   );
   const errorBox = error && (
@@ -343,7 +274,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       <div className="max-w-lg mx-auto mt-8 space-y-5">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">WhatsApp Connection</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Your business has a dedicated WhatsApp number.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{words.existing}</p>
         </div>
 
         <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5">
@@ -367,16 +298,13 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
             )}
             <div className="flex flex-wrap justify-between gap-x-3">
               <span className="text-gray-500 dark:text-gray-400">Connection</span>
-              <span className="text-gray-700 dark:text-gray-300 capitalize">{existingChannel.connection_method?.replace(/_/g, ' ') || 'Direct'}</span>
+              <span className={`text-gray-700 dark:text-gray-300 ${open ? '' : 'capitalize'}`}>{words.connection(existingChannel.connection_method)}</span>
             </div>
           </div>
 
           {!isActive && existingChannel.connection_status === 'verifying' && (
             <div className="mt-4 rounded-lg bg-amber-50 dark:bg-amber-900/20 p-3">
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                Your number is pending verification. Meta is reviewing your display name.
-                This typically takes a few minutes to 24 hours.
-              </p>
+              <p className="text-xs text-amber-700 dark:text-amber-400">{words.verifying}</p>
             </div>
           )}
         </div>
@@ -384,7 +312,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
         {/* K3: candidate attempt notice alongside active channel */}
         {candidateAttempt && (candidateAttempt.status === 'pending' || candidateAttempt.status === 'validating') && (
           <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20 p-3">
-            <p className="text-xs font-medium text-blue-700 dark:text-blue-400">New WhatsApp connection in progress</p>
+            <p className="text-xs font-medium text-blue-700 dark:text-blue-400">{words.candidate}</p>
             {candidateAttempt.phone_number_display && (
               <p className="text-xs text-blue-600 dark:text-blue-500 mt-0.5">{candidateAttempt.phone_number_display}</p>
             )}
@@ -419,51 +347,13 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
     );
   }
 
-  // ── MFA Verify (number replacement requires 2FA) ──
-  if (step === 'mfa-verify') {
+  // ── An old replacement waiting for an authenticator code: the authenticator is no longer used (D18) ──
+  if (step === 'old-replacement') {
     return (
       <div className="max-w-lg mx-auto mt-8 space-y-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Verify Your Identity</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Replacing your WhatsApp number requires two-factor authentication. Your existing number stays connected until the change succeeds.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5 space-y-4">
-          <p className="text-sm">Selected number: {candidateAttempt?.phone_number_display || 'Provider-verified number'}</p>
-          {!mfaStepUpId && <button onClick={initiateMfaStepUp} className="rounded-lg bg-purple-600 px-4 py-2 text-white">Start verification</button>}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Authenticator Code</label>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={mfaCode}
-              onChange={e => { setMfaCode(e.target.value.replace(/\D/g, '')); setMfaError(null); }}
-              placeholder="000000"
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-center text-lg tracking-widest font-mono focus:ring-2 focus:ring-purple-500 dark:bg-gray-700 dark:text-white"
-            />
-          </div>
-
-          {mfaError && <p className="text-sm text-red-600 dark:text-red-400">{mfaError}</p>}
-
-          <button
-            onClick={handleMfaSubmit}
-            disabled={loading || !mfaStepUpId || mfaCode.length < 6}
-            className="w-full rounded-lg bg-purple-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-purple-700 disabled:opacity-50"
-          >
-            {loading ? 'Verifying...' : 'Verify & Connect'}
-          </button>
-
-          <button
-            onClick={() => { setStep('choose'); setMfaCode(''); setMfaStepUpId(null); }}
-            className="w-full text-sm text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
-          >
-            Cancel
-          </button>
-        </div>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">WhatsApp Connection</h1>
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">{CONTACT_SUPPORT}</p>
+        {backButton}
       </div>
     );
   }
@@ -473,21 +363,18 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
     return (
       <div className="max-w-lg mx-auto mt-12 text-center">
         <div className="text-5xl mb-4">✅</div>
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">WhatsApp Connected!</h2>
-        <p className="text-gray-500 dark:text-gray-400 mb-1">Your bot is now running on <strong>{connectedNumber}</strong></p>
-        <p className="text-sm text-gray-400 mb-2">Customers can message this number to interact with your bot.</p>
+        <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-2">{words.successTitle}</h2>
+        <p className="text-gray-500 dark:text-gray-400 mb-1">{words.successNumber} <strong>{connectedNumber}</strong>{open ? '.' : ''}</p>
+        <p className="text-sm text-gray-400 mb-2">{words.successLink(buildShortMerchantLink(business.bot_code, business.id).replace(/^https?:\/\//, ''))}</p>
 
         <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-900/20 p-4 text-left">
-          <h4 className="text-sm font-semibold text-blue-800 dark:text-blue-300 mb-1">Display Name Review</h4>
-          <p className="text-xs text-blue-700 dark:text-blue-400">
-            Meta will review your display name. Until approved, your number will show as a phone number in chats.
-            This usually takes a few minutes but can take up to 24 hours.
-          </p>
+          <h4 className="text-sm font-semibold text-blue-800 dark:text-blue-300 mb-1">{words.nameTitle}</h4>
+          <p className="text-xs text-blue-700 dark:text-blue-400">{words.nameText}</p>
         </div>
 
         <div className="flex gap-3 justify-center mt-6">
           <button onClick={() => router.push('/dashboard')} className="px-4 py-2 bg-black text-white rounded-lg text-sm font-medium hover:bg-gray-800">Go to Dashboard</button>
-          <button onClick={() => router.push('/dashboard/settings')} className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300">WhatsApp Settings</button>
+          <button onClick={() => router.push(words.settingsHref)} className="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300">{words.settingsLabel}</button>
         </div>
       </div>
     );
@@ -561,19 +448,15 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
   return (
     <div className="max-w-lg mx-auto mt-8 space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Connect Your WhatsApp Number</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Get your own dedicated WhatsApp number for your bot.</p>
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">{words.title}</h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{words.subtitle}</p>
       </div>
 
       {/* How it works */}
       <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-4">
         <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100 mb-3">How it works</h2>
         <div className="space-y-3">
-          {[
-            { num: '1', text: 'Connect your number through Facebook' },
-            { num: '2', text: 'Your number gets connected to Waaiio\'s WhatsApp platform' },
-            { num: '3', text: 'Customers message your number directly — your bot handles everything' },
-          ].map(s => (
+          {words.steps.map((text, index) => ({ num: String(index + 1), text })).map(s => (
             <div key={s.num} className="flex items-start gap-3">
               <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/10 text-xs font-bold text-brand">{s.num}</div>
               <p className="text-sm text-gray-600 dark:text-gray-400">{s.text}</p>
@@ -586,10 +469,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       <div className="rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-900/20 p-4">
         <h2 className="text-sm font-semibold text-amber-800 dark:text-amber-300 mb-2">What you need</h2>
         <ul className="list-disc space-y-1.5 pl-4 text-xs text-amber-700 dark:text-amber-400">
-          <li>A new SIM with a number that has never had WhatsApp. You can’t use the WhatsApp app on this number.</li>
-          <li>A Facebook business account.</li>
-          <li>A card on your Meta account. Meta bills you for WhatsApp messages. Waaiio charges no WhatsApp message fee.</li>
-          <li>A display name that matches your business name. Meta reviews it.</li>
+          {words.needs.map(line => <li key={line}>{line}</li>)}
         </ul>
         <p className="mt-3 text-xs font-medium text-amber-800 dark:text-amber-300">
           Connect at a quiet time. After you connect, customers you are chatting with now may miss your replies until they message your new number.
@@ -611,7 +491,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       {step === 'choose' && emailConfirmed && (
         <div className="space-y-3">
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="own-number-warning">
-            Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.
+            {words.newNumber}
           </p>
           <button
             onClick={() => { setShowAdvanced(true); }}
@@ -620,8 +500,8 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
             <div className="flex items-center gap-3">
               <span className="text-2xl">🔗</span>
               <div>
-                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">Connect via Facebook</p>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Connect your own number using Meta Embedded Signup.</p>
+                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{words.facebookTitle}</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{words.facebookSubtitle}</p>
               </div>
             </div>
           </button>
@@ -636,7 +516,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-4 text-center">
         <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">Need help connecting your number?</p>
         <a
-          href="https://wa.me/12029226251?text=Hi%2C%20I%20need%20help%20connecting%20my%20WhatsApp%20number%20to%20Waaiio"
+          href={connectHelpLink(business.country_code)}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-lg bg-whatsapp px-4 py-2 text-sm font-medium text-white hover:bg-whatsapp/85 transition"
