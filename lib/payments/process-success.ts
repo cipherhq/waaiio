@@ -12,6 +12,7 @@ import { resolveTrialStatus } from '@/lib/trial-status';
 import { supersedeUnusedTransfers } from './stale-transfers';
 import { computeResellerCommission } from '@/shared/reseller-money';
 import { isPaystackProviderSplit } from './provider-split';
+import { derivePaymentRouting } from '@/lib/payments/payment-routing';
 
 interface PaymentRecord {
   id: string;
@@ -47,21 +48,9 @@ export async function processSuccessfulPayment(
   const criticalErrors: string[] = [];
 
   // Derive payment routing for is_direct_transfer on platform_fees rows.
-  // V1 payments: from fee_basis. Legacy: from payment metadata.
-  let paymentRouting: 'platform' | 'byo' | 'connect' | undefined;
-  if (payment.fee_basis) {
-    const routing = (payment.fee_basis as { payment_routing?: string }).payment_routing;
-    if (routing === 'byo' || routing === 'connect' || routing === 'platform') {
-      paymentRouting = routing;
-    }
-  }
-  if (!paymentRouting && payment.metadata) {
-    const meta = payment.metadata as Record<string, unknown>;
-    const origin = meta.payment_origin as string | undefined;
-    if (origin === 'byo' || origin === 'connect') paymentRouting = origin;
-    else if (meta.byo === true) paymentRouting = 'byo';
-    else if (meta.connect === true) paymentRouting = 'connect';
-  }
+  // V1 payments: from fee_basis. Legacy: from payment metadata (shared helper,
+  // also used by the admin payment panel's route label).
+  const paymentRouting = derivePaymentRouting(payment);
 
   // Paystack already paid the merchant's share: the gross must never enter the payout pool.
   const providerSplit = isPaystackProviderSplit(payment);

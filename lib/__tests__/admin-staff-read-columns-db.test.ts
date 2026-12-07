@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { PACKAGE_REDEMPTION_FIELDS, PAID_SUMMARY_PAYMENT_FIELDS } from '@/lib/admin-paid-summary';
 import * as F from '@/lib/admin-staff-read-fields';
+import { PANEL_FEE_FIELDS, PANEL_PAYMENT_INTERNAL_FIELDS, PANEL_PAYOUT_FIELDS, PANEL_REFUND_FIELDS } from '@/lib/admin-payment-panel';
 
 const url = process.env.TEST_DATABASE_URL;
 if (process.env.REQUIRE_PG_TESTS === 'true' && !url) throw new Error('Disposable PostgreSQL required');
@@ -35,6 +36,11 @@ const FIELD_LISTS: Array<[table: string, label: string, list: string]> = [
   ['profiles', 'payment customer', F.ADMIN_PAYMENT_CUSTOMER_FIELDS],
   ['refund_requests', 'refund requests (finance view)', F.ADMIN_REFUND_REQUEST_FIELDS],
   ['refunds', 'refunds waiting for approval', F.ADMIN_WAITING_REFUND_FIELDS],
+  // Step 6 PR-5b: the payment panel's reads (lib/admin-payment-panel.ts).
+  ['platform_fees', 'payment panel: fee row', PANEL_FEE_FIELDS],
+  ['payments', 'payment panel: server-only payment read', PANEL_PAYMENT_INTERNAL_FIELDS],
+  ['refunds', 'payment panel: refunds', PANEL_REFUND_FIELDS],
+  ['business_payouts', 'payment panel: last payout', PANEL_PAYOUT_FIELDS],
 ];
 
 suite('admin staff read service — fixed field lists exist (final schema)', () => {
