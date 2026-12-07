@@ -98,7 +98,7 @@ describe('#762 actual onboarding checklist', () => {
     add('whatsapp_config', { bot_greeting: 'Saved greeting' });
     render(<OnboardingChecklist />);
     await settled();
-    expect(done('Connect your WhatsApp number')).toBe(true);
+    expect(done('Get your shop link')).toBe(true);
     expect(done('Test your bot')).toBe(false);
   });
 
@@ -235,14 +235,14 @@ describe('#762 actual onboarding checklist', () => {
     add('payout_accounts', { business_id: 'other', is_active: true });
     const view = render(<OnboardingChecklist />);
     await settled();
-    expect(done('Connect your WhatsApp number')).toBe(false);
+    expect(done('Get your shop link')).toBe(false);
     expect(done('Get paid & go live')).toBe(false);
     view.unmount();
     add('whatsapp_channels', { is_active: true });
     add('payout_accounts', { is_active: true, verified_at: null });
     render(<OnboardingChecklist />);
     await settled();
-    expect(done('Connect your WhatsApp number')).toBe(true);
+    expect(done('Get your shop link')).toBe(true);
     expect(done('Get paid & go live')).toBe(true);
   });
 

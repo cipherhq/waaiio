@@ -9,6 +9,7 @@ import { OnboardingProvisionError } from '@/lib/onboarding/provision-business';
 import { authUserExists } from '@/lib/onboarding/auth-user';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { buildVerifiedWhatsAppLink, isAssignedWhatsAppChannelReady } from '@/lib/onboarding/whatsapp-readiness';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { buildMerchantLink } from '@/lib/url';
 
 function escapeHtml(value: string) {
@@ -184,10 +185,13 @@ export async function POST(request: NextRequest) {
     const business = await provisionAdminBusiness(service, input, userId, onboarding.id);
     businessId = business.id;
 
+    const ownership = await ownNumberOpenToEveryone()
+      ? 'Paid plans, and connecting your own WhatsApp number, still need your go-ahead.'
+      : 'Paid plans still require your authorization. Connecting your own WhatsApp number is coming soon.';
     const email = await sendEmail({
       to: input.owner_email,
       subject: `Activate your Waaiio account for ${input.business_name}`,
-      html: `<h1>Your business is ready to activate</h1><p>A Waaiio administrator prepared <strong>${escapeHtml(input.business_name)}</strong> for you.</p><p>You must set your own password and accept Waaiio's terms and privacy policy. Paid plans and dedicated WhatsApp still require your authorization.</p><p><a href="${linkData.properties.action_link}">Activate my account</a></p>`,
+      html: `<h1>Your business is ready to activate</h1><p>A Waaiio administrator prepared <strong>${escapeHtml(input.business_name)}</strong> for you.</p><p>You must set your own password and accept Waaiio's terms and privacy policy. ${ownership}</p><p><a href="${linkData.properties.action_link}">Activate my account</a></p>`,
     });
     if (!email.success) throw new Error('Activation email delivery failed');
 

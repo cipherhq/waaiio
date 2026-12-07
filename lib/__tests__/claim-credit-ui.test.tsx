@@ -81,7 +81,7 @@ describe('Getting started: Claim your free messaging credit', () => {
     const links = screen.getAllByRole('link');
     expect(links[0].textContent).toContain('Claim your free messaging credit');
     expect(links[0].getAttribute('href')).toBe('/dashboard/claim-credit');
-    expect(state.calls[0].url).toBe('/api/trial-credit/status?business_id=own');
+    expect(state.calls.map((c) => c.url)).toContain('/api/trial-credit/status?business_id=own');
     expect(screen.getByText('Claim your free messaging credit').classList.contains('line-through')).toBe(false);
   });
 

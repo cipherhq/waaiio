@@ -14,6 +14,7 @@ import {
 } from '@/lib/onboarding/whatsapp-readiness';
 import type { SubscriptionTier } from '@/shared/capabilities';
 import { authUserExists } from '@/lib/onboarding/auth-user';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { logAdminAudit } from '@/lib/admin-audit';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -64,10 +65,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     // P2-2: Column is whatsapp_method per M429, not wa_method
     if (onboarding.whatsapp_method && onboarding.whatsapp_method !== 'shared') {
-      return NextResponse.json({ error: 'This onboarding is configured for an owner-managed dedicated number' }, { status: 409 });
+      return NextResponse.json({ error: 'This onboarding is configured for an owner-managed own number' }, { status: 409 });
     }
     if (onboarding.whatsapp_channel_id) {
-      return NextResponse.json({ error: 'A dedicated WhatsApp channel is already linked to this onboarding' }, { status: 409 });
+      return NextResponse.json({ error: 'An own WhatsApp number is already linked to this onboarding' }, { status: 409 });
     }
     const { data: business, error: bizError } = await service.from('businesses')
       .select('id, owner_id, country_code, wa_method, status, assigned_channel_id')
@@ -93,7 +94,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Unable to verify dedicated channel state. Retry or check database connectivity.' }, { status: 500 });
     }
     if (activeDedicated) {
-      return NextResponse.json({ error: 'Cannot allocate a shared channel when the business has an active dedicated WABA channel' }, { status: 409 });
+      return NextResponse.json({ error: 'Cannot allocate a shared channel when the business has an active own number' }, { status: 409 });
     }
 
     // P1-1: Use actual candidate states from M391 schema; P1-2: fail closed on error
@@ -105,10 +106,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       .limit(1)
       .maybeSingle();
     if (candidateErr) {
-      return NextResponse.json({ error: 'Unable to verify WABA candidate state. Retry or check database connectivity.' }, { status: 500 });
+      return NextResponse.json({ error: 'Unable to verify own number candidate state. Retry or check database connectivity.' }, { status: 500 });
     }
     if (openCandidate) {
-      return NextResponse.json({ error: 'Cannot allocate a shared channel while an owner WABA setup candidate is in progress' }, { status: 409 });
+      return NextResponse.json({ error: 'Cannot allocate a shared channel while an own number setup candidate is in progress' }, { status: 409 });
     }
 
     // If the business already has a ready assigned shared channel, return idempotently without consuming step-up
@@ -178,7 +179,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         .eq('business_id', business.id).in('status', ['pending', 'validating', 'ready'])
         .limit(1).maybeSingle();
       if (raceCE || raceCandidate) {
-        return NextResponse.json({ error: 'An owner WABA setup started during MFA verification. Shared allocation aborted.' }, { status: 409 });
+        return NextResponse.json({ error: 'An own number setup started during MFA verification. Shared allocation aborted.' }, { status: 409 });
       }
     }
 
@@ -273,7 +274,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           details: { business_id: business.id, shared_channel_id: assignedChannel?.id, dedicated_channel_id: postDedicated.id },
         });
         return NextResponse.json(
-          { error: 'A dedicated WABA channel was connected concurrently. Shared allocation is inconsistent; reconciliation required.' },
+          { error: 'An own number was connected concurrently. Shared allocation is inconsistent; reconciliation required.' },
           { status: 409 },
         );
       }
@@ -322,13 +323,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (action === 'whatsapp_instructions') {
     // Admins can guide owners, never complete Meta OAuth/OTP on the owner's behalf.
     // Only send the customer-owned dashboard link; do not mint an admin-access token.
+    // While own numbers are not open to everyone the owner could not finish, so nothing is sent.
+    if (!await ownNumberOpenToEveryone()) {
+      return NextResponse.json({ error: "Own number: coming soon; owners can't connect one yet." }, { status: 503 });
+    }
     const limit = await rateLimitResponseAsync(`admin-whatsapp-handoff:${onboarding.id}`, 3, 24 * 60 * 60_000);
     if (limit) return limit;
     if (!onboarding.target_user_id || !onboarding.business_id || ['cancelled', 'failed'].includes(onboarding.status)) {
       return NextResponse.json({ error: 'Business onboarding is not ready for WhatsApp assistance' }, { status: 409 });
     }
     const { data: business, error: businessError } = await service.from('businesses')
-      .select('id, owner_id, status').eq('id', onboarding.business_id).maybeSingle();
+      .select('id, owner_id, status, wa_method, assigned_channel_id').eq('id', onboarding.business_id).maybeSingle();
     if (businessError || !business || business.owner_id !== onboarding.target_user_id) {
       return NextResponse.json({ error: 'Business ownership could not be verified' }, { status: 409 });
     }
@@ -341,14 +346,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } catch {
       return NextResponse.json({ error: 'Customer app URL is invalid' }, { status: 503 });
     }
+    // "You don't need to do anything" is only true for a shop that already has a working shared number.
+    const { data: sharedChannel } = business.wa_method === 'shared' && business.assigned_channel_id
+      ? await service.from('whatsapp_channels').select('id').eq('id', business.assigned_channel_id)
+        .eq('channel_type', 'shared').eq('is_active', true).maybeSingle()
+      : { data: null };
     const sent = await sendEmail({
       to: onboarding.target_email,
-      subject: 'Complete your Waaiio WhatsApp connection',
-      html: `<h1>Connect your business WhatsApp number</h1>
-<p>A Waaiio administrator can guide you through setup. Please sign in to your own Waaiio account and finish activation if it is still pending.</p>
-<p>To connect your number, you must personally authorize Waaiio in Meta and complete any verification. Never share your WhatsApp code, Meta password, or access tokens with support.</p>
-<p><a href="${destination.toString()}">Open your secure WhatsApp setup</a></p>
-<p>Prefer Waaiio's shared number? Contact your Waaiio administrator so they can check your country's channel availability.</p>`,
+      subject: 'Connect your own WhatsApp number',
+      html: `<h1>Connect your own WhatsApp number</h1>
+<p>Sign in to your Waaiio account first (and finish activation if you haven't). You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
+<p><a href="${destination.toString()}">Open my number page</a></p>
+${sharedChannel ? "<p>Happy on Waaiio's shared number? You don't need to do anything.</p>" : ''}`,
     });
     if (!sent.success) return NextResponse.json({ error: 'WhatsApp setup instructions could not be delivered' }, { status: 502 });
     const { error: auditError } = await logAdminAudit({

@@ -188,7 +188,7 @@ describe('GET /api/stays/[code] (customer page data)', () => {
     }
     expect(Object.keys((await page(CODE)).body.stay).sort()).toEqual([
       'business_name', 'check_in', 'check_out', 'deposit', 'guests', 'nightly_rate', 'nights',
-      'property_address', 'property_name', 'reference_code', 'status', 'subscription_tier', 'total',
+      'property_address', 'property_name', 'reference_code', 'return_link', 'status', 'subscription_tier', 'total',
     ]);
   });
 

@@ -1,17 +1,27 @@
 import type { Metadata } from 'next';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import DemoForm from './DemoForm';
 
-export const metadata: Metadata = {
-  title: 'White Label — Waaiio',
-  description:
-    'White-label WhatsApp automation for your brand. Bring your WhatsApp Business account and your customers — we power the automation, under your brand.',
-  openGraph: {
-    title: 'White Label WhatsApp Automation — Waaiio',
+// Says whether own numbers are open, so it is never cached (lib/channels/own-number-open.ts).
+export const dynamic = 'force-dynamic';
+
+const bring = (open: boolean) => (open ? 'Bring your own WhatsApp number and your customers —' : 'Bring your customers —');
+
+export async function generateMetadata(): Promise<Metadata> {
+  const open = await ownNumberOpenToEveryone();
+  return {
+    title: 'White Label — Waaiio',
     description:
-      'Branded dashboard, your domain, your verified WhatsApp number. We handle the engine and support.',
-  },
-};
+      `White-label WhatsApp automation for your brand. ${bring(open)} we power the automation, under your brand.`,
+    openGraph: {
+      title: 'White Label WhatsApp Automation — Waaiio',
+      description: open
+        ? 'Branded dashboard, your domain, your own WhatsApp number. We handle the engine and support.'
+        : 'Branded dashboard, your domain. Your own WhatsApp number is coming soon. We handle the engine and support.',
+    },
+  };
+}
 
 /* ─── Feature cards ─── */
 const FEATURES = [
@@ -85,7 +95,7 @@ const FEATURES = [
 ];
 
 /* ─── How it works steps ─── */
-const STEPS = [
+const steps = (open: boolean) => [
   {
     num: '01',
     title: 'Your Brand, Your Dashboard',
@@ -98,8 +108,10 @@ const STEPS = [
   },
   {
     num: '02',
-    title: 'Your Customers, Your WhatsApp',
-    desc: 'Your customers interact with your verified WhatsApp Business number — not ours. They see your business name, your profile picture, your verified badge.',
+    title: open ? 'Your Customers, Your WhatsApp' : 'Your Own WhatsApp Number',
+    desc: open
+      ? 'Your customers message your own number. Once Meta approves your display name, they see it. You use your own Meta account and card.'
+      : "Coming soon. Customers will message your own number. For now, they use Waaiio's shared number.",
     icon: (
       <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" />
@@ -121,7 +133,8 @@ const STEPS = [
 /* ─── Target verticals ─── */
 const VERTICALS = ['Concierge', 'Hospitality', 'Travel', 'Entertainment', 'Events', 'Memberships'];
 
-export default function WhiteLabelPage() {
+export default async function WhiteLabelPage() {
+  const open = await ownNumberOpenToEveryone();
   return (
     <main className="overflow-x-clip">
       {/* ── Hero ── */}
@@ -142,7 +155,7 @@ export default function WhiteLabelPage() {
 
           <AnimatedSection delay={0.1}>
             <h1 className="mx-auto mt-6 max-w-4xl text-4xl font-extrabold leading-tight sm:text-5xl lg:text-6xl">
-              Bring your WhatsApp Business account and your customers —{' '}
+              {bring(open)}{' '}
               <span className="text-accent">we power the automation, under your brand.</span>
             </h1>
           </AnimatedSection>
@@ -217,7 +230,7 @@ export default function WhiteLabelPage() {
           </AnimatedSection>
 
           <div className="mt-14 grid gap-8 lg:grid-cols-3">
-            {STEPS.map((s, i) => (
+            {steps(open).map((s, i) => (
               <AnimatedSection key={s.num} delay={i * 0.12}>
                 <div className="relative rounded-2xl border border-gray-200 bg-white p-8 transition hover:shadow-lg">
                   <span className="text-4xl font-extrabold text-brand-100">{s.num}</span>

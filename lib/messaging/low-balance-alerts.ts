@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { usesOwnNumber } from '@/lib/channels/own-number-shop';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { formatAlertPrice } from '@/lib/merchant-notifications/types';
@@ -187,7 +188,8 @@ export async function checkLowBalanceAlerts(supabase: SupabaseClient, businessId
     const alertsLine = alertsOn && billing.cost
       ? `Your WhatsApp alerts use this balance too (${formatAlertPrice(billing.cost, billing.currency)} each). They will pause if it runs out.`
       : null;
-    await raiseAlert(supabase, businessId, b!, billing.currency, newest.id, level, balance, billing.cost, now, alertsLine);
+    const ownNumber = await usesOwnNumber(supabase, businessId);
+    await raiseAlert(supabase, businessId, b!, billing.currency, newest.id, level, balance, billing.cost, now, alertsLine, ownNumber);
   } catch (err) {
     logger.warn('[LOW-BALANCE] Check failed (non-critical):', (err as Error).message);
   }
@@ -202,7 +204,7 @@ type EmailState = { status: string; attempts?: number; claimed_at?: string; [k: 
 
 async function raiseAlert(
   supabase: SupabaseClient, businessId: string, biz: Biz, currency: string, allowanceId: string,
-  level: LowBalanceLevel, balance: number, cost: number | null, now: Date, alertsLine: string | null = null,
+  level: LowBalanceLevel, balance: number, cost: number | null, now: Date, alertsLine: string | null = null, ownNumber = false,
 ) {
   const id = lowBalanceAlertId(businessId, currency, allowanceId, level.key);
   const estimated = cost ? Math.floor(balance / cost) : null;
@@ -216,12 +218,15 @@ async function raiseAlert(
     const attempts = Number(email.attempts) || 0;
     const stale = !email.claimed_at || now.getTime() - new Date(email.claimed_at).getTime() >= EMAIL_RETRY_AFTER_MS;
     if ((email.status === 'pending' || email.status === 'failed') && attempts < MAX_EMAIL_ATTEMPTS && stale) {
-      await claimAndEmail(supabase, id, meta, email.claimed_at ?? null, attempts + 1, biz, amount, estimated, now, alertsLine);
+      await claimAndEmail(supabase, id, meta, email.claimed_at ?? null, attempts + 1, biz, amount, estimated, now, alertsLine, ownNumber);
     }
     return;
   }
 
-  const message = (estimated !== null
+  // Replies on an own number don't use this balance (Meta bills the shop), so they are not mentioned there.
+  const message = (ownNumber
+    ? `Your messaging balance is ${amount}. It pays for SMS and for messages sent from Waaiio's number, like your WhatsApp alerts.`
+    : estimated !== null
     ? `Your messaging balance is ${amount}, about ${estimated} message${estimated === 1 ? '' : 's'}. Top up to keep your WhatsApp replies going.`
     : `Your messaging balance is ${amount}. Top up to keep your WhatsApp replies going.`) + (alertsLine ? ` ${alertsLine}` : '');
   const claimedAt = now.toISOString();
@@ -240,7 +245,7 @@ async function raiseAlert(
     if (insertErr.code !== '23505') logger.warn('[LOW-BALANCE] Alert insert failed:', insertErr.message);
     return;
   }
-  await emailAndRecord(supabase, id, metadata, 1, claimedAt, biz, amount, estimated, alertsLine);
+  await emailAndRecord(supabase, id, metadata, 1, claimedAt, biz, amount, estimated, alertsLine, ownNumber);
 }
 
 /**
@@ -249,7 +254,7 @@ async function raiseAlert(
  */
 async function claimAndEmail(
   supabase: SupabaseClient, id: string, meta: Record<string, unknown>, oldClaim: string | null, attempt: number,
-  biz: Biz, amount: string, estimated: number | null, now: Date, alertsLine: string | null = null,
+  biz: Biz, amount: string, estimated: number | null, now: Date, alertsLine: string | null = null, ownNumber = false,
 ) {
   const claimedAt = now.toISOString();
   const email = { ...(meta.email as EmailState), status: 'pending', attempts: attempt, claimed_at: claimedAt };
@@ -257,14 +262,14 @@ async function claimAndEmail(
   q = oldClaim ? q.eq('metadata->email->>claimed_at', oldClaim) : q.is('metadata->email->>claimed_at', null);
   const { data: claimed, error } = await q.select('id');
   if (error || !claimed || claimed.length === 0) return; // another check took it
-  await emailAndRecord(supabase, id, { ...meta, email }, attempt, claimedAt, biz, amount, estimated, alertsLine);
+  await emailAndRecord(supabase, id, { ...meta, email }, attempt, claimedAt, biz, amount, estimated, alertsLine, ownNumber);
 }
 
 async function emailAndRecord(
   supabase: SupabaseClient, id: string, metadata: Record<string, unknown>, attempt: number, claimedAt: string,
-  biz: Biz, amount: string, estimated: number | null, alertsLine: string | null = null,
+  biz: Biz, amount: string, estimated: number | null, alertsLine: string | null = null, ownNumber = false,
 ) {
-  const outcome = await emailOwner(biz, amount, estimated, alertsLine);
+  const outcome = await emailOwner(biz, amount, estimated, alertsLine, ownNumber);
   const { error: updErr } = await supabase.from('alerts')
     .update({ metadata: { ...metadata, email: { ...outcome, attempts: attempt, claimed_at: claimedAt, at: new Date().toISOString() } } })
     .eq('id', id);
@@ -275,7 +280,7 @@ async function emailAndRecord(
  * Email the owner. The outcome says only what is known: the provider accepted the email,
  * the send failed, or nothing was sent. It never says "delivered".
  */
-async function emailOwner(b: Biz, amount: string, estimated: number | null, alertsLine: string | null = null): Promise<Record<string, unknown>> {
+async function emailOwner(b: Biz, amount: string, estimated: number | null, alertsLine: string | null = null, ownNumber = false): Promise<Record<string, unknown>> {
   const to = b?.profiles?.email;
   if (!to) return { status: 'not_sent', reason: 'no_owner_email' };
   const name = escapeHtml(b?.name || 'your business');
@@ -285,8 +290,10 @@ async function emailOwner(b: Biz, amount: string, estimated: number | null, aler
     const r = await sendEmail({
       to,
       subject: `Messaging balance is low — ${b?.name || 'Waaiio'}`,
-      html: `<p>Hi,</p><p>The WhatsApp messaging balance for <strong>${name}</strong> is ${escapeHtml(amount)}.${left}</p>`
-        + `<p>When it runs out, replies to your customers stop until you top up.</p>`
+      html: (ownNumber
+        ? `<p>Hi,</p><p>The messaging balance for <strong>${name}</strong> is ${escapeHtml(amount)}. It pays for SMS and for messages sent from Waaiio's number. Replies on your own number don't use it.</p>`
+        : `<p>Hi,</p><p>The WhatsApp messaging balance for <strong>${name}</strong> is ${escapeHtml(amount)}.${left}</p>`
+          + `<p>When it runs out, replies to your customers stop until you top up.</p>`)
         + (alertsLine ? `<p>${escapeHtml(alertsLine)}</p>` : '')
         + `<p><a href="${appUrl}/dashboard/billing">Top up messaging credit</a></p>`,
       noRetry: true,

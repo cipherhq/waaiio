@@ -187,7 +187,7 @@ export async function POST(request: NextRequest) {
 
     if (!resolved) {
       return NextResponse.json(
-        { message: 'WhatsApp channel not set up for this business. Go to WhatsApp Setup to connect your number.' },
+        { message: "WhatsApp isn't connected for this business yet. Please contact support." },
         { status: 400 },
       );
     }

@@ -2,6 +2,8 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
+// Asked separately (S4); this test scripts the pricing requests in order.
+vi.mock('@/hooks/useOwnNumberOpen', () => ({ useOwnNumberOpen: () => false }));
 import PricingPage from '@/app/(marketing)/pricing/page';
 
 const countries = [

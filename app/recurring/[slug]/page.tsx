@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { queryBusinessesPublic } from '@/lib/supabase/safe-view-query';
-import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
 import { PhoneInput } from '@/components/auth/PhoneInput';
+import { ReturnToShop } from '@/components/ReturnToShop';
 import { type CountryCode } from '@/lib/constants';
 
 interface Business {
@@ -33,6 +33,8 @@ export default function RecurringSetupPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  // The shop's waaiio.com link for "Return to WhatsApp", read once set-up worked (Owner Q1 B).
+  const [returnLink, setReturnLink] = useState<string | null>(null);
 
   const [selectedService, setSelectedService] = useState(searchParams.get('service') || '');
   const [amount, setAmount] = useState(searchParams.get('amount') || '');
@@ -40,6 +42,18 @@ export default function RecurringSetupPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+
+  useEffect(() => {
+    if (!success) return;
+    let current = true;
+    fetch(`/api/recurring/return-link?slug=${encodeURIComponent(slug)}`, { cache: 'no-store' })
+      .then(async (res) => {
+        const link = res.ok ? (await res.json())?.link : null;
+        if (current && typeof link === 'string') setReturnLink(link);
+      })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [success, slug]);
 
   useEffect(() => {
     async function load() {
@@ -149,7 +163,7 @@ export default function RecurringSetupPage() {
           <p className="mt-2 text-sm text-gray-500">
             Your {frequency} payment has been configured. You'll be charged automatically.
           </p>
-          <ReturnToWhatsApp />
+          <ReturnToShop link={returnLink} />
         </div>
       </div>
     );

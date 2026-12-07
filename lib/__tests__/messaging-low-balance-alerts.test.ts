@@ -32,6 +32,8 @@ function db(opts: {
   /** Billing config snapshot overrides (newest platform_config_versions row). */
   snapshot?: Record<string, unknown>;
   country?: string | null;
+  /** The shop sends from its own number (M564 rule). */
+  ownNumber?: boolean;
 }) {
   const alerts = new Map<string, Record<string, unknown>>();
   const inserts: Array<Record<string, unknown>> = [];
@@ -60,7 +62,9 @@ function db(opts: {
       if (table === 'businesses') return { data: {
         country_code: opts.country === undefined ? 'NG' : opts.country, name: 'TestBiz <b>',
         profiles: { email: opts.ownerEmail === undefined ? 'owner@example.com' : opts.ownerEmail },
+        assigned_channel_id: opts.ownNumber ? 'own-channel' : null,
       }, error: null };
+      if (table === 'whatsapp_channels') return { data: opts.ownNumber ? { phone_number_id: 'pn', meta_access_token: 'key', channel_type: 'dedicated', connection_method: 'embedded_signup' } : null, error: null };
       if (table === 'platform_config_versions') {
         if (opts.settingsError) return { data: null, error: { message: 'down' } };
         return { data: { config_snapshot: { messaging_financial_gate: true, messaging_pricing: NGN_PRICING, ...(opts.snapshot || {}) } }, error: null };
@@ -363,5 +367,29 @@ describe('alert id', () => {
     expect(lowBalanceAlertId(BIZ, 'NGN', 'a2', 'messages_50')).not.toBe(a);
     expect(lowBalanceAlertId(BIZ, 'GHS', 'a1', 'messages_50')).not.toBe(a);
     expect(lowBalanceAlertId('other', 'NGN', 'a1', 'messages_50')).not.toBe(a);
+  });
+});
+
+// Own number, S4 words (C32, C33): Meta bills replies on an own number, so the alert must not say they stop.
+const plain = (s: unknown) => String(s).replace(/\u00a0/g, ' ');
+describe('shop on its own number: what the balance is for', () => {
+  it('alert and email say SMS and Waaiio-number messages only, with no reply count', async () => {
+    const { client, inserts } = db({ allowances: [topup('a', 900)], ownNumber: true });
+    await checkLowBalanceAlerts(client, BIZ, NOW);
+    expect(plain(inserts[0].message)).toBe("Your messaging balance is NGN 9.00. It pays for SMS and for messages sent from Waaiio's number, like your WhatsApp alerts.");
+    expect(inserts[0]).toMatchObject({ title: 'Messaging balance is low', severity: 'critical' });
+    expect(plain(sendEmail.mock.calls[0][0].html)).toBe('<p>Hi,</p><p>The messaging balance for <strong>TestBiz &lt;b&gt;</strong> is NGN 9.00. It pays for SMS and for messages sent from Waaiio\'s number. Replies on your own number don\'t use it.</p>'
+      + '<p><a href="https://www.waaiio.com/dashboard/billing">Top up messaging credit</a></p>');
+  });
+  it('shared shop: words unchanged', async () => {
+    const { client, inserts } = db({ allowances: [topup('a', 900)] });
+    await checkLowBalanceAlerts(client, BIZ, NOW);
+    expect(plain(inserts[0].message)).toBe('Your messaging balance is NGN 9.00, about 0 messages. Top up to keep your WhatsApp replies going.');
+    expect(sendEmail.mock.calls[0][0].html).toContain('<p>When it runs out, replies to your customers stop until you top up.</p>');
+  });
+  it('a shop above every level is not looked up at all', async () => {
+    const { client } = db({ allowances: [topup('a', 9_000_000)], ownNumber: true });
+    await checkLowBalanceAlerts(client, BIZ, NOW);
+    expect((client as any).from.mock.calls.flat()).not.toContain('whatsapp_channels');
   });
 });

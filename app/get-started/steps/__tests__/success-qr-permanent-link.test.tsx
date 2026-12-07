@@ -18,7 +18,7 @@ const SHORT_LINK = 'https://www.waaiio.com/m/CITADEL';
 const props: StepSuccessProps = {
   loading: false,
   successData: { bot_code: 'CITADEL', business_id: '123e4567-e89b-12d3-a456-426614174000' },
-  waMethod: 'shared', waLink: SHORT_LINK, qrLink: UUID_LINK, category: 'shop', selectedCapabilities: ['ordering'],
+  waMethod: 'shared', ownNumberOpen: false, waLink: SHORT_LINK, qrLink: UUID_LINK, category: 'shop', selectedCapabilities: ['ordering'],
   error: '', setStep: vi.fn(), setError: vi.fn(), fbConnectionData: null,
 };
 afterEach(cleanup);

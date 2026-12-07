@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import HomeClient from './HomeClient';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { BRAND_NAME, WORDMARK_PATH, WORDMARK_WIDTH, WORDMARK_HEIGHT, WORDMARK_ALT } from '@/lib/brand';
 
-export const revalidate = 60;
+// Says whether own numbers are open, so it is never cached (lib/channels/own-number-open.ts).
+export const dynamic = 'force-dynamic';
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
@@ -30,7 +32,7 @@ export const metadata: Metadata = {
   },
 };
 
-const FAQ_DATA = [
+const faqData = (open: boolean) => [
   {
     question: 'What is Waaiio?',
     answer: 'Waaiio automates your business on WhatsApp. Customers message you to book appointments, place orders, buy tickets, and make payments — the AI handles it all, 24/7.',
@@ -41,11 +43,13 @@ const FAQ_DATA = [
   },
   {
     question: 'Do I need a developer?',
-    answer: 'No. Add your services, connect WhatsApp, and your bot is live. Everything is managed from a simple dashboard.',
+    answer: 'No. Add your services, share your link, and your bot is live. Everything is managed from a simple dashboard.',
   },
   {
     question: 'Can I use my own WhatsApp number?',
-    answer: 'Yes, on any plan. It must be a brand-new number that has never had WhatsApp (for example a new SIM); a number that already has WhatsApp or WhatsApp Business on it will not connect. You can also start straight away on a shared Waaiio number.',
+    answer: open
+      ? "Yes, on every plan. You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. Or stay on Waaiio's shared number, with nothing to set up."
+      : "Not yet. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM. For now, customers reach you on Waaiio's shared number.",
   },
 ];
 
@@ -78,15 +82,15 @@ const JSON_LD_ORG = {
   ],
 };
 
-const JSON_LD_FAQ = {
+const jsonLdFaq = (faq: ReturnType<typeof faqData>) => ({
   '@context': 'https://schema.org',
   '@type': 'FAQPage',
-  mainEntity: FAQ_DATA.map((item) => ({
+  mainEntity: faq.map((item) => ({
     '@type': 'Question',
     name: item.question,
     acceptedAnswer: { '@type': 'Answer', text: item.answer },
   })),
-};
+});
 
 const JSON_LD_WEBSITE = {
   '@context': 'https://schema.org',
@@ -109,14 +113,16 @@ const JSON_LD_APP = {
   creator: { '@type': 'Organization', name: 'Waaiio', url: baseUrl },
 };
 
-export default function HomePage() {
+export default async function HomePage() {
+  const open = await ownNumberOpenToEveryone();
+  const faq = faqData(open);
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(JSON_LD_ORG) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(JSON_LD_APP) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(JSON_LD_FAQ) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLdFaq(faq)) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(JSON_LD_WEBSITE) }} />
-      <HomeClient faqData={FAQ_DATA} />
+      <HomeClient faqData={faq} ownNumberOpen={open} />
     </>
   );
 }

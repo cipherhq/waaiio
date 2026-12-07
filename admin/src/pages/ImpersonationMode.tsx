@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { supabase, adminDb } from '@/lib/supabase';
 import { useAdminSession } from '@/components/AdminLayout';
 import { StatusBadge } from '@/components/StatusBadge';
-import { fmtDate, fmtDateTime } from '@/lib/formatters';
+import { channelTypeLabel, fmtDate, fmtDateTime } from '@/lib/formatters';
 import { isAllowedImpersonationUrl } from '@/lib/impersonationUrl';
 import { Search, LogOut, Pencil, Check, X, Building2, ExternalLink } from 'lucide-react';
 import { useStepUp } from '@/hooks/useStepUp';
@@ -616,7 +616,7 @@ export default function ImpersonationMode() {
                   {whatsappConfig.channel_type && (
                     <div className="flex justify-between">
                       <span className="text-gray-500">Type</span>
-                      <span className="text-xs font-medium text-gray-900">{whatsappConfig.channel_type}</span>
+                      <span className="text-xs font-medium text-gray-900">{channelTypeLabel(whatsappConfig.channel_type)}</span>
                     </div>
                   )}
                   {whatsappConfig.connection_status && (

@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { MESSAGING_CREDIT_CHARGES, META_BILLS_YOU } from '@/lib/own-number-words';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { formatCurrency, TIER_FEATURES, TIER_TRANSACTION_LIMITS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS } from '@/lib/capabilities/types';
@@ -40,6 +42,7 @@ export default function PricingPage() {
   const [country, setCountry] = useState<CountryCode>('NG');
   const [projection, setProjection] = useState<PricingProjection | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const ownNumberOpen = useOwnNumberOpen();
 
   const requestVersion = useRef(0);
   useEffect(() => {
@@ -366,7 +369,7 @@ export default function PricingPage() {
               />
               <PricingFaqItem
                 question="Are there any hidden fees?"
-                answer="No. You pay your plan subscription (if any) plus the per-transaction fees shown. Payment gateway fees (Paystack/Stripe/Square) are separate and are paid by your business."
+                answer={`No. You pay your plan subscription (if any) plus the per-transaction fees shown. Payment gateway fees (Paystack/Stripe/Square) are separate and are paid by your business. ${MESSAGING_CREDIT_CHARGES}${ownNumberOpen ? ` ${META_BILLS_YOU}` : ''}`}
               />
               <PricingFaqItem
                 question="Do I need a separate payment gateway account?"
@@ -384,6 +387,10 @@ export default function PricingPage() {
                 question="Can I cancel at any time?"
                 answer="Yes. All plans are month-to-month with no lock-in contracts. Cancel from your dashboard and your bot simply stops at the end of the billing period."
               />
+              {ownNumberOpen && <PricingFaqItem
+                question="Does my own WhatsApp number cost extra?"
+                answer="Waaiio adds no WhatsApp message fee. Meta bills your own card for WhatsApp messages. Your Waaiio plan and transaction fees still apply."
+              />}
             </div>
           </div>
         </AnimatedSection>

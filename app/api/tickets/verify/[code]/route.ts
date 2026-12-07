@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { RETURN_LINK_COLUMNS, shopReturnLink, type ReturnLinkShop } from '@/lib/merchants/return-link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { isSignedInBusinessMember } from '@/lib/api-auth';
@@ -43,7 +44,7 @@ export async function GET(
         image_url,
         self_checkin_enabled,
         business_id,
-        businesses!inner ( subscription_tier )
+        businesses!inner ( subscription_tier, ${RETURN_LINK_COLUMNS} )
       ),
       booking:bookings!booking_id (
         quantity,
@@ -76,7 +77,7 @@ export async function GET(
   const isBusinessTeam = await isSignedInBusinessMember(req, supabase, event?.business_id);
   const guestPhone = isBusinessTeam ? (ticket.guest_phone || '') : undefined;
 
-  const eventBiz = event?.businesses as unknown as { subscription_tier?: string } | null;
+  const eventBiz = event?.businesses as unknown as { subscription_tier?: string } & ReturnLinkShop | null;
 
   return NextResponse.json({
     valid: ticket.status === 'valid',
@@ -97,6 +98,7 @@ export async function GET(
       self_checkin_enabled: event?.self_checkin_enabled || false,
       image_url: event?.image_url || null,
       subscription_tier: eventBiz?.subscription_tier || 'free',
+      return_link: shopReturnLink(eventBiz),
     },
   });
 }

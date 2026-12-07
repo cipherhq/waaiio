@@ -25,6 +25,7 @@ export function StepDetails({
   selectedPlan,
   waMethod,
   setWaMethod,
+  ownNumberOpen,
   ownPhone,
   setOwnPhone,
   fbConnecting,
@@ -140,10 +141,14 @@ export function StepDetails({
           <PhoneInput value={businessPhone} onChange={setBusinessPhone} />
         </div>
       </div>
-      {/* WhatsApp Connection (available on every plan) */}
+      {/* WhatsApp Connection */}
       <div className="mt-8 rounded-2xl border border-gray-200 bg-gray-50 p-5">
           <h3 className="text-sm font-bold text-gray-900">WhatsApp Connection</h3>
-          <p className="mt-1 text-xs text-gray-500">Choose how customers reach you on WhatsApp. You can connect your own number on any plan.</p>
+          <p className="mt-1 text-xs text-gray-500">
+            {ownNumberOpen
+              ? "You start on Waaiio's shared number. You can connect your own number later, on any plan."
+              : "Customers reach you on Waaiio's shared number."}
+          </p>
           <div className="mt-4 space-y-2">
             <button type="button" onClick={() => setWaMethod('shared')} className={`flex w-full items-center gap-3 rounded-xl border-2 p-3 text-left transition ${waMethod === 'shared' ? 'border-brand bg-brand-50/50' : 'border-gray-200 hover:border-gray-300'}`}>
               <div className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 ${waMethod === 'shared' ? 'border-brand bg-brand' : 'border-gray-300'}`}>
@@ -154,44 +159,19 @@ export function StepDetails({
                 <p className="text-xs text-gray-500">Get started instantly — no setup needed</p>
               </div>
             </button>
-            <button type="button" onClick={() => setWaMethod('transfer')} className={`flex w-full items-center gap-3 rounded-xl border-2 p-3 text-left transition ${waMethod === 'transfer' ? 'border-brand bg-brand-50/50' : 'border-gray-200 hover:border-gray-300'}`}>
-              <div className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 ${waMethod === 'transfer' ? 'border-brand bg-brand' : 'border-gray-300'}`}>
-                {waMethod === 'transfer' && <svg className="h-3 w-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-900">Connect my own WhatsApp number</p>
-                <p className="text-xs text-gray-500">Needs a brand-new number that has never had WhatsApp (for example a new SIM)</p>
-              </div>
-            </button>
-            <div className="flex w-full items-center gap-3 rounded-xl border-2 border-gray-100 bg-gray-50/50 p-3 text-left opacity-60 cursor-not-allowed">
-              <div className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border-2 border-gray-200">
-              </div>
-              <div>
-                <p className="text-sm font-medium text-gray-400">Dedicated Waaiio-managed number <span className="ml-1.5 rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-bold text-gray-500">Coming Soon</span></p>
-                <p className="text-xs text-gray-400">Get a dedicated WhatsApp number managed by Waaiio. <a href="mailto:hello@waaiio.com" className="text-brand underline" onClick={e => e.stopPropagation()}>Contact sales</a></p>
-              </div>
+            {/* Not a choice: every sign-up starts on the shared number. */}
+            <div className="rounded-xl border-2 border-gray-100 p-3 pl-11" data-testid="own-number-info">
+              <p className="text-sm font-medium text-gray-900">
+                Your own number
+                {!ownNumberOpen && <span className="ml-1.5 inline-block rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-bold text-gray-600">Coming soon</span>}
+              </p>
+              <p className="text-xs text-gray-500">
+                {ownNumberOpen
+                  ? 'Connect it from your dashboard after sign-up. You need an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account.'
+                  : "You can't connect one yet, so there's no need to buy a new SIM."}
+              </p>
             </div>
           </div>
-          {waMethod !== 'shared' && (
-            <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-blue-100">
-                  <svg className="h-4 w-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-900">You&apos;ll connect your number after signup</p>
-                  <p className="text-xs text-gray-500">
-                    We&apos;ll create your business first, then guide you through connecting your WhatsApp number via Meta from your dashboard.
-                  </p>
-                  <p className="mt-2 text-xs font-medium text-amber-700" data-testid="own-number-warning">
-                    Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
 
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}

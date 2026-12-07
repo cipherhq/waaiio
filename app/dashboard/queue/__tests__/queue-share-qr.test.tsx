@@ -176,7 +176,7 @@ describe('QR Code page — queue template pre-selection', () => {
     await waitFor(() => {
       const guidance = screen.getByTestId('queue-setup-guidance');
       expect(guidance.textContent).toContain('WhatsApp bot setup required');
-      expect(guidance.textContent).toContain('WhatsApp Setup');
+      expect(guidance.textContent).toContain("WhatsApp isn't connected yet. Please contact support to share your queue QR code.");
     });
   });
 

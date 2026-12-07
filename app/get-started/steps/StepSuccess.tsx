@@ -9,7 +9,7 @@ import { getPromotionGuidance } from './promotionGuidance';
 export function StepSuccess({
   loading,
   successData,
-  waMethod,
+  ownNumberOpen,
   waLink,
   qrLink,
   selectedCapabilities,
@@ -114,34 +114,40 @@ export function StepSuccess({
             </span>
             <h2 className="mt-4 text-2xl font-bold text-gray-900">Your permanent Waaiio link is ready</h2>
             <p className="mt-2 text-sm text-gray-500">
-              This link stays the same even if your connected WhatsApp number changes.
-              Connect WhatsApp and set up your bot below so customers can {actionVerb}.
+              This link stays the same even if your WhatsApp number changes.
+              Set up your bot below so customers can {actionVerb}.
             </p>
           </div>
 
-          {/* WhatsApp own-number connection prompt — always shown because
-              no durable channel exists at this point in the flow. The actual
-              connection happens post-registration from /dashboard/whatsapp/connect. */}
-          <div className="mt-4 rounded-xl border border-brand/20 bg-brand-50/50 p-5 text-left">
-            <h3 className="text-sm font-bold text-gray-900">Connect Your Own WhatsApp Number</h3>
-            <p className="mt-1 text-xs text-gray-600">
-              Customers can message your business number directly. Available on every plan. WhatsApp message usage charges still apply.
-            </p>
-            <p className="mt-2 text-xs font-medium text-amber-700" data-testid="own-number-warning">
-              Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.
-            </p>
-            <div className="mt-3 flex items-center gap-3">
-              <a
-                href="/dashboard/whatsapp/connect"
-                className="inline-flex items-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-600"
-              >
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                </svg>
-                Connect WhatsApp Number
-              </a>
-              <a href="/dashboard" className="text-xs text-gray-400 hover:text-gray-600 hover:underline">Do this later</a>
-            </div>
+          {/* Own number: connecting happens after sign-up, on the dashboard. */}
+          <div className="mt-4 rounded-xl border border-brand/20 bg-brand-50/50 p-5 text-left" data-testid="own-number-info">
+            {ownNumberOpen ? (
+              <>
+                <h3 className="text-sm font-bold text-gray-900">Want your own number?</h3>
+                <p className="mt-1 text-xs text-gray-600">
+                  You&apos;re on Waaiio&apos;s shared number now. You can connect your own on any plan: an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <a
+                    href="/dashboard/whatsapp/connect"
+                    className="inline-flex items-center rounded-lg bg-brand px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-600"
+                  >
+                    Connect my own number
+                  </a>
+                  <a href="/dashboard" className="text-xs text-gray-500 hover:text-gray-600 hover:underline">Do this later</a>
+                </div>
+              </>
+            ) : (
+              <>
+                <h3 className="text-sm font-bold text-gray-900">
+                  Your own number
+                  <span className="ml-1.5 inline-block rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-bold text-gray-600">Coming soon</span>
+                </h3>
+                <p className="mt-1 text-xs text-gray-600">
+                  You can&apos;t connect one yet, so there&apos;s no need to buy a new SIM. Customers reach you on Waaiio&apos;s shared number.
+                </p>
+              </>
+            )}
           </div>
 
           {/* QR Code hero card — only rendered when the link is valid */}
@@ -274,7 +280,7 @@ export function StepSuccess({
           {/* ── What to set up next ── */}
           <div className="mt-8 text-left">
             <h3 className="text-lg font-bold text-gray-900">Set up your bot</h3>
-            <p className="mt-1 text-xs text-gray-500">Add your services, products, or events so customers can interact with your bot once WhatsApp is connected.</p>
+            <p className="mt-1 text-xs text-gray-500">Add your services, products, or events so customers can use your bot.</p>
 
             <div className="mt-4 space-y-2">
               {([

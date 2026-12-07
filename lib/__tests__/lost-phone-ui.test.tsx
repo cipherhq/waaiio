@@ -11,7 +11,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const W17 = "Lost the phone with your authenticator app? Send a request and a Waaiio admin will help. We will send a code to your business's WhatsApp number and a link to your email to confirm it's you. A replacement SIM on the same number still gets the code.";
+const W17 = "Lost the phone with your authenticator app? Send a request and a Waaiio admin will help. We will send a code to the phone number saved for your business and a link to your email to confirm it's you. A replacement SIM on the same number still gets the code.";
 const W16_BODY = 'Someone asked Waaiio to remove two-step sign-in from your account. If this was you, tap the button below to confirm. If not, ignore this email and contact Waaiio support.';
 
 const nav = vi.hoisted(() => ({ params: new URLSearchParams() }));
@@ -55,7 +55,7 @@ describe('/login/lost-phone (W17)', () => {
     await renderPage();
     expect(await screen.findByText(W17)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
-    expect(await screen.findByText("We sent a code to your business's WhatsApp number ending 2222. Enter it below.")).toBeTruthy();
+    expect(await screen.findByText("We sent a code on WhatsApp to your business phone ending 2222. Enter it below.")).toBeTruthy();
     expect(screen.getByText('We also sent a link to your email. Open it and tap "Yes, remove it".')).toBeTruthy();
   });
 

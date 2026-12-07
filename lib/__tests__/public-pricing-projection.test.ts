@@ -521,14 +521,13 @@ describe('Onboarding fail-closed — executable proof', () => {
 // 5. WhatsApp setup, admin keys, stale copy, dead code
 // ═══════════════════════════════════════════════════════════
 
-describe('WhatsApp Setup — 3 Options for Paid Plans', () => {
-  it('D10: StepDetails shows shared, own-number, and dedicated (coming soon) options', () => {
+describe('WhatsApp Setup — two options (Owner O1: no Waaiio-managed number)', () => {
+  it('D10: StepDetails shows the shared number and the own number only', () => {
     const source = readFileSync(join(process.cwd(), 'app/get-started/steps/StepDetails.tsx'), 'utf-8');
     expect(source).toContain("Waaiio&apos;s shared number");
-    expect(source).toContain('Connect my own WhatsApp number');
-    expect(source).toContain('Dedicated Waaiio-managed number');
-    expect(source).toContain('Coming Soon');
-    expect(source).toContain('Contact sales');
+    expect(source).toContain('Your own number');
+    expect(source).not.toContain('Waaiio-managed number');
+    expect(source).not.toContain('Contact sales');
   });
 });
 

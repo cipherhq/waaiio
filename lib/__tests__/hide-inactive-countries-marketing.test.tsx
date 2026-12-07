@@ -5,7 +5,7 @@ import { render, screen, cleanup, within } from '@testing-library/react';
 import PricingPage from '@/app/(marketing)/pricing/page';
 import Footer from '@/components/marketing/Footer';
 import { metadata } from '@/app/(marketing)/pricing/layout';
-import { readFileSync } from 'node:fs';
+import { llmsText } from '@/app/llms.txt/content';
 
 // Owner decision (2026-11-03): Ghana is switched off in admin and must not be
 // offered on the marketing site. The pricing feature card follows the same
@@ -41,7 +41,11 @@ describe('inactive countries are not offered on marketing pages', () => {
     expect(String(metadata.description)).toMatch(/Nigeria/);
   });
 
-  it('public llms.txt summary does not offer Ghana', () => {
-    expect(readFileSync('public/llms.txt', 'utf8')).not.toMatch(/Ghana/);
+  it('public llms.txt summary names only the active countries it is given, never Ghana by itself', () => {
+    const names = active.map((c) => c.name);
+    const both = llmsText(false, names) + llmsText(true, names);
+    expect(both).not.toMatch(/Ghana/);
+    expect(both).toContain('- **4 Countries**: Nigeria, United States, United Kingdom, Canada');
+    expect(both).not.toMatch(/5 countries/i);
   });
 });

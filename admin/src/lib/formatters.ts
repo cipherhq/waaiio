@@ -92,3 +92,7 @@ export function fmtRelative(date: string | Date): string {
 
   return `${Math.floor(months / 12)}y ago`;
 }
+
+/** The two kinds of WhatsApp number, in plain words. */
+export const channelTypeLabel = (type: string | null | undefined): string =>
+  type === 'shared' ? 'Shared number' : type === 'dedicated' ? 'Own number' : type || '—';

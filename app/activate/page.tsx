@@ -4,6 +4,7 @@ import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
+import { fetchOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { useBotPasses } from '@/components/auth/BotPasses';
 import { PASSWORD_MIN_LENGTH, PASSWORD_RULE_TEXT, newPasswordProblem, weakPasswordMessage } from '@/lib/password-policy';
 
@@ -51,7 +52,7 @@ export default function ActivateAdminInvitePage() {
     const verification = await fetch('/api/onboarding/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ business_id: result.business_id, plan: 'free', billing_interval: 'monthly' }) });
     const verified = await verification.json();
     if (!verification.ok) { setError(verified.message || 'Business activation failed. Please retry.'); setLoading(false); return; }
-    router.replace(result.whatsapp_authorization_required ? `/dashboard/whatsapp/connect?business_id=${encodeURIComponent(result.business_id)}` : '/dashboard');
+    router.replace(result.whatsapp_authorization_required && await fetchOwnNumberOpen() ? `/dashboard/whatsapp/connect?business_id=${encodeURIComponent(result.business_id)}` : '/dashboard');
   }
 
   return <main className="mx-auto flex min-h-screen max-w-md items-center px-6">

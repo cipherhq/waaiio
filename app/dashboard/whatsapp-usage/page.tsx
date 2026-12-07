@@ -14,7 +14,6 @@ interface DailyCount {
 
 interface ChannelInfo {
   phone_number: string;
-  provider: string;
   display_name: string;
   quality_rating: string | null;
   messaging_limit: string | null;
@@ -115,7 +114,7 @@ export default function WhatsAppUsagePage() {
         // WhatsApp channel info
         supabase
           .from('whatsapp_channels')
-          .select('phone_number, provider, display_name, quality_rating, messaging_limit, connection_status, channel_type')
+          .select('phone_number, display_name, quality_rating, messaging_limit, connection_status, channel_type')
           .eq('business_id', business.id)
           .eq('is_active', true)
           .maybeSingle(),
@@ -270,14 +269,10 @@ export default function WhatsAppUsagePage() {
       {channel && (
         <div className="mt-6 rounded-xl border border-gray-100 bg-white p-6">
           <h2 className="text-sm font-semibold text-gray-900">WhatsApp Channel</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <p className="text-xs text-gray-500">Phone Number</p>
               <p className="mt-1 text-sm font-semibold text-gray-900">{formatPhone(channel.phone_number)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500">Provider</p>
-              <p className="mt-1 text-sm font-semibold text-gray-900 capitalize">{channel.provider === 'meta_cloud' ? 'Meta Cloud API' : channel.provider}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500">Quality Rating</p>
@@ -298,7 +293,7 @@ export default function WhatsAppUsagePage() {
               </>
             )}
             <span className="text-gray-300">|</span>
-            <span className="text-xs text-gray-500 capitalize">{channel.channel_type} channel</span>
+            <span className="text-xs text-gray-500">{channel.channel_type === 'shared' ? "Waaiio's shared number" : 'Your own number'}</span>
           </div>
         </div>
       )}

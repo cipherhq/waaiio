@@ -137,14 +137,14 @@ describe('POST /api/catalog/sync — behavioral', () => {
       businesses: [{ data: { id: 'biz-1', name: 'Test Biz', country_code: 'NG' } }],
     });
     // Guard: reject (shared WABA)
-    mockAssertAccess.mockResolvedValue('Catalog sync requires a dedicated WhatsApp channel');
+    mockAssertAccess.mockResolvedValue("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
     mockServiceFrom = buildFromHandler({});
 
     const res = await callSyncRoute({ business_id: 'biz-1' });
     expect(res.status).toBe(403);
 
     const json = await res.json();
-    expect(json.error).toBe('Catalog sync requires a dedicated WhatsApp channel');
+    expect(json.error).toBe("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
 
     // CatalogService must never be instantiated
     expect(MockCatalogServiceTracker).not.toHaveBeenCalled();
@@ -160,7 +160,7 @@ describe('POST /api/catalog/sync — behavioral', () => {
       businesses: [{ data: { id: 'biz-2', name: 'Empty Biz', country_code: 'NG' } }],
     });
     // Guard: no channel found
-    mockAssertAccess.mockResolvedValue('Catalog sync requires a dedicated WhatsApp channel');
+    mockAssertAccess.mockResolvedValue("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
     mockServiceFrom = buildFromHandler({});
 
     const res = await callSyncRoute({ business_id: 'biz-2' });
@@ -178,7 +178,7 @@ describe('POST /api/catalog/sync — behavioral', () => {
       businesses: [{ data: { id: 'biz-3', name: 'Sneaky Biz', country_code: 'NG' } }],
     });
     // Guard catches the masquerade
-    mockAssertAccess.mockResolvedValue('Catalog sync requires a dedicated WhatsApp channel');
+    mockAssertAccess.mockResolvedValue("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
     mockServiceFrom = buildFromHandler({});
 
     const res = await callSyncRoute({ business_id: 'biz-3' });
@@ -261,7 +261,7 @@ describe('GET /api/cron/catalog-sync — behavioral', () => {
       }],
     });
     // Guard blocks it
-    mockAssertAccess.mockResolvedValue('Catalog sync requires a dedicated WhatsApp channel');
+    mockAssertAccess.mockResolvedValue("Syncing your catalog needs your own WhatsApp number. That's coming soon.");
 
     const res = await callCronRoute();
     const json = await res.json();
@@ -296,7 +296,7 @@ describe('GET /api/cron/catalog-sync — behavioral', () => {
 
     // First call: shared -> blocked. Second call: dedicated -> allowed.
     mockAssertAccess
-      .mockResolvedValueOnce('Catalog sync requires a dedicated WhatsApp channel')
+      .mockResolvedValueOnce("Syncing your catalog needs your own WhatsApp number. That's coming soon.")
       .mockResolvedValueOnce(null);
 
     const res = await callCronRoute();

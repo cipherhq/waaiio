@@ -18,8 +18,8 @@ const flat = (s: string) => s.replace(/[*\s]+/g, '');
 const phone = (label: string) => flat(screen.getByText(label).closest('figure')!.textContent || '');
 
 describe('Detty December landing page', () => {
-  it('sends every sign-up button to the existing sign-up form', () => {
-    render(<DettyPage />);
+  it('sends every sign-up button to the existing sign-up form', async () => {
+    render(await DettyPage());
     const buttons = screen.getAllByRole('link', { name: 'Start free' });
     expect(buttons).toHaveLength(2);
     buttons.forEach((b) => expect(b.getAttribute('href')).toBe('/get-started'));
@@ -27,8 +27,8 @@ describe('Detty December landing page', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('makes only claims the product supports', () => {
-    const { container } = render(<DettyPage />);
+  it('makes only claims the product supports', async () => {
+    const { container } = render(await DettyPage());
     const text = container.textContent || '';
     expect(text).toContain('You pay a Waaiio fee on each paid transaction, plus payment gateway fees.');
     expect(text).toContain('not endorsed by it');
@@ -40,8 +40,8 @@ describe('Detty December landing page', () => {
     expect(text.match(/endors/gi)).toHaveLength(1);
   });
 
-  it('shows labelled example phones and no Instagram inbox', () => {
-    const { container } = render(<DettyPage />);
+  it('shows labelled example phones and no Instagram inbox', async () => {
+    const { container } = render(await DettyPage());
     for (const text of ['Without Waaiio', 'With your Waaiio link', '1. They order', '2. They pay', '3. Payment received', '4. They get confirmation', '5. Their PDF receipt', '🛒 Request to buy', '2 items · ₦7,800 (estimated)', '4 unread messages', 'Payment Received!', 'Order Confirmed!', 'receipt-WA-OR-0000.pdf', 'Your payment receipt', 'RECEIPT']) {
       expect(screen.getByText(text)).toBeTruthy();
     }
@@ -54,8 +54,8 @@ describe('Detty December landing page', () => {
     expect(container.innerHTML).not.toMatch(/whatsapp-|25D366/);
   });
 
-  it('keeps the pay link out of the order summary, with the real wording', () => {
-    const { container } = render(<DettyPage />);
+  it('keeps the pay link out of the order summary, with the real wording', async () => {
+    const { container } = render(await DettyPage());
     const bubble = (has: string) => {
       const found = [...container.querySelectorAll('div[class*="max-w-[92%]"]')].filter((b) => b.textContent!.includes(has));
       expect(found).toHaveLength(1);
@@ -73,8 +73,8 @@ describe('Detty December landing page', () => {
     expect(phone('1. They order')).not.toContain('OrderConfirmed');
   });
 
-  it('shows the after-payment message, not the one sent before payment', () => {
-    const { container } = render(<DettyPage />);
+  it('shows the after-payment message, not the one sent before payment', async () => {
+    const { container } = render(await DettyPage());
     const confirmation = phone('4. They get confirmation');
     // Pinned to the message send-confirmation.ts builds once payment succeeds.
     const source = readFileSync('lib/payments/send-confirmation.ts', 'utf8');
@@ -86,15 +86,15 @@ describe('Detty December landing page', () => {
     expect(container.textContent!.match(/Order Confirmed!/g)).toHaveLength(1);
   });
 
-  it('heads Waaiio chats with the shared number, not the merchant name', () => {
-    render(<DettyPage />);
+  it('heads Waaiio chats with the shared number, not the merchant name', async () => {
+    render(await DettyPage());
     for (const label of ['1. They order', '4. They get confirmation']) {
       expect(phone(label)).toContain(`${flat(label)}WWaaiioBusinessaccount`);
     }
   });
 
-  it('offers only the shared number and marks own numbers as coming soon', () => {
-    const { container } = render(<DettyPage />);
+  it('offers only the shared number and marks own numbers as coming soon', async () => {
+    const { container } = render(await DettyPage());
     const card = (title: string) => screen.getByRole('heading', { level: 3, name: title }).closest('.overflow-hidden')!;
     const shared = card('Waaiio’s shared number').textContent!;
     const own = card('Your own number').textContent!;
@@ -112,8 +112,8 @@ describe('Detty December landing page', () => {
     expect(screen.getByText('No. Your shop uses Waaiio’s shared number, so your own WhatsApp stays as it is.')).toBeTruthy();
   });
 
-  it('covers shops, services, restaurants and clubs, and names what needs a paid plan', () => {
-    render(<DettyPage />);
+  it('covers shops, services, restaurants and clubs, and names what needs a paid plan', async () => {
+    render(await DettyPage());
     const card = (title: string) => screen.getByRole('heading', { level: 3, name: title }).parentElement!.textContent || '';
     expect(card('Food and drinks')).toContain('Your menu');
     expect(card('Shops')).toContain('sizes and colours');
@@ -133,13 +133,13 @@ describe('Detty December landing page', () => {
     expect(metadata.alternates?.canonical).toBe('/detty');
   });
 
-  it('runs no ad tracking', () => {
+  it('runs no ad tracking', async () => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
     const image = vi.spyOn(window, 'Image');
     const created = vi.spyOn(document, 'createElement');
     const beacon = vi.fn();
     Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
-    const { container } = render(<DettyPage />);
+    const { container } = render(await DettyPage());
     expect(request).not.toHaveBeenCalled();
     expect(image).not.toHaveBeenCalled();
     expect(beacon).not.toHaveBeenCalled();
@@ -147,8 +147,10 @@ describe('Detty December landing page', () => {
     expect(created.mock.calls.map(([tag]) => tag).filter((tag) => /^(script|img|iframe)$/i.test(tag))).toEqual(['img']);
     [request, image, created].forEach((spy) => spy.mockRestore());
     Reflect.deleteProperty(navigator, 'sendBeacon');
-    // Static page: built once, nothing runs per visitor.
-    expect(Object.keys(page).sort()).toEqual(['default', 'metadata']);
+    // Built per request since S4 (it says whether own numbers are open), but with nothing about the visitor:
+    // the page takes no request, cookie, header or search input.
+    expect(Object.keys(page).sort()).toEqual(['default', 'dynamic', 'metadata']);
+    expect(DettyPage).toHaveLength(0);
     expect(container.querySelectorAll('script, iframe, object, embed')).toHaveLength(0);
     // Nothing points outside Waaiio: no preconnect, background pixel or outside address.
     expect(document.documentElement.outerHTML).not.toMatch(/https?:|url\(|(?:src|href)="\/\//i);

@@ -117,6 +117,7 @@ export interface StepDetailsProps {
   selectedPlan: SubscriptionTier;
   waMethod: WhatsAppMethod;
   setWaMethod: (v: WhatsAppMethod) => void;
+  ownNumberOpen: boolean;
   ownPhone: string;
   setOwnPhone: (v: string) => void;
   fbConnecting: boolean;
@@ -146,6 +147,7 @@ export interface StepSuccessProps {
   loading: boolean;
   successData: { bot_code: string; business_id: string } | null;
   waMethod: WhatsAppMethod;
+  ownNumberOpen: boolean;
   waLink: string;
   /** Permanent /m/{uuid} link for QR codes; waLink may be the short /m/{BOT_CODE} text link. */
   qrLink?: string;

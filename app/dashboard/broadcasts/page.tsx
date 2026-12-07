@@ -5,6 +5,7 @@ import { RECIPIENT_POLICY } from '@/lib/merchants/recipient-permission';
 import { useEffect, useState } from 'react';
 import { getLocale, type CountryCode } from '@/lib/constants';
 import { useBusiness, useRequireCapability } from '@/components/dashboard/DashboardProvider';
+import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 import { createClient } from '@/lib/supabase/client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -68,6 +69,7 @@ function skippedNote(n: number, noun: 'number' | 'respondent', listTruncated: bo
 
 export default function BroadcastsPage() {
   const business = useBusiness();
+  const ownNumber = useOwnNumberInUse(business.id);
   const capReady = useRequireCapability('broadcast');
   const searchParams = useSearchParams();
   const campaignId = searchParams.get('campaign_id');
@@ -1014,7 +1016,7 @@ export default function BroadcastsPage() {
               {templateName === 'business_promotion' && (
                 <div className="mt-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 px-3 py-2">
                   <p className="text-xs text-amber-700 dark:text-amber-400">
-                    Marketing messages have a slightly higher per-message cost from WhatsApp. Use Update or Reminder for non-promotional content.
+                    Marketing messages have a slightly higher per-message cost from WhatsApp. Use Update or Reminder for non-promotional content.{ownNumber && ' Meta bills you for messages on your own number.'}
                   </p>
                 </div>
               )}

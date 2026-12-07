@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { RETURN_LINK_COLUMNS, shopReturnLink } from '@/lib/merchants/return-link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
     // Get business name
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name')
+      .select(`name, ${RETURN_LINK_COLUMNS}`)
       .eq('id', report.business_id)
       .single();
 
@@ -63,6 +64,7 @@ export async function POST(request: NextRequest) {
       url: signedUrlData.signedUrl,
       title: report.title,
       businessName: biz?.name || 'Business',
+      return_link: shopReturnLink(biz),
     });
   } catch (error) {
     logger.error('[DOCUMENTS] Verify access error:', error);

@@ -178,11 +178,11 @@ describe('#452 homepage simplification — structural integrity', () => {
   });
 
   it('visible FAQ and JSON-LD FAQ are synchronized', () => {
-    // Both use the same FAQ_DATA
-    expect(pageSrc).toContain('FAQ_DATA.map');
+    // Both use the same list, built once per request (own-number-words.test.tsx renders it)
+    expect(pageSrc).toContain('const faq = faqData(open);');
+    expect(pageSrc).toContain('jsonLdFaq(faq)');
     expect(pageSrc).toContain("'@type': 'FAQPage'");
-    // FAQ_DATA is used for both JSON-LD and passed to HomeClient
-    expect(pageSrc).toContain('faqData={FAQ_DATA}');
+    expect(pageSrc).toContain('faqData={faq}');
   });
 });
 
