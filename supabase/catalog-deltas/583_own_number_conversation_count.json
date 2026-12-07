@@ -1,0 +1,58 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.conversation_usage.own_number_conversation_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_direction text, p_is_new_conversation boolean DEFAULT false",
+    "body_sha256": "ac1e76ffc304e7250413cd6a9826371dc0e8f4f50346420fab1835e64524ee5d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f2a5e247fb2a22aba7963be149fc48b7e9554f29b9a042a9100c884cba6c7d3d",
+   "identity": "function:public.increment_message_usage(p_business_id uuid, p_direction text, p_is_new_conversation boolean)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "583_own_number_conversation_count.sql",
+ "migration_sha256": "5423987492c5036e05cdaddd099345fb2fc618e8a9f745ba7ca8a39360c1c219",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
