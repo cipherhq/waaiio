@@ -4,11 +4,15 @@
  *
  *   final state   column integer NOT NULL DEFAULT 0; increment_message_usage is the only overload,
  *                 SECURITY DEFINER, search_path '', returns void, EXECUTE for service_role only
+ *                 private.own_number_in_use (DEFINER, search_path '') and public.svc_own_number_in_use
+ *                 (INVOKER wrapper) are STABLE and EXECUTE for service_role only
  *   counting      the database decides "own number" at counting time from the shop's live row:
  *                 own counts; shared, waaiio_hosted, null method, no key, blank key, another shop's row,
- *                 inactive row and retired row do not; a shop that leaves mid-month keeps its own count
+ *                 inactive row and retired row do not; a shop that leaves mid-month keeps its own count.
+ *                 svc_own_number_in_use (the limit check's question) gives the counter's answer in every case
  *   old app       the calls and reads the app made before part C work unchanged on the new schema
- *   convergence   the file applies again with the same result; the rollback file restores M081 + M193
+ *   convergence   the file applies again with the same result; the drift guard accepts the M081 + M193
+ *                 definition and refuses any other; the rollback file restores M081 + M193
  *
  * Fails, never skips, without a disposable local database.
  */
@@ -25,7 +29,15 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw 
 const MIGRATION = readFileSync(join(process.cwd(), 'supabase/migrations/583_own_number_conversation_count.sql'), 'utf8');
 const ROLLBACK = readFileSync(join(process.cwd(), 'docs/ops/583-own-number-conversation-count-rollback.sql'), 'utf8')
   .replace(/^(BEGIN|COMMIT);$/gm, '');
+const MIGRATION_IN_TX = MIGRATION.replace(/^(BEGIN|COMMIT);$/gm, '');
 const FN = 'public.increment_message_usage(uuid, text, boolean)';
+const RULE = 'private.own_number_in_use(uuid)';
+const SVC = 'public.svc_own_number_in_use(uuid)';
+// The M081 function exactly as M081 wrote it, then M193's ALTER: the definition the drift guard must accept.
+const M081 = readFileSync(join(process.cwd(), 'supabase/migrations/081_conversation_usage.sql'), 'utf8');
+const M081_FN = M081.slice(M081.indexOf('CREATE OR REPLACE FUNCTION increment_message_usage('),
+  M081.indexOf('$$ LANGUAGE plpgsql SECURITY DEFINER;') + '$$ LANGUAGE plpgsql SECURITY DEFINER;'.length)
+  + `\nALTER FUNCTION public.increment_message_usage(uuid, text, boolean) SET search_path = public;`;
 
 let pool: pg.Pool;
 const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = [], c: pg.Pool | pg.PoolClient = pool) =>
@@ -42,6 +54,17 @@ async function count(shop: string, isNew = true, direction = 'inbound') {
     await c.query('SET LOCAL ROLE service_role');
     await c.query('SELECT public.increment_message_usage(p_business_id => $1, p_direction => $2, p_is_new_conversation => $3)', [shop, direction, isNew]);
     await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+}
+/** The limit check's question, asked as the app asks it: service_role, svc_own_number_in_use. */
+async function inUse(shop: string): Promise<boolean> {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SET LOCAL ROLE service_role');
+    const { rows } = await c.query('SELECT public.svc_own_number_in_use(p_business_id => $1) AS v', [shop]);
+    await c.query('COMMIT');
+    return rows[0].v;
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 }
 async function usage(shop: string) {
@@ -93,6 +116,15 @@ async function functionState() {
        FROM pg_proc p WHERE p.oid = $1::regprocedure`, [FN]);
   return fn;
 }
+async function ruleState(sig: string) {
+  const [fn] = await q<{ definer: boolean; config: string[] | null; volatility: string; result: string; acl: string }>(
+    `SELECT p.prosecdef AS definer, p.proconfig AS config, p.provolatile::text AS volatility, pg_get_function_result(p.oid) AS result,
+            (SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type, ' '
+                      ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END COLLATE "C")
+               FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner) AS acl
+       FROM pg_proc p WHERE p.oid = $1::regprocedure`, [sig]);
+  return fn;
+}
 async function columnState() {
   const [col] = await q<{ type: string; notnull: boolean; dflt: string | null }>(
     `SELECT format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull AS notnull, pg_get_expr(d.adbin, d.adrelid) AS dflt
@@ -116,6 +148,29 @@ describe('M583 final state', () => {
     expect(await functionState()).toEqual({ definer: true, config: ['search_path=""'], result: 'void', overloads: 1, acl: 'service_role:EXECUTE' });
   });
 
+  it('private.own_number_in_use: STABLE, SECURITY DEFINER, search_path \'\', boolean, EXECUTE for service_role only', async () => {
+    expect(await ruleState(RULE)).toEqual({ definer: true, config: ['search_path=""'], volatility: 's', result: 'boolean', acl: 'service_role:EXECUTE' });
+  });
+
+  it('public.svc_own_number_in_use: STABLE, SECURITY INVOKER, search_path public, pg_temp, EXECUTE for service_role only', async () => {
+    expect(await ruleState(SVC)).toEqual({ definer: false, config: ['search_path=public, pg_temp'], volatility: 's', result: 'boolean', acl: 'service_role:EXECUTE' });
+  });
+
+  it('anon and authenticated cannot ask the own-number rule, directly or through the wrapper', async () => {
+    const { id } = await ownShop();
+    for (const role of ['anon', 'authenticated']) {
+      for (const sql of ['SELECT public.svc_own_number_in_use($1)', 'SELECT private.own_number_in_use($1)']) {
+        const c = await pool.connect();
+        try {
+          await c.query('BEGIN');
+          await c.query(`SET LOCAL ROLE ${role}`);
+          await expect(c.query(sql, [id])).rejects.toMatchObject({ code: '42501' });
+        } finally { await c.query('ROLLBACK'); c.release(); }
+      }
+    }
+    expect(await inUse(id)).toBe(true);
+  });
+
   it('anon and authenticated cannot call it; service_role can', async () => {
     const id = await shop();
     for (const role of ['anon', 'authenticated']) {
@@ -137,12 +192,14 @@ describe('M583 counting: decided from the shop\'s live row', () => {
     await count(id);
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 2, own: 2, inbound: 2 });
+    expect(await inUse(id)).toBe(true);
   });
 
   it('own number through whatsapp_channel_id alone (assigned pointer empty): own counts', async () => {
     const { id } = await ownShop({}, { assigned_channel_id: null });
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 1, own: 1 });
+    expect(await inUse(id)).toBe(true);
   });
 
   it('a message that is not a new conversation changes no conversation count', async () => {
@@ -156,6 +213,7 @@ describe('M583 counting: decided from the shop\'s live row', () => {
     const id = await shop();
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 1, own: 0 });
+    expect(await inUse(id)).toBe(false);
   });
 
   const notOwn: Array<[string, Record<string, unknown>, Record<string, unknown>?]> = [
@@ -171,6 +229,7 @@ describe('M583 counting: decided from the shop\'s live row', () => {
     const { id } = await ownShop(channelOver);
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 1, own: 0 });
+    expect(await inUse(id)).toBe(false);
   });
 
   it('not own: the pointer names another shop\'s own row', async () => {
@@ -178,8 +237,10 @@ describe('M583 counting: decided from the shop\'s live row', () => {
     const id = await shop({ wa_method: 'transfer', assigned_channel_id: other.ch, whatsapp_channel_id: other.ch });
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 1, own: 0 });
+    expect(await inUse(id)).toBe(false);
     await count(other.id);
     expect(await usage(other.id)).toMatchObject({ total: 1, own: 1 });
+    expect(await inUse(other.id)).toBe(true);
   });
 
   it('not own: a retired own row, even while the pointer, key and active flag remain', async () => {
@@ -190,10 +251,24 @@ describe('M583 counting: decided from the shop\'s live row', () => {
     expect(await usage(id)).toMatchObject({ total: 1, own: 0 });
   });
 
+  it('active own row with a retirement record: the limit check gets "no" (blocked), and the counter agrees', async () => {
+    const { id, ch } = await ownShop();
+    expect(await inUse(id)).toBe(true);
+    await q(`INSERT INTO public.own_number_retirements (channel_id, business_id, reason, digits, phone_number_id)
+             SELECT id, business_id, 'own_number_leave', phone_number, phone_number_id FROM public.whatsapp_channels WHERE id = $1`, [ch]);
+    const [row] = await q<{ is_active: boolean; pointer: string }>(
+      `SELECT c.is_active, b.assigned_channel_id AS pointer FROM public.whatsapp_channels c JOIN public.businesses b ON b.id = c.business_id WHERE c.id = $1`, [ch]);
+    expect(row).toEqual({ is_active: true, pointer: ch });
+    expect(await inUse(id)).toBe(false);
+    await count(id);
+    expect(await usage(id)).toMatchObject({ total: 1, own: 0 });
+  });
+
   it('wa_method alone does not decide: transfer shop pointed at a shared row is not own', async () => {
     const id = await shop({ wa_method: 'transfer', assigned_channel_id: SHARED });
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 1, own: 0 });
+    expect(await inUse(id)).toBe(false);
   });
 
   it('a shop that leaves mid-month keeps its own count, and only later conversations count toward the limit', async () => {
@@ -205,6 +280,7 @@ describe('M583 counting: decided from the shop\'s live row', () => {
              SELECT id, business_id, 'own_number_leave', phone_number, phone_number_id FROM public.whatsapp_channels WHERE id = $1`, [ch]);
     await q(`UPDATE public.businesses SET wa_method = 'shared', assigned_channel_id = $2, whatsapp_channel_id = NULL WHERE id = $1`, [id, SHARED]);
     await count(id); await count(id);
+    expect(await inUse(id)).toBe(false);
     const u = await usage(id);
     expect(u).toMatchObject({ total: 5, own: 3 });
     expect(u!.total - u!.own).toBe(2);
@@ -256,12 +332,37 @@ describe('M583 convergence and rollback', () => {
   it('applying the file again changes nothing and keeps the counts', async () => {
     const { id } = await ownShop();
     await count(id);
-    const before = { fn: await functionState(), col: await columnState(), usage: await usage(id) };
+    const state = async () => ({ fn: await functionState(), rule: await ruleState(RULE), svc: await ruleState(SVC), col: await columnState(), usage: await usage(id) });
+    const before = await state();
     await q(MIGRATION);
     await q(MIGRATION);
-    expect({ fn: await functionState(), col: await columnState(), usage: await usage(id) }).toEqual(before);
+    expect(await state()).toEqual(before);
     await count(id);
     expect(await usage(id)).toMatchObject({ total: 2, own: 2 });
+  });
+
+  it('drift guard: accepts the M081 + M193 definition and replaces it', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(M081_FN);
+      const [before] = (await c.query(`SELECT proconfig AS config, prosrc LIKE '%M583%' AS m583 FROM pg_proc WHERE oid = $1::regprocedure`, [FN])).rows;
+      expect(before).toEqual({ config: ['search_path=public'], m583: false });
+      await c.query(MIGRATION_IN_TX);
+      const [after] = (await c.query(`SELECT proconfig AS config, prosrc LIKE '%M583 begin%' AS m583 FROM pg_proc WHERE oid = $1::regprocedure`, [FN])).rows;
+      expect(after).toEqual({ config: ['search_path=""'], m583: true });
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
+
+  it('drift guard: any other definition stops the file with "source drift" and changes nothing', async () => {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(`CREATE OR REPLACE FUNCTION public.increment_message_usage(p_business_id uuid, p_direction text, p_is_new_conversation boolean DEFAULT false)
+                     RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$ BEGIN NULL; END $f$`);
+      await expect(c.query(MIGRATION_IN_TX)).rejects.toThrow(/M583 increment_message_usage source drift/);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+    expect(await functionState()).toMatchObject({ config: ['search_path=""'] });
   });
 
   it('the rollback file restores the M081 body with search_path public and the same ACL, and drops the column', async () => {
@@ -274,11 +375,14 @@ describe('M583 convergence and rollback', () => {
       expect(fn).toEqual({ definer: true, config: ['search_path=public'], m583: false });
       const { rows: col } = await c.query(`SELECT 1 FROM pg_attribute WHERE attrelid = 'public.conversation_usage'::regclass AND attname = 'own_number_conversation_count' AND NOT attisdropped`);
       expect(col).toEqual([]);
+      const { rows: rule } = await c.query(`SELECT to_regprocedure($1) AS rule, to_regprocedure($2) AS svc`, [RULE, SVC]);
+      expect(rule).toEqual([{ rule: null, svc: null }]);
       await c.query('SET LOCAL ROLE service_role');
       await c.query(`SELECT public.increment_message_usage($1, 'inbound', true)`, [id]);
       const { rows } = await c.query(`SELECT conversation_count FROM public.conversation_usage WHERE business_id = $1`, [id]);
       expect(rows).toEqual([{ conversation_count: 1 }]);
     } finally { await c.query('ROLLBACK'); c.release(); }
     expect(await functionState()).toMatchObject({ config: ['search_path=""'] });
+    expect(await ruleState(SVC)).toMatchObject({ acl: 'service_role:EXECUTE' });
   });
 });

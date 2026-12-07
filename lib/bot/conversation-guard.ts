@@ -3,7 +3,6 @@ import { logger } from '@/lib/logger';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 import { resolveLimitTier } from '@/lib/trial-status';
 import { checkSpendCapPeriod, type SpendPeriod } from '@/lib/messaging/spend-cap-alerts';
-import { usesOwnNumber } from '@/lib/channels/own-number-shop';
 
 /**
  * Conversation Guard
@@ -37,10 +36,13 @@ interface ConversationCheckResult {
  *
  * Own number (Owner, points 15 and 24): conversations counted while the shop was on its own number
  * (own_number_conversation_count, decided by the database at counting time, M583) never count, so
- * used = total minus own. A shop that is on its own number now has no limit at all. That is read only
- * when the shop is over the limit, from the shop's live row (usesOwnNumber: never wa_method alone, never
- * a value from the caller), and a failed read keeps the limit: it is outside the try below, so it can
- * never reach the allow-on-error answer.
+ * used = total minus own. A shop that is on its own number now has no limit at all. That is asked only
+ * when the shop is over the limit, of the database (svc_own_number_in_use, M583: the same rule the counter
+ * uses, retirement included; never wa_method alone, never a value from the caller), and anything but a
+ * plain "yes" keeps the limit: it is outside the try below, so it can never reach the allow-on-error answer.
+ *
+ * A failed usage read never means "nothing used": it retries the columns from before M583 (an app that
+ * reached a database without M583), and if that fails too the shop is treated as at its limit.
  */
 export async function checkConversationLimit(
   supabase: SupabaseClient,
@@ -71,14 +73,7 @@ export async function checkConversationLimit(
 
     // Get current month usage
     const monthKey = new Date().toISOString().slice(0, 7);
-    const { data: usage } = await supabase
-      .from('conversation_usage')
-      .select('conversation_count, own_number_conversation_count')
-      .eq('business_id', businessId)
-      .eq('month_key', monthKey)
-      .maybeSingle();
-
-    const used = Math.max(0, (usage?.conversation_count || 0) - (usage?.own_number_conversation_count || 0));
+    const used = await readUsedConversations(supabase, businessId, monthKey, tierLimit);
 
     result = {
       allowed: used < tierLimit,
@@ -94,9 +89,55 @@ export async function checkConversationLimit(
   }
 
   if (result.allowed) return result;
-  // Over the limit: only now read whether the shop is on its own number. Any failure is "no".
-  const ownNumber = await usesOwnNumber(supabase, businessId).catch(() => false);
+  // Over the limit: only now ask whether the shop is on its own number. Any failure is "no".
+  const ownNumber = await ownNumberInUse(supabase, businessId);
   return ownNumber ? { ...result, allowed: true, ownNumber: true } : result;
+}
+
+/** Conversations that count toward the limit this month: total minus own. A failed read is never 0. */
+async function readUsedConversations(
+  supabase: SupabaseClient,
+  businessId: string,
+  monthKey: string,
+  tierLimit: number,
+): Promise<number> {
+  // A read that throws is a failed read too, so it can never reach the allow-on-error answer.
+  const read = async (columns: string) => {
+    try {
+      return await supabase
+        .from('conversation_usage')
+        .select(columns)
+        .eq('business_id', businessId)
+        .eq('month_key', monthKey)
+        .maybeSingle();
+    } catch (err) {
+      return { data: null, error: { message: (err as Error).message } };
+    }
+  };
+
+  const current = await read('conversation_count, own_number_conversation_count');
+  if (!current.error) {
+    const usage = current.data as { conversation_count?: number; own_number_conversation_count?: number } | null;
+    return Math.max(0, (usage?.conversation_count || 0) - (usage?.own_number_conversation_count || 0));
+  }
+
+  // E.g. the app reached a database without M583's column: count everything, as before part C.
+  logger.error('[CONV-GUARD] Usage read failed, retrying without the own-number count:', current.error.message);
+  const old = await read('conversation_count');
+  if (!old.error) return (old.data as { conversation_count?: number } | null)?.conversation_count || 0;
+
+  logger.error('[CONV-GUARD] Usage read failed twice, treating the shop as at its limit:', old.error.message);
+  return tierLimit;
+}
+
+/** Is the shop on its own number for the limit (M583 rule)? Anything but a plain true is "no". */
+async function ownNumberInUse(supabase: SupabaseClient, businessId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc('svc_own_number_in_use', { p_business_id: businessId });
+    return !error && data === true;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -86,7 +86,7 @@ describe('own-number limit through POST /api/invoices/send (AC7)', () => {
       expect(m.text).not.toHaveBeenCalled();
       expect(m.document).not.toHaveBeenCalled();
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(m.seen[0]).toBe(m.service);
   });

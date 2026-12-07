@@ -84,7 +84,7 @@ describe('own-number limit through POST /api/broadcasts/send (AC7)', () => {
       expect(m.delivered).toEqual([]);
       expect((await res.json()).message).toMatch(/^Monthly conversation limit reached \(100000\/200\)/);
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(m.seen[0]).toBe(m.service);
   });

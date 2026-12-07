@@ -100,7 +100,7 @@ describe('own-number limit through FlowExecutor.execute (bot replies, AC7)', () 
       expect(texts).toEqual([getConversationLimitMessage()]);
       expect(texts[0]).toBe('This business has reached its monthly messaging limit. Please try again next month or contact the business directly.');
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledWith(db, 'biz-1', 'free');
     expect(m.seen[0]).toBe(db);

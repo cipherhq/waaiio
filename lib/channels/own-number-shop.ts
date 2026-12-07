@@ -1,5 +1,5 @@
 /**
- * Does this shop send from its own WhatsApp number right now? Server only, for words and the conversation limit.
+ * Does this shop send from its own WhatsApp number right now? Server only, for words.
  *
  * Follows the shop's live row, never `wa_method` alone: the row it points to is active, belongs to it, is an
  * own number (`isOwnNumber`, S3) and holds its own key (the rule that decides who pays, M564). Anything else is

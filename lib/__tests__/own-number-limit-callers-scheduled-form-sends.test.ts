@@ -86,7 +86,7 @@ describe('own-number limit through the scheduled-form-sends cron (AC7)', () => {
       expect(row.status).toBe('failed');
       expect(row.error_message).toBe('Nothing was sent because the monthly conversation limit was reached.');
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(m.seen[0]).toBe(m.service);
   });

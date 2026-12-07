@@ -3,7 +3,8 @@
 -- lib/__tests__/own-number-conversation-count-583.pg.test.ts.
 --
 -- READ FIRST:
---   * Revert the app part first (checkConversationLimit, billing and usage pages read the new column).
+--   * Revert the app part first (checkConversationLimit calls svc_own_number_in_use; it and the billing
+--     and usage pages read the new column).
 --     The app from before part C works with or without the column.
 --   * Dropping the column loses this month's own-number counts, so a shop that was on its own number
 --     this month can hit the limit at once.
@@ -52,6 +53,10 @@ REVOKE ALL ON FUNCTION public.increment_message_usage(uuid, text, boolean) FROM 
 REVOKE ALL ON FUNCTION public.increment_message_usage(uuid, text, boolean) FROM anon;
 REVOKE ALL ON FUNCTION public.increment_message_usage(uuid, text, boolean) FROM authenticated;
 GRANT EXECUTE ON FUNCTION public.increment_message_usage(uuid, text, boolean) TO service_role;
+
+-- increment_message_usage no longer calls the rule, so its two functions can go.
+DROP FUNCTION IF EXISTS public.svc_own_number_in_use(uuid);
+DROP FUNCTION IF EXISTS private.own_number_in_use(uuid);
 
 ALTER TABLE public.conversation_usage DROP COLUMN IF EXISTS own_number_conversation_count;
 

@@ -82,7 +82,7 @@ describe('own-number limit through the booking reminder (cron/reminders route.ts
       expect(h.sent).toEqual([]);
       expect(booking.reminder_24h_sent).toBe(false);
     }
-    expect(h.reads[0]).toContain('whatsapp_channels');
+    expect(h.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledWith(h.db, BIZ);
     expect(h.seen[0]).toBe(h.db);
@@ -102,7 +102,7 @@ describe('own-number limit through the event reminder (cron/reminders route.ts:2
       expect(h.sent).toEqual([]);
       expect(ticket.reminder_sent).toBe(false);
     }
-    expect(h.reads[0]).toContain('whatsapp_channels');
+    expect(h.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledWith(h.db, BIZ);
     expect(h.seen[0]).toBe(h.db);

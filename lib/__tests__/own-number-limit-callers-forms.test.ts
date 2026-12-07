@@ -91,7 +91,7 @@ describe('own-number limit through POST /api/forms/send (AC7)', () => {
       expect(m.template).not.toHaveBeenCalled();
       expect(m.db.tables.form_sends).toHaveLength(0);
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(m.seen[0]).toBe(m.service);
   });

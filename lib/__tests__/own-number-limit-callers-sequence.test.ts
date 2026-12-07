@@ -56,7 +56,7 @@ describe('own-number limit through processEnrollmentStep (AC7)', () => {
       expect(sendMessage).not.toHaveBeenCalled();
       expect(row.current_step).toBe(0);
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     expect(m.seen[0]).toBe(client);
   });

@@ -6,16 +6,21 @@
 -- §1. conversation_usage.own_number_conversation_count: the part of conversation_count that was counted
 --     while the shop was on its own number. NOT NULL DEFAULT 0, so every existing row and every insert
 --     that does not name it reads 0. conversation_count keeps counting everything, as today.
--- §2. increment_message_usage: the M081 body plus one decision, made by the database at counting time
---     from the shop's live row (the M564 rule, never wa_method alone and never a value from the app):
---       the shop's channel pointer (assigned_channel_id, else whatsapp_channel_id) names a row that is
---       active, belongs to this shop, is dedicated + embedded_signup, has a phone_number_id and its own
---       non-blank key, and has no retirement record.
---     Shared, waaiio_hosted, null method, a row without a key, another shop's row, an inactive row and a
---     retired row all count as today (own count unchanged). Same signature and return type, so the
---     running app calls it unchanged. inbound/outbound/template counts are unchanged.
+-- §2. private.own_number_in_use(shop): THE rule, in one place, used by both §3 and §4. From the shop's
+--     live row (the M564 rule, never wa_method alone and never a value from the app): the shop's channel
+--     pointer (assigned_channel_id, else whatsapp_channel_id) names a row that is active, belongs to this
+--     shop, is dedicated + embedded_signup, has a phone_number_id and its own non-blank key, and has no
+--     retirement record (own_number_retirements, which the app cannot read). Shared, waaiio_hosted, null
+--     method, a row without a key, another shop's row, an inactive row and a retired row are all "no".
+--     STABLE, SECURITY DEFINER, search_path '', schema-qualified names; EXECUTE for service_role only.
+-- §3. public.svc_own_number_in_use(shop): SECURITY INVOKER wrapper (M571 svc_ pattern) so the limit check
+--     (checkConversationLimit, service client) asks the database the same question. service_role only.
+-- §4. increment_message_usage: the M081 body plus one decision at counting time, for a new conversation
+--     only: if §2 says yes, the own count rises with the total. Same signature and return type, so the
+--     running app calls it unchanged. inbound/outbound/template counts are unchanged. A drift guard
+--     replaces only the known M081 + M193 definition or this file's own (so the file applies twice).
 --
--- DB-002: M081 created it and M193 set search_path = public by ALTER FUNCTION; a replace would drop
+-- DB-002: M081 created increment_message_usage and M193 set search_path = public by ALTER FUNCTION; a replace would drop
 -- that, so SECURITY DEFINER and SET search_path are restated here (search_path '' with every name
 -- schema-qualified, as M564/M565). The ACL is M351's (service_role only) and is restated. No digest()
 -- or extension call (DB-001 and DB-006 do not apply). No RLS, policy or table-grant change: the new
@@ -35,6 +40,50 @@ COMMENT ON COLUMN public.conversation_usage.own_number_conversation_count IS
   'Part of conversation_count counted while the shop was on its own WhatsApp number (decided by increment_message_usage, M583). Not limited.';
 
 -- §2
+CREATE OR REPLACE FUNCTION private.own_number_in_use(p_business_id uuid) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.businesses b
+      JOIN public.whatsapp_channels c ON c.id = COALESCE(b.assigned_channel_id, b.whatsapp_channel_id)
+     WHERE b.id = p_business_id
+       AND c.business_id = p_business_id
+       AND c.is_active
+       AND c.channel_type = 'dedicated'
+       AND c.connection_method = 'embedded_signup'
+       AND c.phone_number_id IS NOT NULL
+       AND pg_catalog.btrim(COALESCE(c.meta_access_token, '')) <> ''
+       AND NOT EXISTS (SELECT 1 FROM public.own_number_retirements r WHERE r.channel_id = c.id)
+  );
+$$;
+REVOKE ALL ON FUNCTION private.own_number_in_use(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.own_number_in_use(uuid) TO service_role;
+
+-- §3
+CREATE OR REPLACE FUNCTION public.svc_own_number_in_use(p_business_id uuid) RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path TO 'public', 'pg_temp'
+AS $$ SELECT private.own_number_in_use(p_business_id) $$;
+REVOKE ALL ON FUNCTION public.svc_own_number_in_use(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.svc_own_number_in_use(uuid) TO service_role;
+
+-- §4. Drift guard: replace only the known M081 + M193 definition, or this file's own (second run).
+--     34013b33… = M081 body with M193's search_path = public; ff0f9f3f… = this file's definition.
+DO $$
+DECLARE
+  v_md5 text := pg_catalog.md5(pg_catalog.pg_get_functiondef('public.increment_message_usage(uuid,text,boolean)'::regprocedure));
+BEGIN
+  IF v_md5 NOT IN ('34013b33c0ecc551c62da5e8a132c329', 'ff0f9f3f4a1f81396c017f2313301579') THEN
+    RAISE EXCEPTION 'M583 increment_message_usage source drift (%)', v_md5;
+  END IF;
+END $$;
+
 CREATE OR REPLACE FUNCTION public.increment_message_usage(
   p_business_id uuid,
   p_direction text,       -- 'inbound', 'outbound', or 'template'
@@ -50,19 +99,7 @@ DECLARE
 BEGIN
   -- M583 begin: is the shop on its own number right now? Only a new conversation needs the answer.
   IF p_is_new_conversation THEN
-    SELECT EXISTS (
-      SELECT 1
-        FROM public.businesses b
-        JOIN public.whatsapp_channels c ON c.id = COALESCE(b.assigned_channel_id, b.whatsapp_channel_id)
-       WHERE b.id = p_business_id
-         AND c.business_id = p_business_id
-         AND c.is_active
-         AND c.channel_type = 'dedicated'
-         AND c.connection_method = 'embedded_signup'
-         AND c.phone_number_id IS NOT NULL
-         AND pg_catalog.btrim(COALESCE(c.meta_access_token, '')) <> ''
-         AND NOT EXISTS (SELECT 1 FROM public.own_number_retirements r WHERE r.channel_id = c.id)
-    ) INTO v_own;
+    v_own := private.own_number_in_use(p_business_id);
   END IF;
   -- M583 end
 
@@ -144,6 +181,35 @@ BEGIN
   END IF;
   IF NOT pg_catalog.has_function_privilege('service_role', 'public.increment_message_usage(uuid, text, boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION 'M583: service_role lost increment_message_usage';
+  END IF;
+  IF v_fn.prosrc NOT LIKE '%private.own_number_in_use(p_business_id)%' THEN
+    RAISE EXCEPTION 'M583: increment_message_usage does not use private.own_number_in_use';
+  END IF;
+
+  -- The rule function and its wrapper.
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = 'private.own_number_in_use(uuid)'::regprocedure
+                  AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=""']
+                  AND p.prosrc LIKE '%own_number_retirements%' AND p.prosrc LIKE '%embedded_signup%') THEN
+    RAISE EXCEPTION 'M583: private.own_number_in_use is wrong';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = 'public.svc_own_number_in_use(uuid)'::regprocedure
+                  AND NOT p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public, pg_temp']) THEN
+    RAISE EXCEPTION 'M583: public.svc_own_number_in_use is wrong';
+  END IF;
+  FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF pg_catalog.has_function_privilege(v_role, 'private.own_number_in_use(uuid)', 'EXECUTE')
+       OR pg_catalog.has_function_privilege(v_role, 'public.svc_own_number_in_use(uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'M583: % can execute the own-number rule', v_role;
+    END IF;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p, LATERAL pg_catalog.aclexplode(p.proacl) a
+              WHERE p.oid IN ('private.own_number_in_use(uuid)'::regprocedure, 'public.svc_own_number_in_use(uuid)'::regprocedure)
+                AND a.grantee = 0) THEN
+    RAISE EXCEPTION 'M583: PUBLIC can execute the own-number rule';
+  END IF;
+  IF NOT pg_catalog.has_function_privilege('service_role', 'public.svc_own_number_in_use(uuid)', 'EXECUTE')
+     OR NOT pg_catalog.has_function_privilege('service_role', 'private.own_number_in_use(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'M583: service_role cannot execute the own-number rule';
   END IF;
 END;
 $$;

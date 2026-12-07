@@ -80,7 +80,7 @@ describe.each(routes)('own-number limit through the $name send route (AC7)', (ro
       expect(m.sendWithTemplate).not.toHaveBeenCalled();
       expect(m.db.tables.bot_sessions).toHaveLength(0);
     }
-    expect(m.reads[0]).toContain('whatsapp_channels');
+    expect(m.reads[0]).toContain('svc_own_number_in_use');
     expect(vi.mocked(checkConversationLimit)).toHaveBeenCalledTimes(1);
     const serviceClients = vi.mocked(createServiceClient).mock.results.map(r => r.value);
     expect(serviceClients).toContain(m.seen[0]);

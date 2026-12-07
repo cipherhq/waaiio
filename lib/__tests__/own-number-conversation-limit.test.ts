@@ -3,10 +3,12 @@
  * checkConversationLimit, on an in-memory database.
  *
  *   used = total minus own (own-number conversations never count, even after leaving)
- *   a shop on its own number now is not limited; read only when over the limit, from the live row
+ *   a shop on its own number now is not limited; asked only when over the limit, of the database
+ *   (svc_own_number_in_use, the M583 rule, mirrored in the helper; the PG17 suite proves the real one)
  *   not exempt: shared, waaiio_hosted, null method, no key, blank key, no phone id, another shop's row,
- *   inactive row, pointer moved off a left row, wa_method alone
- *   a failed or throwing own-number read keeps the limit and never reaches the allow-on-error answer
+ *   inactive row, active row with a retirement record, pointer moved off a left row, wa_method alone
+ *   a failed, throwing or non-true own-number answer keeps the limit and never reaches allow-on-error
+ *   a failed usage read never means 0 used: it retries the pre-M583 column, then treats the shop as at its limit
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { limitDb, limitTables, OVER_LIMIT } from './helpers/own-number-limit-db';
@@ -29,7 +31,7 @@ describe('used = total minus own', () => {
     const r = await checkConversationLimit(client, SHOP);
     expect(r).toMatchObject({ allowed: true, used: 150, limit: 200, remaining: 50 });
     expect(r.ownNumber).toBeUndefined();
-    expect(reads).not.toContain('whatsapp_channels');
+    expect(reads).not.toContain('svc_own_number_in_use');
   });
 
   it('a shop that left its own number mid-month keeps its own count out: 260 total, 100 own, now shared, is allowed', async () => {
@@ -55,7 +57,7 @@ describe('used = total minus own', () => {
   it('under the limit the own-number read is not made', async () => {
     const { client, reads } = limitDb(limitTables(SHOP, 'own', { usage: { conversation_count: 10 } }));
     expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, used: 10 });
-    expect(reads).not.toContain('whatsapp_channels');
+    expect(reads).not.toContain('svc_own_number_in_use');
   });
 });
 
@@ -63,7 +65,7 @@ describe('over the limit', () => {
   it('shared shop: blocked', async () => {
     const { client, reads } = limitDb(limitTables(SHOP, 'shared'));
     expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
-    expect(reads).toContain('whatsapp_channels');
+    expect(reads).toContain('svc_own_number_in_use');
   });
 
   it('shop on its own number: allowed, marked ownNumber, counts kept', async () => {
@@ -92,11 +94,25 @@ describe('over the limit', () => {
     ['own row with a blank key', { channel: { meta_access_token: '   ' } }],
     ['own row without a phone id', { channel: { phone_number_id: null } }],
     ['another shop\'s row', { channel: { business_id: 'other-shop' } }],
-    ['inactive (retired) row', { channel: { is_active: false } }],
+    ['inactive row', { channel: { is_active: false } }],
     ['left: pointer back on shared, old own row still active with its key', { shop: { assigned_channel_id: 'chan-shared' } }],
     ['no channel pointer at all', { shop: { assigned_channel_id: null, whatsapp_channel_id: null } }],
     ['wa_method says transfer but the pointer is shared', { shop: { assigned_channel_id: 'chan-shared', wa_method: 'transfer' } }],
   ];
+  it('active own row with a retirement record (in its receipt window): blocked', async () => {
+    const tables = limitTables(SHOP, 'own');
+    const { client, reads } = limitDb({ ...tables, own_number_retirements: [{ channel_id: 'chan-own-' + SHOP }] });
+    const r = await checkConversationLimit(client, SHOP);
+    expect(r).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
+    expect(r.ownNumber).toBeUndefined();
+    expect(reads).toContain('svc_own_number_in_use');
+  });
+
+  it('another shop\'s retirement record does not block this shop', async () => {
+    const { client } = limitDb({ ...limitTables(SHOP, 'own'), own_number_retirements: [{ channel_id: 'chan-own-other' }] });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, ownNumber: true });
+  });
+
   it.each(notExempt)('not exempt: %s', async (_name, over) => {
     const { client } = limitDb(limitTables(SHOP, 'own', over));
     const r = await checkConversationLimit(client, SHOP);
@@ -104,15 +120,18 @@ describe('over the limit', () => {
     expect(r.ownNumber).toBeUndefined();
   });
 
-  it('own-number read returns an error on the shop: blocked', async () => {
-    // The first businesses read (tier) must succeed, so fail only the channel pointer read.
-    const tables = limitTables(SHOP, 'own');
-    const { client } = limitDb(tables, { failTable: 'whatsapp_channels' });
+  it('own-number call returns an error on the shop: blocked', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'own'), { failRpc: true });
     expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
   });
 
-  it('own-number read throws: blocked, not the allow-on-error answer', async () => {
-    const { client } = limitDb(limitTables(SHOP, 'own'), { throwTable: 'whatsapp_channels' });
+  it.each([null, 'true', 1, {}])('own-number call answers %j (not a plain true): blocked', async rpcData => {
+    const { client } = limitDb(limitTables(SHOP, 'own'), { rpcData });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: OVER_LIMIT });
+  });
+
+  it('own-number call throws: blocked, not the allow-on-error answer', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'own'), { throwRpc: true });
     const r = await checkConversationLimit(client, SHOP);
     expect(r).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
     expect(r.tier).not.toBe('unknown');
@@ -121,6 +140,38 @@ describe('over the limit', () => {
   it('the caller cannot claim the exemption: an unknown tier string still uses the shop\'s live row', async () => {
     const { client } = limitDb(limitTables(SHOP, 'shared'));
     expect(await checkConversationLimit(client, SHOP, 'own_number' as string)).toMatchObject({ allowed: false });
+  });
+});
+
+describe('a failed usage read is never "nothing used"', () => {
+  const MISSING = 'own_number_conversation_count';
+
+  it('app ahead of M583 (PostgREST 42703, column missing): retries the old column and counts everything', async () => {
+    const { client, reads } = limitDb(limitTables(SHOP, 'shared', { usage: { conversation_count: 150 } }), { missingColumns: [MISSING] });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, used: 150, remaining: 50 });
+    expect(reads.filter(t => t === 'conversation_usage')).toHaveLength(2);
+  });
+
+  it('app ahead of M583, shared shop over the limit: blocked, not allowed by a 0 count', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'shared'), { missingColumns: [MISSING] });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
+  });
+
+  it('both usage reads fail: the shop is treated as at its limit and blocked', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'shared', { usage: { conversation_count: 3 } }), { failTable: 'conversation_usage' });
+    const r = await checkConversationLimit(client, SHOP);
+    expect(r).toMatchObject({ allowed: false, used: 200, limit: 200, remaining: 0 });
+    expect(r.tier).not.toBe('unknown');
+  });
+
+  it('both usage reads throw: blocked, not the allow-on-error answer', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'shared'), { throwTable: 'conversation_usage' });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: 200, tier: 'free' });
+  });
+
+  it('both usage reads fail, shop on its own number: still not limited', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'own'), { failTable: 'conversation_usage' });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, ownNumber: true });
   });
 });
 
