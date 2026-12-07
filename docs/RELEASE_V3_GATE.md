@@ -193,6 +193,8 @@ To re-bootstrap the lock later (a reviewed gate change), dispatch prepare with `
 
 **Fifth case (2026-12-01):** after M564–M566 in both environments, `table:public.customer_subscriptions` (M566) differed in both, for the same reason as M549 and M558: M566 takes away browser writes and leaves the SELECT grants, which the replay does not model. Browser roles can only read it, under RLS, in both (production also keeps Supabase's default MAINTAIN). With that correction production read 7395 objects, `366da3d0…`, and staging 7416 objects, `dda447d0…` (`lock.observed.measured_corrections_2026_12_01`). Every other object equalled the lock + deltas through M566; M564 and M565 need no correction.
 
+**Sixth case (2026-12-07):** after M583 and M588–M592 in both environments, `table:public.refund_requests` (M590) differed in both, for the same reason as M549, M558 and M566: M590 takes away browser writes, and the server role's grants come from Supabase's default privileges, which the replay does not model. In both, `authenticated` can only read it, under RLS; the server role keeps SELECT, INSERT, UPDATE and DELETE (production: every right). With that correction production read 7659 objects, `93078d02…`, and staging 7680 objects, `156aa7cd…` (`lock.observed.measured_corrections_2026_12_07`). Every other object equalled the lock + deltas through M592; M583, M588, M589, M591 and M592 need no correction. Found by prepare run 47937508354.
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
