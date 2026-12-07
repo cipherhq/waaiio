@@ -1,0 +1,34 @@
+## 2026-12-06 — Admin payment panel: "what was paid to who" (admin redesign step 6, PR-5b; r5 F22–F26)
+
+- **Decisions:**
+  - Owner Q3: a payout marked paid with no reference shows exactly "Marked paid — no reference recorded (check)".
+  - Coordinator Q4: "owed now" comes from the payout figures route, called once when the panel opens, admin and finance only, never in lists, with stale replies dropped.
+  - Coordinator D1: the fee row is the one with this payment's id. An older row with no payment id is used only when the booking, order, stay, invoice or campaign has exactly one payment and exactly one such row; otherwise "Fee not recorded".
+  - Coordinator D2: finance sees the payout reference.
+- **What changed (display only; no money, payout, refund or custody logic changes; no migration):**
+  - **`lib/payments/payment-routing.ts` (new):** `derivePaymentRouting`, extracted unchanged from `process-success.ts`, which now calls it. The admin route label uses the same helper (S7 parity test).
+  - **`lib/admin-payment-panel.ts` (new):** works out the panel from the payment's own records. Metadata, fee_basis and tax_allocation are read on the server only and never returned. It covers:
+    - who holds the money (F23 labels), from the fee row;
+    - received, Waaiio fee (or "Waived", or the old-rounding flag), provider fee, and what the shop gets (F22/F25);
+    - the tax line;
+    - refund words (F26: "Refund in progress" for admin only, "Shop to refund customer" for all roles);
+    - for admin and finance on Waaiio-held payments, the last payout line (F24).
+  - **`GET /api/admin/payments?id=`** returns `panel`. It still never calls payout figures.
+  - **`admin/src/components/PaymentPanelDetails.tsx` (new) and `Payments.tsx`:**
+    - the panel section in the payment side panel;
+    - for admin and finance, the "Shop balance (all Waaiio-held sales)" box with "owed now" and the last payout;
+    - support and operations see "Admins and finance only".
+  - **CI:** the admin field-list check now also covers the panel's four column lists (count 20 → 24).
+- **Codex review of a2fb258b6 (two P2s, fixed):**
+  - A pending or failed payment shows its approved status words ("Waiting for payment" or "Failed", the same as the payment status tag) instead of a "Received" amount. "Shop gets" then shows "—".
+  - The panel reloads when the open payment's refund amount or status changes, for example after an admin refund, so it never shows the figures from before the refund.
+  - After a reload, admin and finance fetch "owed now" again (a refund changes it).
+- **Owner, 2026-12-06:** approved the three new panel phrases: "No payout yet", "Can't be worked out: shop or currency not known" and "Couldn't load the shop balance."
+- **Known limits (recorded, not fixed):**
+  - A zero fee outside the old-rounding rule can still be an old trial waiver.
+  - A provider fee of 0 on merchant-connected routes means "not recorded".
+  - A part-refunded payment's list status still says "Paid"; the panel shows the refund.
+  - Shops on direct_split have no fee row, so their payments show "Fee not recorded".
+- **What could break:**
+  - `process-success` now calls the extracted helper. The logic is unchanged, and its tests and the parity test cover it.
+  - The panel adds up to five small reads to `?id=`.

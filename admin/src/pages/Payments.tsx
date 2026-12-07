@@ -21,6 +21,7 @@ import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { RefundApprovalQueue, RefundApprovalNote } from '@/components/RefundApprovalQueue';
+import { PaymentPanelDetails, type PaymentPanel } from '@/components/PaymentPanelDetails';
 import { refundOutcome } from '@/lib/payoutWords';
 
 // Categories handled by the Giving page — excluded here
@@ -63,7 +64,7 @@ export default function Payments() {
   // the server already leaves donations out, so a church's (mosque's, NGO's)
   // normal payments show. Admin and finance pages are unchanged.
   const showsGivingShops = adminSession?.role === 'support' || adminSession?.role === 'operations';
-  const [customer, setCustomer] = useState<{ id: string; status: 'loading' | 'ready' | 'error'; name?: string | null; email?: string | null; phone?: string | null } | null>(null);
+  const [customer, setCustomer] = useState<{ id: string; status: 'loading' | 'ready' | 'error'; name?: string | null; email?: string | null; phone?: string | null; panel?: PaymentPanel | null } | null>(null);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<Array<{ id: string; payment_id: string; business_id: string; customer_name: string; customer_phone: string; amount: number; currency?: string; reason: string; status: string; created_at: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -123,11 +124,14 @@ export default function Payments() {
         const res = await adminApiGet(`/api/admin/payments?id=${encodeURIComponent(id)}`);
         const body = await res.json().catch(() => null);
         if (!res.ok || !body?.data) throw new Error('customer');
-        if (active) setCustomer({ id, status: 'ready', ...(body.data.customer || {}) });
+        // 5b: the same reply carries the payment panel ("what was paid to who").
+        if (active) setCustomer({ id, status: 'ready', ...(body.data.customer || {}), panel: body.data.panel ?? null });
       } catch { if (active) setCustomer({ id, status: 'error' }); }
     })();
     return () => { active = false; };
-  }, [selected?.id]);
+    // Reloaded when the open payment changes after a refund (refund amount or status), so the
+    // panel's refund and fee lines never show the figures from before.
+  }, [selected?.id, selected?.refund_amount, selected?.status]);
 
   const stepUp = useStepUp();
   const stepUpCallbackRef = useRef<((stepUpId: string) => Promise<void>) | null>(null);
@@ -803,6 +807,11 @@ export default function Payments() {
               <DetailRow label="Customer Name" value={customer.name || '—'} />
               <DetailRow label="Customer Email" value={customer.email || '—'} />
               {adminSession?.role !== 'finance' && <DetailRow label="Customer Phone" value={customer.phone || '—'} />}
+            </>}
+
+            {customer?.id === selected.id && customer.status === 'ready' && customer.panel && <>
+              <div className="my-3 border-t border-gray-100" />
+              <PaymentPanelDetails paymentId={selected.id} panel={customer.panel} currency={selected.currency} />
             </>}
 
             <div className="my-3 border-t border-gray-100" />
