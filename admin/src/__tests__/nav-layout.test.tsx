@@ -1,7 +1,8 @@
 /**
- * Admin redesign step 3, F6 and S8: the rendered AdminLayout with its new top
- * bar (dark mode, Sign out, Open menu), the rail, the area tabs and a main
- * landmark. Only the auth check, Supabase and the idle timer are stubbed.
+ * Rendered AdminLayout (dashboard/menu requirements r5 F1, F5–F7): the top bar
+ * (quick search, dark mode, Sign out, Open menu), the left side menu, no tab
+ * row, and a main landmark. Only the auth check, Supabase and the idle timer
+ * are stubbed.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RouterProvider, createMemoryRouter } from 'react-router';
@@ -32,12 +33,17 @@ describe('F6: the top bar (rendered AdminLayout)', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   });
 
-  it('shows the rail, the area tabs and the page inside a main landmark', async () => {
+  it('shows the left side menu, quick search and the page inside a main landmark, with no tab row (F1, F5, F6)', async () => {
     renderLayout();
     expect(await screen.findByText('Page body')).toBeTruthy();
     expect(screen.getByRole('main')).toContainElement(screen.getByText('Page body'));
-    expect(screen.getByRole('navigation', { name: 'Admin areas' })).toBeTruthy();
-    expect(screen.getByRole('navigation', { name: 'Money pages' })).toBeTruthy();
+    const menu = screen.getByRole('navigation', { name: 'Admin menu' });
+    expect(within(menu).getAllByRole('link')[0]).toHaveTextContent('Dashboard');
+    expect(within(menu).getByRole('button', { name: 'Money' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('navigation', { name: 'Admin areas' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Money pages' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Money pages' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: /search/i })).toBeTruthy();
   });
 
   it('dark mode toggles the theme and remembers it', async () => {
@@ -68,7 +74,9 @@ describe('F6: the top bar (rendered AdminLayout)', () => {
   it('the small-screen menu closes when the page changes', async () => {
     renderLayout();
     fireEvent.click(await screen.findByRole('button', { name: 'Open menu' }));
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Admin pages' })).getByRole('link', { name: 'Bookings' }));
+    const pages = screen.getByRole('navigation', { name: 'Admin pages' });
+    fireEvent.click(within(pages).getByRole('button', { name: 'Sales & bookings' }));
+    fireEvent.click(within(pages).getByRole('link', { name: 'Bookings' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Admin menu' })).toBeNull());
   });
 });

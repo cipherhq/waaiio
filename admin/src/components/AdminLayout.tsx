@@ -7,7 +7,6 @@ import { AdminSidebar } from './AdminSidebar';
 import { IdleTimeout } from './IdleTimeout';
 import { EnvironmentIdentityBar } from './EnvironmentIdentityBar';
 import { AuditFailureNotice } from './AuditFailureNotice';
-import { AreaTabs } from './AreaTabs';
 import { QuickSearch } from './QuickSearch';
 import { LogOut, Moon, Sun } from 'lucide-react';
 
@@ -130,7 +129,6 @@ export function AdminLayout() {
             </div>
           </header>
           <EnvironmentIdentityBar />
-          <AreaTabs />
           <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
             <AuditFailureNotice />
             <Outlet />

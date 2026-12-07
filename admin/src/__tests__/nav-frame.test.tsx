@@ -1,29 +1,29 @@
 /**
- * Admin redesign step 3 (requirements r5 F1–F6, S2, S3, S8): the icon rail,
- * area tabs, small-screen menu and top bar, built from one typed map.
- * - S2: the map holds every page exactly once, in the §5 order, at its
- *   routes.tsx address, with the permission key its RoleGuard uses.
- * - S3: each role sees exactly the pages ADMIN_PERMISSIONS lets it open.
- * - F2/F4/F5 and S8 keyboard behaviour. The top bar (F6) is in nav-layout.test.tsx.
+ * Left side menu (dashboard/menu requirements r5 F1–F10, F48, S1; Owner Q8 A),
+ * built from one typed map.
+ * - S1/B2: the map holds every page exactly once, in the §3.5 groups and order,
+ *   at its routes.tsx address, with the permission key its RoleGuard uses.
+ * - F4: each role sees exactly the pages ADMIN_PERMISSIONS lets it open.
+ * - F2/Q8: groups open and close; the current group opens; choices are kept.
+ * - F3/F7 links, current page, small-screen dialog. The layout is in nav-layout.test.tsx.
  */
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReactElement } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const s = vi.hoisted(() => ({ role: 'admin' as string }));
 vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => ({ userId: 'u', email: 'e', role: s.role }) }));
 
 import { AdminSidebar } from '@/components/AdminSidebar';
-import { AreaTabs, VISIBLE_TABS_LG, VISIBLE_TABS_XL } from '@/components/AreaTabs';
-import { NAV_AREAS, canSeeTab, visibleAreas } from '@/lib/navMap';
+import { DASHBOARD_TAB, MENU_GROUPS_STORAGE_KEY, NAV_AREAS, canSeeTab, visibleAreas } from '@/lib/navMap';
 import { ADMIN_PERMISSIONS } from '@/lib/permissions';
 import type { AdminRole } from '@/lib/adminAuth';
 
 const ROLES: AdminRole[] = ['admin', 'support', 'finance', 'operations'];
-const allTabs = NAV_AREAS.flatMap(a => a.tabs);
+const allTabs = [DASHBOARD_TAB, ...NAV_AREAS.flatMap(a => a.tabs)];
 
 /** Every page route in routes.tsx with the key its RoleGuard uses (null when unguarded). */
 function routeGuards(): { guards: Map<string, string | null>; pathLines: number } {
@@ -38,28 +38,42 @@ function routeGuards(): { guards: Map<string, string | null>; pathLines: number 
   return { guards, pathLines };
 }
 
-/** Requirements r5 §5: every area's pages in order (the first one is what the area opens). */
+/** Requirements r5 §3.5: every group's pages, in order. */
 const EXPECTED: Record<string, string[]> = {
-  Home: ['Dashboard', 'Alerts', 'Reports', 'Engagement'],
-  Shops: ['Accounts', 'Onboard Customer', 'WhatsApp Setup Assistance', 'Channel Changes', 'Verification', 'WhatsApp Channels', 'Category Templates', 'Demo Requests', 'Resellers'],
-  People: ['Customers', 'Users', 'Support', 'Chat History', 'Sign-in help'],
+  Shops: ['Accounts', 'Onboard Customer', 'WhatsApp Setup Assistance', 'Channel Changes', 'Verification', 'WhatsApp Channels', 'Category Templates', 'Demo Requests'],
+  People: ['Customers', 'Users', 'Support', 'Chat History', 'Reports', 'Sign-in help'],
   'Sales & bookings': ['Bookings', 'Orders', 'Class Sessions', 'Tickets', 'Events', 'Queue Mgmt', 'Surveys', 'Giving', 'Instant Win'],
-  Money: ['Payments', 'Bank Transfers', 'Payouts', 'Finance', 'Subscriptions', 'Recurring', 'Fee Invoices', 'Reseller Financials', 'Reseller Payouts', 'Messaging Credits', 'Conversation Usage'],
-  'Messages & bot': ['Bot Management', 'Bot Dropoffs', 'Bot Keywords', 'WA Templates', 'Notifications', 'Broadcasts', 'LLM Logs', 'AI Setup Log', 'AI Usage', 'AI Marketplace'],
+  Money: ['Payments', 'Bank Transfers', 'Payouts', 'Finance', 'Subscriptions', 'Recurring', 'Fee Invoices', 'Messaging Credits', 'Conversation Usage'],
+  'Messages & bot': ['Bot Management', 'Bot Dropoffs', 'Bot Keywords', 'Engagement', 'WA Templates', 'Notifications', 'Broadcasts', 'LLM Logs', 'AI Setup Log', 'AI Usage', 'AI Marketplace'],
   Marketing: ['Campaigns', 'Platform Campaigns', 'Launch Subscribers', 'Site Announcement', 'Content Management'],
-  'Safety & system': ['Platform Settings', 'Permissions', 'Admin Team', 'Audit Log', 'Impersonation', 'Impersonation Audit', 'System Health', 'Countries', 'My Passkeys'],
+  Resellers: ['Resellers', 'Reseller Financials', 'Reseller Payouts'],
+  'Safety & system': ['Alerts', 'Platform Settings', 'Permissions', 'Admin Team', 'Audit Log', 'Impersonation', 'Impersonation Audit', 'System Health', 'Countries', 'My Passkeys'],
 };
+
+/** §3.5 "What each role sees" (Dashboard included). */
+const ROLE_PAGE_COUNT: Record<AdminRole, number> = { admin: 62, operations: 23, support: 14, finance: 12 };
 
 function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
 function renderAt(path: string, ui: ReactElement) {
   return render(<MemoryRouter initialEntries={[path]}>{ui}<Where /></MemoryRouter>);
 }
 const where = () => screen.getByTestId('where').textContent;
-afterEach(() => { cleanup(); s.role = 'admin'; vi.unstubAllGlobals(); });
+const desktop = () => screen.getByRole('navigation', { name: 'Admin menu' });
+const groupButton = (name: string, scope: HTMLElement = desktop()) => within(scope).getByRole('button', { name });
+const openAll = (scope: HTMLElement = desktop()) => {
+  for (const b of within(scope).getAllByRole('button')) if (b.getAttribute('aria-expanded') === 'false') fireEvent.click(b);
+};
+const links = (scope: HTMLElement = desktop()) => within(scope).getAllByRole('link').map(l => l.textContent);
 
-describe('S2: one typed map, in step with routes.tsx and §5', () => {
-  it('holds the 62 pages of §5, in order, in 8 areas', () => {
+beforeEach(() => { localStorage.clear(); });
+afterEach(() => { cleanup(); s.role = 'admin'; });
+
+describe('S1/B2: one typed map, in step with routes.tsx and §3.5', () => {
+  it('holds Dashboard plus the 62 pages in 8 groups, in the Owner\'s order', () => {
+    expect(DASHBOARD_TAB).toMatchObject({ label: 'Dashboard', path: '/dashboard', permissionKey: null });
     expect(Object.fromEntries(NAV_AREAS.map(a => [a.label, a.tabs.map(t => t.label)]))).toEqual(EXPECTED);
+    expect(NAV_AREAS.map(a => a.label)).toEqual(['Shops', 'People', 'Sales & bookings', 'Money', 'Messages & bot', 'Marketing', 'Resellers', 'Safety & system']);
+    expect(allTabs).toHaveLength(62);
     expect(new Set(allTabs.map(t => t.path)).size).toBe(62);
   });
 
@@ -70,135 +84,129 @@ describe('S2: one typed map, in step with routes.tsx and §5', () => {
     expect([...guards.keys()].sort()).toEqual(allTabs.map(t => t.path).sort());
   });
 
-  it("each tab's permission key is the key its page's RoleGuard uses (Dashboard has none)", () => {
+  it("each page's permission key is the key its RoleGuard uses (Dashboard has none)", () => {
     const { guards } = routeGuards();
     for (const tab of allTabs) expect([tab.path, tab.permissionKey]).toEqual([tab.path, guards.get(tab.path)]);
     for (const tab of allTabs) if (tab.permissionKey) expect(ADMIN_PERMISSIONS[tab.permissionKey], tab.path).toBeDefined();
   });
 });
 
-describe('S3: each role sees exactly what it can open', () => {
-  for (const role of ROLES) it(`${role}: the rail shows only areas with a page this role can open`, () => {
+describe('F4: each role sees exactly what it can open', () => {
+  for (const role of ROLES) it(`${role}: the menu lists exactly the pages ADMIN_PERMISSIONS allows (${ROLE_PAGE_COUNT[role]} with Dashboard)`, () => {
     s.role = role;
     renderAt('/dashboard', <AdminSidebar />);
-    const rail = screen.getByRole('navigation', { name: 'Admin areas' });
-    const shown = within(rail).getAllByRole('link').map(l => l.textContent);
-    expect(shown).toEqual(visibleAreas(role).map(a => a.label));
-    for (const area of NAV_AREAS) expect(shown.includes(area.label), `${role} / ${area.label}`).toBe(area.tabs.some(t => canSeeTab(t, role)));
-  });
-
-  for (const role of ROLES) it(`${role}: the menu lists exactly the pages ADMIN_PERMISSIONS allows`, () => {
-    s.role = role;
-    renderAt('/dashboard', <AdminSidebar mobileOpen onClose={() => {}} />);
-    const pages = within(screen.getByRole('navigation', { name: 'Admin pages' })).getAllByRole('link').map(l => l.textContent);
+    openAll();
+    const shown = links();
     const expected = allTabs.filter(t => t.permissionKey === null || (ADMIN_PERMISSIONS[t.permissionKey] ?? []).includes(role)).map(t => t.label);
-    expect(pages.sort()).toEqual(expected.sort());
+    expect([...shown].sort()).toEqual([...expected].sort());
+    expect(shown).toHaveLength(ROLE_PAGE_COUNT[role]);
   });
 
-  it('finance: no Shops or People; Sales & bookings holds only Giving', () => {
+  for (const role of ROLES) it(`${role}: only groups with a page this role can open are shown`, () => {
+    s.role = role;
+    renderAt('/dashboard', <AdminSidebar />);
+    const groups = within(desktop()).getAllByRole('button').map(b => b.textContent);
+    expect(groups).toEqual(visibleAreas(role).map(a => a.label));
+    for (const area of NAV_AREAS) expect(groups.includes(area.label), `${role} / ${area.label}`).toBe(area.tabs.some(t => canSeeTab(t, role)));
+  });
+
+  it('finance: Sales & bookings, Money, Resellers and Safety & system only', () => {
     s.role = 'finance';
     renderAt('/dashboard', <AdminSidebar />);
-    const rail = screen.getByRole('navigation', { name: 'Admin areas' });
-    for (const hidden of ['Shops', 'People']) expect(within(rail).queryByRole('link', { name: new RegExp(hidden) })).toBeNull();
+    expect(within(desktop()).getAllByRole('button').map(b => b.textContent)).toEqual(['Sales & bookings', 'Money', 'Resellers', 'Safety & system']);
     expect(visibleAreas('finance').find(a => a.key === 'sales')!.tabs.map(t => t.label)).toEqual(['Giving']);
   });
 });
 
-describe('F2: each area is a link to its first page this role can see, at its existing address', () => {
-  it('admin: Money links to Payments, and following it navigates', () => {
+describe('F1/F3: Dashboard pinned at the top; links go to the existing addresses', () => {
+  it('Dashboard is the first link, outside any group, and marked on /dashboard', () => {
     renderAt('/dashboard', <AdminSidebar />);
-    const money = screen.getByRole('link', { name: /Money/ });
-    expect(money).toHaveAttribute('href', '/payments');
-    fireEvent.click(money);
-    expect(where()).toBe('/payments');
+    const first = within(desktop()).getAllByRole('link')[0];
+    expect(first).toHaveTextContent('Dashboard');
+    expect(first).toHaveAttribute('href', '/dashboard');
+    expect(first).toHaveAttribute('aria-current', 'page');
+    expect(first.closest('section')).toBeNull();
   });
-  it('support: Money opens on Payments now that Payments is open to support (F28, step 6)', () => {
-    s.role = 'support';
-    renderAt('/dashboard', <AdminSidebar />);
-    expect(screen.getByRole('link', { name: /Money/ })).toHaveAttribute('href', '/payments');
-  });
-  it('operations: People links to Customers', () => {
-    s.role = 'operations';
-    renderAt('/dashboard', <AdminSidebar />);
-    expect(screen.getByRole('link', { name: /People/ })).toHaveAttribute('href', '/customers');
-  });
-  it('the current area is marked in the rail', () => {
+
+  it('the current page is marked, its group is open, and the other groups start closed', () => {
     renderAt('/payouts', <AdminSidebar />);
-    expect(screen.getByRole('link', { name: /Money/ })).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('link', { name: /Home/ })).not.toHaveAttribute('aria-current');
+    expect(groupButton('Money')).toHaveAttribute('aria-expanded', 'true');
+    expect(within(desktop()).getByRole('link', { name: 'Payouts' })).toHaveAttribute('aria-current', 'page');
+    expect(within(desktop()).getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
+    expect(groupButton('Marketing')).toHaveAttribute('aria-expanded', 'false');
+    expect(within(desktop()).queryByRole('link', { name: 'Campaigns' })).toBeNull();
+  });
+
+  it("a page's own sub-path marks that page", () => {
+    renderAt('/payments/abc', <AdminSidebar />);
+    expect(within(desktop()).getByRole('link', { name: 'Payments' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('page links go to the page at its existing address, and following one navigates', () => {
+    renderAt('/dashboard', <AdminSidebar />);
+    fireEvent.click(groupButton('Resellers'));
+    const link = within(desktop()).getByRole('link', { name: 'Reseller Payouts' });
+    expect(link).toHaveAttribute('href', '/reseller-payouts');
+    fireEvent.click(link);
+    expect(where()).toBe('/reseller-payouts');
+  });
+
+  it('moved pages keep their addresses: Alerts, Reports, Engagement and the reseller pages', () => {
+    renderAt('/dashboard', <AdminSidebar />);
+    openAll();
+    for (const [label, path] of [['Alerts', '/alerts'], ['Reports', '/reports'], ['Engagement', '/engagement'], ['Resellers', '/resellers'], ['Reseller Financials', '/reseller-financials']]) {
+      expect(within(desktop()).getByRole('link', { name: label }), label).toHaveAttribute('href', path);
+    }
   });
 });
 
-describe('F4/F5: area tabs', () => {
-  const tabsRow = (name = 'Money pages') => within(screen.getByRole('navigation', { name })).getAllByRole('link').map(l => l.textContent);
-
-  it(`shows ${VISIBLE_TABS_LG} tab links on narrower large screens; the rest are under More`, () => {
-    renderAt('/payments', <AreaTabs />);
-    expect(tabsRow()).toEqual(EXPECTED.Money.slice(0, VISIBLE_TABS_LG));
-    const more = screen.getByRole('button', { name: /More/ });
-    expect(more).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(more);
-    expect(more).toHaveAttribute('aria-expanded', 'true');
-    const list = document.getElementById(more.getAttribute('aria-controls')!)!;
-    expect(within(list).getAllByRole('link').map(l => l.textContent)).toEqual(EXPECTED.Money.slice(VISIBLE_TABS_LG));
+describe('F2 / Owner Q8 A: groups open and close, and the choice is kept on this computer', () => {
+  it('a group heading is a button that opens and closes its list (aria-expanded, aria-controls)', () => {
+    renderAt('/dashboard', <AdminSidebar />);
+    const shops = groupButton('Shops');
+    expect(shops).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(shops);
+    expect(shops).toHaveAttribute('aria-expanded', 'true');
+    const list = document.getElementById(shops.getAttribute('aria-controls')!)!;
+    expect(within(list).getAllByRole('link').map(l => l.textContent)).toEqual(EXPECTED.Shops);
+    fireEvent.click(shops);
+    expect(shops).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('menu-shops')).toBeNull();
   });
 
-  it(`shows ${VISIBLE_TABS_XL} on wide screens`, () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('1280'), addEventListener() {}, removeEventListener() {} }));
-    renderAt('/payments', <AreaTabs />);
-    expect(tabsRow()).toEqual(EXPECTED.Money.slice(0, VISIBLE_TABS_XL));
+  it('open and closed groups are remembered and restored', () => {
+    renderAt('/dashboard', <AdminSidebar />);
+    fireEvent.click(groupButton('Marketing'));
+    expect(JSON.parse(localStorage.getItem(MENU_GROUPS_STORAGE_KEY)!)).toMatchObject({ marketing: true });
+    cleanup();
+    renderAt('/dashboard', <AdminSidebar />);
+    expect(groupButton('Marketing')).toHaveAttribute('aria-expanded', 'true');
+    expect(groupButton('Shops')).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('the current page stays in the row even when it would be under More, and is marked', () => {
-    renderAt('/conversation-usage', <AreaTabs />);
-    const nav = screen.getByRole('navigation', { name: 'Money pages' });
-    expect(within(nav).getByRole('link', { name: 'Conversation Usage' })).toHaveAttribute('aria-current', 'page');
+  it('arriving on a page opens its group even if it was closed last time; other choices stay', () => {
+    localStorage.setItem(MENU_GROUPS_STORAGE_KEY, JSON.stringify({ money: false, marketing: true }));
+    renderAt('/payouts', <AdminSidebar />);
+    expect(groupButton('Money')).toHaveAttribute('aria-expanded', 'true');
+    expect(groupButton('Marketing')).toHaveAttribute('aria-expanded', 'true');
+    expect(JSON.parse(localStorage.getItem(MENU_GROUPS_STORAGE_KEY)!)).toMatchObject({ money: true, marketing: true });
   });
 
-  it('tab and More links go to the page at its existing address', () => {
-    renderAt('/payments', <AreaTabs />);
-    const nav = screen.getByRole('navigation', { name: 'Money pages' });
-    expect(within(nav).getByRole('link', { name: 'Payouts' })).toHaveAttribute('href', '/payouts');
-    fireEvent.click(within(nav).getByRole('link', { name: 'Payouts' }));
-    expect(where()).toBe('/payouts');
-    fireEvent.click(screen.getByRole('button', { name: /More/ }));
-    fireEvent.click(screen.getByRole('link', { name: 'Conversation Usage' }));
-    expect(where()).toBe('/conversation-usage');
+  it('a broken saved value is ignored and the menu still works', () => {
+    localStorage.setItem(MENU_GROUPS_STORAGE_KEY, '{not json');
+    renderAt('/dashboard', <AdminSidebar />);
+    expect(groupButton('Shops')).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('More closes with Escape and hands focus back to its button', () => {
-    renderAt('/payments', <AreaTabs />);
-    const more = screen.getByRole('button', { name: /More/ });
-    fireEvent.click(more);
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(more).toHaveAttribute('aria-expanded', 'false');
-    expect(document.activeElement).toBe(more);
-  });
-
-  it('small screens: a drop-down of the area pages that navigates', () => {
-    renderAt('/payments', <AreaTabs />);
-    const select = screen.getByRole('combobox', { name: 'Money pages' }) as HTMLSelectElement;
-    expect(select.value).toBe('/payments');
-    fireEvent.change(select, { target: { value: '/finance' } });
-    expect(where()).toBe('/finance');
-  });
-
-  it('only shows tabs the role can open (finance: no Messaging Credits)', () => {
-    s.role = 'finance';
-    renderAt('/payments', <AreaTabs />);
-    const options = [...(screen.getByRole('combobox', { name: 'Money pages' }) as HTMLSelectElement).options].map(o => o.textContent);
-    expect(options).not.toContain('Messaging Credits');
-    expect(options).toContain('Payouts');
-  });
-
-  it('a page a role cannot see shows no tabs (the page guard still decides access)', () => {
-    s.role = 'support';
-    const { container } = renderAt('/payouts', <AreaTabs />);
-    expect(container.querySelector('nav')).toBeNull();
+  it('keyboard: each heading is a native button, so Enter and Space open and close it', () => {
+    renderAt('/dashboard', <AdminSidebar />);
+    const people = groupButton('People');
+    expect(people.tagName).toBe('BUTTON');
+    expect(people).toHaveAttribute('type', 'button');
   });
 });
 
-describe('F5/S8: the small-screen menu', () => {
+describe('F7: the small-screen menu', () => {
   it('is a dialog that takes focus and closes on Escape', () => {
     const onClose = vi.fn();
     renderAt('/dashboard', <AdminSidebar mobileOpen onClose={onClose} />);
@@ -207,13 +215,21 @@ describe('F5/S8: the small-screen menu', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
-  it('lists areas with their pages; picking one navigates and closes the menu', () => {
+
+  it('holds the same Dashboard link and groups; picking a page navigates and closes the menu', () => {
     const onClose = vi.fn();
     renderAt('/dashboard', <AdminSidebar mobileOpen onClose={onClose} />);
     const menu = screen.getByRole('navigation', { name: 'Admin pages' });
-    expect(within(menu).getByRole('heading', { name: /Sales & bookings/ })).toBeTruthy();
+    expect(within(menu).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard');
+    fireEvent.click(groupButton('Sales & bookings', menu));
     fireEvent.click(within(menu).getByRole('link', { name: 'Bookings' }));
     expect(where()).toBe('/bookings');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('element ids stay unique with both menus in the page', () => {
+    renderAt('/payouts', <AdminSidebar mobileOpen onClose={() => {}} />);
+    const ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
