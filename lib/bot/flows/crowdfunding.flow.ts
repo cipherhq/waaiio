@@ -565,7 +565,8 @@ const donationPaymentStep: FlowStepConfig = {
     sd.payment_reference = result.reference;
 
     if (bankAccount) {
-      // Dual-option: online + bank transfer
+      // Dual-option: online + bank transfer. The transfer names the online
+      // checkout so it closes once that is paid (Owner 2026-12-06, M589).
       const transferRef = await createPendingTransfer(ctx.supabase, {
         businessId: ctx.business!.id,
         entityId: { campaign_id: sd.campaign_id as string },
@@ -574,6 +575,7 @@ const donationPaymentStep: FlowStepConfig = {
         amount,
         countryCode: country,
         transferExpiryHours: ps.transfer_expiry_hours,
+        metadata: { online_payment_reference: result.reference },
       });
       if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
       sd.bank_transfer_reference = transferRef;

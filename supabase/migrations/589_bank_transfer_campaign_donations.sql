@@ -4,7 +4,9 @@
 -- campaign_donations row, and never moved the campaign total. This re-declares
 -- confirm_nonorder_transfer_atomic (last declared by M532) with two additions,
 -- everything else byte-identical:
---   1. step 4: the campaign must belong to the confirming business;
+--   1. step 4: the campaign must belong to the confirming business, and a
+--      transfer offered beside an online checkout whose online payment already
+--      succeeded is closed ('cancelled', reason 'paid_online') and refused;
 --   2. step 8: the donation row is created with
 --      ensure_campaign_donation_intent_for_payment (M400) and applied once with
 --      apply_campaign_donation (M310), inside the same transaction. Any failure
@@ -89,6 +91,17 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM campaigns WHERE id = v_transfer.campaign_id
         AND business_id = p_business_id) THEN
       RETURN '{"confirmed":false,"reason":"campaign_mismatch"}'::jsonb;
+    END IF;
+    -- M589: a transfer offered beside an online checkout closes once that online
+    -- payment succeeds (Owner 2026-12-06), so the donation is never counted twice.
+    IF v_transfer.metadata ? 'online_payment_reference' AND EXISTS (
+        SELECT 1 FROM payments
+        WHERE gateway_reference = v_transfer.metadata->>'online_payment_reference'
+          AND business_id = p_business_id AND campaign_id = v_transfer.campaign_id
+          AND status = 'success') THEN
+      UPDATE pending_transfers SET status = 'cancelled', rejected_reason = 'paid_online', updated_at = v_now
+      WHERE id = p_transfer_id AND status = 'pending';
+      RETURN '{"confirmed":false,"reason":"paid_online"}'::jsonb;
     END IF;
   END IF;
 
@@ -234,7 +247,8 @@ BEGIN
   END IF;
   IF position('ensure_campaign_donation_intent_for_payment' IN def) = 0
      OR position('apply_campaign_donation' IN def) = 0
-     OR position('campaign_mismatch' IN def) = 0 THEN
+     OR position('campaign_mismatch' IN def) = 0
+     OR position('paid_online' IN def) = 0 THEN
     RAISE EXCEPTION 'M589 campaign donation handling missing';
   END IF;
   RAISE NOTICE 'M589: bank-transfer campaign donations recorded and applied';

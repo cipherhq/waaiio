@@ -108,6 +108,8 @@ export async function createPendingTransfer(
     amount: number;
     countryCode: CountryCode;
     transferExpiryHours: number;
+    /** Stored on the transfer, e.g. the online checkout offered beside it. */
+    metadata?: Record<string, unknown>;
   },
 ): Promise<string | null> {
   const transferRef = 'WA-' + randomBytes(3).toString('hex').toUpperCase().slice(0, 4);
@@ -122,6 +124,7 @@ export async function createPendingTransfer(
     reference_code: transferRef,
     status: 'pending',
     expires_at: new Date(Date.now() + params.transferExpiryHours * 60 * 60 * 1000).toISOString(),
+    ...(params.metadata && { metadata: params.metadata }),
   });
 
   if (error) {

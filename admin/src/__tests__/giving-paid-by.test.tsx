@@ -23,6 +23,7 @@ beforeEach(() => {
     { ...base, id: 'd1', giver_name: 'Transfer Donor', payment_method: 'bank_transfer', gateway: 'direct' },
     { ...base, id: 'd2', giver_name: 'Online Donor', payment_method: null, gateway: 'paystack' },
     { ...base, id: 'd3', giver_name: 'Unlinked Donor', payment_method: null, gateway: null, status: 'pending' },
+    { ...base, id: 'd4', giver_name: 'Paystack Transfer Donor', payment_method: 'bank_transfer', gateway: 'paystack' },
   ];
 });
 afterEach(cleanup);
@@ -35,8 +36,9 @@ it('lists "Paid by" for every donation and exports it', async () => {
   expect(label('Transfer Donor').getByText('Bank transfer')).toBeInTheDocument();
   expect(label('Online Donor').getByText('Online payment')).toBeInTheDocument();
   expect(label('Unlinked Donor').getByText('—')).toBeInTheDocument();
+  expect(label('Paystack Transfer Donor').getByText('Online payment')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
   const byGiver = Object.fromEntries(mocks.csv[0].rows.map(r => [r.giver, r.paid_by]));
-  expect(byGiver).toEqual({ 'Transfer Donor': 'Bank transfer', 'Online Donor': 'Online payment', 'Unlinked Donor': '—' });
+  expect(byGiver).toEqual({ 'Transfer Donor': 'Bank transfer', 'Online Donor': 'Online payment', 'Unlinked Donor': '—', 'Paystack Transfer Donor': 'Online payment' });
 });

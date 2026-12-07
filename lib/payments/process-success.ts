@@ -995,4 +995,21 @@ export async function processCampaignDonation(
     });
     throw new Error(`Campaign donation not applied: ${result.reason || 'semantic_failure'}`);
   }
+
+  // Owner 2026-12-06: a bank transfer offered beside this online checkout closes
+  // once the online payment succeeds. Best effort: if this write fails,
+  // confirm_nonorder_transfer_atomic (M589) still refuses the linked transfer.
+  try {
+    const { data: paid } = await supabase.from('payments')
+      .select('gateway_reference, business_id').eq('id', paymentId).maybeSingle();
+    if (paid?.gateway_reference && paid.business_id) {
+      const { error: closeError } = await supabase.from('pending_transfers')
+        .update({ status: 'cancelled', rejected_reason: 'paid_online', updated_at: new Date().toISOString() })
+        .eq('business_id', paid.business_id).eq('campaign_id', campaignId).eq('status', 'pending')
+        .eq('metadata->>online_payment_reference', paid.gateway_reference);
+      if (closeError) logger.warn('[CAMPAIGN-DONATION] Linked bank transfer not closed; confirm still refuses it', { campaignId, paymentId });
+    }
+  } catch (closeErr) {
+    logger.warn('[CAMPAIGN-DONATION] Linked bank transfer close threw; confirm still refuses it', { campaignId, paymentId, ...safeLogErrorContext(closeErr) });
+  }
 }

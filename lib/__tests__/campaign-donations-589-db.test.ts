@@ -16,7 +16,8 @@
  *   replay refused with no double count; another shop's campaign refused with
  *   nothing written; a failure while recording rolls the confirmation back;
  *   the 0% bank-transfer fee row is unchanged; non-campaign transfers write no
- *   donation.
+ *   donation; a transfer offered beside an online checkout is closed and refused
+ *   once that online payment succeeds (no double count).
  * - Bot fee-policy v1 payment row: with the donation intent created before
  *   dispatch (what initializePayment now does) the paid donation applies once;
  *   without it, apply_campaign_donation reports donation_not_found (the defect);
@@ -66,12 +67,13 @@ function campaign(business = BIZ): string {
   sql(`INSERT INTO campaigns (id, business_id, title) VALUES ('${id}', '${business}', 'M589 campaign')`);
   return id;
 }
-function transfer(opts: { campaignId?: string | null; business?: string; amountMinor?: number; phone?: string; name?: string } = {}): string {
+function transfer(opts: { campaignId?: string | null; business?: string; amountMinor?: number; phone?: string; name?: string; onlineRef?: string } = {}): string {
   const id = randomUUID();
   const ref = `TRF-${id.slice(0, 8)}`;
-  sql(`INSERT INTO pending_transfers (id, business_id, campaign_id, customer_phone, customer_name, expected_amount, currency, reference_code, expires_at, status)
+  sql(`INSERT INTO pending_transfers (id, business_id, campaign_id, customer_phone, customer_name, expected_amount, currency, reference_code, expires_at, status, metadata)
        VALUES ('${id}', '${opts.business ?? BIZ}', ${opts.campaignId ? `'${opts.campaignId}'` : 'NULL'},
-               '${opts.phone ?? '2348012345678'}', '${opts.name ?? 'Ada Donor'}', ${opts.amountMinor ?? 500000}, 'NGN', '${ref}', now() + interval '1 day', 'pending')`);
+               '${opts.phone ?? '2348012345678'}', '${opts.name ?? 'Ada Donor'}', ${opts.amountMinor ?? 500000}, 'NGN', '${ref}', now() + interval '1 day', 'pending',
+               ${opts.onlineRef ? `jsonb_build_object('online_payment_reference', '${opts.onlineRef}')` : `'{}'::jsonb`})`);
   return id;
 }
 const confirm = (transferId: string, approve = true, business = BIZ) =>
@@ -141,7 +143,7 @@ describe('M589 catalog', () => {
     const current = sql(`SELECT pg_get_functiondef('${SIG}'::regprocedure)`);
     const removeAdded = current
       .replace(/\n  v_donor_phone text;\n  v_intent jsonb;\n  v_apply jsonb;/, '')
-      .replace(/\n  ELSIF v_entity_type = 'campaign' THEN\n[\s\S]*?campaign_mismatch[\s\S]*?\n    END IF;/, '')
+      .replace(/\n  ELSIF v_entity_type = 'campaign' THEN\n[\s\S]*?"reason":"paid_online"[\s\S]*?\n    END IF;/, '')
       .replace(/  -- M589: a merchant-confirmed[\s\S]*?  -- standalone: no entity update needed\n/, '  -- campaign/standalone: no entity update needed\n');
     // pg_get_functiondef ends at `$function$`; the migration statement adds the `;`.
     expect(removeAdded.trim()).toBe(m532Definition().trim().replace(/;$/, ''));
@@ -261,6 +263,43 @@ describe('bot fee-policy v1 campaign payment', () => {
     paid(p);
     expect(apply(c, p)).toEqual({ applied: false, reason: 'business_mismatch' });
     expect(totals(c)).toEqual({ raised: 0, donors: 0 });
+  });
+});
+
+const gatewayRef = (paymentId: string) => sql(`SELECT gateway_reference FROM payments WHERE id='${paymentId}'`);
+
+describe('bank transfer offered beside an online checkout (Owner 2026-12-06: close the transfer option)', () => {
+  it('once the online payment succeeds, the transfer is closed and refused, and the total moves once', () => {
+    const c = campaign();
+    const p = v1Payment(c);
+    sql(`SELECT ensure_campaign_donation_intent_for_payment('${p}', '+2348012345678', 'Ada Donor', 'DON-DUAL')`);
+    const t = transfer({ campaignId: c, onlineRef: gatewayRef(p) });
+    paid(p);
+    expect(apply(c, p)).toMatchObject({ applied: true });
+    expect(confirm(t)).toEqual({ confirmed: false, reason: 'paid_online' });
+    expect(json(`SELECT json_build_object('status', status, 'reason', rejected_reason) FROM pending_transfers WHERE id='${t}'`))
+      .toEqual({ status: 'cancelled', reason: 'paid_online' });
+    expect(confirm(t)).toEqual({ confirmed: false, reason: 'status_cancelled' });
+    expect(sql(`SELECT count(*) FROM payments WHERE campaign_id='${c}' AND gateway='direct'`)).toBe('0');
+    expect(donations(c)).toEqual([expect.objectContaining({ payment_id: p, status: 'success' })]);
+    expect(totals(c)).toEqual({ raised: 5000, donors: 1 });
+  });
+
+  it('while the online checkout is unpaid, the donor may still pay by transfer, counted once', () => {
+    const c = campaign();
+    const p = v1Payment(c);
+    const t = transfer({ campaignId: c, onlineRef: gatewayRef(p) });
+    expect(confirm(t)).toMatchObject({ confirmed: true });
+    expect(totals(c)).toEqual({ raised: 5000, donors: 1 });
+  });
+
+  it("another shop's successful payment with the same reference never closes this shop's transfer", () => {
+    const c = campaign();
+    const foreign = v1Payment(campaign(OTHER_BIZ), OTHER_BIZ);
+    paid(foreign);
+    const t = transfer({ campaignId: c, onlineRef: gatewayRef(foreign) });
+    expect(confirm(t)).toMatchObject({ confirmed: true });
+    expect(totals(c)).toEqual({ raised: 5000, donors: 1 });
   });
 });
 

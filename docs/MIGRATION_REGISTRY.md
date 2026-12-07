@@ -630,3 +630,11 @@ Reserved by the coordinator 2026-12-03 for the refund fix PR 7a; checked on 2026
 | 588 | refund_request_decide_step_up | claude/refund-request-decide | Reserved; not applied |
 
 Reserved by the coordinator 2026-12-05 (582–584 held by other lanes; 585–587 used); checked on 2026-12-05 against main through M587 (1861f860d), every remote branch and open PR (no 588 file). Adds `'refund_request_decide'` to `admin_step_up_authorizations_action_type_check`, re-declared as M572's full list plus the new action (M572 is the last earlier definition, checked across all migrations), with a verify block. No table, column, function, grant or RLS change. Real-PostgreSQL proof: `lib/__tests__/refund-request-decide-588.pg.test.ts`.
+
+### Reservation — campaign donations from all payment paths
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 589 | bank_transfer_campaign_donations | claude/record-donations-all-paths | Reserved; not applied |
+
+Reserved by the coordinator 2026-12-06; checked on 2026-12-06 against main through M588 (98a5c5e7a), every remote branch and open PR (no 589 file). Re-declares `public.confirm_nonorder_transfer_atomic(uuid,uuid,uuid,boolean)` from its exact M532 definition (drift guard on the `pg_get_functiondef` md5). Two additions, everything else byte-identical. (1) Campaign transfers: the campaign must belong to the confirming business (`campaign_mismatch`), and a transfer whose `metadata.online_payment_reference` names a successful payment of the same business and campaign is set `cancelled` (`rejected_reason` `paid_online`) and refused (Owner 2026-12-06, "Close the transfer option"). (2) A confirmed campaign transfer creates its `campaign_donations` row with `ensure_campaign_donation_intent_for_payment` (M400) and applies it once with `apply_campaign_donation` (M310) in the same transaction, whether or not fulfilment is approved (Owner 2026-12-06); any failure rolls the confirmation back. SECURITY DEFINER, `search_path=public` and EXECUTE for service_role only are unchanged and verified. The 0% bank-transfer fee row and the booking, reservation and invoice branches are unchanged. Catalog delta: `supabase/catalog-deltas/589_bank_transfer_campaign_donations.json` (one function modified). Real-PostgreSQL proof: `lib/__tests__/campaign-donations-589-db.test.ts`.
