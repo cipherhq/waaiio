@@ -75,7 +75,8 @@ describe('M592 catalog (S7, S17)', () => {
   });
 
   it('reads only: no write and no dynamic SQL in the body; works in a read-only transaction', async () => {
-    const src = String((await fn(BODY)).prosrc);
+    // The code only: `--` comments are prose (e.g. "from the start"), not SQL.
+    const src = String((await fn(BODY)).prosrc).replace(/--[^\n]*/g, '');
     expect(src).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE|EXECUTE|format\s*\()/i);
     // Every table is schema-qualified.
     expect(src.match(/\bFROM\s+(?!public\.|pg_catalog\.|lines\b|totals\b|buckets\b|shops\b|ranked\b)\w+/gi)).toBeNull();
