@@ -21,8 +21,9 @@
   - **CI:** the admin field-list check now also covers the panel's four column lists (count 20 → 24).
 - **Codex review of a2fb258b6 (two P2s, fixed):**
   - A pending or failed payment shows its approved status words ("Waiting for payment" or "Failed", the same as the payment status tag) instead of a "Received" amount. "Shop gets" then shows "—".
-- **Owner, 2026-12-06:** approved the three new panel phrases: "No payout yet", "Can't be worked out: shop or currency not known" and "Couldn't load the shop balance."
   - The panel reloads when the open payment's refund amount or status changes, for example after an admin refund, so it never shows the figures from before the refund.
+  - After a reload, admin and finance fetch "owed now" again (a refund changes it).
+- **Owner, 2026-12-06:** approved the three new panel phrases: "No payout yet", "Can't be worked out: shop or currency not known" and "Couldn't load the shop balance."
 - **Known limits (recorded, not fixed):**
   - A zero fee outside the old-rounding rule can still be an old trial waiver.
   - A provider fee of 0 on merchant-connected routes means "not recorded".
