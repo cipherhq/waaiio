@@ -18,7 +18,7 @@
      }
     ],
     "arguments": "p_transfer_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean",
-    "body_sha256": "99d55cba9cd8994be01e33438a474c2181e638c5153a44cc320e3aafe5b13460",
+    "body_sha256": "9313bd165629c6883a837779cc5933c12fb105d91ef7feb41de5e2a9afbd62e9",
     "config": [
      "search_path=public"
     ],
@@ -32,13 +32,13 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "54bfe7d409a23f9477a349307f47d11c19574767c1cc32d2f5d44dd99d52c621",
+   "after_sha256": "7d5b195ec0789ac86386e4129c9bdbd966058d91019ad1ffbfe91c76119dec06",
    "identity": "function:public.confirm_nonorder_transfer_atomic(p_transfer_id uuid, p_business_id uuid, p_confirmed_by uuid, p_approve_fulfillment boolean)",
    "operation": "modify"
   }
  ],
  "migration": "589_bank_transfer_campaign_donations.sql",
- "migration_sha256": "8796ae150c5d7eecce1faa5c471438e7ace22449f26cac193ce1efd9a031cde4",
+ "migration_sha256": "e4ac82ce83514bd1474951e111e345c34116d3769410594aba6e3d2e6c85a133",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
