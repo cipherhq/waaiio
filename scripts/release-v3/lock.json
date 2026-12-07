@@ -68,6 +68,13 @@
     "migration": "566_recurring_record_service_role_writes",
     "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
     "reason": "M566 revokes writes and keeps SELECT on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment; same cause as M549 and M558). Production keeps SELECT and MAINTAIN for anon and authenticated, under RLS, and every right for the server role. Measured read-only 2026-12-01 after M564-M566."
+   },
+   {
+    "identity": "table:public.refund_requests",
+    "measured_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "migration": "590_refund_requests_read_only_sessions",
+    "predicted_sha256": "d53c63d426de8a8e730db30ffdfa3e7d4132fabff0a05efc69199cf445c7b6b1",
+    "reason": "M590 revokes browser writes on a table whose earlier grants the PG17 replay does not model (Supabase-era default privileges for the server role, which differ per environment; same cause as M549, M558 and M566). Production: authenticated keeps SELECT only, under RLS; the server role keeps every right from the default privileges. Measured read-only 2026-12-07 after M583 and M588-M592."
    }
   ],
   "staging": [
@@ -140,6 +147,13 @@
     "migration": "566_recurring_record_service_role_writes",
     "predicted_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
     "reason": "M566 revokes writes and keeps SELECT on a table whose earlier grants the PG17 replay does not model (Supabase-era table grants, which differ per environment; same cause as M549 and M558). Staging keeps SELECT for authenticated, under RLS, and SELECT, INSERT, UPDATE, DELETE for the server role. Measured read-only 2026-12-01 after M564-M566."
+   },
+   {
+    "identity": "table:public.refund_requests",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "590_refund_requests_read_only_sessions",
+    "predicted_sha256": "d53c63d426de8a8e730db30ffdfa3e7d4132fabff0a05efc69199cf445c7b6b1",
+    "reason": "M590 revokes browser writes on a table whose earlier grants the PG17 replay does not model (Supabase-era default privileges for the server role, which differ per environment; same cause as M549, M558 and M566). Staging: authenticated keeps SELECT only, under RLS; the server role keeps SELECT, INSERT, UPDATE, DELETE. Measured read-only 2026-12-07 after M583 and M588-M592."
    }
   ]
  },
@@ -253,6 +267,19 @@
     "count": 7416,
     "sha256": "dda447d0b6e1e9a6229cf44ffb52c243b6399d5871672c18fce9fc51f2b9f7f4",
     "through": "566_recurring_record_service_role_writes"
+   }
+  },
+  "measured_corrections_2026_12_07": {
+   "method": "read-only catalog-v3.sql per-type aggregates via the Supabase connector as postgres, after M583 and M588-M592 were applied to both environments; every type equals lock + deltas + corrections, and the total is computed from that equal map",
+   "production": {
+    "count": 7659,
+    "sha256": "93078d02521774690832f85b79a847e8b87e44fbaa8d4d867ca9f497a1aeec7a",
+    "through": "592_admin_platform_money"
+   },
+   "staging": {
+    "count": 7680,
+    "sha256": "156aa7cdabf50eb9ac760e6cea9fd167ae751119b7af4dfc1e741af36b5d14f6",
+    "through": "592_admin_platform_money"
    }
   },
   "method": "authorized Supabase connector, read-only SELECT",

@@ -1,0 +1,6 @@
+## 2026-12-07 — Release lock: measured corrections for M590 table permissions
+
+- **What changed:** one measured correction per environment in `scripts/release-v3/lock.json`, for `table:public.refund_requests` (M590). The lock also records the read-only readings of both environments after M583 and M588–M592 (`lock.observed.measured_corrections_2026_12_07`). `docs/RELEASE_V3_GATE.md` adds the "Sixth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
+- **Why:** prepare run 47937508354 stopped on `table:public.refund_requests`. M590 takes away browser writes; the server role's grants come from Supabase default privileges, which the replay does not model (same cause as M549, M558 and M566). In both databases `authenticated` can only read the table, under RLS. With the corrections, production (7659 objects, `93078d02…`) and staging (7680, `156aa7cd…`) equal the lock plus reviewed deltas through M592 exactly.
+- **What it affects:** only Release V3 prepare admission. No schema, data or app change.
+- **What could break:** nothing at runtime. A later lock re-bootstrap drops these entries, and a correction naming a migration that is not admitted fails closed.
