@@ -414,8 +414,9 @@ export default function Payments() {
         const data = await res.json();
 
         // Only a finished refund is a success. Waiting for approval (N22) or not
-        // finished at the provider (W4, W5, N1) is a note: the request stays pending
-        // and no audit entry is written.
+        // finished at the provider (W4, W5, N1) is a note and no audit entry is
+        // written: a request held for approval goes back to pending; one the provider
+        // has not finished stays "Refund in progress" until the refund settles (M591).
         const outcome = refundOutcome(res.ok, data);
         if (outcome.kind === 'note') {
           setRefundStateNote(outcome.text);
@@ -541,7 +542,8 @@ export default function Payments() {
             Pending Refund Requests ({refundRequests.filter(isOpenRequest).length})
           </h3>
           <div className="mt-3 space-y-2">
-            {refundRequests.filter(isOpenRequest).slice(0, 5).map(req => (
+            {/* Pending requests (the ones that need a decision) come first, so those in progress never push them out of the five shown. */}
+            {[...refundRequests.filter(r => r.status === 'pending'), ...refundRequests.filter(r => r.status === 'processing')].slice(0, 5).map(req => (
               <div key={req.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
                 <div>
                   {/* Finance never receives the customer's phone (B5, Owner Q1). */}
@@ -582,7 +584,8 @@ export default function Payments() {
                             body: JSON.stringify({ paymentId, businessId, amount, reason, stepUpId, refundRequestId: reqId }),
                           });
                           const data = await res.json();
-                          // Only a finished refund approves the request (N22, W4, W5, N1 leave it pending, no audit).
+                          // Only a finished refund approves the request now. N22 returns it to pending; W4, W5 and
+                          // N1 keep it "Refund in progress" until the refund settles (M591); no audit either way.
                           const outcome = refundOutcome(res.ok, data);
                           if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note') await loadData(); return; }
                           // The server marked the request approved after the refund and audited it.

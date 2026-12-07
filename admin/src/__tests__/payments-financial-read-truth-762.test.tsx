@@ -291,6 +291,16 @@ describe('#762 mounted Payments read truth', () => {
     expect(screen.queryByLabelText('Reason for rejection (required)')).toBeNull();
   });
 
+  it('pending requests come first: requests in progress never push one that needs a decision out of the five shown', async () => {
+    const inProgress = Array.from({ length: 5 }, (_, i) => ({ ...request, id: `request-processing-${i}`, customer_name: `In Progress ${i}`, status: 'processing' }));
+    rows('refund_requests', [...inProgress, { ...request, customer_name: 'Needs Decision' }]);
+    render(<Payments />); await ready();
+    expect(screen.getByText('Pending Refund Requests (6)')).toBeInTheDocument();
+    expect(screen.getByText('Needs Decision')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Reject' })).toHaveLength(1);
+    expect(screen.getAllByText('Refund in progress')).toHaveLength(4);
+  });
+
   it('Approve & Refund and Reject are not offered to a role that cannot decide (finance)', async () => {
     h.role = 'finance';
     const inner = h.fetch.getMockImplementation()!;

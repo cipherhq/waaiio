@@ -23,3 +23,25 @@
 - **What could break:**
   - A request whose refund outcome is unknown stays "Refund in progress" until fixed by hand (Owner D3). An alert for refunds stuck more than 15 minutes is a later item.
   - Anything else that treats only `pending` as open would ignore `processing`. Checked with git grep: the bot and the admin queue are updated; other readers do not filter on status.
+
+### Follow-up, same PR: the request follows the refund to its end (M591)
+- **Decision:** Owner D4 "Wait for Paystack to finish", plus Q-D4a. A refund the provider accepted but hasn't finished (for example Paystack's normal `pending`) keeps the request "Refund in progress". The request then moves by itself:
+  - `success` or `merchant_settled` → `approved`;
+  - `failed` or `declined` → back to `pending`;
+  - any other status (`provider_ambiguous`, `provider_success_unfinalized`, `merchant_obligation`, `admin_resolved`) → stays in progress for a manual fix.
+- **`supabase/migrations/591_refund_request_follow_refund.sql`:**
+  - `refund_requests.refund_id` (FK `refunds` ON DELETE SET NULL, partial index);
+  - `private.refund_request_follow_refund_591()` (SECURITY DEFINER, `search_path=''`, no EXECUTE grants);
+  - an AFTER UPDATE OF status trigger on `refunds`, so every status writer is covered, TypeScript or SQL.
+  - It touches only a linked request that is still `processing`, and writes one `admin_audit_logs` row per change (admin-only reads).
+  - It never blocks the refund write: errors become a WARNING with the request and refund ids.
+  - Verify block; applies twice with the same result.
+- **Refund route:** for an unfinished refund, it links the request to the refund, then reads the refund once (in case it settled before the link). A thrown refund stays in progress, unlinked.
+  - The log lines now carry the request and payment ids (claim, release, approve, kept).
+- **Payments page:** pending requests are listed before ones in progress, so the top five always show the ones needing a decision. Two stale comments are fixed.
+- **Tests:**
+  - new `lib/__tests__/refund-request-follow-591.pg.test.ts` (full replay, PostgreSQL 17, 11 tests, including the real `finalize_refund_execution` path);
+  - the M588 suite goes from 28 to 30 (link, settled-before-link re-read, Q-D4a statuses, exact approve-side 409 text);
+  - an admin ordering test.
+  - Mutation checks: no link write fails 3 tests; no re-read fails 1; the old top-five slice fails the ordering test.
+- **CI:** a new catalog-oracle step with an exact count (11), excluded from the unit run and the generic pg loop. The M588 count goes from 28 to 30. The catalog delta comes from the CI oracle.
