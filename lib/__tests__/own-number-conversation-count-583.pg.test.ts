@@ -379,6 +379,7 @@ describe('M583 convergence and rollback', () => {
       expect(rule).toEqual([{ rule: null, svc: null }]);
       await c.query('SET LOCAL ROLE service_role');
       await c.query(`SELECT public.increment_message_usage($1, 'inbound', true)`, [id]);
+      await c.query('RESET ROLE'); // service_role has no table read; check the row as the owner
       const { rows } = await c.query(`SELECT conversation_count FROM public.conversation_usage WHERE business_id = $1`, [id]);
       expect(rows).toEqual([{ conversation_count: 1 }]);
     } finally { await c.query('ROLLBACK'); c.release(); }
