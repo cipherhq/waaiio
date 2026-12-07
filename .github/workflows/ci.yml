@@ -5188,7 +5188,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/refund-request-decide-588.pg.test.ts
           npx vitest run lib/__tests__/refund-request-decide-588.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-request-decide-588.json
-          node -e "const r=require('./refund-request-decide-588.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 24 passed, 0 skipped');process.exit(1)}console.log('Refund-request decisions M588: 24 passed, 0 skipped')"
+          node -e "const r=require('./refund-request-decide-588.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Refund-request decisions M588: 28 passed, 0 skipped')"
       - name: "Refund requests read-only for signed-in sessions (M590, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

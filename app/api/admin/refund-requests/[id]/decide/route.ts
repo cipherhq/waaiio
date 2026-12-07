@@ -9,6 +9,7 @@ export const dynamic = 'force-dynamic';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASON_MAX = 500;
+const REQUEST_PROCESSING = () => NextResponse.json({ error: 'This refund request is already being refunded.', code: 'refund_request_processing' }, { status: 409 });
 
 /**
  * POST /api/admin/refund-requests/[id]/decide  { decision: 'reject', reason, stepUpId }
@@ -51,6 +52,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'The decision was not saved. Please try again.' }, { status: 500 });
   }
   if (!current.data) return NextResponse.json({ error: 'Refund request not found', code: 'not_found' }, { status: 404 });
+  // An admin's refund holds it (Owner 2026-12-07, D2): refused before the step-up is used up.
+  if (current.data.status === 'processing') return REQUEST_PROCESSING();
   if (current.data.status !== 'pending') return NextResponse.json({ error: 'This refund request was already decided.', code: 'not_pending' }, { status: 409 });
 
   try {
@@ -70,6 +73,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'The decision was not saved. Please try again.' }, { status: 500 });
   }
   if (!updated.data || updated.data.length === 0) {
+    const now = await service.from('refund_requests').select('status').eq('id', id).maybeSingle();
+    if (now.data?.status === 'processing') return REQUEST_PROCESSING();
     return NextResponse.json({ error: 'This refund request was already decided.', code: 'not_pending' }, { status: 409 });
   }
 

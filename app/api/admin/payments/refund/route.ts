@@ -9,6 +9,10 @@ import { logAdminAudit } from '@/lib/admin-audit';
 import { createServiceClient } from '@/lib/supabase/service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Owner 2026-12-07 (D2): staff-facing answer while another admin's refund holds the request.
+// Refund outcomes where no money moved for this admin refund.
+const NOT_PAID_STATES: string[] = ['failed', 'declined', 'awaiting_approval'];
+const REQUEST_PROCESSING = () => NextResponse.json({ error: 'This refund request is already being refunded.', code: 'refund_request_processing' }, { status: 409 });
 
 export async function POST(request: NextRequest) {
   try {
@@ -51,8 +55,10 @@ export async function POST(request: NextRequest) {
     }
 
     // A customer's refund request this refund approves (M588 follow-up): it must
-    // be pending and for this payment and shop. It is marked approved only after
-    // the refund succeeds, and is bound into the step-up below.
+    // be pending and for this payment and shop, and is bound into the step-up
+    // below. It is claimed ('processing') before any money moves, so a reject
+    // cannot land meanwhile; it is approved after the refund succeeds and goes
+    // back to pending otherwise (Owner 2026-12-07, D1–D3).
     const refundRequestId = body.refundRequestId;
     if (refundRequestId !== undefined && (typeof refundRequestId !== 'string' || !UUID.test(refundRequestId))) {
       return NextResponse.json({ error: 'Invalid refund request' }, { status: 400 });
@@ -64,6 +70,7 @@ export async function POST(request: NextRequest) {
       if (!found.data || found.data.payment_id !== paymentId || found.data.business_id !== businessId) {
         return NextResponse.json({ error: 'Refund request does not match this payment', code: 'refund_request_mismatch' }, { status: 409 });
       }
+      if (found.data.status === 'processing') return REQUEST_PROCESSING();
       if (found.data.status !== 'pending') {
         return NextResponse.json({ error: 'This refund request was already decided.', code: 'refund_request_not_pending' }, { status: 409 });
       }
@@ -88,6 +95,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: msg, code: 'step_up_required' }, { status: 403 });
     }
 
+    // Claim the request before paying: only one decision can hold it.
+    if (service && refundRequestId) {
+      const claimed = await service.from('refund_requests')
+        .update({ status: 'processing', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId })
+        .eq('id', refundRequestId).eq('payment_id', paymentId).eq('business_id', businessId).eq('status', 'pending')
+        .select('id');
+      if (claimed.error) return NextResponse.json({ error: 'The decision was not saved. Please try again.' }, { status: 500 });
+      if (!claimed.data || claimed.data.length === 0) {
+        const now = await service.from('refund_requests').select('status').eq('id', refundRequestId).maybeSingle();
+        if (now.data?.status === 'processing') return REQUEST_PROCESSING();
+        return NextResponse.json({ error: 'This refund request was already decided.', code: 'refund_request_not_pending' }, { status: 409 });
+      }
+    }
+    // A refund known not to have been paid returns the claimed request to pending
+    // (Owner D2). An unknown outcome (provider pending or ambiguous, unfinalized, or
+    // an error) keeps it 'processing' ("Refund in progress") to be fixed by hand
+    // (Owner D3): money may have moved, so it must not be rejected meanwhile.
+    const release = async () => {
+      if (!service || !refundRequestId) return;
+      const released = await service.from('refund_requests')
+        .update({ status: 'pending', reviewed_at: null, reviewed_by: null })
+        .eq('id', refundRequestId).eq('status', 'processing')
+        .select('id');
+      if (released.error || !released.data || released.data.length === 0) {
+        logger.withContext({ op: 'refund_request.release' }).error('[REFUND REQUEST] Claimed request not returned to pending');
+      }
+    };
+
     const result = await processRefund({
       supabase,
       paymentId,
@@ -99,6 +134,10 @@ export async function POST(request: NextRequest) {
       initiatedBy: admin.id,
       initiatedByRole: 'admin',
     });
+    if (NOT_PAID_STATES.includes(result.state)) await release();
+    else if (!result.success && service && refundRequestId) {
+      logger.withContext({ op: 'refund_request.processing_kept', state: result.state }).error('[REFUND REQUEST] Refund outcome unknown; request kept in progress');
+    }
 
     // A shop refund of this payment is already waiting for Waaiio's approval: the
     // admin's refund was not made (the open refund blocks a second one). Not a
@@ -127,13 +166,12 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // The refund succeeded: mark the customer's request approved, only while it
-    // is still pending and for this payment (a decision made meanwhile stays).
+    // The refund succeeded: mark the claimed request approved.
     let refundRequest: 'approved' | 'not_updated' | undefined;
     if (service && refundRequestId) {
       const marked = await service.from('refund_requests')
         .update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId })
-        .eq('id', refundRequestId).eq('payment_id', paymentId).eq('status', 'pending')
+        .eq('id', refundRequestId).eq('payment_id', paymentId).eq('status', 'processing')
         .select('id');
       refundRequest = !marked.error && marked.data && marked.data.length > 0 ? 'approved' : 'not_updated';
       if (refundRequest === 'approved') {

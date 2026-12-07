@@ -281,6 +281,16 @@ describe('#762 mounted Payments read truth', () => {
     expect(calls('/payments/refund')).toHaveLength(0);
   });
 
+  it('a request an admin refund holds (processing) shows "Refund in progress" with no actions (Owner D2)', async () => {
+    rows('refund_requests', [{ ...request, status: 'processing' }]);
+    render(<Payments />); await ready();
+    expect(screen.getByText('Pending Refund Requests (1)')).toBeInTheDocument();
+    expect(screen.getByText('Refund in progress')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve & Refund' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByLabelText('Reason for rejection (required)')).toBeNull();
+  });
+
   it('Approve & Refund and Reject are not offered to a role that cannot decide (finance)', async () => {
     h.role = 'finance';
     const inner = h.fetch.getMockImplementation()!;

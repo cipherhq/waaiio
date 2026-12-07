@@ -1,0 +1,25 @@
+## 2026-12-07 — Refund requests: approve holds the request while the refund runs
+
+- **Decisions (Owner, 2026-12-07):**
+  - D1: approving a customer's refund request first marks it `processing`, before any money moves.
+  - D2: admins see "Refund in progress" with no actions. If the payment fails, the request goes back to pending. A reject or approve meanwhile gets 409 "This refund request is already being refunded." (`refund_request_processing`).
+  - D3: no automatic retry; a request left in progress is fixed by hand.
+- **What changed:**
+  - **`app/api/admin/payments/refund/route.ts`:** after the step-up is used, the request is claimed (`pending` → `processing`, reviewer set) for this payment and shop. Only a claimed request is paid.
+    - Success: the request becomes `approved`, guarded on `processing`.
+    - Known not paid (`failed`, `declined`, `awaiting_approval`): it returns to `pending` with the reviewer cleared, and no decision is recorded.
+    - Unknown outcome (`provider_pending`, `provider_ambiguous`, `provider_success_unfinalized`, `pending`, or an error): it stays `processing`, because money may have moved. It is logged for a manual fix.
+  - **`app/api/admin/refund-requests/[id]/decide/route.ts`:** a reject while `processing` gets 409 `refund_request_processing` before the step-up is used up.
+  - **`lib/bot/handlers/refund-request.ts`:** the duplicate check treats `processing` as open, so a customer cannot file a second request mid-refund.
+  - **`app/api/admin/payments/route.ts` and `admin/src/pages/Payments.tsx`:** open requests include `processing`, shown as "Refund in progress" (existing Owner-approved words) with no Approve or Reject.
+  - **Tests:**
+    - `refund-request-decide-588.pg.test.ts` (real PostgreSQL) goes from 24 to 28. The lenient race test is replaced by a strict one: a paid refund never ends rejected, and the refund is made only after a claim.
+    - It adds two approvals at once, claim-before-pay, known-not-paid release, unknown-outcome hold, and error hold.
+    - A new bot unit test covers the open-duplicate check, and a new admin UI test covers the processing display.
+    - Mutation checks: removing the claim fails 5 tests; removing the release fails 1; releasing on every non-success fails 1.
+  - **CI:** the M588 catalog-oracle step's exact count goes from 24 to 28.
+- **No migration:** `refund_requests.status` is VARCHAR(20) with no CHECK.
+- **Not changed:** refund money logic (`processRefund`), fee and payout logic, step-up actions and binding.
+- **What could break:**
+  - A request whose refund outcome is unknown stays "Refund in progress" until fixed by hand (Owner D3). An alert for refunds stuck more than 15 minutes is a later item.
+  - Anything else that treats only `pending` as open would ignore `processing`. Checked with git grep: the bot and the admin queue are updated; other readers do not filter on status.
