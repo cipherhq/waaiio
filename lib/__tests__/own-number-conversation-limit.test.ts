@@ -8,7 +8,7 @@
  *   not exempt: shared, waaiio_hosted, null method, no key, blank key, no phone id, another shop's row,
  *   inactive row, active row with a retirement record, pointer moved off a left row, wa_method alone
  *   a failed, throwing or non-true own-number answer keeps the limit and never reaches allow-on-error
- *   a failed usage read never means 0 used: it retries the pre-M583 column, then treats the shop as at its limit
+ *   a failed usage read retries the pre-M583 column (limit still enforced); if both fail, let it through (Owner 2026-12-07)
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { limitDb, limitTables, OVER_LIMIT } from './helpers/own-number-limit-db';
@@ -143,7 +143,7 @@ describe('over the limit', () => {
   });
 });
 
-describe('a failed usage read is never "nothing used"', () => {
+describe('failed usage reads (Owner 2026-12-07: "Let it through")', () => {
   const MISSING = 'own_number_conversation_count';
 
   it('app ahead of M583 (PostgREST 42703, column missing): retries the old column and counts everything', async () => {
@@ -157,21 +157,21 @@ describe('a failed usage read is never "nothing used"', () => {
     expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
   });
 
-  it('both usage reads fail: the shop is treated as at its limit and blocked', async () => {
-    const { client } = limitDb(limitTables(SHOP, 'shared', { usage: { conversation_count: 3 } }), { failTable: 'conversation_usage' });
-    const r = await checkConversationLimit(client, SHOP);
-    expect(r).toMatchObject({ allowed: false, used: 200, limit: 200, remaining: 0 });
-    expect(r.tier).not.toBe('unknown');
+  it('both usage reads fail: let through, as before part C', async () => {
+    const { client, reads } = limitDb(limitTables(SHOP, 'shared'), { failTable: 'conversation_usage' });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, used: 0, limit: 200, tier: 'free' });
+    expect(reads.filter(t => t === 'conversation_usage')).toHaveLength(2);
+    expect(reads).not.toContain('svc_own_number_in_use');
   });
 
-  it('both usage reads throw: blocked, not the allow-on-error answer', async () => {
+  it('both usage reads throw: let through', async () => {
     const { client } = limitDb(limitTables(SHOP, 'shared'), { throwTable: 'conversation_usage' });
-    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: 200, tier: 'free' });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, used: 0 });
   });
 
-  it('both usage reads fail, shop on its own number: still not limited', async () => {
-    const { client } = limitDb(limitTables(SHOP, 'own'), { failTable: 'conversation_usage' });
-    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: true, ownNumber: true });
+  it('42703 with the fallback succeeding, over the limit, exemption call fails: blocked', async () => {
+    const { client } = limitDb(limitTables(SHOP, 'own'), { missingColumns: [MISSING], failRpc: true });
+    expect(await checkConversationLimit(client, SHOP)).toMatchObject({ allowed: false, used: OVER_LIMIT, limit: 200 });
   });
 });
 

@@ -41,8 +41,9 @@ interface ConversationCheckResult {
  * uses, retirement included; never wa_method alone, never a value from the caller), and anything but a
  * plain "yes" keeps the limit: it is outside the try below, so it can never reach the allow-on-error answer.
  *
- * A failed usage read never means "nothing used": it retries the columns from before M583 (an app that
- * reached a database without M583), and if that fails too the shop is treated as at its limit.
+ * A failed usage read retries the column from before M583 (an app that reached a database without M583
+ * still enforces the limit on conversation_count). If that fails too, the message goes through, as before
+ * part C (Owner decision 2026-12-07, "Let it through").
  */
 export async function checkConversationLimit(
   supabase: SupabaseClient,
@@ -73,7 +74,7 @@ export async function checkConversationLimit(
 
     // Get current month usage
     const monthKey = new Date().toISOString().slice(0, 7);
-    const used = await readUsedConversations(supabase, businessId, monthKey, tierLimit);
+    const used = await readUsedConversations(supabase, businessId, monthKey);
 
     result = {
       allowed: used < tierLimit,
@@ -94,14 +95,16 @@ export async function checkConversationLimit(
   return ownNumber ? { ...result, allowed: true, ownNumber: true } : result;
 }
 
-/** Conversations that count toward the limit this month: total minus own. A failed read is never 0. */
+/**
+ * Conversations that count toward the limit this month: total minus own. If the new column cannot be read,
+ * the old column still enforces the limit. If neither can be read, 0 (let it through, Owner 2026-12-07).
+ */
 async function readUsedConversations(
   supabase: SupabaseClient,
   businessId: string,
   monthKey: string,
-  tierLimit: number,
 ): Promise<number> {
-  // A read that throws is a failed read too, so it can never reach the allow-on-error answer.
+  // A read that throws is handled here like a read that returns an error.
   const read = async (columns: string) => {
     try {
       return await supabase
@@ -126,8 +129,8 @@ async function readUsedConversations(
   const old = await read('conversation_count');
   if (!old.error) return (old.data as { conversation_count?: number } | null)?.conversation_count || 0;
 
-  logger.error('[CONV-GUARD] Usage read failed twice, treating the shop as at its limit:', old.error.message);
-  return tierLimit;
+  logger.error('[CONV-GUARD] Usage read failed twice, letting the message through:', old.error.message);
+  return 0;
 }
 
 /** Is the shop on its own number for the limit (M583 rule)? Anything but a plain true is "no". */
