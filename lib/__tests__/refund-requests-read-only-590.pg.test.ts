@@ -90,6 +90,10 @@ async function withFixture(run: (c: pg.PoolClient, f: Record<string, string>) =>
       await client.query(`INSERT INTO auth.users (id, raw_app_meta_data) VALUES ($1, $2)`, [id, JSON.stringify(role ? { role } : {})]);
     }
     await client.query(`ALTER TABLE auth.users ENABLE TRIGGER ALL`);
+    // businesses.owner_id references profiles; with the auth trigger off, the profile rows are added here.
+    for (const id of [f.admin, f.support, f.finance, f.owner, f.otherOwner]) {
+      await client.query(`INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ($1, 'Refund', 'Requests', 'rr590-' || $1::text || '@test.local')`, [id]);
+    }
     for (const [shop, owner, pay, req] of [[f.shop, f.owner, f.pay, f.req], [f.otherShop, f.otherOwner, f.otherPay, f.otherReq]]) {
       await client.query(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code)
         VALUES ($1::uuid, $2, 'Shop 590', 'rr590-' || $1::text, '1 St', 'Lagos', '+2348000000590', 'active', 'free', 'NG')`, [shop, owner]);
