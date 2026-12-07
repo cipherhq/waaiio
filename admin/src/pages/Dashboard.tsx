@@ -1,930 +1,743 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { supabase, adminDb } from '@/lib/supabase';
-import { loadCountries, getCountryCurrencyMap } from '@/lib/countries';
-import { Building2, DollarSign, Clock, Users, LifeBuoy, Bot, CalendarDays, AlertTriangle, ShieldAlert, BadgeCheck, Flag, Zap, CreditCard, BrainCircuit, Bell, Globe, MessageCircle } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+/**
+ * Admin Dashboard (requirements r5, PR-2a-2; Owner mockup v2).
+ *
+ * Reads only GET /api/admin/dashboard-summary (S10). The server decides what
+ * each role gets: a part or widget a role may not see is absent from the
+ * answer, and this page shows only what it was given. Money is admin and
+ * finance only (Owner Q4 A). Money is never added across currencies, never
+ * shown as 0 when it failed to load, and every link shows only when the role
+ * can open the page (canSeeTab).
+ *
+ * Refresh (F28): head counts, the action strip every 60 s; the row-reading
+ * kept sections every 5 minutes; money on open, on "Refresh money" and every
+ * 5 minutes; owed to shops now only on open and on "Refresh money".
+ *
+ * The weekly chart, payments chart, Top shops and Latest payments come in
+ * PR-2b.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import { RefreshCw } from 'lucide-react';
+import { adminApiGet } from '@/lib/adminApi';
+import { fmtCurrency } from '@/lib/formatters';
+import { NAV_AREAS, canSeeTab } from '@/lib/navMap';
+import { useAdminSession } from '@/components/AdminLayout';
+import type { AdminRole } from '@/lib/adminAuth';
 import { SortableTh } from '@/components/SortableTh';
 import { useTableSort } from '@/lib/tableSort';
 
-interface StatCard {
-  label: string;
-  value: string;
-  icon: LucideIcon;
-  color: string;
+// ── Periods and wording ──────────────────────────────────────────────────
+
+export const PERIODS = [
+  { key: 'today', label: 'Today' },
+  { key: 'last_7_days', label: 'Last 7 days' },
+  { key: 'this_month', label: 'This month' },
+  { key: 'last_month', label: 'Last month' },
+  { key: 'this_year', label: 'This year' },
+  { key: 'all_time', label: 'All time' },
+] as const;
+export type Period = (typeof PERIODS)[number]['key'];
+
+/** Words for "in this period", the period it is compared with, and "new …" (F38). */
+const PERIOD_WORDS: Record<Period, { in: string; vs: string; as: string; fresh: string }> = {
+  today: { in: 'today', vs: 'vs yesterday', as: 'as yesterday', fresh: 'new today' },
+  last_7_days: { in: 'in the last 7 days', vs: 'vs previous 7 days', as: 'as the previous 7 days', fresh: 'new this week' },
+  this_month: { in: 'this month', vs: 'vs last month', as: 'as last month', fresh: 'new this month' },
+  last_month: { in: 'last month', vs: 'vs the month before', as: 'as the month before', fresh: 'new last month' },
+  this_year: { in: 'this year', vs: 'vs last year', as: 'as last year', fresh: 'new this year' },
+  all_time: { in: 'all time', vs: '', as: '', fresh: '' },
+};
+
+export type Trend =
+  | { direction: 'up' | 'down'; percent: number; capped: boolean }
+  | { direction: 'about_same' | 'same' | 'new' | 'none' };
+
+/** The trend in words, or '' for none (F38). The arrow and words are always there, so colour is never the only signal. */
+export function trendText(trend: Trend | null | undefined, period: Period): string {
+  if (!trend) return '';
+  const w = PERIOD_WORDS[period];
+  switch (trend.direction) {
+    case 'up': return `▲ ${trend.capped ? '999%+' : `${trend.percent}%`} ${w.vs}`;
+    case 'down': return `▼ ${trend.capped ? '999%+' : `${trend.percent}%`} ${w.vs}`;
+    case 'about_same': return `about the same ${w.as}`;
+    case 'same': return `= same ${w.as}`;
+    case 'new': return w.fresh;
+    default: return '';
+  }
 }
 
-interface ActionAlert {
-  icon: LucideIcon;
-  label: string;
-  count: number;
-  color: string;
-  path: string;
+/** Greeting on the viewer's clock (F40): 05:00–11:59 morning, 12:00–17:59 afternoon, otherwise evening. */
+export function greetingFor(ms: number, tz: string): string {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date(ms)));
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 18) return 'Good afternoon';
+  return 'Good evening';
 }
+
+const clockTime = (ms: number, tz: string) =>
+  new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+
+/** One money format for the whole page (F30): CAD prints as "CA$". */
+const money = (amount: number, currency: string) => fmtCurrency(amount, currency, { distinctSymbol: true });
+/** An amount whose currency was not recorded: a plain number, never a currency sign. */
+const plain = (amount: number) => amount.toLocaleString('en-GB', { minimumFractionDigits: amount % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const amountIn = (amount: number, currency: string | null) => (currency ? money(amount, currency) : plain(amount));
+
+/** Whether this role can open the page at this address (display only; the page and server still decide). */
+function canOpen(path: string, role: AdminRole): boolean {
+  for (const area of NAV_AREAS) for (const tab of area.tabs) if (tab.path === path) return canSeeTab(tab, role);
+  return false;
+}
+
+const browserTimeZone = () => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+};
+
+// ── Response shapes (app/api/admin/dashboard-summary/route.ts) ───────────
+
+type Counted = { count: number; previous: number | null; trend: Trend };
+type CountsBody = {
+  shops: { total: number; live: number; suspended: number; new: Counted; active_in_period: Counted | { error: 'too_large' } };
+  bookings: Counted;
+  orders: Counted;
+  customers?: { basis: 'records' | 'unique_phone'; total: number; new: Counted };
+  tickets_open: number;
+  booking_channels: { whatsapp: number; web: number };
+  alerts_recent: Array<{ id: string; severity: string | null; title: string | null; business_name: string | null; created_at: string }>;
+  bot_sessions_active?: number;
+  users?: { total: number; new: Counted };
+};
+type ActionBody = { items: Record<string, number | { count: number; capped: boolean }> };
+type MoneyLine = {
+  currency: string | null; total: number; fees: number; plans: number; messaging: number | null;
+  reseller_share: number; reseller_share_basis: 'recorded_before_refunds' | 'scaled'; customer_payments: number;
+  trend: { total: Trend } | null;
+};
+type PerCurrency = Array<{ currency: string | null; count: number; amount: number }>;
+type MoneyBody = {
+  currencies: MoneyLine[]; other_currencies: MoneyLine[]; not_recorded: MoneyLine | null;
+  payouts_waiting: { pending: PerCurrency; held: number; flagged: number };
+  refunds_waiting: { count: number; by_currency: PerCurrency };
+};
+type OwedBody = { currencies: Record<string, { owed_now: number; owed_by_shops: number; shops: number }>; refused_count: number };
+/** A kept section over the server's size cap (F27); the other sections still show. */
+type TooLarge = { error: 'too_large' };
+type KeptBody = {
+  by_category?: Array<{ category: string; shops: number; bookings: number; payments?: Array<{ currency: string | null; amount: number }> }> | TooLarge;
+  feature_adoption?: Array<{ capability: string; count: number }> | TooLarge;
+  capability_overrides?: { shops: number } | TooLarge;
+  ai_intent?: { total: number; llm_used: number; average_confidence: number | null | TooLarge };
+};
+const TOO_LARGE_TEXT = 'Too much to add up here — see Finance';
+const isTooLarge = (v: unknown): v is TooLarge => !!v && typeof v === 'object' && (v as TooLarge).error === 'too_large';
+const listOf = <T,>(v: T[] | TooLarge | undefined): T[] => (Array.isArray(v) ? v : []);
+
+// ── Loading one part ─────────────────────────────────────────────────────
+
+type PartState<T> = { data: T | null; at: number | null; error: boolean; loading: boolean };
+const ERROR_TEXT = "Couldn't load this. Try again.";
+
+/**
+ * One part of the summary. Keeps the last good figures when a reload fails or
+ * while a new period loads (F15, F28); answers that arrive late for an older
+ * request are dropped.
+ */
+function usePart<T>(part: string, period: Period, tz: string, enabled: boolean) {
+  const [state, setState] = useState<PartState<T>>({ data: null, at: null, error: false, loading: enabled });
+  const seq = useRef(0);
+  const load = useCallback(async (refresh = false) => {
+    if (!enabled) return;
+    const id = ++seq.current;
+    setState(s => ({ ...s, loading: true }));
+    try {
+      const res = await adminApiGet(`/api/admin/dashboard-summary?part=${part}&period=${period}&tz=${encodeURIComponent(tz)}${refresh ? '&refresh=1' : ''}`);
+      const body = await res.json().catch(() => null);
+      if (id !== seq.current) return;
+      if (!res.ok || !body || typeof body !== 'object') throw new Error('unread');
+      const at = Date.parse(body.updated_at);
+      setState({ data: body as T, at: Number.isFinite(at) ? at : Date.now(), error: false, loading: false });
+    } catch {
+      if (id === seq.current) setState(s => ({ ...s, error: true, loading: false }));
+    }
+  }, [part, period, tz, enabled]);
+  return { ...state, load };
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────
+
+const MINUTE = 60_000;
 
 export default function Dashboard() {
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState<StatCard[]>([]);
-  const [pendingPayouts, setPendingPayouts] = useState(0);
-  const [heldPayouts, setHeldPayouts] = useState(0);
-  const [alerts, setAlerts] = useState<ActionAlert[]>([]);
-  // System health
-  const [paymentSuccessCount, setPaymentSuccessCount] = useState(0);
-  const [paymentFailedCount, setPaymentFailedCount] = useState(0);
-  const [llmTotal, setLlmTotal] = useState(0);
-  const [llmUsedCount, setLlmUsedCount] = useState(0);
-  const [llmAvgConfidence, setLlmAvgConfidence] = useState(0);
-  const [recentAlerts, setRecentAlerts] = useState<{ id: string; severity: string; title: string; business_name: string; created_at: string }[]>([]);
-  const [whatsappBookings, setWhatsappBookings] = useState(0);
-  const [webBookings, setWebBookings] = useState(0);
-  // Feature adoption + top businesses + customer insights
-  const [featureAdoption, setFeatureAdoption] = useState<Array<{ capability: string; count: number }>>([]);
-  const [topBusinesses, setTopBusinesses] = useState<Array<{ name: string; bookings: number; revenue: number; country: string }>>([]);
-  const [customerInsights, setCustomerInsights] = useState<{ total: number; returning: number; thisMonth: number }>({ total: 0, returning: 0, thisMonth: 0 });
-  const [categoryBreakdown, setCategoryBreakdown] = useState<Array<{ category: string; count: number; bookings: number; revenueByCurrency: Record<string, number> }>>([]);
-  const categorySort = useTableSort(categoryBreakdown, {
-    category: cat => cat.category.replace(/_/g, ' '),
-    accounts: cat => cat.count,
-    bookings: cat => cat.bookings,
-  });
-  // Revenue summary with time periods + country filter
-  const [revenuePeriod, setRevenuePeriod] = useState<'week' | 'month' | 'all'>('month');
-  const [revenueCountry, setRevenueCountry] = useState<string>('all');
-  const [revenueSummary, setRevenueSummary] = useState<{ fees: Record<string, number>; volume: Record<string, number>; count: number }>({ fees: {}, volume: {}, count: 0 });
-  const [revenueLoading, setRevenueLoading] = useState(false);
-  const [countryToCur, setCountryToCur] = useState<Record<string, string>>({ US: 'USD', CA: 'CAD', GB: 'GBP', NG: 'NGN', GH: 'GHS' });
-  const revenueCountryLabels: Record<string, string> = { NG: 'Nigeria', US: 'United States', CA: 'Canada', GB: 'United Kingdom', GH: 'Ghana' };
+  const session = useAdminSession();
+  const role = session?.role ?? null;
+  const tz = useMemo(browserTimeZone, []);
+  const [period, setPeriod] = useState<Period>('this_month');
+  const [now, setNow] = useState(() => Date.now());
+  const moneyRole = role === 'admin' || role === 'finance';
 
-  // Load countries on mount (populates the currency map from DB)
+  const counts = usePart<CountsBody>('counts', period, tz, !!role);
+  const action = usePart<ActionBody>('action', period, tz, !!role);
+  const kept = usePart<KeptBody>('kept', period, tz, !!role);
+  const moneyPart = usePart<MoneyBody>('money', period, tz, moneyRole);
+  const owed = usePart<OwedBody>('owed', period, tz, moneyRole);
+
+  // Head counts and the action strip: on open, on a period change, then every 60 s.
+  const loadCounts = counts.load, loadAction = action.load, loadKept = kept.load, loadMoney = moneyPart.load, loadOwed = owed.load;
   useEffect(() => {
-    loadCountries().then(() => setCountryToCur(getCountryCurrencyMap()));
+    loadCounts(); loadAction();
+    const t = setInterval(() => { loadCounts(); loadAction(); }, MINUTE);
+    return () => clearInterval(t);
+  }, [loadCounts, loadAction]);
+  // Row-reading kept sections and money: on open, on a period change, then every 5 minutes.
+  useEffect(() => {
+    loadKept(); loadMoney();
+    const t = setInterval(() => { loadKept(); loadMoney(); }, 5 * MINUTE);
+    return () => clearInterval(t);
+  }, [loadKept, loadMoney]);
+  // Owed to shops now: on open and on "Refresh money" only, never on a timer (F20a).
+  const owedLoaded = useRef(false);
+  useEffect(() => {
+    if (owedLoaded.current || !moneyRole) return;
+    owedLoaded.current = true;
+    loadOwed();
+  }, [loadOwed, moneyRole]);
+  // The "Updated N min ago" words count up.
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
   }, []);
 
-  // Load revenue summary when period changes
-  useEffect(() => {
-    async function loadRevenue() {
-      setRevenueLoading(true);
-      try {
-        const { adminQuery } = await import('@/lib/adminQuery');
-        const now = new Date();
-        let dateFilter: string | null = null;
-        if (revenuePeriod === 'month') {
-          dateFilter = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-        } else if (revenuePeriod === 'week') {
-          const weekAgo = new Date(now);
-          weekAgo.setDate(weekAgo.getDate() - 7);
-          dateFilter = weekAgo.toISOString();
-        }
-
-        const filters: Array<{ column: string; op: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'like' | 'ilike' | 'in' | 'is'; value: unknown }> = [
-          { column: 'waived', op: 'eq', value: false },
-          { column: 'refunded_at', op: 'is', value: null },
-        ];
-        if (dateFilter) filters.push({ column: 'created_at', op: 'gte', value: dateFilter });
-
-        const { data: fees } = await adminQuery('platform_fees', {
-          select: 'fee_total, transaction_amount, business_id',
-          filters,
-        });
-
-        // Resolve business countries
-        const bizIds = [...new Set((fees || []).map((f) => f.business_id as string).filter(Boolean))];
-        const { data: bizData } = bizIds.length > 0
-          ? await adminQuery('businesses', { select: 'id, country_code', filters: [{ column: 'id', op: 'in', value: bizIds }] })
-          : { data: [] as Record<string, unknown>[] };
-        const bizCountry = new Map((bizData || []).map((b) => [b.id as string, (b.country_code as string) || 'NG']));
-
-        // Filter by country if selected
-        const filteredFees = revenueCountry === 'all'
-          ? (fees || [])
-          : (fees || []).filter((f) => bizCountry.get(f.business_id as string) === revenueCountry);
-
-        const feesByCur: Record<string, number> = {};
-        const volByCur: Record<string, number> = {};
-        for (const f of filteredFees) {
-          const cur = countryToCur[bizCountry.get(f.business_id as string) || 'NG'] || 'NGN';
-          feesByCur[cur] = (feesByCur[cur] || 0) + Number(f.fee_total || 0);
-          volByCur[cur] = (volByCur[cur] || 0) + Number(f.transaction_amount || 0);
-        }
-
-        setRevenueSummary({ fees: feesByCur, volume: volByCur, count: filteredFees.length });
-      } catch (err) {
-        console.error('Revenue load error:', err);
-      }
-      setRevenueLoading(false);
-    }
-    loadRevenue();
-  }, [revenuePeriod, revenueCountry]);
-
-  useEffect(() => {
-    async function loadStats() {
-      try {
-        const now = new Date();
-        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-
-        const { adminQuery } = await import('@/lib/adminQuery');
-        const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString();
-        const [bizRes, feesRes, payoutsRes, heldRes, usersRes, ticketsRes, botRes, bookingsRes, unverifiedRes, pendingDocsRes, flaggedRes, overridesRes, newBizRes, newUsersRes, churnedRes] = await Promise.all([
-          adminQuery('businesses', { select: 'id', filters: [{ column: 'status', op: 'eq', value: 'active' }], count: 'exact' }),
-          adminQuery('platform_fees', { select: 'fee_total, business_id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }, { column: 'waived', op: 'eq', value: false }, { column: 'refunded_at', op: 'is', value: null }] }),
-          adminQuery('business_payouts', { select: 'net_amount, status, business_id', filters: [{ column: 'status', op: 'eq', value: 'pending' }] }),
-          adminQuery('business_payouts', { select: 'id', filters: [{ column: 'status', op: 'eq', value: 'held' }], count: 'exact' }),
-          adminQuery('profiles', { select: 'id', count: 'exact' }),
-          adminQuery('support_tickets', { select: 'id', filters: [{ column: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], count: 'exact' }),
-          adminQuery('bot_sessions', { select: 'id', filters: [{ column: 'is_active', op: 'eq', value: true }], count: 'exact' }),
-          adminQuery('bookings', { select: 'id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-          adminQuery('businesses', { select: 'id', filters: [{ column: 'verification_level', op: 'eq', value: 'unverified' }, { column: 'status', op: 'eq', value: 'active' }], count: 'exact' }),
-          adminQuery('business_documents', { select: 'id', filters: [{ column: 'status', op: 'eq', value: 'pending' }], count: 'exact' }),
-          adminQuery('business_payouts', { select: 'id', filters: [{ column: 'flags', op: 'neq', value: '[]' }], count: 'exact' }),
-          adminQuery('capability_overrides', { select: 'business_id' }),
-          // Growth metrics
-          adminQuery('businesses', { select: 'id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-          adminQuery('profiles', { select: 'id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-          // restaurant_status is pending/active/suspended; 'cancelled' is not a value and made this count fail (#1108 X4).
-          adminQuery('businesses', { select: 'id', filters: [{ column: 'status', op: 'eq', value: 'suspended' }], count: 'exact' }),
-        ]);
-
-        // Group fees by currency via business country
-        const feesBizIds = [...new Set((feesRes.data || []).map(f => f.business_id as string).filter(Boolean))];
-        const feeBizRes = feesBizIds.length > 0
-          ? await adminQuery('businesses', { select: 'id, country_code', filters: [{ column: 'id', op: 'in', value: feesBizIds }] })
-          : { data: [] as Record<string, unknown>[] };
-        const feeBizData = feeBizRes.data || [];
-        const feeBizCountry = new Map((feeBizData || []).map(b => [b.id as string, (b.country_code as string) || 'NG']));
-
-        const revByCurrency: Record<string, number> = {};
-        for (const f of feesRes.data || []) {
-          const cc = feeBizCountry.get(f.business_id as string) || 'NG';
-          const cur = countryToCur[cc] || 'NGN';
-          revByCurrency[cur] = (revByCurrency[cur] || 0) + Number(f.fee_total || 0);
-        }
-        const revenueDisplay = Object.entries(revByCurrency)
-          .filter(([, a]) => a > 0)
-          .map(([cur, amt]) => formatMoney(amt, cur))
-          .join(' · ') || '—';
-
-        // Group payouts by currency via business country
-        const payoutBizIds = [...new Set((payoutsRes.data || []).map(p => p.business_id as string).filter(Boolean))];
-        const payoutBizRes = payoutBizIds.length > 0
-          ? await adminQuery('businesses', { select: 'id, country_code', filters: [{ column: 'id', op: 'in', value: payoutBizIds }] })
-          : { data: [] as Record<string, unknown>[] };
-        const payoutBizCountry = new Map((payoutBizRes.data || []).map(b => [b.id as string, (b.country_code as string) || 'NG']));
-        const payoutByCurrency: Record<string, number> = {};
-        for (const p of payoutsRes.data || []) {
-          const cc = payoutBizCountry.get(p.business_id as string) || 'NG';
-          const cur = countryToCur[cc] || 'NGN';
-          payoutByCurrency[cur] = (payoutByCurrency[cur] || 0) + Number(p.net_amount || 0);
-        }
-        const pendingCount = payoutsRes.data?.length || 0;
-        const pendingDisplay = pendingCount > 0
-          ? `${pendingCount} (${Object.entries(payoutByCurrency).filter(([, a]) => a > 0).map(([cur, amt]) => formatMoney(amt, cur)).join(' · ')})`
-          : '0';
-        const heldCount = heldRes.count || 0;
-
-        setPendingPayouts(pendingCount);
-        setHeldPayouts(heldCount);
-
-        // Per-currency revenue cards
-        const currencyCards: StatCard[] = Object.entries(revByCurrency)
-          .filter(([, a]) => a > 0)
-          .map(([cur, amt]) => ({
-            label: `Revenue (${cur})`,
-            value: formatMoney(amt, cur),
-            icon: DollarSign,
-            color: 'green',
-          }));
-
-        const newBizCount = newBizRes?.count || 0;
-        const newUserCount = newUsersRes?.count || 0;
-        const churnedCount = churnedRes?.count || 0;
-
-        setStats([
-          {
-            label: 'Total Accounts',
-            value: String(bizRes.count || 0),
-            icon: Building2,
-            color: 'blue',
-          },
-          {
-            label: 'New Accounts (this month)',
-            value: String(newBizCount),
-            icon: Zap,
-            color: 'green',
-          },
-          {
-            label: 'New Users (this month)',
-            value: String(newUserCount),
-            icon: Users,
-            color: 'green',
-          },
-          {
-            label: 'Churned / Suspended',
-            value: String(churnedCount),
-            icon: AlertTriangle,
-            color: churnedCount > 0 ? 'red' : 'green',
-          },
-          ...currencyCards,
-          {
-            label: 'Pending Payouts',
-            value: pendingDisplay,
-            icon: Clock,
-            color: 'yellow',
-          },
-          {
-            label: 'Held Payouts',
-            value: String(heldCount),
-            icon: AlertTriangle,
-            color: 'red',
-          },
-          {
-            label: 'Total Users',
-            value: String(usersRes.count || 0),
-            icon: Users,
-            color: 'purple',
-          },
-          {
-            label: 'Open Tickets',
-            value: String(ticketsRes.count || 0),
-            icon: LifeBuoy,
-            color: 'red',
-          },
-          {
-            label: 'Active Bot Sessions',
-            value: String(botRes.count || 0),
-            icon: Bot,
-            color: 'indigo',
-          },
-          {
-            label: 'Monthly Bookings',
-            value: String(bookingsRes.count || 0),
-            icon: CalendarDays,
-            color: 'green',
-          },
-          {
-            label: 'Capability Overrides',
-            value: `${new Set((overridesRes.data || []).map(r => r.business_id)).size} accounts`,
-            icon: Zap,
-            color: 'purple',
-          },
-        ]);
-
-        // Build alerts
-        const alertList: ActionAlert[] = [];
-        const unverifiedCount = unverifiedRes.count || 0;
-        const pendingDocsCount = pendingDocsRes.count || 0;
-        const flaggedCount = flaggedRes.count || 0;
-
-        if (heldCount > 0) {
-          alertList.push({
-            icon: ShieldAlert,
-            label: 'Held payouts requiring review',
-            count: heldCount,
-            color: 'red',
-            path: '/payouts',
-          });
-        }
-        if (pendingDocsCount > 0) {
-          alertList.push({
-            icon: BadgeCheck,
-            label: 'Pending verification reviews',
-            count: pendingDocsCount,
-            color: 'yellow',
-            path: '/verification',
-          });
-        }
-        if (unverifiedCount > 0) {
-          alertList.push({
-            icon: AlertTriangle,
-            label: 'Unverified active accounts',
-            count: unverifiedCount,
-            color: 'yellow',
-            path: '/businesses',
-          });
-        }
-        if (flaggedCount > 0) {
-          alertList.push({
-            icon: Flag,
-            label: 'Flagged payouts',
-            count: flaggedCount,
-            color: 'red',
-            path: '/payouts',
-          });
-        }
-        setAlerts(alertList);
-
-        // System health queries
-        const [paymentsSuccessRes, paymentsFailedRes, llmRes, recentAlertsRes, waBookingsRes, webBookingsRes] = await Promise.all([
-          adminQuery('payments', { select: 'id', filters: [{ column: 'status', op: 'eq', value: 'success' }, { column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-          adminQuery('payments', { select: 'id', filters: [{ column: 'status', op: 'eq', value: 'failed' }, { column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-          adminQuery('llm_classifications', { select: 'confidence, llm_used', filters: [{ column: 'created_at', op: 'gte', value: monthStart }], limit: 500 }),
-          adminQuery('alerts', { select: 'id, severity, title, business_id, created_at', order: { column: 'created_at', ascending: false }, limit: 5 }),
-          adminQuery('bookings', { select: 'id', filters: [{ column: 'channel', op: 'eq', value: 'whatsapp' }, { column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-          adminQuery('bookings', { select: 'id', filters: [{ column: 'channel', op: 'eq', value: 'web' }, { column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' }),
-        ]);
-
-        setPaymentSuccessCount(paymentsSuccessRes.count || 0);
-        setPaymentFailedCount(paymentsFailedRes.count || 0);
-
-        const llmData = llmRes.data || [];
-        setLlmTotal(llmData.length);
-        setLlmUsedCount(llmData.filter((r: Record<string, unknown>) => r.llm_used).length);
-        const confidences = llmData.filter((r: Record<string, unknown>) => (r.confidence as number) > 0).map((r: Record<string, unknown>) => r.confidence as number);
-        setLlmAvgConfidence(confidences.length > 0 ? confidences.reduce((a, b) => a + b, 0) / confidences.length : 0);
-
-        setWhatsappBookings(waBookingsRes.count || 0);
-        setWebBookings(webBookingsRes.count || 0);
-
-        // Feature adoption — which capabilities are most used
-        const capRes = await adminQuery('business_capabilities', { select: 'capability, business_id', filters: [{ column: 'is_enabled', op: 'eq', value: true }] });
-        const capCounts = new Map<string, number>();
-        for (const r of capRes.data || []) {
-          capCounts.set(r.capability as string, (capCounts.get(r.capability as string) || 0) + 1);
-        }
-        setFeatureAdoption(
-          Array.from(capCounts.entries())
-            .map(([capability, count]) => ({ capability, count }))
-            .sort((a, b) => b.count - a.count)
-        );
-
-        // Top businesses by bookings + revenue
-        const bizBookingsRes = await adminQuery('bookings', { select: 'business_id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }] });
-        const bizBookingCounts = new Map<string, number>();
-        for (const b of bizBookingsRes.data || []) {
-          bizBookingCounts.set(b.business_id as string, (bizBookingCounts.get(b.business_id as string) || 0) + 1);
-        }
-        const topBizIds = Array.from(bizBookingCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => id);
-        if (topBizIds.length > 0) {
-          const topBizDetails = await adminQuery('businesses', { select: 'id, name, country_code', filters: [{ column: 'id', op: 'in', value: topBizIds }] });
-          const topBizPayments = await adminQuery('payments', { select: 'business_id, amount', filters: [{ column: 'business_id', op: 'in', value: topBizIds }, { column: 'status', op: 'eq', value: 'success' }, { column: 'created_at', op: 'gte', value: monthStart }] });
-          const bizRevMap = new Map<string, number>();
-          for (const p of topBizPayments.data || []) { bizRevMap.set(p.business_id as string, (bizRevMap.get(p.business_id as string) || 0) + Number(p.amount || 0)); }
-          const bizDetailMap = new Map((topBizDetails.data || []).map(b => [b.id as string, b]));
-          setTopBusinesses(topBizIds.map(id => {
-            const d = bizDetailMap.get(id);
-            return { name: (d?.name as string) || 'Unknown', bookings: bizBookingCounts.get(id) || 0, revenue: bizRevMap.get(id) || 0, country: (d?.country_code as string) || 'NG' };
-          }));
-        }
-
-        // Customer insights
-        const totalCustomersRes = await adminQuery('customer_profiles', { select: 'id', count: 'exact' });
-        const returningRes = await adminQuery('customer_profiles', { select: 'id', filters: [{ column: 'total_visits', op: 'gt', value: 1 }], count: 'exact' });
-        const newCustomersRes = await adminQuery('customer_profiles', { select: 'id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }], count: 'exact' });
-        setCustomerInsights({
-          total: totalCustomersRes.count || 0,
-          returning: returningRes.count || 0,
-          thisMonth: newCustomersRes.count || 0,
-        });
-
-        // Category breakdown — businesses, bookings, revenue per category
-        const allBizRes = await adminQuery('businesses', { select: 'id, category, country_code', filters: [{ column: 'status', op: 'eq', value: 'active' }] });
-        const allBookingsRes = await adminQuery('bookings', { select: 'business_id', filters: [{ column: 'created_at', op: 'gte', value: monthStart }] });
-        const allPaymentsRes = await adminQuery('payments', { select: 'business_id, amount', filters: [{ column: 'status', op: 'eq', value: 'success' }] });
-
-        const bizCatMap = new Map((allBizRes.data || []).map(b => [b.id as string, b.category as string]));
-        const bizCountryMap = new Map((allBizRes.data || []).map(b => [b.id as string, (b.country_code as string) || 'NG']));
-        const catStats = new Map<string, { count: number; bookings: number; revenueByCurrency: Record<string, number> }>();
-
-        // Count businesses per category
-        for (const b of allBizRes.data || []) {
-          const cat = (b.category as string) || 'other';
-          const existing = catStats.get(cat) || { count: 0, bookings: 0, revenueByCurrency: {} };
-          existing.count++;
-          catStats.set(cat, existing);
-        }
-        // Count bookings per category
-        for (const bk of allBookingsRes.data || []) {
-          const cat = bizCatMap.get(bk.business_id as string) || 'other';
-          const existing = catStats.get(cat);
-          if (existing) existing.bookings++;
-        }
-        // Sum revenue per category per currency
-        for (const p of allPaymentsRes.data || []) {
-          const cat = bizCatMap.get(p.business_id as string) || 'other';
-          const cc = bizCountryMap.get(p.business_id as string) || 'NG';
-          const cur = countryToCur[cc] || 'NGN';
-          const existing = catStats.get(cat);
-          if (existing) {
-            existing.revenueByCurrency[cur] = (existing.revenueByCurrency[cur] || 0) + Number(p.amount || 0);
-          }
-        }
-
-        setCategoryBreakdown(
-          Array.from(catStats.entries())
-            .map(([category, data]) => ({
-              category,
-              count: data.count,
-              bookings: data.bookings,
-              revenueByCurrency: data.revenueByCurrency,
-            }))
-            .sort((a, b) => b.count - a.count)
-        );
-
-        // Enrich alerts with business names
-        const alertBizIds = [...new Set((recentAlertsRes.data || []).map((a: Record<string, unknown>) => a.business_id as string).filter(Boolean))];
-        const alertBizRes = alertBizIds.length > 0
-          ? await adminQuery('businesses', { select: 'id, name', filters: [{ column: 'id', op: 'in', value: alertBizIds }] })
-          : { data: [] as Record<string, unknown>[] };
-        const alertBizzes = alertBizRes.data || [];
-        const alertBizMap = new Map((alertBizzes || []).map(b => [b.id as string, b.name as string]));
-        setRecentAlerts((recentAlertsRes.data || []).map(a => ({
-          id: a.id as string,
-          severity: a.severity as string,
-          title: a.title as string,
-          created_at: a.created_at as string,
-          business_name: alertBizMap.get(a.business_id as string) || 'Unknown',
-        })));
-      } catch (error) {
-        console.warn('Failed to load dashboard stats:', error);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadStats();
-    const interval = setInterval(loadStats, 60_000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const cardColors: Record<string, string> = {
-    blue: 'bg-blue-50 border-blue-100 text-blue-600',
-    green: 'bg-green-50 border-green-100 text-green-600',
-    yellow: 'bg-yellow-50 border-yellow-100 text-yellow-600',
-    purple: 'bg-purple-50 border-purple-100 text-purple-600',
-    red: 'bg-red-50 border-red-100 text-red-600',
-    indigo: 'bg-indigo-50 border-indigo-100 text-indigo-600',
-  };
-
-  const iconColors: Record<string, string> = {
-    blue: 'bg-blue-100 text-blue-600',
-    green: 'bg-green-100 text-green-600',
-    yellow: 'bg-yellow-100 text-yellow-600',
-    purple: 'bg-purple-100 text-purple-600',
-    red: 'bg-red-100 text-red-600',
-    indigo: 'bg-indigo-100 text-indigo-600',
-  };
-
-  const alertColors: Record<string, { bg: string; border: string; text: string; icon: string }> = {
-    red: { bg: 'bg-red-50', border: 'border-red-200', text: 'text-red-800', icon: 'text-red-500' },
-    yellow: { bg: 'bg-yellow-50', border: 'border-yellow-200', text: 'text-yellow-800', icon: 'text-yellow-500' },
-  };
-
-  if (loading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-      </div>
-    );
-  }
+  if (!role) return null;
+  const words = PERIOD_WORDS[period];
+  const periodLabel = PERIODS.find(p => p.key === period)!.label;
+  // F41: "Updated" refers to the newest block this role can see: money for admin and finance, else the counts.
+  const header = moneyRole ? moneyPart : counts;
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-gray-900">Dashboard <span className="ml-2 text-xs text-gray-400">Auto-refreshing</span></h1>
-      <p className="mt-1 text-sm text-gray-500">Platform overview and quick actions</p>
-
-      {/* Action Required Alerts */}
-      {alerts.length > 0 && (
-        <div className="mt-6">
-          <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">Action Required</h2>
-          <div className="mt-2 space-y-2">
-            {alerts.map((alert) => {
-              const Icon = alert.icon;
-              const colors = alertColors[alert.color] || alertColors.yellow;
-              return (
-                <button
-                  key={alert.label}
-                  onClick={() => navigate(alert.path)}
-                  className={`w-full flex items-center gap-3 rounded-xl border ${colors.border} ${colors.bg} px-4 py-3 text-left transition hover:shadow-sm cursor-pointer`}
-                >
-                  <Icon className={`h-5 w-5 shrink-0 ${colors.icon}`} />
-                  <span className={`flex-1 text-sm font-medium ${colors.text}`}>{alert.label}</span>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${colors.text} ${colors.bg}`}>
-                    {alert.count}
-                  </span>
-                  <svg className={`h-4 w-4 shrink-0 ${colors.icon}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </button>
-              );
-            })}
-          </div>
+    <div className="space-y-8">
+      {/* F40 header */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between" data-testid="dashboard-header">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{greetingFor(now, tz)}</h1>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{periodLabel} · times in {tz}</p>
+          <p className="mt-0.5 text-xs text-gray-400" data-testid="updated-line">{updatedWords(header, now, tz)}</p>
         </div>
-      )}
-
-      {/* Stat Cards */}
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((stat) => {
-          const Icon = stat.icon;
-          return (
-            <div key={stat.label} className={`rounded-xl border p-5 ${cardColors[stat.color]}`}>
-              <div className="flex items-center gap-3">
-                <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${iconColors[stat.color]}`}>
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-xs font-medium text-gray-500">{stat.label}</p>
-                  <p className="text-lg font-bold text-gray-900">{stat.value}</p>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Revenue Summary */}
-      <div className="mt-8">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">Platform Revenue</h2>
-            <p className="mt-0.5 text-xs text-gray-400">Fees earned from account transactions</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={revenueCountry}
-              onChange={e => setRevenueCountry(e.target.value)}
-              className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 focus:border-brand focus:outline-none"
-            >
-              <option value="all">All Countries</option>
-              <option value="NG">Nigeria</option>
-              <option value="US">United States</option>
-              <option value="CA">Canada</option>
-              <option value="GB">United Kingdom</option>
-              <option value="GH">Ghana</option>
-            </select>
-            <div className="flex gap-1 rounded-lg border border-gray-200 bg-white p-0.5">
-              {([
-                { key: 'week' as const, label: 'This Week' },
-                { key: 'month' as const, label: 'This Month' },
-                { key: 'all' as const, label: 'All Time' },
-              ]).map(p => (
-                <button
-                  key={p.key}
-                  onClick={() => setRevenuePeriod(p.key)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                    revenuePeriod === p.key
-                      ? 'bg-gray-900 text-white'
-                      : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {revenueLoading ? (
-          <div className="mt-4 flex justify-center py-8">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-          </div>
-        ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {/* Show all currencies that have either fees or volume */}
-            {(() => {
-              const allCurrencies = new Set([...Object.keys(revenueSummary.fees), ...Object.keys(revenueSummary.volume)]);
-              const entries = [...allCurrencies].filter(cur => (revenueSummary.fees[cur] || 0) > 0 || (revenueSummary.volume[cur] || 0) > 0);
-              if (entries.length === 0) return (
-                <div className="rounded-xl border border-gray-200 bg-gray-50 p-5 sm:col-span-2">
-                  <p className="text-xs font-medium text-gray-500">No revenue {revenuePeriod === 'all' ? 'yet' : `this ${revenuePeriod}`}</p>
-                  <p className="mt-1 text-lg font-bold text-gray-400">—</p>
-                </div>
-              );
-              return entries.map(cur => {
-                const fees = revenueSummary.fees[cur] || 0;
-                const vol = revenueSummary.volume[cur] || 0;
-                const isTrial = fees === 0 && vol > 0;
-                return (
-                  <div key={`fee-${cur}`} className={`rounded-xl border p-5 ${isTrial ? 'border-yellow-200 bg-yellow-50' : 'border-green-200 bg-green-50'}`}>
-                    <p className={`text-xs font-medium ${isTrial ? 'text-yellow-600' : 'text-green-600'}`}>
-                      {isTrial ? `Volume (${cur}) — Trial` : `Fees Earned (${cur})`}
-                    </p>
-                    <p className={`mt-1 text-2xl font-bold ${isTrial ? 'text-yellow-800' : 'text-green-800'}`}>
-                      {isTrial ? formatMoney(vol, cur) : formatMoney(fees, cur)}
-                    </p>
-                    {!isTrial && (
-                      <p className="mt-1 text-xs text-green-500">
-                        from {formatMoney(vol, cur)} volume
-                      </p>
-                    )}
-                    {isTrial && (
-                      <p className="mt-1 text-xs text-yellow-500">fees waived (trial period)</p>
-                    )}
-                  </div>
-                );
-              });
-            })()}
-            <div className="rounded-xl border border-gray-200 bg-white p-5">
-              <p className="text-xs font-medium text-gray-500">Transactions</p>
-              <p className="mt-1 text-2xl font-bold text-gray-900">{revenueSummary.count}</p>
-              <p className="mt-1 text-xs text-gray-400">
-                {revenuePeriod === 'week' ? 'last 7 days' : revenuePeriod === 'month' ? 'this month' : 'all time'}
-              </p>
-            </div>
-          </div>
+        {moneyRole && (
+          <button
+            type="button"
+            onClick={() => { loadMoney(true); loadOwed(true); }}
+            className="inline-flex items-center gap-2 self-start rounded-lg border border-[#6C2BD9]/30 px-3 py-2 text-sm font-medium text-[#6C2BD9] hover:bg-[#6C2BD9]/5 dark:text-purple-300"
+          >
+            <RefreshCw className={`h-4 w-4 ${moneyPart.loading || owed.loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            Refresh money
+          </button>
         )}
+      </header>
+
+      {/* F13 period control */}
+      <div role="group" aria-label="Period" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {PERIODS.map(p => (
+          <button
+            key={p.key}
+            type="button"
+            aria-pressed={period === p.key}
+            onClick={() => setPeriod(p.key)}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${period === p.key
+              ? 'bg-[#6C2BD9] text-white'
+              : 'border border-gray-200 bg-white text-gray-600 hover:border-[#6C2BD9]/40 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'}`}
+          >
+            {p.label}
+          </button>
+        ))}
       </div>
 
-      {/* System Health */}
-      <div className="mt-8">
-        <h2 className="text-lg font-semibold text-gray-900">System Health</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {/* Payment Health */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
-            <div className="flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-green-600" />
-              <h3 className="text-sm font-semibold text-gray-900">Payment Health</h3>
-            </div>
-            <div className="mt-3 flex items-end justify-between">
-              <div>
-                <p className="text-2xl font-bold text-gray-900">
-                  {(paymentSuccessCount + paymentFailedCount) > 0
-                    ? `${Math.round((paymentSuccessCount / (paymentSuccessCount + paymentFailedCount)) * 100)}%`
-                    : '—'}
-                </p>
-                <p className="text-xs text-gray-500">Success rate this month</p>
-              </div>
-              <div className="text-right text-xs text-gray-400">
-                <p className="text-green-600 font-medium">{paymentSuccessCount} succeeded</p>
-                <p className="text-red-500 font-medium">{paymentFailedCount} failed</p>
-              </div>
-            </div>
-            {(paymentSuccessCount + paymentFailedCount) > 0 && (
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-red-100">
-                <div className="h-2 rounded-full bg-green-500" style={{ width: `${(paymentSuccessCount / (paymentSuccessCount + paymentFailedCount)) * 100}%` }} />
-              </div>
-            )}
-          </div>
+      <ActionStrip state={action} role={role} />
 
-          {/* LLM Performance */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
-            <div className="flex items-center gap-2">
-              <BrainCircuit className="h-4 w-4 text-purple-600" />
-              <h3 className="text-sm font-semibold text-gray-900">LLM Intent Detection</h3>
-            </div>
-            <div className="mt-3 flex items-end justify-between">
-              <div>
-                <p className="text-2xl font-bold text-gray-900">{llmTotal}</p>
-                <p className="text-xs text-gray-500">Classifications this month</p>
-              </div>
-              <div className="text-right text-xs text-gray-400">
-                <p className="text-purple-600 font-medium">{llmUsedCount} used LLM</p>
-                <p className="text-gray-500 font-medium">{llmTotal - llmUsedCount} regex only</p>
-              </div>
-            </div>
-            <div className="mt-3 flex items-center justify-between text-xs">
-              <span className="text-gray-500">Avg confidence</span>
-              <span className={`font-semibold ${llmAvgConfidence >= 0.8 ? 'text-green-600' : llmAvgConfidence >= 0.5 ? 'text-yellow-600' : 'text-red-600'}`}>
-                {(llmAvgConfidence * 100).toFixed(0)}%
-              </span>
-            </div>
-          </div>
+      {moneyRole && <MoneySection state={moneyPart} period={period} tz={tz} role={role} />}
 
-          {/* Booking Channels */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-blue-600" />
-              <h3 className="text-sm font-semibold text-gray-900">Booking Channels</h3>
-            </div>
-            <div className="mt-3 flex items-end justify-between">
-              <div>
-                <p className="text-2xl font-bold text-gray-900">
-                  {(whatsappBookings + webBookings) > 0
-                    ? `${whatsappBookings + webBookings}`
-                    : '—'}
-                </p>
-                <p className="text-xs text-gray-500">Total this month</p>
-              </div>
-              <div className="text-right text-xs text-gray-400">
-                <p className="text-green-600 font-medium flex items-center justify-end gap-1">
-                  <MessageCircle className="h-3 w-3" /> {whatsappBookings} WhatsApp
-                </p>
-                <p className="text-blue-600 font-medium flex items-center justify-end gap-1">
-                  <Globe className="h-3 w-3" /> {webBookings} Web
-                </p>
-              </div>
-            </div>
-            {(whatsappBookings + webBookings) > 0 && (
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-blue-100">
-                <div className="h-2 rounded-full bg-green-500" style={{ width: `${(whatsappBookings / (whatsappBookings + webBookings)) * 100}%` }} />
-              </div>
-            )}
-            <div className="mt-2 flex gap-4 text-[10px] text-gray-400">
-              <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-green-500" /> WhatsApp</span>
-              <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-full bg-blue-400" /> Web</span>
-            </div>
-          </div>
+      <CountsSection state={counts} period={period} role={role} />
 
-          {/* Recent Alerts */}
-          <div className="rounded-xl border border-gray-200 bg-white p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Bell className="h-4 w-4 text-amber-600" />
-                <h3 className="text-sm font-semibold text-gray-900">Recent Alerts</h3>
-              </div>
-              <button onClick={() => navigate('/alerts')} className="text-xs text-brand hover:underline">View all</button>
-            </div>
-            <div className="mt-3 space-y-2">
-              {recentAlerts.length === 0 && (
-                <p className="text-xs text-gray-400 py-2">No recent alerts</p>
-              )}
-              {recentAlerts.map(a => (
-                <div key={a.id} className="flex items-center gap-2 text-xs">
-                  <span className={`inline-block h-2 w-2 rounded-full shrink-0 ${
-                    a.severity === 'critical' ? 'bg-red-500' : a.severity === 'warning' ? 'bg-yellow-500' : 'bg-blue-500'
-                  }`} />
-                  <span className="truncate text-gray-700">{a.title}</span>
-                  <span className="shrink-0 text-gray-400">{a.business_name}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+      {moneyRole && <WaitingSection money={moneyPart} owed={owed} role={role} tz={tz} />}
 
-      {/* Platform Insights */}
-      <div className="mt-8 grid gap-6 lg:grid-cols-3">
-        {/* Feature Adoption */}
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <h3 className="text-sm font-semibold text-gray-900">Feature Adoption</h3>
-          <p className="mt-0.5 text-xs text-gray-400">Which capabilities accounts enable</p>
-          <div className="mt-4 space-y-2">
-            {featureAdoption.slice(0, 10).map(f => {
-              const total = featureAdoption[0]?.count || 1;
-              const pct = Math.round((f.count / total) * 100);
-              return (
-                <div key={f.capability} className="flex items-center gap-2">
-                  <span className="w-28 truncate text-xs text-gray-600 capitalize">{f.capability.replace(/_/g, ' ')}</span>
-                  <div className="flex-1 h-2 rounded-full bg-gray-100 overflow-hidden">
-                    <div className="h-2 rounded-full bg-brand" style={{ width: `${pct}%` }} />
-                  </div>
-                  <span className="w-8 text-right text-xs font-medium text-gray-700">{f.count}</span>
-                </div>
-              );
-            })}
-            {featureAdoption.length === 0 && <p className="text-xs text-gray-400">No data yet</p>}
-          </div>
-        </div>
+      <KeptSections counts={counts} kept={kept} role={role} words={words.in} />
 
-        {/* Top Businesses */}
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <h3 className="text-sm font-semibold text-gray-900">Top Accounts</h3>
-          <p className="mt-0.5 text-xs text-gray-400">Most active this month</p>
-          <div className="mt-4 space-y-3">
-            {topBusinesses.map((b, i) => (
-              <div key={b.name} className="flex items-center gap-3">
-                <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold text-white ${i === 0 ? 'bg-amber-500' : i === 1 ? 'bg-gray-400' : i === 2 ? 'bg-amber-700' : 'bg-gray-300'}`}>{i + 1}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{b.name}</p>
-                  <p className="text-[10px] text-gray-400">{b.bookings} bookings · {b.country}</p>
-                </div>
-                <span className="text-xs font-semibold text-gray-700">{formatMoney(b.revenue, countryToCur[b.country] || 'NGN')}</span>
-              </div>
-            ))}
-            {topBusinesses.length === 0 && <p className="text-xs text-gray-400">No bookings this month</p>}
-          </div>
-        </div>
-
-        {/* Customer Insights */}
-        <div className="rounded-xl border border-gray-200 bg-white p-5">
-          <h3 className="text-sm font-semibold text-gray-900">Customer Insights</h3>
-          <p className="mt-0.5 text-xs text-gray-400">Across all accounts</p>
-          <div className="mt-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-600">Total Customers</span>
-              <span className="text-lg font-bold text-gray-900">{customerInsights.total.toLocaleString()}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-600">Returning Customers</span>
-              <div className="text-right">
-                <span className="text-lg font-bold text-green-600">{customerInsights.returning.toLocaleString()}</span>
-                {customerInsights.total > 0 && (
-                  <span className="ml-1 text-xs text-gray-400">({Math.round((customerInsights.returning / customerInsights.total) * 100)}%)</span>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-600">New This Month</span>
-              <span className="text-lg font-bold text-brand">{customerInsights.thisMonth.toLocaleString()}</span>
-            </div>
-            {customerInsights.total > 0 && (
-              <div>
-                <div className="flex justify-between text-[10px] text-gray-400 mb-1">
-                  <span>New</span>
-                  <span>Returning</span>
-                </div>
-                <div className="h-3 w-full overflow-hidden rounded-full bg-gray-100">
-                  <div className="h-3 rounded-full bg-green-500" style={{ width: `${(customerInsights.returning / customerInsights.total) * 100}%` }} />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Category Breakdown */}
-      {categoryBreakdown.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-lg font-semibold text-gray-900">By Category</h2>
-          <p className="mt-0.5 text-sm text-gray-500">Active accounts, bookings this month, and payment volume per category (currency inferred from business country; unreconciled)</p>
-          <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200 bg-white">
-            <table className="w-full text-sm">
-              <thead className="border-b border-gray-100 bg-gray-50">
-                <tr>
-                  <SortableTh {...categorySort.sortProps('category')} className="px-4 py-3 text-left font-medium text-gray-500">Category</SortableTh>
-                  <SortableTh {...categorySort.sortProps('accounts')} className="px-4 py-3 text-right font-medium text-gray-500">Accounts</SortableTh>
-                  <SortableTh {...categorySort.sortProps('bookings')} className="px-4 py-3 text-right font-medium text-gray-500">Bookings</SortableTh>
-                  <th className="px-4 py-3 text-right font-medium text-gray-500">Payment Volume</th>
-                  <th className="px-4 py-3 text-left font-medium text-gray-500 w-40">Activity</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {categorySort.sorted.map(cat => {
-                  const maxBookings = categoryBreakdown[0]?.bookings || 1;
-                  return (
-                    <tr key={cat.category} className="hover:bg-gray-50 transition">
-                      <td className="px-4 py-3 font-medium text-gray-900 capitalize">{cat.category.replace(/_/g, ' ')}</td>
-                      <td className="px-4 py-3 text-right text-gray-700">{cat.count}</td>
-                      <td className="px-4 py-3 text-right text-gray-700">{cat.bookings}</td>
-                      <td className="px-4 py-3 text-right font-medium text-gray-900">
-                        <CategoryPaymentValue amounts={cat.revenueByCurrency} />
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
-                          <div className="h-2 rounded-full bg-brand" style={{ width: `${Math.max(2, (cat.bookings / maxBookings) * 100)}%` }} />
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Actions */}
-      <div className="mt-8">
-        <h2 className="text-lg font-semibold text-gray-900">Quick Actions</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
-          <QuickAction
-            title="Approve Payouts"
-            description={`${pendingPayouts} pending${heldPayouts > 0 ? `, ${heldPayouts} held` : ''}`}
-            onClick={() => navigate('/payouts')}
-          />
-          <QuickAction
-            title="Verification Reviews"
-            description="Review account verification requests"
-            onClick={() => navigate('/verification')}
-          />
-          <QuickAction
-            title="Support Tickets"
-            description="View and respond to open tickets"
-            onClick={() => navigate('/support')}
-          />
-          <QuickAction
-            title="Manage Users"
-            description="View and manage all platform users"
-            onClick={() => navigate('/users')}
-          />
-          <QuickAction
-            title="View Financials"
-            description="Revenue analytics and reporting"
-            onClick={() => navigate('/finance')}
-          />
-          <QuickAction
-            title="Platform Settings"
-            description="Configure platform-wide settings"
-            onClick={() => navigate('/platform-settings')}
-          />
-        </div>
-      </div>
+      <QuickActions role={role} />
     </div>
   );
 }
 
-/** Production renderer used by the Dashboard category table and mounted regressions. */
-export function CategoryPaymentValue({ amounts }: { amounts: Record<string, number> }) {
-  const positive = Object.entries(amounts).filter(([, value]) => value > 0);
+function updatedWords(s: PartState<unknown>, now: number, tz: string): string {
+  if (s.at === null) return s.error ? ERROR_TEXT : s.loading ? 'Loading…' : '';
+  if (s.error) return `Couldn't update — showing figures from ${clockTime(s.at, tz)}`;
+  const minutes = Math.max(0, Math.floor((now - s.at) / MINUTE));
+  if (minutes < 1) return 'Updated just now';
+  if (minutes < 60) return `Updated ${minutes} min ago`;
+  return `Updated at ${clockTime(s.at, tz)}`;
+}
+
+// ── Shared bits ──────────────────────────────────────────────────────────
+
+function Card({ children, className = '', testId }: { children: ReactNode; className?: string; testId?: string }) {
   return (
-    <>{positive.length > 0
-      ? positive.map(([currency, amount]) => formatMoney(amount, currency)).join(' · ')
-      : '—'}</>
+    <div data-testid={testId} className={`rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-700 dark:bg-gray-800 ${className}`}>
+      {children}
+    </div>
   );
 }
 
-function QuickAction({ title, description, onClick }: { title: string; description: string; onClick: () => void }) {
+function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      className="rounded-xl border border-gray-200 bg-white p-5 text-left transition hover:border-brand-100 hover:shadow-sm cursor-pointer"
-    >
-      <p className="text-sm font-semibold text-gray-900">{title}</p>
-      <p className="mt-1 text-xs text-gray-500">{description}</p>
-    </button>
+    <div className="mb-3 flex items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold text-gray-900 dark:text-white">{children}</h2>
+      {aside}
+    </div>
   );
 }
 
-function formatMoney(amount: number, currency = 'NGN'): string {
-  const locale = currency === 'NGN' ? 'en-NG' : currency === 'GHS' ? 'en-GH' : 'en-US';
-  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0 }).format(amount);
+/** F25/F26: a skeleton before the first answer; an error with Retry when there is nothing to show. */
+function PartGate<T>({ state, retry, children, rows = 2 }: { state: PartState<T>; retry: () => void; children: (data: T) => ReactNode; rows?: number }) {
+  if (state.data) return <>{children(state.data)}</>;
+  if (state.error) {
+    return (
+      <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+        <span>{ERROR_TEXT}</span>
+        <button type="button" onClick={retry} className="rounded-lg border border-red-300 px-3 py-1 font-medium hover:bg-red-100 dark:hover:bg-red-900">Retry</button>
+      </div>
+    );
+  }
+  return (
+    <div data-testid="skeleton" aria-busy="true" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {Array.from({ length: rows * 2 }, (_, i) => <div key={i} className="h-24 animate-pulse rounded-2xl bg-gray-100 dark:bg-gray-800" />)}
+    </div>
+  );
+}
+
+/** "Loading…" while a new period loads over the last figures, or "Last updated" after a failed reload. */
+function Freshness({ state, tz }: { state: PartState<unknown>; tz?: string }) {
+  if (!state.data) return null;
+  if (state.loading) return <span className="text-xs text-gray-400">Loading…</span>;
+  if (state.error && state.at !== null) return <span className="text-xs text-amber-600">Last updated {clockTime(state.at, tz ?? 'UTC')}</span>;
+  if (state.at !== null && tz) return <span className="text-xs text-gray-400">Updated {clockTime(state.at, tz)}</span>;
+  return null;
+}
+
+function MaybeLink({ to, role, children, className = '' }: { to: string; role: AdminRole; children: ReactNode; className?: string }) {
+  return canOpen(to, role)
+    ? <Link to={to} className={`hover:underline ${className}`}>{children}</Link>
+    : <span className={className}>{children}</span>;
+}
+
+// ── F37 / F22: Needs your action ─────────────────────────────────────────
+
+const ACTION_ITEMS: Array<{ key: string; label: string; path: string; tone: 'red' | 'amber' }> = [
+  { key: 'refunds_needing_approval', label: 'Refunds needing approval', path: '/payments', tone: 'red' },
+  { key: 'held_payouts', label: 'Held payouts requiring review', path: '/payouts', tone: 'red' },
+  { key: 'flagged_payouts', label: 'Flagged payouts', path: '/payouts', tone: 'red' },
+  { key: 'failed_payments_today', label: 'Failed payments today', path: '/payments', tone: 'red' },
+  { key: 'shops_waiting_approval', label: 'Shops waiting for approval', path: '/businesses', tone: 'amber' },
+  { key: 'pending_verification_documents', label: 'Pending verification reviews', path: '/verification', tone: 'amber' },
+  { key: 'unverified_live_shops', label: 'Unverified live shops', path: '/businesses', tone: 'amber' },
+];
+
+function ActionStrip({ state, role }: { state: ReturnType<typeof usePart<ActionBody>>; role: AdminRole }) {
+  return (
+    <section aria-labelledby="needs-action">
+      <SectionTitle aside={<Freshness state={state} />}><span id="needs-action">Needs your action</span></SectionTitle>
+      <PartGate state={state} retry={() => state.load()} rows={1}>
+        {data => {
+          const shown = ACTION_ITEMS.flatMap(item => {
+            const v = data.items?.[item.key];
+            if (v === undefined || !canOpen(item.path, role)) return [];
+            const count = typeof v === 'number' ? v : v.count;
+            const capped = typeof v === 'object' && v.capped;
+            return count > 0 || capped ? [{ ...item, text: capped ? '250+' : count.toLocaleString('en-GB') }] : [];
+          });
+          if (shown.length === 0) {
+            return <Card><p className="text-sm text-gray-500 dark:text-gray-400">Nothing needs your action</p></Card>;
+          }
+          return (
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="action-strip">
+              {shown.map(item => (
+                <li key={item.key}>
+                  <Link
+                    to={item.path}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium transition hover:shadow-sm ${item.tone === 'red'
+                      ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200'
+                      : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200'}`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="rounded-full bg-white/70 px-2.5 py-0.5 text-xs font-bold dark:bg-black/20">{item.text}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          );
+        }}
+      </PartGate>
+    </section>
+  );
+}
+
+// ── F16, F16a, F16b, F42, F43: money ─────────────────────────────────────
+
+function MoneySection({ state, period, tz, role }: { state: ReturnType<typeof usePart<MoneyBody>>; period: Period; tz: string; role: AdminRole }) {
+  return (
+    <section aria-labelledby="waaiio-revenue">
+      <SectionTitle aside={<Freshness state={state} tz={tz} />}><span id="waaiio-revenue">Waaiio revenue</span></SectionTitle>
+      <PartGate state={state} retry={() => state.load()}>
+        {data => (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {data.currencies.map(line => <CurrencyCard key={line.currency} line={line} period={period} />)}
+            </div>
+            {(data.other_currencies.length > 0 || data.not_recorded) && (
+              <Card className="mt-4" testId="other-currencies">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Other currencies</h3>
+                  {canOpen('/payments', role) && <Link to="/payments" className="text-xs text-[#6C2BD9] hover:underline">See payments</Link>}
+                </div>
+                <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">
+                  {data.other_currencies.map(line => (
+                    <li key={line.currency} className="py-2" data-testid={`other-${line.currency}`}>
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">{line.currency} {money(line.total, line.currency as string)}</p>
+                      <Breakdown line={line} />
+                    </li>
+                  ))}
+                  {data.not_recorded && (
+                    <li className="py-2" data-testid="other-not-recorded">
+                      <p className="text-sm font-medium text-gray-900 dark:text-white">Currency not recorded {plain(data.not_recorded.total)}</p>
+                      <Breakdown line={data.not_recorded} />
+                    </li>
+                  )}
+                </ul>
+              </Card>
+            )}
+            <p className="mt-3 text-xs text-gray-500 dark:text-gray-400" data-testid="refund-note">
+              Fees are counted in the month the payment was confirmed. A later refund lowers that month&apos;s figure.
+            </p>
+          </>
+        )}
+      </PartGate>
+    </section>
+  );
+}
+
+function CurrencyCard({ line, period }: { line: MoneyLine; period: Period }) {
+  const currency = line.currency as string;
+  const trend = trendText(line.trend?.total, period);
+  const nothing = line.total === 0 && line.customer_payments === 0;
+  return (
+    <Card testId={`currency-card-${currency}`} className="border-t-4 border-t-[#6C2BD9]">
+      <h3 className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">Waaiio revenue — {currency}</h3>
+      <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{money(line.total, currency)}</p>
+      {trend && <p className={`mt-0.5 text-xs font-medium ${trendTone(line.trend?.total)}`}>{trend}</p>}
+      <Breakdown line={line} />
+      <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+        {nothing ? `No payments ${PERIOD_WORDS[period].in}` : `Customer payments ${money(line.customer_payments, currency)}`}
+      </p>
+    </Card>
+  );
+}
+
+const trendTone = (t: Trend | undefined) =>
+  t?.direction === 'up' || t?.direction === 'new' ? 'text-green-700 dark:text-green-400'
+    : t?.direction === 'down' ? 'text-red-700 dark:text-red-400' : 'text-gray-500';
+
+/** F42: fees · plans · messaging · reseller share. The reseller share is part of the fees, never subtracted. */
+function Breakdown({ line }: { line: MoneyLine }) {
+  const fmt = (v: number) => amountIn(v, line.currency);
+  const share = line.reseller_share_basis === 'scaled' ? 'Reseller share' : 'Recorded reseller share (before refunds)';
+  return (
+    <div className="mt-2 text-xs text-gray-600 dark:text-gray-300" data-testid="breakdown">
+      <p>
+        Fees {fmt(line.fees)} · Plans {fmt(line.plans)} · {line.messaging === null ? 'Messaging: not checked yet' : `Messaging ${fmt(line.messaging)}`}
+      </p>
+      <p>{share} {fmt(line.reseller_share)}</p>
+      {line.messaging === null && <p className="text-[11px] text-gray-400">Total is fees and plans</p>}
+    </div>
+  );
+}
+
+// ── F19: key counts ──────────────────────────────────────────────────────
+
+function CountsSection({ state, period, role }: { state: ReturnType<typeof usePart<CountsBody>>; period: Period; role: AdminRole }) {
+  const words = PERIOD_WORDS[period].in;
+  return (
+    <section aria-labelledby="key-counts">
+      <SectionTitle aside={<Freshness state={state} />}><span id="key-counts">Key counts</span></SectionTitle>
+      <PartGate state={state} retry={() => state.load()}>
+        {data => {
+          const active = data.shops.active_in_period;
+          return (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Stat testId="count-shops" label="Shops" to="/businesses" role={role} value={data.shops.total}
+                sub={`${data.shops.live.toLocaleString('en-GB')} live · ${data.shops.suspended.toLocaleString('en-GB')} suspended`} />
+              {'error' in active
+                ? <Stat testId="count-active" label={`Active shops ${words}`} role={role} value={null} sub="Too much to add up here" />
+                : <Stat testId="count-active" label={`Active shops ${words}`} role={role} value={active.count} trend={trendText(active.trend, period)} />}
+              <Stat testId="count-new-shops" label={`New shops ${words}`} to="/businesses" role={role} value={data.shops.new.count} trend={trendText(data.shops.new.trend, period)} />
+              {data.customers && (
+                <Stat testId="count-customers" label={data.customers.basis === 'records' ? 'Customer records' : 'Customers'} to="/customers" role={role}
+                  value={data.customers.total}
+                  sub={`${data.customers.new.count.toLocaleString('en-GB')} new ${words}`} trend={trendText(data.customers.new.trend, period)} />
+              )}
+              <Stat testId="count-bookings" label={`Bookings ${words}`} to="/bookings" role={role} value={data.bookings.count} trend={trendText(data.bookings.trend, period)} />
+              <Stat testId="count-orders" label={`Orders ${words}`} to="/orders" role={role} value={data.orders.count} trend={trendText(data.orders.trend, period)} />
+            </div>
+          );
+        }}
+      </PartGate>
+    </section>
+  );
+}
+
+function Stat({ label, value, sub, trend, to, role, testId }: { label: string; value: number | null; sub?: string; trend?: string; to?: string; role: AdminRole; testId?: string }) {
+  return (
+    <Card testId={testId}>
+      <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+        {to ? <MaybeLink to={to} role={role}>{label}</MaybeLink> : label}
+      </p>
+      {value !== null && <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{value.toLocaleString('en-GB')}</p>}
+      {trend && <p className="mt-0.5 text-xs font-medium text-gray-500 dark:text-gray-400">{trend}</p>}
+      {sub && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{sub}</p>}
+    </Card>
+  );
+}
+
+// ── F20, F21: payouts and refunds waiting (admin and finance) ────────────
+
+function WaitingSection({ money: m, owed, role, tz }: { money: ReturnType<typeof usePart<MoneyBody>>; owed: ReturnType<typeof usePart<OwedBody>>; role: AdminRole; tz: string }) {
+  return (
+    <section aria-labelledby="waiting">
+      <SectionTitle><span id="waiting">Payouts and refunds waiting</span></SectionTitle>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card testId="owed-now">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Owed to shops now</h3>
+            <Freshness state={owed} tz={tz} />
+          </div>
+          <PartGate state={owed} retry={() => owed.load()} rows={1}>
+            {data => {
+              const lines = Object.entries(data.currencies).sort(([a], [b]) => a.localeCompare(b));
+              return (
+                <div className="mt-2 space-y-1 text-sm">
+                  {lines.length === 0 && <p className="text-gray-500">Nothing owed to shops</p>}
+                  {lines.map(([cur, v]) => (
+                    <p key={cur} className="flex justify-between gap-2"><span className="text-gray-500">{cur}</span><span className="font-semibold text-gray-900 dark:text-white">{money(v.owed_now, cur)}</span></p>
+                  ))}
+                  {data.refused_count > 0 && (
+                    <p className="pt-1 text-xs text-amber-700 dark:text-amber-400">
+                      {data.refused_count === 1 ? '1 shop' : `${data.refused_count} shops`} could not be worked out
+                      {canOpen('/payouts', role) && <> — <Link to="/payouts" className="underline">see Payouts</Link></>}
+                    </p>
+                  )}
+                </div>
+              );
+            }}
+          </PartGate>
+        </Card>
+        <PartGate state={m} retry={() => m.load()} rows={1}>
+          {data => (
+            <>
+              <Card testId="payouts-waiting">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  <MaybeLink to="/payouts" role={role}>Payout records waiting for approval</MaybeLink>
+                </h3>
+                <PerCurrencyList lines={data.payouts_waiting.pending} empty="None waiting" />
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  Held {data.payouts_waiting.held.toLocaleString('en-GB')} · Flagged {data.payouts_waiting.flagged.toLocaleString('en-GB')}
+                </p>
+              </Card>
+              <Card testId="refunds-waiting">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">
+                  <MaybeLink to="/payments" role={role}>Refunds waiting for approval</MaybeLink>
+                </h3>
+                <p className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{data.refunds_waiting.count.toLocaleString('en-GB')}</p>
+                <PerCurrencyList lines={data.refunds_waiting.by_currency} empty="" />
+              </Card>
+            </>
+          )}
+        </PartGate>
+      </div>
+    </section>
+  );
+}
+
+function PerCurrencyList({ lines, empty }: { lines: PerCurrency; empty: string }) {
+  if (lines.length === 0) return empty ? <p className="mt-2 text-sm text-gray-500">{empty}</p> : null;
+  return (
+    <ul className="mt-2 space-y-1 text-sm">
+      {lines.map(l => (
+        <li key={l.currency ?? 'none'} className="flex justify-between gap-2">
+          <span className="text-gray-500">{l.currency ?? 'Currency not recorded'} · {l.count.toLocaleString('en-GB')}</span>
+          <span className="font-semibold text-gray-900 dark:text-white">{amountIn(l.amount, l.currency)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ── F23: kept sections ───────────────────────────────────────────────────
+
+function KeptSections({ counts, kept, role, words }: { counts: ReturnType<typeof usePart<CountsBody>>; kept: ReturnType<typeof usePart<KeptBody>>; role: AdminRole; words: string }) {
+  const c = counts.data;
+  const k = kept.data;
+  const categories = useMemo(() => listOf(k?.by_category), [k]);
+  const adoption = k?.feature_adoption;
+  const overrides = k?.capability_overrides;
+  const average = k?.ai_intent?.average_confidence;
+  const sort = useTableSort(categories, {
+    category: cat => cat.category.replace(/_/g, ' '),
+    accounts: cat => cat.shops,
+    bookings: cat => cat.bookings,
+  });
+  const withMoney = categories.some(cat => cat.payments !== undefined);
+  return (
+    <section aria-labelledby="platform" className="space-y-4">
+      <SectionTitle><span id="platform">Platform</span></SectionTitle>
+      {c && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat testId="kept-tickets" label="Open Tickets" to="/support" role={role} value={c.tickets_open} />
+          {c.bot_sessions_active !== undefined && <Stat testId="kept-bot-sessions" label="Active Bot Sessions" to="/bot-management" role={role} value={c.bot_sessions_active} />}
+          {c.users && <Stat testId="kept-users" label="Total Users" to="/users" role={role} value={c.users.total} sub={`${c.users.new.count.toLocaleString('en-GB')} new ${words}`} />}
+          {overrides && (isTooLarge(overrides)
+            ? <Stat testId="kept-overrides" label="Capability Overrides" role={role} value={null} sub={TOO_LARGE_TEXT} />
+            : <Stat testId="kept-overrides" label="Capability Overrides" role={role} value={overrides.shops} sub="accounts" />)}
+        </div>
+      )}
+      <div className="grid gap-4 lg:grid-cols-3">
+        {c && (
+          <Card testId="kept-channels">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Booking Channels</h3>
+            <p className="mt-0.5 text-xs text-gray-500">Bookings {words}</p>
+            <p className="mt-2 text-sm">WhatsApp <strong>{c.booking_channels.whatsapp.toLocaleString('en-GB')}</strong> · Web <strong>{c.booking_channels.web.toLocaleString('en-GB')}</strong></p>
+          </Card>
+        )}
+        {k?.ai_intent && (
+          <Card testId="kept-ai">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">LLM Intent Detection</h3>
+            <p className="mt-0.5 text-xs text-gray-500">Classifications {words}</p>
+            <p className="mt-2 text-2xl font-bold text-gray-900 dark:text-white">{k.ai_intent.total.toLocaleString('en-GB')}</p>
+            <p className="text-xs text-gray-500">
+              {k.ai_intent.llm_used.toLocaleString('en-GB')} used LLM · {(k.ai_intent.total - k.ai_intent.llm_used).toLocaleString('en-GB')} regex only
+              {typeof average === 'number' && ` · avg confidence ${Math.round(average * 100)}%`}
+            </p>
+          </Card>
+        )}
+        {c && (
+          <Card testId="kept-alerts">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Recent Alerts</h3>
+              {canOpen('/alerts', role) && <Link to="/alerts" className="text-xs text-[#6C2BD9] hover:underline">View all</Link>}
+            </div>
+            <ul className="mt-2 space-y-1.5 text-xs">
+              {c.alerts_recent.length === 0 && <li className="text-gray-400">No recent alerts</li>}
+              {c.alerts_recent.map(a => (
+                <li key={a.id} className="flex items-center gap-2">
+                  <span aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${a.severity === 'critical' ? 'bg-red-500' : a.severity === 'warning' ? 'bg-yellow-500' : 'bg-blue-500'}`} />
+                  <span className="truncate text-gray-700 dark:text-gray-200">{a.title}</span>
+                  <span className="ml-auto shrink-0 text-gray-400">{a.business_name ?? ''}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+        {adoption && (
+          <Card testId="kept-adoption">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Feature Adoption</h3>
+            <p className="mt-0.5 text-xs text-gray-500">Which capabilities accounts enable</p>
+            <ul className="mt-3 space-y-2">
+              {isTooLarge(adoption) && <li className="text-xs text-gray-500">{TOO_LARGE_TEXT}</li>}
+              {listOf(adoption).length === 0 && !isTooLarge(adoption) && <li className="text-xs text-gray-400">No data yet</li>}
+              {listOf(adoption).slice(0, 10).map(f => (
+                <li key={f.capability} className="flex items-center gap-2">
+                  <span className="w-28 truncate text-xs capitalize text-gray-600 dark:text-gray-300">{f.capability.replace(/_/g, ' ')}</span>
+                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
+                    <span className="block h-2 rounded-full bg-[#6C2BD9]" style={{ width: `${Math.round((f.count / (listOf(adoption)[0]?.count || 1)) * 100)}%` }} />
+                  </span>
+                  <span className="w-8 text-right text-xs font-medium text-gray-700 dark:text-gray-200">{f.count}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
+      </div>
+      {isTooLarge(k?.by_category) && <Card testId="kept-categories"><p className="text-sm text-gray-500">By Category: {TOO_LARGE_TEXT}</p></Card>}
+      {!k && <PartGate state={kept} retry={() => kept.load()} rows={1}>{() => null}</PartGate>}
+      {categories.length > 0 && (
+        <Card testId="kept-categories" className="p-0">
+          <div className="px-5 pt-5">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-white">By Category</h3>
+            <p className="mt-0.5 text-xs text-gray-500">Live shops, bookings {words}{withMoney ? ` and customer payments ${words}, in each payment's own currency` : ''}</p>
+          </div>
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="border-y border-gray-100 bg-gray-50 dark:border-gray-700 dark:bg-gray-900">
+                <tr>
+                  <SortableTh {...sort.sortProps('category')} className="px-4 py-3 text-left font-medium text-gray-500">Category</SortableTh>
+                  <SortableTh {...sort.sortProps('accounts')} className="px-4 py-3 text-right font-medium text-gray-500">Shops</SortableTh>
+                  <SortableTh {...sort.sortProps('bookings')} className="px-4 py-3 text-right font-medium text-gray-500">Bookings</SortableTh>
+                  {withMoney && <th className="px-4 py-3 text-right font-medium text-gray-500">Customer payments</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50 dark:divide-gray-700">
+                {sort.sorted.map(cat => (
+                  <tr key={cat.category}>
+                    <td className="px-4 py-3 font-medium capitalize text-gray-900 dark:text-white">{cat.category.replace(/_/g, ' ')}</td>
+                    <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-200">{cat.shops}</td>
+                    <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-200">{cat.bookings}</td>
+                    {withMoney && (
+                      <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-white">
+                        <CategoryPaymentValue amounts={cat.payments ?? []} />
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Per-currency amounts, never added together; nothing above 0 shows "—".
+ * Accepts the old record shape (currency → amount) and the route's list.
+ */
+export function CategoryPaymentValue({ amounts }: { amounts: Record<string, number> | Array<{ currency: string | null; amount: number }> }) {
+  const list = Array.isArray(amounts) ? amounts : Object.entries(amounts).map(([currency, amount]) => ({ currency, amount }));
+  const positive = list.filter(l => l.amount > 0);
+  return <>{positive.length > 0 ? positive.map(l => (l.currency ? money(l.amount, l.currency) : `Currency not recorded ${plain(l.amount)}`)).join(' · ') : '—'}</>;
+}
+
+// ── F23a: quick actions ──────────────────────────────────────────────────
+
+const QUICK_ACTIONS = [
+  { title: 'Approve Payouts', description: 'Review payouts waiting for approval', path: '/payouts' },
+  { title: 'Verification Reviews', description: 'Review account verification requests', path: '/verification' },
+  { title: 'Support Tickets', description: 'View and respond to open tickets', path: '/support' },
+  { title: 'Manage Users', description: 'View and manage all platform users', path: '/users' },
+  { title: 'View Financials', description: 'Revenue analytics and reporting', path: '/finance' },
+  { title: 'Platform Settings', description: 'Configure platform-wide settings', path: '/platform-settings' },
+];
+
+function QuickActions({ role }: { role: AdminRole }) {
+  const shown = QUICK_ACTIONS.filter(a => canOpen(a.path, role));
+  if (shown.length === 0) return null;
+  return (
+    <section aria-labelledby="quick-actions">
+      <SectionTitle><span id="quick-actions">Quick actions</span></SectionTitle>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map(a => (
+          <Link key={a.path} to={a.path} className="rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-[#6C2BD9]/40 hover:shadow-sm dark:border-gray-700 dark:bg-gray-800">
+            <p className="text-sm font-semibold text-gray-900 dark:text-white">{a.title}</p>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{a.description}</p>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
 }

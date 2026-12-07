@@ -305,23 +305,24 @@ describe('X4: real columns and enum values', () => {
     }
   });
 
-  it('Dashboard: the churned card counts suspended only (no "cancelled" enum value)', async () => {
-    // Dashboard imports adminQuery dynamically; vitest may resolve one of those imports to the
-    // real helper, so record queries both from the mock and from the /api/admin/query proxy body.
-    api = (url, init) => {
-      if (url.endsWith('/api/admin/query')) {
-        const body = JSON.parse(String(init?.body));
-        h.queries.push({ table: body.table, options: body });
-        return json({ data: [], count: 0 });
+  it('Dashboard: suspended shops come from the server summary (status = suspended), never a direct table read', async () => {
+    // Since admin Dashboard PR-2a-2 the page reads only GET /api/admin/dashboard-summary;
+    // the server counts status = 'suspended' (no 'cancelled' enum value), proven in
+    // lib/__tests__/admin-dashboard-summary.test.ts.
+    api = (url) => {
+      if (!url.includes('/api/admin/dashboard-summary')) return json({}, 500);
+      const part = new URL(url).searchParams.get('part');
+      if (part === 'counts') {
+        const c = { count: 0, previous: 0, trend: { direction: 'none' } };
+        return json({ shops: { total: 5, live: 3, suspended: 2, new: c, active_in_period: c }, bookings: c, orders: c,
+          tickets_open: 0, booking_channels: { whatsapp: 0, web: 0 }, alerts_recent: [] });
       }
-      return json({}, 500);
+      return json({}, 503);
     };
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    const businessStatusFilters = () => h.queries.filter(q => q.table === 'businesses')
-      .flatMap(q => (q.options.filters as Array<{ column: string; value: unknown }> | undefined) || [])
-      .filter(f => f.column === 'status');
-    await waitFor(() => expect(businessStatusFilters().some(f => f.value === 'suspended')).toBe(true));
-    expect(businessStatusFilters().some(f => JSON.stringify(f.value).includes('cancelled'))).toBe(false);
+    expect(await screen.findByText('3 live · 2 suspended')).toBeInTheDocument();
+    expect(h.queries).toEqual([]);
+    expect(h.reads).toEqual([]);
   });
 
   it('Subscriptions: the trial count uses the feature-trial clock on the free tier (M525)', async () => {
