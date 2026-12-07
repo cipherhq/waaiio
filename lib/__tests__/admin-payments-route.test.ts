@@ -25,6 +25,7 @@ vi.mock('@/lib/logger', () => ({ logger: { withContext: () => ({ error: () => {}
 
 import { GET, OPTIONS } from '@/app/api/admin/payments/route';
 import { ADMIN_PAYMENT_DETAIL_FIELDS, ADMIN_PAYMENT_LIST_FIELDS, ADMIN_REFUND_REQUEST_FIELDS } from '@/lib/admin-staff-read-fields';
+import { MARKED_PAID_NO_REFERENCE, PANEL_PAYMENT_INTERNAL_FIELDS } from '@/lib/admin-payment-panel';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
@@ -149,7 +150,8 @@ describe('fields', () => {
     await get(); await get(`?id=${P1}`);
     for (const r of reads()) expect(r.columns).not.toContain('*');
     const paymentCols = reads().filter(r => r.table === 'payments').map(r => r.columns);
-    for (const c of paymentCols) expect([ADMIN_PAYMENT_LIST_FIELDS, ADMIN_PAYMENT_DETAIL_FIELDS, 'id,currency']).toContain(c);
+    // PANEL_PAYMENT_INTERNAL_FIELDS: the panel's server-only read (5b), never returned; 'id': its one-payment check (D1).
+    for (const c of paymentCols) expect([ADMIN_PAYMENT_LIST_FIELDS, ADMIN_PAYMENT_DETAIL_FIELDS, 'id,currency', PANEL_PAYMENT_INTERNAL_FIELDS, 'id']).toContain(c);
     expect(f.writes).toEqual([]);
   });
 
@@ -303,5 +305,95 @@ describe('Refunded At for staff (Codex P2 on #1271)', () => {
     f.tables.payments[0].refunded_at = '2026-11-05T10:00:00Z';
     const row = (await get()).data.find((p: any) => p.id === P1);
     expect(row.refunded_at).toBe('2026-11-05T10:00:00Z');
+  });
+});
+
+describe('Payment panel on ?id= (step 6 PR-5b; D1, D2, F24, F28)', () => {
+  const INTERNAL = /metadata|fee_basis|tax_allocation|"secret"|payment_routing/;
+  beforeEach(() => {
+    f.tables.platform_fees = [
+      { id: 'fee1', payment_id: P1, booking_id: 'bk1', transaction_amount: 100, fee_total: 5, fee_percentage: 5, gateway_fee: 2, waived: false, is_direct_transfer: false, refunded_at: null },
+    ];
+    f.tables.refunds.push({ id: 'rf3', amount: 10, business_id: 'biz', payment_id: P1, created_at: '2026-11-04T00:00:00Z', status: 'provider_pending' });
+    f.tables.business_payouts = [
+      { id: 'po-old', business_id: 'biz', currency: 'GBP', status: 'paid', transfer_reference: 'TRF-OLD', gateway_transfer_code: null, net_amount: 50, paid_at: '2026-11-01T00:00:00Z', created_at: '2026-11-01T00:00:00Z' },
+      { id: 'po-new', business_id: 'biz', currency: 'GBP', status: 'paid', transfer_reference: null, gateway_transfer_code: null, net_amount: 80, paid_at: '2026-11-08T00:00:00Z', created_at: '2026-11-08T00:00:00Z' },
+    ];
+  });
+
+  it('admin: route, amounts and the last payout marked paid with no reference (Owner Q3)', async () => {
+    // The stand-in returns rows in table order; put the newest payout first, as order(created_at desc) would.
+    f.tables.business_payouts.reverse();
+    const { data } = await get(`?id=${P1}`);
+    expect(data.panel.route.label).toBe('Held by Waaiio — owed to shop');
+    expect(data.panel.shop_gets).toEqual({ amount: 93, label: null });
+    expect(data.panel.refund_words).toEqual(['Refund in progress']);
+    expect(data.panel.balance).toMatchObject({ visible: true, applies: true, last_payout: { label: MARKED_PAID_NO_REFERENCE, reference: null } });
+    expect(JSON.stringify(data)).not.toMatch(INTERNAL);
+  });
+
+  it('finance: the payout reference (D2), no "Refund in progress", no phone', async () => {
+    f.role = 'finance';
+    f.tables.business_payouts = [f.tables.business_payouts[0]];
+    const { data } = await get(`?id=${P1}`);
+    expect(data.panel.balance).toMatchObject({ visible: true, last_payout: { label: 'Paid', reference: 'TRF-OLD' } });
+    expect(data.panel.refund_words).toEqual([]);
+    expect(data.customer.phone).toBeUndefined();
+    expect(JSON.stringify(data)).not.toMatch(INTERNAL);
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: the panel without balance data, and no payout read at all`, async () => {
+    f.role = role;
+    const { data } = await get(`?id=${P1}`);
+    expect(data.panel.route.label).toBe('Held by Waaiio — owed to shop');
+    expect(data.panel.balance).toEqual({ visible: false, label: 'Admins and finance only' });
+    expect(JSON.stringify(data)).not.toMatch(/TRF-|INTERNAL/);
+    expect(JSON.stringify(data)).not.toMatch(INTERNAL);
+    expect(reads().some(r => r.table === 'business_payouts')).toBe(false);
+  });
+
+  it('D1: never another payment\'s fee. A booking with two payments and one old fee row shows "Fee not recorded" for each', async () => {
+    // P1's own fee row goes; the booking has P1 and a second payment, and one old row with no payment_id.
+    f.tables.platform_fees = [{ id: 'fee-old', payment_id: null, booking_id: 'bk1', transaction_amount: 100, fee_total: 5, fee_percentage: 5, gateway_fee: 2, waived: false, is_direct_transfer: false, refunded_at: null }];
+    f.tables.payments.push(pay('dddddddd-dddd-4ddd-8ddd-dddddddddddd', { booking_id: 'bk1' }));
+    for (const id of [P1, 'dddddddd-dddd-4ddd-8ddd-dddddddddddd']) {
+      const { data } = await get(`?id=${id}`);
+      expect(data.panel.route.label).toBe('Fee not recorded');
+      expect(data.panel.waaiio_fee.label).toBe('Not recorded');
+    }
+  });
+
+  it('D1: the old row is used when the booking has exactly one payment and exactly one such row', async () => {
+    f.tables.platform_fees = [{ id: 'fee-old', payment_id: null, booking_id: 'bk1', transaction_amount: 100, fee_total: 7, fee_percentage: 7, gateway_fee: 1, waived: false, is_direct_transfer: false, refunded_at: null }];
+    const { data } = await get(`?id=${P1}`);
+    expect(data.panel.waaiio_fee.amount).toBe(7);
+  });
+
+  it('D1: two old rows for the one-payment booking → "Fee not recorded"', async () => {
+    const old = { payment_id: null, booking_id: 'bk1', transaction_amount: 100, fee_total: 7, fee_percentage: 7, gateway_fee: 1, waived: false, is_direct_transfer: false, refunded_at: null };
+    f.tables.platform_fees = [{ id: 'a', ...old }, { id: 'b', ...old }];
+    expect((await get(`?id=${P1}`)).data.panel.route.label).toBe('Fee not recorded');
+  });
+
+  it('D1: a fee row for another payment is never used, even on the same booking', async () => {
+    const other = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    f.tables.payments.push(pay(other, { booking_id: 'bk1' }));
+    f.tables.platform_fees = [{ id: 'fee-other', payment_id: other, booking_id: 'bk1', transaction_amount: 100, fee_total: 9, fee_percentage: 9, gateway_fee: 1, waived: false, is_direct_transfer: false, refunded_at: null }];
+    expect((await get(`?id=${P1}`)).data.panel.route.label).toBe('Fee not recorded');
+    expect((await get(`?id=${other}`)).data.panel.waaiio_fee.amount).toBe(9);
+  });
+
+  it('a merchant-connected payment: no payout read, no balance figure', async () => {
+    f.tables.platform_fees[0].is_direct_transfer = true;
+    f.tables.payments[0].fee_basis = { payment_routing: 'byo' };
+    const { data } = await get(`?id=${P1}`);
+    expect(data.panel.route.label).toBe("Shop's own Stripe/Paystack account");
+    expect(data.panel.balance).toEqual({ visible: true, applies: false, shop_id: null, currency: null, last_payout: null });
+    expect(reads().some(r => r.table === 'business_payouts')).toBe(false);
+  });
+
+  it('a failed panel read answers 503, never a partial panel', async () => {
+    f.fail = 'platform_fees';
+    expect((await GET(req(`?id=${P1}`))).status).toBe(503);
   });
 });

@@ -5,6 +5,7 @@ import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { chunk } from '@/lib/admin-paid-summary';
 import { donationPaymentIds, seesGiving } from '@/lib/admin-giving-scope';
+import { loadPaymentPanel, type PanelRole } from '@/lib/admin-payment-panel';
 import {
   ADMIN_BUSINESS_LOOKUP_FIELDS,
   ADMIN_PAYMENT_CUSTOMER_FIELDS,
@@ -26,7 +27,11 @@ import {
  *   Finance also gets the pending customer refund requests (view only, never
  *   the customer's phone).
  * - `?id=<uuid>`: one payment, plus its customer from the linked profile,
- *   booking or stay (name, email and phone; finance never gets a phone).
+ *   booking or stay (name, email and phone; finance never gets a phone), and
+ *   `panel` (step 6 PR-5b, r5 F22–F26): who holds the money, fees, what the
+ *   shop gets, tax, refund words and, for admin and finance, the last payout.
+ *   Worked out on the server (lib/admin-payment-panel.ts); metadata, fee_basis
+ *   and tax_allocation are read for that and never returned.
  * - `?queue=waiting`: refunds waiting for Waaiio's approval, for admin and
  *   finance only (finance views; only a full admin decides, elsewhere).
  *
@@ -157,7 +162,8 @@ export async function GET(request: NextRequest) {
       const name = [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') || (guest?.guest_name as string | null) || null;
       const email = profile?.email || (guest?.guest_email as string | null) || null;
       const phone = profile?.phone || (guest?.guest_phone as string | null) || null;
-      return respond({ data: { ...rows[0], customer: { name, email, ...(finance ? {} : { phone }) } } });
+      const panel = await loadPaymentPanel(db, idParam, admin.role as PanelRole, (rows[0].business_id as string | null) ?? null);
+      return respond({ data: { ...rows[0], customer: { name, email, ...(finance ? {} : { phone }) }, panel } });
     }
 
     const list = await db.from('payments').select(ADMIN_PAYMENT_LIST_FIELDS)
