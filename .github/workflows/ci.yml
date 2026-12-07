@@ -5188,7 +5188,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/refund-request-decide-588.pg.test.ts
           npx vitest run lib/__tests__/refund-request-decide-588.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-request-decide-588.json
-          node -e "const r=require('./refund-request-decide-588.json');if(r.numTotalTests!==30||r.numPassedTests!==30||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 30 passed, 0 skipped');process.exit(1)}console.log('Refund-request decisions M588: 30 passed, 0 skipped')"
+          node -e "const r=require('./refund-request-decide-588.json');if(r.numTotalTests!==33||r.numPassedTests!==33||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 33 passed, 0 skipped');process.exit(1)}console.log('Refund-request decisions M588: 33 passed, 0 skipped')"
       - name: "Refund request follows its refund (M591, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5201,7 +5201,7 @@ jobs:
           test -f lib/__tests__/refund-request-follow-591.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_request_follow_591_test
           npx vitest run lib/__tests__/refund-request-follow-591.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-request-follow-591.json
-          node -e "const r=require('./refund-request-follow-591.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('Refund request follows its refund M591: 11 passed, 0 skipped')"
+          node -e "const r=require('./refund-request-follow-591.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Refund request follows its refund M591: 16 passed, 0 skipped')"
       - name: "Refund requests read-only for signed-in sessions (M590, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

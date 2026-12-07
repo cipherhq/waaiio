@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { parseTaxRefundSelection, parseTaxRefundRequestId } from '@/lib/tax/refund-selection';
 import { processRefund } from '@/lib/payments/refund-handler';
@@ -95,10 +96,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: msg, code: 'step_up_required' }, { status: 403 });
     }
 
-    // Claim the request before paying: only one decision can hold it.
+    // Claim the request before paying: only one decision can hold it. Every later
+    // write by this approval is bound to its claim token, so a stale write can never
+    // touch a newer approval's hold.
+    const claimToken = randomUUID();
     if (service && refundRequestId) {
       const claimed = await service.from('refund_requests')
-        .update({ status: 'processing', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId })
+        .update({ status: 'processing', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId, claim_token: claimToken })
         .eq('id', refundRequestId).eq('payment_id', paymentId).eq('business_id', businessId).eq('status', 'pending')
         .select('id');
       if (claimed.error) {
@@ -117,21 +121,29 @@ export async function POST(request: NextRequest) {
     // approved or back to pending when the refund settles (Owner D4). A truly
     // unknown outcome is fixed by hand (Owner D3). Money may have moved meanwhile,
     // so the request cannot be rejected.
-    const release = async () => {
+    const release = async (refundId: string | undefined, state: string) => {
       if (!service || !refundRequestId) return;
       const released = await service.from('refund_requests')
-        .update({ status: 'pending', reviewed_at: null, reviewed_by: null, refund_id: null })
-        .eq('id', refundRequestId).eq('status', 'processing')
+        .update({ status: 'pending', reviewed_at: null, reviewed_by: null, refund_id: null, claim_token: null })
+        .eq('id', refundRequestId).eq('claim_token', claimToken).eq('status', 'processing')
         .select('id');
       if (released.error || !released.data || released.data.length === 0) {
         logger.withContext({ op: 'refund_request.release', requestId: refundRequestId, paymentId }).error('[REFUND REQUEST] Claimed request not returned to pending');
+        return;
       }
+      await logAdminAudit({
+        actorId: admin.id,
+        action: 'refund_request_released',
+        entityType: 'refund_request',
+        entityId: refundRequestId,
+        details: { payment_id: paymentId, business_id: businessId, amount, refund_id: refundId ?? null, refund_state: state, source: 'refund_route' },
+      });
     };
-    // Marks the claimed request approved (only while still 'processing') and audits it.
-    const approve = async (refundId: string | undefined, source: 'refund_route' | 'refund_settled'): Promise<'approved' | 'not_updated'> => {
+    // The refund finished at once: mark this approval's claimed request approved and audit it.
+    const approve = async (refundId: string | undefined): Promise<'approved' | 'not_updated'> => {
       const marked = await service!.from('refund_requests')
         .update({ status: 'approved', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId })
-        .eq('id', refundRequestId!).eq('payment_id', paymentId).eq('status', 'processing')
+        .eq('id', refundRequestId!).eq('claim_token', claimToken).eq('payment_id', paymentId).eq('status', 'processing')
         .select('id');
       if (marked.error || !marked.data || marked.data.length === 0) {
         logger.withContext({ op: 'refund_request.approve_mark', requestId: refundRequestId, paymentId }).error('[REFUND REQUEST] Refund made; request not marked approved');
@@ -142,25 +154,29 @@ export async function POST(request: NextRequest) {
         action: 'refund_request_approved',
         entityType: 'refund_request',
         entityId: refundRequestId!,
-        details: { payment_id: paymentId, business_id: businessId, amount, refund_id: refundId ?? null, ...(source === 'refund_settled' ? { source } : {}) },
+        details: { payment_id: paymentId, business_id: businessId, amount, refund_id: refundId ?? null },
       });
       return 'approved';
     };
-    // An accepted but unfinished refund: link the request to it, then read the
-    // refund once in case it settled before the link existed (M591 follows it after).
+    // An accepted but unfinished refund: one locked database call (M591) links the
+    // request to it, only if this approval made that refund, and applies the refund's
+    // current status, so a status written at the same moment is never missed.
     const follow = async (refundId: string | undefined, state: string) => {
       if (!service || !refundRequestId) return;
-      const kept = () => logger.withContext({ op: 'refund_request.processing_kept', requestId: refundRequestId, paymentId, refundId: refundId ?? null, state })
-        .error('[REFUND REQUEST] Refund not finished; request kept in progress');
-      if (!refundId) return kept();
-      const linked = await service.from('refund_requests').update({ refund_id: refundId })
-        .eq('id', refundRequestId).eq('status', 'processing').select('id');
-      if (linked.error || !linked.data || linked.data.length === 0) return kept();
-      const now = await service.from('refunds').select('status').eq('id', refundId).maybeSingle();
-      const status = now.data?.status as string | undefined;
-      if (status === 'success' || status === 'merchant_settled') await approve(refundId, 'refund_settled');
-      else if (status === 'failed' || status === 'declined') await release();
-      else kept();
+      const ids = { requestId: refundRequestId, paymentId, refundId: refundId ?? null, state };
+      if (!refundId) {
+        logger.withContext({ op: 'refund_request.processing_kept', ...ids }).error('[REFUND REQUEST] Refund not finished; request kept in progress');
+        return;
+      }
+      const followed = await service.rpc('refund_request_link_refund_591', {
+        p_request_id: refundRequestId, p_claim_token: claimToken, p_refund_id: refundId, p_admin_id: admin.id,
+      });
+      const outcome = followed.error ? 'error' : String(followed.data);
+      if (outcome === 'not_ours') {
+        logger.withContext({ op: 'refund_request.manual', ...ids }).error('[REFUND REQUEST] Refund was not made by this approval; request kept in progress for a manual decision');
+      } else if (outcome === 'linked' || outcome === 'error' || outcome === 'not_held') {
+        logger.withContext({ op: 'refund_request.processing_kept', ...ids, outcome }).error('[REFUND REQUEST] Refund not finished; request kept in progress');
+      }
     };
 
     const result = await processRefund({
@@ -174,7 +190,7 @@ export async function POST(request: NextRequest) {
       initiatedBy: admin.id,
       initiatedByRole: 'admin',
     });
-    if (NOT_PAID_STATES.includes(result.state)) await release();
+    if (NOT_PAID_STATES.includes(result.state)) await release(result.refundId, result.state);
     else if (!result.success) await follow(result.refundId, result.state);
 
     // A shop refund of this payment is already waiting for Waaiio's approval: the
@@ -205,7 +221,7 @@ export async function POST(request: NextRequest) {
     });
 
     // The refund succeeded: mark the claimed request approved.
-    const refundRequest = service && refundRequestId ? await approve(result.refundId, 'refund_route') : undefined;
+    const refundRequest = service && refundRequestId ? await approve(result.refundId) : undefined;
 
     return NextResponse.json({
       ...(refundRequest ? { refundRequest } : {}),

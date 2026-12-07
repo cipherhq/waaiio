@@ -317,6 +317,19 @@ describe('#762 mounted Payments read truth', () => {
     expect(updates).toEqual([]);
   });
 
+  it('an approval answered 409 "already being refunded" reloads the list so the request shows as in progress', async () => {
+    answer(409, { error: 'This refund request is already being refunded.', code: 'refund_request_processing' });
+    render(<Payments />); await ready();
+    const reads = () => h.from.mock.calls.filter(([t]) => t === 'refund_requests').length;
+    const before = reads();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' })); await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(window.alert).toHaveBeenCalledWith('This refund request is already being refunded.'));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(updates).toEqual([]);
+  });
+
   it('a success where the server did not mark the request approved says so', async () => {
     answer(200, { refundId: 'r1', state: 'success' });
     render(<Payments />); await ready();

@@ -587,7 +587,8 @@ export default function Payments() {
                           // Only a finished refund approves the request now. N22 returns it to pending; W4, W5 and
                           // N1 keep it "Refund in progress" until the refund settles (M591); no audit either way.
                           const outcome = refundOutcome(res.ok, data);
-                          if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note') await loadData(); return; }
+                          // Another approval holds the request (409 refund_request_processing): reload so it shows as "Refund in progress".
+                          if (outcome.kind !== 'success') { alert(outcome.text); if (outcome.kind === 'note' || data?.code === 'refund_request_processing') await loadData(); return; }
                           // The server marked the request approved after the refund and audited it.
                           if (data.refundRequest !== 'approved') alert('Refund processed; the refund request was not marked approved. Reload to check it.');
                           await loadData();

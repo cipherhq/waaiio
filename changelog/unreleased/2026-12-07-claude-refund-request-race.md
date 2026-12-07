@@ -45,3 +45,21 @@
   - an admin ordering test.
   - Mutation checks: no link write fails 3 tests; no re-read fails 1; the old top-five slice fails the ordering test.
 - **CI:** a new catalog-oracle step with an exact count (11), excluded from the unit run and the generic pg loop. The M588 count goes from 28 to 30. The catalog delta comes from the CI oracle.
+
+### Review round 2 (reviewers A and B, Codex)
+- **Race closed:** linking and reading the refund are now one locked database call, `public.refund_request_link_refund_591` (SECURITY DEFINER, `search_path=''`, service_role only).
+  - It takes the refund row FOR SHARE, so it waits for an in-flight status write; a later write waits for the link to commit.
+  - It then applies the mapping in the same transaction. The PostgreSQL 17 test holds a status write open and shows the request ends `approved`.
+- **Only this approval's refund:** a refund is linked only if this admin made it, as admin, for the same payment and the same amount.
+  - Otherwise, for example when a shop's own open refund is resumed, the request stays "Refund in progress" for a manual decision, with a log line carrying the ids.
+- **Claim token:** a new `refund_requests.claim_token` binds every later write of an approval (approve, release, link). A stale write from an earlier approval can never release or change a newer approval's hold (Codex P1).
+- **Trigger:**
+  - it also requires the same payment;
+  - it sets `lock_timeout` for its own run only, so a lock wait becomes a caught error and never cancels the refund write;
+  - it clears the claim when it releases.
+- **Route:** a release now writes a `refund_request_released` audit row, as the trigger does.
+- **Payments page:** reloads the list when an approval gets 409 `refund_request_processing`.
+- **Tests:**
+  - M591 suite: 11 → 16 (race, link guards, payment check, claim column, link function security);
+  - M588 suite: 30 → 33 (not-this-approval's refund, stale write vs newer claim, trigger after link).
+  - Mutation checks: dropping the trigger, the actor/amount guard, the link call, or the claim-token binding each fails at least one test.

@@ -135,13 +135,14 @@ beforeAll(async () => {
   const create = m108.slice(m108.indexOf('CREATE TABLE IF NOT EXISTS refund_requests'), m108.indexOf(');', m108.indexOf('CREATE TABLE IF NOT EXISTS refund_requests')) + 2)
     .replace(/REFERENCES [a-z_.]+\([a-z_]+\)( ON DELETE [A-Z ]+?)?(?=[,\n])/g, '');
   await q(create.replace('CREATE TABLE IF NOT EXISTS refund_requests', 'CREATE TABLE public.refund_requests'));
-  // The refund a request follows (M591): a minimal refunds table and the link column as M591 adds it.
-  await q('CREATE TABLE public.refunds (id uuid PRIMARY KEY, status text NOT NULL)');
-  const m591 = migration('591_refund_request_follow_refund.sql');
-  const link = m591.match(/ALTER TABLE public\.refund_requests ADD COLUMN IF NOT EXISTS refund_id[^;]*;/);
-  if (!link) throw new Error('M591 link column statement not found');
-  await q(link[0]);
-  await q('GRANT SELECT ON public.refunds TO service_role');
+  // The refund a request follows (M591), applied whole on minimal refunds and audit tables.
+  await q(`CREATE SCHEMA IF NOT EXISTS private;
+    CREATE TABLE public.refunds (id uuid PRIMARY KEY, payment_id uuid NOT NULL, amount numeric NOT NULL, status text NOT NULL,
+      initiated_by uuid, initiated_by_role text);
+    CREATE TABLE public.admin_audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), actor_id uuid, action varchar(50) NOT NULL,
+      entity_type varchar(50), entity_id uuid, details jsonb DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now())`);
+  await q(migration('591_refund_request_follow_refund.sql'));
+  await q(migration('591_refund_request_follow_refund.sql'));
   // Production gives service_role table access through Supabase default privileges.
   await q('GRANT SELECT, INSERT, UPDATE ON public.refund_requests TO service_role');
   s.service = createPgSupabase(pool);
@@ -158,6 +159,7 @@ beforeEach(async () => {
   s.processRefund.mockReset().mockResolvedValue({ success: true, refundId: 'ref-1', state: 'success', isDirectSplit: false });
   await q('DELETE FROM public.refund_requests');
   await q('DELETE FROM public.refunds');
+  await q('DELETE FROM public.admin_audit_logs');
   await q('DELETE FROM public.admin_step_up_authorizations');
 });
 
@@ -176,8 +178,15 @@ const request = async (over: Record<string, unknown> = {}) => {
   return row.id as string;
 };
 const requestRow = async (id: string) => (await q('SELECT status, reviewed_by, reviewed_at, admin_notes, refund_id FROM public.refund_requests WHERE id=$1', [id])).rows[0];
-// A refund row as processRefund leaves it (the real refund handler is replaced in this suite).
-const refundRow = async (status: string) => { const id = randomUUID(); await q('INSERT INTO public.refunds (id, status) VALUES ($1, $2)', [id, status]); return id; };
+// A refund row as processRefund leaves it for this approval (the real refund handler is replaced in this suite).
+const refundRow = async (status: string, over: { payment_id?: string; amount?: number; initiated_by?: string; initiated_by_role?: string } = {}) => {
+  const id = randomUUID();
+  await q('INSERT INTO public.refunds (id, payment_id, amount, status, initiated_by, initiated_by_role) VALUES ($1, $2, $3, $4, $5, $6)',
+    [id, over.payment_id ?? PAY, over.amount ?? 5000, status, over.initiated_by ?? ADMIN, over.initiated_by_role ?? 'admin']);
+  return id;
+};
+// Audit rows the database (M591) writes for a request.
+const dbAudits = async (id: string) => (await q(`SELECT action, details FROM public.admin_audit_logs WHERE entity_id = $1 ORDER BY created_at`, [id])).rows;
 const post = (path: string, body: unknown) => new NextRequest(`https://staging.waaiio.com${path}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify(body),
 });
@@ -413,6 +422,7 @@ describe('Approve a refund request (admin refund route)', () => {
       const res = await refundCall({ ...REFUND, stepUpId: grant, refundRequestId: id });
       expect(res.status).not.toBe(200);
       expect(await requestRow(id)).toMatchObject({ status: 'pending', reviewed_by: null, reviewed_at: null });
+      expect(s.audits.filter(a => a.action === 'refund_request_released' && a.entityId === id)).toHaveLength(1);
     }
     expect(s.audits.filter(a => a.action === 'refund_request_approved')).toEqual([]);
   });
@@ -465,11 +475,60 @@ describe('Approve a refund request (admin refund route)', () => {
       expect(row.status).toBe(expected);
       if (expected === 'approved') {
         expect(row).toMatchObject({ reviewed_by: ADMIN, refund_id: refundId });
-        expect(s.audits.filter(a => a.action === 'refund_request_approved')).toHaveLength(1);
+        expect((await dbAudits(id)).map(a => a.action)).toEqual(['refund_request_approved']);
       } else {
         expect(row).toMatchObject({ reviewed_by: null, reviewed_at: null, refund_id: null });
-        expect(s.audits.filter(a => a.action === 'refund_request_approved')).toEqual([]);
+        expect((await dbAudits(id)).map(a => a.action)).toEqual(['refund_request_released']);
       }
+      expect(s.audits.filter(a => a.action === 'refund_request_approved')).toEqual([]);
+    }
+  });
+
+  it('a refund this approval did not make (another admin, a shop refund, another amount or payment) is never linked; the request stays for a manual decision', async () => {
+    const OTHER_ADMIN = randomUUID();
+    for (const over of [{ initiated_by: OTHER_ADMIN }, { initiated_by_role: 'business' }, { amount: 4999 }, { payment_id: OTHER_PAY }]) {
+      const refundId = await refundRow('success', over);
+      s.processRefund.mockResolvedValueOnce({ success: false, errorMessage: 'resumed', state: 'provider_pending', refundId });
+      const id = await request();
+      const grant = await insertGrant('refund', PAY, refundParams({ refundRequestId: id }));
+      await refundCall({ ...REFUND, stepUpId: grant, refundRequestId: id });
+      expect(await requestRow(id)).toMatchObject({ status: 'processing', reviewed_by: ADMIN, refund_id: null });
+      expect(await dbAudits(id)).toEqual([]);
+    }
+  });
+
+  it('a stale write from an earlier approval never touches a newer approval\'s hold (claim token)', async () => {
+    const id = await request();
+    const first = await refundRow('provider_pending');
+    const second = await refundRow('provider_pending');
+    let nested: Response | undefined;
+    // The first approval's refund fails at the provider; meanwhile the request is approved again.
+    s.processRefund.mockImplementationOnce(async () => {
+      await q(`UPDATE public.refund_requests SET status = 'pending', reviewed_by = NULL, reviewed_at = NULL, claim_token = NULL WHERE id = $1`, [id]);
+      const again = await insertGrant('refund', PAY, refundParams({ refundRequestId: id }));
+      nested = await refundCall({ ...REFUND, stepUpId: again, refundRequestId: id });
+      return { success: false, errorMessage: 'declined at provider', state: 'failed', refundId: first };
+    });
+    s.processRefund.mockImplementationOnce(async () => ({ success: false, errorMessage: 'pending', state: 'provider_pending', refundId: second }));
+    const grant = await insertGrant('refund', PAY, refundParams({ refundRequestId: id }));
+    await refundCall({ ...REFUND, stepUpId: grant, refundRequestId: id });
+    expect(nested?.status).not.toBe(200);
+    // The first approval's release found nothing to release: the second approval still holds the request.
+    expect(await requestRow(id)).toMatchObject({ status: 'processing', reviewed_by: ADMIN, refund_id: second });
+    expect(s.audits.filter(a => a.action === 'refund_request_released')).toEqual([]);
+  });
+
+  it('after the route links it, the request follows a later refund status change (M591 trigger): success approves, failure releases', async () => {
+    for (const [later, expected] of [['success', 'approved'], ['failed', 'pending']] as const) {
+      const refundId = await refundRow('provider_pending');
+      s.processRefund.mockResolvedValueOnce({ success: false, errorMessage: 'pending at provider', state: 'provider_pending', refundId });
+      const id = await request();
+      const grant = await insertGrant('refund', PAY, refundParams({ refundRequestId: id }));
+      await refundCall({ ...REFUND, stepUpId: grant, refundRequestId: id });
+      expect(await requestRow(id)).toMatchObject({ status: 'processing', refund_id: refundId });
+      await q(`UPDATE public.refunds SET status = $2 WHERE id = $1`, [refundId, later]);
+      expect((await requestRow(id)).status).toBe(expected);
+      expect((await dbAudits(id)).map(a => a.action)).toEqual([expected === 'approved' ? 'refund_request_approved' : 'refund_request_released']);
     }
   });
 

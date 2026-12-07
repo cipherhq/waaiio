@@ -4,10 +4,14 @@
  * "Wait for Paystack to finish"; Q-D4a for the less common final statuses.
  *
  *   final state   refund_requests.refund_id (nullable uuid, FK refunds ON DELETE
- *                 SET NULL, partial index); private SECURITY DEFINER trigger
- *                 function, search_path '', callable by nobody; one AFTER UPDATE OF
- *                 status row trigger on refunds; other refunds triggers and the
- *                 refund_requests policies unchanged
+ *                 SET NULL, partial index) and claim_token; private SECURITY DEFINER
+ *                 trigger function, search_path '' and its own lock_timeout, callable
+ *                 by nobody; the link function, SECURITY DEFINER, search_path '',
+ *                 service_role only; one AFTER UPDATE OF status row trigger on
+ *                 refunds; other refunds triggers and refund_requests policies unchanged
+ *   link          the locked link call waits for an in-flight refund status write and
+ *                 applies it; it links only a refund this approval made, and only
+ *                 while this approval still holds the request
  *   follows       a linked request still 'processing' becomes approved when its
  *                 refund reaches success (also through the real finalize function)
  *                 or merchant_settled, and returns to pending (reviewer and link
@@ -63,7 +67,7 @@ beforeAll(async () => {
 afterAll(async () => { await pool?.end(); });
 
 /** A shop, a successful payment with its fee row, a refund in `refundStatus`, and a request linked to it. */
-async function world(o: { refundStatus?: string; requestStatus?: string; reviewer?: string; linked?: boolean } = {}) {
+async function world(o: { refundStatus?: string; requestStatus?: string; reviewer?: string; linked?: boolean; claim?: string; refundBy?: string; refundRole?: string; refundAmount?: number } = {}) {
   const shop = randomUUID(), pay = randomUUID(), refund = randomUUID(), request = randomUUID();
   await q(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, payout_mode)
     VALUES ($1, $2, 'Follow shop', $3, '1 St', 'Lagos', '+2348000000591', 'active', 'free', 'NG', 'platform_managed')`, [shop, owner, `rr591-${shop}`]);
@@ -72,11 +76,11 @@ async function world(o: { refundStatus?: string; requestStatus?: string; reviewe
   await q(`INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier, created_at)
     VALUES ($1, $2, false, 100000, 3, 0, 3000, 1600, false, 'free', now())`, [shop, pay]);
   await q(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, initiated_by_role, dispatched_at)
-    VALUES ($1, $2, $3, 1000, 'pending', 'paystack', 'partial', $4, 'admin', now())`, [refund, pay, shop, admin]);
+    VALUES ($1, $2, $3, $5, 'pending', 'paystack', 'partial', $4, $6, now())`, [refund, pay, shop, o.refundBy ?? admin, o.refundAmount ?? 1000, o.refundRole ?? 'admin']);
   if (o.refundStatus && o.refundStatus !== 'pending') await q(`UPDATE public.refunds SET status = $2 WHERE id = $1`, [refund, o.refundStatus]);
-  await q(`INSERT INTO public.refund_requests (id, business_id, payment_id, customer_phone, customer_name, amount, reason, status, reviewed_by, reviewed_at, refund_id)
-    VALUES ($1, $2, $3, '2348000000000', 'Ada', 1000, 'late', $4, $5, CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END, $6)`,
-  [request, shop, pay, o.requestStatus ?? 'processing', o.requestStatus === 'pending' ? null : (o.reviewer ?? admin), o.linked === false ? null : refund]);
+  await q(`INSERT INTO public.refund_requests (id, business_id, payment_id, customer_phone, customer_name, amount, reason, status, reviewed_by, reviewed_at, refund_id, claim_token)
+    VALUES ($1, $2, $3, '2348000000000', 'Ada', 1000, 'late', $4, $5, CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END, $6, $7)`,
+  [request, shop, pay, o.requestStatus ?? 'processing', o.requestStatus === 'pending' ? null : (o.reviewer ?? admin), o.linked === false ? null : refund, o.claim ?? null]);
   return { shop, pay, refund, request };
 }
 const requestRow = async (id: string) => (await q(`SELECT status, reviewed_by, reviewed_at, refund_id FROM public.refund_requests WHERE id = $1`, [id]))[0];
@@ -97,12 +101,26 @@ describe('M591 final state', () => {
     expect(idx.def).toBe('CREATE INDEX idx_refund_requests_refund_id ON public.refund_requests USING btree (refund_id) WHERE (refund_id IS NOT NULL)');
   });
 
+  it('adds refund_requests.claim_token (nullable uuid)', async () => {
+    const [col] = await q(`SELECT format_type(atttypid, atttypmod) AS type, attnotnull FROM pg_attribute
+      WHERE attrelid = 'public.refund_requests'::regclass AND attname = 'claim_token' AND NOT attisdropped`);
+    expect(col).toEqual({ type: 'uuid', attnotnull: false });
+  });
+
+  it('the link function is SECURITY DEFINER, search_path empty, and executable by service_role only', async () => {
+    const [fn] = await q(`SELECT pronamespace::regnamespace::text AS schema, prosecdef, proconfig,
+        has_function_privilege('anon', oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', oid, 'EXECUTE') AS authenticated,
+        has_function_privilege('service_role', oid, 'EXECUTE') AS service_role
+      FROM pg_proc WHERE oid = 'public.refund_request_link_refund_591(uuid,uuid,uuid,uuid)'::regprocedure`);
+    expect(fn).toEqual({ schema: 'public', prosecdef: true, proconfig: ['search_path=""'], anon: false, authenticated: false, service_role: true });
+  });
+
   it('the trigger function is private, SECURITY DEFINER, search_path empty, and callable by nobody', async () => {
     const [fn] = await q(`SELECT pronamespace::regnamespace::text AS schema, prosecdef, proconfig,
         has_function_privilege('anon', oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', oid, 'EXECUTE') AS authenticated,
         has_function_privilege('service_role', oid, 'EXECUTE') AS service_role
       FROM pg_proc WHERE oid = 'private.refund_request_follow_refund_591()'::regprocedure`);
-    expect(fn).toEqual({ schema: 'private', prosecdef: true, proconfig: ['search_path=""'], anon: false, authenticated: false, service_role: false });
+    expect(fn).toEqual({ schema: 'private', prosecdef: true, proconfig: ['search_path=""', 'lock_timeout=2s'], anon: false, authenticated: false, service_role: false });
   });
 
   it('one AFTER UPDATE OF status row trigger on refunds; the other refunds triggers and the refund_requests policies are unchanged', async () => {
@@ -174,6 +192,56 @@ describe('M591 a processing request follows its refund', () => {
     expect(await requestRow(unlinked.request)).toMatchObject({ status: 'processing', refund_id: null });
   });
 
+  it('a linked request whose payment differs from the refund\'s is not touched', async () => {
+    const a = await world({ refundStatus: 'provider_pending' });
+    const b = await world({ refundStatus: 'provider_pending', linked: false });
+    await q(`UPDATE public.refund_requests SET refund_id = $2 WHERE id = $1`, [b.request, a.refund]);
+    await settle(a.refund, 'success');
+    expect(await requestRow(a.request)).toMatchObject({ status: 'approved' });
+    expect(await requestRow(b.request)).toMatchObject({ status: 'processing', refund_id: a.refund });
+    expect(await audits(b.request)).toEqual([]);
+  });
+
+  it('the link call waits for an in-flight refund status write and applies it (no request left behind)', async () => {
+    const claim = randomUUID();
+    const w = await world({ refundStatus: 'provider_pending', linked: false, claim });
+    const writer = await pool.connect();
+    const linker = await pool.connect();
+    try {
+      // A status write in flight: the refund reaches success, not yet committed.
+      await writer.query('BEGIN');
+      await writer.query(`UPDATE public.refunds SET status = 'success' WHERE id = $1`, [w.refund]);
+      await linker.query('BEGIN'); await linker.query('SET LOCAL ROLE service_role');
+      let done = false;
+      const linking = linker.query('SELECT public.refund_request_link_refund_591($1, $2, $3, $4) AS r', [w.request, claim, w.refund, admin])
+        .then(r => { done = true; return r.rows[0].r as string; });
+      await new Promise(resolve => setTimeout(resolve, 300));
+      expect(done).toBe(false);
+      await writer.query('COMMIT');
+      expect(await linking).toBe('approved');
+      await linker.query('COMMIT');
+    } finally { writer.release(); linker.release(); }
+    expect(await requestRow(w.request)).toMatchObject({ status: 'approved', reviewed_by: admin, refund_id: w.refund });
+    expect((await audits(w.request)).map(a => a.action)).toEqual(['refund_request_approved']);
+  });
+
+  it('the link call links only a refund this approval made, and only while it holds the request', async () => {
+    const other = randomUUID();
+    const link = (req: string, claim: string, refund: string) => asService('SELECT public.refund_request_link_refund_591($1, $2, $3, $4) AS r', [req, claim, refund, admin]);
+    for (const over of [{ refundBy: owner }, { refundRole: 'business' }, { refundAmount: 999 }]) {
+      const claim = randomUUID();
+      const w = await world({ refundStatus: 'provider_pending', linked: false, claim, ...over });
+      expect((await link(w.request, claim, w.refund))[0].r).toBe('not_ours');
+      expect(await requestRow(w.request)).toMatchObject({ status: 'processing', refund_id: null });
+    }
+    const claim = randomUUID();
+    const w = await world({ refundStatus: 'provider_pending', linked: false, claim });
+    expect((await link(w.request, other, w.refund))[0].r).toBe('not_held');
+    expect(await requestRow(w.request)).toMatchObject({ refund_id: null });
+    expect((await link(w.request, claim, w.refund))[0].r).toBe('linked');
+    expect(await requestRow(w.request)).toMatchObject({ status: 'processing', refund_id: w.refund });
+  });
+
   it('never blocks the refund write: a failure inside the trigger keeps the refund status and warns with both ids', async () => {
     // The audit row cannot be written (this reviewer has no profile), so the follow-up fails.
     const w = await world({ refundStatus: 'provider_pending', reviewer: noProfile });
@@ -205,6 +273,9 @@ describe('M591 a processing request follows its refund', () => {
           GRANT EXECUTE ON FUNCTION auth.jwt() TO anon, authenticated, service_role;
         END IF;
       END $$`);
+      // Production gives authenticated table SELECT through Supabase default privileges (the replay
+      // does not); row-level security (admins only) is what must hide the rows. Rolled back below.
+      await c.query('GRANT SELECT ON public.admin_audit_logs TO authenticated');
       await c.query('SET LOCAL ROLE authenticated');
       await c.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: owner, role: 'authenticated', aal: 'aal2' })]);
       const { rows } = await c.query(`SELECT id FROM public.admin_audit_logs WHERE entity_id = $1`, [w.request]);
