@@ -1,0 +1,18 @@
+## 2026-12-07 — Admin Dashboard data, server side (PR-2a-1)
+
+- **Why:** the Owner chose Dashboard mockup v2 (revenue per currency with fees, plans, messaging and reseller share; trends; a "Needs your action" strip; weekly chart; top shops; latest payments). Requirements r5 (two independent reviews) split it into PRs. This one is the server only; the Dashboard page does not change yet (PR-2a-2).
+- **What changed:**
+  - **Migration 592 (`supabase/migrations/592_admin_platform_money.sql`):** one read-only money sum, `public.svc_admin_platform_money` (service_role only), with its body in `private`. For a time window it returns, per currency, Waaiio's fees, the recorded reseller share, plan payments and customer payments, plus optional weekly (Monday) buckets on the viewer's clock and the top shops per currency, all in whole cents. Currency is always the payment's own; a missing or invalid code is "not recorded"; nothing is added across currencies. No table, policy or data change.
+  - **`app/api/admin/dashboard-summary/route.ts` (new):** `GET ?period=&tz=&part=`. Periods: today, last 7 days, this month, last month, this year, all time, on the viewer's IANA time zone (refused if invalid). Parts:
+    - `counts` (all staff): shops, live, suspended, new shops, bookings, orders and active shops in the period, with the previous period and trend; customer records for admin and finance.
+    - `action` (each item for its roles): refunds needing approval, held and flagged payouts, shops waiting for approval (demo shops left out), unverified live shops, pending verification documents, failed payments today.
+    - `money` (admin and finance only): the four currency cards (NGN, USD, GBP, CAD, shown at 0 when empty), other currencies and "not recorded" lines, revenue = fees + plans (messaging "not checked yet"), reseller share (recorded before refunds), customer payments, trends, weekly series, top shops, payout records and refunds waiting. Cached 5 minutes on the server; `refresh=1` reads again.
+    - `owed` (admin and finance only): owed to shops now, the same sum as Finance.
+    - `latest` (all staff): up to 10 newest payments with no customer fields.
+    - Support and operations never get donations in any part.
+  - **`lib/admin/platform-money.ts`, `lib/admin/dashboard-periods.ts`, `lib/admin/dashboard-cache.ts` (new):** card shaping, period windows and trends, the short cache.
+  - **`lib/admin/payments-list.ts` (new):** the Payments route's list helpers moved here unchanged, plus a bounded newest-payments read (pages of 50, at most 5) for the Dashboard. `app/api/admin/payments/route.ts` now imports them; its output is unchanged.
+  - **`lib/payouts/owed-summary.ts` (new):** the owed-now summing moved out of `app/api/admin/payouts/owed-summary/route.ts`, unchanged, so Finance and the Dashboard use one function.
+  - **Tests:** `admin-dashboard-periods.test.ts` and `admin-dashboard-summary.test.ts` (main suite); four new real-PostgreSQL files in the catalog-oracle job, each with its own named step and exact count: `admin-platform-money.pg.test.ts` (9), `admin-platform-money-catalog.pg.test.ts` (8), `admin-dashboard-summary-giving.pg.test.ts` (5), `admin-dashboard-owed.pg.test.ts` (4). Catalog delta `supabase/catalog-deltas/592_admin_platform_money.json`; registry entry for M592.
+- **What it affects:** nothing a user sees yet. The Payments and Finance owed-now routes keep their exact output.
+- **What could break:** M592 must be applied before the Dashboard page (PR-2a-2) reads `part=money`; until then that part answers "Couldn't load this". A time zone the database does not know is refused.

@@ -3,16 +3,13 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
-import { chunk } from '@/lib/admin-paid-summary';
-import { donationPaymentIds, seesGiving } from '@/lib/admin-giving-scope';
+import { seesGiving } from '@/lib/admin-giving-scope';
+import { enrichPayments as enrich, readIn, visibleTo, type Payment } from '@/lib/admin/payments-list';
 import { loadPaymentPanel, type PanelRole } from '@/lib/admin-payment-panel';
 import {
   ADMIN_BUSINESS_LOOKUP_FIELDS,
   ADMIN_PAYMENT_CUSTOMER_FIELDS,
   ADMIN_PAYMENT_DETAIL_FIELDS,
-  ADMIN_PAYMENT_LINK_BOOKING_FIELDS,
-  ADMIN_PAYMENT_LINK_ORDER_FIELDS,
-  ADMIN_PAYMENT_LINK_STAY_FIELDS,
   ADMIN_PAYMENT_LIST_FIELDS,
   ADMIN_REFUND_REQUEST_FIELDS,
   ADMIN_WAITING_REFUND_FIELDS,
@@ -51,9 +48,7 @@ const QUEUE_ROLES = ['admin', 'finance'];
 const LIMIT = 999;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type Db = ReturnType<typeof createServiceClient>;
 type Row = Record<string, unknown>;
-type Payment = Row & { id: string; business_id: string | null; booking_id: string | null; order_id: string | null; reservation_id: string | null; user_id: string | null; campaign_id?: string | null; gateway_reference: string | null; currency: string | null };
 
 const headers = (request: NextRequest) => ({
   ...adminCorsHeaders(request.headers.get('origin'), 'GET, OPTIONS'),
@@ -63,57 +58,6 @@ const headers = (request: NextRequest) => ({
 
 export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, { status: 204, headers: headers(request) });
-}
-
-async function readIn<T>(db: Db, table: string, fields: string, ids: string[], key = 'id'): Promise<T[]> {
-  const out: T[] = [];
-  for (const part of chunk([...new Set(ids.filter(Boolean))])) {
-    const result = await db.from(table).select(fields).in(key, part);
-    if (result.error || !result.data) throw new Error(`${table} read failed`);
-    out.push(...(result.data as unknown as T[]));
-  }
-  return out;
-}
-
-/** Shop name and category, and the linked booking / order / stay reference, for each payment. */
-async function enrich(db: Db, payments: Payment[]) {
-  const ids = (k: keyof Payment) => payments.map(p => p[k]).filter((v): v is string => typeof v === 'string');
-  const [bookings, orders, stays] = await Promise.all([
-    readIn<Row & { id: string; business_id: string | null; reference_code: string | null }>(db, 'bookings', ADMIN_PAYMENT_LINK_BOOKING_FIELDS, ids('booking_id')),
-    readIn<Row & { id: string; business_id: string | null; reference_code: string | null }>(db, 'orders', ADMIN_PAYMENT_LINK_ORDER_FIELDS, ids('order_id')),
-    readIn<Row & { id: string; business_id: string | null; reference_code: string | null }>(db, 'reservations', ADMIN_PAYMENT_LINK_STAY_FIELDS, ids('reservation_id')),
-  ]);
-  const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map(r => [r.id, r]));
-  const b = byId(bookings), o = byId(orders), s = byId(stays);
-  const shopOf = (p: Payment) => p.business_id || (p.booking_id && b.get(p.booking_id)?.business_id) || (p.order_id && o.get(p.order_id)?.business_id)
-    || (p.reservation_id && s.get(p.reservation_id)?.business_id) || null;
-  const shops = new Map((await readIn<{ id: string; name: string | null; category: string | null }>(db, 'businesses', ADMIN_BUSINESS_LOOKUP_FIELDS,
-    payments.map(shopOf).filter((v): v is string => !!v))).map(x => [x.id, x]));
-  const links = { b, o, s };
-  return {
-    links,
-    rows: payments.map(p => {
-      const shop = shopOf(p);
-      const linked = (p.booking_id && b.get(p.booking_id)) || (p.order_id && o.get(p.order_id)) || (p.reservation_id && s.get(p.reservation_id)) || null;
-      // The account id and campaign link are read only to work things out, never returned.
-      const { user_id: _user, campaign_id: _campaign, ...rest } = p;
-      void _user; void _campaign;
-      return {
-        ...rest,
-        business_id: shop,
-        business_name: shop ? shops.get(shop)?.name || 'Unknown' : 'Unknown',
-        business_category: shop ? shops.get(shop)?.category ?? null : null,
-        // As the page showed before: the linked reference, else the provider reference's tail, else the id.
-        ref: (linked && linked.reference_code) || p.gateway_reference?.slice(-12) || p.id.slice(0, 8),
-      };
-    }),
-  };
-}
-
-/** For roles that do not see Giving: every row that is not a donation. */
-async function visibleTo<T extends { id: string }>(db: Db, rows: T[], payments: Payment[]): Promise<T[]> {
-  const donations = await donationPaymentIds(db, payments);
-  return rows.filter(r => !donations.has(r.id));
 }
 
 export async function GET(request: NextRequest) {
