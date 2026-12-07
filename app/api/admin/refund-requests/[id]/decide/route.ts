@@ -11,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASON_MAX = 500;
 
 /**
- * POST /api/admin/refund-requests/[id]/decide  { decision: 'reject', reason?, stepUpId }
+ * POST /api/admin/refund-requests/[id]/decide  { decision: 'reject', reason, stepUpId }
  *
  * Reject a customer's refund request (admin redesign step 6 prerequisite,
  * Owner decision 2026-12-04; M588). Full admins only. The step-up is
@@ -36,6 +36,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Invalid reason' }, { status: 400 });
   }
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  // A reject needs a reason (Owner 2026-12-06). It stays internal: admin_notes and the audit only.
+  if (!reason) return NextResponse.json({ error: 'Rejection reason is required', code: 'reason_required' }, { status: 400 });
   if (reason.length > REASON_MAX) return NextResponse.json({ error: `Reason too long (max ${REASON_MAX} characters)` }, { status: 400 });
   if (typeof body.stepUpId !== 'string' || !body.stepUpId) {
     return NextResponse.json({ error: 'Step-up authorization required', code: 'step_up_required' }, { status: 403 });
@@ -60,7 +62,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   // Only a request still pending changes (a decision made meanwhile is never overwritten).
   const updated = await service.from('refund_requests')
-    .update({ status: 'rejected', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId, admin_notes: reason || null })
+    .update({ status: 'rejected', reviewed_at: new Date().toISOString(), reviewed_by: admin.userId, admin_notes: reason })
     .eq('id', id).eq('status', 'pending')
     .select('id');
   if (updated.error) {
@@ -76,7 +78,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     action: 'refund_request_rejected',
     entityType: 'refund_request',
     entityId: id,
-    details: { payment_id: current.data.payment_id, business_id: current.data.business_id, amount: current.data.amount, reason: reason || null },
+    details: { payment_id: current.data.payment_id, business_id: current.data.business_id, amount: current.data.amount, reason },
   });
   return NextResponse.json({ success: true, status: 'rejected' });
 }

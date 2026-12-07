@@ -87,6 +87,8 @@ export default function Payments() {
   const [searchMiss, setSearchMiss] = useState(false);
   const [refundAmount, setRefundAmount] = useState('');
   const [requestToApprove,setRequestToApprove]=useState<{id:string;amount:number}|null>(null);
+  // Reject needs a reason (Owner 2026-12-06): kept in admin_notes and the audit, never sent to the customer.
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [refundReason, setRefundReason] = useState('');
   const [refundLoading, setRefundLoading] = useState(false);
   const [refundError, setRefundError] = useState('');
@@ -597,13 +599,24 @@ export default function Payments() {
                   >
                     Approve & Refund
                   </button>
+                  <textarea
+                    value={rejectReasons[req.id] ?? ''}
+                    onChange={e => setRejectReasons(current => ({ ...current, [req.id]: e.target.value }))}
+                    rows={1}
+                    maxLength={500}
+                    placeholder="Reason for rejection (required)"
+                    aria-label="Reason for rejection (required)"
+                    className="w-48 rounded border border-gray-300 px-2 py-1 text-xs outline-none focus:border-brand"
+                  />
                   <button
+                    disabled={!(rejectReasons[req.id] ?? '').trim()}
                     onClick={async () => {
-                      if (!canMutate || !readableRef.current || loadingRef.current || !confirm('Reject this refund request?')) return;
-                      // Rejected on the server with a step-up bound to this request, and audited (M588).
+                      const reason = (rejectReasons[req.id] ?? '').trim();
+                      if (!reason || !canMutate || !readableRef.current || loadingRef.current || !confirm('Reject this refund request?')) return;
+                      // Rejected on the server with a step-up bound to this request and reason, and audited (M588).
                       const reqId = req.id;
                       const onAuthorized = async (stepUpId: string) => {
-                        const res = await adminApiFetch(`/api/admin/refund-requests/${encodeURIComponent(reqId)}/decide`, { decision: 'reject', reason: '', stepUpId });
+                        const res = await adminApiFetch(`/api/admin/refund-requests/${encodeURIComponent(reqId)}/decide`, { decision: 'reject', reason, stepUpId });
                         const data = await res.json().catch(() => null);
                         if (!res.ok) alert(data?.error || 'The decision was not saved. Please try again.');
                         await loadData();
@@ -613,13 +626,13 @@ export default function Payments() {
                         await stepUp.execute({
                           actionType: 'refund_request_decide',
                           targetId: reqId,
-                          params: { decision: 'reject', reason: '' },
+                          params: { decision: 'reject', reason },
                           description: `Reject refund request of ${fmtCurrency(req.amount, req.currency || 'UNKNOWN')} for ${req.customer_name || req.customer_phone}`,
                           onAuthorized,
                         });
                       } catch { alert('The decision was not saved. Please try again.'); }
                     }}
-                    className="rounded px-2 py-1 text-xs font-medium text-red-700 bg-red-100 hover:bg-red-200"
+                    className="rounded px-2 py-1 text-xs font-medium text-red-700 bg-red-100 hover:bg-red-200 disabled:opacity-50"
                   >
                     Reject
                   </button>

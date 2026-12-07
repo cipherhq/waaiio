@@ -1,0 +1,22 @@
+## 2026-12-07 — Refund requests: decisions only through the server routes; a reason on reject (M590)
+
+- **Decisions:**
+  - Owner, 2026-12-06: a reason is required to reject a refund request ("Required"). Reject stays off until the admin types one. The reason is internal (admin_notes and the audit) and is never sent to the customer.
+  - Coordinator GO for A1–A2, 2026-12-07.
+- **What changed:**
+  - **`supabase/migrations/590_refund_requests_read_only_sessions.sql` (new):**
+    - signed-in sessions can only read `refund_requests`: admins every shop (aal2), owners their own shop;
+    - changes go through the server routes (service role), as they already do;
+    - grants are set the M585 way: anon nothing, authenticated SELECT only, service_role unchanged;
+    - it has a verify block and applies twice with the same result.
+  - **`app/api/admin/refund-requests/[id]/decide/route.ts`:** an empty or blank reason gets 400 "Rejection reason is required" (`reason_required`), before the request is read or the step-up is used. The trimmed reason is bound into the step-up and stored in admin_notes and the audit.
+  - **`admin/src/pages/Payments.tsx`:** each pending request has a "Reason for rejection (required)" box. This reuses the existing wording from Pending Transfers. Reject is disabled until a non-blank reason is typed, and the trimmed reason is sent in both the step-up and the decision.
+  - **Tests:**
+    - `lib/__tests__/refund-requests-read-only-590.pg.test.ts` (new; full replay, PostgreSQL 17) covers final policies and grants, admin, owner, staff and anon sessions, service_role writes, and convergence.
+    - `refund-request-decide-588.pg.test.ts` adds the required reason, trimming, two rejects at once (exactly one 200, one 409), and an approval racing a reject (exactly one decision recorded).
+    - The Payments UI test checks Reject stays disabled until a reason is typed.
+  - **CI:** the M588 and M590 tests each run in their own catalog-oracle step with exact counts (24 and 9 passed, 0 skipped). Both are left out of the generic pg loop and the unit run.
+- **Not changed:** the refund money path, the approve flow, step-up actions, and payout logic.
+- **What could break:**
+  - Any code writing `refund_requests` with a signed-in session would now fail. None exists (checked with git grep): the bot and both routes use the service role.
+  - A reject without a reason now gets 400.
