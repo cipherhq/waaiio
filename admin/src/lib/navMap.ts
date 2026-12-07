@@ -58,7 +58,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Users', path: '/users', permissionKey: 'users', icon: Users },
       { label: 'Support', path: '/support', permissionKey: 'support', icon: LifeBuoy },
       { label: 'Chat History', path: '/chat-history', permissionKey: 'chat-history', icon: MessagesSquare },
-      { label: 'Reports', path: '/reports', permissionKey: 'reports', icon: FileText },
+      { label: 'Customer documents', path: '/reports', permissionKey: 'reports', icon: FileText },
       { label: 'Sign-in help', path: '/signin-help', permissionKey: 'signin-help', icon: KeyRound },
     ],
   },
