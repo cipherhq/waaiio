@@ -19,16 +19,21 @@
       - No customer data is shown. When nothing is found: "No recent payments to show".
       - It refreshes every 60 s. Support and operations see it full width.
     - Section order follows F49: header, action strip, currency cards, charts, key counts, payouts and refunds waiting, bottom row, kept sections, quick actions.
-  - **`admin/src/components/DashboardWeeklyChart.tsx` (new):** the two bar charts as plain SVG. A lazily loaded recharts chunk measured **106.07 kB gzip**, over C4's 100 kB limit, so C4's SVG fallback applies. No dependency is added or changed. The admin bundle grows by 2.51 kB gzip (378.39 → 380.90 kB), and recharts stays unused.
+  - **`admin/src/components/DashboardWeeklyChart.tsx` (new):** the two bar charts as plain SVG. A lazily loaded recharts chunk measured **106.07 kB gzip**, over C4's 100 kB limit, so C4's SVG fallback applies. No dependency is added or changed. The admin bundle grows by 2.64 kB gzip (378.39 → 381.03 kB), and recharts stays unused.
+    - The revenue axis labels are money in the chart's currency, through `fmtCurrency` ("₦1.2M", "CA$5K"). The payments axis stays plain numbers.
+    - Each chart is one image for screen readers (`role="img"`, a label, and `aria-describedby` pointing to its text summary).
+  - **`admin/src/lib/formatters.ts`:** `fmtCurrency` gains a `compact` option, off by default, for those axis labels. Every existing call is unchanged.
   - **`app/api/admin/dashboard-summary/route.ts`:** `part=money` adds `weekly.payment_counts`: successful and failed payments per listed week, from exact head counts on [Monday, next Monday) on the viewer's clock. This is at most 53 × 2 counts, run 8 weeks at a time. A failed count fails the part. There is no SQL change and no migration.
   - **`lib/admin/dashboard-periods.ts`:** `weekWindows` turns the listed weeks into those windows.
   - **`lib/admin/payments-list.ts` + `app/api/admin/payments/route.ts`:** the Payments route's list read now goes through the same `listPayments` as the Dashboard. The new `fields` and `offset` options give one page of 999 with the Payments fields, and donations are removed for support and operations. The output is unchanged: same rows, order, fields and `truncated`.
   - **Tests:**
-    - New `admin/src/__tests__/dashboard-charts.test.tsx` (23 rendered tests, every role) and `dashboard-weekly-chart.test.tsx` (4).
+    - New `admin/src/__tests__/dashboard-charts.test.tsx` (24 rendered tests, every role, including the money axis labels) and `dashboard-weekly-chart.test.tsx` (5).
     - In `dashboard.test.tsx`, the section-order test includes the new sections.
-    - `lib/__tests__/admin-dashboard-summary.test.ts` grows from 40 to 42 (F18 counts; a failed count gives 503).
+    - `lib/__tests__/admin-dashboard-summary.test.ts` grows from 40 to 42 (F18 counts; a failed head count on payments, and only that, gives 503).
+    - `lib/__tests__/admin-dashboard-periods.test.ts` adds `weekWindows` tests: a non-UTC zone and both London clock-change weeks (167 h and 169 h).
+    - `lib/__tests__/admin-payments-route.test.ts` grows from 64 to 65: the Payments list output for every role, first page and `?offset=2`, is pinned to `lib/__tests__/__snapshots__/admin-payments-route-list.json`. That file was written by the route as it was on main before the move and is unchanged with the shared function.
     - `admin-dashboard-summary-giving.pg.test.ts` (real PostgreSQL 17) grows from 8 to 10: a first page of donations makes support read page 2, and the Payments route list leaves out donations. The exact count in its `ci.yml` step changes from 8 to 10.
 - **Release order:** ship together with PR-2a-2 (#1282).
 - **What could break:**
   - `part=money` makes up to 106 extra head counts on a cache miss. It is cached for 5 minutes per role, period and zone.
-  - If the Payments route's list read now behaved differently, the Payments page would change. The existing Payments route tests and the new PG case pin its output.
+  - If the Payments route's list read now behaved differently, the Payments page would change. The fixture snapshot, the existing Payments route tests and the new PG case pin its output.

@@ -5,12 +5,16 @@
  * for these two charts, over C4's 100 kB limit, so C4's fallback applies.
  * Draws one currency's revenue per week, or successful and failed payment
  * counts per week; never two currencies on one axis. Weeks with nothing are
- * drawn at 0. The drawing is hidden from screen readers: Dashboard.tsx puts
- * the text summary next to it. Each bar has a hover title.
+ * drawn at 0. Revenue axis labels are money in the chart's currency
+ * (`axisFormat`, built on fmtCurrency, e.g. "₦1.2M"); payment counts stay
+ * plain numbers. The drawing is one image for screen readers, described by
+ * the text summary Dashboard.tsx puts next to it (`describedBy`). Each bar
+ * has a hover title.
  */
-export type WeeklyChartProps =
-  | { kind: 'revenue'; points: Array<{ week: string; total: number }>; format: (amount: number) => string }
-  | { kind: 'payments'; points: Array<{ week: string; success: number; failed: number }> };
+export type WeeklyChartProps = { label: string; describedBy?: string } & (
+  | { kind: 'revenue'; points: Array<{ week: string; total: number }>; format: (amount: number) => string; axisFormat: (amount: number) => string }
+  | { kind: 'payments'; points: Array<{ week: string; success: number; failed: number }> }
+);
 
 /** "3 Nov" for a week that starts on Monday 3 November (the week is a calendar date). */
 export const weekLabel = (week: string) =>
@@ -36,13 +40,14 @@ export default function DashboardWeeklyChart(props: WeeklyChartProps) {
   const slot = n > 0 ? plotW / n : plotW;
   const barW = Math.max(1, (slot * 0.7) / series.length);
   const y = (v: number) => TOP + plotH - (v / top) * plotH;
+  const axis = props.kind === 'revenue' ? props.axisFormat : compact;
   const labelled = n > 0 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : [];
   return (
-    <svg aria-hidden="true" viewBox={`0 0 ${W} ${H}`} className="h-auto w-full text-gray-500 dark:text-gray-400" data-testid={`weekly-chart-${props.kind}`}>
+    <svg role="img" aria-label={props.label} aria-describedby={props.describedBy} viewBox={`0 0 ${W} ${H}`} className="h-auto w-full text-gray-500 dark:text-gray-400" data-testid={`weekly-chart-${props.kind}`}>
       {[0, 0.5, 1].map(f => (
         <g key={f}>
           <line x1={LEFT} x2={W - RIGHT} y1={y(top * f)} y2={y(top * f)} stroke="currentColor" strokeOpacity={0.2} strokeDasharray={f === 0 ? undefined : '3 3'} />
-          <text x={LEFT - 6} y={y(top * f) + 4} textAnchor="end" fontSize={11} fill="currentColor">{max > 0 ? compact(top * f) : f === 0 ? '0' : ''}</text>
+          <text x={LEFT - 6} y={y(top * f) + 4} textAnchor="end" fontSize={11} fill="currentColor">{max > 0 ? axis(top * f) : f === 0 ? axis(0) : ''}</text>
         </g>
       ))}
       {series.map((s, si) => s.values.map((v, i) => {

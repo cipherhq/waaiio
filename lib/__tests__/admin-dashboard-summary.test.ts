@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const f = vi.hoisted(() => ({
-  role: 'admin', aal: 'aal2', valid: true, fail: '' as string,
+  role: 'admin', aal: 'aal2', valid: true, fail: '' as string, failHead: '' as string,
   selects: [] as Array<{ table: string; columns: string }>,
   writes: [] as string[],
   rpcCalls: [] as Array<Record<string, unknown>>,
@@ -67,7 +67,7 @@ function makeQuery(table: string) {
   q.limit = (n: number) => { q.end = q.offset + n - 1; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete']) q[w] = () => { f.writes.push(`${table}.${w}`); return q; };
   q.then = (resolve: any) => {
-    const error = f.fail === table ? { message: 'internal secret detail' } : null;
+    const error = f.fail === table || (q.head && f.failHead === table) ? { message: 'internal secret detail' } : null;
     const rows = (f.tables[table] || []).filter((r: any) => q.conds.every((c: any) => c(r)));
     rows.sort((a: any, b: any) => {
       for (const [k, asc] of q.orders) { const c = String(a[k] ?? '').localeCompare(String(b[k] ?? '')); if (c) return asc ? c : -c; }
@@ -100,7 +100,7 @@ const pay = (id: string, over: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   resetDashboardCache();
-  f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = []; f.rpcCalls = [];
+  f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.failHead = ''; f.selects = []; f.writes = []; f.rpcCalls = [];
   f.money = SQL_MONEY; f.owedReads = 0;
   f.tables = {
     businesses: [
@@ -378,8 +378,11 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
   });
 
   it('F18: a failed payment count fails the money part (no partial chart)', async () => {
-    f.fail = 'payments';
+    // Only the head counts on payments fail; every other payments read works.
+    f.failHead = 'payments';
     expect((await get('money')).status).toBe(503);
+    f.failHead = '';
+    expect((await get('money')).status).toBe(200);
   });
 
   it('payout records and refunds waiting per currency; NULL currency is its own line', async () => {

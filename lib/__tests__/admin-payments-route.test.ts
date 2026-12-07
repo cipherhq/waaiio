@@ -442,3 +442,31 @@ describe('Payment panel on ?id= (step 6 PR-5b; D1, D2, F24, F28)', () => {
     expect((await GET(req(`?id=${P1}`))).status).toBe(503);
   });
 });
+
+describe('list output pinned to a fixture (requirements r5 §8, F46/S15b: the list read moved to the shared listPayments)', () => {
+  // The snapshot file was written by the route as it was on main before the
+  // move (origin/main 0901baba6), then checked unchanged against this route:
+  // same rows, order, fields, paging and `truncated`, for every role.
+  it('every role, first page and a later page, with a church\'s gifts and a crowdfunding gift in the data', async () => {
+    f.honourOrder = true;
+    f.tables.businesses.push({ id: 'church', name: 'Grace Chapel', category: 'church', country_code: 'GB' });
+    f.tables.services = [{ id: 'svc-tithe', service_type: 'giving' }, { id: 'svc-visit', service_type: 'booking' }];
+    f.tables.bookings.push(
+      { id: 'gbk', business_id: 'church', service_id: 'svc-tithe', reference_code: 'WA-BK-G', user_id: null, guest_name: 'Donor Dee', guest_email: 'donor@example.invalid', guest_phone: '+447000000555' },
+      { id: 'vbk', business_id: 'church', service_id: 'svc-visit', reference_code: 'WA-BK-V', user_id: null, guest_name: 'Visitor Vee', guest_email: 'visitor@example.invalid', guest_phone: '+447000000556' },
+    );
+    f.tables.payments.push(
+      pay('55555555-5555-4555-8555-555555555555', { business_id: 'church', booking_id: 'gbk', created_at: '2026-11-05T00:00:00Z', currency: 'NGN', amount: 5000 }),
+      pay('66666666-6666-4666-8666-666666666666', { business_id: null, booking_id: 'gbk', created_at: '2026-11-04T00:00:00Z' }),
+      pay('77777777-7777-4777-8777-777777777777', { business_id: 'church', campaign_id: 'camp-roof', created_at: '2026-11-03T00:00:00Z', status: 'refunded', refund_amount: 100, refunded_at: '2026-11-06T00:00:00Z' }),
+      pay('88888888-8888-4888-8888-888888888888', { business_id: 'church', booking_id: 'vbk', created_at: '2026-11-02T00:00:00Z', status: 'failed', paid_at: null }),
+    );
+    const out: Record<string, unknown> = {};
+    for (const role of ['admin', 'finance', 'support', 'operations']) {
+      f.role = role;
+      out[`${role} first page`] = await get();
+      out[`${role} ?offset=2`] = await get('?offset=2');
+    }
+    await expect(JSON.stringify(out, null, 2) + '\n').toMatchFileSnapshot('./__snapshots__/admin-payments-route-list.json');
+  });
+});

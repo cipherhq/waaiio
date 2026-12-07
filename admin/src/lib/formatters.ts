@@ -16,10 +16,17 @@ const CURRENCY_LOCALES: Record<string, string> = {
  * they cannot be mistaken for US dollars. Off by default, so every existing
  * caller prints exactly as before ("$5" for CAD).
  */
-export function fmtCurrency(amount: number, currency = 'NGN', options: { distinctSymbol?: boolean } = {}): string {
+/**
+ * `compact` (off by default) gives a short money label for chart axes, such
+ * as "₦1.2M" or "CA$5K": the currency sign stays, the digits are shortened.
+ */
+export function fmtCurrency(amount: number, currency = 'NGN', options: { distinctSymbol?: boolean; compact?: boolean } = {}): string {
   const locale = options.distinctSymbol && currency === 'CAD' ? 'en-US' : CURRENCY_LOCALES[currency] || 'en-US';
   const hasCents = amount % 1 !== 0;
   try {
+    if (options.compact) {
+      return new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(amount);
+    }
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency,

@@ -187,6 +187,28 @@ describe('weekly revenue chart (F44) for admin and finance', () => {
   });
 });
 
+describe('chart axis labels (F30): money with its currency sign, counts as plain numbers', () => {
+  const axis = (kind: string) => [...document.querySelectorAll(`[data-testid="weekly-chart-${kind}"] > g > text`)].map(t => text(t));
+  it('NGN and CAD revenue axes show the currency sign (CAD as "CA$"); the payments axis stays plain; the charts are images described by their summaries', async () => {
+    const f = fixtures('admin').money as any;
+    const cad = WEEKS.map((w, i) => week(w, i === 3 ? 5000 : 0));
+    h.body.money = { ...f, weekly: { ...f.weekly, series: { ...f.weekly.series, CAD: cad } } };
+    await show();
+    await screen.findByTestId('weekly-chart-revenue');
+    expect(axis('revenue')).toEqual(['₦0', '₦24.1K', '₦48.2K']);
+    fireEvent.click(screen.getByRole('button', { name: 'CAD' }));
+    await waitFor(() => expect(axis('revenue')).toEqual(['CA$0', 'CA$2.5K', 'CA$5K']));
+    expect(axis('payments')).toEqual(['0', '2.5', '5']);
+    const revenue = screen.getByTestId('weekly-chart-revenue');
+    expect(revenue.getAttribute('role')).toBe('img');
+    expect(revenue.getAttribute('aria-label')).toBe('Waaiio revenue per week in CAD');
+    expect(document.getElementById(revenue.getAttribute('aria-describedby')!)).toBe(screen.getByTestId('weekly-revenue-summary'));
+    const payments = screen.getByTestId('weekly-chart-payments');
+    expect(payments.getAttribute('role')).toBe('img');
+    expect(document.getElementById(payments.getAttribute('aria-describedby')!)).toBe(screen.getByTestId('weekly-payments-summary'));
+  });
+});
+
 describe('payments per week (F18) for admin and finance', () => {
   for (const role of ['admin', 'finance']) it(`${role}: successful and failed counts per week, all currencies, a text summary`, async () => {
     h.role = role; await show();

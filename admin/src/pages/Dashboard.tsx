@@ -556,8 +556,11 @@ function ChartsSection({ state, currency, onCurrency }: { state: ReturnType<type
                     ))}
                   </div>
                 </div>
-                <p className="sr-only" data-testid="weekly-revenue-summary">{revenueSummary(points, currency)}</p>
-                <div className="mt-3"><WeeklyChart kind="revenue" points={points} format={v => money(v, currency)} /></div>
+                <p className="sr-only" id="weekly-revenue-summary" data-testid="weekly-revenue-summary">{revenueSummary(points, currency)}</p>
+                <div className="mt-3">
+                  <WeeklyChart kind="revenue" points={points} label={`Waaiio revenue per week in ${currency}`} describedBy="weekly-revenue-summary"
+                    format={v => money(v, currency)} axisFormat={v => fmtCurrency(v, currency, { distinctSymbol: true, compact: true })} />
+                </div>
               </Card>
               <Card testId="weekly-payments">
                 <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Payments per week</h3>
@@ -568,8 +571,8 @@ function ChartsSection({ state, currency, onCurrency }: { state: ReturnType<type
                 </p>
                 {counts ? (
                   <>
-                    <p className="sr-only" data-testid="weekly-payments-summary">{paymentsSummary(counts)}</p>
-                    <div className="mt-3"><WeeklyChart kind="payments" points={counts} /></div>
+                    <p className="sr-only" id="weekly-payments-summary" data-testid="weekly-payments-summary">{paymentsSummary(counts)}</p>
+                    <div className="mt-3"><WeeklyChart kind="payments" points={counts} label="Successful and failed payments per week" describedBy="weekly-payments-summary" /></div>
                   </>
                 ) : <p className="mt-3 text-sm text-gray-500">{ERROR_TEXT}</p>}
               </Card>
