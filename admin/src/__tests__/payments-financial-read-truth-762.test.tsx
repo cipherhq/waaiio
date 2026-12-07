@@ -259,13 +259,24 @@ describe('#762 mounted Payments read truth', () => {
       ? response({ success: true, status: 'rejected' })
       : inner(url, init));
     render(<Payments />); await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    // Reject needs a reason (Owner 2026-12-06): off until one is typed, blank counts as none.
+    const rejectButton = screen.getByRole('button', { name: 'Reject' });
+    const reasonBox = screen.getByLabelText('Reason for rejection (required)');
+    expect(reasonBox).toHaveAttribute('placeholder', 'Reason for rejection (required)');
+    expect(rejectButton).toBeDisabled();
+    fireEvent.change(reasonBox, { target: { value: '   ' } });
+    expect(rejectButton).toBeDisabled();
+    fireEvent.click(rejectButton);
+    expect(calls('/step-up/prepare')).toHaveLength(0);
+    fireEvent.change(reasonBox, { target: { value: '  Duplicate request  ' } });
+    expect(rejectButton).toBeEnabled();
+    fireEvent.click(rejectButton);
     expect(await screen.findByText('Reject refund request of $25 for Synthetic Customer')).toBeInTheDocument();
-    expect(JSON.parse(calls('/step-up/prepare')[0][1].body)).toEqual({ actionType: 'refund_request_decide', targetId: request.id, params: { decision: 'reject', reason: '' } });
+    expect(JSON.parse(calls('/step-up/prepare')[0][1].body)).toEqual({ actionType: 'refund_request_decide', targetId: request.id, params: { decision: 'reject', reason: 'Duplicate request' } });
     fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
     await waitFor(() => expect(calls(`/refund-requests/${request.id}/decide`)).toHaveLength(1));
-    expect(JSON.parse(calls(`/refund-requests/${request.id}/decide`)[0][1].body)).toEqual({ decision: 'reject', reason: '', stepUpId: 'synthetic-step-up' });
+    expect(JSON.parse(calls(`/refund-requests/${request.id}/decide`)[0][1].body)).toEqual({ decision: 'reject', reason: 'Duplicate request', stepUpId: 'synthetic-step-up' });
     expect(updates).toEqual([]);
     expect(calls('/payments/refund')).toHaveLength(0);
   });
@@ -280,6 +291,7 @@ describe('#762 mounted Payments read truth', () => {
     render(<Payments />);
     expect(await screen.findByText('Synthetic Customer')).toBeInTheDocument();   // finance sees the request (view only)
     expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
+    expect(screen.queryByLabelText('Reason for rejection (required)')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve & Refund' })).toBeNull();
     expect(calls('/step-up/prepare')).toHaveLength(0);
     expect(updates).toEqual([]);

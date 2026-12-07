@@ -13,7 +13,11 @@
  * - admin with a matching single-use step-up rejects a pending request, audited;
  * - a request that is not pending changes nothing and the step-up is not used;
  * - a reused or mismatched step-up is refused and nothing changes;
- * - support, finance and operations get 403.
+ * - support, finance and operations get 403;
+ * - a missing or blank reason gets 400 (Owner 2026-12-06, "Required"); the
+ *   reason is trimmed, bound into the step-up and kept in admin_notes and the audit.
+ * Concurrent decisions: two rejects at once, or an approval racing a reject,
+ * record exactly one decision (the guarded update decides).
  * Approve (POST /api/admin/payments/refund with refundRequestId):
  * - the request is marked approved only after the refund succeeds, only for the
  *   same payment and shop, and the request is bound into the step-up;
@@ -166,6 +170,8 @@ const post = (path: string, body: unknown) => new NextRequest(`https://staging.w
 });
 const reject = (id: string, body: Record<string, unknown>) => decide(post(`/api/admin/refund-requests/${id}/decide`, body), { params: Promise.resolve({ id }) });
 const refundCall = (body: Record<string, unknown>) => refund(post('/api/admin/payments/refund', body));
+// A reject needs a reason (Owner 2026-12-06); it is stored in admin_notes and the audit only.
+const WHY = 'Duplicate of an earlier request';
 const REFUND = { paymentId: PAY, businessId: BIZ, amount: 5000, reason: 'Approved refund request' };
 const refundParams = (extra: Record<string, unknown> = {}) => ({ businessId: BIZ, amount: 5000, reason: 'Approved refund request', ...extra });
 
@@ -217,20 +223,21 @@ describe('M588: the step-up action CHECK (final state)', () => {
 describe('Reject a refund request (server route, step-up, audit)', () => {
   it('admin with a matching step-up rejects a pending request; the step-up is used once; it is audited', async () => {
     const id = await request();
-    const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: '' });
-    const res = await reject(id, { decision: 'reject', reason: '', stepUpId: grant });
+    const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+    const res = await reject(id, { decision: 'reject', reason: WHY, stepUpId: grant });
     expect(res.status).toBe(200);
-    expect(await requestRow(id)).toMatchObject({ status: 'rejected', reviewed_by: ADMIN, admin_notes: null });
+    expect(await requestRow(id)).toMatchObject({ status: 'rejected', reviewed_by: ADMIN, admin_notes: WHY });
     expect(await consumed(grant)).toBe(true);
     expect(s.audits.map(a => a.action)).toEqual(['step_up_consumed', 'refund_request_rejected']);
+    expect(s.audits.at(-1)?.details).toMatchObject({ reason: WHY });
     expect(s.adminCalls.at(-1)).toEqual({ requiredRole: 'admin' });
   });
 
   it('a request that is not pending changes nothing, and the step-up is not used up', async () => {
     for (const status of ['approved', 'rejected']) {
       const id = await request({ status });
-      const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: '' });
-      const res = await reject(id, { decision: 'reject', reason: '', stepUpId: grant });
+      const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+      const res = await reject(id, { decision: 'reject', reason: WHY, stepUpId: grant });
       expect(res.status).toBe(409);
       expect(await requestRow(id)).toMatchObject({ status, reviewed_by: null, reviewed_at: null });
       expect(await consumed(grant)).toBe(false);
@@ -240,10 +247,10 @@ describe('Reject a refund request (server route, step-up, audit)', () => {
 
   it('a reused step-up is refused and nothing changes', async () => {
     const first = await request();
-    const grant = await insertGrant('refund_request_decide', first, { decision: 'reject', reason: '' });
-    expect((await reject(first, { decision: 'reject', reason: '', stepUpId: grant })).status).toBe(200);
+    const grant = await insertGrant('refund_request_decide', first, { decision: 'reject', reason: WHY });
+    expect((await reject(first, { decision: 'reject', reason: WHY, stepUpId: grant })).status).toBe(200);
     await q(`UPDATE public.refund_requests SET status='pending', reviewed_by=NULL, reviewed_at=NULL WHERE id=$1`, [first]);
-    const res = await reject(first, { decision: 'reject', reason: '', stepUpId: grant });
+    const res = await reject(first, { decision: 'reject', reason: WHY, stepUpId: grant });
     expect(res.status).toBe(403);
     expect(await requestRow(first)).toMatchObject({ status: 'pending', reviewed_by: null });
   });
@@ -252,13 +259,13 @@ describe('Reject a refund request (server route, step-up, audit)', () => {
     const id = await request();
     const other = await request();
     const cases = [
-      await insertGrant('refund', id, { decision: 'reject', reason: '' }),
-      await insertGrant('refund_request_decide', other, { decision: 'reject', reason: '' }),
+      await insertGrant('refund', id, { decision: 'reject', reason: WHY }),
+      await insertGrant('refund_request_decide', other, { decision: 'reject', reason: WHY }),
       await insertGrant('refund_request_decide', id, { decision: 'reject', reason: 'different' }),
-      await insertGrant('refund_request_decide', id, { decision: 'reject', reason: '' }, { verified: false }),
+      await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY }, { verified: false }),
     ];
     for (const grant of cases) {
-      const res = await reject(id, { decision: 'reject', reason: '', stepUpId: grant });
+      const res = await reject(id, { decision: 'reject', reason: WHY, stepUpId: grant });
       expect(res.status).toBe(403);
       expect(await consumed(grant)).toBe(false);
     }
@@ -269,8 +276,8 @@ describe('Reject a refund request (server route, step-up, audit)', () => {
   for (const role of ['support', 'finance', 'operations']) it(`${role} gets 403 and nothing is read or changed`, async () => {
     s.role = role;
     const id = await request();
-    const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: '' });
-    expect((await reject(id, { decision: 'reject', reason: '', stepUpId: grant })).status).toBe(403);
+    const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+    expect((await reject(id, { decision: 'reject', reason: WHY, stepUpId: grant })).status).toBe(403);
     expect(await requestRow(id)).toMatchObject({ status: 'pending' });
     expect(await consumed(grant)).toBe(false);
   });
@@ -279,8 +286,68 @@ describe('Reject a refund request (server route, step-up, audit)', () => {
     const id = await request();
     expect((await reject(id, { decision: 'approve', stepUpId: 'x' })).status).toBe(400);
     expect((await decide(post('/api/admin/refund-requests/not-a-uuid/decide', { decision: 'reject' }), { params: Promise.resolve({ id: 'not-a-uuid' }) })).status).toBe(400);
-    expect((await reject(id, { decision: 'reject' })).status).toBe(403);
+    expect((await reject(id, { decision: 'reject', reason: WHY })).status).toBe(403);
     expect(await requestRow(id)).toMatchObject({ status: 'pending' });
+  });
+
+  it('a missing, empty or blank reason gets 400; nothing changes and the step-up is not used up', async () => {
+    const id = await request();
+    for (const reason of [undefined, null, '', '   ', '\n\t']) {
+      const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: '' });
+      const res = await reject(id, { decision: 'reject', ...(reason === undefined ? {} : { reason }), stepUpId: grant });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: 'Rejection reason is required', code: 'reason_required' });
+      expect(await consumed(grant)).toBe(false);
+    }
+    expect(await requestRow(id)).toMatchObject({ status: 'pending', reviewed_by: null, admin_notes: null });
+    expect(s.audits).toEqual([]);
+  });
+
+  it('the reason is trimmed, matched to the step-up and stored trimmed', async () => {
+    const id = await request();
+    const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+    expect((await reject(id, { decision: 'reject', reason: `  ${WHY}  `, stepUpId: grant })).status).toBe(200);
+    expect(await requestRow(id)).toMatchObject({ status: 'rejected', admin_notes: WHY });
+  });
+});
+
+describe('Concurrent decisions on one request (real PostgreSQL)', () => {
+  it('two rejects at once: exactly one succeeds, the other gets 409; one audit', async () => {
+    const id = await request();
+    const [a, b] = [await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY }),
+      await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY })];
+    const results = await Promise.all([a, b].map(grant => reject(id, { decision: 'reject', reason: WHY, stepUpId: grant })));
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(await requestRow(id)).toMatchObject({ status: 'rejected', reviewed_by: ADMIN, admin_notes: WHY });
+    expect(s.audits.filter(x => x.action === 'refund_request_rejected')).toHaveLength(1);
+  });
+
+  it('an approval racing a reject: the guarded update decides; exactly one decision is recorded', async () => {
+    for (let round = 0; round < 5; round++) {
+      s.audits = [];
+      const id = await request();
+      const rejectGrant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+      const refundGrant = await insertGrant('refund', PAY, refundParams({ refundRequestId: id }));
+      const [rejected, refunded] = await Promise.all([
+        reject(id, { decision: 'reject', reason: WHY, stepUpId: rejectGrant }),
+        refundCall({ ...REFUND, stepUpId: refundGrant, refundRequestId: id }),
+      ]);
+      const row = await requestRow(id);
+      const decisions = s.audits.filter(x => x.action === 'refund_request_rejected' || x.action === 'refund_request_approved');
+      expect(decisions).toHaveLength(1);
+      if (row.status === 'rejected') {
+        expect(rejected.status).toBe(200);
+        expect(decisions[0].action).toBe('refund_request_rejected');
+        // The refund route either refused the decided request (409) or made the refund and left the request as rejected.
+        if (refunded.status === 200) expect((await refunded.json()).refundRequest).toBe('not_updated');
+        else expect(refunded.status).toBe(409);
+      } else {
+        expect(row.status).toBe('approved');
+        expect(rejected.status).toBe(409);
+        expect(refunded.status).toBe(200);
+        expect(decisions[0].action).toBe('refund_request_approved');
+      }
+    }
   });
 });
 
