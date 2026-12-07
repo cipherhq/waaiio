@@ -3,6 +3,7 @@ import { logger } from '@/lib/logger';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 import { resolveLimitTier } from '@/lib/trial-status';
 import { checkSpendCapPeriod, type SpendPeriod } from '@/lib/messaging/spend-cap-alerts';
+import { usesOwnNumber } from '@/lib/channels/own-number-shop';
 
 /**
  * Conversation Guard
@@ -26,11 +27,20 @@ interface ConversationCheckResult {
   used: number;
   limit: number;
   remaining: number;
+  /** Over the limit but on its own WhatsApp number, so not limited (own-number S4, point 15). */
+  ownNumber?: boolean;
 }
 
 /**
  * Check if a business can send more messages this month.
  * Reads limits from platform_settings (admin-editable via Admin Console).
+ *
+ * Own number (Owner, points 15 and 24): conversations counted while the shop was on its own number
+ * (own_number_conversation_count, decided by the database at counting time, M583) never count, so
+ * used = total minus own. A shop that is on its own number now has no limit at all. That is read only
+ * when the shop is over the limit, from the shop's live row (usesOwnNumber: never wa_method alone, never
+ * a value from the caller), and a failed read keeps the limit: it is outside the try below, so it can
+ * never reach the allow-on-error answer.
  */
 export async function checkConversationLimit(
   supabase: SupabaseClient,
@@ -38,6 +48,7 @@ export async function checkConversationLimit(
   /** BOT-PERF: pass known tier to skip redundant business fetch */
   knownTier?: string,
 ): Promise<ConversationCheckResult> {
+  let result: ConversationCheckResult;
   try {
     // Get business tier — skip DB fetch if already known from caller context
     let tier: 'free' | 'growth' | 'business';
@@ -62,14 +73,14 @@ export async function checkConversationLimit(
     const monthKey = new Date().toISOString().slice(0, 7);
     const { data: usage } = await supabase
       .from('conversation_usage')
-      .select('conversation_count')
+      .select('conversation_count, own_number_conversation_count')
       .eq('business_id', businessId)
       .eq('month_key', monthKey)
       .maybeSingle();
 
-    const used = usage?.conversation_count || 0;
+    const used = Math.max(0, (usage?.conversation_count || 0) - (usage?.own_number_conversation_count || 0));
 
-    return {
+    result = {
       allowed: used < tierLimit,
       tier,
       used,
@@ -81,6 +92,11 @@ export async function checkConversationLimit(
     // Fail-open: allow if check fails (don't block due to DB error)
     return { allowed: true, tier: 'unknown', used: 0, limit: 999999, remaining: 999999 };
   }
+
+  if (result.allowed) return result;
+  // Over the limit: only now read whether the shop is on its own number. Any failure is "no".
+  const ownNumber = await usesOwnNumber(supabase, businessId).catch(() => false);
+  return ownNumber ? { ...result, allowed: true, ownNumber: true } : result;
 }
 
 /**
