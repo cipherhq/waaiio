@@ -70,10 +70,9 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
   const [fbConnecting, setFbConnecting] = useState(false);
   const [fbDiscovery, setFbDiscovery] = useState<Discovery | null>(null);
 
-  // Approved words show only when the switch is on: for this shop (it may connect) or for everyone.
-  const openToEveryone = useOwnNumberOpen(business.id);
-  const [openForShop, setOpenForShop] = useState(false);
-  const open = openForShop || openToEveryone;
+  // Approved words show only once the switch is open to everyone: during the one-shop live test the test shop
+  // can still connect (`available`, `canRefresh`), but it reads today's words (approved S4 words, summary).
+  const open = useOwnNumberOpen(business.id);
   const words = connectWords(open);
   // Read by the script's error handler, so the words can change without reloading Facebook's script.
   const wordsRef = useRef(words);
@@ -100,8 +99,6 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       const data = await res.json();
       if (id !== loadId.current) return 'loading';
       setAvailable(data.available === true);
-      // Kept once seen, so the words do not change back after connecting (the status then says refresh).
-      if (data.available === true) setOpenForShop(true);
       setEmailStep(data.email_step === true);
       setCanRefresh(data.refresh === true);
       setRefusal(typeof data.refusal === 'string' ? data.refusal : null);

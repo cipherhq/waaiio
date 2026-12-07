@@ -49,32 +49,52 @@ afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 const own = { id: 'a', phone_number: '+2348000000000', display_name: 'Shop', connection_status: 'active', connection_method: 'embedded_signup' };
 
 describe('C8: "Your WhatsApp number" card', () => {
+  const shared = (available: boolean) => async () => Response.json({ available, refresh: false, active_channel: null });
+
   it('shared, switch off: coming soon, no button', async () => {
-    status = async () => Response.json({ available: false, refresh: false, active_channel: null });
+    status = shared(false);
     render(<YourWhatsAppNumberCard businessId="biz-1" />);
     expect(await screen.findByText("You're on Waaiio's shared number. Your own number is coming soon.")).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('shared, switch on for this shop: Connect my own number', async () => {
-    status = async () => Response.json({ available: true, refresh: false, active_channel: null });
+  it('one-shop live test (connecting on for this shop, not open to everyone): off words, button usable', async () => {
+    status = shared(true);
+    render(<YourWhatsAppNumberCard businessId="biz-1" />);
+    expect(await screen.findByText("You're on Waaiio's shared number. Your own number is coming soon.")).toBeTruthy();
+    expect(screen.queryByText(/You can connect your own/)).toBeNull();
+    expect(screen.getByRole('link', { name: 'Connect my own number' }).getAttribute('href')).toBe('/dashboard/whatsapp/connect');
+  });
+
+  it('shared, open to everyone: the open line and Connect my own number', async () => {
+    everyone = true; status = shared(true);
     render(<YourWhatsAppNumberCard businessId="biz-1" />);
     expect(await screen.findByText("You're on Waaiio's shared number. You can connect your own.")).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Connect my own number' }).getAttribute('href')).toBe('/dashboard/whatsapp/connect');
   });
 
-  it.each([false, true])('own number, switch available=%s: the number and Reconnect when refresh is true', async available => {
-    status = async () => Response.json({ available, refresh: true, active_channel: own });
+  it.each([false, true])('own number (refresh offered), open=%s: the number and Reconnect', async isOpen => {
+    everyone = isOpen;
+    status = async () => Response.json({ available: false, refresh: true, active_channel: own });
     render(<YourWhatsAppNumberCard businessId="biz-1" />);
     expect(await screen.findByText("You're on your own number, +2348000000000.")).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/dashboard/whatsapp/connect');
   });
 
-  it('own number without refresh: no Reconnect', async () => {
+  it('own number in use, no refresh: the number, no Reconnect', async () => {
+    inUse = true;
     status = async () => Response.json({ available: false, refresh: false, active_channel: own });
     render(<YourWhatsAppNumberCard businessId="biz-1" />);
     expect(await screen.findByText("You're on your own number, +2348000000000.")).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('a dedicated row that is not the shop\'s own number: no card', async () => {
+    status = async () => Response.json({ available: false, refresh: false, active_channel: { ...own, connection_method: 'waaiio_hosted' } });
+    const { container } = render(<YourWhatsAppNumberCard businessId="biz-1" />);
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(call => String(call[0]).includes('/in-use'))).toBe(true));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(container.innerHTML).toBe('');
   });
 
   it.each([404, 401, 503])('not the owner, or unreadable (%s): no card at all', async code => {
@@ -99,7 +119,20 @@ describe('C9: Bot Code lines', () => {
 });
 
 describe('connect page (D2–D24, I5)', () => {
-  it('switch on for this shop: approved words, the confirmed-email and phone lines', async () => {
+  it('one-shop live test (connecting on for this shop only): today\'s words, Facebook choice usable', async () => {
+    status = async () => Response.json({ available: true, active_channel: null, candidate: null });
+    const { container } = render(<ConnectWhatsAppPage />);
+    expect(await screen.findByText('Connect Your WhatsApp Number')).toBeTruthy();
+    const choice = await screen.findByRole('button', { name: /Connect via Facebook/ });
+    expect((choice as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(choice);
+    expect(await screen.findByRole('button', { name: 'Connect with Facebook' })).toBeTruthy();
+    expect(container.textContent).not.toContain('An email you confirm with a code we send.');
+    expect(container.textContent).not.toContain('Keep a phone you use as your business phone');
+  });
+
+  it('open to everyone: approved words, the confirmed-email and phone lines', async () => {
+    everyone = true;
     status = async () => Response.json({ available: true, active_channel: null, candidate: null });
     const { container } = render(<ConnectWhatsAppPage />);
     expect(await screen.findByText('Connect your own number')).toBeTruthy();
@@ -195,6 +228,19 @@ describe('I7: Growth campaigns hidden on an own number', () => {
     cleanup();
     render(<GrowthCampaignsPage />);
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(call => String(call[0]).includes('/in-use'))).toBe(true));
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+  it('the campaigns page shows nothing until the answer is known', async () => {
+    let answer!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+      if (String(url).includes('/in-use')) return new Promise<Response>(resolve => { answer = resolve; });
+      return Response.json({});
+    });
+    const { container } = render(<GrowthCampaignsPage />);
+    await waitFor(() => expect(answer).toBeTypeOf('function'));
+    expect(container.innerHTML).toBe('');
+    answer(Response.json({ in_use: false }));
+    expect(await screen.findAllByText('Create Campaign')).not.toHaveLength(0);
     expect(router.replace).not.toHaveBeenCalled();
   });
   it('own-number shop: no link, and the page sends the owner back to Growth', async () => {
