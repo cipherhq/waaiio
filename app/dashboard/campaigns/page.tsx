@@ -11,6 +11,7 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import { ResponsiveTable } from '@/components/dashboard/ResponsiveTable';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
+import { PAID_BY_COLUMN_TITLE, paidByLabel } from '@/shared/donation-paid-by';
 
 interface Campaign {
   id: string;
@@ -32,6 +33,8 @@ interface Campaign {
 
 interface Donation {
   id: string;
+  /** The linked payment, for "Paid by"; null when the donation has no payment. */
+  payment: { payment_method: string | null; gateway: string | null } | null;
   donor_name: string | null;
   donor_phone: string;
   amount: number;
@@ -125,11 +128,12 @@ export default function CampaignsPage() {
     const supabase = createClient();
     const { data } = await supabase
       .from('campaign_donations')
-      .select('id, donor_name, donor_phone, amount, currency, status, reference_code, created_at')
+      .select('id, donor_name, donor_phone, amount, currency, status, reference_code, created_at, payment:payments(payment_method, gateway)')
       .eq('campaign_id', campaignId)
       .order('created_at', { ascending: false })
       .limit(50);
-    setDonations((data || []) as Donation[]);
+    // payment_id is many-to-one, so PostgREST embeds one payment object (or null), not an array.
+    setDonations((data || []) as unknown as Donation[]);
     setDonationsLoading(false);
   }
 
@@ -242,6 +246,7 @@ export default function CampaignsPage() {
     donor: d => d.donor_name || 'Anonymous',
     amount: d => d.amount,
     status: d => d.status,
+    paid_by: d => paidByLabel(d.payment),
     date: d => sortTime(d.created_at),
   });
 
@@ -400,6 +405,7 @@ export default function CampaignsPage() {
                             <SortableTh {...donationSort.sortProps('donor')} scope="col" className="px-3 py-2 text-left text-xs font-medium text-gray-500">Donor</SortableTh>
                             <SortableTh {...donationSort.sortProps('amount')} scope="col" className="px-3 py-2 text-right text-xs font-medium text-gray-500">Amount</SortableTh>
                             <SortableTh {...donationSort.sortProps('status')} scope="col" className="hidden sm:table-cell px-3 py-2 text-left text-xs font-medium text-gray-500">Status</SortableTh>
+                            <SortableTh {...donationSort.sortProps('paid_by')} scope="col" className="hidden sm:table-cell px-3 py-2 text-left text-xs font-medium text-gray-500">{PAID_BY_COLUMN_TITLE}</SortableTh>
                             <SortableTh {...donationSort.sortProps('date')} scope="col" className="hidden sm:table-cell px-3 py-2 text-left text-xs font-medium text-gray-500">Date</SortableTh>
                           </tr>
                         </thead>
@@ -409,6 +415,7 @@ export default function CampaignsPage() {
                               <td className="px-3 py-2">
                                 <p className="font-medium text-gray-900">{d.donor_name || 'Anonymous'}</p>
                                 <p className="text-xs text-gray-400">{d.donor_phone}</p>
+                                <p className="sm:hidden text-xs text-gray-500">{PAID_BY_COLUMN_TITLE}: {paidByLabel(d.payment)}</p>
                                 <span className={`sm:hidden mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
                                   d.status === 'success' ? 'bg-green-100 text-green-700' :
                                   d.status === 'confirmed' ? 'bg-green-100 text-green-700' :
@@ -430,6 +437,9 @@ export default function CampaignsPage() {
                                 }`}>
                                   {d.status}
                                 </span>
+                              </td>
+                              <td className="hidden sm:table-cell px-3 py-2 text-xs text-gray-600 whitespace-nowrap">
+                                {paidByLabel(d.payment)}
                               </td>
                               <td className="hidden sm:table-cell px-3 py-2 text-xs text-gray-500 whitespace-nowrap">
                                 {new Date(d.created_at).toLocaleDateString()}

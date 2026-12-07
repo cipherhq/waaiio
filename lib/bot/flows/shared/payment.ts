@@ -113,7 +113,8 @@ export async function initializePayment(
     }
 
     // A campaign contains many donations. Bind reuse to one donor attempt, never the campaign.
-    const donorPhone = opts.campaignAttemptKey ? canonicalSavedCardPhone(opts.phone) : null;
+    // Every campaign payment needs its donation record, so the donor phone is resolved for all of them.
+    const donorPhone = opts.campaignId ? canonicalSavedCardPhone(opts.phone) : null;
     if (opts.campaignAttemptKey && (!opts.campaignId || !opts.businessId || !donorPhone || !opts.referenceCode)) return null;
     const campaignAttemptId = opts.campaignAttemptKey
       ? createHash('sha256').update(JSON.stringify([opts.businessId, opts.campaignId, opts.campaignAttemptKey]))
@@ -122,6 +123,7 @@ export async function initializePayment(
     // Provider and local identity use the same immutable attempt. Donor fields are verified separately.
     const referenceCode = campaignAttemptId ? `DON-${campaignAttemptId}` : opts.referenceCode;
     async function ensureDonationIntent(paymentId: string): Promise<boolean> {
+      if (!donorPhone) return false;
       const { data, error } = await supabase.rpc('ensure_campaign_donation_intent_for_payment', {
         p_payment_id: paymentId, p_donor_phone: donorPhone,
         p_donor_name: opts.donorName || null, p_reference_code: referenceCode,
@@ -469,7 +471,9 @@ export async function initializePayment(
             return null;
           }
           v1PaymentId = preRow.id;
-          if (campaignAttemptId && !(await ensureDonationIntent(preRow.id))) return null;
+          // The v1 branch returns before the legacy donation insert below, so the
+          // donation record is created here, before dispatch, for every campaign payment.
+          if (opts.campaignId && !(await ensureDonationIntent(preRow.id))) return null;
 
           // CAS: pre_dispatch → dispatched (before provider call)
           const { data: casRows, error: casErr } = await supabase.from('payments')
