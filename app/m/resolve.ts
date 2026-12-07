@@ -16,6 +16,8 @@ import {
 import { isOwnNumber } from '@/lib/channels/channel-key';
 import { isOwnNumberBlocked } from '@/lib/channels/own-number-health';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { linkChannelGone } from '@/lib/own-number-setup-words';
 
 export const NO_STORE = {
   'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
@@ -122,7 +124,8 @@ export async function resolveBusinessChannel(
     .maybeSingle();
 
   if (chErr) return errorResponse(500, 'Service Error', 'Unable to load WhatsApp channel. Please try again later.');
-  if (!ch) return errorResponse(503, 'WhatsApp Unavailable', 'The assigned WhatsApp channel is no longer available.');
+  // E8: approved words while the switch is open to everyone (read only on this answer).
+  if (!ch) return errorResponse(503, 'WhatsApp Unavailable', linkChannelGone(await ownNumberOpenToEveryone()));
 
   const rb: ReadinessBusiness = { id: biz.id, country_code: biz.country_code };
   const rc: ReadinessChannel = {

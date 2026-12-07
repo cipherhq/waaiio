@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
+import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 
 interface Campaign {
   id: string;
@@ -40,7 +42,16 @@ const typeLabels: Record<string, string> = {
   whatsapp_template: 'WhatsApp Template',
 };
 
+/** I7 (Owner point 26): a shop on its own number has no campaigns page; it goes back to Growth. */
 export default function GrowthCampaignsPage() {
+  const business = useBusiness();
+  const router = useRouter();
+  const ownNumber = useOwnNumberInUse(business.id);
+  useEffect(() => { if (ownNumber) router.replace('/dashboard/growth'); }, [ownNumber, router]);
+  return ownNumber ? null : <GrowthCampaigns />;
+}
+
+function GrowthCampaigns() {
   const business = useBusiness();
   const supabase = createClient();
 

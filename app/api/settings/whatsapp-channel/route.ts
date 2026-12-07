@@ -2,6 +2,8 @@ import { channelOperationsEnabled, CHANNEL_OPERATIONS_UNAVAILABLE } from '@/lib/
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { oldStepUpRefusal } from '@/lib/own-number-setup-words';
 
 /**
  * GET /api/settings/whatsapp-channel?business_id=...
@@ -93,7 +95,8 @@ export async function DELETE(request: NextRequest) {
   if (!businessId) return NextResponse.json({ message: 'Missing business_id' }, { status: 400 });
   if (!stepUpId) {
     return NextResponse.json({
-      error: 'Two-factor authentication is required to disconnect your WhatsApp number.',
+      // C15: approved words while the switch is open to everyone.
+      error: oldStepUpRefusal(await ownNumberOpenToEveryone(), 'disconnect'),
       code: 'STEP_UP_REQUIRED',
     }, { status: 403 });
   }

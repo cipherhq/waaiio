@@ -17,6 +17,8 @@ import { PASSWORD_RULE_TEXT, newPasswordProblem } from '@/lib/password-policy';
 import { NEW_PHONE_ONLY_USE_CODE } from '@/lib/auth/two-step-messages';
 import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { accountNumberWords } from '@/lib/own-number-setup-words';
 import type { SettingsTabProps } from './types';
 
 interface AccountConsent {
@@ -114,9 +116,10 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   const [emailSaving, setEmailSaving] = useState(false);
   const [emailSuccess, setEmailSuccess] = useState('');
   const [emailError, setEmailError] = useState('');
-  const [waChannel, setWaChannel] = useState<{ wa_method: string; channel_operations_available?: boolean; channel: { phone_number: string; display_name: string; connection_status: string } | null; shared_targets?: { id: string; phone_number: string; country_code: string }[] } | null>(null);
-  const [waTargetId, setWaTargetId] = useState('');
-  const [waDisconnecting, setWaDisconnecting] = useState(false);
+  const [waChannel, setWaChannel] = useState<{ wa_method: string; channel: { phone_number: string; display_name: string; connection_status: string } | null } | null>(null);
+  // Own number words (C10–C12): approved words only while connecting is open to everyone.
+  const ownNumberOpen = useOwnNumberOpen(business.id);
+  const waWords = accountNumberWords(ownNumberOpen);
 
   // MFA / Two-Factor Authentication state
   const [mfaStatus, setMfaStatus] = useState<'loading' | 'disabled' | 'enabled'>('loading');
@@ -142,12 +145,6 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [reAuthAction, setReAuthAction] = useState<'delete' | 'email' | 'downgrade' | null>(null);
-
-  async function reloadSharedDestinations() {
-    setWaTargetId('');
-    const response = await fetch(`/api/settings/whatsapp-channel?business_id=${business.id}`);
-    if (response.ok) setWaChannel(await response.json());
-  }
 
   // Load WhatsApp channel info
   useEffect(() => {
@@ -581,105 +578,34 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                   </div>
                 </div>
 
-                <p className="mt-4 text-xs text-gray-500">
-                  Connect and verify a replacement number before switching. Your permanent business link and business records stay the same; old WhatsApp chat history does not transfer.
-                </p>
-
-                <div className="mt-3">
-                  <label htmlFor="shared-destination" className="block text-xs font-medium">Shared destination for disconnect</label>
-                  <select id="shared-destination" value={waTargetId} onChange={event => setWaTargetId(event.target.value)} className="mt-1 w-full rounded border p-2 text-sm">
-                    <option value="">Select a shared number</option>
-                    {(waChannel.shared_targets || []).map(target => <option key={target.id} value={target.id}>{target.phone_number} ({target.country_code})</option>)}
-                  </select>
-                  {!waChannel.shared_targets?.length && <p className="mt-1 text-xs text-gray-500">{waChannel.channel_operations_available === false ? 'Channel changes are temporarily unavailable. Your existing connection remains active.' : 'No eligible shared destination is available. Contact support.'}</p>}
-                </div>
+                {/* C12; C13: change and leave are S7's, so WhatsApp Setup is the one way on (both states). */}
+                <p className="mt-4 text-xs text-gray-500">{waWords.change}</p>
                 <div className="mt-3 flex gap-2">
                   <Link
-                    href="/dashboard/whatsapp/connect"
+                    href="/dashboard/whatsapp"
                     className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
                   >
-                    Reconnect with new number
+                    {waWords.setup}
                   </Link>
-                  <button
-                    onClick={async () => {
-                      const destination = waChannel.shared_targets?.find(target => target.id === waTargetId);
-                      if (!destination || !confirm(`Disconnect your dedicated number and switch to ${destination.phone_number}? Your permanent link stays the same. Two-factor authentication is required.`)) return;
-                      setWaDisconnecting(true);
-                      try {
-                        // Step 1: Prepare MFA step-up
-                        // Params are derived server-side — never sent from client
-                        const prepRes = await fetch('/api/settings/whatsapp-channel/step-up/prepare', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({
-                            business_id: business.id,
-                            action_type: 'channel_disconnect',
-                            target_channel_id: destination.id,
-                          }),
-                        });
-                        const prepData = await prepRes.json();
-                        if (!prepRes.ok) {
-                          await reloadSharedDestinations();
-                          if (prepData.code === 'NO_TOTP_ENROLLED') {
-                            alert('Two-factor authentication is required. Please enable 2FA in your account settings first.');
-                          } else {
-                            alert(prepData.error || 'MFA setup failed');
-                          }
-                          return;
-                        }
-                        // Step 2: Prompt for TOTP code
-                        const code = prompt('Enter the 6-digit code from your authenticator app:');
-                        if (!code || code.length < 6) return;
-                        // Step 3: Verify
-                        const verifyRes = await fetch('/api/settings/whatsapp-channel/step-up/verify', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ stepUpId: prepData.stepUpId, code }),
-                        });
-                        const verifyData = await verifyRes.json();
-                        if (!verifyRes.ok) { alert(verifyData.error || 'Verification failed'); return; }
-                        // Refresh session
-                        if (verifyData.session?.access_token) {
-                          const supabase = createClient();
-                          await supabase.auth.setSession({
-                            access_token: verifyData.session.access_token,
-                            refresh_token: verifyData.session.refresh_token,
-                          });
-                        }
-                        // Step 4: Disconnect with step-up
-                        const delRes = await fetch('/api/settings/whatsapp-channel', {
-                          method: 'DELETE',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ business_id: business.id, stepUpId: prepData.stepUpId, target_channel_id: destination.id }),
-                        });
-                        const delData = await delRes.json();
-                        if (!delRes.ok) { await reloadSharedDestinations(); alert(delData.error || 'Disconnect failed'); return; }
-                        setWaChannel({ wa_method: 'shared', channel: null });
-                      } catch { alert('Disconnect failed. Please try again.'); } finally {
-                        setWaDisconnecting(false);
-                      }
-                    }}
-                    disabled={waDisconnecting || !waTargetId}
-                    className="rounded-lg border border-red-200 px-4 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-                  >
-                    {waDisconnecting ? 'Disconnecting...' : 'Disconnect'}
-                  </button>
                 </div>
               </>
             ) : (
               <>
-                <p className="mt-3 text-sm text-gray-600">
-                  Using the shared platform number. Customers reach your business by texting your bot code.
-                </p>
-                <Link
-                  href="/dashboard/whatsapp/connect"
-                  className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
-                >
-                  Connect your own WhatsApp number
-                  <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                </Link>
+                <p className="mt-3 text-sm text-gray-600">{waWords.shared}</p>
+                {/* C11: the link only while connecting is open. */}
+                {ownNumberOpen ? (
+                  <Link
+                    href="/dashboard/whatsapp/connect"
+                    className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline"
+                  >
+                    {waWords.connect}
+                    <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                  </Link>
+                ) : (
+                  <p className="mt-3 text-sm text-gray-500">{waWords.comingSoon}</p>
+                )}
               </>
             )}
           </div>

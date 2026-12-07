@@ -59,7 +59,7 @@ describe('connect page: nothing but "Coming soon" unless the server says availab
   it('shows the Facebook choice, and never the typed-number one, when the server says available', async () => {
     statusReply = async () => Response.json({ available: true, active_channel: null, candidate: null });
     render(<ConnectWhatsAppPage />);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Connect via Facebook/ })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Sign in to Facebook and follow Meta/ })).toBeTruthy());
     expect(screen.queryByRole('button', { name: /Enter Phone Number/ })).toBeNull();
     expect(screen.queryByText('Coming soon')).toBeNull();
   });
@@ -108,7 +108,7 @@ async function choose() {
 }
 async function openFirst() {
   render(<ConnectWhatsAppPage />);
-  fireEvent.click(await screen.findByRole('button', { name: /Connect via Facebook/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Sign in to Facebook and follow Meta/ }));
   await facebook();
 }
 beforeEach(() => {
@@ -122,7 +122,7 @@ describe('connect page, open for this shop', () => {
 
   it('two choices only: what is needed, who bills, and the quiet-time warning; no coexistence, no promise to leave or change', async () => {
     const { container } = render(<ConnectWhatsAppPage />);
-    await screen.findByRole('button', { name: /Connect via Facebook/ });
+    await screen.findByRole('button', { name: /Sign in to Facebook and follow Meta/ });
     for (const text of [
       'A new SIM with a number that has never had WhatsApp. You can’t use the WhatsApp app on this number.',
       'A Facebook business account.',
@@ -136,7 +136,7 @@ describe('connect page, open for this shop', () => {
   it('connects the chosen number and says so', async () => {
     await openFirst();
     await choose();
-    expect(await screen.findByText('WhatsApp Connected!')).toBeTruthy();
+    expect(await screen.findByText('Your number is connected')).toBeTruthy();
     expect(JSON.parse(String(sent('/callback')[0][1]!.body))).toEqual({ business_id: 'biz-1', connection_id: 'h', waba_id: '7001', phone_number_id: '8001' });
   });
 
@@ -151,7 +151,7 @@ describe('connect page, open for this shop', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.queryByLabelText('WhatsApp account')).toBeNull();
     expect((screen.getByRole('button', { name: 'Connect with Facebook' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText('WhatsApp Connected!')).toBeNull();
+    expect(screen.queryByText('Your number is connected')).toBeNull();
   });
 
   it('a refusal before the Meta sign-in was used keeps the choice, so it can be tried again', async () => {
@@ -161,7 +161,7 @@ describe('connect page, open for this shop', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Too many tries. Please wait and try again.');
     callbackReply = () => Response.json({ connection_status: 'active', phone_number: '+2348000000000' });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect selected number' })); });
-    expect(await screen.findByText('WhatsApp Connected!')).toBeTruthy();
+    expect(await screen.findByText('Your number is connected')).toBeTruthy();
     expect(sent('/discover')).toHaveLength(1);
   });
 
@@ -181,7 +181,7 @@ describe('connect page, open for this shop', () => {
 
   it('a sign-in that is cancelled or refused changes nothing', async () => {
     render(<ConnectWhatsAppPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Connect via Facebook/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Sign in to Facebook and follow Meta/ }));
     await facebook({});
     expect((await screen.findByRole('alert')).textContent).toBe('Cancelled.');
     expect(sent('/discover')).toEqual([]);
@@ -205,7 +205,7 @@ describe('connect page, open for this shop', () => {
     statusReply = async () => Response.json({ ...OPEN, candidate: { ...ATTEMPT, status: 'failed', attempt: null, failure_message: 'Meta couldn’t link this number to Waaiio. Please try again.' } });
     render(<ConnectWhatsAppPage />);
     expect(await screen.findByText('Meta couldn’t link this number to Waaiio. Please try again.')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: /Connect via Facebook/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Sign in to Facebook and follow Meta/ })).toBeTruthy();
   });
 
   it.each(['pending', 'validating', 'ready'])('an own-number attempt that is %s: in progress, with a time; never the authenticator screen', async status => {
@@ -217,7 +217,7 @@ describe('connect page, open for this shop', () => {
     statusReply = async () => Response.json({ ...OPEN, candidate: { ...ATTEMPT, status, attempt: 'ended', failure_message: 'This took too long. Please connect with Facebook again.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(await screen.findByText('This took too long. Please connect with Facebook again.')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: /Connect via Facebook/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /Sign in to Facebook and follow Meta/ })).toBeTruthy();
   });
 
   it('an old attempt that cannot end is sent to support', async () => {
@@ -245,7 +245,7 @@ describe('connect page, the shop has its own number', () => {
     expect(await screen.findByText('Your number was reconnected.')).toBeTruthy();
     expect(JSON.parse(String(sent('/callback')[0][1]!.body))).toEqual({ business_id: 'biz-1', connection_id: 'h', waba_id: '7001', phone_number_id: '8001' });
     expect(screen.getByText(CHANNEL.phone_number)).toBeTruthy();
-    expect(screen.queryByText('WhatsApp Connected!')).toBeNull();
+    expect(screen.queryByText('Your number is connected')).toBeNull();
     expect(sent('/notice-email')).toEqual([]);
   });
 
@@ -321,7 +321,7 @@ describe('connect page: light, dark, phone width and keyboard, in every state', 
     statusReply = async () => Response.json(body, { status: (body.__status as number) ?? 200 });
     const { container } = render(<ConnectWhatsAppPage />);
     await screen.findByRole('heading', { level: 1 });
-    if (_name === 'choice') await screen.findByRole('button', { name: /Connect via Facebook/ });
+    if (_name === 'choice') await screen.findByRole('button', { name: /Sign in to Facebook and follow Meta/ });
     // One heading, and it is readable on a dark page.
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     for (const el of container.querySelectorAll<HTMLElement>('[class]')) {
@@ -355,7 +355,7 @@ describe('connect page: light, dark, phone width and keyboard, in every state', 
 });
 
 describe('connect page, available: the owner confirms an email first', () => {
-  const facebook = () => screen.queryByRole('button', { name: /Connect via Facebook/ });
+  const facebook = () => screen.queryByRole('button', { name: /Sign in to Facebook and follow Meta/ });
   const APPROVED = 'Add and confirm an email first, so we can tell you if your number changes.';
   beforeEach(() => { statusReply = async () => Response.json({ available: true, active_channel: null, candidate: null }); });
 

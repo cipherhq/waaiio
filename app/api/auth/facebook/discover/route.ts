@@ -7,6 +7,13 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { assertSignupSessionConfigured, createSignupSession, type SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
 import { logger } from '@/lib/logger';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { facebookWords } from '@/lib/own-number-setup-words';
+
+/** D8, D11: the approved words while the switch is open to everyone; read only when an answer needs them. */
+async function facebookWordsNow() {
+  return facebookWords(await ownNumberOpenToEveryone());
+}
 
 /**
  * POST /api/auth/facebook/discover
@@ -70,7 +77,7 @@ export async function POST(request: NextRequest) {
     tokenUrl.search = new URLSearchParams({ client_id: appId, client_secret: appSecret, code }).toString();
     const tokenRes = await fetch(tokenUrl.toString(), { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     if (!tokenRes.ok) {
-      return NextResponse.json({ message: 'Failed to exchange Facebook authorization code. Please reconnect with Meta.' }, { status: 400 });
+      return NextResponse.json({ message: (await facebookWordsNow()).exchangeFailed }, { status: 400 });
     }
     const tokenData = await tokenRes.json();
     const accessToken = tokenData.access_token;
@@ -88,11 +95,11 @@ export async function POST(request: NextRequest) {
     if (debugRes.ok) {
       const debugData = await debugRes.json();
       if (!debugData.data?.is_valid || String(debugData.data.app_id) !== appId) {
-        return NextResponse.json({ message: 'Meta authorization does not match this application. Please reconnect.' }, { status: 403 });
+        return NextResponse.json({ message: (await facebookWordsNow()).wrongApp }, { status: 403 });
       }
       if (debugData.data.expires_at) tokenExpiresAt = new Date(debugData.data.expires_at * 1000).toISOString();
       if (tokenExpiresAt && Date.parse(tokenExpiresAt) <= Date.now()) {
-        return NextResponse.json({ message: 'Meta authorization expired. Please reconnect.' }, { status: 403 });
+        return NextResponse.json({ message: (await facebookWordsNow()).expired }, { status: 403 });
       }
       const scopes = debugData.data?.granular_scopes || [];
       const wabaScope = scopes.find(
@@ -130,7 +137,7 @@ export async function POST(request: NextRequest) {
 
     if (wabas.length === 0) {
       return NextResponse.json(
-        { message: 'No WhatsApp Business Account found. Please complete the Facebook signup flow.' },
+        { message: (await facebookWordsNow()).noAccount ?? 'No WhatsApp Business Account found. Please complete the Facebook signup flow.' },
         { status: 400 }
       );
     }

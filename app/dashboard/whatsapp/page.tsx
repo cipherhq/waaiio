@@ -7,6 +7,10 @@ import { APP_NAME } from '@/lib/constants';
 import { CAPABILITIES, type CapabilityId } from '@/lib/capabilities/types';
 import { getCapabilityLabel } from '@/lib/capabilities/labels';
 import { buildShortMerchantLink } from '@/lib/url';
+import { YourWhatsAppNumberCard } from '@/components/whatsapp/YourWhatsAppNumberCard';
+import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
+import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
+import { botCodeWords } from '@/lib/own-number-setup-words';
 
 const CAP_MAP = new Map(CAPABILITIES.map(c => [c.id, c]));
 
@@ -61,6 +65,9 @@ interface WhatsAppConfig {
 export default function WhatsAppPage() {
   const business = useBusiness();
   const { capabilities } = useCapabilities();
+  // C9: approved words while connecting is open to everyone.
+  const codeWords = botCodeWords(useOwnNumberOpen(business.id));
+  const ownNumber = useOwnNumberInUse(business.id);
   const [config, setConfig] = useState<WhatsAppConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -373,10 +380,11 @@ export default function WhatsAppPage() {
                 {business.bot_code || 'Not set'}
               </code>
             </div>
+            {ownNumber && codeWords.ownNumberCode && <p className="mt-2 text-xs text-gray-500">{codeWords.ownNumberCode}</p>}
             {whatsappLink && (
               <div className="mt-4">
                 <p className="text-xs font-medium text-gray-700">Permanent Waaiio Link</p>
-                <p className="mt-0.5 text-[10px] text-gray-400">This link stays the same even if your connected WhatsApp number changes.</p>
+                <p className="mt-0.5 text-[10px] text-gray-400">{codeWords.link}</p>
                 <a
                   href={whatsappLink}
                   target="_blank"
@@ -394,6 +402,8 @@ export default function WhatsAppPage() {
               </div>
             )}
           </div>
+
+          <YourWhatsAppNumberCard businessId={business.id} />
 
           {/* WhatsApp Settings */}
           {config && (

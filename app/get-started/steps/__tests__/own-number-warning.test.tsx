@@ -88,7 +88,10 @@ describe('sign-up wizard (source: the plan panel is normally skipped)', () => {
   it('the never-shown own-number texts are gone (B14)', () => {
     expect(wizard).not.toMatch(/WA_OPTIONS|OWN_NUMBER_WARNINGS|COEXIST_WARNINGS|switch back|15 minutes/);
   });
-  it('the connect page still carries its approved warning', () => {
-    expect(readFileSync('app/dashboard/whatsapp/connect/page.tsx', 'utf8')).toContain('Use a brand-new number that has never had WhatsApp');
+  it('the connect page still carries its approved warning (off and open words, S4 part B)', () => {
+    expect(readFileSync('app/dashboard/whatsapp/connect/page.tsx', 'utf8')).toContain('{words.newNumber}');
+    const words = readFileSync('lib/own-number-setup-words.ts', 'utf8');
+    expect(words).toContain('Use a brand-new number that has never had WhatsApp');
+    expect(words).toContain('Use a new number that has never had WhatsApp, for example a new SIM.');
   });
 });

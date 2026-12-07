@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { prepareMerchantStepUp, MerchantStepUpError, canonicalMerchantParams } from '@/lib/merchant-step-up';
 import type { MerchantStepUpAction } from '@/lib/merchant-step-up';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { oldStepUpRefusal } from '@/lib/own-number-setup-words';
 
 /**
  * POST /api/settings/whatsapp-channel/step-up/prepare
@@ -114,7 +116,8 @@ export async function POST(request: NextRequest) {
     if (err instanceof MerchantStepUpError) {
       if (err.message === 'NO_TOTP_ENROLLED') {
         return NextResponse.json({
-          error: 'Two-factor authentication is required for this operation. Please enable 2FA in your account settings first.',
+          // C15: approved words while the switch is open to everyone.
+          error: oldStepUpRefusal(await ownNumberOpenToEveryone(), 'prepare'),
           code: 'NO_TOTP_ENROLLED',
         }, { status: 403 });
       }
