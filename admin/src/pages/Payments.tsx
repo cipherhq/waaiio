@@ -59,6 +59,10 @@ export default function Payments() {
   // refund queues are for admins and finance only (finance views).
   const staffView = !canMutate;
   const seesQueues = canMutate || adminSession?.role === 'finance';
+  // Owner 2026-12-06 ("Yes, hide only donations"): for support and operations
+  // the server already leaves donations out, so a church's (mosque's, NGO's)
+  // normal payments show. Admin and finance pages are unchanged.
+  const showsGivingShops = adminSession?.role === 'support' || adminSession?.role === 'operations';
   const [customer, setCustomer] = useState<{ id: string; status: 'loading' | 'ready' | 'error'; name?: string | null; email?: string | null; phone?: string | null } | null>(null);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [refundRequests, setRefundRequests] = useState<Array<{ id: string; payment_id: string; business_id: string; customer_name: string; customer_phone: string; amount: number; currency?: string; reason: string; status: string; created_at: string }>>([]);
@@ -168,7 +172,7 @@ export default function Payments() {
         const body = await res.json().catch(() => null);
         if (!res.ok || !Array.isArray(body?.data)) throw new Error('Payments read unavailable');
         const rows = (body.data as Array<PaymentRecord & { ref?: string; business_category?: string | null }>)
-          .filter(p => !GIVING_CATEGORIES.includes(p.business_category || ''))
+          .filter(p => showsGivingShops || !GIVING_CATEGORIES.includes(p.business_category || ''))
           .map(p => ({ ...p, gateway_ref: p.ref || p.gateway_ref || null, metadata: null }));
         setRowsCapped(body.truncated === true);
         setPayments(rows);

@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
-import { donationPaymentIds, givingBookingIds, hiddenShopIds, seesGiving } from '@/lib/admin-giving-scope';
+import { donationPaymentIds, givingBookingIds, seesGiving } from '@/lib/admin-giving-scope';
 import {
   SEARCH_GROUPS_BY_ROLE,
   SEARCH_LIMIT,
@@ -30,13 +30,12 @@ import {
  * matched in their stored forms and shown only as their last 4 digits (a
  * guest's result id is the Customers page key, which is their phone number).
  *
- * Support and operations get no Giving-category records, payments or donors
- * (Owner 2026-12-06): a guest, record or payment at a Giving-category shop or
- * an unknown shop, or that is a donation at any shop (a giving booking or a
- * campaign payment), is left out (fails closed), and an account counts as a
- * customer only through other activity at a known non-Giving shop. Shop checks
- * read every id, 100 at a time. Shops themselves stay searchable. Admin and finance
- * are unchanged.
+ * Support and operations get no donations or donors (Owner 2026-12-06, "Yes,
+ * hide only donations"): a guest, record or payment that is a donation at any
+ * shop (a giving booking or a campaign payment) is left out, and an account
+ * counts as a customer only through activity that is not a donation. Every
+ * other record shows, at Giving-category shops too. Admin and finance are
+ * unchanged.
  */
 
 const ROLES = ['admin', 'support', 'operations', 'finance'] as const;
@@ -144,20 +143,30 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   const customerIds = new Set<string>();
   type Activity = { id?: string; user_id: string; business_id?: string | null; booking_id?: string | null; campaign_id?: string | null };
   const ACTIVITY_FIELDS = { bookings: 'id,user_id,business_id', payments: 'id,user_id,business_id,booking_id,campaign_id' } as const;
-  const activity = (table: 'bookings' | 'payments', list: string[], limit: number) => {
+  const activity = (table: 'bookings' | 'payments', list: string[], limit: number, from?: number) => {
     const query = db.from(table).select(hideGiving ? ACTIVITY_FIELDS[table] : 'user_id').in('user_id', list);
-    return rows<Activity>((table === 'payments' ? query.eq('status', 'success') : query).limit(limit));
+    const filtered = table === 'payments' ? query.eq('status', 'success') : query;
+    return rows<Activity>(from === undefined ? filtered.limit(limit) : filtered.order('id', { ascending: true }).range(from, from + limit - 1));
+  };
+  // One account at a time, for roles that do not see Giving: read page after
+  // page until a row that counts turns up, or the rows run out. Past
+  // MAX_PAGES the account is not shown (fails closed).
+  const MAX_PAGES = 20;
+  const hasCountingRow = async (table: 'bookings' | 'payments', id: string) => {
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const found = await activity(table, [id], CHECK_ROWS, page * CHECK_ROWS);
+      if ((await counting(table, found)).length) return true;
+      if (found.length < CHECK_ROWS) return false;
+    }
+    return false;
   };
   // The rows that make a customer: any row; for roles that do not see Giving,
-  // only a row at a known shop that is not Giving, and not a donation (fails closed).
+  // only a row that is not a donation.
   const counting = async (table: 'bookings' | 'payments', found: Activity[]) => {
     if (!hideGiving) return found;
     const withId = found as Array<Activity & { id: string }>;
-    const [hidden, donations] = await Promise.all([
-      hiddenShopIds(db, found.map(r => r.business_id)),
-      table === 'bookings' ? givingBookingIds(db, withId.map(r => r.id)) : donationPaymentIds(db, withId),
-    ]);
-    return withId.filter(r => !!r.business_id && !hidden.has(r.business_id) && !donations.has(r.id));
+    const donations = table === 'bookings' ? await givingBookingIds(db, withId.map(r => r.id)) : await donationPaymentIds(db, withId);
+    return withId.filter(r => !donations.has(r.id));
   };
   if (ids.length) {
     await Promise.all((['bookings', 'payments'] as const).map(async table => {
@@ -166,8 +175,8 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
       if (found.length < CHECK_ROWS) return;
       const unseen = ids.filter(id => !customerIds.has(id));
       // One row is enough unless Giving rows must be looked past.
-      const one = await Promise.all(unseen.map(async id => counting(table, await activity(table, [id], hideGiving ? CHECK_ROWS : 1))));
-      one.forEach((r, i) => { if (r.length) customerIds.add(unseen[i]); });
+      const one = await Promise.all(unseen.map(async id => hideGiving ? hasCountingRow(table, id) : (await activity(table, [id], 1)).length > 0));
+      one.forEach((found, i) => { if (found) customerIds.add(unseen[i]); });
     }));
   }
   const profiles = candidates.filter(p => customerIds.has(p.id));
@@ -178,16 +187,14 @@ async function searchCustomers(db: Db, q: string, hideGiving: boolean): Promise<
   // that page; it is used only to open the record and is never displayed —
   // what is shown is the last 4 digits.
   const countries = await businessNames(db, guests.map(g => g.business_id || ''));
-  const [hiddenGuestShops, givingGuests] = hideGiving
-    ? await Promise.all([hiddenShopIds(db, guests.map(g => g.business_id)), givingBookingIds(db, guests.map(g => g.id))])
-    : [null, null];
+  const givingGuests = hideGiving ? await givingBookingIds(db, guests.map(g => g.id)) : null;
   const out = new Map<string, Result>();
   for (const p of profiles) {
     const name = [p.first_name, p.last_name].filter(Boolean).join(' ') || p.email || 'Customer';
     out.set(p.id, { group: 'customers', id: p.id, title: name, detail: [p.email, phoneTail(p.phone)].filter(Boolean).join(' · ') || null });
   }
   for (const g of guests) {
-    if (hiddenGuestShops && (!g.business_id || hiddenGuestShops.has(g.business_id) || givingGuests?.has(g.id))) continue;
+    if (givingGuests?.has(g.id)) continue;
     const key = g.user_id || canonicalCustomerPhone(g.guest_phone, countries.get(g.business_id || '')?.country_code) || g.guest_phone || `anon-${g.id}`;
     if (out.has(key)) continue;
     out.set(key, { group: 'customers', id: key, title: g.guest_name || g.guest_email || 'Guest', detail: [g.guest_email, phoneTail(g.guest_phone)].filter(Boolean).join(' · ') || null });
@@ -213,11 +220,9 @@ async function searchRecords(db: Db, q: string, hideGiving: boolean): Promise<Re
   const candidates = [...new Map([
     ...tag(bExact, 'booking'), ...tag(sExact, 'stay'), ...tag(oExact, 'order'), ...prefix,
   ].map(r => [`${r.kind}:${r.id}`, r])).values()];
-  const [hiddenShops, givingBookings] = hideGiving
-    ? await Promise.all([hiddenShopIds(db, candidates.map(r => r.business_id)), givingBookingIds(db, candidates.filter(r => r.kind === 'booking').map(r => r.id))])
-    : [null, null];
-  const tagged = (hiddenShops
-    ? candidates.filter(r => !!r.business_id && !hiddenShops.has(r.business_id) && !(r.kind === 'booking' && givingBookings?.has(r.id)))
+  const givingBookings = hideGiving ? await givingBookingIds(db, candidates.filter(r => r.kind === 'booking').map(r => r.id)) : null;
+  const tagged = (givingBookings
+    ? candidates.filter(r => !(r.kind === 'booking' && givingBookings.has(r.id)))
     : candidates).slice(0, SEARCH_LIMIT);
   const shops = await businessNames(db, tagged.map(r => r.business_id || ''));
   return tagged.map(r => ({
@@ -258,26 +263,16 @@ async function financePeople(db: Db, q: string): Promise<{ userIds: string[]; bo
   return { userIds: [...new Set(p.flat().map(r => r.id))], bookingIds: [...new Set(g.flat().map(r => r.id))], stayIds: [...new Set(s.flat().map(r => r.id))] };
 }
 
-/**
- * Payments at a known shop that is not Giving (the payment's shop, else its
- * linked booking, stay or order's shop), and not a donation at any shop.
- */
-async function withoutGiving<T extends { id: string; business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null; campaign_id?: string | null }>(db: Db, payments: T[]): Promise<T[]> {
-  const links: Array<[string, 'booking_id' | 'order_id' | 'reservation_id']> = [['bookings', 'booking_id'], ['orders', 'order_id'], ['reservations', 'reservation_id']];
-  const linked = new Map<string, string | null>();
-  for (const [table, key] of links) {
-    const ids = [...new Set(payments.filter(p => !p.business_id && p[key]).map(p => p[key] as string))];
-    if (ids.length) for (const r of await rows<{ id: string; business_id: string | null }>(db.from(table).select('id,business_id').in('id', ids).limit(ids.length))) linked.set(`${key}:${r.id}`, r.business_id);
-  }
-  const shopOf = (p: T) => p.business_id || links.map(([, key]) => p[key] && linked.get(`${key}:${p[key]}`)).find(Boolean) || null;
-  const [hidden, donations] = await Promise.all([hiddenShopIds(db, payments.map(shopOf)), donationPaymentIds(db, payments)]);
-  return payments.filter(p => { const shop = shopOf(p); return !!shop && !hidden.has(shop) && !donations.has(p.id); });
+/** Payments that are not a donation at any shop (a campaign payment, or a giving booking's payment). */
+async function withoutGiving<T extends { id: string; booking_id?: string | null; campaign_id?: string | null }>(db: Db, payments: T[]): Promise<T[]> {
+  const donations = await donationPaymentIds(db, payments);
+  return payments.filter(p => !donations.has(p.id));
 }
 
 async function searchPayments(db: Db, q: string, records: Result[], finance: boolean, hideGiving: boolean): Promise<Result[]> {
   type Row = { id: string; amount: number | null; currency: string | null; status: string | null; gateway: string | null; business_id: string | null; booking_id?: string | null; order_id?: string | null; reservation_id?: string | null; campaign_id?: string | null };
-  // Roles that do not see Giving also read the linked record, to find the shop when the payment has none.
-  const fields = hideGiving ? 'id,amount,currency,status,gateway,business_id,booking_id,order_id,reservation_id,campaign_id' : 'id,amount,currency,status,gateway,business_id';
+  // Roles that do not see Giving also read the booking and campaign links, to leave donations out.
+  const fields = hideGiving ? 'id,amount,currency,status,gateway,business_id,booking_id,campaign_id' : 'id,amount,currency,status,gateway,business_id';
   const queries: PromiseLike<{ data: unknown; error: unknown }>[] = [
     db.from('payments').select(fields).eq('gateway_reference', q).limit(SEARCH_LIMIT),
   ];

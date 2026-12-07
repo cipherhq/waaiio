@@ -37,11 +37,12 @@ function likeMatch(value: unknown, pattern: string, ci: boolean): boolean {
 function makeQuery(table: string) {
   const rec = { table, columns: '', filters: [] as Array<[string, string, unknown]>, limit: undefined as number | undefined, order: undefined as string | undefined };
   f.reads.push(rec);
-  const q: any = { max: Infinity };
+  const q: any = { max: Infinity, from: 0 };
   q.select = (c: string) => { rec.columns = c; return q; };
   for (const op of ['eq', 'in', 'like', 'ilike']) q[op] = (k: string, v: unknown) => { rec.filters.push([op, k, v]); return q; };
   q.or = () => { throw new Error('search must not build .or() strings'); };
   q.limit = (n: number) => { q.max = n; rec.limit = n; return q; };
+  q.range = (a: number, b: number) => { q.from = a; q.max = b - a + 1; rec.limit = q.max; return q; };
   q.order = (k: string, o?: { ascending?: boolean }) => { rec.order = `${k}:${o?.ascending === false ? 'desc' : 'asc'}`; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete', 'rpc']) q[w] = () => { throw new Error(`write ${w}`); };
   q.then = (resolve: any) => {
@@ -51,7 +52,7 @@ function makeQuery(table: string) {
       const [k, dir] = rec.order.split(':');
       rows.sort((a: any, b: any) => String(a[k] ?? '').localeCompare(String(b[k] ?? '')) * (dir === 'desc' ? -1 : 1));
     }
-    const picked = rows.slice(0, q.max).map((r: any) => Object.fromEntries(rec.columns.split(',').map(c => [c, r[c]])));
+    const picked = rows.slice(q.from, q.from + q.max).map((r: any) => Object.fromEntries(rec.columns.split(',').map(c => [c, r[c]])));
     return Promise.resolve({ data: picked, error: f.fail === table ? { message: 'internal secret' } : null }).then(resolve);
   };
   return q;
@@ -369,28 +370,39 @@ describe('helpers', () => {
   });
 });
 
-describe('Giving (Owner 2026-12-06): support and operations find no donations; admin and finance unchanged', () => {
-  const DONOR = /Donor|donor@example|0555|WA-BK-G1|pg1|pg2/;
+describe('A church (Owner 2026-12-06, "Yes, hide only donations"): support and operations find its normal records, never its gifts', () => {
+  const DONOR = /Donor|donor@example|0555|WA-BK-G1|pg1|pg2|pg3/;
   beforeEach(() => {
     f.tables.businesses.push({ id: 'church', name: 'Grace Chapel', category: 'church', country_code: 'GB', status: 'active', bot_code: 'GRACE', phone: null });
-    f.tables.profiles.push({ id: 'u-donor', first_name: 'Donor', last_name: 'Dee', email: 'donor@example.invalid', phone: '+447000000555', role: 'customer' });
-    f.tables.bookings.push({ id: 'gbk', user_id: 'u-donor', business_id: 'church', guest_name: 'Donor Guest', guest_email: 'donor.guest@example.invalid', guest_phone: '+447000000555', reference_code: 'WA-BK-G1', status: 'confirmed', notes: null, created_at: '2026-11-05T00:00:00Z' });
+    f.tables.services = [{ id: 'svc-tithe', service_type: 'giving' }, { id: 'svc-visit', service_type: 'booking' }];
+    f.tables.profiles.push(
+      { id: 'u-donor', first_name: 'Donor', last_name: 'Dee', email: 'donor@example.invalid', phone: '+447000000555', role: 'customer' },
+      { id: 'u-visitor', first_name: 'Visitor', last_name: 'Vee', email: 'visitor@example.invalid', phone: '+447000000556', role: 'customer' },
+    );
+    f.tables.bookings.push(
+      { id: 'gbk', user_id: 'u-donor', business_id: 'church', service_id: 'svc-tithe', guest_name: 'Donor Guest', guest_email: 'donor.guest@example.invalid', guest_phone: '+447000000555', reference_code: 'WA-BK-G1', status: 'confirmed', notes: null, created_at: '2026-11-05T00:00:00Z' },
+      { id: 'vbk', user_id: 'u-visitor', business_id: 'church', service_id: 'svc-visit', guest_name: 'Visitor Guest', guest_email: 'visitor.guest@example.invalid', guest_phone: '+447000000556', reference_code: 'WA-BK-V1', status: 'confirmed', notes: null, created_at: '2026-11-05T00:00:00Z' },
+    );
     f.tables.payments.push(
-      { id: 'pg1', amount: 50, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: 'church', gateway_reference: 'pi_GIVE1', booking_id: 'gbk', reservation_id: null, order_id: null, user_id: 'u-donor' },
-      // No shop of its own: found to be Giving through its booking.
-      { id: 'pg2', amount: 20, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: null, gateway_reference: 'pi_GIVE2', booking_id: 'gbk', reservation_id: null, order_id: null, user_id: 'u-donor' },
+      { id: 'pg1', amount: 50, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: 'church', gateway_reference: 'pi_GIVE1', booking_id: 'gbk', reservation_id: null, order_id: null, campaign_id: null, user_id: 'u-donor' },
+      // No shop of its own: found to be a tithe through its booking.
+      { id: 'pg2', amount: 20, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: null, gateway_reference: 'pi_GIVE2', booking_id: 'gbk', reservation_id: null, order_id: null, campaign_id: null, user_id: 'u-donor' },
+      { id: 'pg3', amount: 30, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: 'church', gateway_reference: 'pi_GIVE3', booking_id: null, reservation_id: null, order_id: null, campaign_id: 'camp-roof', user_id: 'u-donor' },
+      { id: 'pv1', amount: 10, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: 'church', gateway_reference: 'pi_VISIT1', booking_id: 'vbk', reservation_id: null, order_id: null, campaign_id: null, user_id: 'u-visitor' },
     );
   });
 
-  for (const role of ['support', 'operations']) it(`${role}: no donor, Giving record or donation by name, email, phone, reference or provider reference`, async () => {
+  for (const role of ['support', 'operations']) it(`${role}: no donor, tithe or gift by name, email, phone, reference or provider reference; the church's normal records are found`, async () => {
     f.role = role;
-    for (const q of ['Donor', 'donor', '+447000000555', 'WA-BK-G1', 'pi_GIVE1', 'pi_GIVE2']) {
+    for (const q of ['Donor', 'donor', '+447000000555', 'WA-BK-G1', 'pi_GIVE1', 'pi_GIVE2', 'pi_GIVE3']) {
       const body = await search(q);
       expect(JSON.stringify(body.results), q).not.toMatch(DONOR);
     }
-    // The shop itself stays searchable, as an account.
     expect((await search('GRACE')).results.shops.map((s: any) => s.id)).toEqual(['church']);
-    // Other customers and records are unchanged.
+    expect((await search('WA-BK-V1')).results.records.map((r: any) => r.id)).toEqual(['vbk']);
+    expect((await search('WA-BK-V1')).results.payments.map((p: any) => p.id)).toEqual(['pv1']);
+    expect((await search('pi_VISIT1')).results.payments.map((p: any) => p.id)).toEqual(['pv1']);
+    expect((await search('Visitor')).results.customers.map((c: any) => c.id)).toContain('u-visitor');
     expect((await search('WA-BK-9994')).results.payments.map((p: any) => p.id)).toEqual(['p1']);
   });
 
@@ -406,7 +418,7 @@ describe('Giving (Owner 2026-12-06): support and operations find no donations; a
     expect((await search('pi_GIVE2')).results.payments.map((p: any) => p.id)).toEqual(['pg2']);
   });
 
-  it('a donor guest is left out even when the matches span more than 100 shops (every shop is read)', async () => {
+  it('a donor guest is left out even when the matches span more than 100 shops (every booking is checked)', async () => {
     f.role = 'support';
     // 7 phone forms x 20 guests, each booking at its own shop: 120 shops come before the donor
     // guest, who is first in the last form. The other guests share two customer keys, so the
@@ -419,7 +431,7 @@ describe('Giving (Owner 2026-12-06): support and operations find no donations; a
         if (!donor) f.tables.businesses.unshift({ id: shop, name: `Shop ${fi}-${i}`, category: 'salon', country_code: 'GB', status: 'active', bot_code: null, phone: null });
         // The 234/233 forms belong to an existing customer account, so they add no new result.
         const account = fi >= 1 && fi <= 4 ? 'u-donor' : null;
-        f.tables.bookings.push({ id: `bk-${fi}-${i}`, user_id: account, business_id: shop, guest_name: donor ? 'Donor Far' : `Guest ${fi}`, guest_email: null, guest_phone: donor ? '+447000009999' : `${form}1234`, reference_code: null, status: 'confirmed', notes: null, created_at: `2026-10-${String(28 - i).padStart(2, '0')}T00:00:00Z` });
+        f.tables.bookings.push({ id: `bk-${fi}-${i}`, user_id: account, business_id: shop, service_id: donor ? 'svc-tithe' : null, guest_name: donor ? 'Donor Far' : `Guest ${fi}`, guest_email: null, guest_phone: donor ? '+447000009999' : `${form}1234`, reference_code: null, status: 'confirmed', notes: null, created_at: `2026-10-${String(28 - i).padStart(2, '0')}T00:00:00Z` });
       }
     });
     const body = await search('0700000');
@@ -430,24 +442,31 @@ describe('Giving (Owner 2026-12-06): support and operations find no donations; a
     expect(JSON.stringify((await search('0700000')).results.customers)).toMatch(/Donor Far/);
   });
 
-  it('a payment whose shop cannot be found is left out (fails closed); admin still finds it', async () => {
-    f.tables.payments.push({ id: 'p-orphan', amount: 9, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: null, gateway_reference: 'pi_ORPHAN', booking_id: null, reservation_id: null, order_id: null });
+  it('a payment whose shop cannot be found is not a donation, so support finds it', async () => {
+    f.tables.payments.push({ id: 'p-orphan', amount: 9, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: null, gateway_reference: 'pi_ORPHAN', booking_id: null, reservation_id: null, order_id: null, campaign_id: null });
     f.role = 'support';
-    expect((await search('pi_ORPHAN')).results.payments).toEqual([]);
-    f.role = 'admin';
     expect((await search('pi_ORPHAN')).results.payments.map((p: any) => p.id)).toEqual(['p-orphan']);
+  });
+
+  it('the one-by-one customer check reads further pages until a non-donation payment turns up', async () => {
+    f.role = 'support';
+    f.tables.profiles.push({ id: 'u-many', first_name: 'Manny', last_name: 'Giver', email: 'manny@example.invalid', phone: null, role: 'customer' });
+    // 1,500 campaign payments, then one ordinary payment at the salon; no bookings.
+    for (let i = 0; i < 1500; i++) f.tables.payments.push({ id: `pm-${String(i).padStart(4, '0')}`, amount: 1, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: `pi_M${i}`, booking_id: null, reservation_id: null, order_id: null, campaign_id: 'camp-m', user_id: 'u-many' });
+    f.tables.payments.push({ id: 'pm-zzzz', amount: 5, currency: 'GBP', status: 'success', gateway: 'stripe', business_id: BIZ, gateway_reference: 'pi_MSALON', booking_id: null, reservation_id: null, order_id: null, campaign_id: null, user_id: 'u-many' });
+    expect((await search('Manny')).results.customers.map((c: any) => c.id)).toEqual(['u-many']);
   });
 
   it('the one-by-one customer check looks past Giving rows when the first read comes back full', async () => {
     f.role = 'support';
-    // "Zed One" fills the first read with 999 Giving bookings; "Zed Two" gave once, then booked a salon.
+    // "Zed One" fills the first read with 999 tithes; "Zed Two" gave once, then booked a salon.
     f.tables.profiles.push(
       { id: 'u-zed1', first_name: 'Zed', last_name: 'One', email: 'zed1@example.invalid', phone: null, role: 'customer' },
       { id: 'u-zed2', first_name: 'Zed', last_name: 'Two', email: 'zed2@example.invalid', phone: null, role: 'customer' },
     );
-    for (let i = 0; i < 999; i++) f.tables.bookings.unshift({ id: `z1-${i}`, user_id: 'u-zed1', business_id: 'church', guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-01T00:00:00Z' });
+    for (let i = 0; i < 999; i++) f.tables.bookings.unshift({ id: `z1-${i}`, user_id: 'u-zed1', business_id: 'church', service_id: 'svc-tithe', guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-01T00:00:00Z' });
     f.tables.bookings.push(
-      { id: 'z2-give', user_id: 'u-zed2', business_id: 'church', guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-02T00:00:00Z' },
+      { id: 'z2-give', user_id: 'u-zed2', business_id: 'church', service_id: 'svc-tithe', guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-02T00:00:00Z' },
       { id: 'z2-salon', user_id: 'u-zed2', business_id: BIZ, guest_name: null, guest_email: null, guest_phone: null, reference_code: null, status: 'confirmed', notes: null, created_at: '2026-09-03T00:00:00Z' },
     );
     expect((await search('Zed')).results.customers.map((c: any) => c.id)).toEqual(['u-zed2']);
@@ -456,7 +475,7 @@ describe('Giving (Owner 2026-12-06): support and operations find no donations; a
   it('finance: donations are still found', async () => {
     f.role = 'finance';
     expect((await search('pi_GIVE1')).results.payments.map((p: any) => p.id)).toEqual(['pg1']);
-    expect((await search('donor')).results.payments.map((p: any) => p.id).sort()).toEqual(['pg1', 'pg2']);
+    expect((await search('donor')).results.payments.map((p: any) => p.id).sort()).toEqual(['pg1', 'pg2', 'pg3']);
   });
 });
 

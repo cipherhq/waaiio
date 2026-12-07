@@ -416,7 +416,9 @@ export async function POST(request: NextRequest) {
         query = query.or(`service_id.is.null,service_id.not.in.(${scope.givingServices.join(',')})`);
       }
       if (scope?.crowdfundingShops.length && table === 'notifications') {
-        query = query.or(`type.neq.payment,booking_id.not.is.null,business_id.not.in.(${scope.crowdfundingShops.join(',')})`);
+        // A donation notice is type 'payment' with no booking and no payment link; ordinary
+        // order and invoice payment notices carry metadata.payment_id (createPaymentNotification).
+        query = query.or(`type.neq.payment,booking_id.not.is.null,metadata->>payment_id.not.is.null,business_id.not.in.(${scope.crowdfundingShops.join(',')})`);
       }
       if (hideGiving && table === 'bot_sessions') query = query.or(`current_step.is.null,current_step.not.in.(${CROWDFUNDING_STEPS.join(',')})`);
       return query;

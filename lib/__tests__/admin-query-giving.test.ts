@@ -42,10 +42,11 @@ const VISIT_SVC = uuid(14);
 
 /** One `.or()` condition, with SQL NULL rules (a comparison with NULL is not true). */
 function holds(row: any, cond: string): boolean {
-  const m = cond.match(/^(\w+)\.(not\.)?(is|in|neq|eq)\.(.*)$/);
+  const m = cond.match(/^(\w+(?:->>\w+)?)\.(not\.)?(is|in|neq|eq)\.(.*)$/);
   if (!m) throw new Error(`unexpected or() condition ${cond}`);
   const [, col, not, op, raw] = m;
-  const v = row[col] ?? null;
+  const [base, key] = col.split('->>');
+  const v = (key ? row[base]?.[key] : row[col]) ?? null;
   if (op === 'is') return not ? v !== null : v === null;
   if (v === null) return false;
   if (op === 'in') { const list = raw.replace(/^\(|\)$/g, '').split(','); return not ? !list.includes(String(v)) : list.includes(String(v)); }
@@ -109,6 +110,8 @@ beforeEach(() => {
       { id: 'n-give', business_id: SALON, booking_id: BK_GIVE, type: 'payment', body: 'Payment received: Tithe from Tither Tee' },
       { id: 'n-reminder', business_id: SALON, booking_id: null, type: 'reminder_24h', body: 'Reminder' },
       { id: 'n-cafe', business_id: CAFE, booking_id: null, type: 'payment', body: 'Payment received at the cafe' },
+      // An ordinary order payment notice at the crowdfunding salon (createPaymentNotification): it stays.
+      { id: 'n-order', business_id: SALON, booking_id: null, type: 'payment', metadata: { payment_id: uuid(41) }, body: 'Order paid' },
       { id: 'n-church', business_id: CHURCH, booking_id: null, type: 'system', body: 'Grace Chapel news' },
       // The church has no capability rows: crowdfunding is on there by default, so this is a donation notice.
       { id: 'n-church-donation', business_id: CHURCH, booking_id: null, type: 'payment', body: 'New donation of 50 from Church Donor' },
@@ -164,9 +167,9 @@ for (const role of ['support', 'operations']) describe(`${role}: no donation row
   it('notifications: no donation notice (church or crowdfunding shop) and no giving-booking notice; the church\'s other notices stay', async () => {
     const r = await query({ table: 'notifications' });
     expect(r.status).toBe(200);
-    expect(ids(r)).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-reminder']);
+    expect(ids(r)).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-order', 'n-reminder']);
     expect(JSON.stringify(r.body)).not.toMatch(/Donor|Tither|Tithe|booking_id/);
-    expect((await query({ table: 'notifications', select: 'id', count: 'exact' })).body.count).toBe(4);
+    expect((await query({ table: 'notifications', select: 'id', count: 'exact' })).body.count).toBe(5);
   });
 
   it('bookings: no giving booking at any shop (the church\'s included); the church\'s ordinary booking stays; counts agree', async () => {
@@ -189,10 +192,10 @@ for (const role of ['support', 'operations']) describe(`${role}: no donation row
 
   it('a shop that switched crowdfunding off, or only ever ran a campaign, keeps its old donation notices hidden', async () => {
     f.tables.business_capabilities[0].is_enabled = false;
-    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-reminder']);
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-order', 'n-reminder']);
     f.tables.business_capabilities = [];
     f.tables.campaigns = [{ id: 'c-old', business_id: SALON, name: 'Old fund', deleted_at: '2026-01-01' }];
-    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-reminder']);
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-cut', 'n-order', 'n-reminder']);
   });
 
   it('a failed read for the Giving rule is a 503, never unfiltered rows', async () => {
@@ -217,7 +220,7 @@ describe('operations: bot sessions', () => {
 for (const role of ['admin', 'finance']) describe(`${role}: unchanged`, () => {
   beforeEach(() => { f.role = role; });
   it('gets every row, with no Giving filter sent', async () => {
-    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-church-donation', 'n-church-give', 'n-cut', 'n-donation', 'n-give', 'n-reminder']);
+    expect(ids(await query({ table: 'notifications' }))).toEqual(['n-cafe', 'n-church', 'n-church-donation', 'n-church-give', 'n-cut', 'n-donation', 'n-give', 'n-order', 'n-reminder']);
     expect(ids(await query({ table: 'bookings' }))).toHaveLength(5);
     expect(ids(await query({ table: 'campaigns' }))).toEqual(['c1']);
     expect(f.ors).toEqual([]);
@@ -238,6 +241,12 @@ describe('the rule itself', () => {
     // e.g. crowdfunding.flow.ts inserts 'transfer_proof_received' with a donor's name; it cannot be stored today.
     expect(sql).not.toMatch(/ALTER TYPE\s+(public\.)?notification_type/i);
     expect(sql).not.toMatch(/notifications[\s\S]{0,80}ALTER COLUMN type/i);
+  });
+
+  it('ordinary payment notices carry metadata.payment_id (pins payment-notification.ts)', () => {
+    const src = readFileSync('lib/payments/payment-notification.ts', 'utf8');
+    expect(src).toMatch(/type: 'payment'/);
+    expect(src).toMatch(/metadata: \{ payment_id: opts\.paymentId \}/);
   });
 
   it('donation notices are written with type payment and no booking (pins send-confirmation.ts)', () => {
