@@ -4,8 +4,7 @@
  * Proves resolveByChannelIdForBusiness enforces the authorization model:
  * - Shared channel: any business authorized
  * - Dedicated channel owned by business: authorized
- * - Dedicated channel owned by another business: rejected (unless assigned)
- * - Assigned channel: authorized regardless of type
+ * - Dedicated channel owned by another business: rejected, even if assigned (own-number plan r5, S3)
  * - Returned sender always stamped with authoritative businessId
  *
  * Implementation-Agent: Claude Code
@@ -116,7 +115,7 @@ describe('resolveByChannelIdForBusiness', () => {
     expect(boundBusinessIds).not.toContain('biz-A');
   });
 
-  it('dedicated channel owned by another but assigned to requesting business → authorized', async () => {
+  it('dedicated channel owned by another but assigned to requesting business → rejected', async () => {
     const otherBizChannel = makeChannel({ id: 'ch-assigned', channel_type: 'dedicated', business_id: 'biz-OTHER' });
     mockFrom.mockImplementation((table: string) => {
       const c = chain();
@@ -131,8 +130,10 @@ describe('resolveByChannelIdForBusiness', () => {
     const resolver = new ChannelResolver(mockSupabase as any);
     const result = await resolver.resolveByChannelIdForBusiness('ch-assigned', 'biz-A');
 
-    expect(result).not.toBeNull();
-    expect(boundBusinessIds).toContain('biz-A');
+    expect(result).toBeNull();
+    expect(boundBusinessIds).not.toContain('biz-A');
+    // No business read is needed any more.
+    expect(mockFrom.mock.calls.map(c => c[0])).toEqual(['whatsapp_channels']);
   });
 
   it('nonexistent channel → returns null', async () => {

@@ -146,8 +146,13 @@ describe('SEC-005: RLS policy inventory after M439', () => {
     });
 
     it(`${table}: service_role CAN write`, () => {
-      const result = runSQL(`SELECT has_table_privilege('service_role', 'public.${table}', 'INSERT');`);
-      expect(result, `service_role should have INSERT on ${table}`).toBe('t');
+      // M570: payouts are no longer created by the app directly; the service
+      // role keeps UPDATE on business_payouts but not INSERT. M571: that UPDATE
+      // is on the columns that existed before (not the payout marks).
+      const privilege = table === 'business_payouts' ? 'UPDATE' : 'INSERT';
+      const check = table === 'business_payouts' ? 'has_any_column_privilege' : 'has_table_privilege';
+      const result = runSQL(`SELECT ${check}('service_role', 'public.${table}', '${privilege}');`);
+      expect(result, `service_role should have ${privilege} on ${table}`).toBe('t');
     });
   }
 

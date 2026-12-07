@@ -130,6 +130,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
   const [mfaError, setMfaError] = useState('');
   const [mfaSuccess, setMfaSuccess] = useState('');
   const [mfaUnenrolling, setMfaUnenrolling] = useState(false);
+  const [mfaDisableCode, setMfaDisableCode] = useState('');
 
   // Post-upgrade capabilities modal state
   const [showCapModal, setShowCapModal] = useState(false);
@@ -329,25 +330,19 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
     setMfaVerifying(true);
     setMfaError('');
     try {
-      const supabase = createClient();
-      const { data: challengeData, error: challengeError } = await supabase.auth.mfa.challenge({
-        factorId: mfaNewFactorId,
+      // The server confirms the code and writes the audit.
+      const res = await fetch('/api/account/mfa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'enable', factorId: mfaNewFactorId, code: mfaCode }),
       });
-      if (challengeError) {
-        setMfaError(challengeError.message || 'Failed to create MFA challenge.');
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMfaError(result.error || 'Invalid code. Please try again.');
         setMfaVerifying(false);
         return;
       }
-      const { error: verifyError } = await supabase.auth.mfa.verify({
-        factorId: mfaNewFactorId,
-        challengeId: challengeData.id,
-        code: mfaCode,
-      });
-      if (verifyError) {
-        setMfaError(verifyError.message || 'Invalid code. Please try again.');
-        setMfaVerifying(false);
-        return;
-      }
+      await adoptServerSession(result.session);
       setMfaStatus('enabled');
       setMfaFactorId(mfaNewFactorId);
       setMfaQrCode(null);
@@ -355,12 +350,6 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
       setMfaNewFactorId(null);
       setMfaCode('');
       setMfaSuccess('Two-factor authentication enabled successfully.');
-      // Audit log
-      fetch('/api/account/audit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'mfa_enabled' }),
-      }).catch(() => {});
     } catch {
       setMfaError('Something went wrong. Please try again.');
     } finally {
@@ -368,29 +357,36 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
     }
   }
 
+  // The server returns the session it upgraded while checking the code.
+  async function adoptServerSession(session: { access_token?: string; refresh_token?: string } | undefined) {
+    if (!session?.access_token || !session.refresh_token) return;
+    await createClient().auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+  }
+
   async function handleMfaUnenroll() {
-    if (!mfaFactorId) return;
+    if (!mfaFactorId || mfaDisableCode.length !== 6) return;
     if (!confirm('Are you sure you want to disable two-factor authentication? This will make your account less secure.')) return;
     setMfaUnenrolling(true);
     setMfaError('');
     setMfaSuccess('');
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.mfa.unenroll({ factorId: mfaFactorId });
-      if (error) {
-        setMfaError(error.message || 'Failed to disable MFA.');
+      // The code is the step-up: the server removes the method only after checking it.
+      const res = await fetch('/api/account/mfa', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'disable', factorId: mfaFactorId, code: mfaDisableCode }),
+      });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMfaError(result.error || 'Failed to turn off two-step sign-in.');
         setMfaUnenrolling(false);
         return;
       }
+      await adoptServerSession(result.session);
       setMfaStatus('disabled');
       setMfaFactorId(null);
+      setMfaDisableCode('');
       setMfaSuccess('Two-factor authentication has been disabled.');
-      // Audit log
-      fetch('/api/account/audit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'mfa_disabled' }),
-      }).catch(() => {});
     } catch {
       setMfaError('Something went wrong. Please try again.');
     } finally {
@@ -846,12 +842,6 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                     setCodeChallenge('');
                     setCodeSentNote('');
                     setUseCode(false);
-                    // Audit log
-                    fetch('/api/account/audit', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ action: 'password_changed' }),
-                    }).catch(() => {});
                   }
                 } catch {
                   setPasswordError('Something went wrong. Please try again.');
@@ -930,9 +920,23 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                   </svg>
                   <span className="text-sm font-medium text-green-700">Two-factor authentication is enabled</span>
                 </div>
+                <label htmlFor="mfa-disable-code" className="mt-3 block text-xs text-gray-500">
+                  To turn it off, enter the current 6-digit code from your authenticator app.
+                </label>
+                <input
+                  id="mfa-disable-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={mfaDisableCode}
+                  onChange={(e) => setMfaDisableCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="000000"
+                  className="mt-1 w-32 rounded-lg border border-gray-200 px-3 py-2 text-center font-mono text-sm tracking-widest outline-none focus:border-brand focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
                 <button
                   onClick={handleMfaUnenroll}
-                  disabled={mfaUnenrolling}
+                  disabled={mfaUnenrolling || mfaDisableCode.length !== 6}
                   className="mt-3 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {mfaUnenrolling ? 'Disabling...' : 'Disable Two-Factor'}
@@ -1551,29 +1555,34 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
           undefined
         }
         onClose={() => setReAuthAction(null)}
-        onConfirm={async () => {
-          if (reAuthAction === 'email') {
-            setEmailSaving(true);
-            try {
-              const supabase = createClient();
-              const { error } = await supabase.auth.updateUser({ email: newEmail });
-              if (error) {
-                setEmailError(error.message || 'Failed to update email.');
-              } else {
-                setEmailSuccess('A confirmation link has been sent to your new email address. Please check your inbox and click the link to complete the change.');
-                fetch('/api/account/audit', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ action: 'email_changed', details: { new_email: newEmail } }),
-                }).catch(() => {});
-                setNewEmail('');
-              }
-            } catch {
-              setEmailError('Something went wrong. Please try again.');
-            } finally {
-              setEmailSaving(false);
+        verifyOnServer={reAuthAction === 'email' ? async (password, passes) => {
+          setEmailSaving(true);
+          try {
+            // The server checks the password, starts the change and writes the audit.
+            const res = await fetch('/api/account/email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ password, newEmail, ...passes }),
+            });
+            const result = await res.json().catch(() => ({}));
+            // Password problems stay in the modal; other failures show on the form.
+            if (res.status === 403 || res.status === 429) return result.error || 'Incorrect password. Please try again.';
+            if (!res.ok) {
+              setEmailError(result.error || 'Failed to update email.');
+            } else {
+              setEmailSuccess('A confirmation link has been sent to your new email address. Please check your inbox and click the link to complete the change.');
+              setNewEmail('');
             }
-          } else if (reAuthAction === 'downgrade') {
+            return null;
+          } catch {
+            setEmailError('Something went wrong. Please try again.');
+            return null;
+          } finally {
+            setEmailSaving(false);
+          }
+        } : undefined}
+        onConfirm={async () => {
+          if (reAuthAction === 'downgrade') {
             const businessId = business.id;
             if (downgrading) return;
             const operation = downgradeOperation.current?.businessId === businessId

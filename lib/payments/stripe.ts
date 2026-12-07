@@ -40,6 +40,17 @@ async function stripeRequest(path: string, body: Record<string, string>, idempot
   return payload;
 }
 
+async function createCheckoutSession(params: Record<string, string>, idempotencyKey: string): Promise<Record<string, unknown>> {
+  const data = await stripeRequest('/checkout/sessions', params, idempotencyKey);
+  if ((data?.error as Record<string, unknown> | undefined)?.type !== 'idempotency_error'
+      || !params['payment_intent_data[capture_method]']) return data;
+  // This checkout was opened before capture_method was sent. Same key, same original
+  // parameters: Stripe returns that checkout again, never a second one.
+  const original = { ...params };
+  delete original['payment_intent_data[capture_method]'];
+  return stripeRequest('/checkout/sessions', original, idempotencyKey);
+}
+
 async function stripeGet(path: string): Promise<Record<string, unknown>> {
   const key = getStripeKey();
   const response = await fetch(`https://api.stripe.com/v1${path}`, {
@@ -160,13 +171,17 @@ export class StripeGateway implements PaymentGateway {
           opts.platformFeeAmount ? Math.round(opts.platformFeeAmount * 100) : 0,
         );
         sessionParams['payment_intent_data[transfer_data][destination]'] = opts.stripeAccountId;
+      } else if (!opts.isByo && !opts.connectAccountId) {
+        // Waaiio-held: capture at once, so Stripe's fee is ready when the payment succeeds
+        // (Stripe's default, automatic_async, may report it up to an hour later).
+        sessionParams['payment_intent_data[capture_method]'] = 'automatic';
       }
 
       let sessionData = await observeProvider({
         gateway: 'stripe',
         amount: opts.amount, currency: opts.currency,
         businessId: opts.businessId,
-      }, () => stripeRequest('/checkout/sessions', sessionParams, idempotencyKey));
+      }, () => createCheckoutSession(sessionParams, idempotencyKey));
 
       // Stripe Endive (2026-09-30) removed the legacy Checkout
       // payment_method_types parameter. On a confirmed parameter-scoped HTTP
@@ -187,7 +202,7 @@ export class StripeGateway implements PaymentGateway {
         sessionData = await observeProvider({
           gateway: 'stripe', amount: opts.amount, currency: opts.currency,
           businessId: opts.businessId,
-        }, () => stripeRequest('/checkout/sessions', activeSessionParams, activeIdempotencyKey));
+        }, () => createCheckoutSession(activeSessionParams, activeIdempotencyKey));
       }
 
       // Preserve checkout availability if Stripe explicitly rejects ONLY the
@@ -207,7 +222,7 @@ export class StripeGateway implements PaymentGateway {
         sessionData = await observeProvider({
           gateway: 'stripe', amount: opts.amount, currency: opts.currency,
           businessId: opts.businessId,
-        }, () => stripeRequest('/checkout/sessions', basicCheckoutParams, activeIdempotencyKey + '_without_save_options'));
+        }, () => createCheckoutSession(basicCheckoutParams, activeIdempotencyKey + '_without_save_options'));
       }
 
       if (!sessionData.id || !sessionData.url) {
@@ -402,6 +417,17 @@ export class StripeGateway implements PaymentGateway {
 
       // No refund ID — check if this is an explicit API error or unknown
       const error = data.error as Record<string, unknown> | undefined;
+      // The same idempotency key with a different body (a refund first sent with other
+      // parameters, e.g. before exact amounts) or a key still in use: Stripe says nothing
+      // about whether the first request refunded, so the outcome stays unknown, never failed.
+      if (error?.type === 'idempotency_error' || data.__waaiio_http_status === 409) {
+        return {
+          success: false,
+          outcome: 'transport_unknown' as const,
+          errorMessage: 'Stripe refund: idempotency conflict, outcome unknown',
+          gatewayResponse: data,
+        };
+      }
       if (error?.type || error?.code) {
         // Explicit Stripe error = terminal failure
         return {
@@ -428,7 +454,20 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async queryRefundStatus(refundReference: string): Promise<import('./types').RefundStatusResult> {
-    const data = await stripeGet(`/refunds/${encodeURIComponent(refundReference)}`);
+    // No Stripe-Account header: refundPayment creates the refund on the platform account
+    // (Connect splits are destination charges), so the refund must be read from there too.
+    const response = await fetch(`https://api.stripe.com/v1/refunds/${encodeURIComponent(refundReference)}`, {
+      headers: { Authorization: `Bearer ${getStripeKey()}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    // A non-OK or unreadable answer says nothing about the refund: never read it as a status.
+    if (!response.ok) return { providerStatus: `http_${response.status}`, outcome: 'transport_unknown' };
+    let data: Record<string, unknown>;
+    try {
+      data = await response.json() as Record<string, unknown>;
+    } catch {
+      return { providerStatus: 'unreadable_body', outcome: 'transport_unknown' };
+    }
     const status = (data.status as string) || 'unknown';
     return {
       providerStatus: status,

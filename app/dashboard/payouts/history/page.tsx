@@ -20,6 +20,8 @@ interface PayoutRecord {
   status_explanation: string;
   recorded_context: string[];
   linked_destination: string;
+  payout_mark?: string | null;        // W8 / W9 / N16 / N4 (refund fix R4)
+  refunds_and_earlier?: number | null; // W7
   transfer_method: string | null;
   transfer_reference: string | null;
   notes: string | null;
@@ -326,6 +328,7 @@ export default function PayoutHistoryPage() {
                 <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500">Period</th>
                 <th scope="col" className="px-4 py-3 text-right font-medium text-gray-500">Gross</th>
                 <th scope="col" className="px-4 py-3 text-right font-medium text-gray-500">Fees</th>
+                <th scope="col" className="px-4 py-3 text-right font-medium text-gray-500">Refunds and earlier amounts</th>
                 <th scope="col" className="px-4 py-3 text-right font-medium text-gray-500">Net</th>
                 <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500">Status</th>
                 <th scope="col" className="px-4 py-3 text-left font-medium text-gray-500">Reference</th>
@@ -344,6 +347,7 @@ export default function PayoutHistoryPage() {
                   </td>
                   <td className="px-4 py-3 text-right text-gray-900">{formatCurrency(p.gross_amount, country)}</td>
                   <td className="px-4 py-3 text-right text-gray-500">{formatCurrency(p.platform_fee + p.gateway_fee, country)}</td>
+                  <td className="px-4 py-3 text-right text-gray-500">{typeof p.refunds_and_earlier === 'number' ? formatCurrency(p.refunds_and_earlier, country) : '—'}</td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900">{formatCurrency(p.net_amount, country)}</td>
                   <td className="px-4 py-3">
                     <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${statusStyles[p.status] || 'bg-gray-100 text-gray-600'}`}>
@@ -353,6 +357,7 @@ export default function PayoutHistoryPage() {
                       {p.status}
                     </span>
                     <p className="mt-1 max-w-xs text-xs text-gray-500">{p.status_explanation}</p>
+                    {p.payout_mark && <p className="mt-1 max-w-xs text-xs font-medium text-gray-800">{p.payout_mark}</p>}
                   </td>
                   <td className="px-4 py-3 text-gray-500 font-mono text-xs">{p.transfer_reference || '—'}</td>
                 </tr>
@@ -401,10 +406,17 @@ export default function PayoutHistoryPage() {
               <DetailRow label="Gross Amount" value={formatCurrency(selected.gross_amount, country)} />
               <DetailRow label="Platform Fee" value={formatCurrency(selected.platform_fee, country)} />
               <DetailRow label="Gateway Fee" value={formatCurrency(selected.gateway_fee, country)} />
+              {typeof selected.refunds_and_earlier === 'number' && (
+                <DetailRow label="Refunds and earlier amounts" value={formatCurrency(selected.refunds_and_earlier, country)} />
+              )}
               <DetailRow label="Net Amount" value={formatCurrency(selected.net_amount, country)} bold />
               <DetailRow label="Status" value={selected.status} />
               <DetailRow label="Explanation" value={selected.status_explanation} />
-              <DetailRow label="Recorded context" value={selected.recorded_context?.join(' ') || 'No further reason recorded.'} />
+              {selected.payout_mark && <p className="text-sm font-medium text-gray-900">{selected.payout_mark}</p>}
+              {/* A marked payout says its reason above, never "No further reason recorded." */}
+              {selected.recorded_context?.length
+                ? <DetailRow label="Recorded context" value={selected.recorded_context.join(' ')} />
+                : !selected.payout_mark && <DetailRow label="Recorded context" value="No further reason recorded." />}
               <DetailRow label="Linked payout account" value={selected.linked_destination} />
               <p className="text-xs text-gray-500">Recorded context may describe an earlier review. A linked account is not proof that funds arrived.</p>
               {selected.transfer_method && <DetailRow label="Method" value={selected.transfer_method} />}

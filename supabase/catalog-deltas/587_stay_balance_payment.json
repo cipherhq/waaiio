@@ -1,0 +1,45 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_reservation_id uuid, p_payment_id uuid",
+    "body_sha256": "a5660a4e979f1ba88286ce4f3af2b5409132fcccef04bbe90163ea1adf8c6eb2",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "881f9a1003310830908a5e2cb8470a2699ad0d82d710f7f8a71e7f6e0205ad6b",
+   "identity": "function:public.confirm_reservation_payment_atomic(p_reservation_id uuid, p_payment_id uuid)",
+   "operation": "modify"
+  }
+ ],
+ "migration": "587_stay_balance_payment.sql",
+ "migration_sha256": "e9464e8f0e136f4876691084101b579ed033e87e137a9a92d3c66b67f441cc86",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

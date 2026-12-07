@@ -1,284 +1,170 @@
-import { useNavigate, useLocation } from 'react-router';
-import {
-  LayoutDashboard,
-  Building2,
-  Wallet,
-  BarChart3,
-  ScrollText,
-  LogOut,
-  CreditCard,
-  RefreshCw,
-  Users,
-  ShieldCheck,
-  BadgeCheck,
-  UserCog,
-  ClipboardList,
-  ShoppingCart,
-  Bot,
-  Hash,
-  MessageCircle,
-  Bell,
-  Megaphone,
-  LifeBuoy,
-  FileText,
-  CalendarDays,
-  Target,
-  Settings,
-  Eye,
-  Layers,
-  Contact,
-  Handshake,
-  Heart,
-  Globe,
-  Repeat,
-  ListOrdered,
-  Ticket,
-  BrainCircuit,
-  TrendingDown,
-  AlertTriangle,
-  Sun,
-  Moon,
-  Zap,
-  Activity,
-  MessagesSquare,
-  Inbox,
-  Landmark,
-  FileSpreadsheet,
-  ScanLine,
-  Sparkles,
-  Gift,
-  QrCode,
-  KeyRound,
-} from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router';
+import { ChevronDown, X } from 'lucide-react';
 import { useAdminSession } from './AdminLayout';
-import { ADMIN_PERMISSIONS } from '@/lib/permissions';
-import type { LucideIcon } from 'lucide-react';
-
-type AdminRole = 'admin' | 'support' | 'finance' | 'operations';
-
-interface NavItem {
-  icon: LucideIcon;
-  label: string;
-  path: string;
-  /** Roles that can see this item. Omit = everyone */
-  roles?: AdminRole[];
-}
-
-const navSections: { label: string; items: NavItem[] }[] = [
-  {
-    label: 'Overview',
-    items: [
-      { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard' },
-    ],
-  },
-  {
-    label: 'Users',
-    items: [
-      { icon: Users, label: 'Users', path: '/users', roles: ADMIN_PERMISSIONS['users'] },
-      { icon: Contact, label: 'Customers', path: '/customers', roles: ADMIN_PERMISSIONS['customers'] },
-      { icon: ShieldCheck, label: 'Admin Team', path: '/admin-team', roles: ADMIN_PERMISSIONS['admin-team'] },
-      { icon: KeyRound, label: 'Sign-in help', path: '/signin-help', roles: ADMIN_PERMISSIONS['signin-help'] },
-    ],
-  },
-  {
-    label: 'Accounts',
-    items: [
-      { icon: Building2, label: 'Accounts', path: '/businesses', roles: ADMIN_PERMISSIONS['businesses'] },
-      { icon: UserCog, label: 'Onboard Customer', path: '/customer-onboarding', roles: ADMIN_PERMISSIONS['customer-onboarding'] },
-      { icon: MessageCircle, label: 'WhatsApp Setup Assistance', path: '/whatsapp-assistance', roles: ADMIN_PERMISSIONS['customer-onboarding'] },
-      { icon: ShieldCheck, label: 'Channel Changes', path: '/channel-changes', roles: ADMIN_PERMISSIONS['channel-changes'] },
-      { icon: BadgeCheck, label: 'Verification', path: '/verification', roles: ADMIN_PERMISSIONS['verification'] },
-      { icon: Layers, label: 'Category Templates', path: '/category-templates', roles: ADMIN_PERMISSIONS['category-templates'] },
-      { icon: UserCog, label: 'Impersonation', path: '/impersonation', roles: ADMIN_PERMISSIONS['impersonation'] },
-      { icon: Eye, label: 'Impersonation Audit', path: '/impersonation-audit', roles: ADMIN_PERMISSIONS['impersonation-audit'] },
-      { icon: Handshake, label: 'Resellers', path: '/resellers', roles: ADMIN_PERMISSIONS['resellers'] },
-      { icon: Inbox, label: 'Demo Requests', path: '/demo-requests', roles: ADMIN_PERMISSIONS['demo-requests'] },
-      { icon: BarChart3, label: 'Reseller Financials', path: '/reseller-financials', roles: ADMIN_PERMISSIONS['reseller-financials'] },
-      { icon: Wallet, label: 'Reseller Payouts', path: '/reseller-payouts', roles: ADMIN_PERMISSIONS['reseller-payouts'] },
-    ],
-  },
-  {
-    label: 'Operations',
-    items: [
-      { icon: Gift, label: 'Instant Win', path: '/promotions', roles: ADMIN_PERMISSIONS['promotions'] },
-      { icon: ClipboardList, label: 'Bookings', path: '/bookings', roles: ADMIN_PERMISSIONS['bookings'] },
-      { icon: Users, label: 'Class Sessions', path: '/class-sessions', roles: ADMIN_PERMISSIONS['bookings'] },
-      { icon: ShoppingCart, label: 'Orders', path: '/orders', roles: ADMIN_PERMISSIONS['orders'] },
-      { icon: CreditCard, label: 'Payments', path: '/payments', roles: ADMIN_PERMISSIONS['payments'] },
-      { icon: RefreshCw, label: 'Subscriptions', path: '/subscriptions', roles: ADMIN_PERMISSIONS['subscriptions'] },
-      { icon: Repeat, label: 'Recurring', path: '/recurring', roles: ADMIN_PERMISSIONS['recurring'] },
-      { icon: Landmark, label: 'Bank Transfers', path: '/pending-transfers', roles: ADMIN_PERMISSIONS['pending-transfers'] },
-      { icon: Ticket, label: 'Tickets', path: '/tickets', roles: ADMIN_PERMISSIONS['tickets'] },
-      { icon: AlertTriangle, label: 'Alerts', path: '/alerts', roles: ADMIN_PERMISSIONS['alerts'] },
-      { icon: ClipboardList, label: 'Surveys', path: '/surveys', roles: ADMIN_PERMISSIONS['surveys'] },
-    ],
-  },
-  {
-    label: 'Reports & Queues',
-    items: [
-      { icon: FileText, label: 'Reports', path: '/reports', roles: ADMIN_PERMISSIONS['reports'] },
-      { icon: ListOrdered, label: 'Queue Mgmt', path: '/queue-management', roles: ADMIN_PERMISSIONS['queue-management'] },
-      { icon: ScanLine, label: 'Engagement', path: '/engagement', roles: ADMIN_PERMISSIONS['engagement'] },
-    ],
-  },
-  {
-    label: 'Communication',
-    items: [
-      { icon: Bot, label: 'Bot Management', path: '/bot-management', roles: ADMIN_PERMISSIONS['bot-management'] },
-      { icon: TrendingDown, label: 'Bot Dropoffs', path: '/bot-dropoffs', roles: ADMIN_PERMISSIONS['bot-management'] },
-      { icon: Hash, label: 'Bot Keywords', path: '/bot-keywords', roles: ADMIN_PERMISSIONS['bot-keywords'] },
-      { icon: BrainCircuit, label: 'LLM Logs', path: '/llm-logs', roles: ADMIN_PERMISSIONS['llm-logs'] },
-      { icon: MessageCircle, label: 'WhatsApp Channels', path: '/whatsapp-channels', roles: ADMIN_PERMISSIONS['whatsapp-channels'] },
-      { icon: FileText, label: 'WA Templates', path: '/whatsapp-templates', roles: ADMIN_PERMISSIONS['whatsapp-templates'] },
-      { icon: Bell, label: 'Notifications', path: '/notifications', roles: ADMIN_PERMISSIONS['notifications'] },
-      { icon: Megaphone, label: 'Broadcasts', path: '/broadcasts', roles: ADMIN_PERMISSIONS['broadcasts'] },
-      { icon: LifeBuoy, label: 'Support', path: '/support', roles: ADMIN_PERMISSIONS['support'] },
-      { icon: MessagesSquare, label: 'Chat History', path: '/chat-history', roles: ADMIN_PERMISSIONS['chat-history'] },
-    ],
-  },
-  {
-    label: 'Giving',
-    items: [
-      { icon: Heart, label: 'Giving', path: '/giving', roles: ADMIN_PERMISSIONS['giving'] },
-    ],
-  },
-  {
-    label: 'Finance',
-    items: [
-      { icon: Wallet, label: 'Payouts', path: '/payouts', roles: ADMIN_PERMISSIONS['payouts'] },
-      { icon: BarChart3, label: 'Finance', path: '/finance', roles: ADMIN_PERMISSIONS['finance'] },
-      { icon: FileSpreadsheet, label: 'Fee Invoices', path: '/fee-invoices', roles: ADMIN_PERMISSIONS['fee-invoices'] },
-    ],
-  },
-  {
-    label: 'Content & System',
-    items: [
-      { icon: FileText, label: 'Content Management', path: '/content', roles: ADMIN_PERMISSIONS['content'] },
-      { icon: CalendarDays, label: 'Events', path: '/events', roles: ADMIN_PERMISSIONS['events'] },
-      { icon: Target, label: 'Campaigns', path: '/campaigns', roles: ADMIN_PERMISSIONS['campaigns'] },
-      { icon: Globe, label: 'Countries', path: '/countries', roles: ADMIN_PERMISSIONS['countries'] },
-      { icon: Zap, label: 'AI Setup Log', path: '/ai-setup-log', roles: ADMIN_PERMISSIONS['ai-setup-log'] },
-      { icon: BrainCircuit, label: 'AI Usage', path: '/ai-usage', roles: ADMIN_PERMISSIONS['ai-usage'] },
-      { icon: MessageCircle, label: 'Conversation Usage', path: '/conversation-usage', roles: ADMIN_PERMISSIONS['conversation-usage'] },
-      { icon: CreditCard, label: 'Messaging Credits', path: '/messaging-credits', roles: ADMIN_PERMISSIONS['messaging-credits'] },
-      { icon: Sparkles, label: 'Site Announcement', path: '/site-announcement', roles: ADMIN_PERMISSIONS['platform-settings'] },
-      { icon: Gift, label: 'Launch Subscribers', path: '/launch-subscribers', roles: ADMIN_PERMISSIONS['platform-settings'] },
-      { icon: QrCode, label: 'Platform Campaigns', path: '/platform-campaigns', roles: ADMIN_PERMISSIONS['platform-settings'] },
-      { icon: Settings, label: 'Platform Settings', path: '/platform-settings', roles: ADMIN_PERMISSIONS['platform-settings'] },
-      { icon: ScrollText, label: 'Audit Log', path: '/audit-log', roles: ADMIN_PERMISSIONS['audit-log'] },
-      { icon: Activity, label: 'System Health', path: '/system-health', roles: ADMIN_PERMISSIONS['system-health'] },
-      { icon: ShieldCheck, label: 'Permissions', path: '/permissions', roles: ADMIN_PERMISSIONS['permissions'] },
-      { icon: KeyRound, label: 'My Passkeys', path: '/passkeys', roles: ADMIN_PERMISSIONS['passkeys'] },
-      { icon: Sparkles, label: 'AI Marketplace', path: '/ai-marketplace', roles: ADMIN_PERMISSIONS['ai-marketplace'] },
-    ],
-  },
-];
+import { DASHBOARD_TAB, MENU_GROUPS_STORAGE_KEY, locate, visibleAreas, type NavArea } from '@/lib/navMap';
+import type { AdminRole } from '@/lib/adminAuth';
 
 interface AdminSidebarProps {
   mobileOpen?: boolean;
   onClose?: () => void;
 }
 
+type OpenGroups = Record<string, boolean>;
+
+function readOpenGroups(): OpenGroups {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(MENU_GROUPS_STORAGE_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'boolean')) as OpenGroups;
+  } catch {
+    return {};
+  }
+}
+
+function saveOpenGroups(groups: OpenGroups) {
+  try { localStorage.setItem(MENU_GROUPS_STORAGE_KEY, JSON.stringify(groups)); } catch { /* storage unavailable: the menu still works */ }
+}
+
+/**
+ * Which groups are open (Q8 A): the group of the current page opens whenever
+ * you arrive on one of its pages; every other group stays as you last left it
+ * on this computer. Groups start closed.
+ */
+function useOpenGroups(currentKey: string | undefined) {
+  // The current group is open from the first paint (no flash of a closed group).
+  const [open, setOpen] = useState<OpenGroups>(() => {
+    const saved = readOpenGroups();
+    return currentKey ? { ...saved, [currentKey]: true } : saved;
+  });
+  const update = (change: (prev: OpenGroups) => OpenGroups) =>
+    setOpen(prev => { const next = change(prev); saveOpenGroups(next); return next; });
+  useEffect(() => {
+    if (currentKey) update(prev => ({ ...prev, [currentKey]: true }));
+  }, [currentKey]);
+  return { open, toggle: (key: string) => update(prev => ({ ...prev, [key]: !prev[key] })) };
+}
+
+/**
+ * Left side menu (dashboard/menu requirements r5 F1–F10, F48, S1): the
+ * Dashboard link pinned at the top, then up to 8 groups. A group heading
+ * opens and closes its list of page links. Pages and groups a role cannot
+ * open are hidden (display only; the page guards and the server still decide
+ * access). On small screens the same menu is a dialog that takes focus,
+ * closes on Escape and hands focus back.
+ */
 export function AdminSidebar({ mobileOpen, onClose }: AdminSidebarProps) {
-  const navigate = useNavigate();
   const location = useLocation();
   const session = useAdminSession();
-  const userRole = (session?.role || 'support') as AdminRole;
+  const role = (session?.role || 'support') as AdminRole;
+  const areas = visibleAreas(role);
+  const current = locate(areas, location.pathname);
+  const { open, toggle } = useOpenGroups(current?.area.key);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
-  const isActive = (path: string) =>
-    location.pathname === path || location.pathname.startsWith(path + '/');
+  // The small-screen menu takes focus when it opens and closes on Escape.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    closeRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose?.(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onClose]);
 
-  async function handleLogout() {
-    await supabase.auth.signOut();
-    navigate('/login');
-  }
+  const menu = (idPrefix: string, onPick?: () => void) => (
+    <MenuContent areas={areas} pathname={location.pathname} currentPath={current?.tab.path} open={open} toggle={toggle} idPrefix={idPrefix} onPick={onPick} />
+  );
 
   return (
     <>
-      {/* Backdrop overlay for mobile */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 bg-black/30 z-30 lg:hidden"
-          onClick={onClose}
-        />
-      )}
-      <nav className={`
-        w-64 h-screen bg-white border-r border-gray-200 flex flex-col shrink-0
-        fixed inset-y-0 left-0 z-40 transition-transform duration-200 ease-in-out
-        lg:relative lg:translate-x-0
-        ${mobileOpen ? 'translate-x-0' : '-translate-x-full'}
-      `}>
-      {/* Logo */}
-      <div className="p-6 border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="Waaiio" className="h-8" />
-          <p className="text-[10px] text-gray-400">Admin Console</p>
+      {/* Large screens: the left side menu */}
+      <nav aria-label="Admin menu" className="hidden h-screen w-64 shrink-0 flex-col border-r border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900 lg:flex">
+        <div className="shrink-0 px-5 py-4">
+          <img src="/logo.png" alt="Waaiio" className="h-6" />
         </div>
-      </div>
+        <div className="flex-1 overflow-y-auto px-3 pb-4">{menu('menu')}</div>
+      </nav>
 
-      {/* Navigation */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {navSections.map((section) => {
-          // Filter items by role
-          const visibleItems = section.items.filter(item => !item.roles || item.roles.includes(userRole));
-          if (visibleItems.length === 0) return null;
-
-          return (
-          <div key={section.label}>
-            <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-              {section.label}
-            </p>
-            <div className="space-y-0.5">
-              {visibleItems.map((item) => {
-                const Icon = item.icon;
-                const active = isActive(item.path);
-                return (
-                  <button
-                    key={item.path}
-                    onClick={() => { navigate(item.path); onClose?.(); }}
-                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm transition cursor-pointer ${
-                      active
-                        ? 'bg-brand-50 border border-brand-100'
-                        : 'border border-transparent hover:bg-gray-50'
-                    }`}
-                  >
-                    <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-brand' : 'text-gray-400'}`} />
-                    <span className={`truncate ${active ? 'text-brand font-semibold' : 'text-gray-600'}`}>
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
+      {/* Small screens: the same menu as a dialog */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden">
+          <div className="absolute inset-0 bg-black/30" onClick={onClose} aria-hidden="true" />
+          <div role="dialog" aria-modal="true" aria-label="Admin menu" className="absolute inset-y-0 left-0 flex w-72 flex-col bg-white shadow-xl dark:bg-gray-900">
+            <div className="flex items-center justify-between border-b border-gray-200 p-4 dark:border-gray-700">
+              <img src="/logo.png" alt="Waaiio" className="h-6" />
+              <button ref={closeRef} onClick={onClose} aria-label="Close menu" className="rounded-lg p-1.5 hover:bg-gray-100 dark:hover:bg-gray-800">
+                <X className="h-5 w-5 text-gray-600" aria-hidden="true" />
+              </button>
             </div>
+            <nav aria-label="Admin pages" className="flex-1 overflow-y-auto p-3">{menu('mobile-menu', onClose)}</nav>
           </div>
-          );
-        })}
-      </div>
-
-      {/* Theme + Logout */}
-      <div className="p-4 border-t border-gray-200 dark:border-gray-700 space-y-1">
-        <button
-          onClick={() => {
-            const isDark = document.documentElement.classList.toggle('dark');
-            localStorage.setItem('admin-theme', isDark ? 'dark' : 'light');
-          }}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 transition cursor-pointer"
-        >
-          <Sun className="w-4 h-4 hidden dark:block" />
-          <Moon className="w-4 h-4 block dark:hidden" />
-          <span className="hidden dark:inline">Light Mode</span>
-          <span className="inline dark:hidden">Dark Mode</span>
-        </button>
-        <button
-          onClick={handleLogout}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-gray-500 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
-        </button>
-      </div>
-    </nav>
+        </div>
+      )}
     </>
+  );
+}
+
+interface MenuContentProps {
+  areas: NavArea[];
+  pathname: string;
+  currentPath: string | undefined;
+  open: OpenGroups;
+  toggle: (key: string) => void;
+  /** Keeps element ids unique when the large and small menus are both in the page. */
+  idPrefix: string;
+  onPick?: () => void;
+}
+
+function MenuContent({ areas, pathname, currentPath, open, toggle, idPrefix, onPick }: MenuContentProps) {
+  const dashboardActive = pathname === DASHBOARD_TAB.path || pathname.startsWith(`${DASHBOARD_TAB.path}/`);
+  return (
+    <div className="space-y-1">
+      <PageLink label={DASHBOARD_TAB.label} path={DASHBOARD_TAB.path} icon={DASHBOARD_TAB.icon} active={dashboardActive} onPick={onPick} strong />
+      {areas.map(area => {
+        const isOpen = !!open[area.key];
+        const listId = `${idPrefix}-${area.key}`;
+        const Icon = area.icon;
+        const hasCurrent = area.tabs.some(tab => tab.path === currentPath);
+        return (
+          <section key={area.key} className="pt-1">
+            <h2>
+              <button
+                type="button"
+                onClick={() => toggle(area.key)}
+                aria-expanded={isOpen}
+                aria-controls={listId}
+                className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider transition hover:bg-gray-50 dark:hover:bg-gray-800 ${hasCurrent ? 'text-brand' : 'text-gray-500 dark:text-gray-400'}`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1">{area.label}</span>
+                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+              </button>
+            </h2>
+            {/* Always in the page so aria-controls points at it; `hidden` when the group is closed. */}
+            <ul id={listId} hidden={!isOpen} className="mt-0.5 space-y-0.5">
+              {area.tabs.map(tab => (
+                <li key={tab.path}>
+                  <PageLink label={tab.label} path={tab.path} icon={tab.icon} active={tab.path === currentPath} onPick={onPick} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function PageLink({ label, path, icon: Icon, active, onPick, strong }: { label: string; path: string; icon: NavArea['icon']; active: boolean; onPick?: () => void; strong?: boolean }) {
+  return (
+    <Link
+      to={path}
+      onClick={onPick}
+      aria-current={active ? 'page' : undefined}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${active ? 'bg-brand-50 font-semibold text-brand' : `${strong ? 'font-medium ' : ''}text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-800`}`}
+    >
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </Link>
   );
 }

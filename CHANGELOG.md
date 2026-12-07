@@ -1,3 +1,435 @@
+## 2026-12-01 — Welcome-back order message is spaced out, with emojis
+
+- **What changed (Owner-approved text, 2026-12-01):** the message a returning customer gets about their last order is now spaced over several lines, with the shop name in bold and one "•" line per item (up to two, "×qty" when more than one, then "• + N more"), instead of one block of text. With no date it says "🛍️ Last time:". When no item names can be read, the order-reference wording is kept, spaced the same way.
+- **Names:** in the shop and item names, WhatsApp formatting characters (`*`, `_`, `~`, backtick) and line breaks become a single space, so a name cannot break the bold or the layout. An item name with nothing left counts as unnamed ("+ N more"). Item names still stop at 40 characters; shop names are shown in full (the database allows 200), and an emoji is never cut in half. The message always fits the 1024-character limit.
+- **Files:** `lib/bot/welcome-back-wording.ts` (`buildLastOrderGreeting`).
+- **Unchanged:** the buttons, which customers get the message, the `repeat_last_order` flow, the booking, table and giving rebook texts. The message is still inline English and is not sent through a translator.
+- **Tests:** `lib/bot/__tests__/welcome-back-last-purchase.test.ts`, `lib/bot/__tests__/language-picker.test.ts` (exact texts).
+- **Could break:** a name that uses `_`, `*`, `~` or a backtick on purpose shows a space there in this message only.
+
+## 2026-12-01 — Stripe's fee is recorded on payments Waaiio holds
+
+- **What changed:** Stripe's fee was read by the webhook but never stored, so every payment held in Waaiio's Stripe account recorded a fee of 0 and the payout left it out. Every path that finishes a Stripe payment (webhook, "I've paid", success page, saved card, reconciliation) now reads the fee from Stripe and stores it before the finalization claim seals it (`lib/payments/stripe-held-fee.ts`, `lib/payments/reconcile.ts`, `lib/payments/authority.ts`; the webhook's own unused lookup is removed).
+- **Owner decisions (2026-12-01):** Waaiio-held checkouts and saved cards ask Stripe to capture at once (`capture_method=automatic`), because Stripe's default can report the fee up to an hour later; a fee charged in another currency is converted with Stripe's own exchange rate, to the cent. If Stripe's figures do not prove the fee, 0 is recorded and a warning with the payment id is logged.
+- **Retries across the deploy:** a retry of a checkout opened before this change repeats the original request under the same Stripe key, so it gets the same checkout, never a second one (`lib/payments/stripe.ts`).
+- **Not changed:** Connect, destination charges and merchants' own Stripe keys (no capture setting, no Stripe fee recorded), split amounts, Waaiio's fee, refunds, fees already sealed, Paystack. No migration. Payments already recorded with 0 are not backfilled.
+- **Tests:** `lib/__tests__/stripe-held-fee.pg.test.ts` (real webhook route and claim functions on PostgreSQL), `lib/payments/__tests__/stripe-held-fee.test.ts`.
+- **Could break:** payouts for Stripe payments are now lower by Stripe's fee. After a rollback, retrying a checkout opened with the new setting gives no link until Stripe forgets its key (about 24 hours). Recurring Stripe payments and dispute fees still record no Stripe fee.
+
+## 2026-12-01 — Sentry ignores an error from Instagram's in-app browser
+
+- **What:** visitors who open our pages inside Instagram on an iPhone can trigger "undefined is not an object (evaluating 'window.webkit.messageHandlers')". The code that fails is not in our source, the page or its scripts; it very likely comes from a script Instagram adds. The browser Sentry config now drops errors whose text contains `window.webkit.messageHandlers`. Owner approved, 2026-12-01.
+- **Files:** `sentry.client.config.ts`, `lib/__tests__/sentry-inapp-browser-filter.test.ts` (new).
+- **Unchanged:** every other browser error, the server and edge configs, and what Sentry collects.
+- **What could break:** if our own code ever uses that bridge, its errors would be hidden; a test fails if it does.
+
+## 2026-12-01 — The secret scan no longer stops on fingerprints and short sample keys, and knows more Stripe keys
+
+- **What:** the secret scan has 23 patterns instead of 20. Two are more exact: a Twilio account ID is matched when it stands alone, in any letter case (a longer hexadecimal text, a fingerprint, is not one), and a payment test key from 20 characters after its prefix, underscores included. Three are new: Stripe restricted live keys (`rk_live`), restricted test keys (`rk_test`, from 20 characters) and organisation keys (`sk_org`, from 20 characters). Owner approved, 2026-12-01.
+- **Unchanged:** `sk_live` keys, every other pattern, the exemptions, and how the scan reads a change.
+- **Files:** `.husky/pre-commit`, `lib/__tests__/secret-scan-hook.test.ts`, `lib/__tests__/secret-scanner-migration-json.test.ts`.
+- **What could break:** of the last 200 changes on main, 12 would be reported instead of 44. Every line that is no longer reported holds only a fingerprint or a short sample key. The new patterns report nothing in the tree or in those changes.
+
+## 2026-12-01 — Secret scan no longer stops on a fingerprint in the release lock
+
+- **What:** the pre-commit secret scan treated a `predicted_sha256` in `scripts/release-v3/lock.json` as a Twilio account ID (the fingerprint starts with "ac" and the scan ignores case), so branches could not merge main. A line that is exactly `"predicted_sha256": "<64 lower-case hex characters>"` in that one file is now skipped. Owner approved, 2026-12-01.
+- **Unchanged:** every secret pattern, every other file, every other key in that file, and the CI "Secret scanning" job.
+- **Files:** `scripts/filter-secret-scan-false-positives.mjs`, `lib/__tests__/secret-scanner-migration-json.test.ts`.
+- **What could break:** a real secret written as exactly that key and 64 lower-case hex characters in the release lock would not be caught by the hook.
+
+## 2026-12-01 — The secret scan before each commit reads every added line and stops the commit if it cannot finish
+
+- **What:** the pre-commit secret scan now reads every line a commit adds, whatever the line starts with or contains and whatever kind of file it is in (renamed files, files with NUL bytes, UTF-16, files marked binary, the hook folder). All 20 patterns match what they name (private keys, `password`, `passwd`, `pwd`, `secret_key`, `api_key`, `auth_token` and `Bearer` included). File names come from git's own structure, so a fingerprint exemption counts only in its own file. The result no longer depends on a person's git settings or on which shell runs the hook. If git, Node or the filter fails, the commit is blocked. The `.env` check also covers renamed files and special file names. The hook no longer suggests skipping it; it says how to reword a line or propose a narrow exemption. Owner approved, 2026-12-01.
+- **Unchanged:** the fingerprint exemptions (none added, none wider) and the CI "Secret scanning" job.
+- **Files:** `.husky/pre-commit`, `scripts/filter-secret-scan-false-positives.mjs`, `lib/__tests__/secret-scan-hook.test.ts` (new), `lib/__tests__/secret-scanner-migration-json.test.ts`.
+- **What could break:** lines that passed before can now be stopped, mostly fixed sample passwords and keys in tests (9 lines in 9 of the last 200 changes on main). Build such a value at runtime. A commit is now also blocked when Node is not installed.
+
+## 2026-12-01 — GitHub scans every pull request for secrets, without showing what it finds
+
+- **What:** the CI job "Secret scanning" now also reads the lines a pull request adds, with the same 23 patterns and the same filter as the pre-commit hook. It reads every commit of the pull request (a value added and removed again is still public), what was written while merging, and the merge result. The scanner is taken from main, so a pull request is not checked by its own version of it. It reports file, line number, kind of secret, length and commit, never the value. If the scan does not finish, the job fails. Owner approved, 2026-12-01.
+- **Unchanged:** the job's name, rights and first scan, the 23 patterns and the exemptions. The pre-commit hook works as before; text on both sides of a NUL byte is no longer read as one word only.
+- **Files:** `.github/workflows/ci.yml`, `scripts/secret-scan-pr.mjs` (new), `scripts/filter-secret-scan-false-positives.mjs` (a masked output mode, NUL bytes), `lib/__tests__/secret-scan-pr.test.ts` (new), `lib/__tests__/secret-scan-hook.test.ts`.
+- **What could break:** a pull request with a line that looks like a secret cannot be merged until the line is gone from its commits or an exemption is on main. An exemption works from the next pull request on. A push to main and a manual run are not scanned by this step.
+
+## 2026-12-01 — Saved-card prompt flow and logging
+
+- **What changed (Owner decisions, 2026-12-01):**
+  - While a chat waits for a saved card's Waaiio PIN (the three card PIN steps, or a payment step that asked for it), the next message is used by that step only: the chat log keeps `[hidden]` instead of it, and keyword, shop-code, promo, Custom Flow, understanding/AI, default reply and message rules do not read it. "cancel", "pay_new" and the other cancel words still work.
+  - Shared number: four digits sent while another shop's card PIN question (from the last 24 hours) is unanswered are answered by Waaiio instead of the open chat, and not kept. Waaiio answers with the approved words and a "Set my PIN for {shop}" button (and "Message {open shop}" when another chat is open). The button opens that shop's PIN chat, made again if it ran out, then asks. "Message {shop}" leaves the open chat as it is and lets the next message reach it.
+  - Shared number: a Stripe PIN question is typed into the chat only when that shop's PIN chat is the one open there, or none is open (it is then opened); otherwise the button comes first. The Stripe create-PIN question uses the approved words with the shop's name. Save/Replace taps and typed "save card" with no shop chat open open the shop's PIN chat first.
+  - Typed "save card" uses only a payment at the shop whose chat is open.
+  - Stripe "Replace card" is not changed here; it follows as a separate change.
+  - The activation retry job treats an expired PIN chat as missing and makes it again.
+  - Session clean-up (weekly route and the `session-cleanup` edge function) keeps a card PIN step updated in the last 24 hours open, so the shared-number answer above still applies; it is closed on a later run. A PIN chat that was ended (cancel, admin end or block) no longer counts, and "Set my PIN" opens nothing for a shop that blocked the customer. The edge function change takes effect only when it is deployed.
+  - Review follow-up: the bot's own look-up of a customer's chat (`getActiveSession`, `getActiveSessionForBusiness`) closes expired chats with the same 24-hour card PIN exception as the clean-up jobs. A shop that blocked the customer, has messaging suspended, or cannot be read gets no PIN chat opened on the shared number by "Set my PIN", Save/Replace taps, typed "save card" or the Stripe PIN question (taps and typed "save card" then send nothing; the Stripe question becomes the button). A `blocked_phones` read error now counts as blocked everywhere the bot checks blocks.
+- **Files:** `lib/bot/card-pin-guard.ts` (new), `lib/bot/handlers/card-pin-chat.ts` (new), `lib/bot/bot.service.ts`, `lib/bot/flows/executor.ts`, `lib/bot/bot-helpers.ts`, `lib/bot/handlers/global-queries.ts`, `lib/bot/handlers/saved-cards.ts`, `lib/payments/saved-card-offer.ts`, `app/api/cron/saved-card-activation-retry/route.ts`, `app/api/cron/cleanup-sessions/route.ts`, `supabase/functions/session-cleanup/index.ts`.
+- **Own numbers:** by design, the PIN-step protection (the chat log mark and the skipped keyword, shop-code, promo, Custom Flow, understanding/AI, default-reply and rule handling) and typed "save card" using only the open shop's payments apply on own numbers too. Only the four-digit answer, the two buttons and the PIN chat choice are for the shared number only. The own-number moved-shop rules are unchanged.
+- **Unchanged:** Paystack saving and replacing in the right chat, PIN rules and storage, payment custody and routing, "I've Paid", no migration.
+- **Tests:** `lib/bot/__tests__/card-pin-guard.test.ts`, `lib/bot/__tests__/bot-helpers-card-pin-expiry.test.ts`, `lib/__tests__/saved-card-prompt-routing-db.test.ts` (real PostgreSQL; needs its own CI step).
+- **Could break:** a customer answering another shop with exactly four digits within 24 hours of an unanswered card PIN question must tap "Message {shop}" and send it again. WhatsApp cuts button titles at 20 characters, so long shop names are shortened in "Set my PIN for …".
+
+## 2026-12-01 — Minimum payout is in whole units ($25, not $2,500)
+
+- **What changed:** the code fallback for `minimum_payout` is now whole currency units: NG 5000, US 25, GB 20, CA 25, GH 50 (was US 2500, GB 2000, CA 2500, which the payout handlers read as $2,500, £2,000 and CA$2,500). The type comment in `lib/platformSettings.ts` no longer says "$25 = 2500". Admin Platform Settings shows the approved help line "Whole units, not cents. 25 means $25." (W18) under the minimum payout editor only; the string lives in `shared/country-amounts.ts` (`MINIMUM_PAYOUT_UNITS_HELP`).
+- **Files:** `lib/platformSettings.ts`, `shared/country-amounts.ts`, `admin/src/pages/PlatformSettings.tsx`.
+- **Owner decisions:** refund fix plan r7, step 1 (B3, F24, W18), approved 2026-12-01.
+- **Not changed:** no migration; applied migration 217 is untouched; the stored `minimum_payout` row is not changed by this PR. A stored row always wins over the fallback, so payouts keep using the stored value until an admin changes it in Platform Settings (step-up) on staging and production. The payout handlers (`app/api/admin/payouts/generate/route.ts`, `app/api/cron/auto-payout/route.ts`) are unchanged: they already compare in whole units. Unlisted countries still use 5000.
+- **Tests:** `lib/__tests__/minimum-payout.test.ts` (generate and auto-payout handlers with the real settings loader: exactly the minimum is paid, just below waits, for all five countries; stored row wins), `admin/src/__tests__/minimum-payout-help.test.tsx` (rendered W18 help).
+- **Could break:** only where no `minimum_payout` row is stored: US, GB and CA shops with $25 to $2,499 (or £20 to £1,999) owed now get a payout instead of waiting.
+
+## 2026-12-01 — Own number, slice S2b: the shared number and chats after a shop connects
+
+- **What changed (M567, `567_shared_conversation_after_connect.sql`):** `get_shared_conversation` also returns the chat that was going on when the shop connected its own number: same session, sender, shop and shared number as today's rule, the shop's latest `own_number_audit` 'connect' row made from that same shared number, started before it, for at most 24 hours after it. The answer gains `moved`. `select_shared_conversation` is not changed, so no new chat can be bound. Attributes, owner and grants are M493's (checked in the file and against both release locks).
+- **Reply on the shared number (`lib/channels/own-number-moved.ts`, `lib/bot/bot.service.ts`):** a shop whose own number is connected gets one fixed text: "*{Shop}* now has its own WhatsApp number. Message them here: {link}" (Owner-approved, O15; the permanent `/m/<CODE>` link, no wa.me). If that number is blocked (`own_number_health`) or not connected: "{Shop}'s WhatsApp isn't working right now. Please try again later." Checked as soon as a shop is known and before any session is made: code, capability and giving links, connect/switch, name, directory and suggestion picks, past shops, View Options / My orders, go back, waitlist yes, typed loyalty / subscriptions / invoices when the bot picks the shop itself, starting over inside the 24 hours, and a connect that happens while the message is handled. The "Your business selection changed" loop and its leftover sessions are gone for these shops.
+- **Always Waaiio's message:** platform scope, set immediately before the send; never billed to the shop, never refused by its credit, its suspension or the customer's daily limit.
+- **At most once per customer and shop in any 24 hours** (`own_number_take`; the key is an HMAC, no phone stored; taken before the send; refuses on error). A second time is silent and logged. Blocked phones are silent, suspended shops keep today's text, suspended customers get only the neutral reply.
+- **Old buttons and lists:** the reply is given only when the tap is provably the moved shop's: Meta says which message was tapped, and that shop sent it (`message_send_attempts`), or the button names the shop or one of its payments. It must also be the shop last chosen on that number. Everything else (another shop's message, Waaiio's, a message Meta does not name, a record that cannot be read) is answered as if nothing had moved, except another shop's next-steps and card buttons (see "In a 24-hour chat"). So the silence of the 24-hour limit can only follow a tap that is the moved shop's. Waaiio's own directory, picker, STOP and account-list buttons, the updates questions (their own answer comes first) and the Stripe "Not now" never get it.
+- **One chat, two numbers:** on a shop's own number, a chat that started on another number is ended and a new one starts there. Only dedicated numbers, only when both numbers are recorded and differ. The card menu and a waitlist "yes" on the shared number do not resume the chat on the own number. A waitlist "yes" still ends the customer's newest chat anywhere, and by code an accepted Save Card offer handled on the shared number can still replace the customer's chat there (both as before; the second is for a later slice).
+- **In a 24-hour chat** View Options, My bookings, My orders, My giving, the card menu and "Done" of another shop are that shop's, as on main after a connect. Save/Replace card taps are refused as before, as in any open chat. While that chat is at a card step, another shop's card menu and "Done" are refused too, and its View Options, My bookings, My orders and My giving buttons go to that chat as in any open chat. While the last-chosen shop has moved, the card menu of another shop that can be chosen on that number opens like View Options (chosen there), so its taps reach it. A shop that cannot be chosen there (or is itself at a card step) keeps main's answer when no chat is open; in the 24-hour chat a suspended shop keeps main's text, one that moved too gets its own reply, and any other is refused, because the 24-hour chat would get the taps in that menu.
+- **STOP, START:** unchanged on both numbers (tested).
+- **Not changed:** payments, fees, payouts, refunds, both custody routes, confirmation files, resolver, charging functions, connect routes, `select_shared_conversation`, HOLD_FLAGS. Nothing for leave, change or retirement.
+- **Mode off:** M567 finds nothing without a connect row. Ordinary shops: 12 steps (code, reply, Hi, start over, old View Options and My bookings, go back, directory, name, waitlist yes with two open chats, card menu, unknown words) and the typed loyalty / subscriptions / invoices make as many calls as on main (reads of process-wide caches left out, they depend on time). One extra read remains in other re-entries that load a chat that is not the bound one (the directory's connect command, or a chat with no recorded number). The reply also answers for a shop that already has a working dedicated number today (any connection method), which got the loop before. The session rule acts on every dedicated number when a chat's recorded number differs.
+- **Apply order:** M564, M565, then M567, staging then production, straight after merge, before this app code. M567 refuses to run without M565. Before M565 this app code answers "Business selection is temporarily unavailable" for a shop with its own dedicated number (its health record cannot be read); ordinary shops are fine. The current app works unchanged with it (it ignores `moved`).
+- **Rollback:** `docs/ops/567-shared-conversation-after-connect-rollback.sql` (M493 body). After any shop has connected, do not revert the app part: fix forward, or first move those shops to the shared number with the support way out.
+- **Tests:** `shared-conversation-after-connect-567-db.test.ts` (104, real PostgreSQL, with and without M430), `own-number-shared-bot-db.test.ts` (622, the real signed webhook, channel lookup, bot, sender and `own_number_connect` on real PostgreSQL); both are steps in the PostgreSQL 17 catalog-oracle CI job with exact counts and zero skips. On main `7a33233b1`'s app code with M493, 501 of the 622 fail; on `c384b897c` 153; on `1a2267557` (round 4) 220. Helper `helpers/pg-supabase.ts`.
+- **What could break:** a dedicated-number customer whose open chat carries another number's id starts over once. That includes a staff chat from before the connect: when the customer writes to the own number the bot answers with its menu, staff are not told, and the conversation record stays open (r5 4.5 ends the chat; accepted for launch, see Owner answers). `findReturningCustomerBusinesses` rows now carry `wa_method`.
+
+### Deviations from r5
+
+1. M3's admin action list is not here (r5 amendment 1 drops the override it was for).
+2. The blocked text is also used when the own number is not active or not connected, not only when its health row says blocked: the link would not open a working number.
+3. The moved and blocked texts share one 24-hour limit.
+4. `get_shared_conversation` returns `moved`, so an old button needs no extra read; r5 did not name it.
+5. "Menu", "Cancel", "Restart" and "Start over" in a 24-hour chat restart it like "Hi", so they also end that chat with the reply.
+6. One extra read in the rare re-entries named under "Mode off", and one when an ordinary shop's selection is lost or the call fails (r5: none for shops that never moved).
+7. The pre-commit secret scan matched part of the migration's SHA-256. A comment in the migration was reworded so the hash changed; the scan then passed and was not skipped.
+
+### Owner answers (2026-12-01)
+
+- Shops off the shared number with no number of their own keep today's text.
+- Staff chats on a move stay as built for launch; a staff note is a follow-up (amendment 1, 29).
+- The `own_number_counters` clean-up goes in S7's migration (amendment 1, 33).
+- The blocked text is approved.
+
+### Known and not changed here
+
+- After 24 hours a Save Card tap for the moved shop's own payment on the shared number gets the reply, or silence. Save Card and Done buttons of a moved shop that is not the one last chosen act as before; its card menu gets the reply.
+- Typing "my account", "loyalty", "invoices", "my subscriptions" or "queue" inside a chat that is still going on ends that chat as before (the bot starts its own account chat, without a recorded number).
+- A shop off the shared number with no dedicated number of its own (legacy) still gets "Your business selection changed": no approved words.
+- A follow-up consent tap (`txupdates_`) of a moved shop on the shared number works: Yes is recorded and the next-steps menu is sent, inside and after the 24 hours. RSVP, quote and ticket taps act as before.
+- Booking, ticket, stay and order rows and Back, tapped on a shared number with no shop chat open, go to the directory search, as on main. In a 24-hour chat other old taps of another shop (a directory pick, a menu choice) act as in any open chat.
+- The bot opens an ordinary shop's menu without choosing it on that number after a waitlist "yes" or "Back to menu" (main too): taps in it go to Waaiio's search, which offers the shop again.
+- A next-steps button of a shop that is no longer available, tapped in a 24-hour chat, ends that chat and shows the directory.
+- `own_number_counters` rows are not deleted yet: S7's migration, before opening to everyone.
+
+## 2026-12-01 — Working files off the Desktop; two Claude reviewers
+
+- **What changed:** `CLAUDE.md` now keeps worktrees only in `.claude/worktrees` and says Waaiio files are never written to `~/Desktop`; private reports, reviews and plans go in `~/Documents/Waaiio-work`. The reviewers of record are two independent Claude reviewers, A and B, replacing the 2026-11-14 Codex pair; a Codex security check may be added but never replaces a reviewer. Updated in `CLAUDE.md`, `WAAIIO_ENGINEERING_OPERATING_ORDER.md`, `RELEASE_GATE_V2.md`, `AGENTS.md`, `docs/RELEASE_V3_GATE.md` and `changelog/README.md`.
+- **Why:** two Owner decisions of 2026-12-01.
+- **Not changed:** both reviewers are still required on the exact SHA, the Owner keeps merge and deploy authority, and release tooling that counts `Release-Review-Record` lines is unchanged. Docs only; no code, test or CI change.
+
+## 2026-12-01 — The follow-up recovery function no longer sends two prompts to the same chat in one call
+
+- **Why.** Since #1223 a newer transaction may end an older unanswered prompt. Within one call of `recoverTransactionFollowups` (cron `saved-card-activation-retry`, every 15 minutes) an older transaction could send its Save Card offer or updates question and, in the same second, the newer one ended it and sent its own. The first prompt was dead when it arrived. Found by both reviewers of #1223. Owner: "surgical fixes".
+- **Change.** `lib/bot/transaction-followups.ts` only, no migration. A queued transaction is skipped for that call when another row of its chat now shows a prompt that went out, or is going out, during the call. The next call may take over. A newest payment that was refunded while queued no longer holds back the one before it.
+- **Unchanged.** The order in which rows are handled, menus included; payment-time (webhook) and free-booking takeover; "hi"; PIN steps; consent; saved cards; suspension (#1103); abandoned card steps (#1070); single transactions. An owner that sent nothing in the call never holds the chat.
+- **Tests.** `lib/__tests__/followup-superseded-prompt-db.test.ts` 40 to 84 (18 fail without the fix), real PostgreSQL. CI: job "Catalog oracle (PostgreSQL 17)", step "Newer transaction takes over from an unanswered follow-up"; exact count updated. Also covers test gaps the reviewers listed.
+- **Limits.** The same cron request runs the "Card saved" recovery first; it can send the updates question for an older transaction, and the follow-up recovery may then end it. That already existed and is not changed here. Two webhooks seconds apart still behave as in #1223.
+- **What could break.** When an older prompt goes out in a call, the newer transaction gets its own up to 15 minutes later, and the older prompt, if still unanswered, ends then without its own menu (before, it ended at once).
+
+## 2026-12-01 — Demo form test waits for the widget to be removed
+
+- **What:** `lib/__tests__/demo-form-turnstile-ui.test.tsx` checked that the old bot-check widget was removed as soon as "Request received!" showed. React runs that cleanup just after, so the check sometimes failed in CI (PR 1222 and one run on main, 2026-12-01). It now waits for it. Test only; the form is unchanged.
+- **What could break:** nothing in the app.
+
+## 2026-11-30 — Own number, slice S3: keys, resolver, health, blocked page, key job
+
+- **No migration.** Uses `own_number_health`, `own_number_take` and `own_number_notice_addresses` (M565). Without M565 (production today) the health parts do nothing and report nothing. Not tied to the env switch or the database mode: a connected shop is checked while the switch is off; with no own number the daily job makes one read more.
+- **One key helper** (`lib/channels/channel-key.ts`). Own number = a dedicated `embedded_signup` row: its own encrypted key or nothing, strict in every environment; never the platform key, never the stored text. Shared, `waaiio_hosted` and older rows send exactly as before. Four readers that handed the stored text to Meta now use it: templates GET, templates/provision, catalog/sync, cron/catalog-sync. The fifth (`chat-timeout`) is an edge function: S5. An unreadable key answers the routes' existing error words.
+- **Resolver.** A `transfer` shop with no usable own channel resolves to nothing and is logged; `null`, `coexist`, `own_phone` keep their fallback (r5). An own number without a usable key is nothing for sending; messages still come in (STOP is recorded) and its sender refuses every send. A dedicated row without a shop is refused in both directions. `resolveByChannelIdForBusiness` refuses another shop's dedicated row even if this shop's record points to it. If the shop cannot be read, nothing (before: an arbitrary shared number). These answers are not cached.
+- **Sending on an own number** reads the row once more right before each message: left, erased, given to another shop or unreadable = refused, a reservation is released; a key replaced by Reconnect is used at once (thread 4753215407). Shared and `waaiio_hosted` sends: the same 10 statements as before (test); own number: 11.
+- **Health.** Daily, in `refresh-meta-tokens`, every own number (pages of 100, random order, at most 60 seconds of asking; what is not reached is reported): number readable with its own key, Meta's number status, Waaiio still subscribed. Only a clear no blocks (key ended, permission gone, account locked, banned, deleted, disconnected or migrated number, Waaiio removed, key missing or unreadable). A timeout, limit, 5xx, payment problem or odd answer changes nothing. Also: three different customers in 24 hours failing on the same key with a permanent code (10, 190, 200-299, 368, 131005, 131031, 131045, 133010), counted in the database. Nothing is moved; `is_active` and `connection_status` are not written.
+- **Safety limit (Owner, 2026-12-01; AMENDMENT-1 points 27 and 28).** Meta is asked about all numbers first. When two or more owners fail and they are at least half, or more than 3 and more than a quarter, the failing numbers are **held**: not marked, link open, owner not emailed, Waaiio told. Counted once: one owner, or shops on one Meta account (also through a third shop); numbers not blocked before, with a clear answer. A key that ended on its stored date is the shop's own and never counted.
+- **A hold ends after 24 hours.** Its beginning is written per number in `own_number_health` (status `ok`, reason `held`, `since`), so restarts and gaps in the job change nothing, a Reconnect does not restart it, and other numbers joining do not lengthen it. A number still failing then is marked and its owner emailed. An owner held in the last 7 days is no evidence alone, so one owner cannot start hold after hold. The half hour in 23.5 hours is for a job that starts a little earlier the next day.
+- **Holds until fixed only** when Meta refuses our app (codes 3, 101) for two owners and answers well for nobody, or our encryption setting is malformed or opens no stored key (two owners, keys of the right form). Nothing is recorded for the held numbers then, so no 24 hours run.
+- **During any hold** repaired shops are cleared and key-ending emails of working numbers go out. A block younger than 24 hours waits for its email; older ones go.
+- **The alert** goes out once a day per kind, is tried again when refused (at most 5 times), and lists the shops in the row of the approved Waaiio email, at most 50.
+- **Failing live sends:** at most 3 owners (a shared Meta account is one) in 24 hours, one place per number per 24 hours whatever its key. The next one takes back the send-failure marks of the last 24 hours (not blocks the daily check found itself) and holds them and itself for 24 hours; a mark still being written takes itself back. After that a number that still fails is marked.
+- **Cleared by** a key refresh (M565) or the next daily check that finds it working. A block from failing sends also needs Meta's `CONNECTED` and 20 quiet hours (BC3).
+- **Races.** Every health write is conditional on the row as read and on the stored key the finding used, checked before and after writing.
+- **Key job.** Never touches own numbers. Other rows are written only if active, still not an own number, key still there, and neither time column moved (the key itself is not put in the request address). Calls to Meta have an 8 second limit. Keys ending first go first; renewal starts nothing new after 120 seconds and reports what it skipped, so the check always gets its time (the job may run 300 seconds). Without the app secret the job still answers 500 and reports it, but own numbers are checked; without the app id nothing runs, as before.
+- **Emails** (approved by the Owner 2026-12-01; a shop that Reconnect would refuse, not active or messaging paused, reads "Please contact Waaiio support." instead of the Reconnect sentence, and its key-ending subject is "Your WhatsApp number needs attention"): blocked (owner and Waaiio), key ending at 14, 7 and 1 days (owner). Once to each address, marked after the provider accepted it, else tried the next day.
+- **`/m/<CODE>`**, its action, campaign and giving links, and so every QR code: Waaiio page "{Shop}'s WhatsApp isn't working right now. Please try again later." while an own number is blocked (503, no-store, no number shown). Unreadable or not judged: opens the number. The dashboard's direct link is empty while blocked.
+- **Not changed:** bot, shared chat, payments, fees, payouts, both custody routes, message charging and stamping, `meta-cloud.ts`, connect routes, migrations.
+- **Tests:** `own-number-health-db.test.ts` (real handlers on real PostgreSQL, with and without M565, 184) and `own-number-keys.test.ts` (95): one CI step, exact count 279, zero skips. 175 single-change mutations. Changed expectations: `channel-authority.test.ts` (assigned foreign number now refused), `permanent-merchant-links.test.ts` (two selected columns), `own-number-shared-bot-db.test.ts` (S2b; its own number's key is now stored encrypted, as S3 requires: 622 of 622).
+- **What could break:** shops counted below. An own-number key is no longer renewed by the job: its owner must Reconnect (S2) before it ends.
+
+### Before release (Owner-approved production counts, not run)
+1. Active shops by `wa_method` with no active channel behind either pointer and no active dedicated row; `transfer` ones now resolve to nothing.
+2. Active dedicated rows by `connection_method`: null key; key not in three parts; `embedded_signup` with an end time in the past, within 14 days, or null.
+3. Dedicated active rows with no shop (inbound now refused).
+4. Shops whose pointer is another shop's dedicated row.
+5. `embedded_signup` rows that do not decrypt (needs the app key; a one-off script on the server).
+6. Phone ids used by more than one active row.
+
+### Deviations
+1. "Skip retired rows": the app has no read on `own_number_retirements`; a retired row is inactive and an own number, and the job and the send check skip both.
+2. Only failures Meta answers at once are counted. Later failures arrive by webhook and are not (r5: unverified).
+3. "14, 7, 1" are steps: a missed day is caught up; the email says the real number of days.
+4. An end time in the past does not block on its own; Meta's answer does.
+5. `restricted`, `flagged` and rate-limited numbers are not blocked: they still send.
+6. Waaiio's alert goes to support@waaiio.com (Owner, 2026-12-01) and to failure reports.
+
+7. Release Gate rule CH-001 still reads "country shared → any shared"; that no longer holds for `transfer` shops (r5, section 7). CTO to update the wording; not edited here.
+
+### For later slices
+- S2b: same words in the shared reply. S4: places that hand out the number directly (directory, check-in, property, RSVP, join-event, form link, payment-success, partner events) and the owner card. S5: `chat-timeout`. S6: receipts under a pass. S7: after leaving, a warm server's cached own number refuses to send for up to 5 minutes; drop it once.
+- Rollback after any shop has connected: do not revert this slice (the old job overwrites merchant keys, the old resolver falls back to the platform key). Fix forward, or move those shops to shared first (BC2).
+
+## 2026-11-30 — Payment links say when they are paid, closed or timed out (slice 1, switched off)
+
+- **What changed:** a tapped `waaiio.com/api/pay` link now looks at the payment and at what it pays for. If it is paid, paid another way, refunded, closed or timed out, a small page says so and the provider page does not open. Otherwise it opens exactly as before. Off until the `platform_settings` key `pay_link_states` is `true`; missing, off or unreadable is the previous behaviour.
+- **Files:** `app/api/pay/route.ts`; new `lib/payments/pay-link-state.ts` (which state) and `lib/payments/pay-link-state-page.ts` (the words and the page); `.github/workflows/ci.yml` (one database test step).
+- **Rules:** only the payment's own records and the real balance decide. Where Waaiio is not certain, or a read fails, the customer gets the general page approved on 2026-11-29. A campaign is never the paid thing, so one donor's payment never affects another donor's link. Same on Waaiio's and the merchant's own gateway.
+- **Not changed:** links that do not go through this gate, checkout host list, Paystack access-code and Stripe fallbacks, request limit, payment creation, webhooks, confirmation, fees, settlement, refunds, the payment return page. No migration, no time limit, no writes, no new provider call.
+- **Words:** approved by the Owner on 2026-11-30, with one change to the Stripe timed-out text. The late and review texts of late payments are not included.
+- **Tests:** `lib/__tests__/pay-link-states.test.ts`, `pay-link-state-page.test.ts`, `pay-link-states-db.test.ts` (real PostgreSQL). `pay-link-exact-id.test.ts` and `payment-short-link-hardening-467.test.ts` now allow for the setting read.
+- **What could break:** with the switch on, each tap makes a few more database reads, and a link whose order, booking, stay or invoice records disagree shows the general page instead of opening. Turning the switch on in production is a data change with its own approval.
+
+## 2026-12-01 — Release lock: measured corrections for M566 table permissions
+
+- **What changed:** one measured correction per environment in `scripts/release-v3/lock.json`, for `table:public.customer_subscriptions` (M566). The lock also records the read-only readings of both environments after M564–M566 (`lock.observed.measured_corrections_2026_12_01`). `docs/RELEASE_V3_GATE.md` adds the "Fifth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
+- **Why:** M566 takes away browser writes and leaves the SELECT grants already on the table, which the replay does not model (same cause as M549 and M558). In both databases browser roles can only read the table, under RLS. With the corrections, production (7395 objects, `366da3d0…`) and staging (7416, `dda447d0…`) equal the lock plus reviewed deltas through M566 exactly.
+- **What it affects:** only Release V3 prepare admission. No schema, data or app change.
+- **What could break:** nothing at runtime. A later lock re-bootstrap past M566 drops these entries, and a correction naming a migration that is not admitted fails closed.
+
+## 2026-12-01 — Recurring records are written only by the service role
+
+- **What changed:** migration 566 limits writes on `customer_subscriptions` to the service role, in the same way as M558 did for other tables. Reads are unchanged. `app/api/recurring/manage/route.ts` now resumes only a paused plan and pauses only an active one, checked before any provider call, with the admin page's wording; a resume is saved only if the plan is still paused.
+- **Owner decisions (2026-12-01):** the resume check is in this change; a paused plan whose customer asked to cancel can still be resumed, as before.
+- **Not changed:** cancel (any status, repeat cancel included), dashboard buttons, customer bot, web link, admin actions, sign-up, renewals, fees, refunds, custody routes, rows. No app path used a browser session to write this table.
+- **Tests:** `lib/__tests__/recurring-record-writes-566.pg.test.ts` (security-acl-tests), `recurring-record-writes-566-db.test.ts` (Catalog oracle, exact count 11), `recurring-record-writers-566.test.ts`, `app/api/recurring/__tests__/manage-status.test.ts`, `app/dashboard/recurring/__tests__/recurring-page.test.tsx`.
+- **Release:** the migration can be applied before or after the app. Table grants differ per environment, so a read-only measurement and a `lock.json` entry may be needed after each apply, as for M558.
+- **What could break:** anything that writes this table with a browser session (none found). A stale dashboard page can now show a refusal instead of changing a plan.
+
+## 2026-12-01 — A newer payment or booking is no longer blocked by an ignored Save Card offer
+
+- **Owner decision, 2026-12-01:** fix before this release, "surgical fixes". Owner rule: every bot transaction ends with a next-steps menu.
+- **Cause.** Only one follow-up may own a chat (M534 unique index). A customer ignored a Save Card offer, then opened the shop by its link and paid again. The old follow-up stayed `card_active` with its offer `sent`, so the new one was refused ("Blocked by another follow-up on this conversation") at payment time and in every recovery run. The customer got no Save Card offer and no menu. Only typing hi, hello, menu or directory cleared it.
+- **Change.** `lib/bot/transaction-followups.ts` only, no migration. When a claim is refused, the newest transaction in that chat ends the older one's unanswered prompt through the existing hi-dismissal (`dismissTransactionFollowups`, now able to act on one follow-up), then tries its claim once more. It works at payment time, in the recovery cron, for free transactions, and across shops on a shared number. "Older" means paid earlier (`payments.paid_at`), or enrolled earlier for a free transaction.
+- **Unchanged.** A live card PIN step, an accepted offer within its 5 minutes, an offer not yet sent or being sent, a card being saved, consent being recorded, and a send in progress (2 minutes) all keep the chat. Suspension (#1103), consent, saved cards, fees and payment routing are untouched. Nothing is sent again.
+- **Tests.** New `lib/__tests__/followup-superseded-prompt-db.test.ts` (40 tests, real PostgreSQL with every migration; 17 fail without the fix). CI: job "Catalog oracle (PostgreSQL 17)", step "Newer transaction takes over from an unanswered follow-up". `abandoned-card-step-1070.test.ts`: rows now have `created_at`; the sent/ambiguous "still holds" case resumes the old payment only; a committed-offer case was added.
+- **What could break.** The customer gets the newest transaction's offer or menu and not the older one's. Tapping a button on the older prompt afterwards does nothing, as already happens after "hi".
+
+## 2026-12-01 — Paystack's fee is recorded to the kobo
+
+- **What changed:** Paystack's fee was rounded to a whole unit before it was recorded (25750 kobo became 258 instead of 257.50), so a payout could be up to 50 kobo out either way. New payments record the exact fee (`lib/payments/provider-adapters.ts`, `lib/payments/authority.ts`). The columns and the claim RPC already take two decimals (M529), so there is no migration.
+- **Payments already sealed at the rounded fee keep it.** If one is replayed with the exact fee, the claim is sent once more with the rounded value, only when the stored value is exactly that. Any other difference is still `fee_conflict`.
+- **Owner decision (2026-12-01):** fix the rounding before the release; new payments only, historical rows are not rewritten.
+- **Not changed:** Waaiio's fee, custody on both routes, split amounts, refunds, Financials, and the Stripe, Flutterwave, PayPal and Square fee paths.
+- **Tests:** `lib/payments/__tests__/verified-fee-persistence-762.test.ts`, `lib/payments/__tests__/provider-adapters.test.ts`, `lib/tax/__tests__/precision-db.test.ts`.
+- **Could break:** code from before this change rejects (`fee_conflict`) a payment sealed at a fraction and not yet finished, so check for those before rolling back (query in the PR). The payment is picked up again by the 4-hourly reconciliation once this code is live.
+
+## 2026-11-30 — Payment links use a 22-character code
+
+- **What changed:** new `/api/pay?ref=` links carry the payment's id as a 22-character code (letters and digits, case-sensitive) instead of the 36-character id. All three places that create these links use it: new checkouts and reused pending checkouts (`lib/bot/flows/shared/payment.ts`) and Stripe recurring setup (`lib/bot/flows/payment.flow.ts`). `app/api/pay/route.ts` opens both forms. The encode and decode are in `lib/payments/pay-link-code.ts`.
+- **Owner decision (2026-11-30):** 22-character code; links sent since Release 6 (36 characters) keep working.
+- **Format:** the id's 128 bits in base 62, always 22 characters. It has no `-` or `_`, so WhatsApp formatting and link detection have nothing to change. Each id has exactly one code; any other length, character or out-of-range value sends no lookup.
+- **Not changed:** exact match on payment id and pending status, 302 redirects, checkout host allow-list, Paystack access-code and Stripe fallbacks, the request limit, error logging, `result.reference` ("I've paid"), both custody routes, webhooks. No migration.
+- **Tests:** `lib/payments/__tests__/pay-link-code.test.ts` (new) and `lib/__tests__/pay-link-exact-id.test.ts`; existing suites updated for the new link format.
+- **What could break:** after a revert, links already sent with a 22-character code do not open, so keep the decode in the route when reverting.
+
+## 2026-11-30 — Save Card offer is a free service reply, not marketing
+
+- **Owner decision, 2026-11-30**: change only the Save Card message's label, applying the 2026-11-16 rule (#1075) that plain, non-template replies are free.
+- **Cause.** The Save/Replace card offer after a Paystack payment was sent as `marketing` (#722). It was priced at the marketing rate, so a business without messaging credit had it refused before sending, and the customer saw no offer and no next-steps menu.
+- **Change.** `lib/payments/saved-card-offer.ts`: the offer's `messageCategory` goes from `marketing` to `service`. Nothing else changes: offer eligibility, buttons, PIN, retries, fees and payment routing are untouched.
+- **Affects.** The category is only read by the messaging price lookup. Campaigns, templates, invites and SMS keep their own categories and prices. The unused stand-alone recurring offer message is unchanged.
+- **Tests.** `lib/__tests__/p0-saved-card-offer-behavioral.test.ts` asserts `service` for both Save and Replace; comment updated in `post-payment-message-category-721.test.ts`.
+- **What could break.** The offer costs whatever the configured service rate is, so it is free only where that rate is 0. A send refused for another reason (for example suspended messaging) still holds the follow-up, as before.
+
+## 2026-11-30 — Paystack-split payments are recorded as merchant-held
+
+- **What changed:** when Waaiio sends Paystack a merchant subaccount, the payment stores `metadata.provider_split`, before the provider call where a row exists first (`lib/bot/flows/shared/payment.ts`, `lib/payments/charge-saved.ts`, helper `lib/payments/provider-split.ts`). A payment with that proof is recorded with `is_direct_transfer = true` (`lib/payments/process-success.ts`), so balances and payouts leave it out. Custody is read from the payment, never from the merchant's current settings. Checkouts opened before this release are recognised from their stored subaccount.
+- **Merchant Financials:** Waaiio's fee on these payments stays in the fee total, so the fee and net figures do not move (`app/dashboard/financials/page.tsx`).
+- **Owner decision (2026-11-30):** a new refund of a Paystack-split payment is refused when it would leave Waaiio's account; the merchant refunds the customer directly. A refund already sent to Paystack follows its existing path and nothing new is sent. Merchants on direct split keep their record-only refund (`lib/payments/refund-handler.ts`).
+- **Not changed:** split amounts, fees, `fee_basis`, `payment_origin`, payments Waaiio holds (including pay-links and unsplit saved cards), own-key, Connect, Stripe, Flutterwave, fee rows for direct split (none), both custody routes. No migration.
+- **Tests:** `lib/payments/__tests__/split-custody.test.ts`, `split-refund-block.test.ts`, `split-payout-handlers.test.ts`, `components/dashboard/__tests__/refund-modal-split.test.tsx` (new); `app/dashboard/financials/__tests__/direct-split-plan-rate.test.tsx`; `lib/tax/__tests__/purchase-lifecycle.pg.test.ts` (now 14 tests, exact count checked in `.github/workflows/ci.yml`).
+- **Known limits:** rows recorded before this release are not changed. For a merchant on an accounting hold, refunding the held part of an invoice that also has a split part stops at finalization for manual review (tested). If a merchant leaves direct split during a refund request, the refused refund stays as a pending record.
+- **What could break:** the platform-fee invoice job would bill these rows, so it must stay off. A revert ignores the stored proof, so payouts for these merchants must be checked first.
+
+## 2026-11-30 — Own number, slice S2a: the owner confirms their email
+
+- **What changed:** a signed-in shop owner can ask for a 6-digit code at their account email and enter it. Only then is `own_number_notice_prove` called (M565), with the email the code went to and the id of the sending row. New `app/api/account/notice-email/route.ts` (state, send, verify), `lib/channels/own-number-notice.ts`, `components/whatsapp/NoticeEmailStep.tsx`.
+- **No migration.** The existing one-time codes are reused (`lib/otp-challenge.ts`, M246 and M423) on their own channel `own_notice`: only a keyed hash is kept, bound to the owner id and exact email (trimmed, lower case), 5 minutes, 5 tries, used once in one conditional update. `verifyOtpChallenge` now also returns the row id. Codes only, no links, so mail scanners have nothing to open.
+- **Limits** (`own_number_take`, keys hold only the owner id): 3 codes per 10 minutes and 10 a day; 10 tries per 10 minutes and 30 a day. A limit that cannot be read refuses.
+- **Off by default:** the route answers 503 unless `ENABLE_OWN_NUMBER_CONNECT` is exactly `true`. It does not need the connect mode (the mode cannot open for one shop before its owner has an address) and does not read the broad channel switch.
+- **Screen:** on the WhatsApp connect page only. Under "Coming soon" whenever the env switch is on (`connection-status` adds `email_step`), with the Facebook choice still hidden; and above the Facebook choice once connecting is available, which appears only after the email is confirmed. Nothing new with the env switch off. Settings gets nothing: r5 and Owner decisions ask on the connect page. Any failed read keeps the Facebook choice hidden.
+- **Changed account email:** `own_number_notice_sync` runs on confirm, when the connect page is opened, after a sign-in link (`/auth/callback`, only with the env switch on, waits one second at most, sends nothing, never fails the sign-in) and daily in `api/cron/cleanup`. The old address is emailed, and `own_number_notice_old_told` is called only when the provider returned a message id. A failure is reported and tried again the next day. The daily run starts at a random owner and wraps around, gives up on one email after 8 seconds and one owner after 10, stops inside 40 seconds, and reports once. A send given up on may still arrive; it is sent again the next day.
+- **Cleanup:** the daily cleanup job removes codes that expired over an hour ago.
+- **Placeholder and unconfirmed accounts:** `@phone.waaiio.com` gets no code. Supabase's "confirmed" mark is not read; the code is the proof.
+- **Not changed:** migrations, connect routes, connect mode, bot, payments, fees, charging, HOLD_FLAGS.
+- **Tests:** `own-number-notice-email-db.test.ts` (real handlers on real PostgreSQL, 49, step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips), `own-number-notice-email.test.ts` (callers, sign-in link, daily job), `own-number-connect-page.test.tsx` (rendered). `auth-callback-437.test.ts` source patterns follow the new `{ data, error }`.
+- **Apply order:** M564, then M565, before this is released. Without M565 the daily cleanup reports one failure a day (the rest of the job still runs) and the route answers 503; the sign-in link is not affected while the env switch is off.
+- **What could break:** with the env switch on, a sign-in link makes one more database call (one second at most).
+- **Words:** all sentences in the words file approved by the Owner, 2026-11-30. Corrections to that file: it said "not pushed" (PR #1215 is pushed); sentence 17 ("Only the shop owner can do this.") is a route answer the page shows only if a send is refused, a refused read shows sentence 10; "Unauthorized" (the answer used across the app) can show if the session ends while the page is open, and was missing from the list.
+
+### Deviations
+1. The route needs only the env switch, not the connect mode: the database refuses `one_shop` until that owner has an address.
+2. If storing fails after the code was used, the route tries once more with the same id, then asks for a new code (S1b: the same id may be tried again).
+3. A finished email change has no certain moment in the app, so the sync runs on the sign-in link if it reaches `/auth/callback`, on opening the connect page, and daily.
+4. `auth-callback-437.test.ts`: two source patterns expect `{ data, error }`.
+5. The sign-up step (S1b step 4), connect emails and the server check at connect are not in this slice.
+6. Old rows in the limits table are not removed: `service_role` has no DELETE. The keys hold no email or phone.
+
+### Questions and answers (Owner, 2026-11-30)
+1. **How does the test shop's owner confirm before the test?** Show the step under "Coming soon" whenever the env switch is on. Done here.
+2. **Owners who sign in with WhatsApp only** may not be able to add an email in Settings (it asks for a password, and Supabase may ask the placeholder mailbox to approve): to be checked on staging later.
+3. **An old address the provider always refuses** never starts the 7 days: a support path before opening; not decided here.
+4. **Draft sentences:** all approved.
+
+### Not changed on purpose
+- The Settings email change still sends no return address. Pointing its link at `/auth/callback` is not safe: with approval by both mailboxes the first link carries no code, and a link opened in another browser cannot finish the code exchange. Both would show "Invalid confirmation link" at `/login` although the change worked. The page and the daily job cover it.
+
+### For later slices
+- Connect and refresh emails, the server check of `notice_email_required` at connect, and the sign-up step.
+
+## 2026-11-30 — Own number, slice S2: connect and refresh routes, page and emails
+
+- **What changed:** `discover` and `callback` now use the M565 functions (`own_number_precheck`, `_start_attempt`, `_connect`, `_refresh`, `_take`). **Off by default:** a first connect needs `ENABLE_OWN_NUMBER_CONNECT` exactly `true` and the database mode open for that shop; a missing, unknown, unreadable or ended mode is off. The old broad switch is no longer read by `callback`.
+- **No migration.** Needs M564 and M565 applied before release.
+- **Order (C1 to C5):** origin, sign-in, owner, shop and switch, limits; only then is the one-use Meta sign-in used. Then Meta is read, the attempt is stored (number free, digits only, encrypted key and PIN), the number is registered, the app is subscribed and read back, the number is still listed, then connect. Attempt steps are conditional on the status before.
+- **PIN and key (C7, C8):** a failed or stopped attempt of the same shop and phone id gives its PIN to the next one. "Registered" is recorded before the Meta call, so a crash or timeout keeps the PIN; a definite no erases it; a wrong PIN is erased everywhere for that shop and phone id. A failed attempt loses its key at once. `registerPhoneNumber` keeps Meta's code, never its text.
+- **Safe answers (C9, C14):** one table of codes and words (`lib/channels/own-number-connect.ts`); a unique violation becomes `number_in_use`; nothing from Meta or the database reaches the browser, the attempt row or the log. Limit words only on Meta's own limit codes. Meta publishes no code for the weekly limit, so no weekly words exist.
+- **Limits (C10):** 5 sign-ins and 5 confirms a minute per owner, 10 starts (and 10 refreshes) a day per shop, 3 registrations a day per number (keyed hash). All by `own_number_take`; unreadable refuses. The older per-address guard stays in front.
+- **Refresh:** a shop with its own number may always renew its Meta key (env and mode off too, r5 section 3). Only the same account id, phone id and digits; otherwise the new key is dropped and nothing is stored. No profile, templates, allowance or invite. Registers again only when Meta says the number is not registered, with the stored PIN.
+- **Emails (C13):** to the proved address, and to the account email if different. An `own_number_notice_due` audit row is written **before** the database connects or refreshes; if it cannot be written, nothing is changed. The daily job decides from the database whether an unsettled one took effect (connect: the attempt is gone and the number exists; refresh: the stored key is the new one): yes is emailed, no is closed, unclear is reported each day. Each accepted address has its own row, so a refused address does not repeat the other; a `closed` row ends it. At most 4 sends per address and notice, also when the audit table fails; a failed record is reported. No email address, full number or key in the audit.
+- **Sending right:** `discover` keeps only Meta accounts for which the key has `whatsapp_business_messaging`; otherwise `meta_no_messaging` and nothing is stored, so a key that cannot send never replaces one that can.
+- **Status and page:** `connection-status` adds `refresh`, `refusal`, and for an attempt `own`, `attempt`, `retry_at`; a read that fails answers 503 (an unreadable mode row is "off"; an unreadable pre-check is 503 with the env on and "off" with it off, so the app works before M565). A connected shop that is paused or not active sees why. Switching shop starts the page over. The page has a state for each case; a failed status shows "Something went wrong" instead of "Coming soon". "Connect a Different Number" and the coexistence card are gone (change is S7; two choices only, O1, O7).
+- **Events:** `whatsapp.connect_completed` and `connect_failed` are sent again (first connect only).
+- **Closed:** nothing but `own_number_connect` promotes an own-number attempt. `add-number/finish` stays on the old switch and refuses an attempt that has an M565 side row.
+- **Daily clean-up** (`cron/cleanup`, together with the notice check, 15 and 20 second limits): keys of ended and failed attempts, PINs of Embedded Signup attempts 30 days after the failure, ended Meta sign-ins. Open attempts without a side row are counted and reported, never changed. They run beside the older steps, so an error there no longer skips them.
+- **Not changed:** migrations, promote, bot, shared chat, payments, fees, payouts, custody, charging, HOLD_FLAGS, the two-step routes.
+- **Tests:** `own-number-connect-routes-db.test.ts` (real handlers, real PostgreSQL, 288, production-like and staging-like promote bodies, Meta stubbed at fetch; step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips; includes the database tests the S1b review asked for), `own-number-connect-gate.test.ts`, `own-number-connect-page.test.tsx`. The old callback tests in `channel-candidate-routes.test.ts` are replaced by the first file.
+- **What could break:** with the switch off, a connected Embedded Signup shop now sees "Reconnect" (r5: always). `callback` no longer answers `STEP_UP_REQUIRED`. `connection-status` makes one more database call.
+
+- **Words:** all approved by the Owner, 2026-11-30, exactly as drafted (words file). No sentence was added by the review fixes.
+
+### Before release
+- M564 and M565 applied.
+- **Count active `embedded_signup` rows on production (also rows with a null key or no shop) before release; if any exist, S3 (refresh-meta-tokens must skip own numbers) ships first.** Refresh is live at release with both switches off and has no overall stop, only suspension per shop.
+- Count old open attempts: each is reported every day until cleared.
+
+### Deviations (review A and B of PR #1217)
+1. Counters (`own_number_counters`) are not cleaned: the app has no DELETE right (M565), so it needs a migration. Keys hold owner ids, shop ids and keyed hashes only. A: next migration.
+2. Weekly-limit words are not written (no known Meta code). A: right.
+3. Refresh works with env and mode off (r5: always). A: code right, release wording added above. Owner: yes, Reconnect shows for existing own-number shops.
+4. "10 starts a day" counts Meta sign-ins (`discover`), so an abandoned one counts; refresh has its own 10. A: stricter, accepted.
+5. The daily job erases keys on every failed Embedded Signup attempt, old ones included. A: accepted; PIN clean-up is now limited to Embedded Signup too.
+6. Email records are in `admin_audit_logs`, because the app cannot read `own_number_audit` and no other table exists without a migration.
+7. "Connect a Different Number" and the coexistence card are gone from the page. B: the coexistence readiness route stays.
+8. The older per-address guard stays in front of the database limits.
+9. The mocked callback tests are removed or adapted. B: each has a live replacement.
+10. The email proof at sign-up (S1b list, step 4) is not built; owners are asked on the connect page. Listed below.
+11. No test for the row lock in `own_number_notice_prove` (S1b review B): the later UPDATE waits anyway.
+12. `escapeHtml` of the sign-in pause notice and `within` of the notice email are exported and reused. A: accepted.
+
+### Questions and answers
+1. Draft words: Owner approved all, 2026-11-30.
+2. Reconnect with the switch off: Owner yes; A: do not change the code, state the release condition (above).
+3. Counter clean-up in the next migration: A yes.
+4. S3 order: before any real connect, and before release if a production count finds an active own row.
+5. Real Meta (open, live test): `subscribed_apps` read-back, register codes and PIN reuse, `platform_type`, accounts listed for the messaging right, v4 configuration and key life. Unknown shapes refuse.
+
+### For later slices
+- S2b: shared chat. S3: refresh-meta-tokens, daily Meta check. S7: leave, change, connect again (today refused with support words).
+- Sign-up email step; counter clean-up migration.
+
+## 2026-11-30 — Own number, slice S1b: database records and the connect and refresh functions
+
+- **What changed:** M565 (`565_own_number_objects.sql`) adds the own-number switch row (`off`, `one_shop` with a shop and an end time of at most 2 hours, `everyone`; starts `off`), the attempt side table, the number block and audit, the health record, the notice address and its proofs, the limits counter, and `own_number_connect` / `own_number_refresh`. Nothing in the app calls them yet.
+- **Connect:** locks shop, attempt, number, channel and switch row, re-checks everything, then calls the existing `promote_channel_candidate`. A refused promote rolls everything back, and so does a switch window or attempt that ended while promote waited. First connect only.
+- **Refresh:** new Meta key for the same connected number. Not stopped by the switch, and never needs a notice address. Never overwrites a key that was refreshed or erased since, or a retired row.
+- **Owner decisions 2026-11-30:** (1) a shop owner with no notice address cannot connect; precheck, start and connect refuse with `notice_email_required`. App text, in S2: "Add and confirm an email first, so we can tell you if your number changes." (2) An address counts only if Waaiio proved it: the owner entered a code or opened a link that Waaiio sent to exactly that email. Supabase's "confirmed" mark is not proof. (3) The first address is stored at once. The 7-day wait for changing a stored address stays.
+- **Proof:** `own_number_notice_prove(owner, email, 'code' or 'link', proof id)`. The email must be the account email now (case and outer spaces ignored) and not the phone-code placeholder (`@phone.waaiio.com`). Each proof id counts once; the same call again changes nothing. No code is stored, and no email goes to the audit or the proof list. Nothing is filled from existing accounts: **every existing owner confirms an email once before connecting.**
+- **Changing it:** a new account email must be proved first, then the old address is told, then 7 days. A different email starts over with its own proof and its own 7 days.
+- **Switch:** `one_shop` is refused until that shop's owner has an address. `everyone` and `off` need none (every connect checks its own owner).
+- **Not changed:** `promote_channel_candidate`, `whatsapp_channels` and its constraints, the columns, grants and policies of every other table, HOLD_FLAGS, the old broad flag, app routes, screens, messages, charging, payments, fees, payouts, both custody routes. No M430 or M496 dependency.
+- **Apply order:** M564, then M565, staging then production, straight after merge (a merged but unapplied migration stops every release). The current app works unchanged with it.
+- **Lock at apply:** the foreign keys briefly take SHARE ROW EXCLUSIVE on `auth.users` and `whatsapp_channel_candidates`; sign-ins that write wait. Apply at a quiet time. The rollback takes ACCESS EXCLUSIVE on both.
+- **Rollback:** `docs/ops/565-own-number-objects-rollback.sql` (refuses once a shop has connected; it deletes proved addresses).
+- **Tests:** `lib/__tests__/own-number-objects-565-db.test.ts` (real PostgreSQL, 440 tests: the suite runs on a database without M430 and on one with M430 and staging's promote body; step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips).
+- **What could break:** nothing with the switch off, apart from the short wait at apply. Later code must keep the lock order (shop, attempt, number, channel, switch row).
+
+### Deviations from r5
+
+Reviewer notes below are from the reviews of earlier heads (A: accepted at `cb914fcb6`; B: accepted except item 6 and changes requested at `cb914fcb6`, because "confirmed" is not proof). This head needs a new review of item 6. Schema placement and the smaller set still need CTO sign-off.
+
+1. **Smaller M2.** Not here: step-ups, factor-seen, overrides, alert keys, reply-dedup table (`own_number_take` can serve it), retire, leave, change and way-out functions and the way-out catalog assertion. r5 said three migrations; there will be more, and each stops releases until applied. Reviewers: accept.
+2. **First connect only.** Connecting again and changing answer `step_up_required`; any step-up id is refused. Reviewers: accept; the later migration must repeat `search_path` and security (DB-002).
+3. **`one_shop` lasts at most 2 hours**, not 3 (review B, BC1). Reviewers: accept.
+4. **Any other row with the same digits or Meta phone id blocks, active or not**, at start and at connect (r5's in-lock rule said active rows). A retired, inactive row is governed by its 30-day block. Reviewers: accept; include such rows in the count before opening.
+5. **Refresh also needs the same Meta account id** (review A condition 1); it does not need the shop's pointer or change `connection_status`, and it clears a blocked mark (BC3). Reviewers: accept; S3's check must mark it again.
+6. **Notice address:** r5 C13 filled it from the account email; now only a proof stores it, there is no fill, and a first connect without one is refused (Owner decisions above; r5 allowed it with a support alert). The 7 days start when the old address was told; the new address must be proved before that. Reviewer B asked for proof (option A); not reviewed yet in this form.
+7. **Refusals are raised as `own_number:<code>`**; precheck returns a result. Reviewers: no objection; S2 must also map the raw unique error (23505) of a row written at the same moment and must not log its detail (C9).
+
+### Open questions and answers
+
+1. **Old stuck attempts with no side row** answer `attempt_in_progress` for ever. Reviewers: no change here. Count them before opening and clear with Owner OK; S2 handles them, and needs a job that erases the key of an expired attempt nobody restarts.
+2. **Should `everyone` wait for the notice fill?** The reviewers said yes. There is no fill any more, so this falls away: each connect needs that owner's proved address.
+3. **C8's 30-day PIN deletion has no job.** S2 or S3, no migration needed, before opening. Also remove old counter rows and use keys that do not hold a phone number.
+
+### For later slices (listed, not built)
+
+- **S2 must build the proof (before opening):**
+  1. Send: for a signed-in shop owner, a one-time code or link to their current account email, from a server route. Keep only a hash of it, with owner, exact email (trimmed, lower case), expiry, tries left and used time. Short life, few tries, limits by `own_number_take` on keys that hold no email or phone.
+  2. Check: same signed-in owner, not expired, not used, mark it used in one conditional update. A link must be opened by that signed-in owner and confirmed with a button, so mail scanners cannot use it.
+  3. Then call `own_number_notice_prove(owner, the email the code was sent to, 'code' or 'link', the sending row's id)`. If the call fails, the same id may be tried again.
+  4. Sign-up: the same step for new merchants who give an email (email stays optional); without it they can use Waaiio and are asked on the connect page. Existing owners, owners whose account has no email, and owners who take over a shop do the same step there once.
+  5. Email change: run `own_number_notice_sync` after every account email change and daily. `prove_new`: ask for proof. `tell_old`: email the old address, then call `own_number_notice_old_told` only after the provider accepted it. Emails created by the app as already confirmed, and emails typed in WhatsApp, are never proof.
+  6. Show the text above for `notice_email_required`; connect emails go to the stored address, and to the account email if different.
+- S2: erase the key when failing an attempt; record `registered` with the Meta call; accept only digits as Meta phone and account ids; a source test that only the wrapper calls promote, and that only the checked route calls `own_number_notice_prove`.
+- S7: take the same number locks when retiring.
+
+## 2026-11-30 — Own number, slice S1: the database decides who pays for a WhatsApp message
+
+- **What changed:** M564 (`564_message_attempt_payer.sql`) adds `message_send_attempts.payer`, a guard on it, and one block in `check_or_authorize_send`. A message sent on a shop's own Meta account (dedicated `embedded_signup` row, own key, same shop, same phone id) is not charged to the shop's Waaiio credit. A dedicated row of another shop, or a different phone id, is refused (`channel_mismatch`). Everything else is decided as before.
+- **App:** `lib/channels/channel-resolver.ts` gives each sender the channel it was built from and `lib/channels/message-sender.ts` records `channel_id` and `phone_number_id` on every attempt. Callers cannot choose them.
+- **Payer is NULL** for shared numbers, `waaiio_hosted`, SMS, merchant alerts, gate off, no config and all older rows: Waaiio pays Meta and charging is as today. A `merchant` row can never be reserved or charged (CHECK) and its payer and channel cannot change.
+- **Not changed:** prices, `authorize_message_send`, settlement, webhook, payments, fees, payouts, both custody routes, screens, bot flows, `chat-timeout` (still charged until S5 stamps its channel id), `direct-route` platform sends (Waaiio pays).
+- **Apply order:** staging, then production, straight after merge (a merged but unapplied migration stops every release). The old app works unchanged with it. Rollback: `docs/ops/564-message-attempt-payer-rollback.sql` (read its header).
+- **Tests:** `lib/__tests__/own-number-payer-564-db.test.ts` (real PostgreSQL, 60 tests, new step in the PostgreSQL 17 catalog-oracle CI job), `lib/channels/__tests__/own-number-payer-stamp.test.ts`.
+- **What could break:** with the messaging gate on and the new app, a send for one shop on another shop's dedicated number, or with a different phone id, is now refused (`channel_mismatch`).
+- **Before the app release (production counts, with Owner approval; not run here):** dedicated rows by method, key and null shop; `businesses` channel pointers (`assigned_channel_id`, `whatsapp_channel_id`) to another shop's dedicated row; dedicated rows whose phone id is empty or differs from the one the app sends with (duplicated or changed ids); existing `embedded_signup` rows that hold a key, which stop being charged at once even with connecting off. Decide each row's handling first.
+- **Out of scope of S1:** P8 (leaving `payer='merchant'` out of spend screens, usage caps and low-balance notices), stamping in the direct-route helper (platform number, Waaiio pays), and a P2 trigger cost figure (only a rough local timing was taken, with no visible difference).
+
+## 2026-11-30 — Own WhatsApp number is off until it works: connect refused, old routes removed
+
+- **Owner decision, 2026-11-30:** approved own-number plan (r5), slice S0 only. No migration, payment or bot flow change.
+- **Switch.** New `lib/channels/own-number-connect.ts`: `ENABLE_OWN_NUMBER_CONNECT` must be exactly `true` and the connect mode must be open. The mode is `off` in code until its database row exists, so the env var alone turns nothing on. It does not read `ENABLE_CHANNEL_ALLOCATION_OPERATIONS`; `HOLD_FLAGS` is unchanged.
+- **Gates.** `POST /api/auth/facebook/discover` answers 503 after the sign-in check and before any lookup or Meta call. `GET /api/whatsapp/connection-status` adds `available`. The connect page shows "Coming soon" unless that is `true`; a failed status call counts as unavailable. The Facebook button is hidden and its script is not loaded. `callback` is unchanged.
+- **Removed (410):** `POST /api/whatsapp/add-number`, `POST /api/whatsapp/embedded-signup`, `POST /api/channels/request`, and the typed-number screens that called the first. `add-number/finish` and step-up stay behind the old switch.
+- **Words not changed here.** Page, sign-up, help and admin wording moves to the later slice that ties it to the switch (Owner, 2026-11-30: trim S0). Until then some pages still say an own number can be connected.
+- **Tests.** New `lib/__tests__/own-number-connect-gate.test.ts` and `own-number-connect-page.test.tsx`. Tests that covered only the removed route code were removed or updated.
+- **What could break:** `whatsapp.connect_completed` / `connect_failed` events were sent only by the removed sign-up route, so nothing sends them now. `NEXT_PUBLIC_WHATSAPP_DIRECT_ONBOARDING_ENABLED` is no longer read. Links elsewhere (sign-up, checklist, Account settings, admin email) still open the connect page, which says "Coming soon".
+
+## 2026-11-30 — Small dependency security update (no major versions)
+
+- **Why:** clears most of GitHub's open Dependabot alerts with the smallest non-major steps. Owner asked 2026-11-30. Only `package.json`, `package-lock.json`, `admin/package.json` and `admin/package-lock.json` change; no app code.
+- **Root:** vite 8.3.0 to 8.3.3 (brings rolldown 1.2.8 to 1.2.19), vitest and `@vitest/*` 4.1.10 to 4.1.12, fast-uri 3.1.8 to 3.1.9, postcss-selector-parser 6.1.4 to 6.1.5, simple-git 4.0.1 to 4.0.2 (its only change is pinning `@simple-git/argv-parser` 2.0.1), and the copy of glob in the Sentry build plugin 13.0.6 to 13.0.7.
+- **Admin:** vite 6.4.3 to 6.4.5, vitest and `@vitest/*` 4.1.11 to 4.1.12, fast-uri 3.1.9, undici 7.29.1 to 7.30.1, jsondiffpatch 0.6.0 to 0.7.6 (same scoped override as root), postcss-selector-parser 6.1.2 to 6.1.5, simple-git 4.0.2.
+- **Moved along with vitest in both (dev only):** chai 6.2.2 to 6.3.0, tinyrainbow to 3.2.0.
+- **Not changed:** ai 4 and esbuild 0.20.2 (both through `@antiwork/shortest`), glob 10 and minimatch 9/10 have no same-major fix. CI's audit step and `@antiwork/shortest` are untouched.
+- **Tests:** full root and admin test suites, type check and both builds compared with the base commit.
+- **Could break:** test and build tools only. Nothing in the changed set is called by app code at run time.
+
+## 2026-11-29 — Detty December landing page for ads
+
+- **What changed:** new public page `/detty` that matches the December ad and sends people to the existing sign-up form (`/get-started`). No Meta Pixel or other ad tracking was added.
+- **Files:** `app/(marketing)/detty/page.tsx`, `lib/__tests__/detty-landing.test.tsx`.
+- **Affects:** only the new page. It is noindex and not in the sitemap or menus; no existing page, sign-up step, bot, payment or database code changed.
+- **What could break:** if sign-up is closed (`signup_open` off), its buttons lead to `/launch`, as every sign-up link does. The page says Starter has no monthly fee; change the wording if that plan rule ever changes.
+
 ## 2026-11-29 — Payment return page: ticket button rules
 
 - **What changed (`app/payment-success/page.tsx`):** the "View Your Tickets" button is shown only when the buyer returns with the Stripe checkout session id. For other payment returns it is hidden for now (Owner decision 2026-11-29). Tickets still go out by email as before.

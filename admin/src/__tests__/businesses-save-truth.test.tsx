@@ -34,6 +34,13 @@ beforeEach(() => {
   vi.stubEnv('VITE_API_URL', 'https://staging.example'); vi.stubGlobal('fetch', f.fetch); vi.stubGlobal('alert', vi.fn());
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+/** Support/operations read Accounts through /api/admin/accounts (F29). */
+function staffAccounts() {
+  const standard = f.fetch.getMockImplementation()!;
+  f.fetch.mockImplementation((url: string, options?: RequestInit) => url.includes('/api/admin/accounts')
+    ? Promise.resolve(response(url.includes('?id=') ? { data: biz('a', 'Alpha'), totals: [] } : { data: [biz('a', 'Alpha'), biz('b', 'Beta')], truncated: false }))
+    : standard(url, options));
+}
 async function open(name = 'Alpha') { await userEvent.click((await screen.findAllByText(name)).find(e => e.closest('tr'))!); }
 async function edit(field = 'name', value = 'Draft') {
   await userEvent.click(screen.getByRole('button', { name: 'Edit ' + field }));
@@ -81,8 +88,9 @@ describe('persisted admin save truth', () => {
     await act(async () => late.resolve(response({ businessId: 'a', ownerEmail: 'late@alpha.example' })));
     expect(screen.queryByText('late@alpha.example')).not.toBeInTheDocument();
   });
-  it('does not request or display the owner sign-in email for support', async () => {
-    f.role = 'support'; render(<Businesses />); await open();
+  it('does not request or display the owner sign-in email for support (F29: read-only panel)', async () => {
+    f.role = 'support'; staffAccounts(); render(<Businesses />); await open();
+    expect(await screen.findByText('Business contact email')).toBeInTheDocument();
     expect(screen.queryByText('Owner sign-in email')).not.toBeInTheDocument();
     expect(f.fetch.mock.calls.some(([url]) => url.endsWith('/profile'))).toBe(false);
   });
@@ -121,25 +129,31 @@ describe('persisted admin save truth', () => {
     expect(saves()).toHaveLength(0); expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ actionType: 'business_status', targetId: 'a', params: { business_id: 'a', previous_status: 'active', status: 'pending' } }));
     await act(async () => f.authorized!('grant'));
     expect(JSON.parse(saves()[0][1].body)).toEqual({ previous_status: 'active', status: 'pending', stepUpId: 'grant' });
-    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('pending');
+    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('Waiting for approval');
     expect(f.directWrite).not.toHaveBeenCalled();
   });
   it('status failure keeps table and summary state unchanged', async () => {
     save = async () => response({ error: 'Conflict' }, 409); render(<Businesses />); await open(); await changeStatus();
     await act(async () => { await expect(f.authorized!('grant')).rejects.toThrow('Conflict'); });
     expect(alert).toHaveBeenCalledWith('Conflict');
-    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('active');
+    expect(screen.getAllByText('Alpha').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('Active');
   });
   it('ignores late status result after switching merchant', async () => {
     const late = deferred(); save = () => late.promise; render(<Businesses />); await open(); await changeStatus();
     let pending!: Promise<void>; act(() => { pending = f.authorized!('grant'); }); await open('Beta');
     await act(async () => { late.resolve(response({ business: { id: 'a', status: 'pending' } })); await pending; });
     expect(screen.getByRole('heading', { name: 'Beta' })).toBeInTheDocument();
-    expect(screen.getAllByText('Beta').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('active');
+    expect(screen.getAllByText('Beta').find(e => e.closest('tr'))!.closest('tr')).toHaveTextContent('Active');
   });
   it('does not dispatch an obsolete status authorization after selection changes', async () => {
     render(<Businesses />); await open(); await changeStatus(); const authorize = f.authorized!; await open('Beta');
     await act(async () => authorize('grant')); expect(saves()).toHaveLength(0);
   });
-  it('disables profile edits for support', async () => { f.role = 'support'; render(<Businesses />); await open(); expect(screen.getByRole('button', { name: 'Edit name' })).toBeDisabled(); });
+  it('support gets no profile edit controls and sends no writes (F29: read-only panel)', async () => {
+    f.role = 'support'; staffAccounts(); render(<Businesses />); await open();
+    expect(await screen.findByText('Business contact email')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit name' })).toBeNull();
+    expect(saves()).toHaveLength(0);
+    expect(f.directWrite).not.toHaveBeenCalled();
+  });
 });

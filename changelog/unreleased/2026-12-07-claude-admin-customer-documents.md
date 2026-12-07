@@ -1,0 +1,24 @@
+## 2026-12-07 — Admin: "Reports" renamed to "Customer documents"; menu review follow-ups
+
+- **Decisions:**
+  - Owner, 2026-12-07 (OD4): rename the admin "Reports" page, which lists documents shops send to customers, to "Customer documents". The empty state is "No shop has sent a document yet".
+  - Owner Q9 A: the line under the title is "Files shops have sent, or tried to send, to their customers." (the list also holds pending and failed sends).
+  - Coordinator GO for PR-3, 2026-12-07. The reviewers' P3 notes on #1278 are folded in.
+  - Requirements: private admin dashboard/menu requirements r5 (F31–F36).
+- **What changed:**
+  - **`admin/src/pages/Reports.tsx`:**
+    - title "Customer documents" with the approved line;
+    - the empty state "No shop has sent a document yet" shows only with "All Statuses". A status filter with no rows says "No documents with this status.";
+    - the error text is "Could not load customer documents: …". A failed read never shows an empty state.
+  - **`admin/src/lib/navMap.ts`:** menu label "Customer documents".
+  - **`admin/src/pages/AdminPermissions.tsx`:** label "Customer documents".
+  - **`admin/src/components/AdminSidebar.tsx`:** each group's page list is always in the page with `hidden` while closed, so `aria-controls` always points at it (review P3).
+  - **Tests:**
+    - `customer-documents.test.tsx` (new): title, line, both empty states, error, labels, and that the address, key and roles are unchanged.
+    - `landing-index.test.tsx` (new): "/" and an unknown address open the Dashboard, using the real route table.
+    - `nav-frame.test.tsx`: real Enter and Space key presses; a browser storage that throws; the hidden list.
+    - `admin-truthful-actions-1108.test.tsx`: new error wording.
+- **Not changed:**
+  - The address `/reports`, the permission key, roles (admin, operations), the `/api/admin/customer-reports` route and its error text.
+  - The merchant "Reports" capability label in `Subscriptions.tsx`.
+- **What could break:** staff who look for "Reports" now find it as "Customer documents" under People.

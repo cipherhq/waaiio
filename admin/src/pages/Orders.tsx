@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { ListSearchInput, matchesText } from '@/components/ListSearchInput';
 import { adminApiGet } from '@/lib/adminApi';
 import { Pagination } from '@/components/Pagination';
 import { StatusBadge } from '@/components/StatusBadge';
-import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { CustomerLinkActions } from '@/components/CustomerLinkActions';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
+import { usePaidSummaries } from '@/hooks/usePaidSummaries';
+import { DueCell, PaidCell, PaidTag, PaymentBreakdown, viewFor } from '@/components/PaidAmounts';
 
 interface Order {
   id: string;
@@ -22,6 +28,7 @@ interface Order {
   notes: string | null;
   created_at: string;
   updated_at: string | null;
+  reference_code?: string | null;
   // enriched
   business_name?: string;
   customer_name?: string;
@@ -52,6 +59,8 @@ export default function Orders() {
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  useSeeAllText('orders', text => { setSearch(text); setPage(1); });
   const [selected, setSelected] = useState<Order | null>(null);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
@@ -60,6 +69,8 @@ export default function Orders() {
   const [itemsError, setItemsError] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [reload, setReload] = useState(0);
+  // Counts finished order-detail loads, so paid amounts are read again with each one.
+  const [detailLoads, setDetailLoads] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -90,7 +101,13 @@ export default function Orders() {
         const response = await adminApiGet(`/api/admin/orders?orderId=${encodeURIComponent(selected.id)}`);
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Unable to load order items.');
-        if (active) { setOrderItems(body.data.items); setSelected(body.data); }
+        if (active) {
+          setOrderItems(body.data.items); setSelected(body.data);
+          // The list row takes the refreshed order too, so the table never mixes fresh payments with a stale status.
+          const { items: _items, ...fresh } = body.data;
+          setOrders(prev => prev.map(o => (o.id === fresh.id ? { ...o, ...fresh } : o)));
+          setDetailLoads(n => n + 1);
+        }
       } catch (cause) {
         if (active) setItemsError(cause instanceof Error ? cause.message : 'Unable to load order items.');
       } finally { if (active) setItemsLoading(false); }
@@ -101,6 +118,7 @@ export default function Orders() {
   const money = (amount: number | null, currency: string | null) => amount == null ? '—' : currency ? fmtCurrency(amount, currency) : `${amount.toLocaleString()} (currency unavailable)`;
 
   const filtered = orders.filter(o => {
+    if (!matchesText(search, [o.reference_code, o.customer_name, o.business_name])) return false;
     if (statusFilter !== 'all' && o.status !== statusFilter) return false;
     if (businessFilter !== 'all' && o.business_id !== businessFilter) return false;
     if (dateStart && o.created_at < dateStart) return false;
@@ -119,6 +137,16 @@ export default function Orders() {
     date: o => sortTime(o.created_at),
   }, { onSortChange: () => setPage(1) });
   const pageItems = sorted.slice((page - 1) * perPage, page * perPage);
+  // Paid amounts for the rows on screen only (S5), from the read-only server route.
+  // Both counters only go up, so their sum is a refresh round that only goes up.
+  // The open panel's order is always included, even if it is no longer on this page.
+  const paidIds = selected && !pageItems.some(o => o.id === selected.id) ? [...pageItems.map(o => o.id), selected.id] : pageItems.map(o => o.id);
+  const paidState = usePaidSummaries({ orders: paidIds }, reload + detailLoads);
+
+  // Quick search (F10): open the picked order; its details load by id even if it is not in the list.
+  useSearchOpen('orders', !loading, open => {
+    setSelected(orders.find(o => o.id === open.id) ?? ({ id: open.id, items_count: 0, total_amount: null, currency: null, status: '', created_at: '' } as unknown as Order));
+  });
 
   if (loading) {
     return (
@@ -137,6 +165,7 @@ export default function Orders() {
       {truncated && <p role="status">Showing the latest 500 orders. Filters and totals on this page cover these loaded orders only.</p>}
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
+        <ListSearchInput value={search} onChange={text => { setSearch(text); setPage(1); }} placeholder="Search by reference, customer or shop..." />
         <select
           value={statusFilter}
           onChange={e => { setStatusFilter(e.target.value); setPage(1); }}
@@ -199,16 +228,22 @@ export default function Orders() {
                 <SortableTh {...sortProps('customer')} className="px-4 py-3 text-left font-medium text-gray-500">Customer</SortableTh>
                 <SortableTh {...sortProps('items')} className="px-4 py-3 text-right font-medium text-gray-500">Items</SortableTh>
                 <SortableTh {...sortProps('total')} className="px-4 py-3 text-right font-medium text-gray-500">Total</SortableTh>
+                <th className="px-4 py-3 text-right font-medium text-gray-500">Paid</th>
+                <th className="px-4 py-3 text-right font-medium text-gray-500">Still to pay</th>
+                <th className="px-4 py-3 text-left font-medium text-gray-500">Payment</th>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
                 <SortableTh {...sortProps('date')} className="px-4 py-3 text-left font-medium text-gray-500">Date</SortableTh>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {pageItems.map(o => (
+              {pageItems.map(o => { const st = paidState('orders', o.id); const view = viewFor(st, o.total_amount, o.currency, o.status); return (
                 <tr
                   key={o.id}
                   onClick={() => setSelected(o)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(o); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 text-gray-600 font-mono text-xs">{o.id.slice(0, 8)}...</td>
                   <td className="px-4 py-3 font-medium text-gray-900">{o.business_name}</td>
@@ -217,12 +252,15 @@ export default function Orders() {
                   <td className="px-4 py-3 text-right font-medium text-gray-900">
                     {money(o.total_amount, o.currency)}
                   </td>
+                  <td className="px-4 py-3 text-right text-gray-900"><PaidCell state={st} view={view} /></td>
+                  <td className="px-4 py-3 text-right"><DueCell state={st} view={view} currency={o.currency} /></td>
+                  <td className="px-4 py-3"><PaidTag state={st} view={view} /></td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={o.status} />
+                    <StatusBadge status={o.status} label={plainStatus('order', o.status)} />
                   </td>
                   <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{fmtDate(o.created_at)}</td>
                 </tr>
-              ))}
+              ); })}
             </tbody>
           </table>
         )}
@@ -231,11 +269,10 @@ export default function Orders() {
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => setSelected(null)}
         title="Order Details"
-        wide
       >
         {selected && (
           <div className="space-y-3 text-sm">
@@ -314,6 +351,8 @@ export default function Orders() {
               </div>
             </div>
 
+            <PaymentBreakdown state={paidState('orders', selected.id)} total={selected.total_amount} currency={selected.currency} status={selected.status} />
+
             {(selected.delivery_address || selected.delivery_phone) && (
               <div className="mt-4 rounded-lg bg-gray-50 p-4">
                 <p className="text-xs font-semibold uppercase text-gray-500 mb-2">Delivery</p>
@@ -337,7 +376,7 @@ export default function Orders() {
             )}
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
     </div>
   );
 }

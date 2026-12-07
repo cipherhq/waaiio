@@ -1,4 +1,8 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { matchesPhone } from '@/components/ListSearchInput';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
+import { StaffAccountPanel, type StaffAccount } from '@/components/StaffAccountPanel';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { supabase, adminDb } from '@/lib/supabase';
@@ -8,18 +12,24 @@ import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
-import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { SummaryCard } from '@/components/SummaryCard';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { fmtDate, fmtDateTime, fmtCurrency } from '@/lib/formatters';
 import { Building2, CheckCircle, Clock, Ban, Search, FlaskConical, Shield } from 'lucide-react';
 import { getCurrencyCode, type CountryCode } from '@/lib/verification';
+import { formatByCurrency, sumByCurrency, type ByCurrency } from '@/lib/moneyByCurrency';
+import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { logAudit } from '@/lib/auditLog';
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type SubscriptionTier } from '@shared/capabilities';
 
 // Canonical capability catalog imported from @shared/capabilities
 // ALL_CAPABILITIES, TIER_REQUIREMENTS, TIER_RANK are no longer hardcoded here
+
+const BUSINESS_FIELDS = 'id, name, slug, bot_code, category, flow_type, country_code, subscription_tier, payout_mode, status, phone, email, city, neighborhood, created_at, verification_level, verification_status, payout_limit_monthly, assigned_channel_id, custom_fee_percentage, custom_fee_flat, payment_channels, messaging_suspended';
 
 const TIER_BADGE_STYLE: Record<string, string> = {
   free: 'bg-gray-100 text-gray-600',
@@ -73,6 +83,22 @@ type ResourceRead<T> = { status: 'loading' | 'ready' | 'error'; data: T | null; 
 
 // A request identity changes during render on selection changes, before effects
 // can run. Results from an earlier selection or retry never become visible.
+/**
+ * Every row of a read, paged in steps of 1,000 until a short page (the API
+ * returns at most 1,000 rows at once). A failed page fails the whole read.
+ */
+async function readAllPages<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+): Promise<{ data: T[]; error: unknown }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999);
+    if (error) return { data: [], error };
+    rows.push(...((data ?? []) as T[]));
+    if ((data ?? []).length < 1000) return { data: rows, error: null };
+  }
+}
+
 function useBusinessResource<T>(businessId: string | null, read: (id: string) => Promise<T>): ResourceRead<T> {
   const [request, setRequest] = useState({ businessId, generation: 0 });
   const [result, setResult] = useState<{ request: typeof request; status: 'ready' | 'error'; data: T | null } | null>(null);
@@ -117,6 +143,12 @@ export default function Businesses() {
   const adminSession = useAdminSession();
   const ownNumberOpen = useOwnNumberOpen();
   const isFullAdmin = adminSession?.role === 'admin';
+  // Support and operations (F29): rows and one shop's totals come from the
+  // read-only /api/admin/accounts route, with the Owner-approved fields only;
+  // none of the admin reads or actions below run for them.
+  const staffView = !isFullAdmin;
+  const [staffListError, setStaffListError] = useState('');
+  const [staffTruncated, setStaffTruncated] = useState(false);
 
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [loading, setLoading] = useState(true);
@@ -126,18 +158,31 @@ export default function Businesses() {
   const [tierFilter, setTierFilter] = useState('all');
   const [showDemo, setShowDemo] = useState(false);
   const [page, setPage] = useState(1);
+  useSeeAllText('businesses', text => { setSearch(text); setPage(1); });
   const [selected, setSelected] = useState<Business | null>(null);
+  // Bumped on every choice of account (row click, close, search pick), so a slow
+  // by-id read for an older pick never replaces a newer choice or reopens a closed panel.
+  const pickRef = useRef(0);
+  const choose = (b: Business | null) => { pickRef.current += 1; setSelected(b); };
+  const [searchMiss, setSearchMiss] = useState(false);
   const [selectedCaps, setSelectedCaps] = useState<string[]>([]);
   const [selectedOverrides, setSelectedOverrides] = useState<string[]>([]);
   const [selectedFinancials, setSelectedFinancials] = useState<{
-    totalRevenue: number;
-    totalFees: number;
-    totalGatewayFees: number;
-    totalPayouts: number;
-    processingPayouts: number;
-    totalRefunds: number;
+    // Per currency (X3): never one figure added across currencies.
+    totalRevenue: ByCurrency;
+    totalFees: ByCurrency;
+    totalGatewayFees: ByCurrency;
+    totalPayouts: ByCurrency;
+    processingPayouts: ByCurrency;
+    totalRefunds: ByCurrency;
     bookingCount: number;
-    payoutHistory: Array<{ id: string; net_amount: number; status: string; period_start: string; period_end: string; paid_at: string | null }>;
+    payoutHistory: Array<{ id: string; net_amount: number; status: string; period_start: string; period_end: string; paid_at: string | null; currency: string | null }>;
+    /**
+     * Per currency (home first, then each currency with Waaiio-held sales or open payouts):
+     * owed now from the one sum (refund fix PR 5c; null when refused or unavailable) and
+     * open payouts (pending, held, approved, being sent, needing review).
+     */
+    owed: Array<{ currency: string; owedNow: number | null; waitingInPayouts: number }>;
   } | null>(null);
   const [financialError, setFinancialError] = useState('');
   const [financialBusinessId, setFinancialBusinessId] = useState<string | null>(null);
@@ -147,6 +192,8 @@ export default function Businesses() {
   const selectionGenerationRef = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selected?.id || null;
+  const selectedCountryRef = useRef<string | null>(null);
+  selectedCountryRef.current = selected?.country_code || null;
   const capMutationRef = useRef(false);
   const selectedId = selected?.id || null;
   // Custom fee override state
@@ -193,31 +240,31 @@ export default function Businesses() {
     return result.ownerEmail;
   });
 
-  const payoutResource = useBusinessResource<PayoutAccount | null>(selectedId, async id => {
+  const payoutResource = useBusinessResource<PayoutAccount | null>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('payout_accounts')
       .select('id, gateway, bank_name, account_name, account_number_last4, is_active')
       .eq('business_id', id).eq('is_active', true).maybeSingle();
     if (error) throw error;
     return data;
   });
-  const statsResource = useBusinessResource<ServiceStats>(selectedId, async id => {
+  const statsResource = useBusinessResource<ServiceStats>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('services').select('id, billing_type, is_featured').eq('business_id', id);
     if (error || !Array.isArray(data)) throw new Error('Service statistics unavailable');
     return { total: data.length, recurring: data.filter(s => s.billing_type === 'recurring').length, featured: data.filter(s => s.is_featured).length };
   });
-  const servicesResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; duration_minutes: number | null; is_active: boolean; status: string | null }>>(selectedId, async id => {
+  const servicesResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; duration_minutes: number | null; is_active: boolean; status: string | null }>>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('services').select('id, name, price, duration_minutes, is_active, status')
       .eq('business_id', id).is('deleted_at', null).order('sort_order');
     if (error || !Array.isArray(data)) throw new Error('Services unavailable');
     return data;
   });
-  const productsResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; stock_quantity: number | null; is_active: boolean }>>(selectedId, async id => {
+  const productsResource = useBusinessResource<Array<{ id: string; name: string; price: number | null; stock_quantity: number | null; is_active: boolean }>>(isFullAdmin ? selectedId : null, async id => {
     const { data, error } = await adminDb.from('products').select('id, name, price, stock_quantity, is_active')
       .eq('business_id', id).is('deleted_at', null).order('sort_order');
     if (error || !Array.isArray(data)) throw new Error('Products unavailable');
     return data;
   });
-  const bankResource = useBusinessResource<{ bank_name: string | null; account_number_last4: string | null; is_active: boolean | null; is_default: boolean | null } | null>(selectedId, async id => {
+  const bankResource = useBusinessResource<{ bank_name: string | null; account_number_last4: string | null; is_active: boolean | null; is_default: boolean | null } | null>(isFullAdmin ? selectedId : null, async id => {
     // business_bank_accounts has is_active/is_default, not status; selecting status failed the whole read (#1108 X4).
     const { data, error } = await adminDb.from('business_bank_accounts').select('bank_name, account_number_last4, is_active, is_default')
       .eq('business_id', id).order('is_default', { ascending: false }).limit(1).maybeSingle();
@@ -350,10 +397,25 @@ export default function Businesses() {
   }
 
   async function loadData() {
+    if (staffView) {
+      try {
+        const response = await adminApiGet('/api/admin/accounts');
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !Array.isArray(body?.data)) throw new Error('accounts');
+        setBusinesses(body.data as Business[]);
+        setStaffTruncated(body.truncated === true);
+        setStaffListError('');
+      } catch {
+        setBusinesses([]);
+        setStaffListError("Couldn't load accounts. Please retry.");
+      }
+      setLoading(false);
+      return;
+    }
     const [bizRes, chRes] = await Promise.all([
       adminDb
         .from('businesses')
-        .select('id, name, slug, bot_code, category, flow_type, country_code, subscription_tier, payout_mode, status, phone, email, city, neighborhood, created_at, verification_level, verification_status, payout_limit_monthly, assigned_channel_id, custom_fee_percentage, custom_fee_flat, payment_channels, messaging_suspended')
+        .select(BUSINESS_FIELDS)
         .order('created_at', { ascending: false }),
       adminDb
         .from('whatsapp_channels')
@@ -435,37 +497,89 @@ export default function Businesses() {
     setSelectedCaps([]);
     setSelectedOverrides([]);
     setCapLoad({ businessId: selectedId, status: 'loading', error: '' });
-    if (selectedId) void loadCapabilities(selectedId);
+    if (selectedId && isFullAdmin) void loadCapabilities(selectedId);
     return () => { ++capRequestRef.current; ++selectionGenerationRef.current; };
-  }, [selectedId, loadCapabilities]);
+  }, [selectedId, loadCapabilities, isFullAdmin]);
 
   useEffect(() => {
     let active = true;
     setSelectedFinancials(null);
     setFinancialBusinessId(null);
     setFinancialError('');
-    if (!selectedId) return;
+    // The financial summary is admin-only: support and operations get their totals from the route.
+    if (!selectedId || !isFullAdmin) return;
     const businessId = selectedId;
     Promise.all([
-      adminDb.from('payments').select('amount, refund_amount').eq('business_id', businessId).in('status', ['success', 'refunded']),
-      adminDb.from('platform_fees').select('fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null),
-      adminDb.from('business_payouts').select('net_amount, status').eq('business_id', businessId).in('status', ['paid', 'processing']),
+      // Paged past the API's 1,000-row cap, so the sums cover every row (refund fix PR 6b).
+      readAllPages<{ id?: string; amount?: number; refund_amount?: number; currency?: string | null }>((from, to) =>
+        adminDb.from('payments').select('id, amount, refund_amount, currency').eq('business_id', businessId).in('status', ['success', 'refunded'])
+          .order('id', { ascending: true }).range(from, to)),
+      readAllPages<{ payment_id?: string | null; fee_total?: number; gateway_fee?: number }>((from, to) =>
+        adminDb.from('platform_fees').select('payment_id, fee_total, gateway_fee').eq('business_id', businessId).is('refunded_at', null)
+          .order('id', { ascending: true }).range(from, to)),
+      adminDb.from('business_payouts').select('net_amount, status, currency').eq('business_id', businessId).in('status', ['paid', 'processing']),
       adminDb.from('bookings').select('id', { count: 'exact', head: true }).eq('business_id', businessId),
-      adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
-    ]).then(([payments, fees, payouts, bookings, payoutHistory]) => {
+      adminDb.from('business_payouts').select('id, net_amount, status, period_start, period_end, paid_at, currency').eq('business_id', businessId).order('created_at', { ascending: false }).limit(10),
+      adminDb.from('business_payouts').select('net_amount, currency').eq('business_id', businessId).in('status', ['pending', 'held', 'approved', 'processing', 'review_required']),
+      // Every Waaiio-held sale, refunded or not: a fully refunded currency is where a shop owes money.
+      readAllPages<{ payment_id?: string | null; is_direct_transfer?: boolean | null }>((from, to) =>
+        adminDb.from('platform_fees').select('payment_id, is_direct_transfer').eq('business_id', businessId).eq('is_direct_transfer', false)
+          .order('id', { ascending: true }).range(from, to)),
+    ]).then(async ([payments, fees, payouts, bookings, payoutHistory, openPayouts, heldFees]) => {
       if (!active || selectedIdRef.current !== businessId) return;
-      if ([payments, fees, payouts, bookings, payoutHistory].some(result => result.error)) {
+      if ([payments, fees, payouts, bookings, payoutHistory, openPayouts, heldFees].some(result => result.error)) {
         throw new Error('Financial summary could not be loaded. Please retry.');
       }
+      // Owed now (r7 §6): the one sum per currency, for the home currency and each currency
+      // with Waaiio-held sales (sales not paid straight to the shop) or open payouts.
+      const home = getCurrencyCode((selectedCountryRef.current || 'NG') as CountryCode);
+      const heldPayments = new Set(((heldFees.data || []) as { payment_id?: string | null; is_direct_transfer?: boolean | null }[])
+        .filter(f => f.payment_id && f.is_direct_transfer === false).map(f => f.payment_id as string));
+      const open = (openPayouts.data || []) as { net_amount: number; currency: string | null }[];
+      const others = new Set<string>();
+      for (const p of (payments.data || []) as { id?: string; currency?: string | null }[]) {
+        if (p.id && heldPayments.has(p.id) && p.currency) others.add(p.currency);
+      }
+      for (const p of open) if (p.currency) others.add(p.currency);
+      others.delete(home);
+      const owed: Array<{ currency: string; owedNow: number | null; waitingInPayouts: number }> = [];
+      for (const currency of [home, ...[...others].sort()]) {
+        let owedNow: number | null = null;
+        try {
+          const res = await adminApiGet(`/api/admin/payouts/figures?businessId=${businessId}&currency=${currency}`);
+          const body = res.ok ? await res.json() : null;
+          const value = Number(body?.figures?.owed_now);
+          owedNow = Number.isFinite(value) ? value : null;
+        } catch { owedNow = null; }
+        if (!active || selectedIdRef.current !== businessId) return;
+        const waitingInPayouts = open.filter(p => p.currency === currency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+        owed.push({ currency, owedNow, waitingInPayouts });
+      }
+      // A fee row has no currency of its own: it takes its payment's currency.
+      // Fees whose payment is outside the success/refunded list are looked up by id.
+      const feeRows = (fees.data || []) as { payment_id?: string | null; fee_total?: number; gateway_fee?: number }[];
+      const currencyOf = new Map(((payments.data || []) as { id?: string; currency?: string | null }[])
+        .filter(p => p.id).map(p => [p.id as string, p.currency || null]));
+      const missing = [...new Set(feeRows.map(f => f.payment_id).filter((id): id is string => !!id && !currencyOf.has(id)))];
+      for (let i = 0; i < missing.length; i += 100) {
+        const lookup = await adminDb.from('payments').select('id, currency').in('id', missing.slice(i, i + 100));
+        if (lookup.error || !Array.isArray(lookup.data)) throw new Error('Financial summary could not be loaded. Please retry.');
+        for (const p of lookup.data as { id: string; currency: string | null }[]) currencyOf.set(p.id, p.currency || null);
+      }
+      if (!active || selectedIdRef.current !== businessId) return;
+      const paymentRows = (payments.data || []) as { amount?: number; refund_amount?: number; currency?: string | null }[];
+      const payoutRows = (payouts.data || []) as { net_amount?: number; status?: string; currency?: string | null }[];
+      const feeCurrency = (f: { payment_id?: string | null }) => (f.payment_id ? currencyOf.get(f.payment_id) : null) ?? null;
       setSelectedFinancials({
-        totalRevenue: (payments.data || []).reduce((sum, p) => sum + Number(p.amount || 0), 0),
-        totalRefunds: (payments.data || []).reduce((sum, p) => sum + Number(p.refund_amount || 0), 0),
-        totalFees: (fees.data || []).reduce((sum, f) => sum + Number(f.fee_total || 0), 0),
-        totalGatewayFees: (fees.data || []).reduce((sum, f) => sum + Number(f.gateway_fee || 0), 0),
-        totalPayouts: (payouts.data || []).filter(p => p.status === 'paid').reduce((sum, p) => sum + Number(p.net_amount || 0), 0),
-        processingPayouts: (payouts.data || []).filter(p => p.status === 'processing').reduce((sum, p) => sum + Number(p.net_amount || 0), 0),
+        totalRevenue: sumByCurrency(paymentRows, p => p.currency, p => Number(p.amount || 0)),
+        totalRefunds: sumByCurrency(paymentRows, p => p.currency, p => Number(p.refund_amount || 0)),
+        totalFees: sumByCurrency(feeRows, feeCurrency, f => Number(f.fee_total || 0)),
+        totalGatewayFees: sumByCurrency(feeRows, feeCurrency, f => Number(f.gateway_fee || 0)),
+        totalPayouts: sumByCurrency(payoutRows.filter(p => p.status === 'paid'), p => p.currency, p => Number(p.net_amount || 0)),
+        processingPayouts: sumByCurrency(payoutRows.filter(p => p.status === 'processing'), p => p.currency, p => Number(p.net_amount || 0)),
         bookingCount: bookings.count || 0,
         payoutHistory: payoutHistory.data || [],
+        owed,
       });
       setFinancialBusinessId(businessId);
     }).catch(() => {
@@ -712,7 +826,8 @@ export default function Businesses() {
   const filtered = displayList.filter(b => {
     if (search) {
       const q = search.toLowerCase();
-      if (!b.name.toLowerCase().includes(q) && !(b.phone || '').includes(q)) return false;
+      // Bot code too, so "See all" from quick search (which matches it) finds the same shops.
+      if (!b.name.toLowerCase().includes(q) && !(b.phone || '').includes(q) && !matchesPhone(q, b.phone) && !(b.bot_code || '').toLowerCase().includes(q)) return false;
     }
     if (categoryFilter !== 'all' && b.category !== categoryFilter) return false;
     if (statusFilter !== 'all' && b.status !== statusFilter) return false;
@@ -739,7 +854,39 @@ export default function Businesses() {
   const pending = realBusinesses.filter(b => b.status === 'pending').length;
   const suspended = realBusinesses.filter(b => b.status === 'suspended').length;
 
+  // The open shop's home currency, and its money one line per currency (X3).
+  const homeCurrency = getCurrencyCode((selected?.country_code || 'NG') as CountryCode);
+  const moneyLines = (sums: ByCurrency) => formatByCurrency(sums, homeCurrency).map((line, i) => <span key={i} className="block">{line}</span>);
+
+  // F11: the list was cut (staff route flag, or a 1,000-row browser read).
+  const listCapped = staffTruncated || businesses.length >= API_ROW_CAP;
+
   const hasFilters = search || categoryFilter !== 'all' || statusFilter !== 'all' || tierFilter !== 'all';
+
+  // Quick search (F10): open the picked shop once the list is loaded.
+  useSearchOpen('businesses', !loading, open => {
+    const found = businesses.find(b => b.id === open.id);
+    setSearchMiss(false);
+    if (found) { choose(found); return; }
+    // Older than the rows loaded here: read that one account by its id.
+    const pick = ++pickRef.current;
+    if (staffView) {
+      adminApiGet(`/api/admin/accounts?id=${encodeURIComponent(open.id)}`)
+        .then(async response => {
+          const body = await response.json().catch(() => null);
+          if (pickRef.current !== pick) return;
+          if (!response.ok || !body?.data) { setSearchMiss(true); return; }
+          setSelected(body.data as Business);
+        }, () => { if (pickRef.current === pick) setSearchMiss(true); });
+      return;
+    }
+    adminDb.from('businesses').select(BUSINESS_FIELDS).eq('id', open.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (pickRef.current !== pick) return;
+        if (error || !data) { setSearchMiss(true); return; }
+        setSelected(data as Business);
+      }, () => { if (pickRef.current === pick) setSearchMiss(true); });
+  });
 
   if (loading) {
     return (
@@ -753,13 +900,16 @@ export default function Businesses() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">Accounts</h1>
       <p className="mt-1 text-sm text-gray-500">Manage all registered accounts (business and personal)</p>
+      {searchMiss && <SearchMissNotice what="account" onClose={() => setSearchMiss(false)} />}
+      {staffListError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-red-800">{staffListError} <button type="button" className="underline" onClick={() => { setLoading(true); void loadData(); }}>Retry</button></p>}
+      {staffTruncated && <p role="status" className="mt-4 text-sm text-gray-500">Showing the newest 999 accounts. Filters and counts on this page cover these loaded accounts only.</p>}
 
       {/* Summary Cards */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Registered" value={total} icon={Building2} color="blue" />
-        <SummaryCard label="Active" value={active} icon={CheckCircle} color="green" />
-        <SummaryCard label="Pending" value={pending} icon={Clock} color="yellow" />
-        <SummaryCard label="Demo Accounts" value={demoBusinesses.length} icon={FlaskConical} color="gray" />
+        <SummaryCard label={ofLoadedRows('Registered', listCapped)} value={total} icon={Building2} color="blue" />
+        <SummaryCard label={ofLoadedRows('Active', listCapped)} value={active} icon={CheckCircle} color="green" />
+        <SummaryCard label={ofLoadedRows('Pending', listCapped)} value={pending} icon={Clock} color="yellow" />
+        <SummaryCard label={ofLoadedRows('Demo Accounts', listCapped)} value={demoBusinesses.length} icon={FlaskConical} color="gray" />
       </div>
 
       {/* Filters */}
@@ -770,7 +920,7 @@ export default function Businesses() {
             type="text"
             value={search}
             onChange={e => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Search by name or phone..."
+            placeholder="Search by name, phone or bot code..."
             className="rounded-lg border border-gray-300 py-2 pl-10 pr-3 text-sm text-gray-700 focus:border-brand focus:outline-none sm:w-64"
           />
         </div>
@@ -838,7 +988,7 @@ export default function Businesses() {
                 <SortableTh {...sortProps('category')} className="px-4 py-3 text-left font-medium text-gray-500">Category</SortableTh>
                 <SortableTh {...sortProps('country')} className="px-4 py-3 text-left font-medium text-gray-500">Country</SortableTh>
                 <SortableTh {...sortProps('tier')} className="px-4 py-3 text-left font-medium text-gray-500">Tier</SortableTh>
-                <SortableTh {...sortProps('payoutMode')} className="px-4 py-3 text-left font-medium text-gray-500">Payout Mode</SortableTh>
+                {!staffView && <SortableTh {...sortProps('payoutMode')} className="px-4 py-3 text-left font-medium text-gray-500">Payout Mode</SortableTh>}
                 <SortableTh {...sortProps('verified')} className="px-4 py-3 text-left font-medium text-gray-500">Verified</SortableTh>
                 <SortableTh {...sortProps('status')} className="px-4 py-3 text-left font-medium text-gray-500">Status</SortableTh>
                 <SortableTh {...sortProps('created')} className="px-4 py-3 text-left font-medium text-gray-500">Created</SortableTh>
@@ -848,8 +998,11 @@ export default function Businesses() {
               {pageItems.map(b => (
                 <tr
                   key={b.id}
-                  onClick={() => setSelected(b)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  onClick={() => choose(b)}
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(b); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
                     <span className="flex items-center gap-2">
@@ -866,13 +1019,15 @@ export default function Businesses() {
                       {b.subscription_tier}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      b.payout_mode === 'direct_split' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
-                    }`}>
-                      {b.payout_mode === 'direct_split' ? 'Direct Split' : 'Platform Managed'}
-                    </span>
-                  </td>
+                  {!staffView && (
+                    <td className="px-4 py-3">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        b.payout_mode === 'direct_split' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'
+                      }`}>
+                        {b.payout_mode === 'direct_split' ? 'Direct Split' : 'Platform Managed'}
+                      </span>
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                       ({ unverified: 'bg-gray-100 text-gray-600', basic: 'bg-blue-100 text-blue-700', standard: 'bg-purple-100 text-purple-700', full: 'bg-green-100 text-green-700' } as Record<string, string>)[b.verification_level] || 'bg-gray-100 text-gray-600'
@@ -881,7 +1036,7 @@ export default function Businesses() {
                     </span>
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={b.status} />
+                    <StatusBadge status={b.status} label={plainStatus('account', b.status)} />
                   </td>
                   <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{fmtDate(b.created_at)}</td>
                 </tr>
@@ -894,13 +1049,18 @@ export default function Businesses() {
       <Pagination page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => choose(null)}
         title={selected?.name || ''}
-        wide
       >
-        {selected && (
+        {selected && staffView && (
+          <StaffAccountPanel
+            account={selected as unknown as StaffAccount}
+            accountType={isDemo(selected) ? 'Demo' : (selected.category === 'personal' ? 'Personal' : 'Business')}
+          />
+        )}
+        {selected && !staffView && (
           <div className="space-y-3 text-sm">
             <DetailRow label="ID" value={selected.id} />
             <DetailRow label="Bot Code" value={selected.bot_code} />
@@ -1163,34 +1323,37 @@ export default function Businesses() {
                 <p className="text-xs font-semibold text-gray-500 uppercase mb-3">Financial Summary</p>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-gray-900">{fmtCurrency(selectedFinancials.totalRevenue, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-gray-900">{moneyLines(selectedFinancials.totalRevenue)}</p>
                     <p className="text-[10px] text-gray-500">Collections</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-brand">{fmtCurrency(selectedFinancials.totalFees, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-brand">{moneyLines(selectedFinancials.totalFees)}</p>
                     <p className="text-[10px] text-gray-500">Platform Fees</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-orange-500">{fmtCurrency(selectedFinancials.totalGatewayFees, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-orange-500">{moneyLines(selectedFinancials.totalGatewayFees)}</p>
                     <p className="text-[10px] text-gray-500">Gateway Fees</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-green-600">{fmtCurrency(selectedFinancials.totalPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-green-600">{moneyLines(selectedFinancials.totalPayouts)}</p>
                     <p className="text-[10px] text-gray-500">Paid payouts</p>
                   </div>
                   <div className="rounded-lg bg-white p-3 text-center">
-                    <p className="text-lg font-bold text-red-500">{fmtCurrency(selectedFinancials.totalRefunds, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</p>
+                    <p className="text-lg font-bold text-red-500">{moneyLines(selectedFinancials.totalRefunds)}</p>
                     <p className="text-[10px] text-gray-500">Refunds</p>
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-4 text-xs text-gray-500">
                   <span>{selectedFinancials.bookingCount} total bookings</span>
-                  <span>Processing reservations: {fmtCurrency(selectedFinancials.processingPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
-                  <span>Net retained: {fmtCurrency(selectedFinancials.totalRevenue - selectedFinancials.totalRefunds - selectedFinancials.totalFees - selectedFinancials.totalGatewayFees, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
-                  <span>Accounting remainder: {fmtCurrency(selectedFinancials.totalRevenue - selectedFinancials.totalRefunds - selectedFinancials.totalFees - selectedFinancials.totalGatewayFees - selectedFinancials.totalPayouts - selectedFinancials.processingPayouts, getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
+                  <span>Processing reservations: {formatByCurrency(selectedFinancials.processingPayouts, homeCurrency).join(' · ')}</span>
                 </div>
-
-                <p className="mt-2 text-xs text-gray-500">Accounting remainder is not the available-to-withdraw balance. It does not reconcile custody, other pending reservations, adjustments or currency differences.</p>
+                {/* Waaiio-held money, from the one sum (r7 §6), per currency */}
+                {selectedFinancials.owed.map(o => (
+                  <div key={o.currency} className="mt-1 flex items-center gap-4 text-xs text-gray-500" data-testid="owed-line">
+                    <span data-testid="owed-now">Owed now: {o.owedNow === null ? '—' : fmtCurrency(o.owedNow, o.currency)}</span>
+                    <span data-testid="waiting-in-payouts">Waiting in payouts: {fmtCurrency(o.waitingInPayouts, o.currency)}</span>
+                  </div>
+                ))}
 
                 {/* Payout History */}
                 {selectedFinancials.payoutHistory.length > 0 && (
@@ -1200,8 +1363,8 @@ export default function Businesses() {
                       {selectedFinancials.payoutHistory.map(p => (
                         <div key={p.id} className="flex items-center justify-between rounded bg-white px-2 py-1.5 text-xs">
                           <span className="text-gray-600">{fmtDate(p.period_start)} — {fmtDate(p.period_end)}</span>
-                          <span className="font-medium text-gray-900">{fmtCurrency(Number(p.net_amount), getCurrencyCode((selected?.country_code || 'NG') as CountryCode))}</span>
-                          <StatusBadge status={p.status} />
+                          <span className="font-medium text-gray-900">{formatByCurrency(new Map([[p.currency || null, Number(p.net_amount)]]), homeCurrency)[0]}</span>
+                          <StatusBadge status={p.status} label={plainStatus('payout', p.status)} />
                         </div>
                       ))}
                     </div>
@@ -1406,7 +1569,7 @@ export default function Businesses() {
             </div>
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
       <StepUpDialog
         open={!!stepUpCallbackRef.current && (stepUp.state.phase === 'awaiting-code' || stepUp.state.phase === 'verifying')}
         description={stepUp.state.description} method={stepUp.state.method}

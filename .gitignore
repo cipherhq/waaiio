@@ -62,3 +62,9 @@ graphify-out-*/
 # Synthetic E2E reports (generated, contain run artifacts)
 synthetic-e2e/reports/
 !synthetic-e2e/reports/.gitkeep
+
+# Next.js build output of the admin folder (generated, holds local paths)
+admin/.next/
+
+# Local git worktrees of coding agents
+.claude/worktrees/

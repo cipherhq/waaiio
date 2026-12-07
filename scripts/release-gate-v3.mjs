@@ -22,6 +22,8 @@ import { PROJECTS, TEAM, vercelClient, githubClient, observeProject, checkProduc
 import { buildPacket, packetBytes, packetDigest, acceptPacket, parseCommentUrl, verifyRecordComment, APPROVAL_LINE, STAGING_ACCEPTANCE_LINE,
   verifyPullRequestReviews, verifySingleUse } from './release-v3/packet.mjs';
 import { deploymentEnvironment } from './reduced-release-evidence.mjs';
+import { applyPartialRecertification } from './release-v3/partial.mjs';
+import { setPhase, reportUnexpected } from './release-v3/diagnostics.mjs';
 
 const KINDS = ['merchant', 'admin'];
 const PREPARE_WORKFLOW = '.github/workflows/release-prepare.yml';
@@ -85,7 +87,7 @@ export function validateDispatchRun(run, workflowPath) {
 }
 // The last certified release: the newest successful production deploy run's
 // record, or the Owner-approved lock if no V3 deploy has ever succeeded.
-export async function certifiedBaseline(gh, token, lock, fetchImpl = fetch) {
+export async function certifiedBaseline(gh, token, lock, fetchImpl = fetch, partial = null) {
   const runs = await listRuns(gh, 'release-deploy.yml', 'status=success&event=workflow_dispatch&branch=main');
   const trusted = runs.workflow_runs.filter(r => r.path === DEPLOY_WORKFLOW && r.conclusion === 'success').sort((a, b) => b.id - a.id);
   if (!trusted.length) return { source: 'lock', merchant: { sha: lock.certified.merchant, deployment_sha256: null }, admin: { sha: lock.certified.admin, deployment_sha256: null } };
@@ -93,8 +95,15 @@ export async function certifiedBaseline(gh, token, lock, fetchImpl = fetch) {
   const artifact = oneArtifact(await gh(`/actions/runs/${run.id}/artifacts?per_page=100`), `release-record-${run.id}-${run.run_attempt}`, run.id);
   const record = JSON.parse((await downloadArtifactFile(artifact, token, 'record.json', fetchImpl)).toString('utf8'));
   if (record?.schema_version !== 1 || !SHA.test(record.target_sha || '') || !HASH.test(record.merchant_deployment_sha256 || '') || !HASH.test(record.admin_deployment_sha256 || '')) fail('Release record is invalid');
-  return applyRecertification({ source: `release-deploy run ${run.id}`, merchant: { sha: record.target_sha, deployment_sha256: record.merchant_deployment_sha256 },
-    admin: { sha: record.target_sha, deployment_sha256: record.admin_deployment_sha256 } }, run.id, lock);
+  const fromRecord = { source: `release-deploy run ${run.id}`, merchant: { sha: record.target_sha, deployment_sha256: record.merchant_deployment_sha256 },
+    admin: { sha: record.target_sha, deployment_sha256: record.admin_deployment_sha256 } };
+  const recertified = applyRecertification(fromRecord, run.id, lock);
+  // Partial-deploy re-certification (docs: "Recovery"): only for this record run.
+  if (!lock.recertified_partial || String(lock.recertified_partial.after_deploy_run) !== String(run.id)) return recertified;
+  if (recertified !== fromRecord) fail('Partial re-certification: conflicting re-certifications name the same release run');
+  if (!partial) fail('Partial re-certification needs the production platform and the repository');
+  return applyPartialRecertification({ lock, record, recordRun: run, gh, token, fetchImpl, ...partial,
+    deps: { listRuns, isAncestor, downloadArtifactFile, oneArtifact, validateDispatchRun, acceptPacket } });
 }
 // An Owner-approved, reviewed lock re-certification (docs: "Recovery") replaces
 // the last release record's deployments when production was redeployed at the
@@ -144,7 +153,9 @@ export async function prepare({ env = process.env, control, now = Date.now(), fe
   const jobs = validateJobs(await gh(`/actions/runs/${ci.run_id}/attempts/${ci.run_attempt}/jobs?per_page=100`));
 
   // Baseline: what production serves, which must be the certified release.
-  const certified = await certifiedBaseline(gh, env.GITHUB_TOKEN, lock, fetchImpl);
+  setPhase('baseline');
+  const certified = await certifiedBaseline(gh, env.GITHUB_TOKEN, lock, fetchImpl, { vercel, control, now });
+  setPhase('production observe');
   const production = {};
   for (const kind of KINDS) {
     production[kind] = await observeProject(vercel, 'production', kind);
@@ -159,7 +170,12 @@ export async function prepare({ env = process.env, control, now = Date.now(), fe
   // older baseline, so nothing either project lacks goes unreviewed.
   const merchantSha = production.merchant.serving.sha, adminSha = production.admin.serving.sha;
   let baseline = merchantSha;
-  if (merchantSha !== adminSha) {
+  if (certified.partial) {
+    // Partial-deploy re-certification: the baseline is the last record's target,
+    // explicitly, so every change the admin lacks is counted and reviewed.
+    if (adminSha !== certified.partial.record_target || merchantSha !== certified.merchant.sha) fail('Partial re-certification does not match what production serves');
+    baseline = certified.partial.record_target;
+  } else if (merchantSha !== adminSha) {
     if (certified.source !== 'lock') fail('Merchant and admin baselines differ');
     if (isAncestor(control, adminSha, merchantSha)) baseline = adminSha;
     else if (!isAncestor(control, merchantSha, adminSha)) fail('Merchant and admin baselines are not on one line of history');
@@ -167,15 +183,18 @@ export async function prepare({ env = process.env, control, now = Date.now(), fe
   if (baseline === target) fail('Target is already in production');
 
   const changes = collectChanges(control, baseline, target);
-  const lane = classifyChanges(changes, { raiseTo: env.RAISE_LANE || '', readTarget: targetReader(control, target) });
+  const lane = classifyChanges(changes, { raiseTo: certified.partial ? 'full' : (env.RAISE_LANE || ''), readTarget: targetReader(control, target) });
   const changedPaths = changes.map(c => c.path);
-  const pullRequests = await includedPullRequests(gh, control, baseline, target, lock.reviewed_prs);
+  setPhase('pull requests');
+  // On the partial path every included PR needs its review records (no lock shortcut).
+  const pullRequests = await includedPullRequests(gh, control, baseline, target, certified.partial ? {} : lock.reviewed_prs);
   if (lane.lane === 'standard' && pullRequests.some(pr => pr.lane !== 'standard')) fail('Lane mismatch between the release and its pull requests');
 
   // Database: production and staging, read-only, against lock + reviewed deltas.
   const migrations = postBootstrapMigrations(control, target, lock, changedPaths);
   const m430 = loadM430(readFileSync(join(control, 'scripts/release-v3/m430-identities.json'), 'utf8'), readFileSync(join(control, 'supabase/migrations/430_shared_number_tenant_isolation.sql')));
   const database = {};
+  setPhase('database');
   for (const environment of ['production', 'staging']) {
     const observation = observe(environment, env);
     database[environment] = admitDatabase({ observation, lock, migrations, lockMap: loadLockMap(lock.environments[environment], pathToFileURL(`${control}/`)), m430 });
@@ -183,6 +202,7 @@ export async function prepare({ env = process.env, control, now = Date.now(), fe
   }
 
   // Staging must already serve the exact target (git auto-deploy of main).
+  setPhase('staging');
   const staging = {};
   for (const kind of KINDS) {
     const observed = await observeProject(vercel, 'staging', kind);
@@ -193,6 +213,7 @@ export async function prepare({ env = process.env, control, now = Date.now(), fe
   const holds = await Promise.all(KINDS.map(kind => observeHoldFlags(vercel, kind)));
   if (holds.some(h => !h.hold_flags_absent)) fail('Payout or channel-operation hold flag is set in production');
 
+  setPhase('packet');
   const packet = buildPacket({
     prepare: { run_id: env.GITHUB_RUN_ID, run_attempt: Number(env.GITHUB_RUN_ATTEMPT), gate_sha: env.GITHUB_SHA },
     target: { sha: target, tree: git(control, 'rev-parse', `${target}^{tree}`), ci: { run_id: ci.run_id, run_attempt: ci.run_attempt, jobs } },
@@ -310,8 +331,10 @@ export async function deploy({ env = process.env, control, sources, now = Date.n
   const context = { vercel, env, control, packet, lock, migrations, m430, expected, observe };
   const created = {};
   for (const kind of KINDS) {
+    setPhase(`${kind}: recheck`);
     await recheckProduction(context);
     const config = PROJECTS.production[kind];
+    setPhase(`${kind}: deploying`);
     const output = run('vercel', ['deploy', '--prod', ...(kind === 'admin' ? ['--skip-domain'] : []), '--yes', '--token', env.VERCEL_TOKEN,
       '--meta', `githubCommitSha=${packet.target.sha}`, '--env', `VERCEL_GIT_COMMIT_SHA=${packet.target.sha}`, '--build-env', `VERCEL_GIT_COMMIT_SHA=${packet.target.sha}`],
     { cwd: sources[kind], env: deploymentEnvironment(env, config.project, TEAM, packet.target.sha), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 10 * 1024 * 1024 });
@@ -322,24 +345,30 @@ export async function deploy({ env = process.env, control, sources, now = Date.n
       || deployment.source !== 'cli' || !Number.isSafeInteger(deployment.created_at)
       || [packet.baseline[kind].deployment_sha256, packet.admin_pin.deployment_sha256].includes(hashId(deployment.id))) fail(`Created ${kind} deployment is not a new exact-target production deployment; stop for Owner recovery review`);
     created[kind] = deployment;
+    setPhase(`${kind}: created ${deployment.id} ${deployment.ready_state}`);
     if (kind === 'merchant') {
       // Merchant assigns its domains itself (autoAssignCustomDomains).
       await waitForServing(vercel, 'merchant', deployment, fetchImpl, pause);
       expected.merchant.serving = hashId(deployment.id); expected.merchantDeployed = true;
+      setPhase('merchant: serving verified');
     } else {
       // `--skip-domain` does not move the admin project's production target
       // (run 41937185420: it stayed on the approved pin). Accept exactly the
       // approved pin or this new candidate; anything else is a change.
       expected.admin.targets = [packet.admin_pin.descriptor_sha256, canonicalDigest(deployment)];
+      setPhase('admin: recheck');
       await recheckProduction(context);
       // One alias assignment. No retry, including on an uncertain outcome.
       const assigned = await fetchImpl(`https://api.vercel.com/v2/deployments/${deployment.id}/aliases?teamId=${TEAM}`, {
         method: 'POST', headers: { Authorization: `Bearer ${env.VERCEL_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ alias: config.alias }) });
       if (!assigned.ok) fail(`Admin alias assignment failed (${assigned.status}); candidate kept for Owner recovery review`);
+      setPhase('admin: alias assigned');
       await waitForServing(vercel, 'admin', deployment, fetchImpl, pause);
       expected.admin.serving = hashId(deployment.id);
+      setPhase('admin: serving verified');
     }
   }
+  setPhase('final recheck');
   await recheckProduction(context);
   return { schema_version: 1, packet_sha256: env.PACKET_SHA256, target_sha: packet.target.sha,
     merchant_deployment_sha256: hashId(created.merchant.id), admin_deployment_sha256: hashId(created.admin.id), completed_at: new Date().toISOString() };
@@ -374,8 +403,9 @@ async function main() {
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch(error => {
-    // Gate errors carry no secrets; anything else is reported generically.
-    console.error(error instanceof GateError ? `Release gate stopped: ${error.message}` : 'Release gate stopped on an unexpected error. No automatic rollback.');
     process.exitCode = 1;
+    // Gate errors carry no secrets. Anything else is reported through the
+    // redacting formatter (docs: "Diagnostics"), which never throws.
+    console.error(error instanceof GateError ? `Release gate stopped: ${error.message}` : reportUnexpected(error, process.env));
   });
 }

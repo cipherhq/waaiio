@@ -1,0 +1,80 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_bucket text DEFAULT NULL::text, p_top_shops integer DEFAULT 0",
+    "body_sha256": "64c26aa17fb263db152368fdf55177b0f642e1de813bfaae340edf1170a9a27d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "2da834009274409fc072ae51c49bc65435eb492af7cfbf0f3139ce3e41f66f6b",
+   "identity": "function:private.admin_platform_money(p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_bucket text, p_top_shops integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_bucket text DEFAULT NULL::text, p_top_shops integer DEFAULT 0",
+    "body_sha256": "cb65dddc63723441f79ba539d82c5ae2e975440265d956831481b1b24d925b99",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "358b74465fbf09099d736f3571c1989483cdbe6a478baea761a3a57e53e1283d",
+   "identity": "function:public.svc_admin_platform_money(p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_bucket text, p_top_shops integer)",
+   "operation": "add"
+  }
+ ],
+ "migration": "592_admin_platform_money.sql",
+ "migration_sha256": "40bdd0f5d7c1234ab6032242dc7b872c60652666cd22ec0e5867e249ea4520af",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

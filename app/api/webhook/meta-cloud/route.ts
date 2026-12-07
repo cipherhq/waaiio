@@ -8,6 +8,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { installCustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
 import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
+import { recordNumberChangeMessage } from '@/lib/channels/number-change-proof';
 import { advanceDeliveryWait } from '@/lib/channels/delivery-wait';
 import { BotService } from '@/lib/bot/bot.service';
 import { BotIntelligenceService } from '@/lib/bot/bot-intelligence';
@@ -201,6 +202,8 @@ export async function POST(request: NextRequest) {
               }>;
             };
             context?: {
+              /** The message a button or list row was tapped in. */
+              id?: string;
               referred_product?: {
                 catalog_id: string;
                 product_retailer_id: string;
@@ -559,6 +562,10 @@ export async function POST(request: NextRequest) {
         log.debug('[META-WEBHOOK] Resolved channel:', resolved ? { channelId: resolved.channel.id, provider: resolved.channel.provider, phoneNumberId: resolved.channel.phone_number_id, hasToken: !!(resolved.channel.meta_access_token || process.env.META_CLOUD_ACCESS_TOKEN) } : 'NULL');
         if (!resolved) {
           log.debug('[META-WEBHOOK] No channel found for phone_number_id:', phoneNumberId);
+          // A number that only waits to be changed to (r5 6.3): its time is noted, nothing else happens.
+          await recordNumberChangeMessage(supabase, {
+            wabaId: entry.id, phoneNumberId, displayPhone: value.metadata?.display_phone_number, messages,
+          });
           continue;
         }
 
@@ -852,7 +859,7 @@ export async function POST(request: NextRequest) {
               }
 
               const standalone = new StandaloneService(supabase);
-              const bot = new BotService(supabase, guardedSender, standalone, intelligenceSvc, sender => createDeadlineGuardedSender(sender, t0));
+              const bot = new BotService(supabase, guardedSender, standalone, intelligenceSvc, sender => createDeadlineGuardedSender(sender, t0), resolved.channel, msg.context?.id);
               if (locationPin) bot.setInboundLocation(locationPin);
               // gateSuspendedCustomer already ran for this message above (#1103)
               bot.markSuspensionGated();

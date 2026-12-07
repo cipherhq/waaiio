@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import { RefundModal } from '@/components/dashboard/RefundModal';
+import { RefundApprovalStatus } from '@/components/dashboard/RefundApprovalStatus';
 import { CustomerLinkActions } from '@/components/dashboard/CustomerLinkActions';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
 import EmptyState from '@/components/dashboard/EmptyState';
@@ -492,6 +493,7 @@ export default function OrdersPage() {
               <p className="mt-1 text-xs text-gray-500">
                 Issue a full or partial refund for this order
               </p>
+              <RefundApprovalStatus businessId={business.id} orderId={selectedOrder.id} refreshKey={refundModalOpen} />
               {refundDisabledReason === 'Fully refunded' ? (
                 <p className="mt-3 w-full rounded-lg border border-green-200 bg-green-50 px-4 py-2 text-center text-sm font-medium text-green-600">
                   Fully refunded

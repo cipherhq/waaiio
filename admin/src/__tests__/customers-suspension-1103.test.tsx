@@ -122,6 +122,47 @@ describe('Customers: totals (#1108)', () => {
   });
 });
 
+describe('Customers: Paid next to Total in history (admin redesign F20)', () => {
+  it('a booking with a deposit shows its Total and what was actually paid', async () => {
+    const base = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/admin/paid-summaries')) {
+        expect(JSON.parse(String(init!.body))).toEqual({ bookingIds: ['bk-1'] });
+        return Response.json({ data: { bookings: { 'bk-1': { net_paid: { NGN: 2000 }, unknown_currency_paid: 0, refunded: {}, has_refunded_payment: false, has_unknown_currency: false, payments: [] } }, reservations: {}, orders: {} } });
+      }
+      return base(url, init);
+    });
+    render(<Customers />);
+    await openAda();
+    expect(await screen.findByText(/Total .*5,000/)).toBeTruthy();
+    expect(await screen.findByText(/2,000/)).toBeTruthy();
+  });
+
+  it('reopening a customer reads the paid amounts again (they may have changed)', async () => {
+    const base = m.fetch.getMockImplementation()!;
+    let paid = 2000;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/admin/paid-summaries')) {
+        return Response.json({ data: { bookings: { 'bk-1': { net_paid: { NGN: paid }, unknown_currency_paid: 0, refunded: {}, has_refunded_payment: false, has_unknown_currency: false, payments: [] } }, reservations: {}, orders: {} } });
+      }
+      return base(url, init);
+    });
+    render(<Customers />);
+    await openAda();
+    expect(await screen.findByText(/2,000/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    paid = 5000;
+    await openAda();
+    await waitFor(() => expect(screen.getByText(/Paid/).textContent).toMatch(/5,000/));
+  });
+
+  it("a failed paid read says Couldn't load, not 0", async () => {
+    render(<Customers />);
+    await openAda();
+    expect(await screen.findByText("Couldn't load")).toBeTruthy();
+  });
+});
+
 describe('Customers: platform-wide suspension (#1103)', () => {
   it('admin suspends with a reason through step-up; the page then shows the suspension', async () => {
     render(<Customers />);

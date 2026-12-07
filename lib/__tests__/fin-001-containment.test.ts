@@ -199,7 +199,6 @@ describe('FIN-001: Payout kill switch (auto-payout cron)', () => {
       }),
     }));
     vi.doMock('@/lib/email/client', () => ({ sendEmail: vi.fn() }));
-    vi.doMock('@/lib/email/templates', () => ({ payoutFailedEmail: vi.fn() }));
     vi.doMock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
     vi.doMock('@/lib/logger', () => ({ logger: mockLogger() }));
     vi.doMock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue(undefined) }));
@@ -515,14 +514,21 @@ describe('FIN-001: Admin query column restrictions', () => {
   }));
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: vi.fn().mockReturnValue({
-        from: vi.fn().mockImplementation(() => {
+        from: vi.fn().mockImplementation((fromTable: string) => {
           supabaseFromCalled = true;
           return {
             select: vi.fn().mockImplementation((selectStr: string) => {
-              capturedSelectArg = selectStr;
-              const result = { data: tableData, error: null, count: null };
+              // The Giving rule's own reads (donations block, Owner 2026-12-06) find
+              // no Giving shops, services or crowdfunding here; they are not the
+              // query under test, so they do not overwrite the captured select.
+              const givingScopeRead = (fromTable === 'businesses' && selectStr === 'id')
+                || (fromTable === 'services' && selectStr === 'id')
+                || (fromTable === 'business_capabilities' && selectStr === 'business_id')
+                || (fromTable === 'campaigns' && selectStr === 'business_id');
+              if (!givingScopeRead) capturedSelectArg = selectStr;
+              const result = { data: givingScopeRead ? [] : tableData, error: null, count: null };
               const chainable: Record<string, unknown> = {};
-              const methods = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'in', 'is', 'order', 'limit'];
+              const methods = ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'in', 'is', 'order', 'limit', 'or', 'range'];
               for (const m of methods) chainable[m] = vi.fn().mockReturnValue(chainable);
               chainable.then = (resolve: (r: typeof result) => void) => resolve(result);
               return chainable;

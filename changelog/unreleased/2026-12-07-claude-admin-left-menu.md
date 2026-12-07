@@ -1,0 +1,30 @@
+## 2026-12-07 — Admin: one left side menu with 8 groups (replaces the icon rail and tabs)
+
+- **Decisions:**
+  - Owner, 2026-12-07: the menu is Option A, one left side menu with 8 groups that open and close. Every admin page stays reachable at its current address, role visibility stays the same, quick search stays, and the tab row goes.
+  - Owner answers, 2026-12-07:
+    - Q7 B: after signing in, the admin lands on the page they were opening, otherwise the Dashboard (unchanged).
+    - Q8 A: the group of the current page opens, and the other groups stay as they were last left on this computer.
+  - Coordinator GO for PR-1, 2026-12-07. Requirements are in the private admin dashboard/menu requirements r5 (§3.1, §3.2, §3.5).
+- **What changed:**
+  - **`admin/src/lib/navMap.ts`:**
+    - the Dashboard link is pinned at the top;
+    - there are 8 groups in the Owner's order: Shops, People, Sales & bookings, Money, Messages & bot, Marketing, Resellers, Safety & system;
+    - all 62 pages are mapped. The four old "Home" pages moved: Alerts to Safety & system, Reports to People, Engagement to Messages & bot. The reseller pages form the new Resellers group.
+    - Paths and permission keys are unchanged.
+  - **`admin/src/components/AdminSidebar.tsx`:**
+    - the icon rail is replaced by a left side menu;
+    - each group heading is a button (`aria-expanded`/`aria-controls`) that shows its page links underneath;
+    - the current page is marked (`aria-current`), and its group opens;
+    - open and closed groups are kept in `localStorage` (`admin-menu-groups`);
+    - the small-screen dialog shows the same menu.
+  - **`admin/src/components/AdminLayout.tsx`:** the tab row is removed. The top bar (quick search, dark mode, Sign out) and the environment bar are unchanged.
+  - **`admin/src/components/AreaTabs.tsx`:** deleted.
+  - **Tests:**
+    - `nav-frame.test.tsx` (rewritten) checks that the map matches routes.tsx and the permission keys, that each role sees exactly its pages (admin 62, operations 23, support 14, finance 12, Dashboard included), group open/close and memory, the pinned Dashboard, links and sub-paths, and the small-screen dialog.
+    - `nav-layout.test.tsx` checks the rendered layout with no tab row.
+    - `landing.test.tsx` (new) checks the landing page after sign-in.
+- **Not changed:** routes, `ADMIN_PERMISSIONS`, page guards, server routes, quick search, the sign-in landing rule, and every page's content. "Reports" keeps its name until the rename PR.
+- **What could break:**
+  - Staff who knew the rail's area names now find "Home" pages in other groups. Alerts is under Safety & system, Reports under People, and Engagement under Messages & bot.
+  - If browser storage is blocked, groups still open and close but are not remembered.

@@ -10,7 +10,9 @@ import { markWaitlistConverted } from '@/lib/waitlist/auto-notify';
 import type { FinalizationResult } from './authority';
 import { resolveTrialStatus } from '@/lib/trial-status';
 import { supersedeUnusedTransfers } from './stale-transfers';
+import { computeResellerCommission } from '@/shared/reseller-money';
 import { isPaystackProviderSplit } from './provider-split';
+import { derivePaymentRouting } from '@/lib/payments/payment-routing';
 
 interface PaymentRecord {
   id: string;
@@ -46,21 +48,9 @@ export async function processSuccessfulPayment(
   const criticalErrors: string[] = [];
 
   // Derive payment routing for is_direct_transfer on platform_fees rows.
-  // V1 payments: from fee_basis. Legacy: from payment metadata.
-  let paymentRouting: 'platform' | 'byo' | 'connect' | undefined;
-  if (payment.fee_basis) {
-    const routing = (payment.fee_basis as { payment_routing?: string }).payment_routing;
-    if (routing === 'byo' || routing === 'connect' || routing === 'platform') {
-      paymentRouting = routing;
-    }
-  }
-  if (!paymentRouting && payment.metadata) {
-    const meta = payment.metadata as Record<string, unknown>;
-    const origin = meta.payment_origin as string | undefined;
-    if (origin === 'byo' || origin === 'connect') paymentRouting = origin;
-    else if (meta.byo === true) paymentRouting = 'byo';
-    else if (meta.connect === true) paymentRouting = 'connect';
-  }
+  // V1 payments: from fee_basis. Legacy: from payment metadata (shared helper,
+  // also used by the admin payment panel's route label).
+  const paymentRouting = derivePaymentRouting(payment);
 
   // Paystack already paid the merchant's share: the gross must never enter the payout pool.
   const providerSplit = isPaystackProviderSplit(payment);
@@ -580,6 +570,17 @@ export async function confirmBookingPayment(
 }
 
 /**
+ * A fee insert error counts as "already recorded" only when this same payment
+ * already has its fee row: a unique violation on the payment-level key (M310).
+ * Bookings, orders and stays can take several payments (deposit, then balance),
+ * so any other error, including any other unique violation, is a real failure.
+ * PostgREST reports the constraint name only in the message.
+ */
+function isSamePaymentFeeReplay(err: { code?: string; message?: string }): boolean {
+  return err.code === '23505' && (err.message ?? '').includes('idx_platform_fees_payment_unique');
+}
+
+/**
  * Record platform fee for a transaction.
  * Looks up business tier, checks payout_mode, calculates fee, inserts record.
  * Skips for direct_split businesses (gateway already collected the fee).
@@ -734,7 +735,7 @@ export async function recordPlatformFee(
         .eq('id', resellerId)
         .maybeSingle();
       if (reseller && reseller.status === 'active' && reseller.commission_percentage > 0) {
-        resellerCommission = Math.round(feeTotal * (Number(reseller.commission_percentage) / 100) * 100) / 100;
+        resellerCommission = computeResellerCommission(feeTotal, reseller.commission_percentage);
       } else {
         resellerId = null;
       }
@@ -761,8 +762,7 @@ export async function recordPlatformFee(
       is_direct_transfer: v1IsDirectTransfer,
     });
     if (feeErr) {
-      const isDuplicate = feeErr.message?.includes('duplicate') || feeErr.message?.includes('unique');
-      if (!isDuplicate) {
+      if (!isSamePaymentFeeReplay(feeErr)) {
         Sentry.captureException(new Error(`V1 platform fee insert error: ${feeErr.message}`));
         throw new Error(`V1 platform fee insert failed: ${feeErr.message}`);
       }
@@ -801,7 +801,8 @@ export async function recordPlatformFee(
       .maybeSingle();
 
     if (reseller && reseller.status === 'active' && reseller.commission_percentage > 0) {
-      resellerCommission = Math.round(feeTotal * (Number(reseller.commission_percentage) / 100));
+      // Cent-rounded and capped at the fee (#1108 follow-up; Owner 2026-11-18)
+      resellerCommission = computeResellerCommission(feeTotal, reseller.commission_percentage);
     } else {
       // Don't assign commission to suspended resellers
       resellerId = null;
@@ -830,7 +831,7 @@ export async function recordPlatformFee(
     is_direct_transfer: legacyIsDirectTransfer,
   });
   if (feeErr) {
-    const isDuplicate = feeErr.message?.includes('duplicate') || feeErr.message?.includes('unique');
+    const isDuplicate = isSamePaymentFeeReplay(feeErr);
     logger.withContext({ op: 'platform-fee.insert', ...(typeof feeErr?.code === 'string' && isSafeIdentifier(feeErr.code) ? { errorCode: feeErr.code } : {}) }).error('[PLATFORM-FEE] Insert error (possible duplicate)');
     if (!isDuplicate) {
       Sentry.captureException(new Error(`Platform fee insert error: ${feeErr.message}`), {
@@ -982,5 +983,29 @@ export async function processCampaignDonation(
       extra: { campaignId, paymentId, result },
     });
     throw new Error(`Campaign donation not applied: ${result.reason || 'semantic_failure'}`);
+  }
+
+  // Owner 2026-12-06: the same donor's bank transfer offered beside this online
+  // checkout closes once the online payment succeeds. A transfer with a receipt
+  // stays open so the shop sees the double payment, as for bookings ("Same as
+  // bookings"). Best effort: if this write fails, confirm_nonorder_transfer_atomic
+  // (M589) still refuses the linked transfer on the same rules.
+  try {
+    const { data: paid } = await supabase.from('payments')
+      .select('gateway_reference, business_id').eq('id', paymentId).maybeSingle();
+    const { data: donation } = await supabase.from('campaign_donations')
+      .select('donor_phone').eq('payment_id', paymentId).maybeSingle();
+    if (paid?.gateway_reference && paid.business_id && donation?.donor_phone) {
+      const { error: closeError } = await supabase.from('pending_transfers')
+        .update({ status: 'cancelled', rejected_reason: 'paid_online', updated_at: new Date().toISOString() })
+        .eq('business_id', paid.business_id).eq('campaign_id', campaignId).eq('status', 'pending')
+        .eq('metadata->>online_payment_reference', paid.gateway_reference)
+        .eq('customer_phone', donation.donor_phone)
+        .eq('proof_protected', false)
+        .is('proof_submitted_at', null).is('proof_image_url', null).is('proof_text', null);
+      if (closeError) logger.warn('[CAMPAIGN-DONATION] Linked bank transfer not closed; confirm still refuses it', { campaignId, paymentId });
+    }
+  } catch (closeErr) {
+    logger.warn('[CAMPAIGN-DONATION] Linked bank transfer close threw; confirm still refuses it', { campaignId, paymentId, ...safeLogErrorContext(closeErr) });
   }
 }

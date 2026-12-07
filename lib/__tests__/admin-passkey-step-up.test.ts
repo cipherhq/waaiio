@@ -32,6 +32,8 @@ const { state } = vi.hoisted(() => {
     fixtures: {} as Record<string, { single?: unknown; list?: unknown[] }>,
     log: [] as Array<{ table: string; op: string }>,
     rpcCalls: [] as string[],
+    figureReads: [] as Array<Record<string, unknown> | undefined>,
+    figures: null as Record<string, unknown> | null,
     audits: [] as Array<Record<string, unknown>>,
     deletedFactors: [] as string[],
     refunds: 0,
@@ -124,11 +126,19 @@ function makeChain(table: string) {
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     from: (t: string) => makeChain(t),
-    rpc: (name: string) => {
+    rpc: (name: string, args?: Record<string, unknown>) => {
       if (name === 'admin_session_mfa_state') {
         const res = Promise.resolve(state.sessionReadError
           ? { data: null, error: { message: 'read failed' } }
           : { data: state.session, error: null });
+        return Object.assign(res, { maybeSingle: () => res, single: () => res });
+      }
+      if (name === 'svc_payout_figures') {
+        // Read-only one-sum figures (refund fix PR 4): the approve route reads
+        // them before step-up. A read moves no money, so it is kept apart from
+        // rpcCalls, which records every other (writing) RPC.
+        state.figureReads.push(args);
+        const res = Promise.resolve({ data: state.figures, error: null });
         return Object.assign(res, { maybeSingle: () => res, single: () => res });
       }
       state.rpcCalls.push(name);
@@ -206,7 +216,6 @@ const MONEY_OUT_CALLS: Array<{ name: string; action: string; call: (stepUpId?: s
     fixtures: () => {
       state.fixtures.business_payouts = { single: PENDING_PAYOUT, list: [] };
       state.fixtures.payout_accounts = { single: { id: 'pa1', business_id: 'b1', is_active: true, verified_at: '2024-01-01', gateway: 'paystack', bank_code: '058', account_number: '0123456789', account_name: 'Biz' } };
-      state.fixtures.platform_fees = { list: [{ transaction_amount: 1000, fee_total: 50, gateway_fee: 10, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }] };
     },
     call: id => approveRoute.POST(req({ transfer_method: 'paystack_transfer', stepUpId: id }), ctx('p1')),
   },
@@ -215,7 +224,6 @@ const MONEY_OUT_CALLS: Array<{ name: string; action: string; call: (stepUpId?: s
     fixtures: () => {
       state.fixtures.business_payouts = { single: PENDING_PAYOUT, list: [] };
       state.fixtures.payout_accounts = { single: { id: 'pa1', business_id: 'b1', is_active: true, verified_at: '2024-01-01', gateway: 'paystack' } };
-      state.fixtures.platform_fees = { list: [{ transaction_amount: 1000, fee_total: 50, gateway_fee: 10, waived: false, is_direct_transfer: false, payments: { currency: 'NGN' } }] };
     },
     call: id => approveRoute.POST(req({ transfer_method: 'manual_bank', reference: 'REF', stepUpId: id }), ctx('p1')),
   },
@@ -223,11 +231,6 @@ const MONEY_OUT_CALLS: Array<{ name: string; action: string; call: (stepUpId?: s
     name: 'confirm settlement paid', action: 'payout_confirm_settlement',
     fixtures: () => { state.fixtures.business_payouts = { single: APPROVED_PAYOUT }; },
     call: id => confirmRoute.POST(req({ transfer_reference: 'BANK-REF-1', attestation: true, stepUpId: id }), ctx('p1')),
-  },
-  {
-    name: 'force-settle', action: 'payout_force_settle',
-    fixtures: () => { state.fixtures.business_payouts = { single: APPROVED_PAYOUT }; },
-    call: id => forceRoute.POST(req({ transfer_reference: 'BANK-REF-1', reason: 'bank confirmed', attestation: true, stepUpId: id }), ctx('p1')),
   },
   {
     name: 'refund', action: 'refund',
@@ -262,6 +265,9 @@ beforeEach(() => {
   state.fixtures = { businesses: { single: { verification_level: 'verified', country_code: 'NG', name: 'Biz', owner_id: 'u1' } } };
   state.log = [];
   state.rpcCalls = [];
+  state.figureReads = [];
+  // The shop is owed more than the payout without it, so approval reaches step-up.
+  state.figures = { owed_now: 950, owed_now_without_payout: 950, debt_view: 0, sales: 1000, platform_fees: 50, gateway_fees: 0 };
   state.audits = [];
   state.deletedFactors = [];
   state.refunds = 0;
@@ -300,6 +306,46 @@ describe('money moving out still needs step-up for a trusted, fresh passkey sess
       expect(state.refunds).toBe(0);
     });
   }
+
+  it('payout approve reads the one-sum figures for this payout before demanding step-up', async () => {
+    MONEY_OUT_CALLS[1].fixtures?.();
+    const res = await MONEY_OUT_CALLS[1].call(undefined);
+    expect(res.status).toBe(403);
+    expect(state.figureReads).toEqual([{ p_business_id: 'b1', p_currency: 'NGN', p_payout_id: 'p1' }]);
+  });
+
+  it('payout approve over what the shop is owed now → 409 before step-up, nothing moves', async () => {
+    MONEY_OUT_CALLS[1].fixtures?.();
+    state.figures = { ...state.figures, owed_now_without_payout: 50 };
+    const res = await MONEY_OUT_CALLS[1].call(undefined);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('over_owed_now');
+    expect(moneyWrites()).toEqual([]);
+    expect(state.rpcCalls).toEqual([]);
+  });
+
+  // force-settle was retired in refund fix PR 4: it no longer moves money, so
+  // it cannot be reached without step-up because it does nothing at all.
+  it('force-settle (retired): 410 route_retired, no step-up consumed, nothing read or moved', async () => {
+    state.fixtures.business_payouts = { single: APPROVED_PAYOUT };
+    state.stepUps.push({ id: 'su-v', admin_user_id: 'admin-1', session_id: 'sess-1', action_type: 'payout_force_settle', target_id: 'p1', params_hash: 'h', factor_id: null, challenge_id: null, verified_at: new Date().toISOString(), consumed_at: null, expires_at: '2999-01-01T00:00:00Z', created_at: new Date().toISOString() });
+    const res = await forceRoute.POST(req({ transfer_reference: 'BANK-REF-1', reason: 'bank confirmed', attestation: true, stepUpId: 'su-v' }));
+    expect(res.status).toBe(410);
+    expect((await res.json()).code).toBe('route_retired');
+    expect(stepUpUpdates()).toBe(0);
+    expect(state.stepUps[0].consumed_at).toBeNull();
+    expect(state.log).toEqual([]);
+    expect(state.rpcCalls).toEqual([]);
+    expect(state.figureReads).toEqual([]);
+  });
+
+  it('force-settle (retired): a non-admin is refused with 403', async () => {
+    state.admin = null;
+    const res = await forceRoute.POST(req({ stepUpId: 'su-x' }));
+    expect(res.status).toBe(403);
+    expect(state.log).toEqual([]);
+    expect(state.rpcCalls).toEqual([]);
+  });
 });
 
 describe('financial actions that move no money skip step-up only for a trusted, fresh passkey session', () => {

@@ -41,21 +41,12 @@ export function encryptToken(plaintext: string): string {
  * Also accepts plaintext (for backwards compatibility with unencrypted tokens)
  */
 export function decryptToken(stored: string): string {
-  // Check if it's encrypted (contains two colons separating hex values)
-  if (!stored.includes(':') || stored.split(':').length !== 3) {
+  if (!isEncryptedToken(stored)) {
     return stored; // Plaintext — return as-is
   }
 
   try {
-    const key = getKey();
-    const [ivHex, authTagHex, ciphertext] = stored.split(':');
-    const iv = Buffer.from(ivHex, 'hex');
-    const authTag = Buffer.from(authTagHex, 'hex');
-    const decipher = createDecipheriv(ALGORITHM, key, iv);
-    decipher.setAuthTag(authTag);
-    let decrypted = decipher.update(ciphertext, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    return decrypted;
+    return decryptStoredToken(stored);
   } catch (err) {
     // In production, decryption failure is a real error — don't silently return ciphertext
     if (process.env.NODE_ENV === 'production') {
@@ -64,4 +55,17 @@ export function decryptToken(stored: string): string {
     // In development, assume it's plaintext (migration period)
     return stored;
   }
+}
+
+/** Stored form is iv:authTag:ciphertext. */
+export function isEncryptedToken(stored: string): boolean {
+  return stored.split(':').length === 3;
+}
+
+/** Strict, in every environment: throws unless the value is encrypted and decrypts. */
+export function decryptStoredToken(stored: string): string {
+  const [ivHex, authTagHex, ciphertext] = stored.split(':');
+  const decipher = createDecipheriv(ALGORITHM, getKey(), Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
+  return decipher.update(ciphertext, 'hex', 'utf8') + decipher.final('utf8');
 }

@@ -1,0 +1,96 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "identity": "policy:public.refund_requests.refund_requests_admin_all",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "public"
+    ],
+    "using": "is_admin()",
+    "with_check": null
+   },
+   "after_sha256": "9a38ef0c854b3d23aa6e4649184d28e2809d7e52e5b52510128d6b4a6311856f",
+   "identity": "policy:public.refund_requests.refund_requests_admin_select",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "d53c63d426de8a8e730db30ffdfa3e7d4132fabff0a05efc69199cf445c7b6b1",
+   "identity": "table:public.refund_requests",
+   "operation": "modify"
+  }
+ ],
+ "migration": "590_refund_requests_read_only_sessions.sql",
+ "migration_sha256": "47394a1f67050bbf840db37c4b6655d3f04a63fbada45f6374e71e3a8428310b",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

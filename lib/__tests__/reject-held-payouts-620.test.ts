@@ -26,8 +26,8 @@ interface RejectTestConfig {
   /** Payout status returned by the initial read */
   payoutStatus?: string;
   payoutCurrency?: string | null;
-  /** RPC result (array of rows) */
-  rpcResult?: unknown[] | null;
+  /** RPC result (svc_reject_payout_choice's jsonb; [] stands for an empty answer) */
+  rpcResult?: unknown;
   /** RPC error */
   rpcError?: { message: string } | null;
   /** Whether consumeStepUp should throw */
@@ -41,7 +41,7 @@ function setupMocks(config: RejectTestConfig = {}) {
   const {
     payoutStatus = 'held',
     payoutCurrency = 'NGN',
-    rpcResult = [{ rejected_id: 'p1', adjustments_released: 0 }],
+    rpcResult = { rejected_id: 'p1', adjustments_released: 0, withheld: false },
     rpcError = null,
     stepUpFails = false,
   } = config;
@@ -137,7 +137,7 @@ describe('#620 — Reject route: executable tests', () => {
     const { POST } = await import('@/app/api/admin/payouts/[id]/reject/route');
     const res = await POST(makePostRequest('/api/admin/payouts/p1/reject', { reason: 'Fixture', stepUpId: 'step1' }), { params: Promise.resolve({ id: 'p1' }) });
     expect(res.status).toBe(200);
-    expect((await import('@/lib/email/templates')).payoutRejectedEmail).toHaveBeenCalledWith('Test Biz', payoutCurrency ? expect.stringMatching(/^USD\s/) : expect.stringContaining('currency unclassified'), 'Fixture');
+    expect((await import('@/lib/email/templates')).payoutRejectedEmail).toHaveBeenCalledWith('Test Biz', payoutCurrency ? expect.stringMatching(/^USD\s/) : expect.stringContaining('currency unclassified'), 'Fixture', false); // not withheld: W11 (refund fix PR 6a)
   });
 
   it('(a) held → rejected: calls RPC and returns success', async () => {
@@ -152,7 +152,9 @@ describe('#620 — Reject route: executable tests', () => {
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
     expect(rpcCalls).toHaveLength(1);
-    expect(rpcCalls[0].name).toBe('reject_payout_and_release_adjustments');
+    // Refund fix PR 5: the M573 reject with a choice; no choice sent = pay later.
+    expect(rpcCalls[0].name).toBe('svc_reject_payout_choice');
+    expect(rpcCalls[0].params.p_withhold).toBe(false);
     expect(rpcCalls[0].params.p_payout_id).toBe('p1');
     expect(rpcCalls[0].params.p_reason).toBe('Suspicious activity');
   });
@@ -233,7 +235,7 @@ describe('#620 — Reject route: executable tests', () => {
   it('(g) linked adjustments are released: audit logs count', async () => {
     setupMocks({
       payoutStatus: 'held',
-      rpcResult: [{ rejected_id: 'p1', adjustments_released: 3 }],
+      rpcResult: { rejected_id: 'p1', adjustments_released: 3, withheld: false },
     });
     const { POST } = await import('@/app/api/admin/payouts/[id]/reject/route');
     const req = makePostRequest('/api/admin/payouts/p1/reject', {

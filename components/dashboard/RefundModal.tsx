@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { loadTaxRefundLines, refundLineSelection, zeroValueReturnSelection, type RefundLineChoice } from '@/lib/tax/refund-ui';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { refundPreviewSentences, type RefundPreview } from '@/lib/payments/refund-preview-words';
 
 interface RefundModalProps {
   open: boolean;
@@ -30,7 +31,9 @@ export function RefundModal({
   countryCode,
   onSuccess,
 }: RefundModalProps) {
-  const maxRefund = paymentAmount - existingRefundAmount;
+  // F54: the remaining amount in whole minor units (never a float difference), so the
+  // default and "Full Refund" send exactly what is left.
+  const maxRefund = (Math.round(paymentAmount * 100) - Math.round(existingRefundAmount * 100)) / 100;
   const [amount, setAmount] = useState(String(maxRefund));
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);
@@ -41,6 +44,8 @@ export function RefundModal({
     | { type: 'provider_pending' }
     | { type: 'provider_ambiguous' }
     | { type: 'provider_success_unfinalized' }
+    | { type: 'awaiting_approval' }
+    | { type: 'declined' }
     | { type: 'failed'; message: string }
     | null
   >(null);
@@ -52,10 +57,12 @@ export function RefundModal({
   const [zeroReturn,setZeroReturn]=useState(false);
   const [lineAmounts,setLineAmounts]=useState<Record<string,string>>({});
   const requestRef=useRef<{key:string;id:string}|null>(null);
+  // The fee sentences before Confirm (refund fix PR 6b: W1, W2, W3, N2), from the preview route.
+  const [preview, setPreview] = useState<RefundPreview | null>(null);
   useEffect(()=>{
     if(!open) return;
     let active=true;setTaxLoading(true);setTaxReadError('');setPartialTax(false);setZeroReturn(false);setLineAmounts({});requestRef.current=null;
-    setAmount(String(paymentAmount-existingRefundAmount));setResultState(null);
+    setAmount(String(maxRefund));setResultState(null);
     // Keep the SDK's recursive generic query types at this read-only boundary,
     // matching the admin adapter; the helper validates the returned display data.
     const refundReadClient = createClient() as unknown as Parameters<typeof loadTaxRefundLines>[0];
@@ -63,7 +70,31 @@ export function RefundModal({
       .catch(()=>{if(active)setTaxReadError('Refund details could not be loaded. Close and try again.');})
       .finally(()=>{if(active)setTaxLoading(false);});
     return ()=>{active=false;};
-  },[open,paymentId,businessId,paymentAmount,existingRefundAmount]);
+  },[open,paymentId,businessId,paymentAmount,existingRefundAmount,maxRefund]);
+
+  // What would be refunded now (the same figure handleSubmit sends), or null when nothing can be previewed.
+  let previewAmount: number | null = null;
+  if (open && !resultState && !taxLoading && !taxReadError && !zeroReturn) {
+    if (taxLines && !partialTax) previewAmount = maxRefund;
+    else if (taxLines) { try { previewAmount = refundLineSelection(taxLines, lineAmounts).amount; } catch { previewAmount = null; } }
+    else previewAmount = parseFloat(amount);
+    if (previewAmount !== null && !(previewAmount > 0 && previewAmount <= maxRefund)) previewAmount = null;
+  }
+  useEffect(() => {
+    setPreview(null);
+    if (previewAmount === null) return;
+    // Wait for typing to settle; an answer for an older amount is dropped.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      const q = new URLSearchParams({ paymentId, businessId, amount: String(previewAmount) });
+      fetch(`/api/payments/refund/preview?${q}`, { signal: ctrl.signal })
+        .then(res => (res.ok ? res.json() : null))
+        .then((data: RefundPreview | null) => { if (!ctrl.signal.aborted) setPreview(data); })
+        .catch(() => { /* no sentence rather than a guess */ });
+    }, 300);
+    return () => { clearTimeout(timer); ctrl.abort(); };
+  }, [paymentId, businessId, previewAmount]);
+  const previewSentences = refundPreviewSentences(preview, (x) => formatCurrency(x, countryCode));
 
   if (!open) return null;
 
@@ -106,6 +137,13 @@ export function RefundModal({
 
       const data = await res.json();
 
+      // Waiting for Waaiio's approval (refund fix PR 5): the request worked but
+      // nothing was sent yet, so it is not shown as a finished refund.
+      if (res.ok && data.state === 'awaiting_approval') {
+        setResultState({ type: 'awaiting_approval' });
+        onSuccess();
+        return;
+      }
       if (res.ok && data.success) {
         setResultState({ type: 'success' });
         onSuccess();
@@ -122,6 +160,8 @@ export function RefundModal({
         setResultState({ type: 'provider_ambiguous' });
       } else if (state === 'provider_success_unfinalized') {
         setResultState({ type: 'provider_success_unfinalized' });
+      } else if (state === 'declined') {
+        setResultState({ type: 'declined' });
       } else {
         setResultState({ type: 'failed', message: data.error || 'Refund failed' });
       }
@@ -162,6 +202,13 @@ export function RefundModal({
               <span className="font-medium text-gray-900">{formatCurrency(maxRefund, countryCode)}</span>
             </div>
           </div>
+
+          {/* W1, W2, W3, N2 (approved words), for the amount above; nothing for a sale Waaiio does not hold */}
+          {!resultState && previewSentences.length > 0 && (
+            <div data-testid="refund-preview" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">
+              {previewSentences.map((t) => <p key={t}>{t}</p>)}
+            </div>
+          )}
 
           {/* Direct split warning */}
           {isDirectSplit && (
@@ -263,6 +310,19 @@ export function RefundModal({
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
               <p className="font-medium">Provider confirmed refund</p>
               <p className="mt-0.5 text-amber-700">The provider confirmed the refund but local finalization is incomplete. It will be retried automatically.</p>
+            </div>
+          )}
+          {resultState?.type === 'awaiting_approval' && (
+            <div data-testid="refund-awaiting-approval" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+              {/* N22 and N12 (approved words) */}
+              <p className="font-medium">Waiting for approval</p>
+              <p className="mt-0.5 text-amber-700">This refund needs Waaiio&apos;s approval because it is more than your balance. We will tell you when it is done.</p>
+            </div>
+          )}
+          {resultState?.type === 'declined' && (
+            <div data-testid="refund-declined" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {/* N30 (approved words) */}
+              <p className="font-medium">Not approved</p>
             </div>
           )}
           {resultState?.type === 'failed' && (

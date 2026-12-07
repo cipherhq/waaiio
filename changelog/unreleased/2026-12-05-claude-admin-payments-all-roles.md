@@ -1,0 +1,61 @@
+## 2026-12-05 — Payments for every staff role, read-only (admin redesign step 6, PR-5a, F28)
+
+- **Decisions (2026-12-04/05):**
+  - Owner Q1: "Name+email+phone; finance no phone (Recommended)".
+  - Coordinator Q2: split step 6. This is 5a; the F22–F26 panel content is 5b.
+  - Coordinator: "Issue Refund" is hidden for non-admins, not only refused by the server.
+  - The refund-request decisions moved to the server first (#1270, M588).
+- **What changed:**
+  - **Access.** Support and operations can now open Payments; finance could already open it, but saw an empty page because the browser's table reads are admin-only. All three now load through a new read-only route, `GET /api/admin/payments`.
+  - **What staff see, every role:**
+    - the list: reference, shop, amount, currency, gateway, status, method, date, refunded amount;
+    - for one payment: its customer from the linked profile, booking or stay (name, email and phone; finance never gets a phone).
+  - **Admin only:** the raw Metadata block and every money control (Issue Refund, Approve & Refund, Reject, and the approval queue's Approve/Decline). These now render only for full admins; the server still refuses everyone else.
+  - **Refund queues** (customer requests and refunds waiting for Waaiio's approval):
+    - admin and finance only; finance views and cannot decide;
+    - finance never gets the customer's phone;
+    - support and operations don't see them;
+    - the payout figures call stays admin and finance only.
+  - **Customer details on every role's panel.** The old Customer ID, Email and Name rows read columns `payments` does not have, so they were always blank. They are replaced by the linked customer, and the always-blank Updated and Failure Reason rows are removed.
+  - **Quick search** opens the Payments group to support, operations and finance. Finance matches by provider reference or by customer name or email, never by phone or booking reference (O1).
+- **Server:**
+  - Roles: admin, support, finance, operations (aal2).
+  - Fixed field lists in `lib/admin-staff-read-fields.ts`. Never metadata, fee_basis, tax_allocation or the account id.
+  - The list returns the newest 999 with `truncated`.
+  - `?id=` returns one payment with its customer.
+  - `?queue=waiting` (admin and finance) returns refunds waiting for approval.
+  - Never calls payout figures, never writes; generic errors.
+- **Admin data path unchanged:** admin keeps its browser reads, because the refund checks depend on them.
+- **Not changed:**
+  - Every money route and its `'admin'` gate.
+  - The refund flow.
+  - Both custody routes.
+  - RLS and migrations.
+- **Files:**
+  - Server: `app/api/admin/payments/route.ts` (new), `lib/admin-staff-read-fields.ts`, `lib/admin-search.ts`, `app/api/admin/search/route.ts`.
+  - Admin app: `admin/src/lib/permissions.ts`, `admin/src/pages/Payments.tsx`, `admin/src/components/RefundApprovalQueue.tsx` (route-backed view-only mode).
+  - CI: `.github/workflows/ci.yml` (the field-list check goes from 12 to 20).
+- **Tests:**
+  - `lib/__tests__/admin-payments-route.test.ts` (33):
+    - role matrix: 4 roles allowed; non-staff, aal1 and no session refused;
+    - the queue refused for support and operations;
+    - no metadata, fee_basis, tax_allocation or account id for any role;
+    - fixed columns, no figures, no writes;
+    - the customer per role (finance: no phone);
+    - queues for admin and finance (finance: no phone);
+    - 400, 404 and 503 cases, and paging.
+  - `admin/src/__tests__/payments-all-roles-f28.test.tsx` (7), rendered per role:
+    - support and operations: rows through the route, no table reads, no queues, no figures call, the customer with phone, and no Issue Refund, Metadata or money buttons;
+    - finance: queues view-only, the customer without phone;
+    - admin unchanged.
+  - Search: support and operations get payments; finance gets payments only, by provider reference, name or email, and no phone filter is ever read.
+  - Field-list DB check: 8 new lists.
+  - Updated tests:
+    - `nav-frame`: Money now shows for support;
+    - `payments-financial-read-truth-762`: the panel's customer lookup is stubbed; finance gets no decision buttons.
+- **Could break:** the admin app needs the main app's `/api/admin/payments`. Until both are deployed, non-admin roles see "Payment data unavailable".
+
+**Follow-up commit (same PR):**
+- `admin/src/components/QuickSearch.tsx`: finance no longer gets "See all in Payments". Finance finds payments by customer name or email, which the Payments list doesn't carry, so the hand-over would have hidden the matches. Each result still opens directly.
+- `admin/src/__tests__/admin-permissions-truthful-422.test.tsx`: support can now open Payments; the "support cannot" example moves to Payouts.
+- Could break: nothing for admin, support or operations; their See-all links are unchanged.

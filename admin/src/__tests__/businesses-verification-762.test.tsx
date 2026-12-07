@@ -44,7 +44,7 @@ vi.mock('@/lib/supabase', () => {
       eq: (column: string, value: unknown) => { query.filters.push([column, value]); return chain; },
       in: (column: string, values: unknown[]) => { query.filters.push([column, values]); if (column === 'status') statuses = values; return chain; },
       is: (column: string, value: unknown) => { query.filters.push([column, value]); if (column === 'refunded_at') unrefunded = true; return chain; },
-      gt: () => chain, order: () => chain, limit: () => chain,
+      gt: () => chain, order: () => chain, limit: () => chain, range: () => chain,
       maybeSingle: async () => { const value = await result(); return { ...value, data: value.data?.[0] || null }; },
       then: (resolve: (value: Result) => unknown, reject?: (reason: unknown) => unknown) => result().then(resolve, reject),
     };

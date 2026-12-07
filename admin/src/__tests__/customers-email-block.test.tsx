@@ -12,6 +12,8 @@ const USER = '11111111-1111-4111-8111-111111111111';
 type Block = { email: string; phone: string | null; reason: string; blocked_at: string };
 const m = vi.hoisted(() => ({
   role: 'admin', fetch: vi.fn(),
+  /** Rows the browser client returns per table for a customer's history (default none). */
+  history: {} as Record<string, unknown[]>,
   suspensions: [] as Array<{ phone: string; reason: string; suspended_at: string }>,
   emailBlocks: [] as Block[],
   candidates: [] as Array<{ email: string; source: string; last_seen: string | null; blocked: boolean }>,
@@ -23,10 +25,10 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/supabase', () => {
-  const chain = () => {
+  const chain = (table?: string) => {
     const q: Record<string, unknown> = {};
-    for (const k of ['select', 'order', 'in', 'eq']) q[k] = () => q;
-    q.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(r);
+    for (const k of ['select', 'order', 'in', 'eq', 'is', 'limit']) q[k] = () => q;
+    q.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: (table && m.history[table]) || [], error: null }).then(r);
     return q;
   };
   return {
@@ -53,6 +55,7 @@ const customersPayload = () => ({
 });
 
 beforeEach(() => {
+  m.history = {};
   m.role = 'admin'; m.suspensions = []; m.emailBlocks = []; m.candidatesStatus = 200; m.saveStatus = 200;
   m.holdPhone = null; m.release = null;
   m.candidates = [
@@ -112,6 +115,41 @@ async function openCustomer(name: string) {
 }
 const esc = (email: string) => new RegExp(`^${email.replace(/[.+]/g, '\\$&')}`);
 const box = (email: string) => screen.getByRole('checkbox', { name: esc(email) }) as HTMLInputElement;
+
+describe('Block dialog over the customer side panel (F13/S8 keyboard)', () => {
+  it('Tab from the panel moves into the confirmation, and Esc does not close the customer panel underneath', async () => {
+    render(<Customers />);
+    await openCustomer('Ada');
+    const panel = screen.getByRole('dialog', { name: 'Ada' });
+    const suspend = screen.getByRole('button', { name: 'Suspend from all bots' });
+    suspend.focus();
+    fireEvent.click(suspend);
+    await screen.findByText('Also block these emails');
+    // Focus is still on the Suspend button inside the panel; Tab must reach the confirmation.
+    expect(panel.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(panel.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement?.closest('.fixed.inset-0')).toBeTruthy();
+    // Esc is left to the confirmation: the customer panel stays open.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Ada' })).toBeInTheDocument();
+  });
+});
+
+describe('Customer history tags use the words for each kind of record (F12)', () => {
+  it('a booking and a payment in the history each get their own plain words (not payment words for the booking)', async () => {
+    m.history = {
+      bookings: [{ id: 'bk-1', business_id: 'biz-a', service_id: null, status: 'pending', total_amount: 5000, deposit_amount: 0, reference_code: 'WA-BK-1', date: '2026-11-12', created_at: '2026-11-10T10:00:00Z' }],
+      payments: [{ id: 'pay-1', business_id: 'biz-a', amount: 10, currency: 'NGN', status: 'success', gateway_reference: 'ref', created_at: '2026-11-10T10:00:00Z' }],
+    };
+    render(<Customers />);
+    await openCustomer('Ada');
+    const panel = await screen.findByRole('dialog', { name: 'Ada' });
+    expect(await within(panel).findByText('Waiting to confirm')).toBeTruthy();   // the booking, not "Waiting for payment"
+    expect(within(panel).getAllByText('Paid').some(e => e.className.includes('rounded-full'))).toBe(true);   // the payment's tag
+    expect(within(panel).queryByText('Waiting for payment')).toBeNull();
+  });
+});
 
 describe('Block dialog: candidate emails (F1, F2, F3)', () => {
   it('lists the number and every candidate email unticked, with the Owner labels; blocked ones cannot be ticked', async () => {

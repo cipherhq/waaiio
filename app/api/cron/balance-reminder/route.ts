@@ -6,6 +6,7 @@ import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { verifyCronAuth } from '@/lib/cron-auth';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { initializePayment } from '@/lib/bot/flows/shared/payment';
+import { getEntityBalance } from '@/lib/payments/entity-balance';
 import { logger } from '@/lib/logger';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
@@ -42,9 +43,10 @@ export async function GET(request: NextRequest) {
       .eq('deposit_status', 'paid');
 
     for (const r of reservations || []) {
-      const total = Number(r.total_amount || 0);
-      const deposit = Number(r.deposit_amount || 0);
-      const balance = total - deposit;
+      // M587: same balance rule as Request balance (#381): the stay's total less
+      // what was actually paid, so the link is never for more than is still owed.
+      const owed = await getEntityBalance(supabase, { reservationId: r.id, totalAmount: Number(r.total_amount || 0) });
+      const balance = owed?.balanceDue ?? 0;
       if (balance <= 0 || !r.guest_phone) continue;
       // #1103: no payment reminder to a suspended customer (fails closed).
       if (await blocksReminder(supabase, r.guest_phone)) continue;
@@ -89,6 +91,8 @@ export async function GET(request: NextRequest) {
                 countryCode: cc,
                 gatewayOverride: biz?.payment_gateway || null,
                 businessId: r.business_id,
+                // M587: a stay accepts a later payment only from a Waaiio balance link.
+                balanceRequest: true,
               });
               if (result) payLink = result.url;
             }

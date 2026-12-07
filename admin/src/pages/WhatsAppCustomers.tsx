@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSearchOpen, useSeeAllText } from '@/hooks/useSearchOpen';
+import { matchesPhone } from '@/components/ListSearchInput';
+import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { supabase, adminDb } from '@/lib/supabase';
 import { Pagination } from '@/components/Pagination';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { SidePanel } from '@/components/SidePanel';
+import { plainStatus } from '@/lib/plainStatus';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { useAdminSession } from '@/components/AdminLayout';
 import { useStepUp } from '@/hooks/useStepUp';
 import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
+import { usePaidSummaries } from '@/hooks/usePaidSummaries';
+import { PaidCell, viewFor } from '@/components/PaidAmounts';
 import { maskPhone } from '@/lib/formatters';
 import { SummaryCard } from '@/components/SummaryCard';
+import { API_ROW_CAP, ofLoadedRows } from '@/lib/loadedRows';
 import { fmtDate, fmtDateTime, fmtRelative, fmtCurrency } from '@/lib/formatters';
 import { Users, UserCheck, CreditCard, Building2, Search, Ban } from 'lucide-react';
 
@@ -39,7 +47,7 @@ interface Transaction {
   service_name: string | null;
   status: string;
   amount: number;
-  currency: string;
+  currency: string | null;
   date: string;
   reference: string | null;
 }
@@ -99,7 +107,8 @@ const emailKey = (value: string) => value.trim().toLowerCase();
 const emailCount = (n: number) => `${n} email${n === 1 ? '' : 's'}`;
 
 const COUNTRY_TO_CURRENCY: Record<string, string> = { US: 'USD', CA: 'CAD', GB: 'GBP', NG: 'NGN', GH: 'GHS', IN: 'INR' };
-const currencyFor = (country: string | null | undefined) => COUNTRY_TO_CURRENCY[country || 'NG'] || 'NGN';
+// Never guessed: an unknown country gives no currency, shown as "currency unavailable" (F18).
+const currencyFor = (country: string | null | undefined): string | null => (country && COUNTRY_TO_CURRENCY[country]) || null;
 
 export default function Customers() {
   const adminSession = useAdminSession();
@@ -109,13 +118,19 @@ export default function Customers() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
+  // F11: the bookings or payments behind this list reached the API's row cap.
+  const [rowsCapped, setRowsCapped] = useState(false);
   const [businessFilter, setBusinessFilter] = useState('all');
   const [page, setPage] = useState(1);
+  useSeeAllText('customers', text => { setSearch(text); setPage(1); });
   const perPage = 20;
 
   // Detail state
   const [selected, setSelected] = useState<Customer | null>(null);
+  const [searchMiss, setSearchMiss] = useState(false);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  // Counts finished history loads, so paid amounts are read again with each one.
+  const [txLoads, setTxLoads] = useState(0);
   const [loadingTx, setLoadingTx] = useState(false);
   const [txError, setTxError] = useState('');
 
@@ -178,6 +193,7 @@ export default function Customers() {
 
       const bookings = apiData.bookings || [];
       const payments = apiData.payments || [];
+      setRowsCapped(bookings.length >= API_ROW_CAP || payments.length >= API_ROW_CAP);
       const bizData = apiData.businesses || [];
       const profileData = apiData.profiles || [];
 
@@ -364,7 +380,7 @@ export default function Customers() {
             business_name: bizMap.get(b.business_id)?.name || 'Unknown',
             service_name: (b.service_id && serviceMap.get(b.service_id)) || null,
             status: b.status,
-            amount: b.total_amount || b.deposit_amount || 0,
+            amount: b.total_amount || 0,
             currency: currencyFor(bizMap.get(b.business_id)?.country_code),
             date: b.date || b.created_at,
             reference: b.reference_code || null,
@@ -405,12 +421,19 @@ export default function Customers() {
         setTxError(err instanceof Error ? err.message : 'Unable to load transactions');
       } finally {
         setTransactions(txs);
+        setTxLoads(n => n + 1);
         setLoadingTx(false);
       }
     }
 
     loadTransactions();
   }, [selected]);
+
+  // F20: Paid next to Total for this customer's bookings and orders (read-only server route).
+  const paidState = usePaidSummaries({
+    bookings: transactions.filter(t => t.type === 'booking').map(t => t.id),
+    orders: transactions.filter(t => t.type === 'order').map(t => t.id),
+  }, txLoads);
 
   /** Blocked emails that belong to this customer: linked to their number, or their own email. */
   function blockedEmailsFor(phone: string | null, email: string | null): EmailBlock[] {
@@ -566,7 +589,9 @@ export default function Customers() {
       if (
         !c.name.toLowerCase().includes(q) &&
         !c.email.toLowerCase().includes(q) &&
-        !c.phone.includes(q)
+        !c.phone.includes(q) &&
+        // A number typed in another form (+234… vs 080…), as quick search matches it.
+        !matchesPhone(q, c.phone)
       ) return false;
     }
     if (businessFilter !== 'all') {
@@ -633,6 +658,13 @@ export default function Customers() {
       ? (tickedCount > 0 ? `Unblock number and ${emailCount(tickedCount)}` : 'Unblock number')
       : `Unblock ${emailCount(tickedCount)}`);
 
+  // Quick search (F10): open the picked customer (same key as this page) once the list is loaded.
+  useSearchOpen('customers', !loading, open => {
+    const found = customers.find(c => c.id === open.id);
+    setSearchMiss(!found);
+    if (found) setSelected(found);
+  });
+
   if (loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -645,6 +677,7 @@ export default function Customers() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">Customers</h1>
       <p className="mt-1 text-sm text-gray-500">End customers who booked, ordered, or made payments</p>
+      {searchMiss && <SearchMissNotice what="customer" onClose={() => setSearchMiss(false)} />}
 
       {loadError && (
         <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -659,10 +692,10 @@ export default function Customers() {
 
       {/* Stats */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Total Customers" value={totalCustomers} icon={Users} color="blue" />
-        <SummaryCard label="With Bookings" value={withBookings} icon={UserCheck} color="green" />
-        <SummaryCard label="Successful Payments" value={revenueDisplay} icon={CreditCard} color="purple" />
-        <SummaryCard label="Businesses" value={uniqueBiz} icon={Building2} color="yellow" />
+        <SummaryCard label={ofLoadedRows('Total Customers', rowsCapped)} value={totalCustomers} icon={Users} color="blue" />
+        <SummaryCard label={ofLoadedRows('With Bookings', rowsCapped)} value={withBookings} icon={UserCheck} color="green" />
+        <SummaryCard label={ofLoadedRows('Successful Payments', rowsCapped)} value={revenueDisplay} icon={CreditCard} color="purple" />
+        <SummaryCard label={ofLoadedRows('Businesses', rowsCapped)} value={uniqueBiz} icon={Building2} color="yellow" />
       </div>
 
       {/* Filters */}
@@ -720,7 +753,10 @@ export default function Customers() {
                 <tr
                   key={c.id}
                   onClick={() => setSelected(c)}
-                  className="cursor-pointer transition hover:bg-gray-50"
+                  // F13/S8: rows open from the keyboard too; focus comes back here on close.
+                  tabIndex={0}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(c); } }}
+                  className="cursor-pointer transition hover:bg-gray-50 focus:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
                     {c.name}
@@ -835,11 +871,10 @@ export default function Customers() {
       )}
 
       {/* Detail Modal */}
-      <DetailModal
+      <SidePanel
         open={!!selected}
         onClose={() => setSelected(null)}
         title={selected ? selected.name : ''}
-        wide
       >
         {selected && (
           <div className="space-y-4 text-sm">
@@ -980,9 +1015,13 @@ export default function Customers() {
                       </div>
                       <div className="ml-3 text-right shrink-0">
                         <p className="font-medium text-gray-900">
-                          {tx.amount > 0 ? fmtCurrency(tx.amount, tx.currency) : '—'}
+                          {tx.type === 'payment' ? '' : 'Total '}{tx.amount > 0 ? (tx.currency ? fmtCurrency(tx.amount, tx.currency) : `${tx.amount.toLocaleString()} (currency unavailable)`) : '—'}
                         </p>
-                        <StatusBadge status={tx.status} />
+                        {tx.type !== 'payment' && (() => {
+                          const st = paidState(tx.type === 'booking' ? 'bookings' : 'orders', tx.id);
+                          return <p className="text-xs text-gray-600">Paid <PaidCell state={st} view={viewFor(st, tx.amount, tx.currency, tx.status)} /></p>;
+                        })()}
+                        <StatusBadge status={tx.status} label={plainStatus(tx.type === 'booking' ? 'booking' : tx.type === 'order' ? 'order' : 'payment', tx.status)} />
                       </div>
                     </div>
                   ))}
@@ -991,7 +1030,7 @@ export default function Customers() {
             </div>
           </div>
         )}
-      </DetailModal>
+      </SidePanel>
 
       {/* Block / unblock confirmation (#1103, emails #1166) */}
       <DetailModal

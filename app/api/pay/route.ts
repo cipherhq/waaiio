@@ -4,6 +4,8 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { paymentIdFromRef } from '@/lib/payments/pay-link-code';
+import { payLinkStatesOn, resolvePayLink } from '@/lib/payments/pay-link-state';
+import { payLinkStatePage } from '@/lib/payments/pay-link-state-page';
 
 /**
  * GET /api/pay?ref=<code>
@@ -12,6 +14,8 @@ import { paymentIdFromRef } from '@/lib/payments/pay-link-code';
  * 36-character id also open. Looks up the payment by its id,
  * finds the gateway checkout URL, and redirects the customer.
  * Used to shorten long Stripe/Paystack checkout URLs in WhatsApp messages.
+ * While the pay_link_states setting is on, a link that is paid, closed or timed out says so here
+ * instead of opening.
  *
  * All redirects use explicit HTTP 302 (Found) for maximum browser/webview
  * compatibility, especially WhatsApp in-app browser and Nigerian mobile networks.
@@ -30,16 +34,23 @@ export async function GET(request: NextRequest) {
   let payment: { gateway: string; metadata: unknown } | null = null;
   const paymentId = paymentIdFromRef(ref);
   if (paymentId) {
-    const { data, error } = await createServiceClient()
-      .from('payments')
-      .select('gateway, metadata')
-      .eq('id', paymentId)
-      .eq('status', 'pending')
-      .maybeSingle();
-    if (error) {
-      logger.withContext({ op: 'pay-link.lookup', ...safeLogErrorContext(error) }).error('[PAY-LINK] Payment lookup failed');
+    const supabase = createServiceClient();
+    if (await payLinkStatesOn(supabase)) {
+      const result = await resolvePayLink(supabase, paymentId);
+      if (result.kind === 'closed') return payLinkStatePage(result);
+      if (result.kind === 'open') payment = result.payment;
     } else {
-      payment = data;
+      const { data, error } = await supabase
+        .from('payments')
+        .select('gateway, metadata')
+        .eq('id', paymentId)
+        .eq('status', 'pending')
+        .maybeSingle();
+      if (error) {
+        logger.withContext({ op: 'pay-link.lookup', ...safeLogErrorContext(error) }).error('[PAY-LINK] Payment lookup failed');
+      } else {
+        payment = data;
+      }
     }
   }
 

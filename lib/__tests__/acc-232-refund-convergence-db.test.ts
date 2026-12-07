@@ -55,6 +55,21 @@ const BOOKING = randomUUID();
 const PAYMENT = randomUUID();
 const SERVICE = randomUUID();
 
+// M570: a finalized refund of Waaiio-held money owns an append-only settlement
+// line (payout_adjustments.refund_id), so it can no longer be deleted to reset
+// the shared payment. Finalization tests each use their own booking and payment.
+function freshSale(): { booking: string; payment: string } {
+  const booking = randomUUID(), payment = randomUUID();
+  runSQL(`
+    INSERT INTO public.bookings (id, reference_code, business_id, user_id, service_id, flow_type, guest_name, guest_phone, date, time, party_size, channel, status, total_amount, created_at)
+    VALUES ('${booking}', 'RF-' || left('${booking}',8), '${BIZ}', '${CUSTOMER}', '${SERVICE}', 'payment', 'RefCust', '+2340000232', CURRENT_DATE, '10:00', 1, 'whatsapp', 'confirmed', 10000, now());
+    INSERT INTO public.payments (id, booking_id, user_id, business_id, amount, currency, gateway_reference, status, paid_at, created_at)
+    VALUES ('${payment}', '${booking}', '${CUSTOMER}', '${BIZ}', 10000, 'NGN', 'refund-${payment}', 'success', now(), now());
+    INSERT INTO public.platform_fees (business_id, booking_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, tier)
+    VALUES ('${BIZ}', '${booking}', '${payment}', false, 10000, 2.5, 0, 250, 'growth');`);
+  return { booking, payment };
+}
+
 describe('#232 Refund convergence PostgreSQL', () => {
   beforeAll(() => {
     // Keep immutable financial provenance until the disposable database is dropped.
@@ -224,11 +239,8 @@ describe('#232 Refund convergence PostgreSQL', () => {
 
   it('finalize_refund_execution finalizes provider_success_unfinalized', () => {
     const REF = 'c2320000-0000-0000-0000-000000000120';
-    try {
-      // Reset payment to clean state for this test
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
-
+    const { payment: PAYMENT } = freshSale();
+    {
       runSQL(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at, gateway_refund_reference) VALUES ('${REF}', '${PAYMENT}', '${BIZ}', 5000, 'provider_success_unfinalized', 'paystack', 'partial', '${OWNER}', now(), 'gw-ref-123');`);
 
       const result = runSQL(`SELECT finalize_refund_execution('${REF}');`);
@@ -249,10 +261,6 @@ describe('#232 Refund convergence PostgreSQL', () => {
       // Payment aggregate NOT doubled
       const refAmt2 = runSQL(`SELECT refund_amount FROM public.payments WHERE id = '${PAYMENT}';`);
       expect(parseFloat(refAmt2)).toBe(5000);
-    } finally {
-      runSQL(`DELETE FROM public.refunds WHERE id = '${REF}';`);
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
     }
   });
 
@@ -274,11 +282,10 @@ describe('#232 Refund convergence PostgreSQL', () => {
     const REF_P1 = 'c2320000-0000-0000-0000-000000000130';
     const REF_P2 = 'c2320000-0000-0000-0000-000000000131';
     const REF_FULL = 'c2320000-0000-0000-0000-000000000132';
-    try {
+    const a = freshSale(), b = freshSale();
+    {
       // === Path A: two 50% partial refunds ===
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
-
+      let PAYMENT = a.payment, BOOKING = a.booking;
       runSQL(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at, gateway_refund_reference) VALUES ('${REF_P1}', '${PAYMENT}', '${BIZ}', 5000, 'provider_success_unfinalized', 'paystack', 'partial', '${OWNER}', now(), 'gw-p1');`);
       runSQL(`SELECT finalize_refund_execution('${REF_P1}');`);
 
@@ -289,10 +296,8 @@ describe('#232 Refund convergence PostgreSQL', () => {
       const feeA = runSQL(`SELECT fee_total, refunded_at IS NOT NULL AS is_refunded FROM public.platform_fees WHERE booking_id = '${BOOKING}';`);
       const payStatusA = runSQL(`SELECT status FROM public.payments WHERE id = '${PAYMENT}';`);
 
-      // === Path B: one direct full refund (reset and redo) ===
-      runSQL(`DELETE FROM public.refunds WHERE id IN ('${REF_P1}', '${REF_P2}');`);
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
+      // === Path B: one direct full refund (a second, identical sale) ===
+      PAYMENT = b.payment; BOOKING = b.booking;
 
       runSQL(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at, gateway_refund_reference) VALUES ('${REF_FULL}', '${PAYMENT}', '${BIZ}', 10000, 'provider_success_unfinalized', 'paystack', 'full', '${OWNER}', now(), 'gw-full');`);
       runSQL(`SELECT finalize_refund_execution('${REF_FULL}');`);
@@ -308,10 +313,11 @@ describe('#232 Refund convergence PostgreSQL', () => {
       expect(feeA).toContain('0');      // fee_total = 0
       expect(feeA).toContain('t');      // refunded_at IS NOT NULL
       expect(payStatusA).toBe('refunded');
-    } finally {
-      runSQL(`DELETE FROM public.refunds WHERE id IN ('${REF_P1}', '${REF_P2}', '${REF_FULL}');`);
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
+      // M570: both paths end the sale at its recorded provider fee (0 here) in lines.
+      const linesA = runSQL(`SELECT sum(amount) FROM public.payout_adjustments WHERE payment_id = '${a.payment}';`);
+      const linesB = runSQL(`SELECT sum(amount) FROM public.payout_adjustments WHERE payment_id = '${b.payment}';`);
+      expect(parseFloat(linesA)).toBe(0);
+      expect(parseFloat(linesB)).toBe(0);
     }
   });
 
@@ -414,7 +420,8 @@ describe('#232 Refund convergence PostgreSQL', () => {
       expect(runSQL(`SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'refund_amount';`)).toBe('1');
 
       // Verify RPCs exist
-      expect(runSQL(`SELECT COUNT(*) FROM pg_proc WHERE proname = 'claim_refund_dispatch';`)).toBe('1');
+      // M573 adds a 3-argument overload (the refund gate); 355 creates the 2-argument claim.
+      expect(runSQL(`SELECT to_regprocedure('public.claim_refund_dispatch(uuid,uuid)') IS NOT NULL;`)).toBe('t');
       expect(runSQL(`SELECT COUNT(*) FROM pg_proc WHERE proname = 'finalize_refund_execution';`)).toBe('1');
       expect(runSQL(`SELECT COUNT(*) FROM pg_proc WHERE proname = 'recover_ambiguous_refund';`)).toBe('1');
 
@@ -478,9 +485,8 @@ describe('#232 Refund convergence PostgreSQL', () => {
 
   it('concurrent finalizers: exactly one financial effect', async () => {
     const REF = 'c2320000-0000-0000-0000-000000000220';
-    try {
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
+    const { payment: PAYMENT } = freshSale();
+    {
       runSQL(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at, gateway_refund_reference) VALUES ('${REF}', '${PAYMENT}', '${BIZ}', 3000, 'provider_success_unfinalized', 'paystack', 'partial', '${OWNER}', now(), 'gw-conc');`);
 
       const { exec } = await import('child_process');
@@ -504,10 +510,6 @@ describe('#232 Refund convergence PostgreSQL', () => {
       // Refund is terminal success
       const status = runSQL(`SELECT status FROM public.refunds WHERE id = '${REF}';`);
       expect(status).toBe('success');
-    } finally {
-      runSQL(`DELETE FROM public.refunds WHERE id = '${REF}';`);
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
     }
   }, 15000);
 
@@ -737,9 +739,8 @@ describe('#232 Refund convergence PostgreSQL', () => {
   it('two 25% partial refunds leave correct fee (not compounded)', () => {
     const REF_Q1 = 'c2320000-0000-0000-0000-000000000240';
     const REF_Q2 = 'c2320000-0000-0000-0000-000000000241';
-    try {
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
+    const { payment: PAYMENT, booking: BOOKING } = freshSale();
+    {
 
       // First 25%: refund 2500 of 10000
       runSQL(`INSERT INTO public.refunds (id, payment_id, business_id, amount, status, gateway, refund_type, initiated_by, dispatched_at, gateway_refund_reference) VALUES ('${REF_Q1}', '${PAYMENT}', '${BIZ}', 2500, 'provider_success_unfinalized', 'paystack', 'partial', '${OWNER}', now(), 'gw-q1');`);
@@ -766,10 +767,6 @@ describe('#232 Refund convergence PostgreSQL', () => {
       // With compounding bug: fee2 would be ~187 * 0.75 = ~140 (wrong)
       // With correct rate: fee2 should be ~125 (correct)
       expect(fee2).toBeLessThan(140); // proves no compounding
-    } finally {
-      runSQL(`DELETE FROM public.refunds WHERE id IN ('${REF_Q1}', '${REF_Q2}');`);
-      runSQL(`UPDATE public.payments SET refund_amount = 0, status = 'success' WHERE id = '${PAYMENT}';`);
-      runSQL(`UPDATE public.platform_fees SET refunded_at = NULL, fee_total = 250 WHERE booking_id = '${BOOKING}';`);
     }
   });
 });

@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
+import { givingBookingIds, seesGiving } from '@/lib/admin-giving-scope';
 
 const cors = adminCorsHeaders(null, 'GET, OPTIONS');
 
@@ -13,12 +14,18 @@ export async function OPTIONS() {
 export async function GET(request: NextRequest) {
   const origin = request.headers.get('origin');
   const headers = adminCorsHeaders(origin, 'GET, OPTIONS');
-  const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'support'] });
+  const admin = await requirePlatformAdmin(request, { requiredRole: ['admin', 'support', 'operations'] });
   if (!admin) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403, headers });
   }
 
   const supabase = createServiceClient();
+  // Owner 2026-12-06 ("Yes, hide only donations"): support and operations get no
+  // donation at any shop (giving bookings, their payments, campaign payments)
+  // and no donor-only account; every other record shows, at Giving-category
+  // shops too. Admin still gets them. Those reads must succeed.
+  const hideGiving = !seesGiving(admin.role);
+  const unavailable = () => NextResponse.json({ error: 'Unable to load customer data' }, { status: 500, headers });
 
   // Fetch all data using service client (bypasses RLS)
   const [bookingsRes, paymentsRes] = await Promise.all([
@@ -28,7 +35,8 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false }),
     supabase
       .from('payments')
-      .select('user_id, business_id, booking_id, amount, currency, status, created_at')
+      // campaign_id is read to leave donations out for roles that do not see Giving; it is never returned.
+      .select('user_id, business_id, booking_id, campaign_id, amount, currency, status, created_at')
       .order('created_at', { ascending: false }),
   ]);
 
@@ -36,17 +44,18 @@ export async function GET(request: NextRequest) {
   if (bookingsRes.error || paymentsRes.error) {
     return NextResponse.json({ error: 'Unable to load customer data' }, { status: 500, headers });
   }
-  const bookings: Array<(typeof bookingsRes.data)[number] & { canonical_phone?: string | null }> = bookingsRes.data || [];
-  const payments = paymentsRes.data || [];
+  let bookings: Array<(typeof bookingsRes.data)[number] & { canonical_phone?: string | null }> = bookingsRes.data || [];
+  let payments = paymentsRes.data || [];
 
   // Resolve business IDs from payments via bookings
   const bookingIdSet = new Set(payments.filter(p => !p.business_id && p.booking_id).map(p => p.booking_id));
   let bookingBizMap = new Map<string, string>();
   if (bookingIdSet.size > 0) {
-    const { data: bkgs } = await supabase
+    const { data: bkgs, error: bkgsError } = await supabase
       .from('bookings')
       .select('id, business_id')
       .in('id', [...bookingIdSet]);
+    if (hideGiving && bkgsError) return unavailable();
     bookingBizMap = new Map((bkgs || []).map(b => [b.id, b.business_id]));
   }
 
@@ -65,6 +74,16 @@ export async function GET(request: NextRequest) {
   const { data: businesses } = allBizIds.size > 0
     ? await supabase.from('businesses').select('id, name, country_code').in('id', [...allBizIds])
     : { data: [] };
+  if (hideGiving) {
+    // Donations: giving bookings (a giving service), their payments, and campaign
+    // payments. A booking that cannot be read counts as giving; a failed read is a 500.
+    let givingBookings: Set<string>;
+    try {
+      givingBookings = await givingBookingIds(supabase, [...bookings.map(b => b.id), ...payments.map(p => p.booking_id)]);
+    } catch { return unavailable(); }
+    bookings = bookings.filter(b => !givingBookings.has(b.id));
+    payments = payments.filter(p => !p.campaign_id && !(p.booking_id && givingBookings.has(p.booking_id)));
+  }
 
   // Collect all user IDs
   const allUserIds = new Set<string>();
@@ -82,7 +101,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     bookings,
-    payments,
+    payments: payments.map(({ campaign_id: _campaign, ...p }) => { void _campaign; return p; }),
     businesses: businesses || [],
     profiles: (profiles || []).map(p => ({ ...p, canonical_phone: canonicalCustomerPhone(p.phone) })),
   }, { headers });

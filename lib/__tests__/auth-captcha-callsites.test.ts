@@ -64,15 +64,30 @@ const CATALOG: Record<string, Entry> = {
     marker: /await recheckPassword\(\{/,
     tests: 'payout-reauth-captcha',
   },
+  'lib/security/verify-password.ts': {
+    how: 'route mode: recheckPassword (helper, no session kept) for the email change and bank-transfer account routes; throwaway check only before route mode',
+    marker: /const rechecked = await recheckPassword\(/,
+    tests: 'account-security-routes, bank-accounts-route, bank-account-password-ui',
+  },
   'app/api/auth/otp/verify/route.ts': {
     how: 'route mode: one-time sign-in, no password (C1 A); temporary password only before route mode',
     marker: /if \(signinRouteReady\(\)\) \{[\s\S]*oneTimeSignIn\(/,
     tests: 'otp-verify-captcha',
   },
+  'components/dashboard/BankChangeConfirmModal.tsx': {
+    how: 'route mode: the bank-account WhatsApp-code request and the password alternative each send a pass',
+    marker: /routeMode \? passes\.take\(\) : \[\]/,
+    tests: 'bank-account-password-ui',
+  },
   'app/dashboard/claim-credit/page.tsx': {
-    how: 'route mode: code request sends a pass',
-    marker: /codeCheck\.take\(\)/,
-    tests: 'signin-other-pages-ui',
+    how: 'route mode: code request sends a pass; the current-password check sends its own pass',
+    marker: /codeCheck\.take\(\)[\s\S]*passwordCheck\.take\(\)/,
+    tests: 'signin-other-pages-ui, claim-credit-ui',
+  },
+  'app/api/trial-credit/claim/route.ts': {
+    how: 'route mode: recheckPassword for the current password; throwaway check only before route mode',
+    marker: /await recheckPassword\(\{/,
+    tests: 'trial-credit-claim',
   },
   'app/dashboard/settings/tabs/AccountTab.tsx': {
     how: 'route mode: code request and current-password change send a pass',

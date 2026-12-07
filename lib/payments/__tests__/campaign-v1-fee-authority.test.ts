@@ -403,9 +403,9 @@ describe('platform_fees payment_id uniqueness contract', () => {
       join(process.cwd(), 'lib/payments/process-success.ts'),
       'utf-8',
     );
-    // V1 path (line ~714): checks isDuplicate before throwing
-    expect(source).toContain("feeErr.message?.includes('duplicate') || feeErr.message?.includes('unique')");
-    // V1 path does not throw on duplicate
-    expect(source).toContain('if (!isDuplicate)');
+    // V1 path: only a repeat of this payment's fee row (23505 on the payment key) is
+    // idempotent success; any other error throws (M586).
+    expect(source).toContain("err.code === '23505' && (err.message ?? '').includes('idx_platform_fees_payment_unique')");
+    expect(source).toContain('if (!isSamePaymentFeeReplay(feeErr))');
   });
 });

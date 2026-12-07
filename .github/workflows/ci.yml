@@ -81,8 +81,10 @@ jobs:
           test -f scripts/__tests__/release-v3-classify.test.ts
           test -f scripts/__tests__/release-v3-admission.test.ts
           test -f scripts/__tests__/release-v3-gate.test.ts
+          test -f scripts/__tests__/release-v3-partial.test.ts
+          test -f scripts/__tests__/release-v3-diagnostics.test.ts
           test -f scripts/__tests__/release-v3-oracle-accounting.test.ts
-          npm run test -- --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts
+          npm run test -- --exclude lib/__tests__/seating-holds-542.pg.test.ts --exclude lib/__tests__/native-form-lifecycle-591.pg.test.ts --exclude lib/__tests__/customer-message-guards-536.pg.test.ts --exclude lib/__tests__/admin-passkey-step-up-538.pg.test.ts --exclude lib/__tests__/admin-passkey-acl-539.pg.test.ts --exclude lib/__tests__/party-multi-question-tags-537.pg.test.ts --exclude lib/__tests__/party-rsvp-flow-540.pg.test.ts --exclude lib/__tests__/custom-flow-541.pg.test.ts --exclude lib/__tests__/custom-flow-guided-543.pg.test.ts --exclude lib/__tests__/custom-flow-answers-546.pg.test.ts --exclude lib/__tests__/customer-suspensions-547.pg.test.ts --exclude lib/__tests__/admin-whatsapp-broadcasts-548.pg.test.ts --exclude lib/__tests__/subscription-admin-action-553.pg.test.ts --exclude lib/__tests__/stay-confirmation-code-552.pg.test.ts --exclude lib/__tests__/product-day-availability-555.pg.test.ts --exclude lib/__tests__/weekly-menu-upload-556.pg.test.ts --exclude lib/__tests__/table-packages-557.pg.test.ts --exclude lib/__tests__/service-role-writes-558.pg.test.ts --exclude lib/__tests__/customer-email-blocks-559.pg.test.ts --exclude lib/__tests__/admin-step-up-signin-actions-560.pg.test.ts --exclude lib/__tests__/business-phone-changed-at-561.pg.test.ts --exclude lib/__tests__/fee-round-to-cent-550-db.test.ts --exclude lib/__tests__/sms-billing-551-db.test.ts --exclude lib/__tests__/merchant-alerts-562-db.test.ts --exclude lib/__tests__/merchant-alerts-563-db.test.ts --exclude lib/__tests__/own-number-payer-564-db.test.ts --exclude lib/__tests__/own-number-objects-565-db.test.ts --exclude lib/__tests__/own-number-step-up-568-db.test.ts --exclude lib/__tests__/recurring-record-writes-566.pg.test.ts --exclude lib/__tests__/recurring-record-writes-566-db.test.ts --exclude lib/__tests__/own-number-notice-email-db.test.ts --exclude lib/__tests__/admin-access-tightening-549.pg.test.ts --exclude lib/__tests__/saved-card-shared-routing.pg.test.ts --exclude lib/tax/__tests__/purchase-lifecycle.pg.test.ts --exclude lib/tax/__tests__/precision-db.test.ts --exclude lib/tax/__tests__/finance-authority-db.test.ts --exclude lib/tax/__tests__/invoice-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation-authority.pg.test.ts --exclude lib/tax/__tests__/sql-calculation.pg.test.ts --exclude lib/__tests__/channel-number-continuity.pg.test.ts --exclude lib/__tests__/legacy-accounting-hold.pg.test.ts --exclude lib/__tests__/recurring-payment-provenance.pg.test.ts --exclude lib/__tests__/accounting-migration-installation.pg.test.ts --exclude lib/__tests__/recurring-cancellation-503.pg.test.ts --exclude lib/__tests__/party-slug-foundation-504.pg.test.ts --exclude lib/__tests__/full-release-additive-506.pg.test.ts --exclude lib/__tests__/subscription-owner-downgrade.pg.test.ts --exclude lib/__tests__/first-shared-assignment-507.pg.test.ts --exclude lib/__tests__/business-control-columns-508.pg.test.ts --exclude lib/__tests__/table-keyword-whole-word-509.pg.test.ts --exclude lib/__tests__/table-overnight-510.pg.test.ts --exclude lib/__tests__/party-seating-by-tag-514.pg.test.ts --exclude lib/__tests__/profile-consent-preferences-515.pg.test.ts --exclude lib/__tests__/seating-resource-gallery-516.pg.test.ts --exclude lib/__tests__/form-sends-517.pg.test.ts --exclude lib/__tests__/payout-covered-range-521.pg.test.ts --exclude lib/__tests__/property-stay-no-overlap-522.pg.test.ts --exclude lib/__tests__/public-views-security-invoker-523.pg.test.ts --exclude lib/__tests__/resellers-own-record-read-only-524.pg.test.ts --exclude lib/__tests__/feature-trial-clock-525.pg.test.ts --exclude lib/__tests__/booking-intakes-526.pg.test.ts --exclude lib/__tests__/shared-channel-has-no-owner-527.pg.test.ts --exclude lib/__tests__/scheduling-price-authority-604.pg.test.ts --exclude lib/__tests__/party-tables-grants-519.pg.test.ts --exclude lib/__tests__/api-key-dml-lockdown-520.pg.test.ts --exclude lib/__tests__/business-upload-paths-878.pg.test.ts --exclude scripts/__tests__/release-v3-observer.pg.test.ts --exclude scripts/__tests__/release-v3-catalog-scope.pg.test.ts --exclude lib/__tests__/own-number-connect-routes-db.test.ts --exclude lib/__tests__/followup-superseded-prompt-db.test.ts --exclude lib/__tests__/shared-conversation-after-connect-567-db.test.ts --exclude lib/__tests__/own-number-shared-bot-db.test.ts --exclude lib/__tests__/own-number-health-db.test.ts --exclude lib/__tests__/saved-card-prompt-routing-db.test.ts --exclude lib/__tests__/refund-settlement.pg.test.ts --exclude lib/__tests__/refund-migration-guard.pg.test.ts --exclude lib/__tests__/refund-fix-catalog.pg.test.ts --exclude lib/__tests__/refund-fix-cases.pg.test.ts --exclude lib/__tests__/reseller-payout-cents-575-db.test.ts --exclude lib/__tests__/number-change-proof-569-db.test.ts --exclude lib/__tests__/payout-figures.pg.test.ts --exclude lib/__tests__/payout-lock-order.pg.test.ts --exclude lib/__tests__/payout-create-settle.pg.test.ts --exclude lib/__tests__/outside-refunds.pg.test.ts --exclude lib/__tests__/refund-approval.pg.test.ts --exclude lib/__tests__/step-up-hash-parity.pg.test.ts --exclude lib/__tests__/withheld-payout.pg.test.ts --exclude lib/__tests__/write-off.pg.test.ts --exclude lib/__tests__/payout-one-sum.pg.test.ts --exclude lib/__tests__/refund-approval-routes.pg.test.ts --exclude lib/__tests__/refund-fix-emails.pg.test.ts --exclude lib/__tests__/fee-only-allowance-equivalence.pg.test.ts --exclude lib/__tests__/refund-hourly-check.pg.test.ts --exclude lib/__tests__/money-table-grants-585.pg.test.ts --exclude lib/__tests__/platform-fees-per-payment-586.pg.test.ts --exclude lib/__tests__/refund-request-decide-588.pg.test.ts --exclude lib/__tests__/campaign-donations-589-db.test.ts --exclude lib/__tests__/refund-requests-read-only-590.pg.test.ts --exclude lib/__tests__/refund-request-follow-591.pg.test.ts --exclude lib/__tests__/admin-platform-money.pg.test.ts --exclude lib/__tests__/admin-platform-money-catalog.pg.test.ts --exclude lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --exclude lib/__tests__/admin-dashboard-owed.pg.test.ts
 
       - name: Build
         env:
@@ -450,6 +452,29 @@ jobs:
             exit 1
           fi
           echo "✅ #1075 messaging charge tests complete — 6 passed, zero skips."
+
+      - name: "Pay-link state tests (real PostgreSQL)"
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_test
+          REQUIRE_PG_TESTS: 'true'
+        run: |
+          test -f lib/__tests__/pay-link-states-db.test.ts
+          set +e
+          OUTPUT=$(npx vitest run lib/__tests__/pay-link-states-db.test.ts --reporter=verbose 2>&1)
+          TEST_EXIT=$?
+          set -e
+          echo "$OUTPUT"
+          if [ $TEST_EXIT -ne 0 ]; then
+            echo "❌ Pay-link state tests exited with code $TEST_EXIT."
+            exit 1
+          fi
+          # Strip ANSI colour codes before matching vitest's summary line.
+          PLAIN=$(printf '%s\n' "$OUTPUT" | sed 's/\x1b\[[0-9;]*m//g')
+          if ! echo "$PLAIN" | grep -qE 'Tests +66 passed \(66\)'; then
+            echo "❌ Expected 66 passed pay-link state tests, none skipped."
+            exit 1
+          fi
+          echo "✅ Pay-link state tests complete — 66 passed, zero skips."
 
       - name: P0 table exposure authorization tests
         env:
@@ -975,6 +1000,8 @@ jobs:
             psql -c "DROP TABLE IF EXISTS _contention_winner_token" 2>/dev/null || true
             psql -c "DELETE FROM business_payouts WHERE id='99999999-9999-9999-9999-999999999999'" 2>/dev/null || true
             psql -c "DELETE FROM payout_accounts WHERE id='99cccccc-cccc-cccc-cccc-cccccccccccc'" 2>/dev/null || true
+            psql -c "ALTER TABLE platform_fees DISABLE TRIGGER guard_accounting_fee_provenance; DELETE FROM platform_fees WHERE business_id='99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'; ALTER TABLE platform_fees ENABLE TRIGGER guard_accounting_fee_provenance;" 2>/dev/null || true
+            psql -c "DELETE FROM payments WHERE business_id='99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'" 2>/dev/null || true
             psql -c "DELETE FROM businesses WHERE id='99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'" 2>/dev/null || true
             psql -c "DELETE FROM profiles WHERE id='99aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'" 2>/dev/null || true
             psql -c "ALTER TABLE auth.users DISABLE TRIGGER ALL; DELETE FROM auth.users WHERE id='99aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'; ALTER TABLE auth.users ENABLE TRIGGER ALL;" 2>/dev/null || true
@@ -992,8 +1019,14 @@ jobs:
           VALUES ('99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Contention Test', 'contention-test', '99aaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '1 Test', 'Lagos', 'VI', '+0000', 'active', 'platform_managed', 'NG', 'basic') ON CONFLICT DO NOTHING;
           INSERT INTO payout_accounts (id, business_id, gateway, bank_name, account_name, bank_code, account_number, is_active, verified_at)
           VALUES ('99cccccc-cccc-cccc-cccc-cccccccccccc', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'paystack', 'Test', 'Test', '058', '0123456789', true, NOW()) ON CONFLICT DO NOTHING;
-          INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status)
-          VALUES ('99999999-9999-9999-9999-999999999999', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '99cccccc-cccc-cccc-cccc-cccccccccccc', '2024-06-01', '2024-06-07', 8000, 400, 80, 7520, 'pending') ON CONFLICT DO NOTHING;
+          -- A Waaiio-held sale behind the payout (M571: claimed only within what the shop is owed).
+          INSERT INTO payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, gateway_fee)
+          VALUES ('99222222-2222-2222-2222-222222222222', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 100000, 'NGN', 'paystack', 'contention-sale', 'success', NOW(), 1600) ON CONFLICT DO NOTHING;
+          INSERT INTO platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier)
+          SELECT '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '99222222-2222-2222-2222-222222222222', false, 100000, 3, 0, 3000, 1600, false, 'free'
+          WHERE NOT EXISTS (SELECT 1 FROM platform_fees WHERE payment_id = '99222222-2222-2222-2222-222222222222');
+          INSERT INTO business_payouts (id, business_id, payout_account_id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, currency)
+          VALUES ('99999999-9999-9999-9999-999999999999', '99bbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '99cccccc-cccc-cccc-cccc-cccccccccccc', '2024-06-01', '2024-06-07', 8000, 400, 80, 7520, 'pending', 'NGN') ON CONFLICT DO NOTHING;
           SETUP
 
           # Create a persistent table to hold Session A's returned token for
@@ -1108,6 +1141,20 @@ jobs:
           if [ $EXIT_CODE -ne 0 ]; then echo "❌ Migration 311 DB tests failed."; exit 1; fi
           if ! echo "$OUTPUT" | grep -q "passed"; then echo "❌ No Migration 311 DB tests passed."; exit 1; fi
           echo "✅ Migration 311 reseller payout integrity DB tests complete — zero skips, zero failures."
+
+      - name: "Migration 575 reseller payout cents tests (real PostgreSQL 15)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: waaiio_test
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/reseller-payout-cents-575-db.test.ts
+          npx vitest run lib/__tests__/reseller-payout-cents-575-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=reseller-payout-cents-575.json
+          node -e "const r=require('./reseller-payout-cents-575.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 6 passed, 0 skipped');process.exit(1)}console.log('M575 reseller payout cents proof: 6 passed, 0 skipped')"
 
       - name: Migration 311 two-session concurrency tests
         if: hashFiles('scripts/test-migration-311-concurrency.sh') != ''
@@ -2813,6 +2860,28 @@ jobs:
             exit 1
           fi
           echo "✅ Migration 550 fee round-to-cent tests complete — zero skips, zero failures."
+
+      - name: "Migration 589 campaign donation tests (dedicated database)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          set -e
+          dropdb --maintenance-db=waaiio_test --if-exists waaiio_m589_test
+          createdb --maintenance-db=waaiio_test waaiio_m589_test
+          cleanup() { dropdb --maintenance-db=waaiio_test --if-exists waaiio_m589_test; }
+          trap cleanup EXIT
+          export TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/waaiio_m589_test
+
+          # Bootstrap + apply all migrations (M589 included) using canonical helper
+          bash scripts/ci-bootstrap-test-db.sh "$TEST_DATABASE_URL"
+
+          test -f lib/__tests__/campaign-donations-589-db.test.ts || exit 1
+          echo "Running Migration 589 campaign donation tests (waaiio_m589_test)..."
+          npx vitest run lib/__tests__/campaign-donations-589-db.test.ts --reporter=verbose --reporter=json --outputFile.json=m589-campaign-donations.json
+          node -e "const r=require('./m589-campaign-donations.json');if(r.numTotalTests!==21||r.numPassedTests!==21||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 21 passed, 0 skipped');process.exit(1)}console.log('M589 campaign donations: 21 passed, 0 skipped')"
 
       - name: "Migration 551 SMS billing tests (dedicated database)"
         env:
@@ -4744,6 +4813,23 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m564_test
           npx vitest run lib/__tests__/own-number-payer-564-db.test.ts --reporter=verbose --reporter=json --outputFile.json=own-number-payer.json
           node -e "const r=require('./own-number-payer.json');if(r.numTotalTests!==60||r.numPassedTests!==60||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 60 passed, 0 skipped');process.exit(1)}console.log('M564 own-number payer proof: 60 passed, 0 skipped')"
+      - name: "Own-number keys, resolver, health and blocked page (full replay, with and without M565, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_own_health_test
+          TEST_DATABASE_URL_NO_M565: postgresql://postgres:postgres@localhost:5432/waaiio_own_health_before_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/own-number-health-db.test.ts
+          test -f lib/__tests__/own-number-keys.test.ts
+          createdb --template=waaiio_release_oracle waaiio_own_health_test
+          createdb --template=waaiio_release_oracle waaiio_own_health_before_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_own_health_before_test -f docs/ops/565-own-number-objects-rollback.sql
+          npx vitest run lib/__tests__/own-number-health-db.test.ts lib/__tests__/own-number-keys.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-health.json
+          node -e "const r=require('./own-number-health.json');if(r.numTotalTests!==279||r.numPassedTests!==279||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 279 passed, 0 skipped');process.exit(1)}console.log('Own-number health proof: 279 passed, 0 skipped')"
       - name: "Migration 565 own-number objects tests (full replay, with and without M430, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -4773,6 +4859,19 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m566_test
           npx vitest run lib/__tests__/recurring-record-writes-566-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=recurring-record-566.json
           node -e "const r=require('./recurring-record-566.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 11 passed, 0 skipped');process.exit(1)}console.log('M566 recurring record access proof: 11 passed, 0 skipped')"
+      - name: "Migration 568 own-number emailed code tests (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m568_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/own-number-step-up-568-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m568_test
+          npx vitest run lib/__tests__/own-number-step-up-568-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-step-up.json
+          node -e "const r=require('./own-number-step-up.json');if(r.numTotalTests!==145||r.numPassedTests!==145||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 145 passed, 0 skipped');process.exit(1)}console.log('M568 own-number emailed code proof: 145 passed, 0 skipped')"
       - name: "Own-number notice email route on a real database (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -4802,6 +4901,424 @@ jobs:
           psql -q -v ON_ERROR_STOP=1 -d waaiio_own_connect_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
           npx vitest run lib/__tests__/own-number-connect-routes-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-connect-routes.json
           node -e "const r=require('./own-number-connect-routes.json');if(r.numTotalTests!==288||r.numPassedTests!==288||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 288 passed, 0 skipped');process.exit(1)}console.log('Own-number connect routes proof: 288 passed, 0 skipped')"
+      - name: "Newer transaction takes over from an unanswered follow-up (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_followup_superseded_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/followup-superseded-prompt-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_followup_superseded_test
+          npx vitest run lib/__tests__/followup-superseded-prompt-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=followup-superseded.json
+          node -e "const r=require('./followup-superseded.json');if(r.numTotalTests!==84||r.numPassedTests!==84||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 84 passed, 0 skipped');process.exit(1)}console.log('Follow-up takeover proof: 84 passed, 0 skipped')"
+      - name: "Migration 567 chats after a connect (full replay, with and without M430, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m567_test
+          TEST_DATABASE_URL_M430: postgresql://postgres:postgres@localhost:5432/waaiio_m567_m430_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/shared-conversation-after-connect-567-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m567_test
+          createdb --template=waaiio_release_oracle waaiio_m567_m430_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_m567_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
+          npx vitest run lib/__tests__/shared-conversation-after-connect-567-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=m567.json
+          node -e "const r=require('./m567.json');if(r.numTotalTests!==104||r.numPassedTests!==104||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 104 passed, 0 skipped');process.exit(1)}console.log('M567 chats after a connect: 104 passed, 0 skipped')"
+      - name: "Admin staff read routes: fixed field lists exist (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_admin_staff_read_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/admin-staff-read-columns-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_admin_staff_read_test
+          npx vitest run lib/__tests__/admin-staff-read-columns-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=admin-staff-read.json
+          node -e "const r=require('./admin-staff-read.json');if(r.numTotalTests!==24||r.numPassedTests!==24||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 24 passed, 0 skipped');process.exit(1)}console.log('Admin staff read field lists: 24 passed, 0 skipped')"
+      - name: "Refund settlement (M570, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_settlement_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-settlement.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_settlement_test
+          npx vitest run lib/__tests__/refund-settlement.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-settlement.json
+          node -e "const r=require('./refund-settlement.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('Refund settlement: 20 passed, 0 skipped')"
+      - name: "Refund fix catalog (M570 to M573, M579, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_catalog_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-fix-catalog.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_catalog_test
+          npx vitest run lib/__tests__/refund-fix-catalog.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-catalog.json
+          node -e "const r=require('./refund-fix-catalog.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Refund fix catalog: 28 passed, 0 skipped')"
+      - name: "Refund migration guard and old app (M570, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_guard_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-migration-guard.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_guard_test
+          npx vitest run lib/__tests__/refund-migration-guard.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-migration-guard.json
+          node -e "const r=require('./refund-migration-guard.json');if(r.numTotalTests!==15||r.numPassedTests!==15||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 15 passed, 0 skipped');process.exit(1)}console.log('Refund migration guard: 15 passed, 0 skipped')"
+      - name: "Refund fix cases (M570, payout outcomes PR 4, real refund and payout routes, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_cases_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-fix-cases.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_cases_test
+          npx vitest run lib/__tests__/refund-fix-cases.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-cases.json
+          node -e "const r=require('./refund-fix-cases.json');if(r.numTotalTests!==145||r.numPassedTests!==145||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 145 passed, 0 skipped');process.exit(1)}console.log('Refund fix cases: 145 passed, 0 skipped')"
+      - name: "Payout figures and stop at sending (M571, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_payout_figures_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/payout-figures.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_payout_figures_test
+          npx vitest run lib/__tests__/payout-figures.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-figures.json
+          node -e "const r=require('./payout-figures.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Payout figures: 28 passed, 0 skipped')"
+      - name: "Payout lock order, two sessions (M571, M572, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_payout_lock_order_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/payout-lock-order.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_payout_lock_order_test
+          npx vitest run lib/__tests__/payout-lock-order.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-lock-order.json
+          node -e "const r=require('./payout-lock-order.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Payout lock order: 23 passed, 0 skipped')"
+      - name: "Payout create, record sent and cancel unsent (M572, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_payout_create_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/payout-create-settle.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_payout_create_test
+          npx vitest run lib/__tests__/payout-create-settle.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-create-settle.json
+          node -e "const r=require('./payout-create-settle.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Payout create and settle: 18 passed, 0 skipped')"
+      - name: "Outside refunds (M572, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_outside_refunds_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/outside-refunds.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_outside_refunds_test
+          npx vitest run lib/__tests__/outside-refunds.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=outside-refunds.json
+          node -e "const r=require('./outside-refunds.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Outside refunds: 12 passed, 0 skipped')"
+      - name: "Refund approval gate (M573, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_approval_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-approval.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_approval_test
+          npx vitest run lib/__tests__/refund-approval.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-approval.json
+          node -e "const r=require('./refund-approval.json');if(r.numTotalTests!==32||r.numPassedTests!==32||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 32 passed, 0 skipped');process.exit(1)}console.log('Refund approval: 32 passed, 0 skipped')"
+      - name: "Step-up hash parity (M573, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_step_up_parity_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/step-up-hash-parity.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_step_up_parity_test
+          npx vitest run lib/__tests__/step-up-hash-parity.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=step-up-hash-parity.json
+          node -e "const r=require('./step-up-hash-parity.json');if(r.numTotalTests!==4||r.numPassedTests!==4||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 4 passed, 0 skipped');process.exit(1)}console.log('Step-up hash parity: 4 passed, 0 skipped')"
+      - name: "Withheld payouts (M573, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_withheld_payout_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/withheld-payout.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_withheld_payout_test
+          npx vitest run lib/__tests__/withheld-payout.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=withheld-payout.json
+          node -e "const r=require('./withheld-payout.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 6 passed, 0 skipped');process.exit(1)}console.log('Withheld payouts: 6 passed, 0 skipped')"
+      - name: "Debt write-offs (M573, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_write_off_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/write-off.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_write_off_test
+          npx vitest run lib/__tests__/write-off.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=write-off.json
+          node -e "const r=require('./write-off.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 12 passed, 0 skipped');process.exit(1)}console.log('Debt write-offs: 12 passed, 0 skipped')"
+      - name: "One sum for payouts (refund fix PR 4, M579, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_payout_one_sum_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/payout-one-sum.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_payout_one_sum_test
+          npx vitest run lib/__tests__/payout-one-sum.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-one-sum.json
+          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 40 passed, 0 skipped')"
+      - name: "Refund approval routes (refund fix PR 5a, real routes, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_approval_routes_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-approval-routes.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_approval_routes_test
+          npx vitest run lib/__tests__/refund-approval-routes.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-approval-routes.json
+          node -e "const r=require('./refund-approval-routes.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 10 passed, 0 skipped');process.exit(1)}console.log('Refund approval routes: 10 passed, 0 skipped')"
+      - name: "Refund emails and preview (refund fix PR 6a, M580, real routes, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_emails_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-fix-emails.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_emails_test
+          npx vitest run lib/__tests__/refund-fix-emails.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-emails.json
+          node -e "const r=require('./refund-fix-emails.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Refund emails and preview: 23 passed, 0 skipped')"
+      - name: "Refund hourly job (refund fix PR 7a, M581, real routes, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_hourly_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-hourly-check.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_hourly_test
+          npx vitest run lib/__tests__/refund-hourly-check.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-hourly-check.json
+          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 29 passed, 0 skipped')"
+      - name: "Money-table grants (M585, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_money_grants_585_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/money-table-grants-585.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_money_grants_585_test
+          npx vitest run lib/__tests__/money-table-grants-585.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=money-table-grants-585.json
+          node -e "const r=require('./money-table-grants-585.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Money-table grants M585: 8 passed, 0 skipped')"
+      - name: "Platform fees per payment and stay balance (M586/M587, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_fees_per_payment_586_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/platform-fees-per-payment-586.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_fees_per_payment_586_test
+          npx vitest run lib/__tests__/platform-fees-per-payment-586.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=platform-fees-per-payment-586.json
+          node -e "const r=require('./platform-fees-per-payment-586.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('Platform fees per payment and stay balance M586/M587: 19 passed, 0 skipped')"
+      - name: "Refund-request decisions (M588 route and races, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-request-decide-588.pg.test.ts
+          npx vitest run lib/__tests__/refund-request-decide-588.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-request-decide-588.json
+          node -e "const r=require('./refund-request-decide-588.json');if(r.numTotalTests!==33||r.numPassedTests!==33||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 33 passed, 0 skipped');process.exit(1)}console.log('Refund-request decisions M588: 33 passed, 0 skipped')"
+      - name: "Refund request follows its refund (M591, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_request_follow_591_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-request-follow-591.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_request_follow_591_test
+          npx vitest run lib/__tests__/refund-request-follow-591.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-request-follow-591.json
+          node -e "const r=require('./refund-request-follow-591.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Refund request follows its refund M591: 16 passed, 0 skipped')"
+      - name: "Admin platform money (PG) (M592, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_admin_platform_money_592_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/admin-platform-money.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_admin_platform_money_592_test
+          npx vitest run lib/__tests__/admin-platform-money.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-platform-money-592.json
+          node -e "const r=require('./admin-platform-money-592.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Admin platform money M592: 9 passed, 0 skipped')"
+      - name: "Admin platform money catalog (PG) (M592, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_admin_platform_money_catalog_592_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/admin-platform-money-catalog.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_admin_platform_money_catalog_592_test
+          npx vitest run lib/__tests__/admin-platform-money-catalog.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-platform-money-catalog-592.json
+          node -e "const r=require('./admin-platform-money-catalog-592.json');if(r.numTotalTests!==8||r.numPassedTests!==8||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 8 passed, 0 skipped');process.exit(1)}console.log('Admin platform money catalog M592: 8 passed, 0 skipped')"
+      - name: "Admin dashboard donations (PG) (M592, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_admin_dashboard_giving_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/admin-dashboard-summary-giving.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_admin_dashboard_giving_test
+          npx vitest run lib/__tests__/admin-dashboard-summary-giving.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-dashboard-giving.json
+          node -e "const r=require('./admin-dashboard-giving.json');if(r.numTotalTests!==5||r.numPassedTests!==5||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 5 passed, 0 skipped');process.exit(1)}console.log('Admin dashboard donations: 5 passed, 0 skipped')"
+      - name: "Admin dashboard owed now (PG) (M592, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_admin_dashboard_owed_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/admin-dashboard-owed.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_admin_dashboard_owed_test
+          npx vitest run lib/__tests__/admin-dashboard-owed.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=admin-dashboard-owed.json
+          node -e "const r=require('./admin-dashboard-owed.json');if(r.numTotalTests!==4||r.numPassedTests!==4||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 4 passed, 0 skipped');process.exit(1)}console.log('Admin dashboard owed now: 4 passed, 0 skipped')"
+      - name: "Refund requests read-only for signed-in sessions (M590, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_refund_requests_590_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/refund-requests-read-only-590.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_refund_requests_590_test
+          npx vitest run lib/__tests__/refund-requests-read-only-590.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-requests-read-only-590.json
+          node -e "const r=require('./refund-requests-read-only-590.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Refund requests read-only M590: 9 passed, 0 skipped')"
+      - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_fee_only_equivalence_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/fee-only-allowance-equivalence.pg.test.ts
+          createdb --template=waaiio_release_oracle waaiio_fee_only_equivalence_test
+          npx vitest run lib/__tests__/fee-only-allowance-equivalence.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=fee-only-equivalence.json
+          node -e "const r=require('./fee-only-equivalence.json');if(r.numTotalTests!==2||r.numPassedTests!==2||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 2 passed, 0 skipped');process.exit(1)}console.log('Fee-only allowance equivalence: 2 passed, 0 skipped')"
+      - name: "Own number: shared and own number messages through the webhook and bot (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_own_number_bot_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/own-number-shared-bot-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_own_number_bot_test
+          npx vitest run lib/__tests__/own-number-shared-bot-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-shared-bot.json
+          node -e "const r=require('./own-number-shared-bot.json');if(r.numTotalTests!==622||r.numPassedTests!==622||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 622 passed, 0 skipped');process.exit(1)}console.log('Own-number shared bot proof: 622 passed, 0 skipped')"
+      - name: "Saved-card prompt flow through the webhook and bot (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_saved_card_prompt_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/saved-card-prompt-routing-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_saved_card_prompt_test
+          npx vitest run lib/__tests__/saved-card-prompt-routing-db.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=saved-card-prompt.json
+          node -e "const r=require('./saved-card-prompt.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Saved-card prompt flow: 23 passed, 0 skipped')"
+      - name: "Migration 569 number change proof tests (full replay, real PostgreSQL 17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/waaiio_m569_test
+        run: |
+          set -euo pipefail
+          test -f lib/__tests__/number-change-proof-569-db.test.ts
+          createdb --template=waaiio_release_oracle waaiio_m569_test
+          npx vitest run lib/__tests__/number-change-proof-569-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=number-change-proof.json
+          node -e "const r=require('./number-change-proof.json');if(r.numTotalTests!==129||r.numPassedTests!==129||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 129 passed, 0 skipped');process.exit(1)}console.log('M569 number change proof: 129 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -5001,6 +5518,23 @@ jobs:
           fi
           echo "✅ No secrets detected."
 
+      # The same patterns and filter as the pre-commit hook, taken from the base branch (from this
+      # pull request only while the base branch does not run this scan yet). main is changed by pull
+      # requests only, so a push to main is not scanned again.
+      - name: Scan what the pull request adds
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          SCANNER=$(git rev-parse --verify 'HEAD^1')
+          git show "$SCANNER:.github/workflows/ci.yml" > "$RUNNER_TEMP/base-ci.yml"
+          if ! grep -q 'scripts/secret-scan-pr.mjs' "$RUNNER_TEMP/base-ci.yml"; then SCANNER=HEAD; fi
+          git show "$SCANNER:scripts/secret-scan-pr.mjs" > "$RUNNER_TEMP/secret-scan-pr.mjs"
+          node "$RUNNER_TEMP/secret-scan-pr.mjs" "$SCANNER" "$PR_HEAD_SHA" | tee "$RUNNER_TEMP/secret-scan.txt"
+          grep -q '^Secret scan finished: ' "$RUNNER_TEMP/secret-scan.txt"
+
   # ── Dependency Audit ──
   dependency-audit:
     name: Dependency audit
@@ -5150,8 +5684,9 @@ jobs:
           set -uo pipefail
 
           # Discover files
-          mapfile -t PG_FILES < <(find lib -name '*.pg.test.ts' -type f ! -path 'lib/tax/__tests__/purchase-lifecycle.pg.test.ts' ! -path 'lib/tax/__tests__/precision-db.test.ts' ! -path 'lib/tax/__tests__/finance-authority-db.test.ts' ! -path 'lib/tax/__tests__/invoice-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation.pg.test.ts' | sort)
+          mapfile -t PG_FILES < <(find lib -name '*.pg.test.ts' -type f ! -path 'lib/tax/__tests__/purchase-lifecycle.pg.test.ts' ! -path 'lib/tax/__tests__/precision-db.test.ts' ! -path 'lib/tax/__tests__/finance-authority-db.test.ts' ! -path 'lib/tax/__tests__/invoice-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation-authority.pg.test.ts' ! -path 'lib/tax/__tests__/sql-calculation.pg.test.ts' ! -path 'lib/__tests__/refund-settlement.pg.test.ts' ! -path 'lib/__tests__/refund-migration-guard.pg.test.ts' ! -path 'lib/__tests__/refund-fix-catalog.pg.test.ts' ! -path 'lib/__tests__/refund-fix-cases.pg.test.ts' ! -path 'lib/__tests__/payout-figures.pg.test.ts' ! -path 'lib/__tests__/payout-lock-order.pg.test.ts' ! -path 'lib/__tests__/payout-create-settle.pg.test.ts' ! -path 'lib/__tests__/outside-refunds.pg.test.ts' ! -path 'lib/__tests__/refund-approval.pg.test.ts' ! -path 'lib/__tests__/step-up-hash-parity.pg.test.ts' ! -path 'lib/__tests__/withheld-payout.pg.test.ts' ! -path 'lib/__tests__/write-off.pg.test.ts' ! -path 'lib/__tests__/payout-one-sum.pg.test.ts' ! -path 'lib/__tests__/refund-approval-routes.pg.test.ts' ! -path 'lib/__tests__/refund-fix-emails.pg.test.ts' ! -path 'lib/__tests__/fee-only-allowance-equivalence.pg.test.ts' ! -path 'lib/__tests__/refund-hourly-check.pg.test.ts' ! -path 'lib/__tests__/money-table-grants-585.pg.test.ts' ! -path 'lib/__tests__/platform-fees-per-payment-586.pg.test.ts' ! -path 'lib/__tests__/refund-request-decide-588.pg.test.ts' ! -path 'lib/__tests__/refund-requests-read-only-590.pg.test.ts' ! -path 'lib/__tests__/refund-request-follow-591.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money.pg.test.ts' ! -path 'lib/__tests__/admin-platform-money-catalog.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-summary-giving.pg.test.ts' ! -path 'lib/__tests__/admin-dashboard-owed.pg.test.ts' | sort)
           test -f lib/__tests__/native-form-lifecycle-591.pg.test.ts || exit 1
+          test -f lib/__tests__/refund-request-decide-588.pg.test.ts || exit 1
           test -f lib/__tests__/saved-card-shared-routing.pg.test.ts || exit 1
           test -f lib/__tests__/accounting-migration-installation.pg.test.ts || exit 1
           test -f lib/__tests__/recurring-cancellation-503.pg.test.ts || exit 1

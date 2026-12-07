@@ -1,0 +1,62 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.reseller_payouts.deductions",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.reseller_payouts.gross_commission",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.reseller_payouts.holdback",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.reseller_payouts.net_amount",
+   "operation": "modify"
+  }
+ ],
+ "migration": "575_reseller_payout_cents.sql",
+ "migration_sha256": "20920c3a434b3c10a5ac838adbc77617f9b0d85275b09f3d016126e743a13876",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

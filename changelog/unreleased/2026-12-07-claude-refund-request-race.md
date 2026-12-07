@@ -1,0 +1,65 @@
+## 2026-12-07 — Refund requests: approve holds the request while the refund runs
+
+- **Decisions (Owner, 2026-12-07):**
+  - D1: approving a customer's refund request first marks it `processing`, before any money moves.
+  - D2: admins see "Refund in progress" with no actions. If the payment fails, the request goes back to pending. A reject or approve meanwhile gets 409 "This refund request is already being refunded." (`refund_request_processing`).
+  - D3: no automatic retry; a request left in progress is fixed by hand.
+- **What changed:**
+  - **`app/api/admin/payments/refund/route.ts`:** after the step-up is used, the request is claimed (`pending` → `processing`, reviewer set) for this payment and shop. Only a claimed request is paid.
+    - Success: the request becomes `approved`, guarded on `processing`.
+    - Known not paid (`failed`, `declined`, `awaiting_approval`): it returns to `pending` with the reviewer cleared, and no decision is recorded.
+    - Unknown outcome (`provider_pending`, `provider_ambiguous`, `provider_success_unfinalized`, `pending`, or an error): it stays `processing`, because money may have moved. It is logged for a manual fix.
+  - **`app/api/admin/refund-requests/[id]/decide/route.ts`:** a reject while `processing` gets 409 `refund_request_processing` before the step-up is used up.
+  - **`lib/bot/handlers/refund-request.ts`:** the duplicate check treats `processing` as open, so a customer cannot file a second request mid-refund.
+  - **`app/api/admin/payments/route.ts` and `admin/src/pages/Payments.tsx`:** open requests include `processing`, shown as "Refund in progress" (existing Owner-approved words) with no Approve or Reject.
+  - **Tests:**
+    - `refund-request-decide-588.pg.test.ts` (real PostgreSQL) goes from 24 to 28. The lenient race test is replaced by a strict one: a paid refund never ends rejected, and the refund is made only after a claim.
+    - It adds two approvals at once, claim-before-pay, known-not-paid release, unknown-outcome hold, and error hold.
+    - A new bot unit test covers the open-duplicate check, and a new admin UI test covers the processing display.
+    - Mutation checks: removing the claim fails 5 tests; removing the release fails 1; releasing on every non-success fails 1.
+  - **CI:** the M588 catalog-oracle step's exact count goes from 24 to 28.
+- **No migration:** `refund_requests.status` is VARCHAR(20) with no CHECK.
+- **Not changed:** refund money logic (`processRefund`), fee and payout logic, step-up actions and binding.
+- **What could break:**
+  - A request whose refund outcome is unknown stays "Refund in progress" until fixed by hand (Owner D3). An alert for refunds stuck more than 15 minutes is a later item.
+  - Anything else that treats only `pending` as open would ignore `processing`. Checked with git grep: the bot and the admin queue are updated; other readers do not filter on status.
+
+### Follow-up, same PR: the request follows the refund to its end (M591)
+- **Decision:** Owner D4 "Wait for Paystack to finish", plus Q-D4a. A refund the provider accepted but hasn't finished (for example Paystack's normal `pending`) keeps the request "Refund in progress". The request then moves by itself:
+  - `success` or `merchant_settled` → `approved`;
+  - `failed` or `declined` → back to `pending`;
+  - any other status (`provider_ambiguous`, `provider_success_unfinalized`, `merchant_obligation`, `admin_resolved`) → stays in progress for a manual fix.
+- **`supabase/migrations/591_refund_request_follow_refund.sql`:**
+  - `refund_requests.refund_id` (FK `refunds` ON DELETE SET NULL, partial index);
+  - `private.refund_request_follow_refund_591()` (SECURITY DEFINER, `search_path=''`, no EXECUTE grants);
+  - an AFTER UPDATE OF status trigger on `refunds`, so every status writer is covered, TypeScript or SQL.
+  - It touches only a linked request that is still `processing`, and writes one `admin_audit_logs` row per change (admin-only reads).
+  - It never blocks the refund write: errors become a WARNING with the request and refund ids.
+  - Verify block; applies twice with the same result.
+- **Refund route:** for an unfinished refund, it links the request to the refund, then reads the refund once (in case it settled before the link). A thrown refund stays in progress, unlinked.
+  - The log lines now carry the request and payment ids (claim, release, approve, kept).
+- **Payments page:** pending requests are listed before ones in progress, so the top five always show the ones needing a decision. Two stale comments are fixed.
+- **Tests:**
+  - new `lib/__tests__/refund-request-follow-591.pg.test.ts` (full replay, PostgreSQL 17, 11 tests, including the real `finalize_refund_execution` path);
+  - the M588 suite goes from 28 to 30 (link, settled-before-link re-read, Q-D4a statuses, exact approve-side 409 text);
+  - an admin ordering test.
+  - Mutation checks: no link write fails 3 tests; no re-read fails 1; the old top-five slice fails the ordering test.
+- **CI:** a new catalog-oracle step with an exact count (11), excluded from the unit run and the generic pg loop. The M588 count goes from 28 to 30. The catalog delta comes from the CI oracle.
+
+### Review round 2 (reviewers A and B, Codex)
+- **Race closed:** linking and reading the refund are now one locked database call, `public.refund_request_link_refund_591` (SECURITY DEFINER, `search_path=''`, service_role only).
+  - It takes the refund row FOR SHARE, so it waits for an in-flight status write; a later write waits for the link to commit.
+  - It then applies the mapping in the same transaction. The PostgreSQL 17 test holds a status write open and shows the request ends `approved`.
+- **Only this approval's refund:** a refund is linked only if this admin made it, as admin, for the same payment and the same amount.
+  - Otherwise, for example when a shop's own open refund is resumed, the request stays "Refund in progress" for a manual decision, with a log line carrying the ids.
+- **Claim token:** a new `refund_requests.claim_token` binds every later write of an approval (approve, release, link). A stale write from an earlier approval can never release or change a newer approval's hold (Codex P1).
+- **Trigger:**
+  - it also requires the same payment;
+  - it sets `lock_timeout` for its own run only, so a lock wait becomes a caught error and never cancels the refund write;
+  - it clears the claim when it releases.
+- **Route:** a release now writes a `refund_request_released` audit row, as the trigger does.
+- **Payments page:** reloads the list when an approval gets 409 `refund_request_processing`.
+- **Tests:**
+  - M591 suite: 11 → 16 (race, link guards, payment check, claim column, link function security);
+  - M588 suite: 30 → 33 (not-this-approval's refund, stale write vs newer claim, trigger after link).
+  - Mutation checks: dropping the trigger, the actor/amount guard, the link call, or the claim-token binding each fails at least one test.

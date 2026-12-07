@@ -44,6 +44,7 @@ let tables: Record<string, Row[]>;
 let requests: URL[];
 let failInsertInto: string | null;
 let failReadOf: string | null;
+let failUpdateOf: string | null;
 let visitor = 0;
 
 function matches(row: Row, column: string, filter: string): boolean {
@@ -60,7 +61,8 @@ function matches(row: Row, column: string, filter: string): boolean {
 
 async function postgrest(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = new URL(String(input));
-  requests.push(url);
+  // The pay_link_states setting is missing here: the gate works as without link states
+  if (url.pathname !== '/rest/v1/platform_settings') requests.push(url);
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   if (url.origin !== SUPABASE_URL) throw new Error(`unexpected request to ${url.origin}`);
@@ -79,6 +81,7 @@ async function postgrest(input: RequestInfo | URL, init?: RequestInit): Promise<
     rows = [row];
   } else {
     if (failReadOf === name) return json({ message: 'detail text', code: 'XX000' }, 400);
+    if (init?.method === 'PATCH' && failUpdateOf === name) return json({ message: 'detail text', code: 'XX000' }, 400);
     rows = table.filter(row => [...url.searchParams].every(([k, v]) =>
       ['select', 'order', 'limit', 'columns', 'offset'].includes(k) || matches(row, k, v)));
     if (init?.method === 'PATCH') rows.forEach(row => Object.assign(row, JSON.parse(String(init.body))));
@@ -117,7 +120,7 @@ async function open(link: string): Promise<{ status: number; location: string }>
 beforeEach(() => {
   tables = { payments: [] };
   requests = [];
-  failInsertInto = failReadOf = null;
+  failInsertInto = failReadOf = failUpdateOf = null;
   vi.clearAllMocks();
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', SUPABASE_URL);
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-key');
@@ -321,5 +324,54 @@ describe('new links carry the 22-character code', () => {
     expect(sendText).not.toHaveBeenCalled();
     expect(tables.customer_subscriptions ?? []).toHaveLength(0);
     expect(messages[0]).toMatchObject({ type: 'buttons', buttons: [{ id: 'retry_recurring' }, { id: 'go_back' }] });
+  });
+});
+
+describe('balance links carry the balance mark (M587)', () => {
+  const client = () => createClient(SUPABASE_URL, 'service-key', { auth: { persistSession: false, autoRefreshToken: false } });
+  const stay = {
+    reservationId: 'stay-1', userId: 'user-1', amount: 5000, referenceCode: 'WA-PY-2828',
+    businessName: 'Test Biz', phone: '+2348000000000', countryCode: 'NG' as const,
+  };
+
+  beforeEach(() => {
+    tables.countries = [{ code: 'NG', payment_gateway: 'paystack', currency_code: 'NGN', is_active: true }];
+  });
+
+  it('a new balance checkout is marked before its link is returned', async () => {
+    m.gateway.mockImplementation(async () => {
+      tables.payments.push(payment({ reservation_id: 'stay-1', metadata: {} }));
+      return { url: checkout('own'), reference: 'WA-PY-2828' };
+    });
+    const result = await initializePayment(client() as never, { ...stay, balanceRequest: true } as never);
+    expect(result).toEqual({ url: `https://www.waaiio.com/api/pay?ref=${OWN_CODE}`, reference: 'WA-PY-2828' });
+    expect(tables.payments[0].metadata).toMatchObject({ balance_request: true, checkout_url: checkout('own') });
+  });
+
+  it('a reused pending checkout sent as a balance link gets the mark', async () => {
+    tables.payments = [payment({ reservation_id: 'stay-1' })];
+    const result = await initializePayment(client() as never, { ...stay, balanceRequest: true } as never);
+    expect(m.gateway).not.toHaveBeenCalled();
+    expect(result?.url).toBe(`https://www.waaiio.com/api/pay?ref=${OWN_CODE}`);
+    expect(tables.payments[0].metadata).toMatchObject({ balance_request: true, checkout_url: checkout('own') });
+  });
+
+  it('no link when the mark cannot be saved on a reused checkout', async () => {
+    tables.payments = [payment({ reservation_id: 'stay-1' })];
+    failUpdateOf = 'payments';
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const result = await initializePayment(client() as never, { ...stay, balanceRequest: true } as never);
+    log.mockRestore();
+    expect(result).toBeNull();
+    expect(tables.payments[0].metadata).not.toHaveProperty('balance_request');
+  });
+
+  it('a checkout that is not a balance link is not marked', async () => {
+    m.gateway.mockImplementation(async () => {
+      tables.payments.push(payment({ reservation_id: 'stay-1', metadata: {} }));
+      return { url: checkout('own'), reference: 'WA-PY-2828' };
+    });
+    await initializePayment(client() as never, stay as never);
+    expect(tables.payments[0].metadata).not.toHaveProperty('balance_request');
   });
 });

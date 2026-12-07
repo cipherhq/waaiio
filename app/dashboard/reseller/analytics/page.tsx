@@ -5,30 +5,32 @@ import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
+import { type CurrencyTotals, addTotals, formatTotals, totalsEntries, totalsSortKey } from '@/shared/reseller-money';
 
 interface Account {
   id: string;
   name: string;
   category: string;
   status: string;
-  total_revenue: number;
+  // Major units, per currency (#1108 follow-up)
+  total_revenue: CurrencyTotals;
   total_bookings: number;
   total_orders: number;
-  commission_generated: number;
+  commission_generated: CurrencyTotals;
   last_activity: string | null;
 }
 
 interface MonthlyTrend {
   month: string;
-  revenue: number;
-  commission: number;
+  revenue: CurrencyTotals;
+  commission: CurrencyTotals;
   new_accounts: number;
 }
 
 interface TopAccount {
   id: string;
   name: string;
-  revenue: number;
+  revenue: CurrencyTotals;
 }
 
 interface AnalyticsData {
@@ -77,17 +79,17 @@ export default function ResellerAnalyticsPage() {
   const totals = useMemo(() => {
     return filteredAccounts.reduce(
       (acc, a) => ({
-        revenue: acc.revenue + a.total_revenue,
+        revenue: addTotals(acc.revenue, a.total_revenue),
         bookings: acc.bookings + a.total_bookings,
         orders: acc.orders + a.total_orders,
-        commission: acc.commission + a.commission_generated,
+        commission: addTotals(acc.commission, a.commission_generated),
       }),
-      { revenue: 0, bookings: 0, orders: 0, commission: 0 }
+      { revenue: {} as CurrencyTotals, bookings: 0, orders: 0, commission: {} as CurrencyTotals }
     );
   }, [filteredAccounts]);
 
-  function formatCurrency(amount: number) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount / 100);
+  function formatCurrency(totals: CurrencyTotals) {
+    return formatTotals(totals);
   }
 
   function formatCategory(cat: string) {
@@ -103,10 +105,10 @@ export default function ResellerAnalyticsPage() {
     name: (a: Account) => a.name,
     category: (a: Account) => formatCategory(a.category),
     status: (a: Account) => a.status,
-    revenue: (a: Account) => sortNumber(a.total_revenue),
+    revenue: (a: Account) => totalsSortKey(a.total_revenue),
     bookings: (a: Account) => sortNumber(a.total_bookings),
     orders: (a: Account) => sortNumber(a.total_orders),
-    commission: (a: Account) => sortNumber(a.commission_generated),
+    commission: (a: Account) => totalsSortKey(a.commission_generated),
     lastActivity: (a: Account) => sortTime(a.last_activity),
   });
 
@@ -129,7 +131,11 @@ export default function ResellerAnalyticsPage() {
     );
   }
 
-  const maxRevenue = Math.max(...data.monthly_trend.map((m) => m.revenue), 1);
+  // Bars are only comparable when every month is in the same single currency.
+  const trendCurrencies = new Set(data.monthly_trend.flatMap((m) => totalsEntries(m.revenue).map(([code]) => code)));
+  const singleTrendCurrency = trendCurrencies.size === 1 ? [...trendCurrencies][0] : null;
+  const barValue = (m: MonthlyTrend) => (singleTrendCurrency ? m.revenue[singleTrendCurrency] || 0 : 0);
+  const maxRevenue = Math.max(...data.monthly_trend.map(barValue), 1);
 
   return (
     <div>
@@ -154,7 +160,7 @@ export default function ResellerAnalyticsPage() {
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Last 6 months</p>
         <div className="mt-4 flex items-end gap-3" style={{ height: 160 }}>
           {data.monthly_trend.map((m) => {
-            const pct = maxRevenue > 0 ? (m.revenue / maxRevenue) * 100 : 0;
+            const pct = maxRevenue > 0 ? (barValue(m) / maxRevenue) * 100 : 0;
             return (
               <div key={m.month} className="flex flex-1 flex-col items-center gap-1">
                 <span className="text-[10px] font-medium text-gray-700 dark:text-gray-300">

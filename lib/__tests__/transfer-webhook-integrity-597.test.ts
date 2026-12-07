@@ -17,6 +17,17 @@ import { join } from 'path';
 const PAYSTACK_PATH = join(process.cwd(), 'app/api/webhooks/paystack-transfer/route.ts');
 const STRIPE_PATH = join(process.cwd(), 'app/api/webhooks/stripe-transfer/route.ts');
 const TEMPLATES_PATH = join(process.cwd(), 'lib/email/templates.ts');
+// Refund fix PR 4: the CAS transitions moved from the routes into these
+// database functions (shop lock first, M571).
+const M571_PATH = join(process.cwd(), 'supabase/migrations/571_payout_figures_and_lock_order.sql');
+
+/** The body of one CREATE FUNCTION in a migration, up to its closing $function$. */
+function functionBody(sql: string, signatureStart: string): string {
+  const start = sql.indexOf(signatureStart);
+  expect(start).toBeGreaterThan(-1);
+  const bodyStart = sql.indexOf('$function$', start);
+  return sql.slice(start, sql.indexOf('$function$', bodyStart + 1));
+}
 
 function readFile(path: string): string {
   return readFileSync(path, 'utf-8');
@@ -45,8 +56,16 @@ describe('#597 R3: Source-contract checks', () => {
     });
 
     it('CAS guard constrains allowed prior statuses', () => {
-      expect(src).toContain(".in('status', ['approved', 'processing', 'review_required', 'pending'])");
-      expect(src).toContain(".in('status', ['paid', 'approved', 'processing', 'review_required', 'pending'])");
+      // The route no longer writes business_payouts; it calls the DB function.
+      expect(src).toContain("rpc('svc_apply_paystack_transfer_status', {");
+      expect(src).toContain('p_payout_id: payout.id, p_event: event, p_reason: reason');
+      expect(src).not.toMatch(/from\('business_payouts'\)\s*\.update\(/);
+      // The function keeps the same allowed prior statuses, under the shop lock.
+      const fn = functionBody(readFile(M571_PATH), 'CREATE OR REPLACE FUNCTION private.apply_paystack_transfer_status(');
+      expect(fn).toContain('PERFORM accounting_private.accounting_business_lock(v_business);');
+      expect(fn).toContain("IF v_status NOT IN ('approved', 'processing', 'review_required', 'pending') THEN");
+      expect(fn).toContain("IF v_status NOT IN ('paid', 'approved', 'processing', 'review_required', 'pending') THEN");
+      expect(fn).toContain("IF v_status IN ('paid', 'failed') THEN RETURN jsonb_build_object('result', 'skipped')");
     });
 
     it('only already_completed returns 200; others return 503', () => {
@@ -96,10 +115,19 @@ describe('#597 R3: Source-contract checks', () => {
     });
 
     it('CAS guard scopes full vs partial reversal to eligible prior states', () => {
-      expect(src).toContain("const allowedStatuses = fullyReversed");
-      expect(src).toContain("['paid', 'approved', 'processing', 'review_required', 'pending']");
-      expect(src).toContain("['paid', 'approved', 'processing', 'pending']");
-      expect(src).toContain(".in('status', allowedStatuses)");
+      // The route passes the raw amounts (safe integers only, else null) and
+      // no longer writes business_payouts itself.
+      expect(src).toContain("rpc('svc_apply_stripe_transfer_status', {");
+      expect(src).toContain('p_payout_id: payout.id, p_amount: asInt(data.amount), p_amount_reversed: asInt(data.amount_reversed)');
+      expect(src).toContain("p_reversed: typeof data.reversed === 'boolean' ? data.reversed : null");
+      expect(src).not.toMatch(/from\('business_payouts'\)\s*\.update\(/);
+      // The function: full reversal may move a review_required payout; partial/unverified may not.
+      const fn = functionBody(readFile(M571_PATH), 'CREATE OR REPLACE FUNCTION private.apply_stripe_transfer_status(');
+      expect(fn).toContain('PERFORM accounting_private.accounting_business_lock(v_business);');
+      expect(fn).toContain("v_target := CASE WHEN v_full THEN 'failed' ELSE 'review_required' END;");
+      expect(fn).toContain("IF v_status = 'failed' OR (v_status = 'review_required' AND NOT v_full) THEN");
+      expect(fn).toContain("IF v_status NOT IN ('paid', 'approved', 'processing', 'pending')");
+      expect(fn).toContain("AND NOT (v_full AND v_status = 'review_required') THEN");
     });
   });
 });

@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { parseTaxRefundSelection, parseTaxRefundRequestId } from '@/lib/tax/refund-selection';
 import { processRefund } from '@/lib/payments/refund-handler';
+import { sendRefundWaitingAlert } from '@/lib/payments/refund-approval-notify';
 import type { RefundState } from '@/lib/payments/refund-handler';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -94,6 +95,12 @@ export async function POST(request: NextRequest) {
       returnId: result.returnId,
       zeroValueReturn: result.zeroValueReturn,
       }, { status: 400 });
+    }
+
+    // Waiting for Waaiio's approval (it would leave the shop owing): admins get N24
+    // once per refund (its email mark), never for a refund that went through.
+    if (result.state === 'awaiting_approval' && result.refundId) {
+      await sendRefundWaitingAlert(createServiceClient(), result.refundId);
     }
 
     return NextResponse.json({

@@ -55,6 +55,12 @@ export async function initializePayment(
     transactionCategory?: string;
     /** #381: Do not overwrite an entity's existing successful payment_id. */
     preserveEntityPaymentLink?: boolean;
+    /**
+     * M587: the checkout is a Waaiio balance link (manual "Request balance" or the
+     * day-before reminder). Stored as metadata.balance_request before any link is
+     * returned; a stay accepts a later payment only with this mark.
+     */
+    balanceRequest?: boolean;
   },
 ): Promise<{ url: string; reference: string } | null> {
   try {
@@ -107,7 +113,8 @@ export async function initializePayment(
     }
 
     // A campaign contains many donations. Bind reuse to one donor attempt, never the campaign.
-    const donorPhone = opts.campaignAttemptKey ? canonicalSavedCardPhone(opts.phone) : null;
+    // Every campaign payment needs its donation record, so the donor phone is resolved for all of them.
+    const donorPhone = opts.campaignId ? canonicalSavedCardPhone(opts.phone) : null;
     if (opts.campaignAttemptKey && (!opts.campaignId || !opts.businessId || !donorPhone || !opts.referenceCode)) return null;
     const campaignAttemptId = opts.campaignAttemptKey
       ? createHash('sha256').update(JSON.stringify([opts.businessId, opts.campaignId, opts.campaignAttemptKey]))
@@ -116,6 +123,7 @@ export async function initializePayment(
     // Provider and local identity use the same immutable attempt. Donor fields are verified separately.
     const referenceCode = campaignAttemptId ? `DON-${campaignAttemptId}` : opts.referenceCode;
     async function ensureDonationIntent(paymentId: string): Promise<boolean> {
+      if (!donorPhone) return false;
       const { data, error } = await supabase.rpc('ensure_campaign_donation_intent_for_payment', {
         p_payment_id: paymentId, p_donor_phone: donorPhone,
         p_donor_name: opts.donorName || null, p_reference_code: referenceCode,
@@ -198,11 +206,19 @@ export async function initializePayment(
             logger.info('[PAYMENT] Reusing existing pending payment for ' + entityCol + '=' + entityId);
             // #219: Update channel context on reuse — customer may be retrying from a different channel.
             // For WhatsApp-originated reuse, channel persistence is required — fail closed if write fails.
-            if (opts.inboundChannelId || opts.confirmationOrigin) {
+            const markBalance = opts.balanceRequest === true && meta.balance_request !== true;
+            if (opts.inboundChannelId || opts.confirmationOrigin || markBalance) {
               const reuseMeta = { ...meta };
               if (opts.inboundChannelId) reuseMeta._inbound_channel_id = opts.inboundChannelId;
               if (opts.confirmationOrigin) reuseMeta._confirmation_origin = opts.confirmationOrigin;
+              // M587: the reused checkout is the balance link we send, so it carries the mark.
+              if (markBalance) reuseMeta.balance_request = true;
               const { error: reuseUpdateErr } = await supabase.from('payments').update({ metadata: reuseMeta }).eq('id', existingPayment.id);
+              if (reuseUpdateErr && markBalance) {
+                logger.withContext({ op: 'payment.reuse-balance-mark', ...safeLogErrorContext(reuseUpdateErr) })
+                  .error('[PAYMENT] Balance link mark failed on checkout reuse — blocking');
+                return null;
+              }
               if (reuseUpdateErr && opts.confirmationOrigin === 'whatsapp') {
                 logger.withContext({ op: 'payment.reuse-channel-persist', ...safeLogErrorContext(reuseUpdateErr) })
                   .error('[PAYMENT] WhatsApp channel persistence failed on checkout reuse — blocking');
@@ -455,7 +471,9 @@ export async function initializePayment(
             return null;
           }
           v1PaymentId = preRow.id;
-          if (campaignAttemptId && !(await ensureDonationIntent(preRow.id))) return null;
+          // The v1 branch returns before the legacy donation insert below, so the
+          // donation record is created here, before dispatch, for every campaign payment.
+          if (opts.campaignId && !(await ensureDonationIntent(preRow.id))) return null;
 
           // CAS: pre_dispatch → dispatched (before provider call)
           const { data: casRows, error: casErr } = await supabase.from('payments')
@@ -608,6 +626,7 @@ export async function initializePayment(
             ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
             ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
             ...splitMarker,
+            ...(opts.balanceRequest && { balance_request: true }),
           },
         })
         .eq('id', v1PaymentId)
@@ -682,6 +701,8 @@ export async function initializePayment(
         if (stripeAccountId) existingMeta.provider_account_id = stripeAccountId;
         // Square/Stripe payout: persist exact payout_accounts.id for rotation-safe verification
         if (payoutAccountId && !providerConnectionId) existingMeta.provider_connection_id = payoutAccountId;
+        // M587: balance link mark, written before the link is returned (fails closed below).
+        if (opts.balanceRequest) existingMeta.balance_request = true;
         const { error: identityError } = await supabase.from('payments').update({ metadata: existingMeta, payment_authority_version: 1 }).eq('id', paymentRecord.id);
         if (identityError) {
           // Identity persistence failed — do NOT return checkout URL

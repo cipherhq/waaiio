@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: vi.fn(() => mockServiceClient),
 }));
 
-import { processRefund } from '../refund-handler';
+import { processRefund, dispatchApprovedRefund } from '../refund-handler';
 import { getPaymentGatewayByName } from '../factory';
 import { encryptToken } from '@/lib/encryption';
 
@@ -274,6 +274,54 @@ describe('processRefund', () => {
     expect(providerCallCount).toBe(1);
   });
 
+  // ── Refund fix PR 7a (Codex P1): a resumed Stripe send whose body differs from the first one ──
+
+  it('Tier-1 recovery that meets a Stripe idempotency conflict stays unknown: never failed, payouts not rebuilt', async () => {
+    const { supabase } = setupMocks({
+      insertError: { code: '23505' },
+      payment: { id: 'pay-1', amount: 5000, currency: 'USD', refund_amount: 0, status: 'success', gateway: 'stripe', gateway_reference: 'pi_1', booking_id: null, metadata: null, business_id: 'biz-1' },
+      existingNonTerminal: { id: 'ref-int-t1', status: 'pending', gateway: 'stripe', dispatched_at: new Date().toISOString(), provider_connection_id: null, connect_account_id: null },
+      refundRow: { id: 'ref-int-t1', amount: 5000, gateway: 'stripe', refund_type: 'full', reason: null, connect_account_id: null, provider_connection_id: null, is_direct_split: false },
+    });
+    // The real Stripe adapter; Stripe answers the reused key (first sent without an amount) with idempotency_error.
+    const { StripeGateway } = await vi.importActual<typeof import('../stripe')>('../stripe');
+    const prevKey = process.env.STRIPE_SECRET_KEY;
+    process.env.STRIPE_SECRET_KEY = ['not', 'a', 'real', 'key'].join('-');
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 400, headers: { get: () => null },
+      json: async () => ({ error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters' } }) }));
+    vi.stubGlobal('fetch', fetchMock);
+    mockGetGateway.mockReturnValue(new StripeGateway());
+    try {
+      const r = await processRefund({ supabase: supabase as any, paymentId: 'pay-1', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+      expect(r).toMatchObject({ success: false, state: 'provider_ambiguous' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const from = (mockServiceClient as Record<string, unknown>).from as ReturnType<typeof vi.fn>;
+      const tables = from.mock.calls.map((c: unknown[]) => c[0]);
+      // The failure path rebuilds stopped payouts (it reads business_payouts first); this path never does.
+      expect(tables).not.toContain('business_payouts');
+      const results = from.mock.results as { value: { update?: ReturnType<typeof vi.fn> } }[];
+      const updates = results.filter((_, i) => from.mock.calls[i][0] === 'refunds')
+        .flatMap((res) => res.value.update?.mock.calls ?? []).map((c: unknown[]) => (c[0] as { status?: string }).status);
+      expect(updates).toContain('provider_ambiguous');
+      expect(updates).not.toContain('failed');
+    } finally {
+      vi.unstubAllGlobals();
+      if (prevKey === undefined) delete process.env.STRIPE_SECRET_KEY; else process.env.STRIPE_SECRET_KEY = prevKey;
+    }
+  });
+
+  // ── Refund fix PR 6b (R8.5): only the provider's own refusal is marked as its reason ──
+
+  it('a provider terminal failure with a reason is marked providerReason; without one (our default text) it is not', async () => {
+    const { supabase } = setupMocks({ gatewayOutcome: { success: false, outcome: 'terminal_failure', errorMessage: 'Card issuer declined the refund' } });
+    const r = await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(r).toMatchObject({ state: 'failed', errorMessage: 'Card issuer declined the refund', providerReason: true });
+    const { supabase: s2 } = setupMocks({ gatewayOutcome: { success: false, outcome: 'terminal_failure' } });
+    const r2 = await processRefund({ supabase: s2 as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(r2).toMatchObject({ state: 'failed', errorMessage: 'Gateway refund failed' });
+    expect(r2).not.toHaveProperty('providerReason');
+  });
+
   // ── Post-dispatch persistence failure → recovery-required, no replacement ──
 
   it('post-dispatch persistence failure returns recovery-required without replacement attempt', async () => {
@@ -285,6 +333,17 @@ describe('processRefund', () => {
     expect(r.errorMessage).toContain('persistence failed');
     // Only one provider call — no replacement attempt
     expect(providerCallCount).toBe(1);
+  });
+
+  // ── Refund fix PR 7a: the status check uses the same connected account as the send ──
+
+  it('reconciliation with no credential row asks with the refund row\'s own connect_account_id (as the send did)', async () => {
+    const { supabase, mockQueryStatus } = setupMocks({
+      insertError: { code: '23505' },
+      existingNonTerminal: { id: 'ref-split', status: 'provider_pending', gateway: 'paystack', dispatched_at: new Date().toISOString(), provider_refund_id: 'psr_9', provider_connection_id: null, connect_account_id: 'ACCT_shop_9' },
+    });
+    await processRefund({ supabase: supabase as any, paymentId: 'p', businessId: 'biz-1', amount: 5000, initiatedBy: 'u', initiatedByRole: 'admin' });
+    expect(mockQueryStatus).toHaveBeenCalledWith('psr_9', { byoSecretKey: undefined, connectAccountId: 'ACCT_shop_9' });
   });
 
   // ── BYO credential identity honored on reconciliation ──
@@ -395,3 +454,104 @@ describe('tax refund reservation before dispatch', () => {
     expect(result).toMatchObject({success:true,refundId:'refund-tax'});expect(providerCallCount).toBe(0);
   });
 });
+
+// ── Refund fix PR 5: the approval gate (M573 claim_refund_dispatch with p_gate) ──
+describe('approval gate (refund fix PR 5)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+  const claimCalls = () => (mockServiceClient.rpc as ReturnType<typeof vi.fn>).mock.calls.filter(c => c[0] === 'claim_refund_dispatch');
+  const shopRefund = (supabase: unknown, extra: Record<string, unknown> = {}) => processRefund({
+    supabase: supabase as any, paymentId: 'pay-1', businessId: 'biz-1', amount: 5000, initiatedBy: 'owner', initiatedByRole: 'business', ...extra,
+  });
+
+  it('every claim is the 3-argument form with the gate on (first sends and recoveries)', async () => {
+    const { supabase } = setupMocks({});
+    await shopRefund(supabase);
+    expect(claimCalls()).toEqual([['claim_refund_dispatch', { p_refund_id: 'refund-1', p_recovery_token: null, p_gate: true }]]);
+    vi.clearAllMocks();
+    const recovery = setupMocks({ insertError: { code: '23505' },
+      existingNonTerminal: { id: 'ref-amb', status: 'provider_ambiguous', gateway: 'stripe', dispatched_at: new Date().toISOString(), provider_connection_id: null } });
+    await shopRefund(recovery.supabase);
+    expect(claimCalls()).toEqual([['claim_refund_dispatch', { p_refund_id: 'ref-amb', p_recovery_token: 'tok-1', p_gate: true }]]);
+  });
+
+  it('a claim RPC error is not "not claimed": nothing is sent and the durable state is reported', async () => {
+    const { supabase, mockRefundPayment } = setupMocks({ refundRow: { id: 'refund-1', status: 'pending' } });
+    const rpc = mockServiceClient.rpc as ReturnType<typeof vi.fn>;
+    const inner = rpc.getMockImplementation() as (name: string, args: unknown) => unknown;
+    rpc.mockImplementation((name: string, args: unknown) =>
+      name === 'claim_refund_dispatch' ? Promise.resolve({ data: null, error: { message: 'connection reset' } }) : inner(name, args));
+    const r = await shopRefund(supabase);
+    expect(r).toMatchObject({ success: false, refundId: 'refund-1', state: 'pending', errorMessage: 'The refund could not be started. Please try again.' });
+    expect(r.errorMessage).not.toBe('Failed to claim refund for dispatch');
+    expect(mockRefundPayment).not.toHaveBeenCalled();
+  });
+
+  it('a claim RPC error after the gate committed (answer lost): the row decides, waiting or N30', async () => {
+    for (const [status, expected] of [
+      ['awaiting_approval', { success: true, state: 'awaiting_approval' }],
+      ['declined', { success: false, state: 'declined', errorMessage: 'Not approved' }],
+    ] as const) {
+      vi.clearAllMocks();
+      const { supabase, mockRefundPayment } = setupMocks({ refundRow: { id: 'refund-1', status } });
+      const rpc = mockServiceClient.rpc as ReturnType<typeof vi.fn>;
+      const inner = rpc.getMockImplementation() as (name: string, args: unknown) => unknown;
+      rpc.mockImplementation((name: string, args: unknown) =>
+        name === 'claim_refund_dispatch' ? Promise.resolve({ data: null, error: { message: 'connection reset' } }) : inner(name, args));
+      expect(await shopRefund(supabase)).toMatchObject({ refundId: 'refund-1', ...expected });
+      expect(mockRefundPayment).not.toHaveBeenCalled();
+    }
+  });
+
+  it('held by the gate: the request worked, the refund is waiting, nothing is sent', async () => {
+    const { supabase, mockRefundPayment } = setupMocks({ claimResult: [{ claimed: false, awaiting_approval: true }] });
+    const r = await shopRefund(supabase);
+    expect(r).toMatchObject({ success: true, refundId: 'refund-1', state: 'awaiting_approval' });
+    expect(mockRefundPayment).not.toHaveBeenCalled();
+  });
+
+  it('"waiting" is read from the row: a re-claim says awaiting_approval = false but the row is still waiting', async () => {
+    const { supabase, mockRefundPayment } = setupMocks({ claimResult: [{ claimed: false, awaiting_approval: false }],
+      refundRow: { id: 'refund-1', status: 'awaiting_approval' } });
+    expect(await shopRefund(supabase)).toMatchObject({ success: true, state: 'awaiting_approval' });
+    expect(mockRefundPayment).not.toHaveBeenCalled();
+  });
+
+  it('pressing Refund again while one waits: still waiting, no second claim, nothing sent', async () => {
+    const { supabase, mockRefundPayment } = setupMocks({ insertError: { code: '23505' },
+      existingNonTerminal: { id: 'ref-wait', status: 'awaiting_approval', gateway: 'paystack', dispatched_at: null, provider_connection_id: null } });
+    expect(await shopRefund(supabase)).toMatchObject({ success: true, refundId: 'ref-wait', state: 'awaiting_approval' });
+    expect(claimCalls()).toEqual([]);
+    expect(mockRefundPayment).not.toHaveBeenCalled();
+  });
+
+  it('a replayed taxed request whose refund was declined shows N30, not "already being processed"', async () => {
+    const taxed = { id: 'pay-tax', amount: 12, currency: 'USD', refund_amount: 0, status: 'success', gateway: 'stripe',
+      gateway_reference: 'ref-tax', business_id: 'biz-1', metadata: {}, tax_allocation: { version: 1 } };
+    const { supabase, mockRefundPayment } = setupMocks({ payment: taxed,
+      rpcResults: { reserve_merchant_tax_refund_980: { taxable: true, reused: true, refund_id: 'refund-tax', status: 'declined' } } });
+    const r = await processRefund({ supabase: supabase as any, paymentId: 'pay-tax', businessId: 'biz-1', amount: 6, initiatedBy: 'owner',
+      initiatedByRole: 'business', taxSelection: { mode: 'items', items: [{ id: 'item', quantity: 1 }] }, requestId: '20000000-0000-4000-8000-000000000001' });
+    expect(r).toMatchObject({ success: false, refundId: 'refund-tax', state: 'declined', errorMessage: 'Not approved' });
+    expect(mockRefundPayment).not.toHaveBeenCalled();
+  });
+
+  it('an approved refund is sent at once (F68); one that is not approved-and-unsent is never sent here', async () => {
+    const approved = { id: 'refund-1', payment_id: 'pay-1', business_id: 'biz-1', status: 'pending', approved_at: '2026-12-02T10:00:00Z', dispatched_at: null,
+      amount: 5000, gateway: 'paystack', refund_type: 'full', reason: null, connect_account_id: null, provider_connection_id: null, is_direct_split: false };
+    const { mockRefundPayment } = setupMocks({ refundRow: approved });
+    const from = mockServiceClient.from as ReturnType<typeof vi.fn>;
+    const inner = from.getMockImplementation() as (table: string) => unknown;
+    from.mockImplementation((table: string) => table === 'payments'
+      ? chain({ id: 'pay-1', amount: 5000, currency: 'NGN', refund_amount: 0, status: 'success', gateway: 'paystack', gateway_reference: 'ref-1', business_id: 'biz-1', metadata: null })
+      : table === 'businesses' ? chain({ payout_mode: 'platform_managed' }) : inner(table));
+    expect(await dispatchApprovedRefund('refund-1')).toMatchObject({ success: true, state: 'success' });
+    expect(mockRefundPayment).toHaveBeenCalledTimes(1);
+    expect(claimCalls()).toEqual([['claim_refund_dispatch', { p_refund_id: 'refund-1', p_recovery_token: null, p_gate: true }]]);
+
+    vi.clearAllMocks();
+    const notApproved = setupMocks({ refundRow: { ...approved, approved_at: null } });
+    expect(await dispatchApprovedRefund('refund-1')).toMatchObject({ success: false, state: 'pending' });
+    expect(notApproved.mockRefundPayment).not.toHaveBeenCalled();
+  });
+});
+

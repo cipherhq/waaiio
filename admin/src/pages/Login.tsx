@@ -3,6 +3,17 @@ import { useNavigate, useLocation } from 'react-router';
 import { supabase } from '@/lib/supabase';
 import { adminRouteSignIn, adminSigninSiteKey, loadAdminRouteMode } from '@/lib/signinRoute';
 import { SignInBotCheck } from '@/components/SignInBotCheck';
+import { adminApiFetch } from '@/lib/adminApi';
+
+type SignInEvent = 'signed_in' | 'code_failed';
+
+// Tell the server about a sign-in step so it is logged there. Best-effort:
+// a logging failure never blocks or breaks sign-in.
+function reportSignInEvent(event: SignInEvent): Promise<void> {
+  return adminApiFetch('/api/admin/security/sign-in', { event })
+    .then(() => undefined)
+    .catch(() => undefined);
+}
 
 type Step = 'credentials' | 'mfa-enroll' | 'mfa-verify';
 
@@ -184,11 +195,13 @@ export default function Login() {
       });
 
       if (verifyError) {
+        void reportSignInEvent('code_failed');
         setError('Incorrect code. Check your authenticator app and try again.');
         setLoading(false);
         return;
       }
 
+      await reportSignInEvent('signed_in');
       navigate(from, { replace: true });
     } catch {
       setError('Verification failed. Please try again.');
@@ -216,6 +229,7 @@ export default function Login() {
       });
 
       if (verifyError) {
+        void reportSignInEvent('code_failed');
         // Challenge may have expired — re-issue and ask user to retry.
         const { data: newChallenge, error: rechallError } = await supabase.auth.mfa.challenge({ factorId });
         if (rechallError || !newChallenge) {
@@ -230,6 +244,7 @@ export default function Login() {
         return;
       }
 
+      await reportSignInEvent('signed_in');
       navigate(from, { replace: true });
     } catch {
       setError('Verification failed. Please try again.');
@@ -248,6 +263,7 @@ export default function Login() {
         setLoading(false);
         return;
       }
+      await reportSignInEvent('signed_in');
       navigate(from, { replace: true });
     } catch {
       setError('Passkey sign-in failed. Use your authenticator code instead.');

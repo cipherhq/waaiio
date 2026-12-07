@@ -4,6 +4,9 @@
  * 6-state model: pending → provider_pending | provider_ambiguous
  *                         → provider_success_unfinalized → success
  *                         → failed
+ * plus the approval gate (M573, refund fix PR 5): a shop's first sending that
+ * would leave it owing Waaiio becomes awaiting_approval; an admin approves it
+ * (back to pending, sent at once) or declines it (declined, final).
  *
  * Provider outcome classification drives state transitions:
  *   terminal_success → provider_success_unfinalized → finalize
@@ -25,12 +28,21 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { decryptToken } from '@/lib/encryption';
 import { isPaystackProviderSplit } from './provider-split';
+import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
+import { onRefundAccepted } from '@/lib/payouts/refund-emails';
 
 // Valid durable refund states stored in the database
 const VALID_REFUND_STATES = new Set<RefundState>([
   'pending', 'provider_pending', 'provider_ambiguous',
   'provider_success_unfinalized', 'success', 'failed',
+  'awaiting_approval', 'declined',
 ]);
+
+/** Refunds still open on a payment (the active-refund unique index's statuses). */
+const OPEN_REFUND_STATES = ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized', 'awaiting_approval'];
+
+/** N30 (approved words): a refund an admin declined. */
+export const REFUND_NOT_APPROVED = 'Not approved';
 
 // Tier-1: proven provider-side idempotent replay (Stripe 24h, PayPal documented)
 const TIER1_GATEWAYS = new Set<string>(['stripe', 'paypal']);
@@ -56,6 +68,8 @@ interface ProcessRefundOpts {
  *   provider_success_unfinalized  — provider confirmed success, local finalization incomplete
  *   success                       — fully finalized
  *   failed                        — terminal failure (validation or provider)
+ *   awaiting_approval             — held by the gate for an admin (nothing sent)
+ *   declined                      — an admin declined it (final, nothing sent)
  */
 export type RefundState =
   | 'pending'
@@ -63,7 +77,9 @@ export type RefundState =
   | 'provider_ambiguous'
   | 'provider_success_unfinalized'
   | 'success'
-  | 'failed';
+  | 'failed'
+  | 'awaiting_approval'
+  | 'declined';
 
 export interface ProcessRefundResult {
   success: boolean;
@@ -73,6 +89,12 @@ export interface ProcessRefundResult {
   isDirectSplit?: boolean;
   errorMessage?: string;
   state: RefundState;
+  /**
+   * True only when errorMessage is the provider's own reason for refusing the
+   * refund (B12). Every other errorMessage is Waaiio's own text, never shown to
+   * an admin as the provider's reason (refund fix PR 6b).
+   */
+  providerReason?: boolean;
 }
 
 /**
@@ -149,6 +171,8 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
     if (reserved.reused) {
       if (reserved.status === 'success') return { success: true, refundId: reserved.refund_id, isDirectSplit, state: 'success' };
       if (reserved.status === 'failed') return { success: false, refundId: reserved.refund_id, isDirectSplit, errorMessage: 'Previous refund failed; use a new request ID after review.', state: 'failed' };
+      // A replayed request whose refund an admin declined: N30, not "already being processed".
+      if (reserved.status === 'declined') return { success: false, refundId: reserved.refund_id, isDirectSplit, errorMessage: REFUND_NOT_APPROVED, state: 'declined' };
       return resumeExistingRefund(service, paymentId, payment, isDirectSplit);
     }
     return dispatchAndFinalize(service, reserved.refund_id, null, payment, isDirectSplit);
@@ -157,25 +181,27 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
     return { success: false, errorMessage: 'Item selection requires a payment with a tax snapshot', state: 'failed' };
   }
 
+  // F54: amounts compared in minor units (never floats), so the last refund of a part-refunded sale is exact.
   const { data: completedRefunds } = await service.from('refunds').select('amount').eq('payment_id', paymentId).eq('status', 'success');
-  const ledgerRefunded = (completedRefunds || []).reduce((s, r) => s + Number(r.amount), 0);
-  const paymentAmount = Number(payment.amount);
-  const remaining = paymentAmount - ledgerRefunded;
+  const ledgerRefundedMinor = (completedRefunds || []).reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0);
+  const remainingMinor = Math.round(Number(payment.amount) * 100) - ledgerRefundedMinor;
+  const remaining = remainingMinor / 100;
+  const amountMinor = Math.round(amount * 100);
 
-  if (amount <= 0) return { success: false, errorMessage: 'Refund amount must be greater than 0', state: 'failed' };
-  if (amount > remaining) return { success: false, errorMessage: `Refund amount (${amount}) exceeds remaining refundable amount (${remaining})`, state: 'failed' };
+  if (!(amountMinor > 0)) return { success: false, errorMessage: 'Refund amount must be greater than 0', state: 'failed' };
+  if (amountMinor > remainingMinor) return { success: false, errorMessage: `Refund amount (${amount}) exceeds remaining refundable amount (${remaining})`, state: 'failed' };
   if (payment.business_id && payment.business_id !== businessId) return { success: false, errorMessage: 'Business ID does not match the payment record', state: 'failed' };
 
   const { data: business } = await supabase.from('businesses').select('payout_mode').eq('id', businessId).single();
   const isDirectSplit = business?.payout_mode === 'direct_split';
-  const refundType = amount >= remaining ? 'full' : 'partial';
+  const refundType = amountMinor >= remainingMinor ? 'full' : 'partial';
   const metadata = payment.metadata as Record<string, unknown> | null;
 
   // ── 2. Create or resume refund record ──
   const { data: refundRecord, error: insertErr } = await service
     .from('refunds')
     .insert({
-      payment_id: paymentId, business_id: businessId, amount, reason: reason || null,
+      payment_id: paymentId, business_id: businessId, amount: amountMinor / 100, reason: reason || null,
       status: 'pending', gateway: payment.gateway, refund_type: refundType,
       is_direct_split: isDirectSplit, initiated_by: initiatedBy, initiated_by_role: initiatedByRole,
       connect_account_id: (metadata?.connect_account_id as string) || null,
@@ -213,7 +239,7 @@ async function guardSplitRefund(
     .from('refunds')
     .select('id, status, dispatched_at, amount, is_direct_split')
     .eq('payment_id', opts.paymentId)
-    .in('status', ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized'])
+    .in('status', OPEN_REFUND_STATES)
     .limit(1).maybeSingle();
   if (openErr) return unverified;
 
@@ -238,12 +264,16 @@ async function resumeExistingRefund(
 ): Promise<ProcessRefundResult> {
   const { data: existing } = await service
     .from('refunds')
-    .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, provider_connection_id, connect_account_id')
+    .select('id, status, gateway, dispatched_at, amount, provider_refund_id, recovery_token, provider_connection_id, connect_account_id, gateway_response')
     .eq('payment_id', paymentId)
-    .in('status', ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized'])
+    .in('status', OPEN_REFUND_STATES)
     .limit(1).maybeSingle();
 
   if (!existing) return { success: false, errorMessage: 'A refund for this payment is already being processed', state: 'failed' };
+  // Waiting for an admin's approval (read from the row, never from a claim flag): nothing is sent.
+  if (existing.status === 'awaiting_approval') {
+    return { success: true, refundId: existing.id, isDirectSplit, state: 'awaiting_approval' };
+  }
   const isTier1 = TIER1_GATEWAYS.has(existing.gateway || '');
 
   // provider_success_unfinalized → finalize locally, NO provider call
@@ -274,7 +304,10 @@ async function resumeExistingRefund(
       return dispatchAndFinalize(service, existing.id, rec.recovery_token as string, payment, isDirectSplit);
     }
     // Tier-2: mark ambiguous
-    await service.from('refunds').update({ status: 'provider_ambiguous', gateway_response: { error: 'interrupted_dispatch_tier2' } }).eq('id', existing.id);
+    // Merged with what the provider already answered, never replaced.
+    const previous = (existing.gateway_response && typeof existing.gateway_response === 'object' && !Array.isArray(existing.gateway_response))
+      ? existing.gateway_response as Record<string, unknown> : {};
+    await service.from('refunds').update({ status: 'provider_ambiguous', gateway_response: { ...previous, error: 'interrupted_dispatch_tier2' } }).eq('id', existing.id);
     return { success: false, refundId: existing.id, isDirectSplit, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
   }
 
@@ -295,24 +328,38 @@ async function finalizeOnly(service: ReturnType<typeof createServiceClient>, ref
   if (finErr) return { success: false, refundId, isDirectSplit, errorMessage: 'Re-finalization failed', state: 'provider_success_unfinalized' };
   const fr = finResult as Record<string, unknown>;
   const finalized = !!fr?.finalized;
+  if (finalized) {
+    await rebuildStoppedPayouts(service, { refundId });
+    // Finished by a later path (resume, the hourly job): its emails, once each (marks).
+    await onRefundAccepted(service, refundId);
+  }
   return { success: finalized, refundId, isDirectSplit, state: finalized ? 'success' : 'provider_success_unfinalized' };
 }
 
-/** Reconcile a provider_pending refund by querying the provider, then finalize if terminal. */
+/**
+ * Reconcile an unfinished refund by querying the provider, then finalize if terminal.
+ * provider_pending moves through reconcile_pending_refund; provider_ambiguous (the
+ * hourly job's read only, refund fix PR 7a) through svc_reconcile_ambiguous_refund.
+ * Nothing is sent to the provider here.
+ */
 async function reconcileAndFinalize(
   service: ReturnType<typeof createServiceClient>,
   existing: Record<string, unknown>, payment: Record<string, unknown>, isDirectSplit: boolean,
 ): Promise<ProcessRefundResult> {
   const refundId = existing.id as string;
+  // Any path that changes nothing reports the refund's own unchanged state.
+  const ambiguous = existing.status === 'provider_ambiguous';
+  const unchangedState: RefundState = ambiguous ? 'provider_ambiguous' : 'provider_pending';
   try {
     const gatewayName = (existing.gateway as string) || 'paystack';
     const gateway = getPaymentGatewayByName(gatewayName as PaymentGatewayName);
     if (!gateway.queryRefundStatus) {
-      return { success: false, refundId, isDirectSplit, errorMessage: 'Gateway does not support refund status query', state: 'provider_pending' };
+      return { success: false, refundId, isDirectSplit, errorMessage: 'Gateway does not support refund status query', state: unchangedState };
     }
     // Resolve credential from the persisted provider_connection_id (same as original dispatch)
     let byoSecretKey: string | undefined;
-    let connectAccountId: string | undefined;
+    // The same connected account the send used: the refund row's own, unless its credential names one.
+    let connectAccountId: string | undefined = (existing.connect_account_id as string | null) || undefined;
     const providerConnId = existing.provider_connection_id as string | undefined;
     if (providerConnId) {
       const { data: cred } = await service
@@ -320,7 +367,7 @@ async function reconcileAndFinalize(
         .select('secret_key, connect_account_id')
         .eq('id', providerConnId).eq('is_active', true).maybeSingle();
       if (!cred) {
-        return { success: false, refundId, isDirectSplit, errorMessage: 'Payment credential not found for reconciliation', state: 'provider_pending' };
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Payment credential not found for reconciliation', state: unchangedState };
       }
       // Stored encrypted at rest; a decrypt failure throws into the catch below (stays pending).
       if (cred.secret_key) byoSecretKey = decryptToken(cred.secret_key);
@@ -332,33 +379,59 @@ async function reconcileAndFinalize(
       connectAccountId,
     });
 
+    const reconcileRpc = ambiguous ? 'svc_reconcile_ambiguous_refund' : 'reconcile_pending_refund';
     if (statusResult.outcome === 'terminal_success') {
-      const { error: recErr } = await service.rpc('reconcile_pending_refund', { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_success' });
+      const { data: rec, error: recErr } = await service.rpc(reconcileRpc, { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_success' });
+      if (!recErr && (rec as { reconciled?: boolean } | null)?.reconciled === false) {
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+      }
       if (recErr) {
         logger.error(`[REFUND] Reconciliation persistence failed for terminal success ${refundId}: ${recErr.message}`);
-        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: 'provider_pending' };
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: unchangedState };
       }
       return finalizeOnly(service, refundId, isDirectSplit);
     }
     if (statusResult.outcome === 'terminal_failure') {
-      const { error: recErr } = await service.rpc('reconcile_pending_refund', { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_failure' });
+      const { data: rec, error: recErr } = await service.rpc(reconcileRpc, { p_refund_id: refundId, p_provider_status: statusResult.providerStatus, p_terminal_outcome: 'terminal_failure' });
+      if (!recErr && (rec as { reconciled?: boolean } | null)?.reconciled === false) {
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+      }
       if (recErr) {
         logger.error(`[REFUND] Reconciliation persistence failed for terminal failure ${refundId}: ${recErr.message}`);
-        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: 'provider_pending' };
+        return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation persistence failed — refund remains pending, safe to retry', state: unchangedState };
       }
+      await rebuildStoppedPayouts(service, { refundId });
       return { success: false, refundId, isDirectSplit, errorMessage: 'Provider confirmed refund failure', state: 'failed' };
     }
-    // Still pending — no mutation
-    return { success: false, refundId, isDirectSplit, errorMessage: 'Refund still pending at provider', state: 'provider_pending' };
+    // Still pending (or still unknown) — no mutation
+    return { success: false, refundId, isDirectSplit, errorMessage: 'Refund still pending at provider', state: unchangedState };
   } catch (err) {
     // Query transport failure — remain provider_pending, no mutation
     logger.warn(`[REFUND] Reconciliation query failed for ${refundId}: ${err}`);
-    return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation query failed — refund remains pending', state: 'provider_pending' };
+    return { success: false, refundId, isDirectSplit, errorMessage: 'Reconciliation query failed — refund remains pending', state: unchangedState };
   }
 }
 
-/** Dispatch a refund attempt and finalize on terminal success. */
+/** States in which the provider has accepted the refund. */
+const PROVIDER_ACCEPTED = new Set<RefundState>(['success', 'provider_pending', 'provider_success_unfinalized']);
+
+/**
+ * Send and finalize, then the emails of a refund the provider has accepted
+ * (refund fix PR 6a/7a): W13 or N32 when it created or deepened a debt (F62),
+ * and N14 once when it was approved. The emails never change the outcome.
+ */
 async function dispatchAndFinalize(
+  service: ReturnType<typeof createServiceClient>,
+  refundId: string, recoveryToken: string | null,
+  payment: Record<string, unknown>, isDirectSplit: boolean,
+): Promise<ProcessRefundResult> {
+  const result = await sendAndFinalize(service, refundId, recoveryToken, payment, isDirectSplit);
+  if (result.refundId && PROVIDER_ACCEPTED.has(result.state)) await onRefundAccepted(service, result.refundId);
+  return result;
+}
+
+/** Dispatch a refund attempt and finalize on terminal success. */
+async function sendAndFinalize(
   service: ReturnType<typeof createServiceClient>,
   refundId: string, recoveryToken: string | null,
   payment: Record<string, unknown>, isDirectSplit: boolean,
@@ -380,16 +453,36 @@ async function dispatchAndFinalize(
     }
   }
 
-  // Atomic dispatch claim (token-bound if recovering)
-  const { data: claimResult } = await service.rpc('claim_refund_dispatch', {
+  // Atomic dispatch claim (token-bound if recovering), with the approval gate on
+  // (M573). The database gates only a shop's first sending (no token, not yet
+  // approved, role read from the row), so admin refunds and recoveries are as before.
+  const { data: claimResult, error: claimError } = await service.rpc('claim_refund_dispatch', {
     p_refund_id: refundId,
     p_recovery_token: recoveryToken || null,
+    p_gate: true,
   });
+  if (claimError) {
+    // Not "not claimed": the claim did not run (its transaction rolled back). Report
+    // the durable state, which is still what it was before the call.
+    logger.withContext({ op: 'refund.claim', refundId, ...safeLogErrorContext(claimError) }).error('[REFUND] Claim RPC failed');
+    const durableState = await readDurableRefundState(service, refundId);
+    // The answer may have been lost after the gate committed: read the row, as for "not claimed".
+    if (durableState === 'awaiting_approval') return { success: true, refundId, isDirectSplit, state: 'awaiting_approval' };
+    if (durableState === 'declined') return { success: false, refundId, isDirectSplit, errorMessage: REFUND_NOT_APPROVED, state: 'declined' };
+    return { success: false, refundId, isDirectSplit, errorMessage: 'The refund could not be started. Please try again.', state: durableState };
+  }
   const claim = (claimResult as Array<Record<string, unknown>>)?.[0];
+  if (claim?.awaiting_approval === true) {
+    // Held by the gate: it would leave the shop owing Waaiio. Nothing was sent.
+    return { success: true, refundId, isDirectSplit, state: 'awaiting_approval' };
+  }
   if (!claim?.claimed) {
     // Read the actual durable state — another caller may have advanced it
     const durableState = await readDurableRefundState(service, refundId);
     if (durableState === 'provider_success_unfinalized') return finalizeOnly(service, refundId, isDirectSplit);
+    // A refund already waiting (a re-claim says awaiting_approval = false): still waiting.
+    if (durableState === 'awaiting_approval') return { success: true, refundId, isDirectSplit, state: 'awaiting_approval' };
+    if (durableState === 'declined') return { success: false, refundId, isDirectSplit, errorMessage: REFUND_NOT_APPROVED, state: 'declined' };
     return { success: false, refundId, errorMessage: 'Failed to claim refund for dispatch', state: durableState };
   }
 
@@ -443,7 +536,9 @@ async function dispatchAndFinalize(
 
     const result = await gateway.refundPayment({
       gatewayReference: payment.gateway_reference as string,
-      amount: refRow.refund_type === 'full' ? undefined : Number(refRow.amount),
+      // F54: always the refund's own exact amount, never the provider's default (which for a
+      // part-refunded sale may not be the remaining amount).
+      amount: Math.round(Number(refRow.amount) * 100) / 100,
       currency: ((payment.currency as string) || 'NGN'),
       reason: refRow.reason || undefined,
       connectAccountId,
@@ -487,7 +582,9 @@ async function dispatchAndFinalize(
         // FAIL-SAFE: row stays pending+dispatched; reconciliation required
         return { success: false, refundId, isDirectSplit, errorMessage: 'Provider failure confirmed but state persistence failed — requires recovery', state: 'provider_ambiguous' };
       }
-      return { success: false, refundId, isDirectSplit, errorMessage: result.errorMessage || 'Gateway refund failed', state: 'failed' };
+      await rebuildStoppedPayouts(service, { refundId });
+      return { success: false, refundId, isDirectSplit, errorMessage: result.errorMessage || 'Gateway refund failed', state: 'failed',
+        ...(result.errorMessage ? { providerReason: true } : {}) };
     } else if (outcome === 'provider_pending') {
       const { error: pendErr } = await service.from('refunds')
         .update({ status: 'provider_pending' }).eq('id', refundId);
@@ -518,7 +615,119 @@ async function dispatchAndFinalize(
   }
   const finResult = finalizeResult as Record<string, unknown>;
   const finalized = !!finResult?.finalized;
+  // A payout this refund stopped is rebuilt now that it has finished (F42).
+  if (finalized) await rebuildStoppedPayouts(service, { refundId });
   // If finalization didn't complete, return the durable state (provider_success_unfinalized)
   // — never downgrade to 'failed', which is for true terminal failures only
   return { success: finalized, refundId, isDirectSplit, state: finalized ? 'success' : 'provider_success_unfinalized' };
+}
+
+/**
+ * Send a refund an admin has just approved (F68): it is pending again with
+ * approved_at set, so the gate lets it through. If this fails or crashes, the
+ * refund stays approved and unsent: the shop's "Refund" again sends it (and the
+ * hourly job, PR 7). Only an approved, never-sent refund is sent here.
+ */
+export async function dispatchApprovedRefund(refundId: string): Promise<ProcessRefundResult> {
+  const service = createServiceClient();
+  const { data: row, error } = await service.from('refunds')
+    .select('id, payment_id, business_id, status, approved_at, dispatched_at')
+    .eq('id', refundId).single();
+  if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'provider_ambiguous' };
+  if (row.status !== 'pending' || !row.approved_at || row.dispatched_at) {
+    const rowState = (VALID_REFUND_STATES.has(row.status as RefundState) ? row.status : 'provider_ambiguous') as RefundState;
+    return { success: rowState === 'success', refundId, errorMessage: 'This refund is not an approved refund waiting to be sent', state: rowState };
+  }
+  const { data: payment, error: payErr } = await service.from('payments')
+    .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+    .eq('id', row.payment_id).single();
+  if (payErr || !payment) return { success: false, refundId, errorMessage: 'Payment not found', state: 'pending' };
+  const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
+  return dispatchAndFinalize(service, refundId, null, payment, business?.payout_mode === 'direct_split');
+}
+
+/**
+ * The hourly job's step for one unfinished refund (refund fix PR 7a, F50):
+ * provider_pending with a provider id: asked and finished; confirmed but not
+ * recorded: finalized; outcome unknown with a provider id: asked (read only)
+ * and finished if the provider now knows. Nothing is ever sent again here, and
+ * refunds waiting for approval, declined, or without a provider id are left as
+ * they are (the unknown ones are listed for admins, N26).
+ */
+export async function finishUnfinishedRefund(refundId: string): Promise<ProcessRefundResult> {
+  const service = createServiceClient();
+  const { data: existing, error } = await service.from('refunds').select('*').eq('id', refundId).single();
+  if (error || !existing) return { success: false, refundId, errorMessage: 'Refund not found', state: 'failed' };
+  const { data: payment } = await service.from('payments')
+    .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+    .eq('id', existing.payment_id).single();
+  if (!payment) return { success: false, refundId, errorMessage: 'Payment not found', state: existing.status as RefundState };
+  const { data: business } = await service.from('businesses').select('payout_mode').eq('id', existing.business_id).single();
+  const isDirectSplit = business?.payout_mode === 'direct_split';
+  if (existing.status === 'provider_success_unfinalized') return finalizeOnly(service, refundId, isDirectSplit);
+  if ((existing.status === 'provider_pending' || existing.status === 'provider_ambiguous') && existing.provider_refund_id) {
+    return reconcileAndFinalize(service, existing, payment, isDirectSplit);
+  }
+  return { success: false, refundId, isDirectSplit, errorMessage: 'Nothing the hourly job can finish', state: existing.status as RefundState };
+}
+
+/** How long a provider remembers a refund's idempotency key (recover_interrupted_dispatch, M355). */
+const REPLAY_WINDOW_MS = 23 * 3600 * 1000;
+
+/**
+ * An approved refund whose send was cut off (refund fix PR 7a; F52, F68; the
+ * coordinator's change to R4 for approved refunds only): claimed for sending
+ * (dispatched_at set) more than 15 minutes ago, still 'pending', and no provider
+ * answer saved.
+ * - Tier 1 (replay-safe), within 23 hours of dispatched_at: resumed through
+ *   recover_interrupted_dispatch (its atomic lease, so one worker at most) and sent
+ *   again with the same refund id as the idempotency key: the provider returns the
+ *   first result, never a second refund.
+ * - Tier 1 past those 23 hours, or Tier 2: never sent again; marked outcome-unknown
+ *   so it is listed for admins (N26). The update is conditional on 'pending' with a
+ *   claim, so a send finishing elsewhere is never overwritten.
+ * - A provider refund id already saved (the provider answered; saving its status
+ *   failed): never sent again; outcome-unknown with the id kept, so the provider
+ *   read finishes it.
+ * Refunds the shop started (not approved) are never resent by the job: their
+ * recovery stays the shop's "Refund" (resumeExistingRefund), as R4 says.
+ */
+export async function settleCutOffApprovedRefund(refundId: string): Promise<ProcessRefundResult> {
+  const service = createServiceClient();
+  const { data: row, error } = await service.from('refunds')
+    .select('id, payment_id, business_id, status, gateway, approved_at, dispatched_at, provider_refund_id, gateway_response').eq('id', refundId).single();
+  if (error || !row) return { success: false, refundId, errorMessage: 'Refund not found', state: 'pending' };
+  if (row.status !== 'pending' || !row.approved_at || !row.dispatched_at) {
+    return { success: false, refundId, errorMessage: 'Not a cut-off approved refund', state: row.status as RefundState };
+  }
+  // Outcome unknown, kept with whatever the provider already answered (merged, never replaced).
+  const markUnknown = async (reason: string): Promise<ProcessRefundResult> => {
+    const previous = (row.gateway_response && typeof row.gateway_response === 'object' && !Array.isArray(row.gateway_response))
+      ? row.gateway_response as Record<string, unknown> : {};
+    const { data: moved, error: upErr } = await service.from('refunds')
+      .update({ status: 'provider_ambiguous', gateway_response: { ...previous, error: reason } })
+      .eq('id', refundId).eq('status', 'pending').not('dispatched_at', 'is', null).select('id');
+    if (upErr) return { success: false, refundId, errorMessage: 'Could not record the unknown outcome', state: 'pending' };
+    if (!moved?.length) return { success: false, refundId, errorMessage: 'Refund moved meanwhile', state: await readDurableRefundState(service, refundId) };
+    return { success: false, refundId, errorMessage: 'Interrupted refund — requires manual reconciliation', state: 'provider_ambiguous' };
+  };
+  // The provider answered with a refund id, but saving its status failed: never sent again. It
+  // becomes outcome-unknown with its id kept, so the job's provider read (step a) finishes it.
+  if (row.provider_refund_id) return markUnknown('status_write_failed_after_provider_answer');
+  const tier1 = TIER1_GATEWAYS.has((row.gateway as string) || '');
+  if (tier1 && Date.now() - Date.parse(row.dispatched_at as string) < REPLAY_WINDOW_MS) {
+    const { data: rec, error: recErr } = await service.rpc('recover_interrupted_dispatch', { p_refund_id: refundId });
+    const r = rec as { recovered?: boolean; recovery_token?: string; reason?: string } | null;
+    if (recErr || !r?.recovered || !r.recovery_token) {
+      // Another worker holds the lease, or the database says the window has passed: nothing sent here.
+      return { success: false, refundId, errorMessage: `Not resumed: ${recErr?.message ?? r?.reason ?? 'unknown'}`, state: await readDurableRefundState(service, refundId) };
+    }
+    const { data: payment, error: payErr } = await service.from('payments')
+      .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+      .eq('id', row.payment_id).single();
+    if (payErr || !payment) return { success: false, refundId, errorMessage: 'Payment not found', state: 'pending' };
+    const { data: business } = await service.from('businesses').select('payout_mode').eq('id', row.business_id).single();
+    return dispatchAndFinalize(service, refundId, r.recovery_token, payment, business?.payout_mode === 'direct_split');
+  }
+  return markUnknown(tier1 ? 'replay_window_expired' : 'interrupted_dispatch_tier2');
 }

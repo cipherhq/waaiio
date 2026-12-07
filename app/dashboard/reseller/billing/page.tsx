@@ -4,19 +4,23 @@ import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { SortableTh } from '@/components/dashboard/SortableTh';
-import { sortNumber, sortTime, useTableSort } from '@/lib/table-sort';
+import { sortTime, useTableSort } from '@/lib/table-sort';
+import { type CurrencyTotals, formatMoney, formatTotals } from '@/shared/reseller-money';
 
 interface BillingSummary {
   billing_type: 'per_seat' | 'revenue_share' | 'flat_monthly';
   commission_rate: number;
   total_accounts: number;
-  commission_earned: number;
-  revenue_this_month: number;
+  // Major units, per currency (#1108 follow-up)
+  commission_earned: CurrencyTotals;
+  revenue_this_month: CurrencyTotals;
+  commission_this_month: CurrencyTotals;
 }
 
 interface CommissionEntry {
   id: string;
   amount: number;
+  currency: string;
   description: string;
   sub_account_name: string;
   created_at: string;
@@ -55,8 +59,9 @@ export default function ResellerBillingPage() {
           billing_type: s?.reseller?.billing_type || 'revenue_share',
           commission_rate: s?.reseller?.commission_percentage ?? 0,
           total_accounts: s?.accounts?.total ?? 0,
-          commission_earned: s?.commission?.total ?? 0,
-          revenue_this_month: s?.revenue?.this_month ?? 0,
+          commission_earned: s?.commission?.total ?? {},
+          revenue_this_month: s?.revenue?.this_month ?? {},
+          commission_this_month: s?.commission?.this_month ?? {},
         });
       } else {
         setError(true);
@@ -72,15 +77,13 @@ export default function ResellerBillingPage() {
     setLoading(false);
   }
 
-  function formatCurrency(amount: number) {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount / 100);
-  }
 
   const { sorted: sortedCommissions, sortProps } = useTableSort(commissions, {
     date: (e: CommissionEntry) => sortTime(e.created_at),
     account: (e: CommissionEntry) => e.sub_account_name,
     description: (e: CommissionEntry) => e.description,
-    amount: (e: CommissionEntry) => sortNumber(e.amount),
+    // Group by currency first so amounts in different currencies are not ranked as one unit
+    amount: (e: CommissionEntry) => `${e.currency}:${String(Math.round(e.amount * 100)).padStart(16, '0')}`,
   });
 
   if (loading) {
@@ -157,7 +160,7 @@ export default function ResellerBillingPage() {
               </svg>
             </div>
             <p className="mt-3 text-lg font-bold text-gray-900 dark:text-gray-100">
-              {formatCurrency(summary.commission_earned)}
+              {formatTotals(summary.commission_earned)}
             </p>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Total Commission Earned</p>
           </div>
@@ -172,13 +175,13 @@ export default function ResellerBillingPage() {
             <div>
               <p className="text-xs text-gray-500 dark:text-gray-400">Sub-Account Revenue</p>
               <p className="mt-1 text-xl font-bold text-gray-900 dark:text-gray-100">
-                {formatCurrency(summary.revenue_this_month)}
+                {formatTotals(summary.revenue_this_month)}
               </p>
             </div>
             <div>
               <p className="text-xs text-gray-500 dark:text-gray-400">Your Commission</p>
               <p className="mt-1 text-xl font-bold text-brand">
-                {formatCurrency(Math.round(summary.revenue_this_month * (summary.commission_rate / 100)))}
+                {formatTotals(summary.commission_this_month)}
               </p>
             </div>
           </div>
@@ -223,7 +226,7 @@ export default function ResellerBillingPage() {
                       {entry.description}
                     </td>
                     <td className="px-4 py-2.5 text-right font-medium text-green-600 dark:text-green-400 whitespace-nowrap">
-                      {formatCurrency(entry.amount)}
+                      {formatMoney(entry.amount, entry.currency)}
                     </td>
                   </tr>
                 ))}

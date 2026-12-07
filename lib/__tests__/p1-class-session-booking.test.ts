@@ -2203,7 +2203,10 @@ describe('P1-CLASS-COPY: party size copy + deterministic routing', () => {
   });
 
   it('ROUTE-4: conversational AI layer skipped for deterministic postbacks', () => {
-    expect(botService).toContain("&& !isDeterministicPostback) {\n      try {\n        const convConfig");
+    // The AI layer also stays off while a saved-card PIN is awaited; the deterministic skip is unchanged.
+    const aiLayerIf = botService.match(/if \(([^)]*)\) \{\n      try \{\n        const convConfig = await loadResumedConvConfig/);
+    expect(aiLayerIf?.[1]).toContain('!isDeterministicPostback');
+    expect(botService).toContain("&& !isDeterministicPostback && !awaitingCardPin) {\n      try {\n        const convConfig");
   });
 
   it('ROUTE-5: natural language text still goes through CAS-004', () => {

@@ -1,0 +1,7 @@
+## 2026-12-03 — Money-table grants aligned with the reviewed catalog (M585)
+
+- **What:** migration `585_money_table_grants_align.sql` sets one explicit grant state on `refunds`, `business_payouts` and `payout_adjustments`: anon has no table privileges; signed-in users (authenticated) have SELECT only; service_role keeps its reviewed table privileges (on `business_payouts`: DELETE and SELECT). Column grants and row-level security are unchanged. Every environment and a fresh database end the same.
+- **Why SELECT stays:** the merchant payout balance (`app/api/payouts/balance`) and history (`app/api/payouts/history`) routes, the dashboard financials page and the admin Finance, Businesses and System Health pages read these tables with the signed-in user's session; row-level security limits the rows to the owner's businesses or to admins. All writes already go through service_role and database functions.
+- **Catalog:** the delta for M585 records the final state and supersedes the 570/571 predictions for the two payout tables.
+- **Tests:** `lib/__tests__/money-table-grants-585.pg.test.ts` (real PostgreSQL 17, clone of the catalog oracle; own CI step, 8 tests, fails rather than skips): exact final grants, no writes or truncation for anon or authenticated, anon cannot read, convergence from wider grants, service_role column grants kept, second run is a no-op.
+- **Could break:** any code path that wrote these tables with a signed-in or anonymous session (none found; row-level security already refused such writes).

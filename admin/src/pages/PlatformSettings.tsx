@@ -15,6 +15,7 @@ import {
   COUNTRY_CURRENCY_SYMBOLS,
   COUNTRY_NAMES,
   COUNTRY_AMOUNT_HELP,
+  MINIMUM_PAYOUT_UNITS_HELP,
 } from '@shared/country-amounts';
 import {
   isTopupPackagesKey,
@@ -182,6 +183,9 @@ function CountryAmountEditor({
           </div>
         );
       })}
+      {settingKey === 'minimum_payout' && (
+        <p data-testid="minimum-payout-units-help" className="text-[10px] text-gray-500">{MINIMUM_PAYOUT_UNITS_HELP}</p>
+      )}
       {Object.keys(localErrors).length > 0 && (
         <p className="text-[10px] text-red-500 font-medium">Fix errors above before saving.</p>
       )}

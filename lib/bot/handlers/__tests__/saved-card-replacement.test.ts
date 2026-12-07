@@ -118,9 +118,10 @@ describe('Global Saved Card', () => {
     const bindBusiness = vi.fn();
     await handleSaveCard(s as any, sendText, PHONE, null, getProfile, bindBusiness);
     // D1 + hotfix: locator delegates exact payment and forwards the business binder.
+    // The last argument is the shared-number PIN chat choice; none was given here.
     const { startSavedCardFromPaymentId } = await import('@/lib/payments/saved-card-offer');
     expect(startSavedCardFromPaymentId).toHaveBeenCalledWith(
-      expect.anything(), sendText, PHONE, null, PAY_ID, bindBusiness,
+      expect.anything(), sendText, PHONE, null, PAY_ID, bindBusiness, undefined,
     );
   });
 

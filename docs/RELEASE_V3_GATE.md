@@ -6,8 +6,8 @@ The §9.1 non-negotiables are unchanged and enforced. This gate never applies SQ
 
 ## How a release runs
 
-0. **Collect changelog fragments.** After the last PR for this release has merged, and immediately before prepare: if `changelog/unreleased/` has fragments, the orchestrating session opens a collect PR (`node scripts/changelog/collect.mjs collect`). It is docs-only and requires both assigned Codex reviews under the Operating Order. Its merge commit becomes the prepare target, so wait for green push-to-main CI and for staging to serve it. Skip this step when there are no fragments (see `changelog/README.md`).
-1. **Merge.** PRs merge to `main` as today: exact-head CI, both assigned independent Codex reviews at the exact head, Owner merge approval. Each reviewer's comment must contain one record line (format below), and records the MCP and Graphify checks it ran (§9.1.10). For governance or agent-instruction files the reviewer of record is the CTO review (§9.3). Staging auto-deploys `main`.
+0. **Collect changelog fragments.** After the last PR for this release has merged, and immediately before prepare: if `changelog/unreleased/` has fragments, the orchestrating session opens a collect PR (`node scripts/changelog/collect.mjs collect`). It is docs-only and requires both Claude reviews (A and B) under the Operating Order. Its merge commit becomes the prepare target, so wait for green push-to-main CI and for staging to serve it. Skip this step when there are no fragments (see `changelog/README.md`).
+1. **Merge.** PRs merge to `main` as today: exact-head CI, both independent Claude reviews (A and B) at the exact head, Owner merge approval. Each reviewer's comment must contain one record line (format below), and records the MCP and Graphify checks it ran (§9.1.10). For governance or agent-instruction files the reviewer of record is the CTO review (§9.3). Staging auto-deploys `main`.
 2. **Database first.** A migration ships in its own PR with its catalog delta (see "Migrations"). It is applied to staging, then production, each with its own Owner approval, as one statement holding the whole file, so the ledger row's single statement is the exact file bytes.
 3. **Prepare.** The Owner dispatches **Release V3 prepare** (`release-prepare.yml`) on `main`. Optional inputs: `target_sha` (default: this `main` commit) and `raise_lane: full`. It deploys nothing. It:
    - requires green push-to-main CI on the exact target, with every job successful;
@@ -191,6 +191,8 @@ To re-bootstrap the lock later (a reviewed gate change), dispatch prepare with `
 
 **Fourth case (2026-11-29):** after M562–M563 in both environments, `table:public.merchant_alert_agreements` (M562) and `table:public.merchant_alert_settings` (M563) differed on staging only, for the same reason as M547: each migration revokes only client roles and grants the server role SELECT, INSERT, UPDATE, and staging's default server-role grants differ from production's. With those two corrections staging read 7308 objects, `33cca217…`. Production equalled the lock + deltas through M563 exactly (7287, `da2f11ee…`), with no correction for M562–M563 (`lock.observed.measured_corrections_2026_11_29`).
 
+**Fifth case (2026-12-01):** after M564–M566 in both environments, `table:public.customer_subscriptions` (M566) differed in both, for the same reason as M549 and M558: M566 takes away browser writes and leaves the SELECT grants, which the replay does not model. Browser roles can only read it, under RLS, in both (production also keeps Supabase's default MAINTAIN). With that correction production read 7395 objects, `366da3d0…`, and staging 7416 objects, `dda447d0…` (`lock.observed.measured_corrections_2026_12_01`). Every other object equalled the lock + deltas through M566; M564 and M565 need no correction.
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
@@ -209,7 +211,7 @@ Each independent reviewer's PR comment ends with one line per approval:
 Release-Review-Record: v1 verdict=APPROVED head=<40-char PR head SHA> reviewer=<reviewer id>
 ```
 
-The full lane automated gate needs two distinct reviewer ids on the merged head. The Owner decision of 2026-11-14 additionally requires both assigned Codex reviews for every completed PR, including standard/docs-only work. The existing automated minimum is not the full policy requirement. GitHub cannot tell the Owner from Claude here (both use `cipherhq`), so approval, acceptance and review lines are records, not enforcement. The gate requires they exist and name the exact packet or head.
+The full lane automated gate needs two distinct reviewer ids on the merged head. The Owner decision of 2026-12-01 additionally requires both Claude reviews (A and B) for every completed PR, including standard/docs-only work. The existing automated minimum is not the full policy requirement. GitHub cannot tell the Owner from Claude here (both use `cipherhq`), so approval, acceptance and review lines are records, not enforcement. The gate requires they exist and name the exact packet or head.
 
 ## Certified baseline record
 
@@ -227,7 +229,97 @@ Production can be rebuilt at the certified SHA outside a release, for example af
 
 The Owner-approved recovery is a reviewed lock entry `recertified`: `after_deploy_run` (the last successful release-deploy run), `sha` (that run's target), the `merchant_deployment_sha256` and `admin_deployment_sha256` now serving (`sha256("waaiio-deployment:" + deployment id)`), and a `reason`. Prepare uses it in place of that run's record only when `after_deploy_run` is exactly the newest successful deploy run and `sha` equals the record's target; a different SHA fails closed. Once a newer release deploys, its record is the baseline again and the entry no longer applies (it can then be removed in a later PR). It cannot move the baseline to another SHA. Second case (Owner 2026-11-19): after release deploy run 44568946884 (`15d8e3cd`), the merchant site was redeployed at the same SHA when the Owner added the SMS sender setting; the entry now names that run and replaces the first case's entry, which no longer applied. The SHA is the one Vercel reports for the deployment (`meta.githubCommitSha`), which a CLI deploy sets itself, so reviewers of an entry confirm the redeploy was built from that commit: the same git metadata as the recorded deployment, no dirty-tree flag, and a matching source file listing.
 
-Not covered yet: once any release record exists, prepare never reads the lock's `certified`, so a rollback to another SHA, a partial deploy after the first record, or an expired record (above) cannot be recovered with a lock update alone. Those still fail closed and need a reviewed gate change.
+### Partial deploy after a release record (merchant deployed, admin not)
+
+First case (Owner 2026-12-03, "Finish forward"): release deploy run 47127766917 deployed the merchant at its packet target and stopped before the admin. Production then serves the merchant at the newer SHA and the admin still on the last release record.
+
+The recovery is a reviewed lock entry `recertified_partial`. It holds:
+- `after_deploy_run`: the newest successful deploy run, whose record is the baseline;
+- `failed_deploy_run`, `packet_sha256` and `prepare_run_id`: the failed run and the packet it deployed;
+- `merchant` and `admin`, each `{sha, deployment_sha256}`;
+- `reason`.
+
+It certifies exactly one shape: **merchant advanced, admin unchanged**. Prepare accepts it only after re-reading every fact live (read-only, `scripts/release-v3/partial.mjs`):
+
+- **P1.** It applies only while `after_deploy_run` is the newest successful deploy run.
+- **P2.** The admin equals the record's admin (SHA and deployment). The merchant differs from the record's merchant. The mirror case (admin advanced) is refused, because the gate always deploys merchant first.
+- **P3.** The merchant SHA is a strict descendant of the record target, on protected main.
+- **P4.** `failed_deploy_run` is a genuine gate run:
+  - `release-deploy.yml`, a workflow_dispatch on main by the repository account;
+  - completed with failure, attempt 1;
+  - gate commit on main;
+  - titled `Release deploy <packet_sha256>`;
+  - the **newest deploy run of any conclusion**.
+
+  Any later deploy dispatch, even one that fails input validation, makes the entry stale. Prepare then fails closed, and the entry must be replaced in a reviewed lock PR; that is intended, not a gate bug.
+
+  `actor == cipherhq` is an account check, not proof that the Owner acted. The protection is the `release-observer` environment plus the reviewed lock.
+- **P5.** The run's own step "Re-check production and deploy exact target" failed, and "Upload release record" was skipped. The step's start and end (jobs API, whole seconds) form the run's window.
+- **P6.** The run's approved packet is read from its prepare run's artifact and must match exactly:
+  - shape, canonical bytes and digest (only its 24 h expiry is not applied);
+  - run id, attempt and gate commit;
+  - target = the merchant SHA;
+  - admin baseline = the record;
+  - merchant baseline = the record, or the newest merchant deployment that P7 accepted for an earlier failed run.
+
+  The prepare artifact is kept 7 days, so the entry must be used within 7 days of that prepare run; after that it fails closed.
+- **P7.** Every deployment of both production projects since the record run's gate step started is listed in full (paginated, capped at 50 pages and 2,000 deployments, failing closed) and read one by one:
+  - Inside the record run, only the record's two non-git deployments are allowed.
+  - Git previews are allowed. A git production deployment must be a canceled ignored-build attempt.
+  - Every other merchant deployment must be a CLI production deployment inside one failed gate run's window, at most one per run. The named run's deployment must be READY, at the merchant SHA, and be the one the entry names.
+  - The admin must have none. That includes an unaliased `--skip-domain` candidate, so a failure that left an admin candidate is not covered.
+  - A CLI preview on a production project (for example a manual `vercel deploy`) also blocks this path.
+- **P8.** Production serves exactly the entry's two deployments.
+- **P9.** A same-code `recertified` entry naming the same run is a conflict, and fails closed.
+
+Prepare then releases from the record target explicitly. The change set, lane and pull requests are counted from the older SHA, the lane is forced to full, and every included pull request needs its review records (the lock's `reviewed_prs` cannot satisfy them on this path).
+
+If the same stop happens again, the next lock PR replaces the entry. Its packet's merchant baseline is then the earlier failed run's deployment, which P6 accepts. A failed run in between that deployed nothing does not block.
+
+Not covered yet: a rollback to another SHA, a failure that left an admin candidate, and an expired record or evidence. Those still fail closed and need a reviewed gate change.
+
+## Read retries
+
+The gate's read clients (`vercelClient`, `githubClient`) retry a **GET** only when the request itself throws a network-level error: `TypeError: fetch failed`, or a cause code of ECONNRESET, ECONNREFUSED, ETIMEDOUT, EAI_AGAIN, EPIPE, UND_ERR_SOCKET, UND_ERR_CONNECT_TIMEOUT, UND_ERR_HEADERS_TIMEOUT, UND_ERR_BODY_TIMEOUT or UND_ERR_CLOSED.
+
+- There are at most 3 attempts, 1 s then 2 s apart, after which the last error is rethrown.
+- Never retried:
+  - any HTTP status (a non-OK response stops at once, as before);
+  - reading or parsing a response body;
+  - any other exception;
+  - any request that is not a GET.
+- The admin alias assignment stays one POST with no retry. Artifact storage downloads and the `vercel` CLI are not retried. A CLI failure is never treated as success.
+- Each retry prints one line, `GET retry n/3 (<code>)`, with no path or URL.
+
+## Diagnostics
+
+The gate prints phase markers (`phase: merchant: deploying`, `phase: merchant: created dpl_… READY`, …). They never contain URLs, aliases or environment values.
+
+When anything other than a gate error stops it, the job log shows a bounded block:
+- the phase;
+- the error's name, code, exit status and signal;
+- its message, at most 500 characters;
+- its cause's name and code;
+- the last 40 lines (at most 4 KB) of a child process's stderr.
+
+It never prints stdout, the command line, spawn arguments, the stack or the environment.
+
+The job log of this public repository is world-readable, so every printed string passes through a fixed pipeline:
+1. Cap the input.
+2. Strip ANSI and control characters.
+3. Redact.
+4. Truncate.
+5. Redact again.
+6. Prefix every line with `| `, so no printed line is a workflow command.
+
+Redaction covers:
+- the exact value of every secret in the environment, and their base64, URL-encoded and JSON-escaped forms;
+- the decoded database user and password;
+- Bearer, Authorization and `--token` values, URL credentials, GitHub tokens, JWTs, PEM blocks, the bypass header and query tokens;
+- Vercel deployment URLs;
+- a backstop for long mixed-character tokens, which leaves SHAs, digests and `dpl_`/`prj_`/`team_` ids readable.
+
+The whole block is at most 8 KB. If the formatter itself fails, the gate prints the historic line, "Release gate stopped on an unexpected error. No automatic rollback.". The exit code is always 1.
 
 ## Retiring old profiles
 

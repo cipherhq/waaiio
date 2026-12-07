@@ -62,10 +62,10 @@ vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 
 import { POST } from '@/app/api/bookings/request-balance/route';
 
-function requestBalance() {
+function requestBalance(table: 'bookings' | 'reservations' = 'bookings') {
   return POST(new NextRequest('http://localhost/api/bookings/request-balance', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ bookingId: booking.id, businessId: business.id, table: 'bookings', amount: 1 }),
+    body: JSON.stringify({ bookingId: booking.id, businessId: business.id, table, amount: 1 }),
   }));
 }
 
@@ -93,11 +93,23 @@ describe('booking request-balance route', () => {
     expect(mocks.ownerFilters).toHaveBeenCalledWith('owner_id', 'owner-1');
     expect(mocks.entityFilters).toHaveBeenCalledWith('bookings', 'business_id', business.id);
     expect(mocks.initializePayment).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      bookingId: booking.id, businessId: business.id, amount: 15000, preserveEntityPaymentLink: true,
+      bookingId: booking.id, businessId: business.id, amount: 15000, preserveEntityPaymentLink: true, balanceRequest: true,
     }));
+    expect(mocks.initializePayment.mock.calls[0][1]).not.toHaveProperty('reservationId');
     expect(mocks.sendText).toHaveBeenCalledWith(expect.objectContaining({
       to: '2348000000000', messageCategory: 'service', text: expect.stringContaining('https://example.test/checkout'),
     }));
+    expect(mocks.emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stay balance links the payment to the stay (reservation_id), never as a booking, and marks it as a balance link (M587)', async () => {
+    const response = await requestBalance('reservations');
+    expect(response.status).toBe(200);
+    expect(mocks.entityFilters).toHaveBeenCalledWith('reservations', 'business_id', business.id);
+    expect(mocks.balance).toHaveBeenCalledWith(expect.anything(), { reservationId: booking.id, totalAmount: 20000 });
+    const opts = mocks.initializePayment.mock.calls[0][1];
+    expect(opts).toMatchObject({ reservationId: booking.id, amount: 15000, balanceRequest: true });
+    expect(opts).not.toHaveProperty('bookingId');
     expect(mocks.emit).toHaveBeenCalledTimes(1);
   });
 

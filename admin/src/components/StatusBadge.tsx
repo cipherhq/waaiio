@@ -34,15 +34,17 @@ const defaultColorMap: Record<string, string> = {
 interface StatusBadgeProps {
   status: string;
   colorMap?: Record<string, string>;
+  /** Plain-word text (F12) on pages that use it; colour still follows the status. */
+  label?: string;
 }
 
-export function StatusBadge({ status, colorMap }: StatusBadgeProps) {
+export function StatusBadge({ status, colorMap, label }: StatusBadgeProps) {
   const s = status || 'unknown';
   const map = colorMap || defaultColorMap;
   const cls = map[s] || 'bg-gray-100 text-gray-600';
   return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium capitalize ${cls}`}>
-      {s.replace(/_/g, ' ')}
+    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${label ? '' : 'capitalize '}${cls}`}>
+      {label ?? s.replace(/_/g, ' ')}
     </span>
   );
 }

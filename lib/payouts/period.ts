@@ -115,6 +115,22 @@ export function getPrecedingCompletedWeek(
 }
 
 /**
+ * Local Monday 00:00 (as a UTC ISO instant) of the week that contains `instant`
+ * in `timezone`. Worked out from the local date, so a daylight-saving change in
+ * that week does not move it. Null for an invalid timezone.
+ */
+export function localWeekStartUtc(instant: Date, timezone: string): string | null {
+  if (!timezone || !isValidTimezone(timezone)) return null;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(instant);
+  const get = (type: string) => parseInt(parts.find(p => p.type === type)?.value ?? '', 10);
+  const y = get('year'), m = get('month'), d = get('day');
+  const dow = dayOfWeek(y, m, d); // 0 = Sunday
+  const monday = addDays(y, m, d, -((dow + 6) % 7));
+  const r = naiveToUtc(`${formatDate(monday)}T00:00:00`, timezone);
+  return r.success ? r.utcIso : null;
+}
+
+/**
  * Returns a lookup that computes each timezone's period once for one captured
  * instant and reuses it. One week calculation creates a few hundred Intl
  * formatters (DST probing in naiveToUtc), so per-business calls would be slow

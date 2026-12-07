@@ -262,7 +262,12 @@ export default function PropertyDetailPage() {
               }),
             });
             const result = await res.json();
-            if (!res.ok) {
+            if (res.ok && result.state === 'awaiting_approval') {
+              // N12 (approved words): nothing was sent yet.
+              alert("This refund needs Waaiio's approval because it is more than your balance. We will tell you when it is done.");
+            } else if (result.state === 'declined') {
+              alert('Not approved'); // N30
+            } else if (!res.ok) {
               alert(`Refund failed: ${result.error || 'Unknown error'}`);
             }
           } catch {

@@ -2,6 +2,34 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import type { MessageSender } from '@/lib/channels/message-sender';
 import type { BotSession, BotContext } from './bot-types';
+import { CARD_PIN_STEPS } from '@/lib/payments/abandoned-card-step';
+
+/** How long an unanswered card PIN question still counts on the shared number (Owner 2026-12-01). */
+const CARD_PIN_QUESTION_KEEP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Deactivate this phone's expired sessions, except a card PIN step updated in the last
+ * 24 hours: the shared number still answers four digits sent for it. The session clean-up
+ * jobs keep the same exception and close it later.
+ */
+async function deactivateExpiredSessions(supabase: SupabaseClient, phone: string, now: string): Promise<void> {
+  let others = supabase
+    .from('bot_sessions')
+    .update({ is_active: false })
+    .eq('whatsapp_number', phone)
+    .eq('is_active', true)
+    .lt('expires_at', now);
+  for (const step of CARD_PIN_STEPS) others = others.neq('current_step', step);
+  await others;
+  await supabase
+    .from('bot_sessions')
+    .update({ is_active: false })
+    .eq('whatsapp_number', phone)
+    .eq('is_active', true)
+    .lt('expires_at', now)
+    .in('current_step', [...CARD_PIN_STEPS])
+    .lt('updated_at', new Date(Date.now() - CARD_PIN_QUESTION_KEEP_MS).toISOString());
+}
 
 /**
  * Find the active (non-expired) bot session for a phone number scoped to a specific business.
@@ -22,12 +50,7 @@ export async function getActiveSessionForBusiness(supabase: SupabaseClient, phon
 
   if (!data) {
     // Clean up any expired sessions for this phone
-    await supabase
-      .from('bot_sessions')
-      .update({ is_active: false })
-      .eq('whatsapp_number', phone)
-      .eq('is_active', true)
-      .lt('expires_at', now);
+    await deactivateExpiredSessions(supabase, phone, now);
     return null;
   }
 
@@ -51,12 +74,7 @@ export async function getActiveSession(supabase: SupabaseClient, phone: string):
     .single();
 
   if (!data) {
-    await supabase
-      .from('bot_sessions')
-      .update({ is_active: false })
-      .eq('whatsapp_number', phone)
-      .eq('is_active', true)
-      .lt('expires_at', now);
+    await deactivateExpiredSessions(supabase, phone, now);
     return null;
   }
 

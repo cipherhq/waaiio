@@ -9,7 +9,9 @@ import { GET } from '@/app/api/payouts/history/route';
 type Row = Record<string, unknown>;
 type Result = { data: Row[] | null; count: number | null; error: { message: string } | null };
 type Read = { table: string; columns: string; filters: Array<[string, unknown]>; ids?: unknown[]; range?: number[] };
-const PAYOUT_COLUMNS = 'id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, transfer_method, transfer_reference, notes, paid_at, created_at, payout_account_id, flags';
+// Refund fix R4 adds currency, hold_reason, the stop marks and withheld/released
+// times (read by the signed-in owner, never claim tokens or provider keys).
+const PAYOUT_COLUMNS = 'id, period_start, period_end, gross_amount, platform_fee, gateway_fee, net_amount, status, transfer_method, transfer_reference, notes, paid_at, created_at, payout_account_id, flags, currency, hold_reason, stopped_by_refund_id, stopped_by_outside_event_id, withheld_at, released_at';
 // M549: signed-in sessions have no SELECT on the full account number, only account_number_last4.
 const ACCOUNT_COLUMNS = 'id, business_id, gateway, bank_name, account_number_last4';
 const NO_CONTEXT = 'No further reason recorded.';
@@ -127,6 +129,8 @@ describe('W06 actual payout history read handler', () => {
       status: 'pending', transfer_method: null, transfer_reference: null, notes: null, paid_at: null,
       status_explanation: 'Awaiting payout review. A transfer is not confirmed.',
       recorded_context: [NO_CONTEXT], linked_destination: 'Paystack · Historical Bank · ****6789',
+      // Refund fix R4: currency, no mark for a pending payout, and W7 (105 − (120 − 10 − 5) = 0).
+      currency: null, payout_mark: null, refunds_and_earlier: 0,
     });
     const read = db.reads.find(r => r.table === 'payout_accounts')!;
     expect(read.columns).toBe(ACCOUNT_COLUMNS);

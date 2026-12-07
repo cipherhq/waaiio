@@ -5,9 +5,13 @@ import { getMerchantAccountingHold } from '@/lib/payouts/accounting-hold';
 import { logger } from '@/lib/logger';
 import { getPlatformFees } from '@/lib/getPlatformFees';
 import { resolveTrialStatus } from '@/lib/trial-status';
-import { computePlatformHeldTotals, getEligibleCurrencies, getUnknownCurrencyFeeRows, hasUnreconciledCurrencyRecords } from '@/lib/payments/payable-fees';
+import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
 import { getCurrencyCode, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { loadCountries } from '@/lib/countries';
+import { REVENUE_ORDER_STATUSES, refundComesOffOrderRevenue } from '@/lib/orders/revenue-statuses';
+
+// Payouts not yet paid, stopped or failed: N3 "Waiting to be paid" counts all of them.
+const OPEN_PAYOUT_STATUSES = ['pending', 'held', 'approved', 'processing', 'review_required'];
 
 export async function GET(request: NextRequest) {
   const supabase = await createClient();
@@ -48,7 +52,8 @@ export async function GET(request: NextRequest) {
         .from('orders')
         .select('total_amount, status')
         .eq('business_id', businessId)
-        .in('status', ['confirmed', 'delivered']),
+        // Every paid order, whatever the shop has moved it to since (order-revenue fix).
+        .in('status', [...REVENUE_ORDER_STATUSES]),
       supabase
         .from('invoices')
         .select('total_amount, status')
@@ -62,11 +67,38 @@ export async function GET(request: NextRequest) {
 
     const { data: refunds } = await supabase
       .from('refunds')
-      .select('amount')
+      .select('amount, payments(booking_id, order_id, orders!payments_order_id_fkey(status))')
       .eq('business_id', businessId)
       .eq('status', 'success');
 
-    const totalRefunds = (refunds || []).reduce((sum, r) => sum + Number(r.amount || 0), 0);
+    // Refund fix R3: a fully refunded booking is already left out of bookingGross
+    // (deposit_status 'refunded'), so its refunds must not come off a second time.
+    const refundBookingId = (r: { payments?: unknown }): string | null => {
+      const p = (Array.isArray(r.payments) ? r.payments[0] : r.payments) as { booking_id?: string | null } | null | undefined;
+      return p?.booking_id ?? null;
+    };
+    const refundBookingIds = [...new Set((refunds || []).map(refundBookingId).filter((id): id is string => !!id))];
+    const droppedBookings = new Set<string>();
+    for (let i = 0; i < refundBookingIds.length; i += 200) {
+      const { data: dropped } = await supabase
+        .from('bookings')
+        .select('id')
+        .eq('business_id', businessId)
+        .eq('deposit_status', 'refunded')
+        .in('id', refundBookingIds.slice(i, i + 200));
+      for (const b of dropped || []) droppedBookings.add(b.id);
+    }
+    // Order-revenue fix: a refund of an order that orderGross does not count (for
+    // example refunded, then cancelled) must not come off either.
+    const refundOrder = (r: { payments?: unknown }) => {
+      const p = (Array.isArray(r.payments) ? r.payments[0] : r.payments) as { order_id?: string | null; orders?: unknown } | null | undefined;
+      const o = (Array.isArray(p?.orders) ? p?.orders[0] : p?.orders) as { status?: string | null } | null | undefined;
+      return { id: p?.order_id ?? null, order: o };
+    };
+    const totalRefunds = (refunds || [])
+      .filter(r => { const id = refundBookingId(r); return !(id && droppedBookings.has(id)); })
+      .filter(r => { const { id, order } = refundOrder(r); return refundComesOffOrderRevenue(order, id); })
+      .reduce((sum, r) => sum + Number(r.amount || 0), 0);
     // total_revenue: all completed business revenue regardless of custody (display only)
     const total_revenue = bookingGross + orderGross + invoiceGross - totalRefunds;
 
@@ -80,11 +112,12 @@ export async function GET(request: NextRequest) {
         .select('net_amount, status, currency')
         .eq('business_id', businessId)
         .in('status', ['paid', 'processing']),
+      // N3 "Waiting to be paid": every open status (refund fix R3).
       supabase
         .from('business_payouts')
-        .select('net_amount, currency')
+        .select('net_amount, status, currency')
         .eq('business_id', businessId)
-        .in('status', ['pending', 'approved']),
+        .in('status', OPEN_PAYOUT_STATUSES),
       supabase
         .from('payout_adjustments')
         .select('amount, currency')
@@ -101,14 +134,19 @@ export async function GET(request: NextRequest) {
     }
 
     let paidOut = (payouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    // What the split balance subtracts stays pending + approved (unchanged figure);
+    // the shown "Waiting to be paid" counts every open status.
     let pending = (pendingPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-    let allAdjustmentSum = (allAdjustments || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
+    const splitDeducted = (pendingPayouts || []).filter(p => p.status === 'pending' || p.status === 'approved')
+      .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+    const allAdjustmentSum = (allAdjustments || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
     let pendingAdjustments = (pendingAdjustmentRows || []).reduce((sum, a) => sum + Number(a.amount || 0), 0);
 
     // Payout-basis gross, fees, and net — derived from platform_fees custody classification
     let gross: number;
     let totalFees: number;
     let netAvailable: number;
+    let owed = 0; // W6: what the shop owes Waaiio from refunds (platform_managed only; 0 for split)
 
     if (biz.payout_mode === 'direct_split') {
       // For direct_split, Paystack deducts the fee at gateway level.
@@ -132,46 +170,41 @@ export async function GET(request: NextRequest) {
         feeFlat: feeBiz.custom_fee_flat != null ? Number(feeBiz.custom_fee_flat) : null,
       });
       totalFees = Math.round(gross * (pct / 100));
-      netAvailable = Math.max(0, gross - totalFees - paidOut - pending + allAdjustmentSum);
+      netAvailable = Math.max(0, gross - totalFees - paidOut - splitDeducted + allAdjustmentSum);
     } else {
-      // platform_managed: derive gross and net from custody-classified platform_fees rows.
-      // This is the authoritative payout basis — matches generate and auto-payout exactly.
-      // M466: Include currency via payments join
-      const { data: platformFeesRaw, error: platformFeesError } = await supabase
-        .from('platform_fees')
-        .select('transaction_amount, fee_total, gateway_fee, waived, is_direct_transfer, payments(currency)')
-        .eq('business_id', businessId)
-        .is('refunded_at', null);
-      const platformFees = (platformFeesRaw || []).map(f => ({
-        ...f,
-        currency: (f as unknown as { payments: { currency: string } }).payments?.currency ?? null,
-      }));
-
-      const allPriorPayouts = [...(payouts || []), ...(pendingPayouts || [])].map(p => ({
-        ...p, currency: (p as unknown as { currency?: string }).currency ?? null,
-      }));
-      const adjRows = (allAdjustments || []).map(a => ({
-        ...a, currency: (a as unknown as { currency?: string }).currency ?? null,
-      }));
-
-      // M468: A scalar balance must never silently mix or omit monetary currencies.
-      // Mixed-currency merchants require a dedicated per-currency dashboard contract.
-      const currencies = getEligibleCurrencies(platformFees);
+      // platform_managed: the one sum (refund fix PR 4). The figures come from
+      // the database (private.payout_figures), the same function every payout
+      // step uses; ownership is established above, so the service client reads them.
+      const service = createServiceClient();
       let homeCurrency: string | undefined;
       try { homeCurrency = getCurrencyCode((biz.country_code || '') as CountryCode); } catch { /* unknown country */ }
-      if (platformFeesError || !homeCurrency || getUnknownCurrencyFeeRows(platformFees).length > 0 ||
-          currencies.length > 1 || (currencies.length === 1 && currencies[0] !== homeCurrency) ||
-          hasUnreconciledCurrencyRecords(allPriorPayouts, adjRows)) {
+      // A scalar balance must never silently mix or omit monetary currencies (M468).
+      const heldCurrencies = [...(await heldSaleCurrencies(service, businessId)).keys()];
+      if (!homeCurrency || heldCurrencies.some(c => c !== homeCurrency)) {
         return NextResponse.json({ error: 'Currency reconciliation required. Available balance cannot safely be represented as one currency.', settlement_held: settlementHeld }, { status: 409 });
       }
+      const figures = await payoutFigures(service, businessId, homeCurrency);
+      if (figuresRefused(figures)) {
+        return NextResponse.json({ error: 'The payout figures for this shop need checking.', reason: figures.refused, settlement_held: settlementHeld }, { status: 409 });
+      }
+      const { data: openPayouts, error: openError } = await supabase
+        .from('business_payouts').select('net_amount, status, transfer_method')
+        .eq('business_id', businessId).eq('currency', homeCurrency).in('status', OPEN_PAYOUT_STATUSES);
+      if (openError) {
+        return NextResponse.json({ error: 'Unable to verify payout and adjustment balances' }, { status: 503 });
+      }
       paidOut = (payouts || []).filter(p => p.currency === homeCurrency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      pending = (pendingPayouts || []).filter(p => p.currency === homeCurrency).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
-      allAdjustmentSum = adjRows.filter(a => a.currency === homeCurrency).reduce((sum, a) => sum + Number(a.amount || 0), 0);
+      pending = (openPayouts || []).reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
       pendingAdjustments = (pendingAdjustmentRows || []).filter(a => a.currency === homeCurrency).reduce((sum, a) => sum + Number(a.amount || 0), 0);
-      const totals = computePlatformHeldTotals(platformFees, homeCurrency, adjRows, allPriorPayouts);
-      gross = totals.gross;
-      totalFees = totals.totalFees + totals.gatewayFees;
-      netAvailable = totals.netAvailable;
+      gross = figures.sales;
+      totalFees = figures.platform_fees + figures.gateway_fees;
+      netAvailable = Math.max(0, figures.owed_now);
+      // W6: what the shop owes from refunds. Not shown when the debt exists only
+      // because approved manual-bank payouts are counted (the unanswered W16 case).
+      const approvedManualBank = (openPayouts || [])
+        .filter(p => p.status === 'approved' && p.transfer_method === 'manual_bank')
+        .reduce((sum, p) => sum + Number(p.net_amount || 0), 0);
+      owed = figures.debt_view < 0 && figures.debt_view + approvedManualBank < 0 ? Math.max(0, -figures.debt_view) : 0;
     }
 
     // Get pending revenue from orders (confirmed but not yet paid)
@@ -197,7 +230,7 @@ export async function GET(request: NextRequest) {
       .from('orders')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', businessId)
-      .in('status', ['confirmed', 'processing', 'shipped', 'ready', 'delivered']);
+      .in('status', [...REVENUE_ORDER_STATUSES]);
 
     const { count: completedBookingCount } = await supabase
       .from('bookings')
@@ -211,8 +244,9 @@ export async function GET(request: NextRequest) {
       gross,              // platform-held gross from platform_fees (platform_managed) or = total_revenue (direct_split)
       fees: totalFees,
       net_available: netAvailable,
+      owed,
       paid_out: paidOut,
-      pending_payouts: pending,
+      pending_payouts: pending, // N3 "Waiting to be paid"
       pending_adjustments: pendingAdjustments,
       pending_order_revenue: pendingOrderRevenue,
       pending_booking_revenue: pendingBookingRevenue,
