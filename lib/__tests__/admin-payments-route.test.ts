@@ -12,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { readFileSync } from 'node:fs';
 
-const f = vi.hoisted(() => ({
+const f = vi.hoisted(() => ({ honourOrder: false,
   role: 'admin', aal: 'aal2', valid: true, fail: '' as string,
   selects: [] as Array<{ table: string; columns: string }>,
   writes: [] as string[],
@@ -38,12 +38,18 @@ function makeQuery(table: string) {
   q.eq = (k: string, v: unknown) => { q.conds.push((r: any) => r[k] === v); return q; };
   q.in = (k: string, v: unknown[]) => { q.conds.push((r: any) => v.includes(r[k])); return q; };
   q.is = (k: string, v: unknown) => { q.conds.push((r: any) => (r[k] ?? null) === v); return q; };
-  q.order = () => q;
+  // Ordering is applied only when a test opts in (f.honourOrder); older tests rely on table order.
+  q.orders = [] as Array<[string, boolean]>;
+  q.order = (k: string, o?: { ascending?: boolean }) => { q.orders.push([k, o?.ascending !== false]); return q; };
   q.limit = (n: number) => { q.max = Math.min(n, 1000); return q; };
   q.range = (a: number, b: number) => { q.offset = a; q.end = b; return q; };
   for (const w of ['insert', 'update', 'upsert', 'delete', 'rpc']) q[w] = () => { f.writes.push(`${table}.${w}`); return q; };
   q.then = (resolve: any) => {
     const rows = (f.tables[table] || []).filter((r: any) => q.conds.every((c: any) => c(r)));
+    if (f.honourOrder) rows.sort((a: any, b: any) => {
+      for (const [k, asc] of q.orders) { const c = String(a[k] ?? '').localeCompare(String(b[k] ?? '')); if (c) return asc ? c : -c; }
+      return 0;
+    });
     const picked = rows.slice(q.offset, Math.min(q.end + 1, q.offset + q.max, rows.length))
       .map((r: any) => Object.fromEntries(q.cols.split(',').map((c: string) => [c, r[c]])));
     return Promise.resolve({ data: picked, error: f.fail === table ? { message: 'internal secret detail' } : null }).then(resolve);
@@ -61,7 +67,7 @@ const pay = (id: string, over: Record<string, unknown>) => ({
 });
 
 beforeEach(() => {
-  f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = [];
+  f.honourOrder = false; f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = [];
   f.tables = {
     payments: [
       pay(P1, { booking_id: 'bk1' }),
@@ -311,6 +317,7 @@ describe('Refunded At for staff (Codex P2 on #1271)', () => {
 describe('Payment panel on ?id= (step 6 PR-5b; D1, D2, F24, F28)', () => {
   const INTERNAL = /metadata|fee_basis|tax_allocation|"secret"|payment_routing/;
   beforeEach(() => {
+    f.honourOrder = true;
     f.tables.platform_fees = [
       { id: 'fee1', payment_id: P1, booking_id: 'bk1', transaction_amount: 100, fee_total: 5, fee_percentage: 5, gateway_fee: 2, waived: false, is_direct_transfer: false, refunded_at: null },
     ];
@@ -322,8 +329,6 @@ describe('Payment panel on ?id= (step 6 PR-5b; D1, D2, F24, F28)', () => {
   });
 
   it('admin: route, amounts and the last payout marked paid with no reference (Owner Q3)', async () => {
-    // The stand-in returns rows in table order; put the newest payout first, as order(created_at desc) would.
-    f.tables.business_payouts.reverse();
     const { data } = await get(`?id=${P1}`);
     expect(data.panel.route.label).toBe('Held by Waaiio — owed to shop');
     expect(data.panel.shop_gets).toEqual({ amount: 93, label: null });
@@ -347,9 +352,49 @@ describe('Payment panel on ?id= (step 6 PR-5b; D1, D2, F24, F28)', () => {
     const { data } = await get(`?id=${P1}`);
     expect(data.panel.route.label).toBe('Held by Waaiio — owed to shop');
     expect(data.panel.balance).toEqual({ visible: false, label: 'Admins and finance only' });
-    expect(JSON.stringify(data)).not.toMatch(/TRF-|INTERNAL/);
+    expect(JSON.stringify(data)).not.toMatch(/TRF-/);
     expect(JSON.stringify(data)).not.toMatch(INTERNAL);
     expect(reads().some(r => r.table === 'business_payouts')).toBe(false);
+  });
+
+  it('the last payout is the newest for this shop and this currency: another currency and another shop are ignored', async () => {
+    f.tables.business_payouts = [
+      // Newer, but in dollars: never this payment's (GBP) balance.
+      { id: 'po-usd', business_id: 'biz', currency: 'USD', status: 'paid', transfer_reference: 'TRF-USD', gateway_transfer_code: null, net_amount: 5, paid_at: '2026-11-20T00:00:00Z', created_at: '2026-11-20T00:00:00Z' },
+      // Newer, in pounds, but another shop's.
+      { id: 'po-other', business_id: 'biz2', currency: 'GBP', status: 'paid', transfer_reference: 'TRF-OTHER', gateway_transfer_code: null, net_amount: 7, paid_at: '2026-11-21T00:00:00Z', created_at: '2026-11-21T00:00:00Z' },
+      { id: 'po-gbp', business_id: 'biz', currency: 'GBP', status: 'paid', transfer_reference: 'TRF-GBP', gateway_transfer_code: null, net_amount: 50, paid_at: '2026-11-02T00:00:00Z', created_at: '2026-11-02T00:00:00Z' },
+    ];
+    const { data } = await get(`?id=${P1}`);
+    expect(data.panel.balance).toMatchObject({ last_payout: { label: 'Paid', reference: 'TRF-GBP' } });
+    expect(JSON.stringify(data)).not.toMatch(/TRF-USD|TRF-OTHER/);
+  });
+
+  it('a fee row from another shop or for another payment is never this payment\'s', async () => {
+    f.tables.platform_fees = [{ id: 'fee-x', payment_id: P2, business_id: 'biz2', booking_id: null, transaction_amount: 100, fee_total: 9, fee_percentage: 9, gateway_fee: 1, waived: false, is_direct_transfer: false, refunded_at: null }];
+    expect((await get(`?id=${P1}`)).data.panel.route.label).toBe('Fee not recorded');
+  });
+
+  describe('each F23 label through the real handler (metadata, fee_basis and gateway read on the server only)', () => {
+    const cases: Array<[string, boolean | null, Record<string, unknown>]> = [
+      ['Held by Waaiio — owed to shop', false, {}],
+      ['Unclassified (old record)', null, {}],
+      ["Paid straight to shop's bank", true, { gateway: 'direct' }],
+      ['Split by provider to shop', true, { gateway: 'paystack', fee_basis: null, metadata: { provider_split: 'paystack_subaccount' } }],
+      ['Split by provider to shop', true, { gateway: 'paystack', fee_basis: null, metadata: { payment_origin: 'platform', provider_account_id: 'ACCT_old' } }],
+      ["Shop's own Stripe/Paystack account", true, { fee_basis: { payment_routing: 'byo' } }],
+      ["Shop's own Stripe/Paystack account", true, { fee_basis: null, metadata: { byo: true } }],
+      ['Split by provider to shop', true, { fee_basis: null, metadata: { connect: true } }],
+      ['Split by provider to shop', true, { fee_basis: { payment_routing: 'connect' } }],
+      ['Paid to shop directly (route not recorded)', true, { fee_basis: { payment_routing: 'platform' }, metadata: {} }],
+    ];
+    for (const [label, direct, over] of cases) it(`${label} (${JSON.stringify(over)})`, async () => {
+      f.tables.platform_fees[0].is_direct_transfer = direct;
+      Object.assign(f.tables.payments[0], over);
+      const { data } = await get(`?id=${P1}`);
+      expect(data.panel.route.label).toBe(label);
+      expect(JSON.stringify(data)).not.toMatch(INTERNAL);
+    });
   });
 
   it('D1: never another payment\'s fee. A booking with two payments and one old fee row shows "Fee not recorded" for each', async () => {

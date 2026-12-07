@@ -54,7 +54,7 @@ const BALANCE_ROLES: PanelRole[] = ['admin', 'finance'];
 /** Refund states that are still being sent (r5 F26; refund_preview's "in flight" set plus approval). */
 const REFUND_IN_PROGRESS = ['pending', 'provider_pending', 'provider_ambiguous', 'provider_success_unfinalized', 'awaiting_approval'];
 
-/** Last payout not yet paid: the status in plain words (the admin payout words). */
+/** Last payout not yet paid: the status in plain words (lower-case forms of the payout words in admin/src/lib/plainStatus.ts). */
 const PAYOUT_NOT_PAID_WORDS: Record<string, string> = {
   pending: 'waiting', held: 'on hold', review_required: 'needs review', approved: 'approved',
   processing: 'being paid', rejected: 'rejected', failed: 'failed',
