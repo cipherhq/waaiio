@@ -12,8 +12,11 @@
  * kept sections every 5 minutes; money on open, on "Refresh money" and every
  * 5 minutes; owed to shops now only on open and on "Refresh money".
  *
- * The weekly chart, payments chart, Top shops and Latest payments come in
- * PR-2b.
+ * PR-2b adds the weekly revenue chart with currency buttons (F44), the weekly
+ * payments chart (F18), Top shops (F45, admin and finance) and Latest
+ * payments (F46, every role, on the 60 s cadence). The charts are plain SVG:
+ * lazily loaded recharts measured 106.07 kB gzip, over CTO C4's 100 kB limit,
+ * so C4's fallback applies (S9). Each chart has a text summary.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -26,6 +29,9 @@ import { useAdminSession } from '@/components/AdminLayout';
 import type { AdminRole } from '@/lib/adminAuth';
 import { SortableTh } from '@/components/SortableTh';
 import { useTableSort } from '@/lib/tableSort';
+import { plainStatus } from '@/lib/plainStatus';
+import { requestOpen } from '@/lib/searchHandoff';
+import WeeklyChart, { weekLabel } from '@/components/DashboardWeeklyChart';
 
 // ── Periods and wording ──────────────────────────────────────────────────
 
@@ -115,11 +121,17 @@ type MoneyLine = {
   trend: { total: Trend } | null;
 };
 type PerCurrency = Array<{ currency: string | null; count: number; amount: number }>;
+type WeekMoney = { week: string; total: number; fees: number; plans: number; customer_payments: number };
+type TopShop = { business_id: string; name: string; revenue: number; fees: number; plans: number; customer_payments: number };
 type MoneyBody = {
   currencies: MoneyLine[]; other_currencies: MoneyLine[]; not_recorded: MoneyLine | null;
   payouts_waiting: { pending: PerCurrency; held: number; flagged: number };
   refunds_waiting: { count: number; by_currency: PerCurrency };
+  weekly?: { weeks: string[]; series: Record<string, WeekMoney[]>; payment_counts?: Array<{ week: string; success: number; failed: number }> };
+  top_shops?: Record<string, TopShop[]>;
 };
+type LatestPayment = { id: string; created_at: string; status: string | null; amount: number | string | null; refund_amount: number | string | null; currency: string | null; business_id: string | null; business_name: string | null };
+type LatestBody = { data: LatestPayment[]; more: boolean };
 type OwedBody = { currencies: Record<string, { owed_now: number; owed_by_shops: number; shops: number }>; refused_count: number };
 /** A kept section over the server's size cap (F27); the other sections still show. */
 type TooLarge = { error: 'too_large' };
@@ -181,14 +193,18 @@ export default function Dashboard() {
   const kept = usePart<KeptBody>('kept', period, tz, !!role);
   const moneyPart = usePart<MoneyBody>('money', period, tz, moneyRole);
   const owed = usePart<OwedBody>('owed', period, tz, moneyRole);
+  const latest = usePart<LatestBody>('latest', period, tz, !!role);
+  const [chartCurrency, setChartCurrency] = useChartCurrency();
 
   // Head counts and the action strip: on open, on a period change, then every 60 s.
+  // Latest payments too: a bounded read (at most 5 pages of 50), on the 60 s cadence (F46).
   const loadCounts = counts.load, loadAction = action.load, loadKept = kept.load, loadMoney = moneyPart.load, loadOwed = owed.load;
+  const loadLatest = latest.load;
   useEffect(() => {
-    loadCounts(); loadAction();
-    const t = setInterval(() => { loadCounts(); loadAction(); }, MINUTE);
+    loadCounts(); loadAction(); loadLatest();
+    const t = setInterval(() => { loadCounts(); loadAction(); loadLatest(); }, MINUTE);
     return () => clearInterval(t);
-  }, [loadCounts, loadAction]);
+  }, [loadCounts, loadAction, loadLatest]);
   // Row-reading kept sections and money: on open, on a period change, then every 5 minutes.
   useEffect(() => {
     loadKept(); loadMoney();
@@ -256,9 +272,13 @@ export default function Dashboard() {
 
       {moneyRole && <MoneySection state={moneyPart} period={period} tz={tz} role={role} />}
 
+      {moneyRole && <ChartsSection state={moneyPart} currency={chartCurrency} onCurrency={setChartCurrency} />}
+
       <CountsSection state={counts} period={period} role={role} />
 
       {moneyRole && <WaitingSection money={moneyPart} owed={owed} role={role} tz={tz} />}
+
+      <BottomRow money={moneyRole ? moneyPart : null} latest={latest} role={role} tz={tz} currency={chartCurrency} words={words.in} />
 
       <KeptSections counts={counts} kept={kept} role={role} words={words.in} />
 
@@ -411,6 +431,7 @@ function MoneySection({ state, period, tz, role }: { state: ReturnType<typeof us
                     </li>
                   )}
                 </ul>
+                <p className="mt-2 text-xs text-gray-400">No chart for these.</p>
               </Card>
             )}
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400" data-testid="refund-note">
@@ -456,6 +477,213 @@ function Breakdown({ line }: { line: MoneyLine }) {
       <p>{share} {fmt(line.reseller_share)}</p>
       {line.messaging === null && <p className="text-[11px] text-gray-400">Total is fees and plans</p>}
     </div>
+  );
+}
+
+// ── F44, F18: weekly charts (admin and finance) ──────────────────────────
+
+/** The currencies with a chart button (F44): the fixed list; "Other currencies" has none. */
+export const CHART_CURRENCIES = ['NGN', 'USD', 'GBP', 'CAD'] as const;
+type ChartCurrency = (typeof CHART_CURRENCIES)[number];
+export const CHART_CURRENCY_KEY = 'waaiio.admin.dashboard.chartCurrency';
+
+/** The chart's currency, NGN first, remembered on this computer (F44). */
+function useChartCurrency(): [ChartCurrency, (c: ChartCurrency) => void] {
+  const [currency, setCurrency] = useState<ChartCurrency>(() => {
+    try {
+      const saved = window.localStorage.getItem(CHART_CURRENCY_KEY);
+      return (CHART_CURRENCIES as readonly string[]).includes(saved ?? '') ? saved as ChartCurrency : 'NGN';
+    } catch { return 'NGN'; }
+  });
+  const choose = useCallback((c: ChartCurrency) => {
+    setCurrency(c);
+    try { window.localStorage.setItem(CHART_CURRENCY_KEY, c); } catch { /* private mode: the choice lasts this visit */ }
+  }, []);
+  return [currency, choose];
+}
+
+/** "last 12 weeks" … "last 53 weeks" (This year and All time always show 53, F44). */
+const weeksWords = (n: number) => `last ${n} ${n === 1 ? 'week' : 'weeks'}`;
+
+/** Text summary of the revenue chart, for screen readers and as the chart's caption. */
+export function revenueSummary(points: Array<{ week: string; total: number }>, currency: string): string {
+  const range = weeksWords(points.length);
+  const cents = points.reduce((n, p) => n + Math.round(p.total * 100), 0);
+  if (cents === 0) return `No Waaiio revenue in ${currency} in the ${range}.`;
+  const best = points.reduce((a, b) => (b.total > a.total ? b : a));
+  const empty = points.filter(p => p.total === 0).length;
+  return `Waaiio revenue in ${currency}, ${range}: ${money(cents / 100, currency)} in all. `
+    + `Best week: ${weekLabel(best.week)}, ${money(best.total, currency)}. `
+    + `${empty === 0 ? 'No week without revenue' : `${empty} ${empty === 1 ? 'week' : 'weeks'} with none`}.`;
+}
+
+/** Text summary of the payments chart (F18): a count, all currencies together. */
+export function paymentsSummary(points: Array<{ week: string; success: number; failed: number }>): string {
+  const range = weeksWords(points.length);
+  const ok = points.reduce((n, p) => n + p.success, 0), failed = points.reduce((n, p) => n + p.failed, 0);
+  const last = points[points.length - 1];
+  const n = (v: number) => v.toLocaleString('en-GB');
+  return `Payments in every currency, ${range}: ${n(ok)} successful and ${n(failed)} failed.`
+    + (last ? ` This week: ${n(last.success)} successful and ${n(last.failed)} failed.` : '');
+}
+
+function ChartsSection({ state, currency, onCurrency }: { state: ReturnType<typeof usePart<MoneyBody>>; currency: ChartCurrency; onCurrency: (c: ChartCurrency) => void }) {
+  return (
+    <section aria-labelledby="weekly-charts">
+      <SectionTitle><span id="weekly-charts">Weekly revenue</span></SectionTitle>
+      <PartGate state={state} retry={() => state.load()} rows={1}>
+        {data => {
+          const weekly = data.weekly;
+          if (!weekly) return <Card><p className="text-sm text-gray-500">{ERROR_TEXT}</p></Card>;
+          const points = weekly.series[currency] ?? weekly.weeks.map(week => ({ week, total: 0, fees: 0, plans: 0, customer_payments: 0 }));
+          const counts = weekly.payment_counts;
+          return (
+            <div className="grid gap-4 lg:grid-cols-3">
+              <Card testId="weekly-revenue" className="lg:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Waaiio revenue per week — {currency}</h3>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">Fees and plans · {weeksWords(weekly.weeks.length)} · weeks start Monday</p>
+                  </div>
+                  <div role="group" aria-label="Chart currency" className="flex gap-1">
+                    {CHART_CURRENCIES.map(c => (
+                      <button key={c} type="button" aria-pressed={currency === c} onClick={() => onCurrency(c)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${currency === c
+                          ? 'bg-[#6C2BD9] text-white'
+                          : 'border border-gray-200 text-gray-600 hover:border-[#6C2BD9]/40 dark:border-gray-700 dark:text-gray-300'}`}>
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="sr-only" data-testid="weekly-revenue-summary">{revenueSummary(points, currency)}</p>
+                <div className="mt-3"><WeeklyChart kind="revenue" points={points} format={v => money(v, currency)} /></div>
+              </Card>
+              <Card testId="weekly-payments">
+                <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Payments per week</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-[#25D366]" aria-hidden="true" />Successful
+                  <span className="ml-3 mr-1 inline-block h-2 w-2 rounded-sm bg-red-600" aria-hidden="true" />Failed
+                  <span> · all currencies · {weeksWords(weekly.weeks.length)}</span>
+                </p>
+                {counts ? (
+                  <>
+                    <p className="sr-only" data-testid="weekly-payments-summary">{paymentsSummary(counts)}</p>
+                    <div className="mt-3"><WeeklyChart kind="payments" points={counts} /></div>
+                  </>
+                ) : <p className="mt-3 text-sm text-gray-500">{ERROR_TEXT}</p>}
+              </Card>
+            </div>
+          );
+        }}
+      </PartGate>
+    </section>
+  );
+}
+
+// ── F45, F46, F47: bottom row ────────────────────────────────────────────
+
+const shortTime = (iso: string, tz: string) => {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '—';
+  return new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: tz });
+};
+/** A payment's own currency for display: a valid three-letter code, else a plain number (S4). */
+const paymentCurrency = (c: unknown) => {
+  const code = typeof c === 'string' ? c.trim().toUpperCase() : '';
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+};
+
+function BottomRow({ money: m, latest, role, tz, currency, words }: {
+  money: ReturnType<typeof usePart<MoneyBody>> | null; latest: ReturnType<typeof usePart<LatestBody>>;
+  role: AdminRole; tz: string; currency: ChartCurrency; words: string;
+}) {
+  // F47: support and operations see Latest payments only, full width.
+  return (
+    <div className={`grid gap-4 ${m ? 'lg:grid-cols-2' : ''}`} data-testid="bottom-row">
+      {m && <TopShops state={m} role={role} currency={currency} words={words} />}
+      <LatestPayments state={latest} role={role} tz={tz} />
+    </div>
+  );
+}
+
+function TopShops({ state, role, currency, words }: { state: ReturnType<typeof usePart<MoneyBody>>; role: AdminRole; currency: ChartCurrency; words: string }) {
+  const linked = canOpen('/businesses', role);
+  return (
+    <section aria-labelledby="top-shops">
+      <Card testId="top-shops" className="h-full">
+        <h2 id="top-shops" className="text-lg font-semibold text-gray-900 dark:text-white">Top shops — {words}</h2>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Waaiio revenue in {currency} (fees and plans); change the currency on the chart</p>
+        <PartGate state={state} retry={() => state.load()} rows={1}>
+          {data => {
+            const shops = data.top_shops?.[currency] ?? [];
+            if (shops.length === 0) return <p className="mt-3 text-sm text-gray-500">No revenue in {currency} {words}</p>;
+            return (
+              <ol className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">
+                {shops.map((s, i) => (
+                  <li key={s.business_id} className="flex items-center justify-between gap-3 py-2" data-testid="top-shop">
+                    <span className="min-w-0">
+                      <span className="mr-2 text-xs text-gray-400">{i + 1}</span>
+                      {linked
+                        ? <Link to="/businesses" onClick={() => requestOpen({ page: 'businesses', id: s.business_id })} className="font-medium text-gray-900 hover:underline dark:text-white">{s.name}</Link>
+                        : <span className="font-medium text-gray-900 dark:text-white">{s.name}</span>}
+                      <span className="block text-xs text-gray-500">Customer payments {money(s.customer_payments, currency)}</span>
+                    </span>
+                    <span className="shrink-0 font-semibold text-gray-900 dark:text-white">{money(s.revenue, currency)}</span>
+                  </li>
+                ))}
+              </ol>
+            );
+          }}
+        </PartGate>
+      </Card>
+    </section>
+  );
+}
+
+function LatestPayments({ state, role, tz }: { state: ReturnType<typeof usePart<LatestBody>>; role: AdminRole; tz: string }) {
+  const canPayments = canOpen('/payments', role);
+  return (
+    <section aria-labelledby="latest-payments">
+      <Card testId="latest-payments" className="h-full">
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="latest-payments" className="text-lg font-semibold text-gray-900 dark:text-white">Latest payments</h2>
+          <Freshness state={state} />
+        </div>
+        <PartGate state={state} retry={() => state.load()} rows={1}>
+          {data => (
+            <>
+              {data.data.length === 0
+                ? <p className="mt-3 text-sm text-gray-500">No recent payments to show</p>
+                : (
+                  <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">
+                    {data.data.map(p => {
+                      const cur = paymentCurrency(p.currency);
+                      const row = (
+                        <>
+                          <span className="min-w-0">
+                            <span className="block truncate font-medium text-gray-900 dark:text-white">{p.business_name || 'Unknown'}</span>
+                            <span className="block text-xs text-gray-500">{shortTime(p.created_at, tz)} · {plainStatus('payment', p.status)}</span>
+                          </span>
+                          <span className="shrink-0 font-semibold text-gray-900 dark:text-white">{amountIn(Number(p.amount ?? 0), cur)}</span>
+                        </>
+                      );
+                      return (
+                        <li key={p.id} data-testid="latest-payment">
+                          {canPayments
+                            ? <Link to="/payments" onClick={() => requestOpen({ page: 'payments', id: p.id })} className="flex items-center justify-between gap-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-700/40">{row}</Link>
+                            : <div className="flex items-center justify-between gap-3 py-2 text-sm">{row}</div>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              {canPayments && <Link to="/payments" className="mt-3 inline-block text-sm font-medium text-[#6C2BD9] hover:underline">See all payments</Link>}
+            </>
+          )}
+        </PartGate>
+      </Card>
+    </section>
   );
 }
 

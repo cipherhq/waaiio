@@ -85,25 +85,31 @@ export const DASHBOARD_PAYMENT_KEYS = ['id', 'created_at', 'status', 'amount', '
 export type DashboardPayment = Record<(typeof DASHBOARD_PAYMENT_KEYS)[number], unknown>;
 
 /**
- * Newest payments (created_at desc, id desc), `pageSize` at a time, at most
- * `maxPages` pages, until `want` visible rows are found. For roles that do not
- * see Giving, donations are removed before counting. `more` is true when rows
- * beyond what was read may exist (the caller shows "250+" or "See all").
- * A failed read throws.
+ * Newest payments (created_at desc, id desc), `pageSize` at a time from
+ * `offset`, at most `maxPages` pages, until `want` visible rows are found. For
+ * roles that do not see Giving, donations are removed before counting. `more`
+ * is true when rows beyond what was read may exist (the Dashboard shows "250+"
+ * or "See all"; the Payments page shows `truncated`). A failed read throws.
+ *
+ * The one list read of both the Payments route (`fields` =
+ * ADMIN_PAYMENT_LIST_FIELDS, one page of 999 from `offset`) and the Dashboard
+ * (pages of 50, at most 5): S15b.
  */
 export async function listPayments(db: Db, opts: {
   hideGiving: boolean; pageSize?: number; maxPages?: number; want?: number;
-  status?: string; since?: string;
+  status?: string; since?: string; fields?: string; offset?: number;
 }): Promise<{ rows: Payment[]; more: boolean }> {
   const pageSize = opts.pageSize ?? 50, maxPages = opts.maxPages ?? 5, want = opts.want ?? Infinity;
+  const fields = opts.fields ?? DASHBOARD_PAYMENT_READ_FIELDS, offset = opts.offset ?? 0;
   const found: Payment[] = [];
   for (let page = 0; page < maxPages; page++) {
-    let q = db.from('payments').select(DASHBOARD_PAYMENT_READ_FIELDS);
+    let q = db.from('payments').select(fields);
     if (opts.status) q = q.eq('status', opts.status);
     if (opts.since) q = q.gte('created_at', opts.since);
     // One extra row tells whether another page exists, without reading it.
+    const start = offset + page * pageSize;
     const result = await q.order('created_at', { ascending: false }).order('id', { ascending: false })
-      .range(page * pageSize, page * pageSize + pageSize);
+      .range(start, start + pageSize);
     if (result.error || !result.data) throw new Error('payments read failed');
     const all = result.data as unknown as Payment[];
     const batch = all.slice(0, pageSize);

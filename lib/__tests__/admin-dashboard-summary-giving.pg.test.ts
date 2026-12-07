@@ -9,9 +9,14 @@
  *   failed   failed payments today: admin and finance count every one; support
  *   today    and operations read pages of 50 (at most 5) with donations removed;
  *            260 failed today, 30 of them donations, gives "250+" (capped)
- *   latest   support and operations never see a donation; with 5 pages that are
- *            all donations they get 0 rows and "more", and no 6th page is read;
- *            the dashboard keys only
+ *   latest   support and operations never see a donation; when the whole first
+ *            page is donations they read page 2 and get the newest
+ *            non-donations in order; with 5 pages that are all donations they
+ *            get 0 rows and "more", and no 6th page is read; the dashboard keys
+ *            only
+ *   payments the Payments route's list, on the same shared list function
+ *   route    (S15b): support and operations get admin's rows with every
+ *            donation removed, in the same order, with the Payments fields
  *
  * The real route, the real Supabase-shaped client on PostgreSQL as service_role.
  * The clock is fixed in 2033 so nothing else in the database is "today".
@@ -28,6 +33,7 @@ vi.mock('@/lib/admin-auth', () => ({ requirePlatformAdmin: async () => ({ id: 'a
 vi.mock('@/lib/logger', () => ({ logger: { withContext: () => ({ error: () => {}, warn: () => {}, info: () => {} }) } }));
 
 import { GET } from '@/app/api/admin/dashboard-summary/route';
+import { GET as PAYMENTS_GET } from '@/app/api/admin/payments/route';
 import { resetDashboardCache } from '@/lib/admin/dashboard-cache';
 import { DASHBOARD_PAYMENT_KEYS } from '@/lib/admin/payments-list';
 import { createPgSupabase } from './helpers/pg-supabase';
@@ -173,6 +179,22 @@ describe('latest payments (F46, S15b)', () => {
     }
   });
 
+  it('a first page of donations: support reads page 2 and gets the newest non-donations in order; admin sees the donations', async () => {
+    // 60 donations newer than every other row (NOW+40s..NOW+99s), so page 1 (50 rows) is all donations.
+    await payments(60, { status: 'success', donation: () => true, startSec: -100, biz: church });
+    const expected = (await q<{ id: string }>(`SELECT id FROM public.payments
+      WHERE campaign_id IS NULL AND booking_id IS DISTINCT FROM $1 ORDER BY created_at DESC, id DESC LIMIT 10`, [givingBooking])).map(r => r.id);
+    for (const role of ['support', 'operations']) {
+      s.log.length = 0;
+      const { body } = await call('latest', role);
+      expect(body.data.map((p: { id: string }) => p.id)).toEqual(expected);
+      expect(body.more).toBe(true);
+      expect(paymentReads()).toBe(2);
+    }
+    const newest = (await q<{ id: string }>(`SELECT id FROM public.payments ORDER BY created_at DESC, id DESC LIMIT 10`)).map(r => r.id);
+    expect((await call('latest', 'admin')).body.data.map((p: { id: string }) => p.id)).toEqual(newest);
+  });
+
   it('5 newest pages all donations: support gets 0 rows and "more", reading no 6th page; admin sees them', async () => {
     // 251 newer donation payments (in the future of every other row), so pages 1-5 are all donations.
     await payments(251, { status: 'success', donation: () => true, startSec: -400, biz: church });
@@ -186,5 +208,32 @@ describe('latest payments (F46, S15b)', () => {
     const admin = (await call('latest', 'admin')).body;
     expect(admin.data).toHaveLength(10);
     expect(JSON.stringify(admin.data)).not.toMatch(/campaign_id|user_id|gateway_reference/);
+  });
+});
+
+describe('Payments route list on the shared list function (S15b)', () => {
+  const list = async (role: string) => {
+    s.role = role;
+    const res = await PAYMENTS_GET(new NextRequest('https://staging.waaiio.com/api/admin/payments'));
+    expect(res.status).toBe(200);
+    return res.json() as Promise<{ data: Array<Record<string, unknown> & { id: string }>; truncated: boolean }>;
+  };
+
+  it('support and operations get admin\'s rows with every donation removed, in order, with the Payments fields', async () => {
+    const admin = await list('admin');
+    const donations = new Set((await q<{ id: string }>(`SELECT id FROM public.payments WHERE campaign_id IS NOT NULL OR booking_id = $1`, [givingBooking])).map(r => r.id));
+    const adminIds = admin.data.map(p => p.id);
+    expect(adminIds.some(id => donations.has(id))).toBe(true);
+    for (const role of ['support', 'operations']) {
+      const own = await list(role);
+      expect(own.data.map(p => p.id)).toEqual(adminIds.filter(id => !donations.has(id)));
+      expect(own.truncated).toBe(admin.truncated);
+      for (const row of own.data) {
+        expect(row).toHaveProperty('gateway_reference');
+        expect(row).toHaveProperty('ref');
+        expect(row).not.toHaveProperty('user_id');
+        expect(row).not.toHaveProperty('campaign_id');
+      }
+    }
   });
 });

@@ -357,6 +357,31 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
     expect(JSON.stringify(body.top_shops)).not.toMatch(/user_id|email|phone/);
   });
 
+  it('F18: successful and failed payments per listed week, from head counts; donations count for admin/finance; empty weeks 0', async () => {
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 3600 * 1000).toISOString();
+    f.tables.payments.push(pay('p-old', { created_at: eightDaysAgo }), pay('p-ancient', { status: 'failed', created_at: '2001-01-01T00:00:00Z' }));
+    for (const role of ['admin', 'finance']) {
+      f.role = role; resetDashboardCache(); f.selects = [];
+      const { body } = await get('money');
+      const counts = body.weekly.payment_counts;
+      expect(counts.map((w: any) => w.week)).toEqual(body.weekly.weeks);
+      const last = counts[counts.length - 1];
+      // This week: p-ok and p-give succeeded, p-fail and the failed donation failed.
+      expect(last).toEqual({ week: last.week, success: 2, failed: 2 });
+      // p-old (8 days back) is in an earlier listed week, counted once.
+      expect(counts.slice(0, -1).reduce((n: number, w: any) => n + w.success, 0)).toBe(1);
+      expect(counts.reduce((n: number, w: any) => n + w.failed, 0)).toBe(2); // 2001 is outside every week
+      // Head counts only: no payment rows are read for the chart.
+      const paymentRowReads = f.selects.filter(x => x.table === 'payments' && x.columns !== 'id' && x.columns !== 'id,currency');
+      expect(paymentRowReads).toEqual([]);
+    }
+  });
+
+  it('F18: a failed payment count fails the money part (no partial chart)', async () => {
+    f.fail = 'payments';
+    expect((await get('money')).status).toBe(503);
+  });
+
   it('payout records and refunds waiting per currency; NULL currency is its own line', async () => {
     const { body } = await get('money');
     expect(body.payouts_waiting).toEqual({
