@@ -71,7 +71,7 @@ describe('set-up email (F2 to F4)', () => {
     H.open = true;
     expect((await setUp()).status).toBe(200);
     expect(H.email).toHaveBeenCalledWith({ to: 'a@example.test', subject: 'Connect your own WhatsApp number', html: `<h1>Connect your own WhatsApp number</h1>
-<p>Sign in to your Waaiio account first (and finish activation if you haven't). You need a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
+<p>Sign in to your Waaiio account first (and finish activation if you haven't). You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
 <p><a href="https://www.waaiio.com/dashboard/whatsapp/connect">Open my number page</a></p>
 <p>Happy on Waaiio's shared number? You don't need to do anything.</p>` });
     expect(H.channelFilters).toEqual({ id: 'ch', channel_type: 'shared', is_active: true });

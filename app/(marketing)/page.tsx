@@ -48,7 +48,7 @@ const faqData = (open: boolean) => [
   {
     question: 'Can I use my own WhatsApp number?',
     answer: open
-      ? "Yes, on every plan. You need a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. Or stay on Waaiio's shared number, with nothing to set up."
+      ? "Yes, on every plan. You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. Or stay on Waaiio's shared number, with nothing to set up."
       : "Not yet. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM. For now, customers reach you on Waaiio's shared number.",
   },
 ];

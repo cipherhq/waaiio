@@ -173,11 +173,12 @@ describe('the button', () => {
     expect(button()).toBeNull();
     expect(document.body.innerHTML).not.toMatch(/wa\.me|12029226251/);
   });
-  it('invoice, form and all three contract places use it; recurring shows none; only payment success uses a number', () => {
+  it('invoice, form, recurring and all three contract places use it; only payment success uses a number', () => {
     const src = (p: string) => readFileSync(p, 'utf8');
     expect(src('app/invoice/[token]/page.tsx')).toContain('<ReturnToShop link={invoice.return_link} />');
     expect(src('app/form/[token]/page.tsx')).toContain('<ReturnToShop link={form?.return_link} />');
     expect(src('app/sign/[token]/page.tsx').match(/<ReturnToShop link=\{contract\?\.return_link\} \/>/g)).toHaveLength(3);
+    expect(src('app/recurring/[slug]/page.tsx')).toContain('<ReturnToShop link={returnLink} />');
     for (const p of ['doc/[token]', 'sign/[token]', 'stays/[code]', 'tickets/[code]', 'invoice/[token]', 'form/[token]', 'recurring/[slug]']) {
       expect(src(`app/${p}/page.tsx`)).not.toContain('ReturnToWhatsApp');
     }

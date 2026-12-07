@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { META_BILLS_YOU, ownNumberHelp } from '@/lib/own-number-words';
+import { MESSAGING_CREDIT_CHARGES, META_BILLS_YOU, ownNumberHelp } from '@/lib/own-number-words';
 
 interface HelpArticle {
   category: string;
@@ -70,7 +70,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Bookings & Appointments',
     question: 'Does the bot send reminders?',
-    answer: 'Yes! The bot automatically sends a reminder to the customer before their appointment (usually 24 hours and 1 hour before). This helps reduce no-shows by up to 60%.',
+    answer: 'Yes! The bot automatically sends a reminder to the customer before their appointment (usually 24 hours and 2 hours before). This helps reduce no-shows by up to 60%.',
   },
   {
     category: 'Bookings & Appointments',
@@ -102,7 +102,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'Are there any hidden fees?',
-    answer: `No. You pay your plan subscription (if any) plus the per-transaction fee shown on the pricing page. Payment gateway fees (Paystack, Stripe, etc.) are separate and go directly to the payment provider.${open ? ` ${META_BILLS_YOU}` : ''}`,
+    answer: `No. You pay your plan subscription (if any) plus the per-transaction fee shown on the pricing page. Payment gateway fees (Paystack, Stripe, etc.) are separate and go directly to the payment provider. ${MESSAGING_CREDIT_CHARGES}${open ? ` ${META_BILLS_YOU}` : ''}`,
   },
   {
     category: 'Payments & Payouts',

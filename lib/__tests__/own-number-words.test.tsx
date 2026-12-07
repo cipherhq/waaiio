@@ -12,8 +12,17 @@ const H = vi.hoisted(() => ({
   open: false, ownNumber: false, calls: [] as string[],
   send: { status: 200, body: {} as unknown } as { status: number; body: unknown } | 'down',
   rows: {} as Record<string, unknown>,
+  countries: ['Nigeria', 'United States', 'United Kingdom', 'Canada'] as string[] | 'fail',
 }));
 vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => H.open }));
+/** Only /llms.txt reads with the service client here: the active countries, in their order. */
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: (table: string) => {
+  const q: any = {};
+  for (const m of ['select', 'eq', 'order']) q[m] = () => q;
+  q.abortSignal = async () => (table === 'countries' && H.countries !== 'fail'
+    ? { data: H.countries.map((name) => ({ name })), error: null } : { data: null, error: { message: 'x' } });
+  return q;
+} }) }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/' }));
 vi.mock('next/image', () => ({ default: () => null }));
 vi.mock('framer-motion', () => ({
@@ -46,7 +55,7 @@ import WhatsAppUsagePage from '@/app/dashboard/whatsapp-usage/page';
 import CustomersPage from '@/app/dashboard/customers/page';
 import GuestsPage from '@/app/dashboard/guests/page';
 import { GET as llms } from '@/app/llms.txt/route';
-import { sendFailureText, NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE, SEND_FAILED } from '@/lib/own-number-words';
+import { sendFailureText, NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE, SEND_FAILED, WINDOW_CLOSED, WINDOW_CLOSED_CODE } from '@/lib/own-number-words';
 
 const price = { free: { price: 0, feePercentage: 3, feeFlat: 0 }, growth: { price: 49, feePercentage: 1.5, feeFlat: 0 }, business: { price: 99, feePercentage: 1, feeFlat: 0 } };
 const NG = { code: 'NG', name: 'Nigeria', flag: 'NG', currencyCode: 'NGN', currencySymbol: '₦', currencyLocale: 'en-NG', gateway: 'paystack', pricing: price };
@@ -54,6 +63,7 @@ const PRICING = { trialDays: 14, annualDiscountPercentage: 0, tierFees: price, c
 
 beforeEach(() => {
   H.open = false; H.ownNumber = false; H.calls = []; H.rows = {}; H.send = { status: 200, body: { success: true } };
+  H.countries = ['Nigeria', 'United States', 'United Kingdom', 'Canada'];
   localStorage.clear();
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -80,7 +90,7 @@ function answer(question: string) {
 }
 
 const MARKETING_OFF = "Not yet. Your own number is coming soon. You can't connect one yet, so there's no need to buy a new SIM. For now, customers reach you on Waaiio's shared number.";
-const MARKETING_OPEN = "Yes, on every plan. You need a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. Or stay on Waaiio's shared number, with nothing to set up.";
+const MARKETING_OPEN = "Yes, on every plan. You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Your Waaiio plan and transaction fees still apply. Or stay on Waaiio's shared number, with nothing to set up.";
 
 describe('home (A1 to A4)', () => {
   it.each([[false, MARKETING_OFF], [true, MARKETING_OPEN]])('open=%s: the FAQ and the Google data say the same', async (open, expected) => {
@@ -140,10 +150,12 @@ describe.each([
 
 describe('fees answers (A13 to A15)', () => {
   const META = ' On your own WhatsApp number, Meta bills you for WhatsApp messages.';
+  // Owner Q4 A and OQ2 (2026-12-07): in both states (interpretation I2).
+  const CREDIT = " SMS, optional WhatsApp alerts, and marketing messages sent from Waaiio's number, are charged from your messaging credit.";
   it.each([false, true])('help, open=%s', async (open) => {
     H.open = open;
     render(await HelpPage());
-    expect(answer('Are there any hidden fees?')).toBe(`No. You pay your plan subscription (if any) plus the per-transaction fee shown on the pricing page. Payment gateway fees (Paystack, Stripe, etc.) are separate and go directly to the payment provider.${open ? META : ''}`);
+    expect(answer('Are there any hidden fees?')).toBe(`No. You pay your plan subscription (if any) plus the per-transaction fee shown on the pricing page. Payment gateway fees (Paystack, Stripe, etc.) are separate and go directly to the payment provider.${CREDIT}${open ? META : ''}`);
   });
   it.each([false, true])('pricing, open=%s', async (open) => {
     H.open = open;
@@ -152,7 +164,7 @@ describe('fees answers (A13 to A15)', () => {
     await waitFor(() => expect(H.calls).toContain('/api/own-number/open'));
     if (open) await screen.findByText('Does my own WhatsApp number cost extra?');
     for (const q of ['Are there any hidden fees?', ...(open ? ['Does my own WhatsApp number cost extra?'] : [])]) fireEvent.click(screen.getByText(q));
-    expect(text()).toContain(`Payment gateway fees (Paystack/Stripe/Square) are separate and are paid by your business.${open ? META : ''}`);
+    expect(text()).toContain(`Payment gateway fees (Paystack/Stripe/Square) are separate and are paid by your business.${CREDIT}${open ? META : ''}`);
     expect(text().includes('Waaiio adds no WhatsApp message fee. Meta bills your own card for WhatsApp messages. Your Waaiio plan and transaction fees still apply.')).toBe(open);
     expect(text().includes(META.trim())).toBe(open);
   });
@@ -170,7 +182,7 @@ describe('/detty (A18 to A21)', () => {
     H.open = true;
     render(await DettyPage());
     expect(card()).toContain('Your own numberWorks todayTop of the chat, once Meta approves your name:');
-    expect(card()).toContain('Customers message your shop’s own number.You need a new SIM, a Facebook business account and a card on your Meta account.Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.');
+    expect(card()).toContain('Customers message your shop’s own number.You need an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account.Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.');
     expect(text()).toContain('No. Your shop starts on Waaiio’s shared number, so your own WhatsApp stays as it is. If you connect a number later, use a new SIM.');
     expect(text()).not.toMatch(/Coming soon|can’t connect one yet/);
   });
@@ -210,7 +222,21 @@ describe('/llms.txt (A28, A29)', () => {
     const body = await (await llms()).text();
     expect(body).toMatch(/^# Waaiio\n/);
     expect(body).not.toMatch(/Catalog Sync|own WhatsApp number/);
-    expect(body).toContain('- **4 Countries**: United States, Canada, Nigeria, United Kingdom\n- **Email OTP Verification**');
+    expect(body).toContain('- **4 Countries**: Nigeria, United States, United Kingdom, Canada\n- **Email OTP Verification**');
+    expect(body).toContain('across 16 industries in 4 countries.');
+    expect(body).not.toMatch(/5 countries/i);
+  });
+  it('countries follow the active list (Owner 2026-12-07): a newly active country is named', async () => {
+    H.countries = ['Nigeria', 'United States', 'United Kingdom', 'Canada', 'Kenya'];
+    const body = await (await llms()).text();
+    expect(body).toContain('- **5 Countries**: Nigeria, United States, United Kingdom, Canada, Kenya\n');
+    expect(body).toContain('across 16 industries in 5 countries.');
+  });
+  it('the list cannot be read: no country lines, never a fixed list', async () => {
+    H.countries = 'fail';
+    const body = await (await llms()).text();
+    expect(body).not.toMatch(/Countries\*\*|in \d+ countries/);
+    expect(body).toContain('across 16 industries. Key differentiators');
   });
   it('open', async () => {
     H.open = true;
@@ -247,7 +273,9 @@ describe('Customers and Guests message box (C43 to C45)', () => {
   it('the reason is named only for its own code', () => {
     expect(NOT_MESSAGED_YET).toBe("This customer hasn't messaged your new number yet.");
     expect(SEND_FAILED).toBe("We couldn't send the message. Please try again.");
+    expect(WINDOW_CLOSED).toBe("WhatsApp only lets you reply within 24 hours of the customer's last message. Ask them to message you again.");
     expect(sendFailureText({ code: NOT_MESSAGED_YET_CODE })).toBe(NOT_MESSAGED_YET);
+    expect(sendFailureText({ code: WINDOW_CLOSED_CODE })).toBe(WINDOW_CLOSED);
     for (const body of [null, {}, { code: 'other' }]) expect(sendFailureText(body)).toBe(SEND_FAILED);
   });
   const GUESTS = [{ guest_name: 'Ada', guest_phone: '+2348012345678', guest_email: null, date: '2026-11-01', total_amount: 0, deposit_amount: 0, status: 'confirmed', created_at: '2026-11-01T00:00:00Z', party_size: 1 }];
@@ -269,6 +297,7 @@ describe('Customers and Guests message box (C43 to C45)', () => {
   });
   it.each<[string, typeof H.send, string]>([
     ['not written to the new number', { status: 409, body: { code: NOT_MESSAGED_YET_CODE } }, NOT_MESSAGED_YET],
+    ['reply window closed', { status: 409, body: { code: WINDOW_CLOSED_CODE } }, WINDOW_CLOSED],
     ['any other refusal', { status: 502, body: { error: 'Message was not accepted.' } }, SEND_FAILED],
     ['no readable answer', { status: 500, body: null }, SEND_FAILED],
     ['no connection', 'down', SEND_FAILED],
@@ -295,6 +324,7 @@ describe('Customers and Guests message box (C43 to C45)', () => {
   });
   it.each<[typeof H.send, string]>([
     [{ status: 409, body: { code: NOT_MESSAGED_YET_CODE } }, NOT_MESSAGED_YET],
+    [{ status: 409, body: { code: WINDOW_CLOSED_CODE } }, WINDOW_CLOSED],
     [{ status: 502, body: {} }, SEND_FAILED],
     ['down', SEND_FAILED],
   ])('Customers, %j: the reason is shown', async (send, expected) => {
@@ -330,9 +360,10 @@ describe('other dashboard lines (source)', () => {
     expect(src('app/dashboard/settings/tabs/FeaturesTab.tsx')).toContain("{!ownNumber && 'Every bot reply uses your messaging credit. '}When one customer reaches");
     expect(src('app/dashboard/broadcasts/page.tsx')).toContain("non-promotional content.{ownNumber && ' Meta bills you for messages on your own number.'}");
   });
-  it('C46 chat: all three sends show the reason', () => {
+  it('C46 chat: all three sends (text, voice, new conversation) show the reason; rendered in chat-send-failure-ui.test.tsx', () => {
     const s = src('app/dashboard/chat/page.tsx');
-    expect(s.match(/await noteRefusal\(/g)).toHaveLength(3);
-    expect(s.match(/role="alert"[^>]*>\{NOT_MESSAGED_YET\}/g)).toHaveLength(2);
+    expect(s.match(/await noteRefusal\(res, |await noteRefusal\(sendRes, /g)).toHaveLength(3);
+    expect(s.match(/noteRefusal\(null, /g)).toHaveLength(3);
+    expect(s.match(/role="alert"[^>]*>\{sendError\.text\}/g)).toHaveLength(2);
   });
 });

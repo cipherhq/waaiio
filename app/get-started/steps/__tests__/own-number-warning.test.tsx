@@ -40,7 +40,7 @@ describe('sign-up details', () => {
   it('open', () => {
     details(true);
     expect(text()).toContain("WhatsApp ConnectionYou start on Waaiio's shared number. You can connect your own number later, on any plan.");
-    expect(info().textContent).toBe('Your own numberConnect it from your dashboard after sign-up. You need a new SIM, a Facebook business account and a card on your Meta account.');
+    expect(info().textContent).toBe('Your own numberConnect it from your dashboard after sign-up. You need an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account.');
   });
   it.each([false, true])('open=%s: the own number is not a choice, and the shared number is unchanged (B3)', (open) => {
     const setWaMethod = details(open);
@@ -66,7 +66,7 @@ describe('sign-up success', () => {
   it('open', () => {
     success(true);
     for (const line of BOTH) expect(text()).toContain(line);
-    expect(info().textContent).toBe("Want your own number?You're on Waaiio's shared number now. You can connect your own on any plan: a new SIM, a Facebook business account and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.Connect my own numberDo this later");
+    expect(info().textContent).toBe("Want your own number?You're on Waaiio's shared number now. You can connect your own on any plan: an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.Connect my own numberDo this later");
     expect(screen.getByRole('link', { name: 'Connect my own number' }).getAttribute('href')).toBe('/dashboard/whatsapp/connect');
     expect(screen.getByRole('link', { name: 'Do this later' }).getAttribute('href')).toBe('/dashboard');
   });

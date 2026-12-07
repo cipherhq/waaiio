@@ -83,7 +83,7 @@ const numbers = (open: boolean) => [
     chatName: 'Example Kitchen',
     points: open ? [
       'Customers message your shop’s own number.',
-      'You need a new SIM, a Facebook business account and a card on your Meta account.',
+      'You need an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account.',
       'Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.',
     ] : [
       'Customers will message your shop’s own number.',

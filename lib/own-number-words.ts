@@ -4,6 +4,9 @@
  */
 export interface OwnNumberHelp { question: string; answer: string }
 
+/** "Any hidden fees?" on Pricing and Help: shown in both states (Owner Q4 A and OQ2, interpretation I2). */
+export const MESSAGING_CREDIT_CHARGES = "SMS, optional WhatsApp alerts, and marketing messages sent from Waaiio's number, are charged from your messaging credit.";
+
 /** Pricing answers, only while open. */
 export const META_BILLS_YOU = 'On your own WhatsApp number, Meta bills you for WhatsApp messages.';
 
@@ -38,12 +41,16 @@ export function ownNumberHelp(open: boolean): OwnNumberHelp[] {
   ];
 }
 
-/** Staff sending to a customer who has not written to the shop's own number yet. */
+/** Staff sending to a customer: why the send was refused (Q7, interpretation I3). */
 export const NOT_MESSAGED_YET_CODE = 'customer_not_on_new_number';
 export const NOT_MESSAGED_YET = "This customer hasn't messaged your new number yet.";
+export const WINDOW_CLOSED_CODE = 'reply_window_closed';
+export const WINDOW_CLOSED = "WhatsApp only lets you reply within 24 hours of the customer's last message. Ask them to message you again.";
 export const SEND_FAILED = "We couldn't send the message. Please try again.";
 
-/** What staff see when /api/chat/send did not send. */
+/** What staff see when /api/chat/send did not send. Customers, Guests and Chat. */
 export function sendFailureText(body: { code?: string } | null): string {
-  return body?.code === NOT_MESSAGED_YET_CODE ? NOT_MESSAGED_YET : SEND_FAILED;
+  if (body?.code === NOT_MESSAGED_YET_CODE) return NOT_MESSAGED_YET;
+  if (body?.code === WINDOW_CLOSED_CODE) return WINDOW_CLOSED;
+  return SEND_FAILED;
 }

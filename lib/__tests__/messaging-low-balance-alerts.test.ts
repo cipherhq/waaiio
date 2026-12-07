@@ -64,7 +64,7 @@ function db(opts: {
         profiles: { email: opts.ownerEmail === undefined ? 'owner@example.com' : opts.ownerEmail },
         assigned_channel_id: opts.ownNumber ? 'own-channel' : null,
       }, error: null };
-      if (table === 'whatsapp_channels') return { data: opts.ownNumber ? { phone_number_id: 'pn', meta_access_token: 'key' } : null, error: null };
+      if (table === 'whatsapp_channels') return { data: opts.ownNumber ? { phone_number_id: 'pn', meta_access_token: 'key', channel_type: 'dedicated', connection_method: 'embedded_signup' } : null, error: null };
       if (table === 'platform_config_versions') {
         if (opts.settingsError) return { data: null, error: { message: 'down' } };
         return { data: { config_snapshot: { messaging_financial_gate: true, messaging_pricing: NGN_PRICING, ...(opts.snapshot || {}) } }, error: null };

@@ -2,8 +2,8 @@ import { hasRecipientPermission, RECIPIENT_POLICY } from '@/lib/merchants/recipi
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
-import { refusedBeforeFirstMessage } from '@/lib/channels/own-number-shop';
-import { NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE } from '@/lib/own-number-words';
+import { sendRefusalReason } from '@/lib/channels/own-number-shop';
+import { NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE, WINDOW_CLOSED, WINDOW_CLOSED_CODE } from '@/lib/own-number-words';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -85,8 +85,10 @@ export async function POST(request: NextRequest) {
         ? await sender.sendAudio({ to: phone, audioUrl, messageCategory: 'service' })
         : await sender.sendText({ to: phone, text: messageText, messageCategory: 'service' });
     } catch (error) {
-      if (!await refusedBeforeFirstMessage(supabase, businessId, resolved.channel.id, phone, error)) throw error;
-      return NextResponse.json({ code: NOT_MESSAGED_YET_CODE, error: NOT_MESSAGED_YET }, { status: 409 });
+      const reason = await sendRefusalReason(supabase, businessId, resolved.channel.id, phone, error);
+      if (reason === 'not_messaged_yet') return NextResponse.json({ code: NOT_MESSAGED_YET_CODE, error: NOT_MESSAGED_YET }, { status: 409 });
+      if (reason === 'window_closed') return NextResponse.json({ code: WINDOW_CLOSED_CODE, error: WINDOW_CLOSED }, { status: 409 });
+      throw error;
     }
     if (delivery.success === false) {
       return NextResponse.json({ error: 'Message was not accepted. Please try again.' }, { status: 502 });

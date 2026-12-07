@@ -30,6 +30,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
     q.select = (c: string) => { read.columns = c; return q; };
     q.eq = (c: string, v: unknown) => { read.filters[c] = v; return q; };
     q.limit = () => q;
+    q.order = () => q;
     q.abortSignal = (s: AbortSignal) => { signal = s; return q; };
     q.maybeSingle = answer;
     q.then = (ok: (v: unknown) => unknown, bad: (e: unknown) => unknown) => answer().then(ok, bad);
@@ -43,7 +44,7 @@ vi.mock('@/lib/api-auth', async () => {
 });
 
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
-import { refusedBeforeFirstMessage, usesOwnNumber } from '@/lib/channels/own-number-shop';
+import { sendRefusalReason, usesOwnNumber } from '@/lib/channels/own-number-shop';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 import { createServiceClient } from '@/lib/supabase/service';
 import { GET as openRoute, dynamic as openDynamic } from '@/app/api/own-number/open/route';
@@ -163,16 +164,16 @@ describe('nothing that shows the value is cached', () => {
 });
 
 const SHOP = { assigned_channel_id: 'ch', whatsapp_channel_id: null };
-const ROW = { phone_number_id: 'pn', meta_access_token: 'enc:key' };
+const ROW = { phone_number_id: 'pn', meta_access_token: 'enc:key', channel_type: 'dedicated', connection_method: 'embedded_signup' };
 const own = () => { H.answers.businesses = { data: SHOP }; H.answers.whatsapp_channels = { data: ROW }; };
 
 describe('does this shop use its own number', () => {
   beforeEach(own);
   it('yes: its pointer row, active, its own, dedicated Embedded Signup, with its own key', async () => {
     expect(await usesOwnNumber(createServiceClient(), 'shop')).toBe(true);
-    expect(H.reads[1]).toMatchObject({ table: 'whatsapp_channels', filters: {
-      id: 'ch', business_id: 'shop', is_active: true, channel_type: 'dedicated', connection_method: 'embedded_signup',
-    } });
+    expect(H.reads[1]).toMatchObject({ table: 'whatsapp_channels', filters: { id: 'ch', business_id: 'shop', is_active: true } });
+    expect(H.reads[1].columns).toContain('channel_type');
+    expect(H.reads[1].columns).toContain('connection_method');
   });
   it('follows the second pointer only when the first is empty', async () => {
     H.answers.businesses = { data: { assigned_channel_id: null, whatsapp_channel_id: 'ch2' } };
@@ -182,7 +183,10 @@ describe('does this shop use its own number', () => {
   it.each<[string, Record<string, Answer | Error>]>([
     ['no pointer', { businesses: { data: { assigned_channel_id: null, whatsapp_channel_id: null } } }],
     ['no shop', { businesses: { data: null } }],
-    ['no such row (shared, hosted, retired or another shop)', { whatsapp_channels: { data: null } }],
+    ['no such row (retired or another shop)', { whatsapp_channels: { data: null } }],
+    ['shared row', { whatsapp_channels: { data: { ...ROW, channel_type: 'shared', connection_method: null } } }],
+    ['Waaiio-hosted row', { whatsapp_channels: { data: { ...ROW, connection_method: 'waaiio_hosted' } } }],
+    ['dedicated row from an older method', { whatsapp_channels: { data: { ...ROW, connection_method: 'manual' } } }],
     ['no key', { whatsapp_channels: { data: { ...ROW, meta_access_token: null } } }],
     ['blank key', { whatsapp_channels: { data: { ...ROW, meta_access_token: '  ' } } }],
     ['no phone id', { whatsapp_channels: { data: { ...ROW, phone_number_id: null } } }],
@@ -221,28 +225,39 @@ describe('GET /api/own-number/in-use', () => {
   });
 });
 
-describe('refused because the customer has not written to the new number', () => {
+describe('why a staff send was refused (Q7, I3: in this order)', () => {
   const closed = new MetaApiError('re-engagement', 400, 131047);
-  const ask = (error: unknown) => refusedBeforeFirstMessage(createServiceClient(), 'shop', 'ch', '+234 801-234', error);
+  const ask = (error: unknown) => sendRefusalReason(createServiceClient(), 'shop', 'ch', '+234 801-234', error);
   beforeEach(() => { own(); H.answers.whatsapp_inbound_receipts = { data: [] }; });
-  it('yes: Meta says the window is closed, own number, no message from them on that number', async () => {
-    expect(await ask(closed)).toBe(true);
+  it('1. own number, Meta says the window is closed, no message from them on that number: not_messaged_yet', async () => {
+    expect(await ask(closed)).toBe('not_messaged_yet');
     expect(H.reads.at(-1)).toMatchObject({ table: 'whatsapp_inbound_receipts', filters: { channel_id: 'ch', sender_phone: '234801234' } });
   });
-  it('no: they wrote before (the window just ran out)', async () => {
+  it('2. own number, they wrote before (the window just ran out): window_closed', async () => {
     H.answers.whatsapp_inbound_receipts = { data: [{ message_id: 'm' }] };
-    expect(await ask(closed)).toBe(false);
+    expect(await ask(closed)).toBe('window_closed');
   });
-  it('no: the record cannot be read', async () => {
-    H.answers.whatsapp_inbound_receipts = { data: null, error: { message: 'x' } };
-    expect(await ask(closed)).toBe(false);
+  it.each<[string, Record<string, Answer>]>([
+    ['no own row', { whatsapp_channels: { data: null } }],
+    ['shared row', { whatsapp_channels: { data: { ...ROW, channel_type: 'shared', connection_method: null } } }],
+    ['no pointer', { businesses: { data: { assigned_channel_id: null, whatsapp_channel_id: null } } }],
+  ])('2. shared number (%s): window_closed, receipts never read', async (_name, answers) => {
+    Object.assign(H.answers, answers);
+    expect(await ask(closed)).toBe('window_closed');
+    expect(H.reads.map((r) => r.table)).not.toContain('whatsapp_inbound_receipts');
   });
-  it('no: shop on the shared number', async () => {
-    H.answers.whatsapp_channels = { data: null };
-    expect(await ask(closed)).toBe(false);
+  it.each<[string, Record<string, Answer | Error>]>([
+    ['receipts read error', { whatsapp_inbound_receipts: { data: null, error: { message: 'x' } } }],
+    ['receipts read throws', { whatsapp_inbound_receipts: new Error('network') }],
+    ['shop read error', { businesses: { data: SHOP, error: { message: 'x' } } }],
+    ['row read error', { whatsapp_channels: { data: ROW, error: { message: 'x' } } }],
+    ['shop read throws', { businesses: new Error('network') }],
+  ])('3. a failed read (%s): null, the generic text', async (_name, answers) => {
+    Object.assign(H.answers, answers);
+    expect(await ask(closed)).toBeNull();
   });
-  it.each([new MetaApiError('other', 400, 131026), new Error('(#131047)'), null])('no: any other failure (%s), nothing read', async (error) => {
-    expect(await ask(error)).toBe(false);
+  it.each([new MetaApiError('other', 400, 131026), new Error('(#131047)'), null])('3. any other failure (%s): null, nothing read', async (error) => {
+    expect(await ask(error)).toBeNull();
     expect(H.reads).toEqual([]);
   });
 });

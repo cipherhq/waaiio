@@ -167,7 +167,7 @@ export function StepDetails({
               </p>
               <p className="text-xs text-gray-500">
                 {ownNumberOpen
-                  ? 'Connect it from your dashboard after sign-up. You need a new SIM, a Facebook business account and a card on your Meta account.'
+                  ? 'Connect it from your dashboard after sign-up. You need an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account.'
                   : "You can't connect one yet, so there's no need to buy a new SIM."}
               </p>
             </div>

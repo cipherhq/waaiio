@@ -41,7 +41,11 @@ describe('inactive countries are not offered on marketing pages', () => {
     expect(String(metadata.description)).toMatch(/Nigeria/);
   });
 
-  it('public llms.txt summary does not offer Ghana', () => {
-    expect(llmsText(false) + llmsText(true)).not.toMatch(/Ghana/);
+  it('public llms.txt summary names only the active countries it is given, never Ghana by itself', () => {
+    const names = active.map((c) => c.name);
+    const both = llmsText(false, names) + llmsText(true, names);
+    expect(both).not.toMatch(/Ghana/);
+    expect(both).toContain('- **4 Countries**: Nigeria, United States, United Kingdom, Canada');
+    expect(both).not.toMatch(/5 countries/i);
   });
 });

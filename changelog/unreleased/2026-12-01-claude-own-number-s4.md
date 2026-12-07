@@ -7,8 +7,8 @@
 - **Own-number shop lines** follow the shop's live row (`lib/channels/own-number-shop.ts`, the M564 rule), never `wa_method`. The browser asks `GET /api/own-number/in-use` (owner or active team only; one yes or no). Any failure keeps today's words.
 - **Sign-up:** two choices only; the own number is information, not a choice; an old draft no longer restores it; the never-shown own-number texts are deleted.
 - **Admin:** page words; coexistence removed from the list; the set-up email is refused while off, before the limit, email and audit.
-- **Customers and Guests:** every shop gets the message box (own-number shops had a link to the staff member's personal WhatsApp), and a failed send is shown. Customers, Guests and Chat name one reason: Meta says the 24-hour window is closed, the shop uses its own number, and no message from that customer to it is recorded.
-- **Return to WhatsApp** (points 18, 23): documents, signing, stays, tickets, invoices and forms open the shop's `waaiio.com/m/CODE`, built on the server from the record already read, or show no button (shop not active, messaging paused, no usable code). Recurring shows none: its success state has no server record to take the link from. Payment success is unchanged.
+- **Customers and Guests:** every shop gets the message box (own-number shops had a link to the staff member's personal WhatsApp), and a failed send is shown. The failure words are in the 2026-12-07 Part A entry.
+- **Return to WhatsApp** (points 18, 23): documents, signing, stays, tickets, invoices and forms open the shop's `waaiio.com/m/CODE`, built on the server from the record already read, or show no button (shop not active, messaging paused, no usable code). Recurring: see the 2026-12-07 Part A entry. Payment success is unchanged.
 - **Lost phone** (C53): the code goes "to the phone number saved for your business".
 - **No migration. No money, fee, payout, limit or charging change.**
 - **Not in this part:** limits, billing page, campaigns, `m/resolve`, `catalog/sync` route words, connect page, WhatsApp Setup page, AccountTab, deletion.

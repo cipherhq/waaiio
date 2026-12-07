@@ -125,7 +125,7 @@ export function StepSuccess({
               <>
                 <h3 className="text-sm font-bold text-gray-900">Want your own number?</h3>
                 <p className="mt-1 text-xs text-gray-600">
-                  You&apos;re on Waaiio&apos;s shared number now. You can connect your own on any plan: a new SIM, a Facebook business account and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.
+                  You&apos;re on Waaiio&apos;s shared number now. You can connect your own on any plan: an email you confirm with a code from us, a new SIM, a Facebook business account and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply.
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
                   <a

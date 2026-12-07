@@ -355,7 +355,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       to: onboarding.target_email,
       subject: 'Connect your own WhatsApp number',
       html: `<h1>Connect your own WhatsApp number</h1>
-<p>Sign in to your Waaiio account first (and finish activation if you haven't). You need a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
+<p>Sign in to your Waaiio account first (and finish activation if you haven't). You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
 <p><a href="${destination.toString()}">Open my number page</a></p>
 ${sharedChannel ? "<p>Happy on Waaiio's shared number? You don't need to do anything.</p>" : ''}`,
     });

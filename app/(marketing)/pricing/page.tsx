@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
-import { META_BILLS_YOU } from '@/lib/own-number-words';
+import { MESSAGING_CREDIT_CHARGES, META_BILLS_YOU } from '@/lib/own-number-words';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 import { formatCurrency, TIER_FEATURES, TIER_TRANSACTION_LIMITS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS } from '@/lib/capabilities/types';
@@ -369,7 +369,7 @@ export default function PricingPage() {
               />
               <PricingFaqItem
                 question="Are there any hidden fees?"
-                answer={`No. You pay your plan subscription (if any) plus the per-transaction fees shown. Payment gateway fees (Paystack/Stripe/Square) are separate and are paid by your business.${ownNumberOpen ? ` ${META_BILLS_YOU}` : ''}`}
+                answer={`No. You pay your plan subscription (if any) plus the per-transaction fees shown. Payment gateway fees (Paystack/Stripe/Square) are separate and are paid by your business. ${MESSAGING_CREDIT_CHARGES}${ownNumberOpen ? ` ${META_BILLS_YOU}` : ''}`}
               />
               <PricingFaqItem
                 question="Do I need a separate payment gateway account?"

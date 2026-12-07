@@ -6,7 +6,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
-import { NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE } from '@/lib/own-number-words';
+import { sendFailureText } from '@/lib/own-number-words';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 
 interface ChatMessage {
@@ -146,8 +146,8 @@ export default function ChatPage() {
   const [newPhone, setNewPhone] = useState('');
   const [newMessage, setNewMessage] = useState('');
   const [sendingNew, setSendingNew] = useState(false);
-  // The customer the last send was refused for, because they have not written to the shop's own number yet.
-  const [notMessagedYetBy, setNotMessagedYetBy] = useState<string | null>(null);
+  // The last failed send: for which customer, and the words staff see (interpretation I3).
+  const [sendError, setSendError] = useState<{ phone: string; text: string } | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerResults, setCustomerResults] = useState<{name: string; phone: string}[]>([]);
   const customerSearchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -562,16 +562,16 @@ export default function ChatPage() {
     markAsRead(phone);
   }
 
-  async function noteRefusal(res: Response, phone: string) {
-    const body = await res.json().catch(() => null);
-    if (body?.code === NOT_MESSAGED_YET_CODE) setNotMessagedYetBy(phone);
+  async function noteRefusal(res: Response | null, phone: string) {
+    const body = res ? await res.json().catch(() => null) : null;
+    setSendError({ phone, text: sendFailureText(body) });
   }
 
   async function handleSend() {
     if (!replyText.trim() || !selectedPhone || sending) return;
 
     setSending(true);
-    setNotMessagedYetBy(null);
+    setSendError(null);
     try {
       const res = await fetch('/api/chat/send', {
         method: 'POST',
@@ -596,7 +596,7 @@ export default function ChatPage() {
         await noteRefusal(res, selectedPhone);
       }
     } catch {
-      // Silently fail
+      await noteRefusal(null, selectedPhone);
     } finally {
       setSending(false);
     }
@@ -676,6 +676,7 @@ export default function ChatPage() {
     if (!mediaRecorderRef.current || !selectedPhone) return;
 
     setSendingAudio(true);
+    setSendError(null);
     const recorder = mediaRecorderRef.current;
 
     // Wait for the recorder to finish
@@ -735,7 +736,7 @@ export default function ChatPage() {
         await noteRefusal(sendRes, selectedPhone);
       }
     } catch {
-      // Silent fail
+      await noteRefusal(null, selectedPhone);
     } finally {
       setSendingAudio(false);
       audioChunksRef.current = [];
@@ -857,7 +858,7 @@ export default function ChatPage() {
   async function handleNewConversation() {
     if (!newPhone.trim() || !newMessage.trim()) return;
     setSendingNew(true);
-    setNotMessagedYetBy(null);
+    setSendError(null);
     try {
       const res = await fetch('/api/chat/send', {
         method: 'POST',
@@ -876,7 +877,9 @@ export default function ChatPage() {
       } else {
         await noteRefusal(res, newPhone);
       }
-    } catch { /* silent */ }
+    } catch {
+      await noteRefusal(null, newPhone);
+    }
     setSendingNew(false);
   }
 
@@ -1414,7 +1417,7 @@ export default function ChatPage() {
 
               {/* Reply input */}
               <div className="border-t border-gray-100 px-4 py-3 dark:border-gray-800">
-                {notMessagedYetBy === selectedPhone && <p role="alert" className="mb-2 text-xs text-red-600">{NOT_MESSAGED_YET}</p>}
+                {sendError && sendError.phone === selectedPhone && <p role="alert" className="mb-2 text-xs text-red-600">{sendError.text}</p>}
                 {isRecording ? (
                   /* Recording UI */
                   <div className="flex items-center gap-3">
@@ -1646,7 +1649,7 @@ export default function ChatPage() {
                 />
               </div>
 
-              {notMessagedYetBy !== null && notMessagedYetBy === newPhone && <p role="alert" className="mb-3 text-xs text-red-600">{NOT_MESSAGED_YET}</p>}
+              {sendError && sendError.phone === newPhone && <p role="alert" className="mb-3 text-xs text-red-600">{sendError.text}</p>}
 
               {/* Actions */}
               <div className="flex items-center gap-2">
