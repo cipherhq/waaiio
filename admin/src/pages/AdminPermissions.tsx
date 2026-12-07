@@ -29,7 +29,7 @@ const PAGE_LABELS: Record<string, string> = {
   tickets: 'Tickets',
   alerts: 'Alerts',
   surveys: 'Surveys',
-  reports: 'Reports',
+  reports: 'Customer documents',
   'queue-management': 'Queue Management',
   engagement: 'Engagement',
   giving: 'Giving',

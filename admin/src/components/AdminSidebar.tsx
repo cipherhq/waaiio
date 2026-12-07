@@ -140,15 +140,14 @@ function MenuContent({ areas, pathname, currentPath, open, toggle, idPrefix, onP
                 <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
               </button>
             </h2>
-            {isOpen && (
-              <ul id={listId} className="mt-0.5 space-y-0.5">
-                {area.tabs.map(tab => (
-                  <li key={tab.path}>
-                    <PageLink label={tab.label} path={tab.path} icon={tab.icon} active={tab.path === currentPath} onPick={onPick} />
-                  </li>
-                ))}
-              </ul>
-            )}
+            {/* Always in the page so aria-controls points at it; `hidden` when the group is closed. */}
+            <ul id={listId} hidden={!isOpen} className="mt-0.5 space-y-0.5">
+              {area.tabs.map(tab => (
+                <li key={tab.path}>
+                  <PageLink label={tab.label} path={tab.path} icon={tab.icon} active={tab.path === currentPath} onPick={onPick} />
+                </li>
+              ))}
+            </ul>
           </section>
         );
       })}

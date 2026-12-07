@@ -38,7 +38,7 @@ export default function Reports() {
       setReports(rows);
     } catch (err) {
       setReports([]);
-      setLoadError(`Could not load reports: ${err instanceof Error ? err.message : 'request failed'}`);
+      setLoadError(`Could not load customer documents: ${err instanceof Error ? err.message : 'request failed'}`);
     } finally {
       setLoading(false);
       loadingRef.current = false;
@@ -66,8 +66,8 @@ export default function Reports() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Reports</h1>
-        <p className="text-sm text-gray-500">All customer reports across businesses.</p>
+        <h1 className="text-2xl font-bold text-gray-900">Customer documents</h1>
+        <p className="text-sm text-gray-500">Files shops have sent, or tried to send, to their customers.</p>
       </div>
 
       {/* Filters */}
@@ -103,7 +103,8 @@ export default function Reports() {
             ) : loadError ? (
               <tr><td colSpan={6} role="alert" className="px-4 py-8 text-center text-red-600">{loadError}</td></tr>
             ) : paginated.length === 0 ? (
-              <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">No reports found.</td></tr>
+              // Owner wording (F32): the "none yet" message only when nothing is filtered out.
+              <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">{statusFilter === 'all' ? 'No shop has sent a document yet' : 'No documents with this status.'}</td></tr>
             ) : paginated.map(r => (
               <tr key={r.id} className="hover:bg-gray-50/50">
                 <td className="px-4 py-3 font-medium text-gray-900">{r.business_name}</td>

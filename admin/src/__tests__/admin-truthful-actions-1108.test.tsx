@@ -313,8 +313,8 @@ describe('X3: hidden reads come from admin read routes and failures are shown', 
     cleanup();
     api = () => json({ error: 'Could not load reports' }, 500);
     render(<Reports />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load reports: Could not load reports');
-    expect(screen.queryByText('No reports found.')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load customer documents: Could not load reports');
+    expect(screen.queryByText('No shop has sent a document yet')).not.toBeInTheDocument();
   });
 
   it('Queue: sends the date and status filter and shows a failure', async () => {

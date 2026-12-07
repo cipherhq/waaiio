@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReactElement } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const s = vi.hoisted(() => ({ role: 'admin' as string }));
@@ -41,7 +42,7 @@ function routeGuards(): { guards: Map<string, string | null>; pathLines: number 
 /** Requirements r5 §3.5: every group's pages, in order. */
 const EXPECTED: Record<string, string[]> = {
   Shops: ['Accounts', 'Onboard Customer', 'WhatsApp Setup Assistance', 'Channel Changes', 'Verification', 'WhatsApp Channels', 'Category Templates', 'Demo Requests'],
-  People: ['Customers', 'Users', 'Support', 'Chat History', 'Reports', 'Sign-in help'],
+  People: ['Customers', 'Users', 'Support', 'Chat History', 'Customer documents', 'Sign-in help'],
   'Sales & bookings': ['Bookings', 'Orders', 'Class Sessions', 'Tickets', 'Events', 'Queue Mgmt', 'Surveys', 'Giving', 'Instant Win'],
   Money: ['Payments', 'Bank Transfers', 'Payouts', 'Finance', 'Subscriptions', 'Recurring', 'Fee Invoices', 'Messaging Credits', 'Conversation Usage'],
   'Messages & bot': ['Bot Management', 'Bot Dropoffs', 'Bot Keywords', 'Engagement', 'WA Templates', 'Notifications', 'Broadcasts', 'LLM Logs', 'AI Setup Log', 'AI Usage', 'AI Marketplace'],
@@ -151,10 +152,10 @@ describe('F1/F3: Dashboard pinned at the top; links go to the existing addresses
     expect(where()).toBe('/reseller-payouts');
   });
 
-  it('moved pages keep their addresses: Alerts, Reports, Engagement and the reseller pages', () => {
+  it('moved pages keep their addresses: Alerts, Customer documents, Engagement and the reseller pages', () => {
     renderAt('/dashboard', <AdminSidebar />);
     openAll();
-    for (const [label, path] of [['Alerts', '/alerts'], ['Reports', '/reports'], ['Engagement', '/engagement'], ['Resellers', '/resellers'], ['Reseller Financials', '/reseller-financials']]) {
+    for (const [label, path] of [['Alerts', '/alerts'], ['Customer documents', '/reports'], ['Engagement', '/engagement'], ['Resellers', '/resellers'], ['Reseller Financials', '/reseller-financials']]) {
       expect(within(desktop()).getByRole('link', { name: label }), label).toHaveAttribute('href', path);
     }
   });
@@ -171,7 +172,9 @@ describe('F2 / Owner Q8 A: groups open and close, and the choice is kept on this
     expect(within(list).getAllByRole('link').map(l => l.textContent)).toEqual(EXPECTED.Shops);
     fireEvent.click(shops);
     expect(shops).toHaveAttribute('aria-expanded', 'false');
-    expect(document.getElementById('menu-shops')).toBeNull();
+    // The list stays in the page for aria-controls, hidden while closed.
+    expect(document.getElementById(shops.getAttribute('aria-controls')!)).toHaveAttribute('hidden');
+    expect(within(desktop()).queryByRole('link', { name: 'Accounts' })).toBeNull();
   });
 
   it('open and closed groups are remembered and restored', () => {
@@ -198,11 +201,31 @@ describe('F2 / Owner Q8 A: groups open and close, and the choice is kept on this
     expect(groupButton('Shops')).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('keyboard: each heading is a native button, so Enter and Space open and close it', () => {
+  it('keyboard: Enter opens a focused group heading and Space closes it', async () => {
+    const user = userEvent.setup();
     renderAt('/dashboard', <AdminSidebar />);
     const people = groupButton('People');
-    expect(people.tagName).toBe('BUTTON');
-    expect(people).toHaveAttribute('type', 'button');
+    people.focus();
+    await user.keyboard('{Enter}');
+    expect(people).toHaveAttribute('aria-expanded', 'true');
+    expect(within(desktop()).getByRole('link', { name: 'Customers' })).toBeTruthy();
+    await user.keyboard(' ');
+    expect(people).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('browser storage that throws: groups still open and close, nothing breaks', () => {
+    const throwing = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); }, removeItem() {}, clear() {}, key: () => null, length: 0 };
+    vi.stubGlobal('localStorage', throwing);
+    try {
+      renderAt('/payouts', <AdminSidebar />);
+      expect(groupButton('Money')).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(groupButton('Shops'));
+      expect(groupButton('Shops')).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(groupButton('Shops'));
+      expect(groupButton('Shops')).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
