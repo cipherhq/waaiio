@@ -996,17 +996,24 @@ export async function processCampaignDonation(
     throw new Error(`Campaign donation not applied: ${result.reason || 'semantic_failure'}`);
   }
 
-  // Owner 2026-12-06: a bank transfer offered beside this online checkout closes
-  // once the online payment succeeds. Best effort: if this write fails,
-  // confirm_nonorder_transfer_atomic (M589) still refuses the linked transfer.
+  // Owner 2026-12-06: the same donor's bank transfer offered beside this online
+  // checkout closes once the online payment succeeds. A transfer with a receipt
+  // stays open so the shop sees the double payment, as for bookings ("Same as
+  // bookings"). Best effort: if this write fails, confirm_nonorder_transfer_atomic
+  // (M589) still refuses the linked transfer on the same rules.
   try {
     const { data: paid } = await supabase.from('payments')
       .select('gateway_reference, business_id').eq('id', paymentId).maybeSingle();
-    if (paid?.gateway_reference && paid.business_id) {
+    const { data: donation } = await supabase.from('campaign_donations')
+      .select('donor_phone').eq('payment_id', paymentId).maybeSingle();
+    if (paid?.gateway_reference && paid.business_id && donation?.donor_phone) {
       const { error: closeError } = await supabase.from('pending_transfers')
         .update({ status: 'cancelled', rejected_reason: 'paid_online', updated_at: new Date().toISOString() })
         .eq('business_id', paid.business_id).eq('campaign_id', campaignId).eq('status', 'pending')
-        .eq('metadata->>online_payment_reference', paid.gateway_reference);
+        .eq('metadata->>online_payment_reference', paid.gateway_reference)
+        .eq('customer_phone', donation.donor_phone)
+        .eq('proof_protected', false)
+        .is('proof_submitted_at', null).is('proof_image_url', null).is('proof_text', null);
       if (closeError) logger.warn('[CAMPAIGN-DONATION] Linked bank transfer not closed; confirm still refuses it', { campaignId, paymentId });
     }
   } catch (closeErr) {

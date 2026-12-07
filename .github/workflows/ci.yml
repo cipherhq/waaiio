@@ -2881,7 +2881,7 @@ jobs:
           test -f lib/__tests__/campaign-donations-589-db.test.ts || exit 1
           echo "Running Migration 589 campaign donation tests (waaiio_m589_test)..."
           npx vitest run lib/__tests__/campaign-donations-589-db.test.ts --reporter=verbose --reporter=json --outputFile.json=m589-campaign-donations.json
-          node -e "const r=require('./m589-campaign-donations.json');if(r.numTotalTests!==19||r.numPassedTests!==19||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 19 passed, 0 skipped');process.exit(1)}console.log('M589 campaign donations: 19 passed, 0 skipped')"
+          node -e "const r=require('./m589-campaign-donations.json');if(r.numTotalTests!==21||r.numPassedTests!==21||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 21 passed, 0 skipped');process.exit(1)}console.log('M589 campaign donations: 21 passed, 0 skipped')"
 
       - name: "Migration 551 SMS billing tests (dedicated database)"
         env:

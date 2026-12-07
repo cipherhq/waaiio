@@ -17,7 +17,8 @@
  *   nothing written; a failure while recording rolls the confirmation back;
  *   the 0% bank-transfer fee row is unchanged; non-campaign transfers write no
  *   donation; a transfer offered beside an online checkout is closed and refused
- *   once that online payment succeeds (no double count).
+ *   once that online payment succeeds for the same donor (no double count), but
+ *   another donor's transfer, and any transfer with a receipt, stay confirmable.
  * - Bot fee-policy v1 payment row: with the donation intent created before
  *   dispatch (what initializePayment now does) the paid donation applies once;
  *   without it, apply_campaign_donation reports donation_not_found (the defect);
@@ -67,13 +68,14 @@ function campaign(business = BIZ): string {
   sql(`INSERT INTO campaigns (id, business_id, title) VALUES ('${id}', '${business}', 'M589 campaign')`);
   return id;
 }
-function transfer(opts: { campaignId?: string | null; business?: string; amountMinor?: number; phone?: string; name?: string; onlineRef?: string } = {}): string {
+function transfer(opts: { campaignId?: string | null; business?: string; amountMinor?: number; phone?: string; name?: string; onlineRef?: string; receipt?: boolean } = {}): string {
   const id = randomUUID();
   const ref = `TRF-${id.slice(0, 8)}`;
-  sql(`INSERT INTO pending_transfers (id, business_id, campaign_id, customer_phone, customer_name, expected_amount, currency, reference_code, expires_at, status, metadata)
+  sql(`INSERT INTO pending_transfers (id, business_id, campaign_id, customer_phone, customer_name, expected_amount, currency, reference_code, expires_at, status, metadata, proof_type, proof_image_url, proof_submitted_at)
        VALUES ('${id}', '${opts.business ?? BIZ}', ${opts.campaignId ? `'${opts.campaignId}'` : 'NULL'},
                '${opts.phone ?? '2348012345678'}', '${opts.name ?? 'Ada Donor'}', ${opts.amountMinor ?? 500000}, 'NGN', '${ref}', now() + interval '1 day', 'pending',
-               ${opts.onlineRef ? `jsonb_build_object('online_payment_reference', '${opts.onlineRef}')` : `'{}'::jsonb`})`);
+               ${opts.onlineRef ? `jsonb_build_object('online_payment_reference', '${opts.onlineRef}')` : `'{}'::jsonb`},
+               ${opts.receipt ? `'screenshot', 'receipts/m589.jpg', now()` : 'NULL, NULL, NULL'})`);
   return id;
 }
 const confirm = (transferId: string, approve = true, business = BIZ) =>
@@ -291,6 +293,33 @@ describe('bank transfer offered beside an online checkout (Owner 2026-12-06: clo
     const t = transfer({ campaignId: c, onlineRef: gatewayRef(p) });
     expect(confirm(t)).toMatchObject({ confirmed: true });
     expect(totals(c)).toEqual({ raised: 5000, donors: 1 });
+  });
+
+  it("another donor's transfer that was handed the same checkout survives that online payment", () => {
+    // Donor A pays online; donor B was offered the same checkout reference but pays by transfer.
+    const c = campaign();
+    const p = v1Payment(c);
+    sql(`SELECT ensure_campaign_donation_intent_for_payment('${p}', '+2348012345678', 'Ada Donor', 'DON-A')`);
+    const donorB = transfer({ campaignId: c, onlineRef: gatewayRef(p), phone: '2348077776666', name: 'Bola Donor' });
+    paid(p);
+    expect(apply(c, p)).toMatchObject({ applied: true });
+    expect(confirm(donorB)).toMatchObject({ confirmed: true, entity_type: 'campaign' });
+    expect(donations(c)).toHaveLength(2);
+    expect(donations(c).map((d: { donor_phone: string }) => d.donor_phone).sort()).toEqual(['+2348012345678', '+2348077776666']);
+    expect(totals(c)).toEqual({ raised: 10000, donors: 2 });
+  });
+
+  it("the same donor's transfer with a receipt stays open so the shop sees the double payment (as for bookings)", () => {
+    const c = campaign();
+    const p = v1Payment(c);
+    sql(`SELECT ensure_campaign_donation_intent_for_payment('${p}', '+2348012345678', 'Ada Donor', 'DON-R')`);
+    const t = transfer({ campaignId: c, onlineRef: gatewayRef(p), receipt: true });
+    paid(p);
+    apply(c, p);
+    expect(sql(`SELECT status FROM pending_transfers WHERE id='${t}'`)).toBe('pending');
+    // The shop may still confirm it; the money really arrived twice and is visible as two donations.
+    expect(confirm(t)).toMatchObject({ confirmed: true });
+    expect(totals(c)).toEqual({ raised: 10000, donors: 2 });
   });
 
   it("another shop's successful payment with the same reference never closes this shop's transfer", () => {

@@ -1,7 +1,8 @@
 /**
  * Owner 2026-12-06 ("Close the transfer option"): once a bot donor's online
- * payment succeeds, the bank transfer offered beside it closes, so the shop
- * cannot confirm it and count the donation twice. The database refuses such a
+ * payment succeeds, that same donor's bank transfer offered beside it closes,
+ * so the shop cannot confirm it and count the donation twice. A transfer with a
+ * receipt stays open ("Same as bookings"). The database refuses such a
  * transfer too (M589, lib/__tests__/campaign-donations-589-db.test.ts).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,19 +19,22 @@ type Call = { table: string; op: string; payload?: unknown; filters: Array<[stri
 let calls: Call[];
 let applyResult: unknown;
 let closeError: unknown;
+let donorPhone: string | null;
 
 function db() {
   const from = (table: string) => {
     const call: Call = { table, op: 'select', filters: [] };
     calls.push(call);
     const q: any = {};
-    for (const m of ['select', 'order', 'limit', 'in', 'is', 'neq']) q[m] = () => q;
+    for (const m of ['select', 'order', 'limit', 'in', 'neq']) q[m] = () => q;
+    q.is = (k: string, v: unknown) => { call.filters.push([`is:${k}`, v]); return q; };
     q.eq = (k: string, v: unknown) => { call.filters.push([k, v]); return q; };
     q.update = (p: unknown) => { call.op = 'update'; call.payload = p; return q; };
     q.insert = (p: unknown) => { call.op = 'insert'; call.payload = p; return q; };
     const result = () => {
       if (table === 'payments') return { data: { gateway_reference: 'psk_ref_1', business_id: 'biz-1' }, error: null };
       if (table === 'campaigns') return { data: { business_id: 'biz-1' }, error: null };
+      if (table === 'campaign_donations') return { data: donorPhone ? { donor_phone: donorPhone } : null, error: null };
       if (table === 'pending_transfers') return { data: null, error: closeError };
       return { data: null, error: null };
     };
@@ -45,11 +49,12 @@ function db() {
 beforeEach(() => {
   calls = [];
   closeError = null;
+  donorPhone = '+2348012345678';
   applyResult = { applied: true, is_legacy: true, amount: 5000 };
 });
 
 describe('processCampaignDonation closes the linked bank transfer', () => {
-  it('closes only this shop and campaign pending transfer that names this online payment', async () => {
+  it("closes only this donor's receipt-free pending transfer for this shop, campaign and online payment", async () => {
     await processCampaignDonation(db(), 'pay-1', 'camp-1', 5000);
     const close = calls.find(c => c.table === 'pending_transfers');
     expect(close).toBeDefined();
@@ -58,6 +63,10 @@ describe('processCampaignDonation closes the linked bank transfer', () => {
     expect(close!.filters).toEqual([
       ['business_id', 'biz-1'], ['campaign_id', 'camp-1'], ['status', 'pending'],
       ['metadata->>online_payment_reference', 'psk_ref_1'],
+      ['customer_phone', '+2348012345678'],
+      // Owner 2026-12-06 "Same as bookings": a transfer with a receipt stays open.
+      ['proof_protected', false],
+      ['is:proof_submitted_at', null], ['is:proof_image_url', null], ['is:proof_text', null],
     ]);
   });
 
@@ -65,6 +74,12 @@ describe('processCampaignDonation closes the linked bank transfer', () => {
     applyResult = { applied: false, already_applied: true, is_legacy: false, amount: 5000 };
     await processCampaignDonation(db(), 'pay-1', 'camp-1', 5000);
     expect(calls.some(c => c.table === 'pending_transfers' && c.op === 'update')).toBe(true);
+  });
+
+  it('closes nothing when the donation record (and so the donor) is unknown', async () => {
+    donorPhone = null;
+    await processCampaignDonation(db(), 'pay-1', 'camp-1', 5000);
+    expect(calls.some(c => c.table === 'pending_transfers')).toBe(false);
   });
 
   it('a failed close does not fail the paid donation (the database still refuses the transfer)', async () => {

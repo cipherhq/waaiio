@@ -6,7 +6,9 @@
 -- everything else byte-identical:
 --   1. step 4: the campaign must belong to the confirming business, and a
 --      transfer offered beside an online checkout whose online payment already
---      succeeded is closed ('cancelled', reason 'paid_online') and refused;
+--      succeeded for the same donor (donation donor_phone) is closed
+--      ('cancelled', reason 'paid_online') and refused, unless the transfer
+--      carries a receipt (it then stays open, as for bookings);
 --   2. step 8: the donation row is created with
 --      ensure_campaign_donation_intent_for_payment (M400) and applied once with
 --      apply_campaign_donation (M310), inside the same transaction. Any failure
@@ -93,12 +95,23 @@ BEGIN
       RETURN '{"confirmed":false,"reason":"campaign_mismatch"}'::jsonb;
     END IF;
     -- M589: a transfer offered beside an online checkout closes once that online
-    -- payment succeeds (Owner 2026-12-06), so the donation is never counted twice.
-    IF v_transfer.metadata ? 'online_payment_reference' AND EXISTS (
-        SELECT 1 FROM payments
-        WHERE gateway_reference = v_transfer.metadata->>'online_payment_reference'
-          AND business_id = p_business_id AND campaign_id = v_transfer.campaign_id
-          AND status = 'success') THEN
+    -- payment succeeds for the SAME donor (Owner 2026-12-06), so the donation is
+    -- never counted twice. A transfer with a receipt is never closed: it stays
+    -- open so the shop sees the double payment, as for bookings (Owner 2026-12-06,
+    -- "Same as bookings"; bookings Option A 2026-11-12).
+    IF v_transfer.metadata ? 'online_payment_reference'
+       AND NOT (COALESCE(v_transfer.proof_protected, false)
+                OR v_transfer.proof_submitted_at IS NOT NULL
+                OR v_transfer.proof_image_url IS NOT NULL
+                OR v_transfer.proof_text IS NOT NULL)
+       AND EXISTS (
+        SELECT 1 FROM payments p
+        JOIN campaign_donations d ON d.payment_id = p.id
+        WHERE p.gateway_reference = v_transfer.metadata->>'online_payment_reference'
+          AND p.business_id = p_business_id AND p.campaign_id = v_transfer.campaign_id
+          AND p.status = 'success'
+          AND d.donor_phone = CASE WHEN v_transfer.customer_phone LIKE '+%'
+            THEN v_transfer.customer_phone ELSE '+' || v_transfer.customer_phone END) THEN
       UPDATE pending_transfers SET status = 'cancelled', rejected_reason = 'paid_online', updated_at = v_now
       WHERE id = p_transfer_id AND status = 'pending';
       RETURN '{"confirmed":false,"reason":"paid_online"}'::jsonb;
