@@ -54,3 +54,14 @@ export function sendFailureText(body: { code?: string } | null): string {
   if (body?.code === WINDOW_CLOSED_CODE) return WINDOW_CLOSED;
   return SEND_FAILED;
 }
+
+/** Billing and WhatsApp usage, own-number shops only (S4 part C; Owner-approved rows C37, C34, C36). */
+export const OWN_NUMBER_USAGE = {
+  /** C37: with the counts; the limit, the bar and the "approaching" line are hidden. */
+  noConversationLimit: 'No monthly conversation limit on your own number.',
+  /** C34: the messaging-credit box heading and line. */
+  creditTitle: 'Messaging credit',
+  creditLine: "Used for SMS and for messages sent from Waaiio's number. Meta bills you for messages on your own number.",
+  /** C36: added to the "credit exhausted" and "low credit" notices. */
+  repliesNotAffected: "Replies on your own number aren't affected.",
+} as const;

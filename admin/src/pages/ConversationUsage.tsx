@@ -13,11 +13,25 @@ interface ConvUsageRow {
   subscription_tier?: string;
   month_key: string;
   conversation_count: number;
+  /** Part counted while the shop was on its own number (M583); never limited. */
+  own_number_conversation_count?: number;
   inbound_count: number;
   outbound_count: number;
   template_count: number;
   limit: number;
   usage_pct: number;
+  /** The shop sends from its own WhatsApp number now: no limit, no over-limit flag (S4 I13). */
+  own_number: boolean;
+}
+
+interface ChannelRow { id: string; business_id: string | null; channel_type: string | null; connection_method: string | null; is_active: boolean | null; phone_number_id: string | null }
+
+/** The shop's live channel row is its own number (display only: the limit check also needs the row's own key). */
+function onOwnNumber(biz: { id: string; assigned_channel_id?: string | null; whatsapp_channel_id?: string | null } | undefined, channels: Map<string, ChannelRow>): boolean {
+  const channelId = biz?.assigned_channel_id || biz?.whatsapp_channel_id;
+  const row = channelId ? channels.get(channelId) : undefined;
+  return !!row && row.business_id === biz?.id && row.is_active === true && row.channel_type === 'dedicated'
+    && row.connection_method === 'embedded_signup' && !!row.phone_number_id;
 }
 
 const TIER_LIMITS: Record<string, number> = { free: 200, growth: 1000, business: 999999 };
@@ -49,21 +63,29 @@ export default function ConversationUsage() {
 
       const bizIds = [...new Set(usageRows.map(r => r.business_id).filter(Boolean))];
       const { data: bizData } = bizIds.length > 0
-        ? await adminDb.from('businesses').select('id, name, subscription_tier').in('id', bizIds)
+        ? await adminDb.from('businesses').select('id, name, subscription_tier, assigned_channel_id, whatsapp_channel_id').in('id', bizIds)
         : { data: [] };
 
       const bizMap = new Map((bizData || []).map(b => [b.id, b]));
+
+      const channelIds = [...new Set((bizData || []).map(b => b.assigned_channel_id || b.whatsapp_channel_id).filter(Boolean))];
+      const { data: channelData } = channelIds.length > 0
+        ? await adminDb.from('whatsapp_channels').select('id, business_id, channel_type, connection_method, is_active, phone_number_id').in('id', channelIds)
+        : { data: [] };
+      const channelMap = new Map(((channelData || []) as ChannelRow[]).map(c => [c.id, c]));
 
       const enriched: ConvUsageRow[] = usageRows.map(r => {
         const biz = bizMap.get(r.business_id);
         const tier = biz?.subscription_tier || 'free';
         const limit = TIER_LIMITS[tier] || 200;
+        const limited = Math.max(0, (r.conversation_count || 0) - (r.own_number_conversation_count || 0));
         return {
           ...r,
           business_name: biz?.name || 'Unknown',
           subscription_tier: tier,
           limit,
-          usage_pct: limit >= 999999 ? 0 : Math.round((r.conversation_count / limit) * 100),
+          usage_pct: limit >= 999999 ? 0 : Math.round((limited / limit) * 100),
+          own_number: onOwnNumber(biz, channelMap),
         };
       });
 
@@ -87,7 +109,7 @@ export default function ConversationUsage() {
     conversations: r => r.conversation_count,
     inbound: r => r.inbound_count,
     outbound: r => r.outbound_count,
-    usage: r => (r.limit >= 999999 ? null : r.usage_pct),
+    usage: r => (r.own_number || r.limit >= 999999 ? null : r.usage_pct),
   }, { onSortChange: () => setPage(1) });
   const items = sorted.slice((page - 1) * perPage, page * perPage);
 
@@ -147,7 +169,9 @@ export default function ConversationUsage() {
                 <td className="px-4 py-3 text-right text-gray-600">{r.inbound_count}</td>
                 <td className="px-4 py-3 text-right text-gray-600">{r.outbound_count}</td>
                 <td className="px-4 py-3 text-right">
-                  {r.limit >= 999999 ? (
+                  {r.own_number ? (
+                    <span className="text-xs text-gray-500">Own number</span>
+                  ) : r.limit >= 999999 ? (
                     <span className="text-xs text-gray-400">Unlimited</span>
                   ) : (
                     <div className="flex items-center justify-end gap-2">

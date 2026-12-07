@@ -26,11 +26,24 @@ interface ConversationCheckResult {
   used: number;
   limit: number;
   remaining: number;
+  /** Over the limit but on its own WhatsApp number, so not limited (own-number S4, point 15). */
+  ownNumber?: boolean;
 }
 
 /**
  * Check if a business can send more messages this month.
  * Reads limits from platform_settings (admin-editable via Admin Console).
+ *
+ * Own number (Owner, points 15 and 24): conversations counted while the shop was on its own number
+ * (own_number_conversation_count, decided by the database at counting time, M583) never count, so
+ * used = total minus own. A shop that is on its own number now has no limit at all. That is asked only
+ * when the shop is over the limit, of the database (svc_own_number_in_use, M583: the same rule the counter
+ * uses, retirement included; never wa_method alone, never a value from the caller), and anything but a
+ * plain "yes" keeps the limit: it is outside the try below, so it can never reach the allow-on-error answer.
+ *
+ * A failed usage read retries the column from before M583 (an app that reached a database without M583
+ * still enforces the limit on conversation_count). If that fails too, the message goes through, as before
+ * part C (Owner decision 2026-12-07, "Let it through").
  */
 export async function checkConversationLimit(
   supabase: SupabaseClient,
@@ -38,6 +51,7 @@ export async function checkConversationLimit(
   /** BOT-PERF: pass known tier to skip redundant business fetch */
   knownTier?: string,
 ): Promise<ConversationCheckResult> {
+  let result: ConversationCheckResult;
   try {
     // Get business tier — skip DB fetch if already known from caller context
     let tier: 'free' | 'growth' | 'business';
@@ -60,16 +74,9 @@ export async function checkConversationLimit(
 
     // Get current month usage
     const monthKey = new Date().toISOString().slice(0, 7);
-    const { data: usage } = await supabase
-      .from('conversation_usage')
-      .select('conversation_count')
-      .eq('business_id', businessId)
-      .eq('month_key', monthKey)
-      .maybeSingle();
+    const used = await readUsedConversations(supabase, businessId, monthKey);
 
-    const used = usage?.conversation_count || 0;
-
-    return {
+    result = {
       allowed: used < tierLimit,
       tier,
       used,
@@ -80,6 +87,59 @@ export async function checkConversationLimit(
     logger.error('[CONV-GUARD] Check failed:', (err as Error).message);
     // Fail-open: allow if check fails (don't block due to DB error)
     return { allowed: true, tier: 'unknown', used: 0, limit: 999999, remaining: 999999 };
+  }
+
+  if (result.allowed) return result;
+  // Over the limit: only now ask whether the shop is on its own number. Any failure is "no".
+  const ownNumber = await ownNumberInUse(supabase, businessId);
+  return ownNumber ? { ...result, allowed: true, ownNumber: true } : result;
+}
+
+/**
+ * Conversations that count toward the limit this month: total minus own. If the new column cannot be read,
+ * the old column still enforces the limit. If neither can be read, 0 (let it through, Owner 2026-12-07).
+ */
+async function readUsedConversations(
+  supabase: SupabaseClient,
+  businessId: string,
+  monthKey: string,
+): Promise<number> {
+  // A read that throws is handled here like a read that returns an error.
+  const read = async (columns: string) => {
+    try {
+      return await supabase
+        .from('conversation_usage')
+        .select(columns)
+        .eq('business_id', businessId)
+        .eq('month_key', monthKey)
+        .maybeSingle();
+    } catch (err) {
+      return { data: null, error: { message: (err as Error).message } };
+    }
+  };
+
+  const current = await read('conversation_count, own_number_conversation_count');
+  if (!current.error) {
+    const usage = current.data as { conversation_count?: number; own_number_conversation_count?: number } | null;
+    return Math.max(0, (usage?.conversation_count || 0) - (usage?.own_number_conversation_count || 0));
+  }
+
+  // E.g. the app reached a database without M583's column: count everything, as before part C.
+  logger.error('[CONV-GUARD] Usage read failed, retrying without the own-number count:', current.error.message);
+  const old = await read('conversation_count');
+  if (!old.error) return (old.data as { conversation_count?: number } | null)?.conversation_count || 0;
+
+  logger.error('[CONV-GUARD] Usage read failed twice, letting the message through:', old.error.message);
+  return 0;
+}
+
+/** Is the shop on its own number for the limit (M583 rule)? Anything but a plain true is "no". */
+async function ownNumberInUse(supabase: SupabaseClient, businessId: string): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc('svc_own_number_in_use', { p_business_id: businessId });
+    return !error && data === true;
+  } catch {
+    return false;
   }
 }
 

@@ -15,6 +15,8 @@ import {
   type SubscriptionTier,
 } from '@/lib/constants';
 import Link from 'next/link';
+import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
+import { OWN_NUMBER_USAGE } from '@/lib/own-number-words';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   buildMessagingSummaries,
@@ -92,6 +94,9 @@ export default function BillingPage() {
 
   // Usage stats
   const [conversationCount, setConversationCount] = useState(0);
+  // Part of the count made while on the shop's own number: never limited (S4 part C, M583).
+  const [ownNumberConversationCount, setOwnNumberConversationCount] = useState(0);
+  const ownNumber = useOwnNumberInUse(business.id);
   const [broadcastCount, setBroadcastCount] = useState(0);
   const [aiCallCount, setAiCallCount] = useState(0);
 
@@ -152,7 +157,7 @@ export default function BillingPage() {
         // Conversation usage this month
         supabase
           .from('conversation_usage')
-          .select('conversation_count')
+          .select('conversation_count, own_number_conversation_count')
           .eq('business_id', business.id)
           .eq('month_key', monthKey)
           .maybeSingle(),
@@ -198,6 +203,7 @@ export default function BillingPage() {
       setSubscription(subRes.data || null);
       setPayments(paymentsRes.data || []);
       setConversationCount(convRes.data?.conversation_count ?? 0);
+      setOwnNumberConversationCount(convRes.data?.own_number_conversation_count ?? 0);
       setBroadcastCount(broadcastRes.data?.broadcast_count ?? 0);
       setAiCallCount(aiRes.count ?? 0);
       setFeeInvoices(feeInvoicesRes.data || []);
@@ -547,12 +553,21 @@ export default function BillingPage() {
 
       {/* Usage Summary */}
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <UsageCard
-          label="Conversations"
-          used={conversationCount}
-          limit={conversationLimit}
-          description="WhatsApp conversations this month"
-        />
+        {ownNumber ? (
+          <NoLimitUsageCard
+            label="Conversations"
+            used={conversationCount}
+            line={OWN_NUMBER_USAGE.noConversationLimit}
+            description="WhatsApp conversations this month"
+          />
+        ) : (
+          <UsageCard
+            label="Conversations"
+            used={Math.max(0, conversationCount - ownNumberConversationCount)}
+            limit={conversationLimit}
+            description="WhatsApp conversations this month"
+          />
+        )}
         <UsageCard
           label="Broadcasts"
           used={broadcastCount}
@@ -575,9 +590,9 @@ export default function BillingPage() {
       <div className="mt-6 rounded-xl border border-gray-100 bg-white">
         <div className="flex items-start justify-between border-b border-gray-100 px-6 py-4">
           <div>
-            <h2 className="text-sm font-semibold text-gray-900">WhatsApp Messaging</h2>
+            <h2 className="text-sm font-semibold text-gray-900">{ownNumber ? OWN_NUMBER_USAGE.creditTitle : 'WhatsApp Messaging'}</h2>
             <p className="mt-0.5 text-xs text-gray-400">
-              Messaging allowance, usage, and in-flight reservations
+              {ownNumber ? OWN_NUMBER_USAGE.creditLine : 'Messaging allowance, usage, and in-flight reservations'}
             </p>
           </div>
           {business.country_code && (
@@ -625,6 +640,7 @@ export default function BillingPage() {
                 key={summary.currency}
                 summary={summary}
                 onTopUp={business.country_code ? openTopUp : undefined}
+                ownNumber={ownNumber}
               />
             ))}
           </div>
@@ -859,6 +875,20 @@ export default function BillingPage() {
 
 /* ── Helper Components ────────────────────────────────────────── */
 
+/** Own-number conversations (C37): the count, no limit, no badge colour, no bar. */
+function NoLimitUsageCard({ label, used, line, description }: { label: string; used: number; line: string; description: string }) {
+  return (
+    <div className="rounded-xl border border-gray-100 bg-white p-5">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-medium text-gray-500">{label}</p>
+        <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-bold text-gray-700">{used.toLocaleString()}</span>
+      </div>
+      <p className="mt-3 text-sm text-gray-700">{line}</p>
+      <p className="mt-2 text-xs text-gray-400">{description}</p>
+    </div>
+  );
+}
+
 function UsageCard({
   label,
   used,
@@ -956,7 +986,7 @@ const ALLOWANCE_TYPE_LABELS: Record<string, string> = {
   promotional: 'Promotional',
 };
 
-function MessagingCurrencySection({ summary, onTopUp }: { summary: CurrencyMessagingSummary; onTopUp?: () => void }) {
+function MessagingCurrencySection({ summary, onTopUp, ownNumber = false }: { summary: CurrencyMessagingSummary; onTopUp?: () => void; ownNumber?: boolean }) {
   const now = new Date();
   const hasActivity = summary.charged > 0 || summary.reserved > 0 || summary.available > 0 || summary.totalAllocated > 0;
 
@@ -1039,6 +1069,7 @@ function MessagingCurrencySection({ summary, onTopUp }: { summary: CurrencyMessa
             <p className="text-sm font-medium text-red-800">Messaging credit exhausted</p>
             <p className="mt-0.5 text-xs text-red-600">
               Your available messaging credit has reached zero. Top up to ensure continued service.
+              {ownNumber && ` ${OWN_NUMBER_USAGE.repliesNotAffected}`}
             </p>
           </div>
           <button
@@ -1058,6 +1089,7 @@ function MessagingCurrencySection({ summary, onTopUp }: { summary: CurrencyMessa
             <p className="text-sm font-medium text-amber-800">Low messaging credit</p>
             <p className="mt-0.5 text-xs text-amber-600">
               {formatSmallestUnit(summary.available, summary.currency)} remaining. Top up to avoid interruptions.
+              {ownNumber && ` ${OWN_NUMBER_USAGE.repliesNotAffected}`}
             </p>
           </div>
           <button

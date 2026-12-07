@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { CsvExportButton } from '@/components/dashboard/CsvExportButton';
+import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
+import { OWN_NUMBER_USAGE } from '@/lib/own-number-words';
 
 interface DailyCount {
   date: string;
@@ -52,7 +54,10 @@ export default function WhatsAppUsagePage() {
 
   // Conversation usage (monthly)
   const [monthlyConversations, setMonthlyConversations] = useState(0);
+  // Part of the month's count made while on the shop's own number: never limited (S4 part C, M583).
+  const [ownNumberConversations, setOwnNumberConversations] = useState(0);
   const [conversationLimit, setConversationLimit] = useState(200);
+  const ownNumber = useOwnNumberInUse(business.id);
 
   // Bot sessions
   const [totalBotSessions, setTotalBotSessions] = useState(0);
@@ -136,7 +141,7 @@ export default function WhatsAppUsagePage() {
         // Conversation usage this month
         supabase
           .from('conversation_usage')
-          .select('conversation_count, inbound_count, outbound_count, template_count')
+          .select('conversation_count, own_number_conversation_count, inbound_count, outbound_count, template_count')
           .eq('business_id', business.id)
           .eq('month_key', monthKey)
           .maybeSingle(),
@@ -202,6 +207,7 @@ export default function WhatsAppUsagePage() {
 
       // Conversation usage
       setMonthlyConversations(convUsageRes.data?.conversation_count ?? 0);
+      setOwnNumberConversations(convUsageRes.data?.own_number_conversation_count ?? 0);
       const tier = (business as any).subscription_tier || 'free';
       const limits: Record<string, number> = { free: 200, growth: 1000, business: 999999 };
       setConversationLimit(limits[tier] || 200);
@@ -210,6 +216,9 @@ export default function WhatsAppUsagePage() {
     }
     load();
   }, [business.id, timeRange]);
+
+  // Conversations that count toward the plan limit (the same sum the limit check uses).
+  const limitedConversations = Math.max(0, monthlyConversations - ownNumberConversations);
 
   if (loading) {
     return (
@@ -354,38 +363,52 @@ export default function WhatsAppUsagePage() {
         )}
 
         {/* Monthly Conversation Usage */}
-        <div className="rounded-xl border border-gray-100 bg-white p-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-gray-900">Conversations This Month</h2>
-              <p className="mt-0.5 text-xs text-gray-400">WhatsApp conversations included in your plan</p>
-            </div>
-            <span className={`rounded-full px-3 py-1 text-xs font-bold ${
-              monthlyConversations >= conversationLimit ? 'bg-red-100 text-red-700' :
-              monthlyConversations >= conversationLimit * 0.8 ? 'bg-amber-100 text-amber-700' :
-              'bg-green-100 text-green-700'
-            }`}>
-              {monthlyConversations} / {conversationLimit >= 999999 ? 'Unlimited' : conversationLimit.toLocaleString()}
-            </span>
-          </div>
-          <div className="mt-4">
-            <div className="h-3 w-full overflow-hidden rounded-full bg-gray-100">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  monthlyConversations >= conversationLimit ? 'bg-red-500' :
-                  monthlyConversations >= conversationLimit * 0.8 ? 'bg-amber-500' :
-                  'bg-brand'
-                }`}
-                style={{ width: `${Math.min((monthlyConversations / (conversationLimit >= 999999 ? 1000 : conversationLimit)) * 100, 100)}%` }}
-              />
+        {ownNumber ? (
+          <div className="rounded-xl border border-gray-100 bg-white p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900">Conversations This Month</h2>
+                <p className="mt-0.5 text-xs text-gray-400">{OWN_NUMBER_USAGE.noConversationLimit}</p>
+              </div>
+              <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-700">
+                {monthlyConversations.toLocaleString()}
+              </span>
             </div>
           </div>
-          {monthlyConversations >= conversationLimit * 0.8 && conversationLimit < 999999 && (
-            <p className="mt-3 text-xs text-amber-600">
-              You&apos;re approaching your conversation limit. Consider upgrading for more conversations.
-            </p>
-          )}
-        </div>
+        ) : (
+          <div className="rounded-xl border border-gray-100 bg-white p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900">Conversations This Month</h2>
+                <p className="mt-0.5 text-xs text-gray-400">WhatsApp conversations included in your plan</p>
+              </div>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+                limitedConversations >= conversationLimit ? 'bg-red-100 text-red-700' :
+                limitedConversations >= conversationLimit * 0.8 ? 'bg-amber-100 text-amber-700' :
+                'bg-green-100 text-green-700'
+              }`}>
+                {limitedConversations} / {conversationLimit >= 999999 ? 'Unlimited' : conversationLimit.toLocaleString()}
+              </span>
+            </div>
+            <div className="mt-4">
+              <div className="h-3 w-full overflow-hidden rounded-full bg-gray-100">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    limitedConversations >= conversationLimit ? 'bg-red-500' :
+                    limitedConversations >= conversationLimit * 0.8 ? 'bg-amber-500' :
+                    'bg-brand'
+                  }`}
+                  style={{ width: `${Math.min((limitedConversations / (conversationLimit >= 999999 ? 1000 : conversationLimit)) * 100, 100)}%` }}
+                />
+              </div>
+            </div>
+            {limitedConversations >= conversationLimit * 0.8 && conversationLimit < 999999 && (
+              <p className="mt-3 text-xs text-amber-600">
+                You&apos;re approaching your conversation limit. Consider upgrading for more conversations.
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Broadcast Usage */}
         <div className="rounded-xl border border-gray-100 bg-white p-6">
