@@ -5,7 +5,7 @@
  * rounding and wording rules.
  */
 import { describe, expect, it } from 'vitest';
-import { isValidTimeZone, periodWindows, trend, weeklyRange, zonedTime } from '@/lib/admin/dashboard-periods';
+import { canonicalTimeZone, isValidTimeZone, periodWindows, trend, weeklyRange, zonedTime } from '@/lib/admin/dashboard-periods';
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 const win = (period: Parameters<typeof periodWindows>[0], tz: string, now: string) => {
@@ -24,6 +24,21 @@ describe('time zone (S2a)', () => {
     expect(iso(zonedTime('Europe/London', 2026, 7, 1))).toBe('2026-06-30T23:00:00.000Z');
     expect(iso(zonedTime('Europe/London', 2026, 3, 29))).toBe('2026-03-29T00:00:00.000Z');
     expect(iso(zonedTime('Europe/London', 2026, 3, 30))).toBe('2026-03-29T23:00:00.000Z');
+  });
+
+  it('a day whose midnight is skipped starts at the first instant after the gap (America/Santiago)', () => {
+    // 6 Sep 2026: Santiago moves from 00:00 (-04) straight to 01:00 (-03).
+    expect(iso(zonedTime('America/Santiago', 2026, 9, 5))).toBe('2026-09-05T04:00:00.000Z');
+    expect(iso(zonedTime('America/Santiago', 2026, 9, 6))).toBe('2026-09-06T04:00:00.000Z');
+    expect(iso(zonedTime('America/Santiago', 2026, 9, 7))).toBe('2026-09-07T03:00:00.000Z');
+    expect(win('today', 'America/Santiago', '2026-09-06T15:00:00.000Z').from).toBe('2026-09-06T04:00:00.000Z');
+  });
+
+  it('canonicalises the spelling of a zone name', () => {
+    expect(canonicalTimeZone('europe/london')).toBe('Europe/London');
+    expect(canonicalTimeZone('Africa/Lagos')).toBe('Africa/Lagos');
+    expect(canonicalTimeZone('Mars/Base')).toBeNull();
+    expect(canonicalTimeZone('+01:00')).toBeNull();
   });
 });
 

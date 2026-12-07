@@ -9,7 +9,7 @@
  * plans, messaging not checked yet, reseller share basis), snapshot counts
  * without trends, and the latest-payments keys.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 const f = vi.hoisted(() => ({
@@ -18,6 +18,7 @@ const f = vi.hoisted(() => ({
   writes: [] as string[],
   rpcCalls: [] as Array<Record<string, unknown>>,
   money: null as unknown,
+  owedReads: 0,
   tables: {} as Record<string, any[]>,
   authClient: vi.fn(),
 }));
@@ -25,11 +26,11 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: f.authClient }))
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }) }));
 vi.mock('@/lib/logger', () => ({ logger: { withContext: () => ({ error: () => {}, warn: () => {}, info: () => {} }) } }));
 vi.mock('@/lib/payouts/shop-figures', () => ({
-  shopFigures: async () => [
+  shopFigures: async () => (f.owedReads++, [
     { business_id: 'b1', name: 'One', payout_mode: 'platform_managed', currency: 'NGN', owed_now: 1500.5, debt: 0 },
     { business_id: 'b2', name: 'Two', payout_mode: 'platform_managed', currency: 'NGN', owed_now: -20, debt: 20 },
     { business_id: 'b3', name: 'Three', payout_mode: 'platform_managed', currency: 'GBP', refused: 'old_records' },
-  ],
+  ]),
 }));
 
 import { GET, OPTIONS } from '@/app/api/admin/dashboard-summary/route';
@@ -99,7 +100,7 @@ const pay = (id: string, over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   resetDashboardCache();
   f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = []; f.rpcCalls = [];
-  f.money = SQL_MONEY;
+  f.money = SQL_MONEY; f.owedReads = 0;
   f.tables = {
     businesses: [
       { id: 'shop-a', name: 'Shop A', category: 'salon', country_code: 'NG', status: 'active', verification_level: 'unverified', bot_code: 'shopa', created_at: today },
@@ -317,11 +318,21 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
     expect(text).not.toMatch(/collected|trial|waived/i);
   });
 
-  it('is cached for 5 minutes; refresh=1 reads again', async () => {
-    await get('money'); await get('money');
+  it('is cached for 5 minutes with the window it was worked out for; refresh=1 reads again, at most every 30 s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    const first = (await get('money')).body;
+    vi.setSystemTime(new Date('2026-12-10T10:02:00Z'));
+    const hit = (await get('money')).body;
     expect(f.rpcCalls).toHaveLength(3);
+    expect([hit.from, hit.to, hit.updated_at]).toEqual([first.from, first.to, first.updated_at]);
     await GET(req(`${q('money')}&refresh=1`));
     expect(f.rpcCalls).toHaveLength(6);
+    vi.setSystemTime(new Date('2026-12-10T10:02:20Z'));
+    await GET(req(`${q('money')}&refresh=1`)); // within 30 s of the last read: served from the cache
+    expect(f.rpcCalls).toHaveLength(6);
+    vi.setSystemTime(new Date('2026-12-10T10:07:30Z'));
+    await get('money'); // past 5 minutes
+    expect(f.rpcCalls).toHaveLength(9);
   });
 
   it('a failed money read is an error, never zeros', async () => {
@@ -330,7 +341,30 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
   });
 });
 
+afterEach(() => { vi.useRealTimers(); });
+
+describe('time zone spelling (S2a)', () => {
+  it('a lower-case zone name is canonicalised for the window, the SQL call and the answer', async () => {
+    const { status, body } = await get('money', 'this_month', 'europe/london');
+    expect(status).toBe(200);
+    expect(body.tz).toBe('Europe/London');
+    expect(f.rpcCalls.every(c => c.p_tz === 'Europe/London')).toBe(true);
+    expect((await get('counts', 'this_month', 'africa/lagos')).body.tz).toBe('Africa/Lagos');
+  });
+});
+
 describe('owed now (F20a, S8)', () => {
+  it('is cached for 5 minutes per role, period and zone; refresh=1 reads again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-10T10:00:00Z'));
+    await get('owed'); await get('owed');
+    expect(f.owedReads).toBe(1);
+    vi.setSystemTime(new Date('2026-12-10T10:01:00Z'));
+    await GET(req(`${q('owed')}&refresh=1`));
+    expect(f.owedReads).toBe(2);
+    f.role = 'finance'; await get('owed');
+    expect(f.owedReads).toBe(3);
+  });
+
   it('admin and finance: the owed-summary sum, refused shops listed and counted, never added', async () => {
     for (const role of ['admin', 'finance']) {
       f.role = role;

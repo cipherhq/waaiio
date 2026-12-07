@@ -14,6 +14,16 @@ export type DashboardPeriod = (typeof DASHBOARD_PERIODS)[number];
 export const isDashboardPeriod = (v: unknown): v is DashboardPeriod =>
   typeof v === 'string' && (DASHBOARD_PERIODS as readonly string[]).includes(v);
 
+/**
+ * The canonical spelling of a valid zone name ("europe/london" -> "Europe/London"),
+ * used for the windows, the SQL call and the cache key; null when invalid (400).
+ */
+export function canonicalTimeZone(tz: unknown): string | null {
+  if (!isValidTimeZone(tz)) return null;
+  const canonical = new Intl.DateTimeFormat('en', { timeZone: tz }).resolvedOptions().timeZone;
+  return isValidTimeZone(canonical) ? canonical : null;
+}
+
 /** A valid IANA time zone name (S2a); anything else is refused with 400. */
 export function isValidTimeZone(tz: unknown): tz is string {
   if (typeof tz !== 'string' || tz.length === 0 || tz.length > 64) return false;
@@ -61,7 +71,11 @@ export function zonedTime(tz: string, y: number, m: number, d: number, h = 0, mi
   const guess = Date.UTC(y, m - 1, d, h, mi, s, ms);
   const first = guess - offsetAt(guess, tz);
   const second = guess - offsetAt(first, tz);
-  return second;
+  // A wall time inside a forward clock change does not exist (e.g. 00:00 when
+  // America/Santiago jumps to 01:00): use the first instant after the gap.
+  const w = wallClock(second, tz);
+  const gap = guess - Date.UTC(w.y, w.m - 1, w.d, w.h, w.mi, w.s, w.ms);
+  return gap > 0 ? second + gap : second;
 }
 
 const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();

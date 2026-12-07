@@ -4,7 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
 import { givingServiceIds, seesGiving } from '@/lib/admin-giving-scope';
-import { isDashboardPeriod, isValidTimeZone, isoOrNull, periodWindows, trend, weeklyRange, type DashboardPeriod, type Window } from '@/lib/admin/dashboard-periods';
+import { chunk } from '@/lib/admin-paid-summary';
+import { canonicalTimeZone, isDashboardPeriod, isoOrNull, periodWindows, trend, weeklyRange, type DashboardPeriod, type Window } from '@/lib/admin/dashboard-periods';
 import { currencyKey, moneyCards, readPlatformMoney, topShops, weeklySeries } from '@/lib/admin/platform-money';
 import { dashboardPayments, listPayments, readIn } from '@/lib/admin/payments-list';
 import { owedSummary } from '@/lib/payouts/owed-summary';
@@ -31,8 +32,9 @@ export const dynamic = 'force-dynamic';
  *           plans; messaging not checked yet), reseller share, customer
  *           payments, previous period and trends, weekly series, top shops,
  *           payout records waiting and refunds waiting. 5-minute server cache;
- *           `refresh=1` reads again.
- *   owed    admin and finance only: owed to shops now (the Finance sum).
+ *           `refresh=1` reads again (at most every 30 s).
+ *   owed    admin and finance only: owed to shops now (the Finance sum);
+ *           5-minute server cache; `refresh=1` reads again (at most every 30 s).
  *   latest  all roles: up to 10 newest payments, no customer fields.
  */
 
@@ -94,6 +96,20 @@ async function bookingsIn(db: Db, w: Window, hideGiving: boolean) {
   return rows.filter(r => !r.service_id || !giving.has(r.service_id));
 }
 
+/**
+ * Bookings in a window, as exact head counts. For roles that do not see Giving:
+ * all bookings minus those for a giving service (the ids are read in full; a
+ * failed read throws, so donations are never counted by mistake).
+ */
+async function bookingCount(db: Db, w: Window, hideGiving: boolean): Promise<number> {
+  const all = await headCount(db, 'bookings', q => inWindow(q, w));
+  if (!hideGiving) return all;
+  const giving = (await allRows<{ id: string }>(db, 'services', 'id', q => q.eq('service_type', 'giving'))).map(r => r.id);
+  let givingBookings = 0;
+  for (const ids of chunk(giving)) givingBookings += await headCount(db, 'bookings', q => inWindow(q.in('service_id', ids), w));
+  return all - givingBookings;
+}
+
 /** Shops with at least one booking, order or (admin/finance) successful payment in the window (Owner Q6 A). */
 async function activeShops(db: Db, w: Window, hideGiving: boolean): Promise<number> {
   const ids = new Set<string>();
@@ -119,14 +135,8 @@ async function counts(db: Db, role: string, cur: Window, prev: Window | null, ca
     prev ? headCount(db, 'orders', q => inWindow(q, prev)) : null,
   ]);
   // Admin and finance: exact head counts. Support and operations: Giving bookings removed from the rows.
-  let bookings: number, bookingsPrev: number | null;
-  if (hideGiving) {
-    bookings = (await bookingsIn(db, cur, true)).length;
-    bookingsPrev = prev ? (await bookingsIn(db, prev, true)).length : null;
-  } else {
-    bookings = await headCount(db, 'bookings', q => inWindow(q, cur));
-    bookingsPrev = prev ? await headCount(db, 'bookings', q => inWindow(q, prev)) : null;
-  }
+  const bookings = await bookingCount(db, cur, hideGiving);
+  const bookingsPrev = prev ? await bookingCount(db, prev, hideGiving) : null;
   let active: ReturnType<typeof withTrend> | { error: 'too_large' };
   try {
     const { value } = await cached(`active|${cacheKey}`, now, false, async () => ({
@@ -228,9 +238,10 @@ export async function GET(request: NextRequest) {
   const admin = await requirePlatformAdmin(request, { requiredRole: [...ROLES] });
   if (!admin) return respond({ error: 'Unauthorized' }, 403);
   const params = request.nextUrl.searchParams;
-  const period = params.get('period'), tz = params.get('tz'), part = params.get('part');
+  const period = params.get('period'), part = params.get('part');
   if (!isDashboardPeriod(period)) return respond({ error: 'Invalid period' }, 400);
-  if (!isValidTimeZone(tz)) return respond({ error: 'Invalid time zone' }, 400);
+  const tz = canonicalTimeZone(params.get('tz'));
+  if (!tz) return respond({ error: 'Invalid time zone' }, 400);
   if (!(PARTS as readonly string[]).includes(part ?? '')) return respond({ error: 'Invalid part' }, 400);
   const role = admin.role;
   if ((part === 'money' || part === 'owed') && !MONEY_ROLES.has(role)) return respond({ error: 'Admins and finance only' }, 403);
@@ -240,6 +251,7 @@ export async function GET(request: NextRequest) {
   const meta = { part, period, tz, role, from: isoOrNull(current.from), to: isoOrNull(current.to),
     previous: previous ? { from: isoOrNull(previous.from), to: isoOrNull(previous.to) } : null };
   const cacheKey = `${role}|${period}|${tz}`;
+  const refresh = params.get('refresh') === '1';
   try {
     const db = createServiceClient();
     switch (part as Part) {
@@ -247,13 +259,18 @@ export async function GET(request: NextRequest) {
         return respond({ ...meta, updated_at: new Date(now).toISOString(), ...(await counts(db, role, current, previous, cacheKey, now)) });
       case 'action':
         return respond({ ...meta, updated_at: new Date(now).toISOString(), ...(await action(db, role, tz, now)) });
+      // Cached parts answer with the window they were worked out for.
       case 'money': {
-        const { value, at } = await cached(`money|${cacheKey}`, now, params.get('refresh') === '1', () => money(db, period, tz, current, previous, now));
-        return respond({ ...meta, updated_at: new Date(at).toISOString(), ...value });
+        const { value, at } = await cached(`money|${cacheKey}`, now, refresh,
+          async () => ({ meta, body: await money(db, period, tz, current, previous, now) }));
+        return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
       }
       case 'owed': {
-        const owed = await owedSummary(db);
-        return respond({ ...meta, updated_at: new Date(now).toISOString(), ...owed, refused_count: owed.refused.length });
+        const { value, at } = await cached(`owed|${cacheKey}`, now, refresh, async () => {
+          const owed = await owedSummary(db);
+          return { meta, body: { ...owed, refused_count: owed.refused.length } };
+        });
+        return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
       }
       case 'latest': {
         const { rows, more } = await listPayments(db, { hideGiving: !seesGiving(role), want: 10 });
