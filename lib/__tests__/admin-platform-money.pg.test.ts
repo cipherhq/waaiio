@@ -55,19 +55,33 @@ async function shop(id: string, country: string, name: string) {
 }
 /** A payment and (optionally) its fee row. Amounts in major units. */
 async function sale(o: { biz: string; at: string; amount: number; currency: string; status?: string; refund?: number;
-  fee?: number; share?: number; waived?: boolean; feeRefunded?: boolean; feeAt?: string }) {
+  fee?: number; share?: number; waived?: boolean; feeRefunded?: boolean; feeAt?: string; legacy?: boolean }) {
   const pay = randomUUID();
   await q(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, created_at, refund_amount)
     VALUES ($1, $2, $3, $4, 'paystack', $5, $6::payment_status, $7, $7, $8)`,
   [pay, o.biz, o.amount, o.currency, `m592-${pay}`, o.status ?? 'success', o.at, o.refund ?? 0]);
-  if (o.fee !== undefined) await fee({ biz: o.biz, pay, at: o.feeAt ?? o.at, amount: o.amount, fee: o.fee, share: o.share, waived: o.waived, refunded: o.feeRefunded });
+  if (o.fee !== undefined) await fee({ biz: o.biz, pay, at: o.feeAt ?? o.at, amount: o.amount, fee: o.fee, share: o.share, waived: o.waived, refunded: o.feeRefunded, legacy: o.legacy });
   return pay;
 }
-async function fee(o: { biz: string; pay: string | null; at: string; amount: number; fee: number; share?: number; waived?: boolean; refunded?: boolean }) {
-  await q(`INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total,
+/**
+ * A fee row. `legacy` writes it as a row from before M500, whose guard
+ * (accounting_fee_provenance_required) now refuses a new fee with no payment or
+ * with a payment currency that is not three capital letters. Such older rows
+ * exist, so the sum must still put them on the "not recorded" line; the guard
+ * is switched off for that one insert only, in its own transaction.
+ */
+async function fee(o: { biz: string; pay: string | null; at: string; amount: number; fee: number; share?: number; waived?: boolean; refunded?: boolean; legacy?: boolean }) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    if (o.legacy) await c.query('ALTER TABLE public.platform_fees DISABLE TRIGGER guard_accounting_fee_provenance');
+    await c.query(`INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total,
       waived, tier, created_at, reseller_commission, refunded_at)
     VALUES ($1, $2, false, $3, 1, 0, $4, $5, 'free', $6, $7, CASE WHEN $8 THEN $6::timestamptz END)`,
-  [o.biz, o.pay, o.amount, o.fee, o.waived ?? false, o.at, o.share ?? 0, o.refunded ?? false]);
+    [o.biz, o.pay, o.amount, o.fee, o.waived ?? false, o.at, o.share ?? 0, o.refunded ?? false]);
+    if (o.legacy) await c.query('ALTER TABLE public.platform_fees ENABLE TRIGGER guard_accounting_fee_provenance');
+    await c.query('COMMIT');
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 }
 async function plan(biz: string, at: string, minor: number, currency: string, status = 'success') {
   await q(`INSERT INTO public.subscription_payments (business_id, amount, currency, gateway, plan, action, status, created_at)
@@ -94,10 +108,10 @@ beforeAll(async () => {
   await sale({ biz: ng, at: '2031-03-12T10:00:00Z', amount: 100000, currency: 'NGN', status: 'refunded', refund: 100000, fee: 0, share: 200, feeRefunded: true }); // C: full refund
   await sale({ biz: ng, at: '2031-03-13T10:00:00Z', amount: 70000, currency: 'NGN', fee: 700, waived: true });                     // D: waived
   await sale({ biz: ng, at: '2031-03-14T10:00:00Z', amount: 50, currency: 'USD', fee: 1.5 });                                     // USD at an NG shop
-  await sale({ biz: ng, at: '2031-03-15T10:00:00Z', amount: 120, currency: 'ghs', fee: 3.6 });                                    // GHS (lower case)
+  await sale({ biz: ng, at: '2031-03-15T10:00:00Z', amount: 120, currency: 'ghs', fee: 3.6, legacy: true });                      // GHS (lower case, older row)
   await sale({ biz: gb, at: '2031-03-15T11:00:00Z', amount: 10, currency: 'EUR', fee: 0.3 });                                     // EUR
-  await sale({ biz: ng, at: '2031-03-16T10:00:00Z', amount: 900, currency: '12X', fee: 9 });                                      // invalid code
-  await fee({ biz: ng, pay: null, at: '2031-03-17T10:00:00Z', amount: 3000, fee: 30 });                                          // fee with no payment
+  await sale({ biz: ng, at: '2031-03-16T10:00:00Z', amount: 900, currency: '12X', fee: 9, legacy: true });                        // invalid code (older row)
+  await fee({ biz: ng, pay: null, at: '2031-03-17T10:00:00Z', amount: 3000, fee: 30, legacy: true });                            // fee with no payment (older row)
   await sale({ biz: ng, at: '2031-03-18T10:00:00Z', amount: 5000, currency: 'NGN', status: 'failed' });                          // failed: not a customer payment
   await sale({ biz: gb, at: '2031-03-20T10:00:00Z', amount: 625, currency: 'GBP', fee: 12.5 });
   // Window edges: 1 Mar 00:00 is in, 1 Apr 00:00 is out (April).
