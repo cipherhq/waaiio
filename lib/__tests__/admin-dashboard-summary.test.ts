@@ -111,8 +111,9 @@ beforeEach(() => {
     ],
     services: [{ id: 'svc-give', service_type: 'giving' }, { id: 'svc-cut', service_type: 'appointment' }],
     bookings: [
-      { id: 'bk-give', business_id: 'shop-b', service_id: 'svc-give', created_at: today },
-      { id: 'bk-cut', business_id: 'shop-a', service_id: 'svc-cut', created_at: today },
+      { id: 'bk-give', business_id: 'shop-b', service_id: 'svc-give', channel: 'whatsapp', created_at: today },
+      { id: 'bk-cut', business_id: 'shop-a', service_id: 'svc-cut', channel: 'whatsapp', created_at: today },
+      { id: 'bk-web', business_id: 'shop-a', service_id: null, channel: 'web', created_at: '2020-01-01T00:00:00Z' },
     ],
     orders: [{ id: 'or-1', business_id: 'shop-a', created_at: today }],
     customer_profiles: [{ id: 'cp1', created_at: today }, { id: 'cp2', created_at: '2020-01-01T00:00:00Z' }],
@@ -130,6 +131,26 @@ beforeEach(() => {
     ],
     business_documents: [{ id: 'doc1', status: 'pending' }],
     reservations: [],
+    support_tickets: [{ id: 't1', status: 'open' }, { id: 't2', status: 'waiting' }, { id: 't3', status: 'closed' }],
+    alerts: [
+      { id: 'al1', severity: 'warning', title: 'Old', business_id: 'shop-a', created_at: '2020-01-01T00:00:00Z' },
+      { id: 'al2', severity: 'critical', title: 'New', business_id: 'shop-a', created_at: today },
+    ],
+    bot_sessions: [
+      { id: 'bs1', is_active: true, current_step: 'select_capability' },
+      { id: 'bs2', is_active: true, current_step: 'enter_donation_amount' },
+      { id: 'bs3', is_active: true, current_step: null },
+      { id: 'bs4', is_active: false, current_step: null },
+    ],
+    profiles: [{ id: 'u1', created_at: today }, { id: 'u2', created_at: '2020-01-01T00:00:00Z' }],
+    business_capabilities: [
+      { id: 'c1', business_id: 'shop-a', capability: 'appointment', is_enabled: true },
+      { id: 'c2', business_id: 'shop-b', capability: 'appointment', is_enabled: true },
+      { id: 'c3', business_id: 'shop-b', capability: 'giving', is_enabled: true },
+      { id: 'c4', business_id: 'shop-a', capability: 'ordering', is_enabled: false },
+    ],
+    capability_overrides: [{ id: 'o1', business_id: 'shop-a' }, { id: 'o2', business_id: 'shop-a' }],
+    llm_classifications: [{ id: 'l1', confidence: 0.9, llm_used: true, created_at: today }, { id: 'l2', confidence: 0.5, llm_used: false, created_at: today }],
   };
   f.authClient.mockReset().mockReturnValue({
     from: (t: string) => makeQuery(t),
@@ -220,6 +241,35 @@ describe('counts (F19, S3a, S3b, F38)', () => {
     expect(body.customers).toEqual({ basis: 'records', total: 2, new: { count: 1, previous: 0, trend: { direction: 'new' } } });
   });
 
+  it('admin: kept head counts — open tickets, booking channels, 5 newest alerts, bot sessions, users (F23)', async () => {
+    const { body } = await get('counts');
+    expect(body.tickets_open).toBe(2);
+    expect(body.booking_channels).toEqual({ whatsapp: 2, web: 0 });
+    expect(body.alerts_recent.map((a: any) => [a.id, a.business_name])).toEqual([['al2', 'Shop A'], ['al1', 'Shop A']]);
+    expect(Object.keys(body.alerts_recent[0]).sort()).toEqual(['business_name', 'created_at', 'id', 'severity', 'title']);
+    expect(body.bot_sessions_active).toBe(3);
+    expect(body.users).toEqual({ total: 2, new: { count: 1, previous: 0, trend: { direction: 'new' } } });
+  });
+
+  it('operations: bot sessions without crowdfunding steps, Giving bookings out of the channels, no users', async () => {
+    f.role = 'operations';
+    const { body } = await get('counts');
+    expect(body.bot_sessions_active).toBe(2);
+    expect(body.booking_channels).toEqual({ whatsapp: 1, web: 0 });
+    expect(body.users).toBeUndefined();
+    expect(reads().some(r => r.table === 'profiles')).toBe(false);
+  });
+
+  for (const role of ['support', 'finance']) it(`${role}: tickets and alerts, but no bot sessions or users`, async () => {
+    f.role = role;
+    const { body } = await get('counts');
+    expect(body.tickets_open).toBe(2);
+    expect(body.alerts_recent).toHaveLength(2);
+    expect(body.bot_sessions_active).toBeUndefined();
+    expect(body.users).toBeUndefined();
+    expect(reads().some(r => r.table === 'bot_sessions' || r.table === 'profiles')).toBe(false);
+  });
+
   for (const role of ['support', 'operations']) it(`${role}: no customers, Giving bookings and payments left out`, async () => {
     f.role = role;
     const { body } = await get('counts');
@@ -306,11 +356,18 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
   });
 
   it('payout records and refunds waiting per currency; NULL currency is its own line', async () => {
+    vi.stubEnv('ENABLE_PAYOUTS', '');
     const { body } = await get('money');
+    vi.unstubAllEnvs();
     expect(body.payouts_waiting).toEqual({
-      pending: [{ currency: 'NGN', count: 1, amount: 1000.5 }, { currency: null, count: 1, amount: 20 }], held: 1, flagged: 1,
+      pending: [{ currency: 'NGN', count: 1, amount: 1000.5 }, { currency: null, count: 1, amount: 20 }], held: 1, flagged: 1, automatic: false,
     });
     expect(body.refunds_waiting).toEqual({ count: 1, by_currency: [{ currency: 'NGN', count: 1, amount: 30 }] });
+  });
+
+  it('says whether automatic payouts are on (F20b: ENABLE_PAYOUTS, as the auto-payout cron)', async () => {
+    vi.stubEnv('ENABLE_PAYOUTS', 'true');
+    try { expect((await get('money')).body.payouts_waiting.automatic).toBe(true); } finally { vi.unstubAllEnvs(); }
   });
 
   it('no "not yet collected" figure and no Trial wording anywhere (§1.8, F29)', async () => {
@@ -342,6 +399,44 @@ describe('money (F16, F16b, F42, S4, S19, Q3 A)', () => {
 });
 
 afterEach(() => { vi.useRealTimers(); });
+
+describe('kept sections (F23, S3a, S3b)', () => {
+  it('admin: by category with payments per currency, feature adoption, overrides, AI intent', async () => {
+    const { status, body } = await get('kept');
+    expect(status).toBe(200);
+    expect(body.by_category).toEqual([
+      { category: 'salon', shops: 1, bookings: 1, payments: [{ currency: 'NGN', amount: 100 }] },
+    ]);
+    expect(body.feature_adoption).toEqual([{ capability: 'appointment', count: 2 }, { capability: 'giving', count: 1 }]);
+    expect(body.capability_overrides).toEqual({ shops: 1 });
+    expect(body.ai_intent).toEqual({ total: 2, llm_used: 1, average_confidence: 0.7 });
+  });
+
+  it('finance: categories with money; no adoption, overrides or AI', async () => {
+    f.role = 'finance';
+    const { body } = await get('kept');
+    expect(body.by_category[0].payments).toBeDefined();
+    expect(body.feature_adoption).toBeUndefined();
+    expect(body.ai_intent).toBeUndefined();
+  });
+
+  for (const role of ['support', 'operations']) it(`${role}: categories without money and without Giving bookings`, async () => {
+    f.role = role;
+    f.tables.businesses[1].status = 'active'; // the church shop with the Giving booking
+    const { body } = await get('kept');
+    const church = body.by_category.find((c: any) => c.category === 'church');
+    expect(church).toEqual({ category: 'church', shops: 1, bookings: 0 });
+    expect(JSON.stringify(body)).not.toContain('payments');
+    expect(reads().some(r => r.table === 'payments' || r.table === 'llm_classifications')).toBe(false);
+    expect(body.ai_intent).toBeUndefined();
+    expect(body.feature_adoption !== undefined).toBe(role === 'operations');
+  });
+
+  it('a failed read is an error, never figures', async () => {
+    f.fail = 'business_capabilities';
+    expect((await get('kept')).status).toBe(503);
+  });
+});
 
 describe('time zone spelling (S2a)', () => {
   it('a lower-case zone name is canonicalised for the window, the SQL call and the answer', async () => {

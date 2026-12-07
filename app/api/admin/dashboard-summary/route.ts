@@ -3,7 +3,7 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { createServiceClient } from '@/lib/supabase/service';
 import { adminCorsHeaders } from '@/lib/admin-cors';
 import { logger } from '@/lib/logger';
-import { givingServiceIds, seesGiving } from '@/lib/admin-giving-scope';
+import { CROWDFUNDING_STEPS, givingServiceIds, seesGiving } from '@/lib/admin-giving-scope';
 import { chunk } from '@/lib/admin-paid-summary';
 import { canonicalTimeZone, isDashboardPeriod, isoOrNull, periodWindows, trend, weeklyRange, type DashboardPeriod, type Window } from '@/lib/admin/dashboard-periods';
 import { currencyKey, moneyCards, readPlatformMoney, topShops, weeklySeries } from '@/lib/admin/platform-money';
@@ -36,10 +36,19 @@ export const dynamic = 'force-dynamic';
  *   owed    admin and finance only: owed to shops now (the Finance sum);
  *           5-minute server cache; `refresh=1` reads again (at most every 30 s).
  *   latest  all roles: up to 10 newest payments, no customer fields.
+ *   kept    the kept Dashboard sections that read rows (F23): shops and
+ *           bookings per category (payments per currency for admin and
+ *           finance only), feature adoption and capability overrides (admin,
+ *           operations), AI intent stats (admin). 5-minute server cache.
+ *
+ * `counts` also carries the kept head counts (F23, F28): open tickets and
+ * recent alerts (all roles), booking channels (all roles; Giving bookings
+ * left out for support and operations), active bot sessions (admin and
+ * operations; crowdfunding steps left out for operations) and users (admin).
  */
 
 const ROLES = ['admin', 'support', 'finance', 'operations'] as const;
-const PARTS = ['counts', 'action', 'money', 'owed', 'latest'] as const;
+const PARTS = ['counts', 'action', 'money', 'owed', 'latest', 'kept'] as const;
 type Part = (typeof PARTS)[number];
 const MONEY_ROLES = new Set(['admin', 'finance']);
 // PostgREST answers at most 1,000 rows a page; more than 50 pages is "too large" (S5, F27).
@@ -101,13 +110,23 @@ async function bookingsIn(db: Db, w: Window, hideGiving: boolean) {
  * all bookings minus those for a giving service (the ids are read in full; a
  * failed read throws, so donations are never counted by mistake).
  */
-async function bookingCount(db: Db, w: Window, hideGiving: boolean): Promise<number> {
-  const all = await headCount(db, 'bookings', q => inWindow(q, w));
+async function bookingCount(db: Db, w: Window, hideGiving: boolean, extra: (q: any) => any = q => q): Promise<number> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const all = await headCount(db, 'bookings', q => inWindow(extra(q), w));
   if (!hideGiving) return all;
   const giving = (await allRows<{ id: string }>(db, 'services', 'id', q => q.eq('service_type', 'giving'))).map(r => r.id);
   let givingBookings = 0;
-  for (const ids of chunk(giving)) givingBookings += await headCount(db, 'bookings', q => inWindow(q.in('service_id', ids), w));
+  for (const ids of chunk(giving)) givingBookings += await headCount(db, 'bookings', q => inWindow(extra(q).in('service_id', ids), w));
   return all - givingBookings;
+}
+
+/** The 5 newest platform alerts with the shop's name (F23; alerts stay visible to every staff role). */
+async function recentAlerts(db: Db) {
+  const result = await db.from('alerts').select('id,severity,title,business_id,created_at')
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(5);
+  if (result.error || !Array.isArray(result.data)) throw new Error('alerts read failed');
+  const rows = result.data as Array<{ id: string; severity: string | null; title: string | null; business_id: string | null; created_at: string }>;
+  const names = new Map((await readIn<{ id: string; name: string | null }>(db, 'businesses', 'id,name', rows.map(r => r.business_id).filter((v): v is string => !!v))).map(b => [b.id, b.name]));
+  return rows.map(r => ({ id: r.id, severity: r.severity, title: r.title, created_at: r.created_at, business_name: (r.business_id && names.get(r.business_id)) || null }));
 }
 
 /** Shops with at least one booking, order or (admin/finance) successful payment in the window (Owner Q6 A). */
@@ -152,7 +171,29 @@ async function counts(db: Db, role: string, cur: Window, prev: Window | null, ca
     shops: { total, live, suspended, new: withTrend(newShops, newShopsPrev), active_in_period: active },
     bookings: withTrend(bookings, bookingsPrev),
     orders: withTrend(orders, ordersPrev),
+    tickets_open: await headCount(db, 'support_tickets', q => q.in('status', ['open', 'in_progress', 'waiting'])),
+    booking_channels: {
+      whatsapp: await bookingCount(db, cur, hideGiving, q => q.eq('channel', 'whatsapp')),
+      web: await bookingCount(db, cur, hideGiving, q => q.eq('channel', 'web')),
+    },
+    alerts_recent: await recentAlerts(db),
   };
+  if (role === 'admin' || role === 'operations') {
+    // Operations do not see sessions in the crowdfunding steps (S3b), as the query route.
+    // All active sessions minus those in a crowdfunding step: two exact head counts.
+    const active = await headCount(db, 'bot_sessions', q => q.eq('is_active', true));
+    body.bot_sessions_active = hideGiving
+      ? active - await headCount(db, 'bot_sessions', q => q.eq('is_active', true).in('current_step', [...CROWDFUNDING_STEPS]))
+      : active;
+  }
+  if (role === 'admin') {
+    const [users, newUsers, newUsersPrev] = await Promise.all([
+      headCount(db, 'profiles'),
+      headCount(db, 'profiles', q => inWindow(q, cur)),
+      prev ? headCount(db, 'profiles', q => inWindow(q, prev)) : null,
+    ]);
+    body.users = { total: users, new: withTrend(newUsers, newUsersPrev) };
+  }
   if (MONEY_ROLES.has(role)) {
     // Owner Q6 A asks for unique people by phone, with this fallback: customer
     // records are written by several paths (bot, language offer, email capture,
@@ -228,9 +269,64 @@ async function money(db: Db, period: DashboardPeriod, tz: string, cur: Window, p
     messaging_status: 'not_checked',
     weekly: { from: new Date(week.from).toISOString(), weeks: week.weeks, series: weeklySeries(series, week.weeks) },
     top_shops: topShops(current),
-    payouts_waiting: { pending: perCurrency(pending, r => r.currency, r => r.net_amount), held, flagged },
+    // F20b: automatic payouts run only when the auto-payout cron is switched on
+    // (ENABLE_PAYOUTS, app/api/cron/auto-payout/route.ts); otherwise staff pay by hand.
+    payouts_waiting: { pending: perCurrency(pending, r => r.currency, r => r.net_amount), held, flagged, automatic: process.env.ENABLE_PAYOUTS === 'true' },
     refunds_waiting: { count: refunds.length, by_currency: perCurrency(refunds, r => refundCurrency.get(r.payment_id), r => r.amount) },
   };
+}
+
+/**
+ * The kept sections that read rows (F23, F28), each only for the roles in the
+ * §3.3 table. Money per category is by the payment's own currency (S4) and
+ * only for admin and finance (Q4 A); Giving bookings are left out for support
+ * and operations (S3b).
+ */
+async function kept(db: Db, role: string, cur: Window) {
+  const hideGiving = !seesGiving(role);
+  const shops = await allRows<{ id: string; category: string | null }>(db, 'businesses', 'id,category', q => q.eq('status', 'active'));
+  const categoryOf = new Map(shops.map(b => [b.id, b.category || 'other']));
+  const cats = new Map<string, { shops: number; bookings: number; pay: Array<{ currency: string | null; amount: number }> }>();
+  const cat = (c: string) => { let v = cats.get(c); if (!v) cats.set(c, v = { shops: 0, bookings: 0, pay: [] }); return v; };
+  for (const b of shops) cat(b.category || 'other').shops += 1;
+  for (const b of await bookingsIn(db, cur, hideGiving)) {
+    const c = b.business_id ? categoryOf.get(b.business_id) : undefined;
+    if (c) cat(c).bookings += 1;
+  }
+  const money = MONEY_ROLES.has(role);
+  if (money) {
+    const paid = await allRows<{ business_id: string | null; amount: unknown; refund_amount: unknown; currency: unknown }>(db, 'payments',
+      'id,business_id,amount,refund_amount,currency', q => inWindow(q.eq('status', 'success'), cur));
+    for (const p of paid) {
+      const c = p.business_id ? categoryOf.get(p.business_id) : undefined;
+      if (c) cat(c).pay.push({ currency: currencyKey(p.currency), amount: (toCents(p.amount) - toCents(p.refund_amount ?? 0)) / 100 });
+    }
+  }
+  const body: Record<string, unknown> = {
+    by_category: [...cats.entries()].sort(([a, x], [b, y]) => y.shops - x.shops || a.localeCompare(b)).map(([category, v]) => ({
+      category, shops: v.shops, bookings: v.bookings,
+      ...(money ? { payments: perCurrency(v.pay, r => r.currency, r => r.amount).map(({ currency, amount }) => ({ currency, amount })) } : {}),
+    })),
+  };
+  if (role === 'admin' || role === 'operations') {
+    const caps = await allRows<{ capability: string }>(db, 'business_capabilities', 'id,capability', q => q.eq('is_enabled', true));
+    const per = new Map<string, number>();
+    for (const c of caps) per.set(c.capability, (per.get(c.capability) ?? 0) + 1);
+    body.feature_adoption = [...per.entries()].map(([capability, count]) => ({ capability, count }))
+      .sort((a, b) => b.count - a.count || a.capability.localeCompare(b.capability));
+    const overrides = await allRows<{ business_id: string | null }>(db, 'capability_overrides', 'id,business_id', q => q);
+    body.capability_overrides = { shops: new Set(overrides.map(o => o.business_id).filter(Boolean)).size };
+  }
+  if (role === 'admin') {
+    const rows = await allRows<{ confidence: unknown; llm_used: unknown }>(db, 'llm_classifications', 'id,confidence,llm_used', q => inWindow(q, cur));
+    const confident = rows.map(r => Number(r.confidence)).filter(c => Number.isFinite(c) && c > 0);
+    body.ai_intent = {
+      total: rows.length,
+      llm_used: rows.filter(r => r.llm_used === true).length,
+      average_confidence: confident.length ? confident.reduce((a, b) => a + b, 0) / confident.length : null,
+    };
+  }
+  return body;
 }
 
 export async function GET(request: NextRequest) {
@@ -271,6 +367,15 @@ export async function GET(request: NextRequest) {
           return { meta, body: { ...owed, refused_count: owed.refused.length } };
         });
         return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
+      }
+      case 'kept': {
+        try {
+          const { value, at } = await cached(`kept|${cacheKey}`, now, refresh, async () => ({ meta, body: await kept(db, role, current) }));
+          return respond({ ...value.meta, updated_at: new Date(at).toISOString(), ...value.body });
+        } catch (e) {
+          if (!(e instanceof TooLarge)) throw e;
+          return respond({ ...meta, error: 'too_large' }, 200);
+        }
       }
       case 'latest': {
         const { rows, more } = await listPayments(db, { hideGiving: !seesGiving(role), want: 10 });

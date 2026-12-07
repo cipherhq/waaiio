@@ -1,0 +1,46 @@
+## 2026-12-07 — Admin Dashboard: new page on the server summary (PR-2a-2)
+
+- **Why:** Owner mockup v2 and requirements r5 (private, `admin-dashboard-menu-requirements-r5.md`, §3.3, §3.6, §7 PR-2a-2). The server side (M592, `GET /api/admin/dashboard-summary`) merged in #1281.
+- **What changed:**
+  - **`admin/src/pages/Dashboard.tsx`** is rewritten. It reads only the dashboard-summary route; every `adminQuery` read and the country → currency guess are gone (S10, D-1).
+    - Header: greeting on the viewer's clock, the period and clock ("This month · times in Africa/Lagos"), and "Updated N min ago", which changes to "Couldn't update — showing figures from 10:42" after a failed reload (F40, F41).
+    - Period buttons: Today, Last 7 days, This month (default), Last month, This year, All time. The browser's IANA time zone is sent to the route (F13, F14).
+    - "Needs your action" strip: only items above 0, each linking to a page the role can open. "Nothing needs your action" when there are none; "250+" when the server capped the count (F37, F22).
+    - Money, for admin and finance only (Owner Q4 A):
+      - One card each for NGN, USD, GBP and CAD, always shown and 0 when empty. Each card has the trend, "Fees · Plans · Messaging: not checked yet", "Recorded reseller share (before refunds)", "Total is fees and plans" and the customer payments line.
+      - An "Other currencies" card with one line per currency, plus "Currency not recorded", and the refund note (F16, F16a, F16b, F42, F43).
+    - Key counts: shops (live, suspended), active shops, new shops, customer records (admin and finance), bookings and orders. Trends show on period counts only; snapshot counts have none (F19, F38).
+    - Payouts and refunds waiting, for admin and finance:
+      - Owed to shops now, loaded on open and on "Refresh money" only. Shops that could not be worked out are counted and linked.
+      - Payout records waiting per currency, with NULL currency on its own line and "Payouts are paid by hand, then marked paid" when automatic payouts are off.
+      - Held and flagged counts, and refunds waiting per currency (F20, F21).
+    - Kept sections: open tickets, active bot sessions, total users, capability overrides, booking channels, LLM intent detection, recent alerts, feature adoption and the by-category table. Category money is in the payment's own currency (F23).
+    - Quick actions show only for pages the role can open (F23a).
+    - States: a skeleton per widget, "Couldn't load this. Try again." with Retry (never 0), and the last figures kept on a failed reload (F25–F28).
+    - Refresh cadence (F28):
+      - counts and the action strip every 60 s;
+      - kept sections and money every 5 minutes and on "Refresh money";
+      - owed now never on a timer.
+    - No "Trial" or "fees waived" wording (F29). Waaiio purple; the grids stack on phones and the period buttons scroll.
+    - Removed:
+      - the old revenue panel with the country filter;
+      - "Payment Health";
+      - "Customer Insights";
+      - "Top Accounts". Top shops, latest payments and the charts come in PR-2b.
+  - **`admin/src/lib/formatters.ts`:** `fmtCurrency` gains an optional `{ distinctSymbol: true }`, which prints CAD as "CA$5". The default is unchanged, so every existing caller still prints "$5" (F30).
+  - **`app/api/admin/dashboard-summary/route.ts`** (server gaps for the kept sections; no SQL, no migration, no grant change):
+    - `part=counts` adds open tickets and recent alerts (all roles), and booking channels (all roles; Giving bookings left out for support and operations).
+    - It also adds active bot sessions (admin and operations; crowdfunding steps left out for operations) and users (admin).
+    - A new `part=kept` (5-minute cache) returns:
+      - by category for all roles, with payments per currency for admin and finance only;
+      - feature adoption and capability overrides (admin, operations);
+      - LLM intent stats (admin).
+    - `part=money` adds `payouts_waiting.automatic` (`ENABLE_PAYOUTS`, the auto-payout cron's switch) for the F20b wording.
+  - **Tests:**
+    - New `admin/src/__tests__/dashboard.test.tsx` (27 rendered tests) and `admin/src/lib/__tests__/formatters.test.ts` (2).
+    - `lib/__tests__/admin-dashboard-summary.test.ts` grows from 30 to 40 for the route additions.
+    - The #1108 Dashboard test now checks that suspended shops come from the server summary, with no direct table read.
+- **What could break:**
+  - Staff who used the country filter or the removed panels lose them until PR-2b.
+  - Support and operations no longer see any money figure on the Dashboard (Owner Q4 A). Before, those reads failed and showed 0.
+  - If the route answers 503, that widget shows the error and Retry, and the rest of the page still shows.

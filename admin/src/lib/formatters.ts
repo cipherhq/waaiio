@@ -11,8 +11,13 @@ const CURRENCY_LOCALES: Record<string, string> = {
   AED: 'ar-AE',
 };
 
-export function fmtCurrency(amount: number, currency = 'NGN'): string {
-  const locale = CURRENCY_LOCALES[currency] || 'en-US';
+/**
+ * `distinctSymbol` (admin Dashboard F30): Canadian dollars print as "CA$5" so
+ * they cannot be mistaken for US dollars. Off by default, so every existing
+ * caller prints exactly as before ("$5" for CAD).
+ */
+export function fmtCurrency(amount: number, currency = 'NGN', options: { distinctSymbol?: boolean } = {}): string {
+  const locale = options.distinctSymbol && currency === 'CAD' ? 'en-US' : CURRENCY_LOCALES[currency] || 'en-US';
   const hasCents = amount % 1 !== 0;
   try {
     return new Intl.NumberFormat(locale, {
