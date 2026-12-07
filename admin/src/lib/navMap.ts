@@ -1,7 +1,8 @@
 /**
- * Admin navigation map (admin redesign step 3, requirements r5 §5, S2).
+ * Admin navigation map (left side menu, dashboard/menu requirements r5 §3.5, S1).
  *
- * One typed map drives the icon rail, the area tabs and the mobile menu.
+ * One typed map drives the left side menu and the small-screen menu: the
+ * Dashboard link pinned at the top, then 8 groups that open and close.
  * Every entry is an existing page at its existing address; `permissionKey`
  * is the key that page's RoleGuard uses in routes.tsx (null for Dashboard,
  * which has no guard). Hiding a link here is display only: the RoleGuard,
@@ -34,15 +35,11 @@ export interface NavArea {
   tabs: NavTab[];
 }
 
+/** Pinned at the top of the menu, outside every group; every role sees it (F1). */
+export const DASHBOARD_TAB: NavTab = { label: 'Dashboard', path: '/dashboard', permissionKey: null, icon: LayoutDashboard };
+
+/** The 8 menu groups, in the Owner's order (OD1), with their pages (§3.5). */
 export const NAV_AREAS: NavArea[] = [
-  {
-    key: 'home', label: 'Home', icon: LayoutDashboard, tabs: [
-      { label: 'Dashboard', path: '/dashboard', permissionKey: null, icon: LayoutDashboard },
-      { label: 'Alerts', path: '/alerts', permissionKey: 'alerts', icon: AlertTriangle },
-      { label: 'Reports', path: '/reports', permissionKey: 'reports', icon: FileText },
-      { label: 'Engagement', path: '/engagement', permissionKey: 'engagement', icon: ScanLine },
-    ],
-  },
   {
     key: 'shops', label: 'Shops', icon: Store, tabs: [
       { label: 'Accounts', path: '/businesses', permissionKey: 'businesses', icon: Building2 },
@@ -53,7 +50,6 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'WhatsApp Channels', path: '/whatsapp-channels', permissionKey: 'whatsapp-channels', icon: MessageCircle },
       { label: 'Category Templates', path: '/category-templates', permissionKey: 'category-templates', icon: Layers },
       { label: 'Demo Requests', path: '/demo-requests', permissionKey: 'demo-requests', icon: Inbox },
-      { label: 'Resellers', path: '/resellers', permissionKey: 'resellers', icon: Handshake },
     ],
   },
   {
@@ -62,6 +58,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Users', path: '/users', permissionKey: 'users', icon: Users },
       { label: 'Support', path: '/support', permissionKey: 'support', icon: LifeBuoy },
       { label: 'Chat History', path: '/chat-history', permissionKey: 'chat-history', icon: MessagesSquare },
+      { label: 'Reports', path: '/reports', permissionKey: 'reports', icon: FileText },
       { label: 'Sign-in help', path: '/signin-help', permissionKey: 'signin-help', icon: KeyRound },
     ],
   },
@@ -87,8 +84,6 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Subscriptions', path: '/subscriptions', permissionKey: 'subscriptions', icon: RefreshCw },
       { label: 'Recurring', path: '/recurring', permissionKey: 'recurring', icon: Repeat },
       { label: 'Fee Invoices', path: '/fee-invoices', permissionKey: 'fee-invoices', icon: FileSpreadsheet },
-      { label: 'Reseller Financials', path: '/reseller-financials', permissionKey: 'reseller-financials', icon: BarChart3 },
-      { label: 'Reseller Payouts', path: '/reseller-payouts', permissionKey: 'reseller-payouts', icon: Wallet },
       { label: 'Messaging Credits', path: '/messaging-credits', permissionKey: 'messaging-credits', icon: CreditCard },
       { label: 'Conversation Usage', path: '/conversation-usage', permissionKey: 'conversation-usage', icon: MessageCircle },
     ],
@@ -98,6 +93,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Bot Management', path: '/bot-management', permissionKey: 'bot-management', icon: Bot },
       { label: 'Bot Dropoffs', path: '/bot-dropoffs', permissionKey: 'bot-management', icon: TrendingDown },
       { label: 'Bot Keywords', path: '/bot-keywords', permissionKey: 'bot-keywords', icon: Hash },
+      { label: 'Engagement', path: '/engagement', permissionKey: 'engagement', icon: ScanLine },
       { label: 'WA Templates', path: '/whatsapp-templates', permissionKey: 'whatsapp-templates', icon: FileText },
       { label: 'Notifications', path: '/notifications', permissionKey: 'notifications', icon: Bell },
       { label: 'Broadcasts', path: '/broadcasts', permissionKey: 'broadcasts', icon: Megaphone },
@@ -117,7 +113,15 @@ export const NAV_AREAS: NavArea[] = [
     ],
   },
   {
+    key: 'resellers', label: 'Resellers', icon: Handshake, tabs: [
+      { label: 'Resellers', path: '/resellers', permissionKey: 'resellers', icon: Handshake },
+      { label: 'Reseller Financials', path: '/reseller-financials', permissionKey: 'reseller-financials', icon: BarChart3 },
+      { label: 'Reseller Payouts', path: '/reseller-payouts', permissionKey: 'reseller-payouts', icon: Wallet },
+    ],
+  },
+  {
     key: 'system', label: 'Safety & system', icon: ShieldCheck, tabs: [
+      { label: 'Alerts', path: '/alerts', permissionKey: 'alerts', icon: AlertTriangle },
       { label: 'Platform Settings', path: '/platform-settings', permissionKey: 'platform-settings', icon: Settings },
       { label: 'Permissions', path: '/permissions', permissionKey: 'permissions', icon: ShieldCheck },
       { label: 'Admin Team', path: '/admin-team', permissionKey: 'admin-team', icon: ShieldCheck },
@@ -136,14 +140,14 @@ export function canSeeTab(tab: NavTab, role: AdminRole): boolean {
   return tab.permissionKey === null || hasAccess(tab.permissionKey, role);
 }
 
-/** The areas a role can see, each with only its visible tabs; empty areas are left out (F3). */
+/** The groups a role can see, each with only its visible pages; empty groups are left out (F4). */
 export function visibleAreas(role: AdminRole): NavArea[] {
   return NAV_AREAS
     .map(area => ({ ...area, tabs: area.tabs.filter(tab => canSeeTab(tab, role)) }))
     .filter(area => area.tabs.length > 0);
 }
 
-/** The area and tab for the current address (a page's own sub-paths count too). */
+/** The group and page for the current address (a page's own sub-paths count too). */
 export function locate(areas: NavArea[], pathname: string): { area: NavArea; tab: NavTab } | null {
   for (const area of areas) {
     for (const tab of area.tabs) {
@@ -152,3 +156,6 @@ export function locate(areas: NavArea[], pathname: string): { area: NavArea; tab
   }
   return null;
 }
+
+/** Where each group's open/closed choice is kept on this computer (Q8 A). */
+export const MENU_GROUPS_STORAGE_KEY = 'admin-menu-groups';
