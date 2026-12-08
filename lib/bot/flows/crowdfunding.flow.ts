@@ -17,6 +17,38 @@ import { getPoweredByFooter } from '@/lib/whitelabel';
 import { isToggleColumnMissing } from '@/lib/utils/campaign-column-fallback';
 import { buildSavedCardOffer, handleSavedCardInput } from './shared/saved-card-flow';
 import { buildListItem } from '../utils/truncate';
+import { randomUUID } from 'crypto';
+import { canonicalPublicOrigin } from '@/lib/url';
+import { encodePaymentId } from '@/lib/payments/pay-link-code';
+import { campaignAttemptPaymentId, campaignAttemptShortReference } from '@/lib/campaigns/donation-attempt-ref';
+
+/**
+ * One online checkout per donation attempt. The key is made on the server when the donor
+ * confirms, and kept while the same attempt is shown again. The short reference is checked
+ * against this business's donation records; on a clash with another payment a new key is drawn.
+ */
+async function resolveDonationAttempt(ctx: FlowContext): Promise<{ key: string; paymentId: string; ref: string } | null> {
+  const sd = ctx.session.session_data;
+  const businessId = ctx.business?.id;
+  const campaignId = sd.campaign_id as string | undefined;
+  if (!businessId || !campaignId) return null;
+  let key = sd.donation_attempt_key as string | undefined;
+  for (let tries = 0; tries < 3; tries++) {
+    if (!key) key = randomUUID();
+    const paymentId = campaignAttemptPaymentId(businessId, campaignId, key);
+    const ref = campaignAttemptShortReference(paymentId);
+    const { data, error } = await ctx.supabase.from('campaign_donations')
+      .select('payment_id').eq('business_id', businessId).eq('reference_code', ref).limit(5);
+    if (error) return null;
+    const rows = (data || []) as Array<{ payment_id: string | null }>;
+    if (rows.length === 0 || rows.some(r => r.payment_id === paymentId)) {
+      sd.donation_attempt_key = key;
+      return { key, paymentId, ref };
+    }
+    key = undefined;
+  }
+  return null;
+}
 
 const EXPANDED_CAMPAIGN_SELECT = 'id, title, description, goal_amount, raised_amount, donor_count, end_date, allow_after_end_date, allow_after_goal_met' as const;
 const LEGACY_CAMPAIGN_SELECT = 'id, title, description, goal_amount, raised_amount, donor_count, end_date' as const;
@@ -408,7 +440,8 @@ const confirmDonationStep: FlowStepConfig = {
   },
 
   async validate(input: string, ctx: FlowContext) {
-    if (input === 'confirm_yes') return { valid: true, data: {} };
+    // Each confirmed donation is its own attempt, with its own checkout.
+    if (input === 'confirm_yes') return { valid: true, data: { donation_attempt_key: randomUUID(), donation_attempt_payment_id: null } };
     if (input === 'confirm_cancel') return { valid: true, data: { cancelled: true } };
     return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'crowdfunding.confirm_hint') };
   },
@@ -468,8 +501,8 @@ const donationPaymentStep: FlowStepConfig = {
       }
     }
 
-    // Generate reference
-    const refCode = `DON-${Date.now().toString(36).toUpperCase()}`;
+    // Generate reference (the online checkout below uses the attempt's own reference)
+    let refCode = `DON-${Date.now().toString(36).toUpperCase()}`;
 
     // Use name from the donor name step (or profile if skipped)
     const donorName = (sd.donor_display_name as string) || '';
@@ -480,16 +513,21 @@ const donationPaymentStep: FlowStepConfig = {
       sd._saved_method_id = savedCardOffer.display.id;
       sd._pending_deposit = amount;
       sd.donation_ref_code = refCode;
+      sd.donation_attempt_payment_id = null;
       sd.donor_name = donorName;
       return [savedCardOffer.prompt];
     }
 
-    // Initialize payment
+    // Initialize payment, bound to this donor's attempt
+    const attempt = await resolveDonationAttempt(ctx);
+    if (attempt) refCode = attempt.ref;
     const { initializePayment } = await import('./shared/payment');
-    const result = await initializePayment(ctx.supabase, {
+    const result = !attempt ? null : await initializePayment(ctx.supabase, {
       userId: ctx.session.user_id || '',
       amount,
       referenceCode: refCode,
+      campaignAttemptKey: attempt.key,
+      donationReferenceCode: attempt.ref,
       businessName: ctx.business?.name || '',
       phone: ctx.from,
       countryCode: country,
@@ -504,6 +542,7 @@ const donationPaymentStep: FlowStepConfig = {
 
     // Store reference for verification
     sd.donation_ref_code = refCode;
+    sd.donation_attempt_payment_id = attempt?.paymentId ?? null;
     sd.donor_name = donorName;
 
     // Check if business qualifies for direct bank transfer
@@ -563,6 +602,9 @@ const donationPaymentStep: FlowStepConfig = {
 
     // Gateway succeeded — store payment reference
     sd.payment_reference = result.reference;
+    // Donors always get the waaiio.com pay link for their own payment.
+    // A result exists only when an attempt was resolved above.
+    const payUrl = `${canonicalPublicOrigin()}/api/pay?ref=${encodePaymentId(attempt!.paymentId)}`;
 
     if (bankAccount) {
       // Dual-option: online + bank transfer. The transfer names the online
@@ -598,7 +640,7 @@ const donationPaymentStep: FlowStepConfig = {
             `*Ref:* ${refCode}`,
             '',
             `*Option 1 — Pay Online* 👇`,
-            result.url,
+            payUrl,
             '',
             `*Option 2 — Bank Transfer* 🏦`,
             formatBankTransferBlock(bankAccount, formatCurrency(amount, country), transferRef),
@@ -633,7 +675,7 @@ const donationPaymentStep: FlowStepConfig = {
           `*Ref:* ${refCode}`,
           '',
           `Pay here 👇`,
-          result.url,
+          payUrl,
           '',
           `⚠️ Your confirmation will arrive automatically after payment.`,
         ].join('\n'),
@@ -749,11 +791,15 @@ const awaitDonationPaymentStep: FlowStepConfig = {
     if ((text === 'cancel' || text === 'go_back')) {
       // CAS guard: cancel donation only while still pending (#173)
       const refCode = sd.donation_ref_code as string;
+      // An online attempt's donation is matched by its own payment as well as its reference.
+      const attemptPaymentId = sd.donation_attempt_payment_id as string | null | undefined;
       if (refCode) {
-        const { data: cancelResult, error: cancelErr } = await ctx.supabase
+        let cancelQuery = ctx.supabase
           .from('campaign_donations')
           .update({ status: 'cancelled' })
-          .eq('reference_code', refCode)
+          .eq('reference_code', refCode);
+        if (attemptPaymentId) cancelQuery = cancelQuery.eq('payment_id', attemptPaymentId);
+        const { data: cancelResult, error: cancelErr } = await cancelQuery
           .in('status', ['pending'])
           .select('id');
 
@@ -762,8 +808,10 @@ const awaitDonationPaymentStep: FlowStepConfig = {
         }
 
         if (!cancelResult?.length) {
-          const { data: don } = await ctx.supabase.from('campaign_donations')
-            .select('status').eq('reference_code', refCode).maybeSingle();
+          let donQuery = ctx.supabase.from('campaign_donations')
+            .select('status').eq('reference_code', refCode);
+          if (attemptPaymentId) donQuery = donQuery.eq('payment_id', attemptPaymentId);
+          const { data: don } = await donQuery.maybeSingle();
           if (don?.status === 'success') {
             // #389 B1: Stage-3 owns customer confirmation — suppress flow-level sendText
             return { valid: true, data: { _action: 'already_confirmed' } };
