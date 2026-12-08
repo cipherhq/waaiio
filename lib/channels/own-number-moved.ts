@@ -41,15 +41,45 @@ export async function movedShopReply(db: SupabaseClient, shop: MovedShop): Promi
   return working ? movedShopText(shop) : blockedShopText(shop);
 }
 
-/** Once per customer and shop in any 24 hours. The key is a keyed hash: no phone number is stored. Refuses on error. */
-export async function takeMovedShopReply(db: SupabaseClient, phone: string, shopId: string): Promise<boolean> {
+const MOVED_WINDOW = '24 hours';
+
+/** The counter key: a keyed hash, so no phone number is stored. Null without the key. */
+function movedReplyKey(phone: string, shopId: string): string | null {
   const secret = process.env.TOKEN_ENCRYPTION_KEY;
   if (!secret) {
     logger.error('[OWN-NUMBER] moved-shop reply not sent: TOKEN_ENCRYPTION_KEY is missing');
-    return false;
+    return null;
   }
-  const hash = createHmac('sha256', secret).update(`own_number:moved_reply:${phone.replace(/\D/g, '')}:${shopId}`).digest('hex');
-  const { data, error } = await db.rpc('own_number_take', { p_key: `moved_reply:${hash}`, p_limit: 1, p_window: '24 hours' });
+  return `moved_reply:${createHmac('sha256', secret).update(`own_number:moved_reply:${phone.replace(/\D/g, '')}:${shopId}`).digest('hex')}`;
+}
+
+/** A taken slot, bound to the exact hit the database recorded (M600). */
+export interface MovedReplySlot { key: string; hit: string }
+
+/** As takeMovedShopReply, but the slot can be given back if the reply is not accepted (M600). Null: no slot. */
+export async function takeMovedReplySlot(db: SupabaseClient, phone: string, shopId: string): Promise<MovedReplySlot | null> {
+  const key = movedReplyKey(phone, shopId);
+  if (!key) return null;
+  const { data, error } = await db.rpc('own_number_take_hit', { p_key: key, p_limit: 1, p_window: MOVED_WINDOW });
+  if (error) logger.error('[OWN-NUMBER] moved reply not sent: limit could not be read:', error.message);
+  return !error && typeof data === 'string' ? { key, hit: data } : null;
+}
+
+/** The reply was not accepted: the customer may get it on their next message. Never throws. */
+export async function giveBackMovedReply(db: SupabaseClient, slot: MovedReplySlot): Promise<void> {
+  try {
+    const { error } = await db.rpc('own_number_give_back', { p_key: slot.key, p_hit: slot.hit, p_window: MOVED_WINDOW });
+    if (error) throw error;
+  } catch {
+    logger.error('[OWN-NUMBER] moved reply slot could not be given back');
+  }
+}
+
+/** Once per customer and shop in any 24 hours. The key is a keyed hash: no phone number is stored. Refuses on error. */
+export async function takeMovedShopReply(db: SupabaseClient, phone: string, shopId: string): Promise<boolean> {
+  const key = movedReplyKey(phone, shopId);
+  if (!key) return false;
+  const { data, error } = await db.rpc('own_number_take', { p_key: key, p_limit: 1, p_window: MOVED_WINDOW });
   if (error) logger.error('[OWN-NUMBER] moved-shop reply not sent: limit could not be read:', error.message);
   else if (data !== true) logger.info('[OWN-NUMBER] moved-shop reply already sent in the last 24 hours', { businessId: shopId, phone: `...${phone.slice(-4)}` });
   return !error && data === true;

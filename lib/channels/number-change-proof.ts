@@ -17,7 +17,7 @@ interface Delivery { wabaId?: string; phoneNumberId?: string; displayPhone?: str
 
 /** For the Meta webhook only, after its signature check and for a phone id that is no Waaiio channel. The
  * database decides whether it is the number of a waiting change. Never throws. */
-/** True when the message was taken as a change's proof: then nothing else may happen with it (r5 6.3). */
+/** True when the message was taken as a change's proof. A left number still answers it (amendment 30). */
 export async function recordNumberChangeMessage(db: Db, { wabaId, phoneNumberId, displayPhone, messages }: Delivery): Promise<boolean> {
   const newest = messages.map(message => customerMessage(message, displayPhone ?? '')?.sentAt ?? '').sort().at(-1);
   if (!newest || !wabaId || !phoneNumberId) return false;
