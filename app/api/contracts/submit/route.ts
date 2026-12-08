@@ -5,6 +5,7 @@ import { appendSignatureToUploadedPdf } from '@/lib/pdf/append-signature';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { esc } from '@/lib/email/templates';
 
 function generateSigRef(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -360,7 +361,8 @@ export async function POST(request: NextRequest) {
             supabase,
             businessId: activeContract.business_id,
             subject: `Contract signed: ${activeContract.title}`,
-            emailHtml: `<p>All signers have signed "${activeContract.title}". View it in your dashboard.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+            // Escaped, so the title shows as text in the email.
+            emailHtml: `<p>All signers have signed "${esc(activeContract.title)}". View it in your dashboard.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
             whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by all signers! View from your dashboard.\n\n_Powered by Waaiio_`,
           }).catch(() => {});
         }
@@ -576,7 +578,8 @@ export async function POST(request: NextRequest) {
         supabase,
         businessId: activeContract.business_id,
         subject: `Contract signed: ${activeContract.title}`,
-        emailHtml: `<p>${signerName} signed "${activeContract.title}". View it in your dashboard.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+        // The signer name is typed by the signer: escaped, so it shows as text in the email.
+        emailHtml: `<p>${esc(signerName)} signed "${esc(activeContract.title)}". View it in your dashboard.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
         whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by ${signerName}! View from your dashboard.\n\n_Powered by Waaiio_`,
       }).catch(() => {});
     }

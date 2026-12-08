@@ -1,0 +1,7 @@
+## 2026-12-08 — Escape user-entered text in owner notification emails
+
+**What changed:** Shop-owner notification emails sent through `notifyOwnerGeneric` now HTML-escape user-entered text with `esc()` from `lib/email/templates.ts`, the same approach as the refund request email. Covered: the review email (name and comment, `lib/bot/flows/feedback.flow.ts`), the poll vote email (name and poll question, `lib/bot/flows/poll.flow.ts`), the survey completed email (name and survey title, `lib/bot/flows/survey.flow.ts`), the RSVP response email (guest name and event name, `lib/bot/bot.service.ts`), the keyword hit email (sender and keyword, `lib/bot/handlers/keyword-actions.ts`) and both "Contract signed" emails (signer name and title, `app/api/contracts/submit/route.ts`). The wording is the same. The other `notifyOwnerGeneric` callers (refund request, contract declined, price declined) already escaped. New rendered tests: `lib/bot/__tests__/owner-notify-email-escape.test.ts`, `lib/__tests__/rsvp-owner-email-escape.test.ts`, `app/api/contracts/submit/__tests__/owner-email-escape.test.ts`.
+
+**What it affects:** Only the HTML body of those owner emails. Email subjects, dashboard notifications, WhatsApp messages and the signer's own emails are unchanged.
+
+**What could break:** Nothing expected. A name, comment, title or keyword containing `&`, `<`, `>` or quotes now shows those characters as typed instead of being read as HTML. Normal text, emoji and accents are unchanged.
