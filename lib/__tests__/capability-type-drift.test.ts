@@ -26,7 +26,7 @@ describe('capability_type enum coverage', () => {
     // All ADD VALUE statements
     for (const file of files) {
       const src = fs.readFileSync(`${migrationDir}/${file}`, 'utf-8');
-      const addMatches = src.matchAll(/ALTER TYPE capability_type ADD VALUE[^']*'([^']+)'/g);
+      const addMatches = src.matchAll(/ALTER TYPE (?:public\.)?capability_type ADD VALUE[^']*'([^']+)'/g);
       for (const m of addMatches) {
         enumValues.add(m[1]);
       }
@@ -58,7 +58,7 @@ describe('capability_type enum coverage', () => {
     }
     for (const file of files) {
       const src = fs.readFileSync(`${migrationDir}/${file}`, 'utf-8');
-      const addMatches = src.matchAll(/ALTER TYPE capability_type ADD VALUE[^']*'([^']+)'/g);
+      const addMatches = src.matchAll(/ALTER TYPE (?:public\.)?capability_type ADD VALUE[^']*'([^']+)'/g);
       for (const m of addMatches) enumValues.add(m[1]);
     }
 
