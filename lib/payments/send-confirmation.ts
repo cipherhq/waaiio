@@ -65,6 +65,46 @@ async function releaseConfirmationClaim(
   return { ok: true };
 }
 
+async function receiptRefusedOnLeftNumber(supabase: SupabaseClient, paymentId: string): Promise<boolean> {
+  const { receiptRefused } = await import('@/lib/channels/own-number-receipt');
+  return receiptRefused(supabase, paymentId);
+}
+
+/**
+ * r5 §6.1 (S6a, review B BC2(c)): a receipt that can no longer go out on the shop's left own number. The shop
+ * owner and Waaiio are told once, then the confirmation ends as not_deliverable (claim-fenced, never marked
+ * sent), so reconciliation stops retrying it. If telling failed and tries remain, the claim is released and
+ * the next run tries again; after the last try the payment ends anyway.
+ */
+async function endLeftNumberReceipt(
+  supabase: SupabaseClient,
+  r: { paymentId: string; businessId: string; claimToken: string; logPrefix: string; customer: string; amount: string; reference: string },
+): Promise<ConfirmationResult> {
+  const renewed = await renewConfirmationClaim(supabase, r.paymentId, r.claimToken, r.logPrefix);
+  if (!renewed.ok) return { status: 'processing', retryable: true };
+  const { tellReceiptNotSent } = await import('@/lib/channels/own-number-receipt');
+  const told = await tellReceiptNotSent(supabase, { paymentId: r.paymentId, businessId: r.businessId, customer: r.customer, amount: r.amount, reference: r.reference });
+  if (told === 'retry') {
+    await releaseConfirmationClaim(supabase, r.paymentId, r.claimToken, r.logPrefix);
+    return { status: 'retryable_failed', retryable: true, reason: 'left_number_alert_pending' };
+  }
+  // Telling may have taken a while: the claim lasts 5 minutes.
+  const again = await renewConfirmationClaim(supabase, r.paymentId, r.claimToken, r.logPrefix);
+  if (!again.ok) return { status: 'processing', retryable: true };
+  const { data, error } = await supabase.rpc('terminate_payment_confirmation', {
+    p_payment_id: r.paymentId, p_claim_token: r.claimToken, p_terminal_reason: 'not_deliverable',
+  });
+  if (error || !data) {
+    logger.error(`${r.logPrefix} terminate_payment_confirmation RPC failed`, error);
+    return { status: 'retryable_failed', retryable: true, reason: 'termination_rpc_failed' };
+  }
+  if (data.terminated === true || data.already_terminated === true) {
+    logger.warn(`${r.logPrefix} Receipt not sent: the shop's left WhatsApp number cannot carry it`);
+    return { status: 'not_deliverable', retryable: false, reason: 'left_number_receipt_not_sent' };
+  }
+  return { status: 'retryable_failed', retryable: true, reason: data.reason || 'termination_unexpected' };
+}
+
 async function finalizeConfirmationClaim(
   supabase: SupabaseClient, paymentId: string, claimToken: string, logPrefix: string,
 ): Promise<LifecycleResult> {
@@ -605,6 +645,9 @@ export async function sendProactiveConfirmation(
   let inboundChId: string | undefined;
   let confirmationOrigin: string | undefined;
   let whatsappOriginMissingChannel = false;
+  // r5 §6.1 (S6a): the payment started on an own number its shop has since left, and that number can no
+  // longer carry the receipt. Ends the confirmation (not_deliverable) instead of retrying it without end.
+  let leftNumberReceiptEnded = false;
   if (customerPhone) {
     const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
     const resolver = new ChannelResolver(supabase);
@@ -621,9 +664,15 @@ export async function sendProactiveConfirmation(
         .order('created_at', { ascending: false }).limit(1).maybeSingle();
       inboundChId = (bizSession?.session_data as Record<string, unknown>)?._inbound_channel_id as string | undefined;
     }
-    if (inboundChId) resolved = await resolver.resolveByChannelIdForBusiness(inboundChId, businessId!);
+    // A WhatsApp-origin receipt may use the shop's left own number inside its receipt window (M593).
+    if (inboundChId) resolved = await resolver.resolveByChannelIdForBusiness(inboundChId, businessId!, { allowRetired: confirmationOrigin === 'whatsapp' });
     if (!resolved && confirmationOrigin === 'whatsapp') {
       whatsappOriginMissingChannel = true;
+      // Left number that cannot be used ('closed', or 'open' but unusable): ends below. 'none': today's retry.
+      if (inboundChId) {
+        const { leftNumberWindow } = await import('@/lib/channels/own-number-receipt');
+        leftNumberReceiptEnded = (await leftNumberWindow(supabase, inboundChId, businessId)) !== 'none';
+      }
     } else if (!resolved) {
       resolved = await resolver.resolveByBusinessId(businessId);
     }
@@ -1274,6 +1323,7 @@ export async function sendProactiveConfirmation(
           paymentId: payment.id,
           claimToken: manifestInitialized ? claimToken : undefined,
           whatsappOriginMissingChannel: manifestInitialized ? whatsappOriginMissingChannel : undefined,
+          receiptOnly: resolved?.retiredPass === true,
           // Entity-correct serviceType: reservation uses booking semantics (#173)
           serviceType: (isBookingPayment || isReservationPayment) ? 'booking' : 'order',
           referenceId: payment.booking_id || payment.reservation_id || undefined,
@@ -1762,7 +1812,7 @@ export async function sendProactiveConfirmation(
     // ── 10. Finalize: mark confirmation as successfully completed ──
     // #219: WhatsApp-origin missing channel — do NOT finalize (would falsely set confirmation_sent_at).
     // Release the claim so a later retry (after channel context is repaired) can succeed.
-    if (whatsappOriginMissingChannel) {
+    if (whatsappOriginMissingChannel && !leftNumberReceiptEnded) {
       logger.warn(`${logPrefix} WhatsApp-origin missing channel — releasing claim for retry, not finalizing`);
       await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
       return { status: 'retryable_failed', retryable: true, reason: 'whatsapp_origin_missing_channel' };
@@ -1773,11 +1823,22 @@ export async function sendProactiveConfirmation(
       logger.warn(`${logPrefix} Ticket state incomplete — not finalizing confirmation claim`);
       return { status: 'retryable_failed', retryable: true, reason: 'ticket_state_incomplete' };
     }
+
+    // r5 §6.1 (S6a): the receipt cannot go out on the shop's left number — its window is over or its key is
+    // gone, or Meta refused it on that number. Everything else above has run; never marked sent.
+    if (leftNumberReceiptEnded || (resolved?.retiredPass && await receiptRefusedOnLeftNumber(supabase, payment.id))) {
+      return endLeftNumberReceipt(supabase, {
+        paymentId: payment.id, businessId: businessId!, claimToken, logPrefix,
+        customer: (customerPhone ? await getCustomerName(supabase, customerPhone) : null) || customerPhone || 'your customer',
+        amount: formatCurrency(payment.amount, countryCode), reference: referenceCode || payment.id,
+      });
+    }
     // #963: after-booking client intake form (separate lifecycle, non-blocking).
     // Sent once, only for a confirmed booking whose service links an after-booking
     // form, and only inside the client's 24-hour window, on the channel the
     // confirmation just used. Never affects the confirmation result.
-    if (payment.booking_id) {
+    // A left number carries the receipt only (r5 §6.1): no intake form.
+    if (payment.booking_id && !resolved?.retiredPass) {
       try {
         const { deliverAfterBookingIntake } = await import('@/lib/intake/send');
         const sameChannel = resolved;
@@ -1790,7 +1851,8 @@ export async function sendProactiveConfirmation(
     }
 
 
-    if (resolved && customerPhone && businessId) {
+    // A left number carries the receipt only (r5 §6.1): no follow-up or card offer on it.
+    if (resolved && customerPhone && businessId && !resolved.retiredPass) {
       const { startTransactionFollowup } = await import('@/lib/bot/transaction-followups');
       await startTransactionFollowup(supabase, {
         completionKey: `payment:${payment.id}`, businessId, phone: customerPhone,
@@ -1804,10 +1866,13 @@ export async function sendProactiveConfirmation(
       return { status: 'retryable_failed', retryable: true, reason: 'confirmation_finalize_failed' };
     }
 
-    try {
-      const { resumePaidTransactionFollowup } = await import('@/lib/payments/transaction-followup');
-      await resumePaidTransactionFollowup(supabase, payment.id);
-    } catch (followupError) { logSafeError(logPrefix, 'transaction-followup', followupError); }
+    // A left number carries the receipt only (r5 §6.1): nothing resumes on it.
+    if (!resolved?.retiredPass) {
+      try {
+        const { resumePaidTransactionFollowup } = await import('@/lib/payments/transaction-followup');
+        await resumePaidTransactionFollowup(supabase, payment.id);
+      } catch (followupError) { logSafeError(logPrefix, 'transaction-followup', followupError); }
+    }
 
     return { status: 'completed' };
 

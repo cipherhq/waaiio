@@ -51,6 +51,8 @@ export async function GET(request: NextRequest) {
     .select('id, amount, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, metadata, status, payment_authority_version, finalization_completed_at, confirmation_sent_at, fee_policy_version, provider_init_state, tax_allocation')
     .or(`status.eq.pending,and(status.eq.success,payment_authority_version.not.is.null,finalization_completed_at.is.null),and(status.eq.success,payment_authority_version.not.is.null,finalization_completed_at.not.is.null,confirmation_sent_at.is.null,confirmation_terminal_reason.is.null)`)
     .lt('created_at', twoHoursAgo.toISOString())
+    // Oldest first, so rows that keep coming back cannot crowd newer ones out of the 50 (own-number S6a).
+    .order('created_at', { ascending: true })
     .limit(50);
 
   if (queryError) {

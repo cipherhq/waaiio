@@ -312,7 +312,8 @@ describe('#219 sendProactiveConfirmation channel resolution', () => {
     });
 
     // resolveByChannelIdForBusiness should be called with the persisted channel ID + business ID
-    expect(mockResolveByChannelId).toHaveBeenCalledWith(channelId, expect.any(String));
+    // S6a: a WhatsApp-origin receipt may use the shop's left own number inside its receipt window.
+    expect(mockResolveByChannelId).toHaveBeenCalledWith(channelId, expect.any(String), { allowRetired: true });
     // resolveByBusinessId should NOT be called (origin channel resolved successfully)
     expect(mockResolveByBusinessId).not.toHaveBeenCalled();
   });

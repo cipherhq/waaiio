@@ -60,6 +60,21 @@ export async function assertOwnNumberLive(db: SupabaseClient | null, channelId: 
   return { stored: row.meta_access_token, wabaId: row.waba_id ?? undefined };
 }
 
+/**
+ * A left own number sending a receipt (r5 §6.1): the database must still say its window is open (M593), read
+ * after the key, so an erase or the window ending between the two reads refuses the send.
+ */
+export async function assertOwnNumberPass(db: SupabaseClient | null, channelId: string, shopId: string | undefined): Promise<{ stored: string; wabaId: string | undefined }> {
+  const result = db && shopId ? await db.from('whatsapp_channels').select('business_id, waba_id, meta_access_token').eq('id', channelId).maybeSingle() : null;
+  const row = result && !result.error ? result.data : null;
+  if (!db || !row?.meta_access_token || !row.business_id || row.business_id !== shopId) {
+    throw new GateBlockError('Own number receipt window is not usable now — zero Meta emission');
+  }
+  const { data: open, error } = await db.rpc('svc_own_number_pass', { p_channel_id: channelId, p_business_id: shopId });
+  if (error || open !== 'open') throw new GateBlockError('Own number receipt window is not usable now — zero Meta emission');
+  return { stored: row.meta_access_token, wabaId: row.waba_id ?? undefined };
+}
+
 /** Is this still the active row with exactly this stored key? */
 async function keyUnchanged(db: SupabaseClient, channelId: string, storedKey: string | null): Promise<boolean> {
   const { data, error } = await db.from('whatsapp_channels').select('is_active, meta_access_token').eq('id', channelId).maybeSingle();

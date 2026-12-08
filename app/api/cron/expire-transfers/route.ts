@@ -131,7 +131,8 @@ export async function POST(request: NextRequest) {
           const transferMeta = ((transfer as any).metadata || {}) as Record<string, unknown>;
           const exactChannelId = transfer.order_id ? (transferMeta._inbound_channel_id as string | undefined) : undefined;
           const resolved = exactChannelId
-            ? await resolver.resolveByChannelIdForBusiness(exactChannelId, transfer.business_id)
+            // A bank-transfer expiry notice may use the shop's left own number inside its receipt window (r5 §6.1).
+            ? await resolver.resolveByChannelIdForBusiness(exactChannelId, transfer.business_id, { allowRetired: true })
             : transfer.order_id
               ? null  // Order transfer without exact channel — skip notification
               : await resolver.resolveByBusinessId(transfer.business_id);

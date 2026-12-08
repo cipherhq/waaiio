@@ -23,7 +23,7 @@ import {
   type AttemptParams,
 } from '@/lib/channels/attempt-recording';
 import { channelAccessToken } from '@/lib/channels/channel-key';
-import { assertOwnNumberLive, noteOwnNumberSendFailure } from '@/lib/channels/own-number-health';
+import { assertOwnNumberLive, assertOwnNumberPass, noteOwnNumberSendFailure } from '@/lib/channels/own-number-health';
 import { resolveRecipientCountry } from '@/lib/channels/phone-country';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
@@ -299,6 +299,8 @@ export interface SenderChannel {
   ownKey?: string | null;
   /** Own number only: the shop the number belongs to. */
   shopId?: string;
+  /** Own number the shop left, sending inside its receipt window (r5 §6.1, M593). Re-checked before every send. */
+  retiredPass?: true;
 }
 
 /**
@@ -511,7 +513,8 @@ export class MetaCloudSender implements MessageSender {
       return result;
     } catch (err) {
       reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
-      if (this.channel?.ownKey && this._supabase) {
+      // A left number has no health to judge (r5 §6.1): its failures are not counted.
+      if (this.channel?.ownKey && this._supabase && !this.channel.retiredPass) {
         await noteOwnNumberSendFailure(this._supabase, { channelId: this.channel.id, storedKey: this.channel.ownKey, phone: params.recipientPhone, error: err });
       }
       if (attemptId && this._supabase) {
@@ -534,7 +537,9 @@ export class MetaCloudSender implements MessageSender {
 
   /** Own number: sends go out with the key stored now, or not at all. */
   private async useKeyStoredNow(channel: SenderChannel): Promise<void> {
-    const { stored, wabaId } = await assertOwnNumberLive(this._supabase, channel.id, channel.shopId);
+    const { stored, wabaId } = channel.retiredPass
+      ? await assertOwnNumberPass(this._supabase, channel.id, channel.shopId)
+      : await assertOwnNumberLive(this._supabase, channel.id, channel.shopId);
     if (stored === channel.ownKey) return;
     const accessToken = channelAccessToken({ channel_type: 'dedicated', connection_method: 'embedded_signup', meta_access_token: stored });
     if (!accessToken) throw new GateBlockError('Own number has no usable key — zero Meta emission');

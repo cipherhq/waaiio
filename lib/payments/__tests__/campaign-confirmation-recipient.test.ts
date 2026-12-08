@@ -171,7 +171,7 @@ describe('campaign donation confirmation (#736)', () => {
     expect(args.amountPaid).toBe(5000);
     expect(args.skipAutomation).toBe(true);
     // Channel resolved via WhatsApp provenance
-    expect(mockResolveByChForBiz).toHaveBeenCalledWith('ch-camp-1', 'biz-camp-1');
+    expect(mockResolveByChForBiz).toHaveBeenCalledWith('ch-camp-1', 'biz-camp-1', { allowRetired: true }); // S6a: WhatsApp-origin receipt may use a left own number
     // Sender called with donor phone and amount
     expect(campaignSender.sendText).toHaveBeenCalled();
     const sendCall = campaignSender.sendText.mock.calls[0][0];

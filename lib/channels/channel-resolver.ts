@@ -30,6 +30,19 @@ export interface ResolvedChannel {
   channel: ChannelRecord;
   sender: MessageSender;
   cloud?: MetaCloudService;
+  /** Own number left by its shop, used inside its 30-day receipt window (r5 §6.1). Only for the receipt itself. */
+  retiredPass?: true;
+}
+
+/** Options of resolveByChannelIdForBusiness. */
+export interface ChannelForBusinessOptions {
+  /**
+   * r5 §6.1, opt-in only: when the row is no longer active, accept the shop's own number that it left, while
+   * the database says its receipt window is open (svc_own_number_pass, M593). Only for a WhatsApp-origin
+   * payment receipt (and the ticket or document that is the receipt) and a bank-transfer result or expiry
+   * notice. Never for follow-ups, alerts, opt-in, saved cards, forms or web payments.
+   */
+  allowRetired?: boolean;
 }
 
 /**
@@ -120,7 +133,7 @@ export class ChannelResolver {
     return this.buildMetaSender(channel, channel.phone_number_id).sender;
   }
 
-  private buildMetaSender(channel: ChannelRecord, phoneNumberId: string): { sender: MessageSender; cloud?: MetaCloudService } {
+  private buildMetaSender(channel: ChannelRecord, phoneNumberId: string, retiredPass = false): { sender: MessageSender; cloud?: MetaCloudService } {
     const own = isOwnNumber(channel);
     const accessToken = senderAccessToken(channel);
     const cloud = new MetaCloudService({
@@ -132,6 +145,7 @@ export class ChannelResolver {
     const sender = new MetaCloudSender(cloud, this.supabase, {
       id: channel.id, phoneNumberId,
       ...(own ? { ownKey: accessToken ? channel.meta_access_token : null, shopId: channel.business_id ?? undefined } : {}),
+      ...(own && retiredPass ? { retiredPass: true as const } : {}),
     });
     if (channel.channel_type === 'dedicated' && channel.business_id) {
       sender.bindBusiness(channel.business_id);
@@ -373,6 +387,7 @@ export class ChannelResolver {
   async resolveByChannelIdForBusiness(
     channelId: string,
     authoritativeBusinessId: string,
+    options: ChannelForBusinessOptions = {},
   ): Promise<ResolvedChannel | null> {
     if (!channelId || !authoritativeBusinessId) return null;
 
@@ -383,7 +398,7 @@ export class ChannelResolver {
       .eq('is_active', true)
       .maybeSingle();
 
-    if (!data) return null;
+    if (!data) return options.allowRetired ? this.resolveRetiredPass(channelId, authoritativeBusinessId) : null;
     const channel = data as ChannelRecord;
 
     // Authorization check
@@ -406,6 +421,31 @@ export class ChannelResolver {
       this.stampBusinessId(resolved, authoritativeBusinessId);
     }
     return resolved;
+  }
+
+  /**
+   * r5 §6.1: the shop's own number that it left, while its receipt window is open. The database decides
+   * (svc_own_number_pass: this shop's retired embedded_signup row, window not ended, key not erased).
+   * The row's own key only, strict decrypt; never another shop's row, a shared number or the platform key.
+   */
+  private async resolveRetiredPass(channelId: string, businessId: string): Promise<ResolvedChannel | null> {
+    const { data: open, error: passError } = await this.supabase.rpc('svc_own_number_pass', {
+      p_channel_id: channelId, p_business_id: businessId,
+    });
+    if (passError || open !== 'open') {
+      if (passError) logger.error('[CHANNEL] Receipt window could not be read', { channelId, businessId });
+      return null;
+    }
+    const { data, error } = await this.supabase.from('whatsapp_channels').select('*').eq('id', channelId).maybeSingle();
+    const channel = (error ? null : data) as ChannelRecord | null;
+    if (!channel || !isOwnNumber(channel) || channel.business_id !== businessId || !channel.phone_number_id
+        || channel.provider !== 'meta_cloud' || !senderAccessToken(channel)) {
+      logger.error('[CHANNEL] Left own number not usable for its receipt', { channelId, businessId });
+      return null;
+    }
+    const { sender, cloud } = this.buildMetaSender(channel, channel.phone_number_id, true);
+    this.stampBusinessId({ channel, sender }, businessId);
+    return { channel, sender, cloud, retiredPass: true };
   }
 
   /**

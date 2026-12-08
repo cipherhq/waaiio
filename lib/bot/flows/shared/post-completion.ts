@@ -27,6 +27,9 @@ interface PostCompletionParams {
   /** True when the WhatsApp channel is temporarily unavailable for a WhatsApp-origin payment.
    *  WhatsApp-dependent effects must NOT be skipped — they stay pending for retry. */
   whatsappOriginMissingChannel?: boolean;
+  /** The sender is a left own number inside its receipt window (r5 §6.1): only the receipt and its document
+   *  may go out on it, so the loyalty WhatsApp note is skipped. */
+  receiptOnly?: boolean;
   /** Amount paid (in smallest currency unit) for auto-receipt */
   amountPaid?: number;
   /** Service/product name for receipt */
@@ -111,7 +114,7 @@ export async function mergeBookingMetadata(
  * Checks enabled capabilities and triggers loyalty, feedback, and referral actions.
  */
 export async function handlePostCompletion(params: PostCompletionParams): Promise<void> {
-  const { supabase, businessId, customerPhone, customerName, serviceType, referenceId, sender, paymentId, claimToken, whatsappOriginMissingChannel, amountPaid, serviceName, referenceCode, skipLoyalty, skipAutomation, skipCustomerSpend, translate, cloud } = params;
+  const { supabase, businessId, customerPhone, customerName, serviceType, referenceId, sender, paymentId, claimToken, whatsappOriginMissingChannel, receiptOnly, amountPaid, serviceName, referenceCode, skipLoyalty, skipAutomation, skipCustomerSpend, translate, cloud } = params;
   const t = translate ?? ((text: string) => Promise.resolve(text));
 
   // Parallel: load capabilities + business data in one round-trip
@@ -363,7 +366,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
           .maybeSingle();
         if (markerError) throw new Error(`loyalty_marker_read_failed:${markerError.message}`);
         loyaltyEarnedPoints = loyaltyMarker?.points_awarded || loyaltyEarnedPoints;
-        if (loyaltyEarnedPoints > 0 && sender && claimToken) {
+        if (loyaltyEarnedPoints > 0 && sender && claimToken && !receiptOnly) {
           const { data: balanceRow } = await supabase.from('loyalty_points').select('points_balance')
             .eq('business_id', businessId).eq('customer_phone', customerPhone).maybeSingle();
           const newBalance = balanceRow?.points_balance || loyaltyEarnedPoints;
@@ -382,11 +385,12 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
             },
           );
           if (!notifyResult.ok) throw new Error(`loyalty_notification_effect_failed:${notifyResult.error}`);
-        } else if (loyaltyEarnedPoints > 0 && claimToken && !whatsappOriginMissingChannel) {
-          // Genuine non-WhatsApp flow: skip is valid
+        } else if (loyaltyEarnedPoints > 0 && claimToken && (receiptOnly || !whatsappOriginMissingChannel)) {
+          // Genuine non-WhatsApp flow, or a left number that may carry the receipt only: skip is valid
           const { skipOptionalEffect } = await import('@/lib/payments/terminal-effects');
           const skipped = await skipOptionalEffect(
-            supabase, paymentId, 'customer_loyalty_whatsapp', claimToken, 'no_resolved_whatsapp_sender',
+            supabase, paymentId, 'customer_loyalty_whatsapp', claimToken,
+            receiptOnly ? 'left_number_receipt_only' : 'no_resolved_whatsapp_sender',
           );
           if (!skipped.ok) throw new Error(`loyalty_notification_skip_failed:${skipped.error}`);
         }

@@ -146,7 +146,8 @@ describe('R33-1: expire-transfers actual POST', () => {
     const body = await res.json();
 
     expect(body.expired).toBe(1);
-    expect(mockResolveByChannelIdForBusiness).toHaveBeenCalledWith('ch-a', 'biz-1');
+    // S6a: a bank-transfer notice may use the shop's left own number inside its receipt window.
+    expect(mockResolveByChannelIdForBusiness).toHaveBeenCalledWith('ch-a', 'biz-1', { allowRetired: true });
     expect(mockResolveByBusinessId).not.toHaveBeenCalled();
   });
 });
@@ -234,7 +235,8 @@ describe('R33-2: pending-transfers PATCH — exact channel A', () => {
     const body = await res.json();
 
     expect(body.status).toBe('rejected');
-    expect(mockResolveByChannelIdForBusiness).toHaveBeenCalledWith('ch-a', 'biz-1');
+    // S6a: a bank-transfer notice may use the shop's left own number inside its receipt window.
+    expect(mockResolveByChannelIdForBusiness).toHaveBeenCalledWith('ch-a', 'biz-1', { allowRetired: true });
     expect(mockResolveByBusinessId).not.toHaveBeenCalled();
   });
 
