@@ -6,42 +6,6 @@ import { useTableSort } from '@/lib/tableSort';
 import { adminApiGet } from '@/lib/adminApi';
 import { OWED_NOW_UNREAD, w17Reason } from '@/lib/payoutWords';
 
-interface Payment {
-  id: string;
-  amount: number;
-  currency: string | null;
-  gateway: string | null;
-  status: string;
-  business_id: string;
-  created_at: string;
-}
-
-interface PlatformFee {
-  fee_total: number;
-  waived: boolean;
-  refunded_at: string | null;
-  business_id: string;
-  created_at: string;
-  is_direct_transfer: boolean | null;
-}
-
-interface BusinessPayout {
-  business_id: string;
-  currency: string | null;
-  net_amount: number;
-  platform_fee: number;
-  gateway_fee: number;
-  status: string;
-  created_at: string;
-}
-
-interface Refund {
-  amount: number;
-  business_id: string;
-  status: string;
-  created_at: string;
-}
-
 interface Subscription {
   id: string;
   business_id: string;
@@ -59,21 +23,69 @@ interface Business {
   subscription_tier: string;
 }
 
+/** One row of /api/admin/finance (M594); `currency: null` = currency not recorded. Amounts in major units. */
+type Counted = { currency: string | null; count: number; amount: number };
+interface FinanceFigures {
+  currencies: Array<{ currency: string | null; fees: number; fees_direct: number; fees_gateway: number; gross: number; refunds: number }>;
+  payouts: Array<{ currency: string | null; paid_out: number; outstanding: number }>;
+  months: Array<{ month: string; currency: string | null; transactions: number; gross: number; refunds: number; fees: number }>;
+  payment_status: Array<Counted & { status: string }>;
+  payout_status: Array<Counted & { status: string }>;
+  gateways: Array<Counted & { gateway: string | null }>;
+  categories: Array<Counted & { category: string | null }>;
+  countries: Array<Counted & { country: string | null }>;
+}
+const FIGURE_KEYS = ['currencies', 'payouts', 'months', 'payment_status', 'payout_status', 'gateways', 'categories', 'countries'] as const;
+
+/** '' is the key for money whose currency was not recorded. */
+const curKey = (c: string | null) => c ?? '';
+const curLabel = (c: string) => c || 'currency not recorded';
+
+/** The page opens on the last 12 months (this month and the 11 before), on the viewer's clock. */
+export function defaultDateFrom(now = new Date()): string {
+  const d = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+}
+
+/** The /api/admin/finance query: local whole days [from 00:00, day after to 00:00), the viewer's zone, a country. */
+export function financeQuery(dateFrom: string, dateTo: string, country: string): string {
+  const q = new URLSearchParams();
+  if (dateFrom) q.set('from', new Date(`${dateFrom}T00:00:00`).toISOString());
+  if (dateTo) {
+    const end = new Date(`${dateTo}T00:00:00`);
+    end.setDate(end.getDate() + 1);
+    q.set('to', end.toISOString());
+  }
+  q.set('tz', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  if (country !== 'all') q.set('country', country);
+  return `/api/admin/finance?${q.toString()}`;
+}
+
+/** Sums rows into { key: { count, amounts per currency } }; amounts never added across currencies. */
+function group<T extends Counted>(rows: T[], keyOf: (r: T) => string) {
+  const out: Record<string, { count: number; amounts: Record<string, number> }> = {};
+  for (const r of rows) {
+    const k = keyOf(r);
+    const g = (out[k] ||= { count: 0, amounts: {} });
+    g.count += Number(r.count || 0);
+    g.amounts[curKey(r.currency)] = (g.amounts[curKey(r.currency)] || 0) + Number(r.amount || 0);
+  }
+  return out;
+}
+
 export default function Finance() {
   const session = useAdminSession();
   const hasAccess = session && ['admin', 'finance'].includes(session.role);
   const [loading, setLoading] = useState(true);
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [fees, setFees] = useState<PlatformFee[]>([]);
-  const [payouts, setPayouts] = useState<BusinessPayout[]>([]);
-  const [refunds, setRefunds] = useState<Refund[]>([]);
+  const [figures, setFigures] = useState<FinanceFigures | null>(null);
+  const [figuresLoading, setFiguresLoading] = useState(false);
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [queryErrors, setQueryErrors] = useState<string[]>([]);
   const [reloadCount, setReloadCount] = useState(0);
 
   // Filters
-  const [dateFrom, setDateFrom] = useState('');
+  const [dateFrom, setDateFrom] = useState(defaultDateFrom);
   const [dateTo, setDateTo] = useState('');
   const [countryFilter, setCountryFilter] = useState<string>('all');
   // N10: what Waaiio owes shops now, from the one sum, not filtered by date or country.
@@ -108,52 +120,41 @@ export default function Finance() {
     return () => { cancelled = true; };
   }, []);
 
+  // Money: one server sum (M594) for the chosen dates and country; shop and plan counts are read below.
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      setLoading(true);
-      try {
-        const results = await Promise.allSettled([
-          adminDb.from('payments').select('id, amount, currency, gateway, status, business_id, created_at'),
-          adminDb.from('platform_fees').select('fee_total, waived, refunded_at, business_id, created_at, is_direct_transfer').is('refunded_at', null),
-          // business_payouts.currency (M466); legacy rows without one fall back to the business country.
-          adminDb.from('business_payouts').select('business_id, currency, net_amount, platform_fee, gateway_fee, status, created_at'),
-          adminDb.from('refunds').select('amount, business_id, status, created_at').eq('status', 'success'),
-          adminDb.from('businesses').select('id, category, country_code, subscription_tier'),
-          adminDb.from('subscriptions').select('id, business_id, plan, amount, currency, status, created_at').eq('status', 'active'),
-        ]);
-        if (cancelled) return;
-        const names = ['payments', 'platform fees', 'payouts', 'refunds', 'businesses', 'subscriptions'];
-        const errors = results.flatMap((result, i) =>
-          result.status === 'rejected' ? [names[i] + ' (network)']
-          : result.value.error || !Array.isArray(result.value.data) ? [names[i]] : []
-        );
-        setQueryErrors(errors);
-        if (errors.length > 0) {
-          setPayments([]); setFees([]); setPayouts([]);
-          setRefunds([]); setBusinesses([]); setSubscriptions([]);
-          return;
-        }
-        const rows = results.map(result =>
-          result.status === 'fulfilled' && Array.isArray(result.value.data) ? result.value.data : []
-        );
-        setPayments(rows[0] as Payment[]);
-        setFees(rows[1] as PlatformFee[]);
-        setPayouts(rows[2] as BusinessPayout[]);
-        setRefunds(rows[3] as Refund[]);
-        setBusinesses(rows[4] as Business[]);
-        setSubscriptions(rows[5] as Subscription[]);
-      } catch {
-        if (!cancelled) setQueryErrors(['unexpected finance load failure']);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      setFiguresLoading(true);
+      const settled = await Promise.allSettled([
+        adminApiGet(financeQuery(dateFrom, dateTo, countryFilter)).then(async res => (res.ok ? res.json() : null)),
+        adminDb.from('businesses').select('id, category, country_code, subscription_tier'),
+        adminDb.from('subscriptions').select('id, business_id, plan, amount, currency, status, created_at').eq('status', 'active'),
+      ]);
+      if (cancelled) return;
+      const [money, biz, subs] = settled;
+      const errors: string[] = [];
+      const body = money.status === 'fulfilled' ? money.value : null;
+      const moneyOk = !!body && FIGURE_KEYS.every(k => Array.isArray(body[k]));
+      if (money.status === 'rejected') errors.push('finance figures (network)');
+      else if (!moneyOk) errors.push('finance figures');
+      const rows = [biz, subs].map((r, i) => {
+        const name = ['businesses', 'subscriptions'][i];
+        if (r.status === 'rejected') { errors.push(`${name} (network)`); return []; }
+        if (r.value.error || !Array.isArray(r.value.data)) { errors.push(name); return []; }
+        return r.value.data;
+      });
+      setQueryErrors(errors);
+      setFigures(errors.length === 0 ? body as FinanceFigures : null);
+      setBusinesses(errors.length === 0 ? rows[0] as Business[] : []);
+      setSubscriptions(errors.length === 0 ? rows[1] as Subscription[] : []);
+      setFiguresLoading(false);
+      setLoading(false);
     }
     if (hasAccess) void load();
     return () => { cancelled = true; };
-  }, [hasAccess, reloadCount]);
+  }, [hasAccess, reloadCount, dateFrom, dateTo, countryFilter]);
 
-  // Country map for filtering
+  // Country map for the shop counts
   const bizCountryMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const b of businesses) map.set(b.id, b.country_code || 'NG');
@@ -168,39 +169,9 @@ export default function Finance() {
 
   const countryLabels: Record<string, string> = { NG: 'Nigeria', US: 'United States', CA: 'Canada', GB: 'United Kingdom', GH: 'Ghana' };
 
-  // Date + country filtered data
-  function inRange(date: string): boolean {
-    if (dateFrom && date < dateFrom) return false;
-    if (dateTo && date > dateTo + 'T23:59:59') return false;
-    return true;
-  }
   function matchesCountry(businessId: string): boolean {
     if (countryFilter === 'all') return true;
     return bizCountryMap.get(businessId) === countryFilter;
-  }
-  const filteredPayments = useMemo(() => payments.filter(p => inRange(p.created_at) && matchesCountry(p.business_id)), [payments, dateFrom, dateTo, countryFilter, bizCountryMap]);
-  const filteredFees = useMemo(() => fees.filter(f => inRange(f.created_at) && matchesCountry(f.business_id)), [fees, dateFrom, dateTo, countryFilter, bizCountryMap]);
-  const filteredPayouts = useMemo(() => payouts.filter(p => inRange(p.created_at) && matchesCountry(p.business_id)), [payouts, dateFrom, dateTo, countryFilter, bizCountryMap]);
-  const filteredRefunds = useMemo(() => refunds.filter(r => inRange(r.created_at) && matchesCountry(r.business_id)), [refunds, dateFrom, dateTo, countryFilter, bizCountryMap]);
-
-  // Resolve business → currency (fail-open to UNKNOWN, never silently default to NGN)
-  const bizCurrencyMap = useMemo(() => {
-    const countryToCur: Record<string, string> = { US: 'USD', CA: 'CAD', GB: 'GBP', NG: 'NGN', GH: 'GHS', KE: 'KES', ZA: 'ZAR' };
-    const map = new Map<string, string>();
-    for (const b of businesses) {
-      map.set(b.id, countryToCur[b.country_code] || 'UNKNOWN');
-    }
-    return map;
-  }, [businesses]);
-
-  function getPaymentCurrency(p: Payment): string {
-    // Prefer authoritative gateway currency, then business-inferred, never silent NGN default
-    return p.currency || bizCurrencyMap.get(p.business_id) || 'UNKNOWN';
-  }
-
-  function getPayoutCurrency(p: BusinessPayout): string {
-    // The payout's own currency; only legacy rows without one use the business country.
-    return p.currency || bizCurrencyMap.get(p.business_id) || 'UNKNOWN';
   }
 
   /** Format a per-currency record as "₦5,000 · $500" */
@@ -210,141 +181,36 @@ export default function Finance() {
     return entries.map(([cur, amt]) => formatMoney(amt, cur)).join(' · ');
   }
 
-  // Compute metrics (per-currency) using filtered data
+  // Per-currency figures, as the server summed them (never added across currencies).
   const metrics = useMemo(() => {
-    const successPayments = filteredPayments.filter(p => ['success', 'refunded'].includes(p.status));
-
-    const grossVolume: Record<string, number> = {};
-    for (const p of successPayments) {
-      const cur = getPaymentCurrency(p);
-      grossVolume[cur] = (grossVolume[cur] || 0) + Number(p.amount || 0);
-    }
-
-    const totalRefunds: Record<string, number> = {};
-    for (const r of filteredRefunds) {
-      const refCur = bizCurrencyMap.get(r.business_id) || 'UNKNOWN';
-      totalRefunds[refCur] = (totalRefunds[refCur] || 0) + Number(r.amount || 0);
-    }
-
-    const platformFeesByCurrency: Record<string, number> = {};
-    const directTransferFeesByCurrency: Record<string, number> = {};
-    const gatewayFeesByCurrency: Record<string, number> = {};
-    for (const f of filteredFees.filter(f => !f.waived)) {
-      const feeCur = bizCurrencyMap.get(f.business_id) || 'UNKNOWN';
-      const amt = Number(f.fee_total || 0);
-      platformFeesByCurrency[feeCur] = (platformFeesByCurrency[feeCur] || 0) + amt;
-      if (f.is_direct_transfer) {
-        directTransferFeesByCurrency[feeCur] = (directTransferFeesByCurrency[feeCur] || 0) + amt;
-      } else {
-        gatewayFeesByCurrency[feeCur] = (gatewayFeesByCurrency[feeCur] || 0) + amt;
-      }
-    }
-
-    const paidOutByCurrency: Record<string, number> = {};
-    for (const p of filteredPayouts.filter(p => p.status === 'paid')) {
-      const cur = getPayoutCurrency(p);
-      paidOutByCurrency[cur] = (paidOutByCurrency[cur] || 0) + Number(p.net_amount || 0);
-    }
-
-    const outstandingByCurrency: Record<string, number> = {};
-    for (const p of filteredPayouts.filter(p => ['pending', 'approved', 'processing'].includes(p.status))) {
-      const cur = getPayoutCurrency(p);
-      outstandingByCurrency[cur] = (outstandingByCurrency[cur] || 0) + Number(p.net_amount || 0);
-    }
-
-    // Payment status breakdown (per-currency)
-    const paymentBuckets: Record<string, { count: number; amounts: Record<string, number> }> = {};
-    for (const p of filteredPayments) {
-      if (!paymentBuckets[p.status]) paymentBuckets[p.status] = { count: 0, amounts: {} };
-      paymentBuckets[p.status].count++;
-      const cur = getPaymentCurrency(p);
-      paymentBuckets[p.status].amounts[cur] = (paymentBuckets[p.status].amounts[cur] || 0) + Number(p.amount || 0);
-    }
-
-    // Payout status breakdown (per payout currency)
-    const payoutBuckets: Record<string, { count: number; amounts: Record<string, number> }> = {};
-    for (const p of filteredPayouts) {
-      if (!payoutBuckets[p.status]) payoutBuckets[p.status] = { count: 0, amounts: {} };
-      payoutBuckets[p.status].count++;
-      const cur = getPayoutCurrency(p);
-      payoutBuckets[p.status].amounts[cur] = (payoutBuckets[p.status].amounts[cur] || 0) + Number(p.net_amount || 0);
-    }
-
-    // Gateway breakdown (per-currency)
-    const gatewayBuckets: Record<string, { count: number; amounts: Record<string, number> }> = {};
-    for (const p of filteredPayments.filter(p => ['success', 'refunded'].includes(p.status))) {
-      const gw = p.gateway || 'unknown';
-      if (!gatewayBuckets[gw]) gatewayBuckets[gw] = { count: 0, amounts: {} };
-      gatewayBuckets[gw].count++;
-      const cur = getPaymentCurrency(p);
-      gatewayBuckets[gw].amounts[cur] = (gatewayBuckets[gw].amounts[cur] || 0) + Number(p.amount || 0);
-    }
-
+    const per = (pick: (c: FinanceFigures['currencies'][number]) => number) =>
+      Object.fromEntries((figures?.currencies ?? []).map(c => [curKey(c.currency), pick(c)]));
+    const perPayout = (pick: (c: FinanceFigures['payouts'][number]) => number) =>
+      Object.fromEntries((figures?.payouts ?? []).map(c => [curKey(c.currency), pick(c)]));
     return {
-      grossVolume,
-      totalRefunds,
-      platformFeesByCurrency,
-      directTransferFeesByCurrency,
-      gatewayFeesByCurrency,
-      paidOutByCurrency,
-      outstandingByCurrency,
-      paymentBuckets,
-      payoutBuckets,
-      gatewayBuckets,
+      grossVolume: per(c => c.gross),
+      totalRefunds: per(c => c.refunds),
+      platformFeesByCurrency: per(c => c.fees),
+      directTransferFeesByCurrency: per(c => c.fees_direct),
+      gatewayFeesByCurrency: per(c => c.fees_gateway),
+      paidOutByCurrency: perPayout(c => c.paid_out),
+      outstandingByCurrency: perPayout(c => c.outstanding),
+      paymentBuckets: group(figures?.payment_status ?? [], r => r.status),
+      payoutBuckets: group(figures?.payout_status ?? [], r => r.status),
+      gatewayBuckets: group(figures?.gateways ?? [], r => r.gateway || 'unknown'),
     };
-  }, [filteredPayments, filteredFees, filteredPayouts, filteredRefunds, bizCurrencyMap]);
+  }, [figures]);
 
-  // Monthly rollup (last 12 months, per currency)
-  const monthly = useMemo(() => {
-    const byMonthCur = new Map<string, {
-      month: string;
-      currency: string;
-      transactions: number;
-      gross: number;
-      refunded: number;
-      fees: number;
-      net: number;
-    }>();
-
-    const getMonth = (dateStr: string) => dateStr.slice(0, 7); // YYYY-MM
-    const getRow = (key: string, month: string, currency: string) =>
-      byMonthCur.get(key) || { month, currency, transactions: 0, gross: 0, refunded: 0, fees: 0, net: 0 };
-
-    for (const p of filteredPayments) {
-      if (!['success', 'refunded'].includes(p.status)) continue;
-      const month = getMonth(p.created_at);
-      const cur = getPaymentCurrency(p);
-      const key = `${month}|${cur}`;
-      const row = getRow(key, month, cur);
-      row.transactions++;
-      row.gross += Number(p.amount || 0);
-      byMonthCur.set(key, row);
-    }
-
-    for (const r of filteredRefunds) {
-      const month = getMonth(r.created_at);
-      const cur = bizCurrencyMap.get(r.business_id) || 'UNKNOWN';
-      const key = `${month}|${cur}`;
-      const row = getRow(key, month, cur);
-      row.refunded += Number(r.amount || 0);
-      byMonthCur.set(key, row);
-    }
-
-    for (const f of filteredFees) {
-      if (f.waived) continue;
-      const month = getMonth(f.created_at);
-      const cur = bizCurrencyMap.get(f.business_id) || 'UNKNOWN';
-      const key = `${month}|${cur}`;
-      const row = getRow(key, month, cur);
-      row.fees += Number(f.fee_total || 0);
-      byMonthCur.set(key, row);
-    }
-
-    return Array.from(byMonthCur.values())
-      .sort((a, b) => b.month.localeCompare(a.month) || a.currency.localeCompare(b.currency))
-      .slice(0, 24)
-      .map(row => ({ ...row, net: row.gross - row.refunded - row.fees }));
-  }, [filteredPayments, filteredFees, filteredRefunds, bizCurrencyMap]);
+  // Monthly rollup (newest 24 month and currency rows)
+  const monthly = useMemo(() => (figures?.months ?? []).slice(0, 24).map(m => ({
+    month: m.month.slice(0, 7),
+    currency: curKey(m.currency),
+    transactions: Number(m.transactions || 0),
+    gross: Number(m.gross || 0),
+    refunded: Number(m.refunds || 0),
+    fees: Number(m.fees || 0),
+    net: Number(m.gross || 0) - Number(m.refunds || 0) - Number(m.fees || 0),
+  })), [figures]);
 
   const monthlySort = useTableSort(monthly, {
     month: row => row.month,
@@ -357,26 +223,10 @@ export default function Finance() {
   });
 
   // Category payment volume breakdown (per currency, ranked by transaction count)
-  const categoryVolume = useMemo(() => {
-    const bizMap = new Map(businesses.map(b => [b.id, b]));
-    const byCat = new Map<string, { amounts: Record<string, number>; txCount: number }>();
-
-    for (const p of filteredPayments) {
-      if (!['success', 'refunded'].includes(p.status) || !p.business_id) continue;
-      const biz = bizMap.get(p.business_id);
-      const cat = biz?.category || 'other';
-      const cur = getPaymentCurrency(p);
-      if (!byCat.has(cat)) byCat.set(cat, { amounts: {}, txCount: 0 });
-      const entry = byCat.get(cat)!;
-      entry.amounts[cur] = (entry.amounts[cur] || 0) + Number(p.amount || 0);
-      entry.txCount++;
-    }
-
-    return Array.from(byCat.entries())
-      .map(([category, { amounts, txCount }]) => ({ category, amounts, txCount }))
-      .sort((a, b) => b.txCount - a.txCount)
-      .slice(0, 10);
-  }, [filteredPayments, businesses, bizCurrencyMap]);
+  const categoryVolume = useMemo(() => Object.entries(group(figures?.categories ?? [], r => r.category || 'other'))
+    .map(([category, { amounts, count }]) => ({ category, amounts, txCount: count }))
+    .sort((a, b) => b.txCount - a.txCount)
+    .slice(0, 10), [figures]);
 
   const maxCatTxCount = Math.max(...categoryVolume.map(c => c.txCount), 1);
 
@@ -444,9 +294,8 @@ export default function Finance() {
         </div>
       </div>
 
-      {/* Partial data notice */}
       <div className="mt-3 text-xs text-gray-400">
-        Filtered client-loaded rows only: not complete or reconciled. Payouts use their recorded currency; older payouts without one use the business country. CSV export is disabled pending coverage verification.
+        Every figure is in the money's own currency; 'Currency not recorded' is money with no valid currency.{figuresLoading ? ' Updating…' : ''}
       </div>
 
       {/* Metric Cards */}
@@ -456,12 +305,15 @@ export default function Finance() {
           <h3 className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">Transaction Volume by Currency</h3>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {Object.entries(metrics.grossVolume).filter(([, a]) => a > 0).map(([cur, amt]) => (
-              <MetricCard key={`vol-${cur}`} label={`Volume (${cur})`} value={formatMoney(amt, cur)} color="blue" />
+              <MetricCard key={`vol-${cur}`} label={`Volume (${curLabel(cur)})`} value={formatMoney(amt, cur)} color="blue" />
             ))}
             {Object.entries(metrics.totalRefunds).filter(([, a]) => a > 0).map(([cur, amt]) => (
-              <MetricCard key={`ref-${cur}`} label={`Refunds (${cur})`} value={formatMoney(amt, cur)} color="red" />
+              <MetricCard key={`ref-${cur}`} label={`Provider refunds (${curLabel(cur)})`} value={formatMoney(amt, cur)} color="red" />
             ))}
           </div>
+          {Object.values(metrics.totalRefunds).some(a => a > 0) && (
+            <p className="mt-2 text-xs text-gray-500">Refunds settled by the shop or by an admin are not included.</p>
+          )}
         </div>
       )}
 
@@ -476,7 +328,7 @@ export default function Finance() {
           <MetricCard label="Owed now (not filtered by date)" value={owedNowError || owedNow === null ? '—' : formatMultiCurrency(owedNow)} color="yellow"
             notes={owedNowError ? [owedNowError] : owedNowRefused} />
           <MetricCard label="Paid Out" value={formatMultiCurrency(metrics.paidOutByCurrency)} color="green" />
-          <MetricCard label="Outstanding Liability" value={formatMultiCurrency(metrics.outstandingByCurrency)} color="red" />
+          <MetricCard label="Outstanding (pending, approved or being sent)" value={formatMultiCurrency(metrics.outstandingByCurrency)} color="red" />
         </div>
       </div>
 
@@ -624,13 +476,10 @@ export default function Finance() {
                 row.count++;
                 byCountry.set(cc, row);
               }
-              for (const p of filteredPayments) {
-                if (!['success', 'refunded'].includes(p.status) || !p.business_id) continue;
-                const biz = bizMap.get(p.business_id);
-                const cc = biz?.country_code || 'Unknown';
+              for (const c of figures?.countries ?? []) {
+                const cc = c.country || 'Unknown';
                 const row = byCountry.get(cc) || { count: 0, volumeByCurrency: {}, subs: 0 };
-                const cur = getPaymentCurrency(p);
-                row.volumeByCurrency[cur] = (row.volumeByCurrency[cur] || 0) + Number(p.amount || 0);
+                row.volumeByCurrency[curKey(c.currency)] = (row.volumeByCurrency[curKey(c.currency)] || 0) + Number(c.amount || 0);
                 byCountry.set(cc, row);
               }
               for (const s of subscriptions) {
@@ -743,7 +592,8 @@ export default function Finance() {
 
       {/* Monthly Rollup Table */}
       <div className="mt-8">
-        <h3 className="text-lg font-semibold text-gray-900">Monthly Rollup (filtered client-loaded estimates; not reconciled)</h3>
+        <h3 className="text-lg font-semibold text-gray-900">Monthly Rollup</h3>
+        <p className="mt-1 text-xs text-gray-500">Each amount is counted in its own month: sales by payment date, refunds by refund date, fees by fee date.</p>
         <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200 bg-white">
           {monthly.length === 0 ? (
             <div className="py-12 text-center text-sm text-gray-500">No data yet</div>
@@ -757,14 +607,14 @@ export default function Finance() {
                   <SortableTh {...monthlySort.sortProps('gross')} className="px-4 py-3 text-right font-medium text-gray-500">Gross Volume</SortableTh>
                   <SortableTh {...monthlySort.sortProps('refunds')} className="px-4 py-3 text-right font-medium text-gray-500">Refunds</SortableTh>
                   <SortableTh {...monthlySort.sortProps('fees')} className="px-4 py-3 text-right font-medium text-gray-500">Platform Fees</SortableTh>
-                  <SortableTh {...monthlySort.sortProps('net')} className="px-4 py-3 text-right font-medium text-gray-500">Net</SortableTh>
+                  <SortableTh {...monthlySort.sortProps('net')} className="px-4 py-3 text-right font-medium text-gray-500">Gross − refunds − fees</SortableTh>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {monthlySort.sorted.map(row => (
                   <tr key={`${row.month}-${row.currency}`} className="transition hover:bg-gray-50">
                     <td className="px-4 py-3 font-medium text-gray-900">{formatMonth(row.month)}</td>
-                    <td className="px-4 py-3 text-gray-600">{row.currency}</td>
+                    <td className="px-4 py-3 text-gray-600">{row.currency || 'Currency not recorded'}</td>
                     <td className="px-4 py-3 text-right text-gray-600">{row.transactions}</td>
                     <td className="px-4 py-3 text-right text-gray-900">{formatMoney(row.gross, row.currency)}</td>
                     <td className="px-4 py-3 text-right text-red-600">{row.refunded > 0 ? formatMoney(row.refunded, row.currency) : '—'}</td>
@@ -811,6 +661,7 @@ function formatMonth(m: string) {
 }
 
 function formatMoney(amount: number, currency = 'NGN'): string {
+  if (currency === '') return `${amount.toLocaleString()} (currency not recorded)`;
   const locales: Record<string, string> = { NGN: 'en-NG', USD: 'en-US', GBP: 'en-GB', CAD: 'en-CA', GHS: 'en-GH', KES: 'en-KE', ZAR: 'en-ZA' };
   const wholeOnly = ['NGN', 'GHS', 'KES'].includes(currency);
   const hasCents = !wholeOnly && amount % 1 !== 0;
