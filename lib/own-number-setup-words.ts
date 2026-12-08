@@ -21,7 +21,7 @@ export const NUMBER_CARD = {
 export const LEAVE_WORDS = {
   button: 'Leave',
   title: 'Stop using your own number?',
-  what: (number: string) => `Your shop goes back to Waaiio’s shared WhatsApp number. Your link stays the same. Customers who message ${number} will stop getting replies. Receipts for payments already started will still be sent from it for 30 days. Card offers and open forms will end.`,
+  what: (number: string) => `Your shop goes back to Waaiio’s shared WhatsApp number. Your link stays the same. Customers who use your Waaiio link reach you as normal. Customers who message ${number} directly get one short reply with your new Waaiio link, at most once a day, for 30 days. Receipts for payments already started will still be sent from it for 30 days. Card offers and open forms will end.`,
   broadcast: (n: number) => `${n} people in your broadcast won’t be messaged.`,
   meta: (number: string) => `${number} stays on your Meta account. After 30 days you can remove Waaiio there and use the number elsewhere.`,
   confirm: 'Leave my number',
@@ -167,3 +167,9 @@ export function connectHelpLink(countryCode: string | null | undefined): string 
   const number = countryCode?.toUpperCase() === 'NG' ? '2349066270361' : '15712746425';
   return `https://wa.me/${number}?text=Hi%2C%20I%20need%20help%20connecting%20my%20WhatsApp%20number%20to%20Waaiio`;
 }
+
+/** S7c, change of number. The change screens use the approved S8 words (NumberChangeProof) and the S7b code words.
+ * The button: Owner-approved 2026-12-08 (choice B), on "Your WhatsApp number" and the connect page. */
+export const CHANGE_WORDS = {
+  button: 'Use a different number',
+} as const;

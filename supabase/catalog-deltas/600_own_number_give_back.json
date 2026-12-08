@@ -1,0 +1,109 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_key text, p_hit timestamp with time zone, p_window interval",
+    "body_sha256": "ef09c3ec05e21a36de59d427f212ea75856bfd3d1147d6c4762930f6c805e037",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "efd47fccf4eb59fb5a1fc16a9c07bb4042fb1d6f780a96bba27a515c77488a99",
+   "identity": "function:private.own_number_give_back(p_key text, p_hit timestamp with time zone, p_window interval)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_key text, p_hit timestamp with time zone, p_window interval",
+    "body_sha256": "9067cff0f910ad74ff2097b53bcd9a882885be7cc7e6f16c06b8a44b47496627",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "618cc9891c44380b95304f74fed23e3ccf6922c121e22d2cd2d02284544cb836",
+   "identity": "function:public.own_number_give_back(p_key text, p_hit timestamp with time zone, p_window interval)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_key text, p_limit integer, p_window interval",
+    "body_sha256": "d3b9bc77d160d8d62df499677d2010ba7c68044319af48367e49a9cf4bfa76e0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "timestamp with time zone",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c751e0e672a50f0f1d26285830ce9dede39703dab108f16fa7253843919908eb",
+   "identity": "function:public.own_number_take_hit(p_key text, p_limit integer, p_window interval)",
+   "operation": "add"
+  }
+ ],
+ "migration": "600_own_number_give_back.sql",
+ "migration_sha256": "6772f2994c2c59b250c82c52ccef38ac6e8d1e31ebfd2e7b95309c0837b583d9",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

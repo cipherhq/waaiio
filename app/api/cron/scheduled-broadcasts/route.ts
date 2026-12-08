@@ -184,7 +184,7 @@ export async function GET(request: NextRequest) {
       }
 
       // "sent" means at least one provider dispatch was accepted, not merely processed.
-      await supabase.from('business_broadcasts').update({
+      const closed = await supabase.from('business_broadcasts').update({
         status: sentCount > 0 ? 'sent' : 'failed',
         sent_at: sentCount > 0 ? new Date().toISOString() : null,
         sent_count: sentCount,
@@ -192,7 +192,11 @@ export async function GET(request: NextRequest) {
         error_message: sentCount > 0 ? null : eligibleCount === 0
           ? 'No eligible recipients at dispatch time'
           : 'No WhatsApp messages were accepted',
-      }).eq('id', broadcast.id).eq('status', 'sending');
+      }).eq('id', broadcast.id).eq('status', 'sending').select('id');
+      if (!closed.error && closed.data?.length === 0) {
+        // Cancelled after the last check (a leave, S7): it keeps that status; what went out is still recorded.
+        await supabase.from('business_broadcasts').update({ sent_count: sentCount, failed_count: failedCount }).eq('id', broadcast.id);
+      }
 
       totalProcessed++;
       logger.info(`[SCHEDULED BROADCAST] Processed ${broadcast.id}: ${sentCount} sent, ${failedCount} failed`);

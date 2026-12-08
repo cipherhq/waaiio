@@ -1285,7 +1285,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       meta.subscribe = () => Response.json({ success: false });
       await connect(shop);
       const out = await getStatus(shop);
-      expect(Object.keys(out.body).sort()).toEqual(['active_channel', 'available', 'candidate', 'email_step', 'refresh', 'refusal']);
+      expect(Object.keys(out.body).sort()).toEqual(['active_channel', 'available', 'candidate', 'change', 'email_step', 'refresh', 'refusal']);
       expect(Object.keys(out.body.candidate).sort()).toEqual(['attempt', 'connection_source', 'failure_message', 'id', 'own', 'phone_number_display', 'retry_at', 'status', 'updated_at']);
       expect(JSON.stringify(out.body)).not.toContain(shop.n.digits);
       expect(out.body.candidate).toMatchObject({ status: 'failed', failure_message: 'Meta couldn’t link this number to Waaiio. Please try again.' });
@@ -1416,8 +1416,117 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     });
     it('a failed step is reported once and throws nothing', async () => {
       m.service = { ...service, from: () => service.from('no_such_table') };
-      expect(await cleanUpOwnNumberAttempts()).toEqual({ expired: 0, stuck: 0, complete: false });
+      expect(await cleanUpOwnNumberAttempts()).toEqual({ expired: 0, stuck: 0, unlinked: 0, complete: false });
       expect(m.reports).toEqual([{ message: 'own number clean-up step failed', ctx: { area: 'cron', op: 'own_number_clean_up', job: 'cleanup' } }]);
+    });
+  });
+
+  describe('change to another number (S7c)', () => {
+    /** Meta shares the shop's number and a new one on the same account; Meta's answers are about the new one. */
+    function changeMeta(shop: Shop) {
+      const next: Num = { digits: newDigits(), pid: metaId(), waba: shop.n.waba };
+      stubMeta(next);
+      meta.phones = () => Response.json({ data: [
+        { id: shop.n.pid, display_phone_number: `+${shop.n.digits}`, verified_name: 'Ada Shop', quality_rating: 'UNKNOWN' },
+        { id: next.pid, display_phone_number: `+${next.digits}`, verified_name: 'Ada Shop', quality_rating: 'UNKNOWN' }] });
+      return next;
+    }
+    const startChange = (shop: Shop, connection: string, n: Num, over: Row = {}) =>
+      runCallback(shop, connection, { phone_number_id: n.pid, waba_id: n.waba, purpose: 'change', ...over });
+    it('the status offers a change to a connected shop only while the switch is on for it (B P1-1)', async () => {
+      // makeShop signs its owner in: the other shop is made first.
+      const other = await makeShop();
+      const { shop } = await connected();
+      // The real answer for a connected shop: not `available` (that is a first connect), but `refresh` and `change`.
+      expect((await getStatus(shop)).body).toMatchObject({ available: false, refresh: true, change: true });
+      await setMode('one_shop', other.id);
+      expect((await getStatus(shop)).body).toMatchObject({ refresh: true, change: false });
+      await setMode('one_shop', shop.id);
+      expect((await getStatus(shop)).body).toMatchObject({ refresh: true, change: true });
+      await setMode('off');
+      expect((await getStatus(shop)).body).toMatchObject({ refresh: true, change: false });
+      await setMode('everyone');
+      // A shop on the shared number connects (`available`); it has nothing to change.
+      expect((await getStatus(await makeShop())).body).toMatchObject({ available: true, refresh: false, change: false });
+    });
+    it('a connected shop that is paused or not active is offered no change, with the switch on (review B P3-A)', async () => {
+      const { shop } = await connected();
+      for (const [set, text] of [['messaging_suspended = true', 'Messaging is paused for your shop. Please contact Waaiio support.'], [`status = 'suspended'`, 'Your shop isn’t active yet, so a number can’t be connected.']]) {
+        await q(`UPDATE businesses SET ${set} WHERE id = $1`, [shop.id]);
+        expect((await getStatus(shop)).body).toMatchObject({ refresh: false, change: false, refusal: text });
+      }
+    });
+    it('discover lists every number but the one the shop uses; the callback sets the new one up and leaves it waiting, nothing changed for the shop', async () => {
+      const { shop, channel } = await connected();
+      const next = changeMeta(shop), bizBefore = await biz(shop);
+      const found = await runDiscover(shop, { purpose: 'change' });
+      expect(found).toEqual({ status: 200, body: { connection_id: expect.stringMatching(/^[0-9a-f]{64}$/), refresh: false, change: true,
+        wabas: [{ waba_id: shop.n.waba, waba_name: 'Ada account', phones: [{ id: next.pid, display_phone_number: `+${next.digits}`, verified_name: 'Ada Shop', quality_rating: 'UNKNOWN' }] }] } });
+      calls = [];
+      const out = await startChange(shop, found.body.connection_id, next);
+      const [row] = await attempts(shop);
+      expect(out).toEqual({ status: 200, body: { change: true, attempt_id: row.id, phone_number: `+${next.digits}` } });
+      expect(row).toMatchObject({ status: 'validating', phone_number_normalized: next.digits, phone_number_id: next.pid, waba_id: next.waba });
+      expect(row.provider_state.registered).toBe(true);
+      expect(decryptToken(row.meta_access_token)).toBe(TOKEN);
+      expect(await one('SELECT kind FROM own_number_attempts WHERE attempt_id = $1', [row.id])).toBe('change');
+      expect(calls.map(kindOf)).toEqual(['phones', 'info', 'register', 'subscribe', 'subscribed', 'phones']);
+      // Nothing changed for the shop: same pointers, same single number, no connect, no email.
+      expect(await biz(shop)).toEqual(bizBefore);
+      expect((await channels(shop)).map(c => c.id)).toEqual([channel]);
+      expect(await audits(shop, 'connect')).toBe(1);
+      expect(await audits(shop, 'change_started')).toBe(1);
+      expect(m.mail).toEqual([]);
+      expect(m.events).toEqual([]);
+    });
+    it('the switch closes between discover and the callback: refused before the sign-in is used, nothing started (review B P3-3)', async () => {
+      const { shop } = await connected();
+      const next = changeMeta(shop);
+      const found = await runDiscover(shop, { purpose: 'change' });
+      expect(found.status).toBe(200);
+      await setMode('off');
+      const stored = await sessions();
+      calls = [];
+      expect(await startChange(shop, found.body.connection_id, next)).toMatchObject({ status: 503, body: { error: UNAVAILABLE } });
+      expect(calls).toEqual([]);
+      expect(await sessions()).toBe(stored);
+      expect(await attempts(shop)).toHaveLength(0);
+    });
+    it('Meta shares only the number the shop uses: refused at discover, nothing stored', async () => {
+      const { shop } = await connected();
+      stubMeta(shop.n);
+      const stored = await sessions();
+      expect(await runDiscover(shop, { purpose: 'change' })).toMatchObject({ status: 409, body: { code: 'number_in_use' } });
+      expect(await sessions()).toBe(stored);
+    });
+    it('the callback for the number the shop uses: refused before Meta is changed', async () => {
+      const { shop } = await connected();
+      changeMeta(shop);
+      const found = await runDiscover(shop, { purpose: 'change' });
+      calls = [];
+      expect(await startChange(shop, found.body.connection_id, shop.n)).toMatchObject({ status: 409, body: { code: 'number_in_use' } });
+      expect(changedMeta()).toBe(0);
+      expect(await attempts(shop)).toEqual([]);
+    });
+    it('a shop without its own number cannot start a change', async () => {
+      const shop = await makeShop();
+      stubMeta(shop.n);
+      expect(await runDiscover(shop, { purpose: 'change' })).toMatchObject({ status: 409, body: { code: 'not_connected' } });
+      expect(await runCallback(shop, 'a'.repeat(64), { purpose: 'change' })).toMatchObject({ status: 409, body: { code: 'not_connected' } });
+      await onShared(shop);
+    });
+    it('the switch off: no change starts', async () => {
+      const { shop } = await connected();
+      changeMeta(shop);
+      await setMode('off');
+      expect((await runDiscover(shop, { purpose: 'change' })).status).toBe(503);
+      expect(changedMeta()).toBe(0);
+    });
+    it('another purpose: refused', async () => {
+      const { shop } = await connected();
+      stubMeta(shop.n);
+      expect((await runDiscover(shop, { purpose: 'leave' })).status).toBe(400);
+      expect((await runCallback(shop, 'a'.repeat(64), { purpose: 'leave' })).status).toBe(400);
     });
   });
 

@@ -1,4 +1,4 @@
-import { ownChannel, ownNumberReply, ownNumberStep, ownNumberTake } from '@/lib/channels/own-number-connect';
+import { ownChannel, ownNumberOpenFor, ownNumberReply, ownNumberStep, ownNumberTake } from '@/lib/channels/own-number-connect';
 import { digitsOf, isMetaId } from '@/lib/channels/own-number-attempt';
 import { listSignupPhones } from '@/lib/whatsapp/embedded-signup-assets';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -26,7 +26,10 @@ async function facebookWordsNow() {
  * number): always, but Meta must return exactly that number, and only that number is kept. Otherwise the new
  * key is dropped and nothing is stored.
  *
- * Body: { code: string, business_id: string }
+ * Change (S7c, `purpose: 'change'`): a shop with its own number, while the switch is on for it; every number
+ * Meta returns except the one the shop uses. The database checks the change again when it starts.
+ *
+ * Body: { code: string, business_id: string, purpose?: 'change' }
  */
 export async function POST(request: NextRequest) {
   const origin = request.headers.get('origin');
@@ -44,8 +47,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const { code, business_id, access_token } = await request.json().catch(() => null) ?? {};
-    if (typeof code !== 'string' || !code || typeof business_id !== 'string' || !business_id || access_token) {
+    const { code, business_id, access_token, purpose } = await request.json().catch(() => null) ?? {};
+    const change = purpose === 'change';
+    if (typeof code !== 'string' || !code || typeof business_id !== 'string' || !business_id || access_token
+      || (purpose !== undefined && !change)) {
       return NextResponse.json({ message: 'An authorization code and business are required.' }, { status: 400 });
     }
     const { data: business, error: businessError } = await supabase.from('businesses')
@@ -56,10 +61,14 @@ export async function POST(request: NextRequest) {
     const service = createServiceClient();
     const next = await ownNumberStep(service, business_id, user.id);
     if (next.step === 'refused') return ownNumberReply(next.code);
-    const own = next.step === 'refresh' ? await ownChannel(service, business_id) : null;
-    if (next.step === 'refresh' && !own) return ownNumberReply('support_required');
+    const current = next.step === 'refresh' ? await ownChannel(service, business_id) : null;
+    if (next.step === 'refresh' && !current) return ownNumberReply('support_required');
+    if (change && !current) return ownNumberReply('not_connected');
+    if (change && !await ownNumberOpenFor(service, business_id)) return ownNumberReply('mode_off');
+    // The number kept by a refresh; a change keeps every other number instead.
+    const own = change ? null : current;
     if (!await ownNumberTake(service, `discover:${user.id}`, 5, '1 minute')
-      || !await ownNumberTake(service, `${next.step}:${business_id}`, 10, '1 day')) return ownNumberReply('too_many_tries');
+      || !await ownNumberTake(service, `${change ? 'change' : next.step}:${business_id}`, 10, '1 day')) return ownNumberReply('too_many_tries');
     assertSignupSessionConfigured();
 
     const appId = (process.env.NEXT_PUBLIC_META_APP_ID || process.env.META_APP_ID || '').trim();
@@ -160,11 +169,18 @@ export async function POST(request: NextRequest) {
       }
       wabaPhones = [{ ...account, phones: [phone] }];
     }
+    if (change && current) {
+      wabaPhones = wabaPhones.map(item => ({ ...item, phones: item.phones.filter(phone =>
+        phone.id !== current.phone_number_id && digitsOf(phone.display_phone_number) !== digitsOf(current.phone_number)) }))
+        .filter(item => item.phones.length > 0);
+      if (wabaPhones.length === 0) return ownNumberReply('number_in_use');
+    }
 
     return NextResponse.json({
       connection_id: await createSignupSession(user.id, business_id, { accessToken, tokenExpiresAt, accounts: wabaPhones }),
       wabas: wabaPhones,
       refresh: !!own,
+      ...(change ? { change: true } : {}),
     });
   } catch (error) {
     logger.error('Facebook discovery failed');
