@@ -65,20 +65,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     if (businessesError) logger.error('[sitemap] businesses query failed:', businessesError.message);
 
     eventPages = (events || []).map((e) => ({
-      url: `${BASE_URL}/e/${e.slug}`,
+      url: `${BASE_URL}/e/${encodeURIComponent(e.slug)}`,
       changeFrequency: 'daily' as const,
       priority: 0.7,
       lastModified: e.updated_at ? new Date(e.updated_at) : new Date(),
     }));
 
     businessPages = (businesses || []).map((b) => ({
-      url: `${BASE_URL}/b/${b.slug}`,
+      url: `${BASE_URL}/b/${encodeURIComponent(b.slug)}`,
       changeFrequency: 'weekly' as const,
       priority: 0.6,
       lastModified: b.updated_at ? new Date(b.updated_at) : new Date(),
     }));
-  } catch {
-    // Graceful fallback — return static pages only if DB unavailable
+  } catch (err) {
+    // Graceful fallback: the static pages still go out, but the failure is logged.
+    logger.error('[sitemap] dynamic pages failed:', err);
   }
 
   return [...staticPages, ...eventPages, ...businessPages];

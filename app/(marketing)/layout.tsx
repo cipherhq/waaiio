@@ -10,7 +10,8 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Waaiio — WhatsApp Automation for Every Business',
     description: 'Automate bookings, payments, orders, donations, and tickets on WhatsApp. Customers message, Waaiio gets it done.',
-    url: process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com',
+    // No url here: pages without their own openGraph inherit this one, and a fixed url made
+    // their share cards point at the home page. Without it, the link shared is the page's own.
     siteName: 'Waaiio',
     type: 'website',
     locale: 'en_US',
