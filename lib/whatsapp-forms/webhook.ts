@@ -9,6 +9,7 @@ import { MetaApiError } from '@/lib/channels/meta-api-error';
 import { logger } from '@/lib/logger';
 import { parseNativeFormEntry } from '@/lib/whatsapp/prefill-messages';
 import { installCustomerReplyGuard, pausedNotice, recordCustomerInbound } from '@/lib/messaging/customer-message-guard';
+import { installReplyTurn } from '@/lib/messaging/reply-turn';
 
 /** Form token from a customer's form-entry text: the friendly "Hi! I'd like to fill in … (Ref: token)"
  * link text, or the old "waaiio_form:token" links that were already shared. */
@@ -60,6 +61,7 @@ export async function handleNativeFormWebhook(input: {
       if (!await customerInboundAllowed(db, resolved.sender, phone, message)) return { retry: false };
       // The form send counts toward the customer's daily reply limit (#536).
       const replyGuard = installCustomerReplyGuard(resolved.sender, db, phone, { text: message.text?.body ?? null });
+      const replyTurn = installReplyTurn(resolved.sender, db, phone);
       resolved.sender = guardSender(resolved.sender);
       // Once sending starts, ambiguous provider results must never be replayed.
       try {
@@ -77,6 +79,7 @@ export async function handleNativeFormWebhook(input: {
           } });
       } finally {
         await replyGuard.finish(form.business_id);
+        await replyTurn.finish(form.business_id);
       }
       return { retry: false };
     }
@@ -97,6 +100,7 @@ export async function handleNativeFormWebhook(input: {
     // receipt counts toward the daily reply limit (#536).
     if (!await customerInboundAllowed(db, captured.resolved.sender, phone, message)) return { retry: false };
     const replyGuard = installCustomerReplyGuard(captured.resolved.sender, db, phone);
+    const replyTurn = installReplyTurn(captured.resolved.sender, db, phone);
     const sender = guardSender(captured.resolved.sender);
     sender.bindBusiness?.(captured.businessId);
     emissionStarted = true;
@@ -110,6 +114,7 @@ export async function handleNativeFormWebhook(input: {
       await requestNativeWhatsAppConsent(db, captured, sender);
     } finally {
       await replyGuard.finish(captured.businessId);
+      await replyTurn.finish(captured.businessId);
     }
     return { retry: false };
   } catch (error) {

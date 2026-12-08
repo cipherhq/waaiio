@@ -597,7 +597,8 @@ describe('refund-request: real two-turn 7a→7b proof (Finding 3)', () => {
     // session2.version updated to 7 (from 7b CAS return)
     expect(session2.version).toBe(7);
     // Reason prompt was sent
-    expect(sendText2).toHaveBeenCalledWith('+2341234567890', expect.stringContaining('reason'));
+    // M598: the refund reply carries the refund purpose (never counted).
+    expect(sendText2).toHaveBeenCalledWith('+2341234567890', expect.stringContaining('reason'), { billingPurpose: 'refund' });
   });
 
   it('stale Turn 2: winner CAS advances shared row, stale CAS conflicts, zero sends, row unchanged', async () => {

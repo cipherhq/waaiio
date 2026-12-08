@@ -61,6 +61,7 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, g
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn() } }));
 
 import { POST } from '@/app/api/bookings/request-balance/route';
+import { overLimitGate } from './helpers/over-limit-gate';
 
 function requestBalance(table: 'bookings' | 'reservations' = 'bookings') {
   return POST(new NextRequest('http://localhost/api/bookings/request-balance', {
@@ -119,6 +120,15 @@ describe('booking request-balance route', () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Internal server error' });
     expect(mocks.emit).not.toHaveBeenCalled();
+  });
+
+  it('M598 T-H8: a shop at 0 credit, over its reply limit, still sends the balance request (bill_sent)', async () => {
+    const gated = overLimitGate({ sendText: mocks.sendText.getMockImplementation()! }, { paymentStepLeft: 0 });
+    mocks.sendText.mockImplementation((message: never) => gated.sendText(message));
+    const response = await requestBalance();
+    expect(response.status).toBe(200);
+    expect(mocks.emit).toHaveBeenCalledTimes(1);
+    expect(gated.gateLog).toEqual([{ method: 'sendText', purpose: 'bill_sent', allowed: true }]);
   });
 
   it('rejects a non-owner before creating a checkout or sending', async () => {
