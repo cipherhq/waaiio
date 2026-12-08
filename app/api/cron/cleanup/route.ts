@@ -4,6 +4,7 @@ import { verifyCronAuth } from '@/lib/cron-auth';
 import { syncAllNoticeAddresses } from '@/lib/channels/own-number-notice';
 import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
 import { retryOwnerNotices } from '@/lib/channels/own-number-notify';
+import { eraseLeftNumberKeys } from '@/lib/channels/own-number-erase';
 import { reportFailure } from '@/lib/observability/report-failure';
 
 export const runtime = 'nodejs';
@@ -15,12 +16,13 @@ export async function GET(request: NextRequest) {
   if (authError) return authError;
 
   // Own number (M565): compare every confirmed notice email with the account email, erase the keys of ended
-  // attempts and old PINs, and settle owner emails. Beside the older steps, so an error there skips nothing here.
-  const ownNumber = Promise.all([syncAllNoticeAddresses(), cleanUpOwnNumberAttempts(), retryOwnerNotices()]);
+  // attempts and old PINs, and settle owner emails. M596: erase the keys of left numbers whose 30 days ended and
+  // old limit counters. Beside the older steps, so an error there skips nothing here.
+  const ownNumber = Promise.all([syncAllNoticeAddresses(), cleanUpOwnNumberAttempts(), retryOwnerNotices(), eraseLeftNumberKeys()]);
   const records = await cleanUpRecords().finally(() => ownNumber);
-  const [noticeAddresses, ownNumberAttempts, ownNumberNotices] = await ownNumber;
+  const [noticeAddresses, ownNumberAttempts, ownNumberNotices, leftNumberKeys] = await ownNumber;
 
-  return NextResponse.json({ ok: true, noticeAddresses, ownNumberAttempts, ownNumberNotices, ...records });
+  return NextResponse.json({ ok: true, noticeAddresses, ownNumberAttempts, ownNumberNotices, leftNumberKeys, ...records });
 }
 
 async function cleanUpRecords() {

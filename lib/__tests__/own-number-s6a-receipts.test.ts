@@ -23,7 +23,7 @@ const { events, effects, rpcNames, rpcCalls, resolverCalls, state, tell } = vi.h
   rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
   resolverCalls: [] as unknown[][],
   state: { confirmationOrigin: 'whatsapp', window: 'none' as string, resolved: 'pass' as 'pass' | 'none', deliveries: ['accepted'] as string[],
-    sendError: null as null | { status: number; code?: number } },
+    sendError: null as null | { status: number; code?: number; gate?: true } },
   tell: { result: 'told' as 'told' | 'retry' | 'gave_up', calls: [] as unknown[] },
 }));
 
@@ -58,6 +58,10 @@ vi.mock('@/lib/payments/transaction-followup', () => ({
 let wamidSeq = 0;
 const customerSender = {
   sendText: vi.fn(async (m: { text: string }) => {
+    if (state.sendError?.gate) {
+      const { GateBlockError } = await import('@/lib/channels/attempt-recording');
+      throw new GateBlockError('Own number receipt window is not usable now — zero Meta emission');
+    }
     if (state.sendError) {
       const { MetaApiError } = await import('@/lib/channels/meta-api-error');
       throw new MetaApiError('Meta said no', state.sendError.status, state.sendError.code);
@@ -121,10 +125,13 @@ function fakeDb(gateway: string, origin: string, amount = 5000) {
         return op === 'select' ? { file_path: `receipts/${BUSINESS_ID}/pay-s6a.pdf`, generation_state: 'completed' } : null;
       case 'payment_loyalty_applications': return { points_awarded: 10 };
       case 'loyalty_points': return { points_balance: 10 };
-      // 'refused': failed and marked refused for good on the left number; 'failed': failed, not so marked.
-      case 'payment_confirmation_deliveries': return st.deliveries.map(d => d === 'refused'
-        ? { delivery_status: 'failed', failure_reason: 'left_number_refused: Meta said no' }
-        : { delivery_status: d, failure_reason: d === 'failed' ? 'rate limited' : null });
+      // 'refused': failed and marked refused for good on the left number; 'retry': failed and marked to try again
+      // (rate limit or pass block, S6a follow-up 1); 'failed': failed, not so marked.
+      case 'payment_confirmation_deliveries': return st.deliveries.map((d, i) => d === 'refused'
+        ? { delivery_status: 'failed', failure_reason: 'left_number_refused: Meta said no', attempt_number: i + 1 }
+        : d === 'retry'
+          ? { delivery_status: 'failed', failure_reason: 'left_number_retry: Meta said no', attempt_number: i + 1 }
+          : { delivery_status: d, failure_reason: d === 'failed' ? 'claim_expired_before_send' : null, attempt_number: i + 1 });
       default: return null;
     }
   };
@@ -299,10 +306,36 @@ describe('S6a left number that cannot carry the receipt', () => {
     ['rate-limit code 130429', { status: 400, code: 130429 }],
     ['pair rate limit 131056', { status: 400, code: 131056 }],
     ['spam rate limit 131048', { status: 400, code: 131048 }],
-  ])('%s is not a refusal (P2-3): not marked, nothing told, finalized as today', async (_name, sendError) => {
-    Object.assign(state, { sendError, deliveries: ['failed'] });
+  ])('%s is not a refusal (P2-3) and is tried again, never finalized without the receipt (follow-up 1)', async (_name, sendError) => {
+    Object.assign(state, { sendError, deliveries: ['retry'] });
+    expect(await run()).toEqual({ status: 'retryable_failed', retryable: true, reason: 'left_number_receipt_retry' });
+    expect(failReasons()).toEqual(['left_number_retry: Meta said no']);
+    expect(rpcNames).toContain('release_payment_confirmation');
+    expect(rpcNames).not.toContain('finalize_payment_confirmation');
+    expect(tell.calls).toEqual([]);
+    expect(terminations()).toEqual([]);
+  });
+
+  it('the pass check blocked the send before any Meta call: failed (not unclear), tried again (follow-up 1)', async () => {
+    Object.assign(state, { sendError: { status: 0, gate: true }, deliveries: ['retry'] });
+    expect(await run()).toEqual({ status: 'retryable_failed', retryable: true, reason: 'left_number_receipt_retry' });
+    const fail = rpcCalls.filter(c => c.name === 'fail_confirmation_send');
+    expect(fail.map(c => [c.args.p_failure_type, String(c.args.p_failure_reason).slice(0, 19)])).toEqual([['failed', 'left_number_retry: ']]);
+    expect(rpcNames).not.toContain('finalize_payment_confirmation');
+    expect(terminations()).toEqual([]);
+  });
+
+  it('rate-limited on every attempt allowed: the owner and Waaiio are told and it ends not_deliverable (follow-up 1)', async () => {
+    Object.assign(state, { sendError: { status: 429 }, deliveries: ['retry', 'retry', 'retry'] });
+    expect(await run()).toMatchObject({ status: 'not_deliverable', reason: 'left_number_receipt_not_sent' });
+    expect(tell.calls).toHaveLength(1);
+    expect(terminations()).toHaveLength(1);
+    expect(rpcNames).not.toContain('finalize_payment_confirmation');
+  });
+
+  it('a failure not marked for the left number (an expired claim): finalized as today', async () => {
+    state.deliveries = ['failed'];
     expect(await run()).toEqual({ status: 'completed' });
-    expect(failReasons()).toEqual(['Meta said no']);
     expect(tell.calls).toEqual([]);
     expect(terminations()).toEqual([]);
   });

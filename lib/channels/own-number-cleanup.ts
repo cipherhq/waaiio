@@ -1,6 +1,5 @@
 /** Own number: daily clean-up of connect attempts (plan r5, C6 and C8). Server only. Never throws.
- * Not removed here: old rows of the limits counter. The app has no DELETE right on it (M565), and its keys
- * hold no phone or email. */
+ * Old rows of the limits counter are removed by own-number-erase.ts (M596 own_number_counters_clean). */
 import { createServiceClient } from '@/lib/supabase/service';
 import { OPEN_ATTEMPT } from '@/lib/channels/own-number-attempt';
 import { within } from '@/lib/channels/own-number-notice';
