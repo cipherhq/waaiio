@@ -7,11 +7,15 @@
  * Validates:
  * 1. A failed or malformed read → degraded banner, not zeros; CSV disabled
  * 2. Money only from the route (no payments, fees, payouts or refunds reads);
- *    currencies never combined; "currency not recorded" shown as such
+ *    currencies never combined; "Currency not recorded" shown as such
  * 3. Default window (last 12 months), date and country filters drive the route;
  *    owed now is read once and never filtered
  * 4. Honest labels (reviewer P2s): Outstanding, Provider refunds, monthly
  *    gross − refunds − fees with its month rule
+ * 4b. PR-2 reviewer P2s: filters stay on the error screen, a start date after
+ *    the end date is stopped before any request, a date that cannot be read
+ *    shows the error, a newer answer wins a race, every month is shown, an
+ *    empty card shows "—", labelled inputs and an announced "Updating…"
  * 5. Transfer method dropdown excludes flutterwave_transfer
  * 6. Dashboard CategoryPaymentValue renders per-currency correctly
  * 7. Settlement-state display: approved manual_bank shows Confirm Settlement
@@ -186,11 +190,11 @@ describe('Finance SF-1: money from the one server sum (M594)', () => {
     expect(financeUrls()).toHaveLength(1);
   });
 
-  it('each figure in its own currency; "currency not recorded" shown as such; never summed', async () => {
+  it('each figure in its own currency; "Currency not recorded" shown as such; never summed', async () => {
     render(<Finance />);
     expect(await screen.findByText('Volume (NGN)')).toBeInTheDocument();
     expect(card('Volume (USD)')).toHaveTextContent('$20');
-    expect(card('Volume (currency not recorded)')).toHaveTextContent('7 (currency not recorded)');
+    expect(card('Volume (Currency not recorded)')).toHaveTextContent('7 (Currency not recorded)');
     expect(card('Platform Fees Earned')).toHaveTextContent('₦30');
     expect(card('Platform Fees Earned')).toHaveTextContent('$1');
     expect(card('Platform Fees Earned')).not.toHaveTextContent('31');
@@ -292,7 +296,105 @@ describe('Finance: honest labels (PR-1 reviewer P2s)', () => {
     expect(monthCells('Sep 2026')).toEqual(['Sep 2026', 'NGN', '1', '₦100', '—', '₦3', '₦97']);
     expect(monthCells('Oct 2026')).toEqual(['Oct 2026', 'NGN', '0', '₦0', '₦25', '₦0', '-₦25']);
     expect(monthCells('Sep 2026', 'Currency not recorded')).toEqual(['Sep 2026', 'Currency not recorded', '1',
-      '7 (currency not recorded)', '—', '0 (currency not recorded)', '7 (currency not recorded)']);
+      '7 (Currency not recorded)', '—', '0 (Currency not recorded)', '7 (Currency not recorded)']);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════
+// 4b. PR-2 reviewer P2s (#1294)
+// ═══════════════════════════════════════════════════════════
+describe('Finance: PR-2 reviewer P2s (#1294)', () => {
+  const dates = () => [screen.getByLabelText('From date'), screen.getByLabelText('To date')];
+
+  it('a start date after the end date sends no request and keeps the filters; fixing it reads again', async () => {
+    render(<Finance />);
+    await screen.findByText('Platform Fees Earned');
+    const sent = financeUrls().length;
+    const [from, to] = dates();
+    fireEvent.change(to, { target: { value: '2026-03-01' } });
+    fireEvent.change(from, { target: { value: '2026-04-01' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The start date is after the end date.');
+    expect(screen.queryByText('Platform Fees Earned')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Country')).toBeInTheDocument();
+    await new Promise(r => setTimeout(r, 20));
+    expect(financeUrls().length).toBe(sent + 1); // only the to-date change (from 12 months back to 1 Mar) was sent
+    expect(financeUrls().at(-1)!.searchParams.get('from')).toBe(new Date(`${defaultDateFrom()}T00:00:00`).toISOString());
+    fireEvent.change(from, { target: { value: '2026-02-01' } });
+    expect(await screen.findByText('Platform Fees Earned')).toBeInTheDocument();
+    expect(financeUrls().at(-1)!.searchParams.get('from')).toBe(new Date('2026-02-01T00:00:00').toISOString());
+  });
+
+  it('an error after a filter change keeps the filters on screen, and changing them recovers', async () => {
+    setSource('businesses', { data: businesses, error: null });
+    render(<Finance />);
+    await screen.findByText('Platform Fees Earned');
+    money.status = 400; money.body = { error: 'Invalid dates' };
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'US' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed sources: finance figures');
+    expect(screen.queryByText('Platform Fees Earned')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Country')).toHaveValue('US');
+    expect(dates()).toHaveLength(2);
+    money.status = 200; money.body = FIGURES;
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(await screen.findByText('Platform Fees Earned')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(financeUrls().at(-1)!.searchParams.has('country')).toBe(false);
+  });
+
+  it('a request race: an older answer that lands last never replaces the newer one', async () => {
+    setSource('businesses', { data: businesses, error: null });
+    render(<Finance />);
+    await screen.findByText('Platform Fees Earned');
+    let releaseOld!: () => void;
+    const oldAnswer = { ...FIGURES, currencies: [{ ...FIGURES.currencies[0], currency: 'GBP' }] };
+    h.fetch.mockImplementationOnce(() => new Promise(res => { releaseOld = () => res(new Response(JSON.stringify(oldAnswer), { status: 200 })); }));
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'NG' } });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Updating…'));
+    fireEvent.change(screen.getByLabelText('Country'), { target: { value: 'US' } });
+    await waitFor(() => expect(financeUrls().at(-1)!.searchParams.get('country')).toBe('US'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(''));
+    releaseOld();
+    await new Promise(r => setTimeout(r, 20));
+    expect(screen.getByText('Volume (NGN)')).toBeInTheDocument();
+    expect(screen.queryByText('Volume (GBP)')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('');
+  });
+
+  it('a date the browser accepts but cannot read shows the error, not "Updating…" forever', async () => {
+    render(<Finance />);
+    await screen.findByText('Platform Fees Earned');
+    fireEvent.change(dates()[1], { target: { value: '275760-09-14' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed sources: finance figures');
+    expect(screen.getByRole('status')).toHaveTextContent('');
+    expect(() => financeQuery('', '275760-09-14', 'all')).toThrow();
+  });
+
+  it('every month of the chosen window is shown (no 24-row cap)', async () => {
+    const months = Array.from({ length: 36 }, (_, i) => ({
+      month: `${2026 - Math.floor(i / 12)}-${String(12 - (i % 12)).padStart(2, '0')}-01`,
+      currency: i % 2 ? 'USD' : 'NGN', transactions: 1, gross: 10, refunds: 0, fees: 1 }));
+    money.body = { ...FIGURES, months };
+    render(<Finance />);
+    await screen.findByText('Monthly Rollup');
+    expect(screen.getByText('Monthly Rollup').closest('div')!.querySelectorAll('tbody tr')).toHaveLength(36);
+  });
+
+  it('an empty money card shows "—", never "₦0"', async () => {
+    money.body = { ...FIGURES, payouts: [], currencies: FIGURES.currencies.map(c => ({ ...c, fees: 0, fees_direct: 0, fees_gateway: 0 })) };
+    render(<Finance />);
+    await screen.findByText('Platform Fees Earned');
+    for (const label of ['Platform Fees Earned', 'Gateway Revenue', 'Paid Out', 'Outstanding (pending, approved or being sent)']) {
+      expect(card(label)).toHaveTextContent('—');
+      expect(card(label)).not.toHaveTextContent('₦0');
+    }
+  });
+
+  it('the country and date inputs are labelled; "Updating…" is a live status', async () => {
+    render(<Finance />);
+    await screen.findByText('Platform Fees Earned');
+    expect(screen.getByRole('combobox', { name: 'Country' })).toBeInTheDocument();
+    expect(dates()).toHaveLength(2);
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite');
   });
 });
 
