@@ -134,6 +134,7 @@ export async function notifyCustomerOfRejectedRequest(
       footer: getPoweredByInteractiveFooter(shop.subscription_tier, shop.is_whitelabel),
       messageCategory: 'service',
       noRetry: true,
+      billingPurpose: 'refund',
     });
     // Accepted by Meta, not necessarily delivered.
     return { customer_notified: 'whatsapp' };

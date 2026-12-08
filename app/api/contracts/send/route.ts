@@ -58,6 +58,7 @@ async function sendWhatsAppMessage(
           ],
           buttonParams: templateParams.token ? [templateParams.token] : undefined,
           messageCategory: 'utility',
+          billingPurpose: 'bill_sent',
         });
         sent = result.success !== false && !!result.messageId;
         if (sent) messageId = result.messageId!;
@@ -93,6 +94,7 @@ async function sendWhatsAppMessage(
         alwaysEmail: true,
         // Plain text, not a template: WhatsApp does not charge it (#1075).
         messageCategory: 'service',
+        billingPurpose: 'bill_sent',
       });
       const whatsappAccepted = result.whatsapp === 'sent';
       const emailAccepted = result.email === 'sent';

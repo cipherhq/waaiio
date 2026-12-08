@@ -358,6 +358,7 @@ describe('customer WhatsApp (F8, F9, F13, F14)', () => {
       footer: 'Powered by Waaiio.com',
       messageCategory: 'service',
       noRetry: true,
+      billingPurpose: 'refund',
     }]);
     expect(customerMails()).toEqual([]);
     expect(noticeRow()).toMatchObject({

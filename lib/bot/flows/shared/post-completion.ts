@@ -304,6 +304,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
                 filename: `receipt-${referenceCode || paymentId.slice(0, 8)}.pdf`,
                 caption: getFlowCopy(receiptLang, 'notification.receipt_caption'),
                 messageCategory: 'service',
+                billingPurpose: 'payment_receipt',
               });
               return true;
             },
@@ -329,6 +330,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
             filename: `receipt-${referenceCode || 'payment'}.pdf`,
             caption: getFlowCopy(receiptLang, 'notification.receipt_caption'),
             messageCategory: 'service',
+            billingPurpose: 'payment_receipt',
           });
         }
       }
