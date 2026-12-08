@@ -368,6 +368,19 @@
   {
    "after": {
     "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.business_reply_usage.trial_included_count",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": "now()",
     "generated": "",
     "identity": "",
@@ -982,6 +995,17 @@
    "after": {
     "deferrable": false,
     "deferred": false,
+    "definition": "CHECK (trial_included_count >= 0)",
+    "validated": true
+   },
+   "after_sha256": "67c5a46da766df73b3e7833f024173dee95a431938cb3ce74a4e988ea81bdbe1",
+   "identity": "constraint:public.business_reply_usage.business_reply_usage_trial_included_count_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
     "definition": "CHECK (billing_purpose IS NULL OR (billing_purpose = ANY (ARRAY['payment_receipt'::text, 'paid_check'::text, 'payment_step'::text, 'refund'::text, 'security'::text, 'staff_chat'::text, 'delivery_update'::text, 'bill_sent'::text])))",
     "validated": true
    },
@@ -1127,7 +1151,7 @@
      }
     ],
     "arguments": "p_admin_id uuid, p_session_id text, p_business_id uuid, p_replies integer, p_reason text, p_step_up_id uuid",
-    "body_sha256": "6946aabff339336d6f681d90816592e2b1bf1bf534f7cd924b119f555a3ec2df",
+    "body_sha256": "5d853e4803dedc268d0476dc03d53f1e9caf7dae1b51d32ef41f97ecb84e92e8",
     "config": [
      "search_path=\"\""
     ],
@@ -1141,7 +1165,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "84610cb144251458a41b10297b0058bacd21bac85505853e93ba7a077f70b1ed",
+   "after_sha256": "2486caa5b235b813c1a2c2b00c21be5373b760aea6c16fec0b0c3c7bcd41cd20",
    "identity": "function:private.add_business_reply_topup(p_admin_id uuid, p_session_id text, p_business_id uuid, p_replies integer, p_reason text, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -1185,7 +1209,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_currency text",
-    "body_sha256": "138a24fd4202bbe58069b028b1e2107aea1189be24e8a94c12f0ee97c75da93a",
+    "body_sha256": "12ca0e2e15122a769ae9662461968c9ae52a44e37d4432932a7501c60b1e0c91",
     "config": [
      "search_path=\"\""
     ],
@@ -1199,7 +1223,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "512f06009cb185d5c3ca2669dc1545e043eb4a75c51ff99658cb9a4f9cbbfec5",
+   "after_sha256": "ef7be791744a4dc45a9ab03ba157c20cd3d8e8252b00232639f488489c8f61ad",
    "identity": "function:private.business_reply_country_price(p_business_id uuid, p_currency text)",
    "operation": "add"
   },
@@ -1220,7 +1244,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_phone text",
-    "body_sha256": "36bb7a4ed73bba6b8a6a97a802b537868359eed9d2f1789fa7e71dff16a9f705",
+    "body_sha256": "c9575f7653d47b6f04817d2d439a4f1cb02594787db54788158a6cc028daac89",
     "config": [
      "search_path=\"\""
     ],
@@ -1234,7 +1258,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "eaabf1110709cf47ab6e4a872545d8d23459daeac4a9c9fb0c5b83fca69d8685",
+   "after_sha256": "c57782c07799d9dafcb18cff3961b0ea00ca35c897e8ba887f948e5dd3574ae2",
    "identity": "function:private.claim_reply_limit_notice(p_business_id uuid, p_phone text)",
    "operation": "add"
   },
@@ -1354,7 +1378,7 @@
      }
     ],
     "arguments": "p_admin_id uuid, p_session_id text, p_override_id uuid, p_reason text, p_step_up_id uuid",
-    "body_sha256": "325e2cc41af57f76049b5618ab4fc2584d622a4adf7d03738870a1b3dd519bbf",
+    "body_sha256": "c91dbb471575451817f5a4ef1a44b6393c3b8706cba12c7aac0dafb3f93e6008",
     "config": [
      "search_path=\"\""
     ],
@@ -1368,7 +1392,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "04cb59c3045aa9a471d1d81532b756c1f06836e9f579216b2b16f7bcaa5c93a5",
+   "after_sha256": "567f470bccdc78dd5aba801c5fbcd952a9fc8ba03065bd53a5c28629d9cbe781",
    "identity": "function:private.remove_business_reply_rate(p_admin_id uuid, p_session_id text, p_override_id uuid, p_reason text, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -1383,7 +1407,7 @@
      }
     ],
     "arguments": "p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone",
-    "body_sha256": "27a9b3d78eea4831b4fdeb1b4895b7d46fb3b799c56dc1269dcc8ec41fbc830b",
+    "body_sha256": "6825c3c9be2126e97c0ef404d3f13ead5b892e821d1fdae60034a08a3a29ed3c",
     "config": [
      "search_path=\"\""
     ],
@@ -1397,7 +1421,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "7b68e349c0cc5897616207017b04e9b26792b8babb52120fc924f4c36e5e018e",
+   "after_sha256": "997c938fdac4ab642b38a8989dcfd50a39a43a44316a0ff0beafb573f84520ed",
    "identity": "function:private.reply_fair_use_authorize(p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone)",
    "operation": "add"
   },
@@ -1428,6 +1452,35 @@
    },
    "after_sha256": "bfa731717dd79fb92a84dae140b2474673080b273cda9cef4f505a10c53d0754",
    "identity": "function:private.reply_fair_use_problem(p jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "f314251eee972ba6702abe6315463188cda876208f49bec46a8ed79cdda18b4a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "fe8dd7d88bd4441582739adb7d39748305e5b3bb5f9e1d5bfd2873b7af8eddfd",
+   "identity": "function:private.reply_fair_use_release_ready()",
    "operation": "add"
   },
   {
@@ -1486,6 +1539,35 @@
    },
    "after_sha256": "50bab8d03e90a856b52c6d3b8f7fc3c2dd7a01f3312b813dca8f2df9d1300c76",
    "identity": "function:private.reply_fair_use_timestamp_ok(p jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "v jsonb",
+    "body_sha256": "ecb0cf33966ee647340873d474636475b38882e69714ee56977f9143afcada18",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "ff1493573901450e32337fc16e20509e160676d91ff8ad1d993c7afce8df020d",
+   "identity": "function:private.reply_jsonb_whole(v jsonb)",
    "operation": "add"
   },
   {
@@ -1586,7 +1668,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_period_start timestamp with time zone, p_class text, p_trial boolean",
-    "body_sha256": "0f5607f0d83d6ff3b3257d3386817f7044807662d68c3bb5d29f67ea04f82810",
+    "body_sha256": "6eacd2972bd87d51298f7f0af2bf3bf6dda11992213adbfc47bcf65dc1893f74",
     "config": [
      "search_path=\"\""
     ],
@@ -1600,7 +1682,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "eb540c9fd8812489bbdb83aeeed406660f3cc5e07684a9a15c7bb75aa35a7e7d",
+   "after_sha256": "4668e4dc5a40140b2282f1a509aa817a4117e68e0e40636f5baaa5fecaf22b68",
    "identity": "function:private.reply_usage_give_back(p_business_id uuid, p_period_start timestamp with time zone, p_class text, p_trial boolean)",
    "operation": "add"
   },
@@ -1621,7 +1703,7 @@
      }
     ],
     "arguments": "p_admin_id uuid, p_session_id text, p_business_id uuid, p_currency text, p_rate_minor integer, p_reason text, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_step_up_id uuid",
-    "body_sha256": "a7a1a3b9fc421f229bd6bb0e98ec3ecedafa389dc784d83b7bd479a11984a922",
+    "body_sha256": "da46a0546ad3869201b5967ff3bbf6cbcc3884c137f1f19086068f26b709b8d9",
     "config": [
      "search_path=\"\""
     ],
@@ -1635,7 +1717,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "85ceeaa051def5dabf85c709d12d8b142051e3d3bba477758622297f5dd20a6f",
+   "after_sha256": "7f504255ddca95d042119664e0a74fe3f247912e3043a7c09f60fe6467bceddd",
    "identity": "function:private.set_business_reply_rate(p_admin_id uuid, p_session_id text, p_business_id uuid, p_currency text, p_rate_minor integer, p_reason text, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -1650,7 +1732,7 @@
      }
     ],
     "arguments": "p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid",
-    "body_sha256": "fc0e6e0362112b235b483f8c3027cbcea77ab66e4d5cce8fa2c6582e06dc5a8a",
+    "body_sha256": "f3eff7e6cf59717b86d41d27d056d87371c0d7ea6db28504c59261c3a9ed02d3",
     "config": [
      "search_path=public, extensions, pg_temp"
     ],
@@ -1664,7 +1746,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "dc7811528b4741a4c25d1e42eaadb2acf71850db0ff17889075842653bdbb50e",
+   "after_sha256": "609649738086d2d8026b190a8d13aea3912faf4bd2e140bc7ac6d8d6493dc003",
    "identity": "function:public._save_commercial_config_impl(p_actor_id uuid, p_key text, p_value jsonb, p_description text, p_expected_version_id uuid)",
    "operation": "modify"
   },
@@ -1740,16 +1822,10 @@
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "EXECUTE"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "EXECUTE"
      }
     ],
     "arguments": "p_attempt_id uuid, p_config_id uuid, p_decision_time timestamp with time zone, p_price_class text",
-    "body_sha256": "5dd4367eb33336c2151dc24031fda30c678e09c7f888ad5516a1688f9029c6b1",
+    "body_sha256": "8a5b855f7abd095b016740a1b0870f428a368b2be4a18a82ea0916377b8aa9b2",
     "config": [
      "search_path=\"\""
     ],
@@ -1763,7 +1839,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "38ad08be89021d9180bbe4ed7aceba7e27354c167b54cd3b1d8ade47cb0b1f0c",
+   "after_sha256": "362f430a398a5d4e4ed6b2fb00878dd41dc7352b035b6e3788371eaf75a8e245",
    "identity": "function:public.authorize_message_send(p_attempt_id uuid, p_config_id uuid, p_decision_time timestamp with time zone, p_price_class text)",
    "operation": "add"
   },
@@ -2785,7 +2861,7 @@
   }
  ],
  "migration": "598_fair_use_replies.sql",
- "migration_sha256": "e11f8d0ae844b1bb1a97fae9f1781ffd62a38da8188000145faf1bb4d2a9b8fe",
+ "migration_sha256": "09c80c12dd8b111f9f42583dd11e1754930e24491de996e26d603da5842e0ef0",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
