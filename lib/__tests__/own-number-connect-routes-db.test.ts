@@ -1449,6 +1449,13 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       // A shop on the shared number connects (`available`); it has nothing to change.
       expect((await getStatus(await makeShop())).body).toMatchObject({ available: true, refresh: false, change: false });
     });
+    it('a connected shop that is paused or not active is offered no change, with the switch on (review B P3-A)', async () => {
+      const { shop } = await connected();
+      for (const [set, text] of [['messaging_suspended = true', 'Messaging is paused for your shop. Please contact Waaiio support.'], [`status = 'suspended'`, 'Your shop isn’t active yet, so a number can’t be connected.']]) {
+        await q(`UPDATE businesses SET ${set} WHERE id = $1`, [shop.id]);
+        expect((await getStatus(shop)).body).toMatchObject({ refresh: false, change: false, refusal: text });
+      }
+    });
     it('discover lists every number but the one the shop uses; the callback sets the new one up and leaves it waiting, nothing changed for the shop', async () => {
       const { shop, channel } = await connected();
       const next = changeMeta(shop), bizBefore = await biz(shop);

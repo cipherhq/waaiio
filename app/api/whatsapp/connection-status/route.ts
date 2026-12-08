@@ -78,11 +78,12 @@ export async function GET(request: NextRequest) {
   const blocked: OwnNumberCode | null = next.step === 'refused' ? next.code : null;
   if (blocked === 'failed') return unreadable();
   const available = next.step === 'first' || (blocked !== null && blocked !== 'mode_off');
-  // `available` is false for every connected shop (its step is 'refresh'), so a change has its own answer.
-  const change = next.step === 'refresh' && await ownNumberOpenFor(service, businessId);
   // A connected shop that may not reconnect is told why, whatever the switch says.
   const shopStopped = activeChannel?.connection_method === 'embedded_signup' && next.step === 'refused'
     && (next.shop === 'shop_suspended' || next.shop === 'shop_not_active') ? next.shop : null;
+  // `available` is false for every connected shop (its step is 'refresh'), so a change has its own answer.
+  // A paused or inactive shop is never offered one.
+  const change = next.step === 'refresh' && !shopStopped && await ownNumberOpenFor(service, businessId);
 
   // Mask phone for safe display
   function maskPhone(phone: string | null): string | null {
