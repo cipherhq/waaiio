@@ -37,7 +37,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const { createServiceClient } = await import('@/lib/supabase/service');
     const supabase = createServiceClient();
 
-    const [{ data: events }, { data: businesses }] = await Promise.all([
+    const [{ data: events, error: eventsError }, { data: businesses, error: businessesError }] = await Promise.all([
       supabase
         .from('events')
         .select('slug, updated_at')
@@ -46,14 +46,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         .gte('date', new Date().toISOString().split('T')[0])
         .order('updated_at', { ascending: false })
         .limit(500),
+      // Every active shop's booking page, including shops hidden from /directory (Owner 2026-12-08).
+      // Never a suspended shop: only status 'active', and not stopped by the messaging hard stop.
+      // (businesses has no is_active column; filtering on it failed the query, so no shop was listed.)
       supabase
         .from('businesses')
         .select('slug, updated_at')
-        .eq('is_active', true)
+        .eq('status', 'active')
+        .eq('messaging_suspended', false)
         .not('slug', 'is', null)
         .order('updated_at', { ascending: false })
         .limit(500),
     ]);
+
+    // A failed query used to leave its pages out with no trace. Log it; the static pages still go out.
+    if (eventsError) console.error('[sitemap] events query failed:', eventsError.message);
+    if (businessesError) console.error('[sitemap] businesses query failed:', businessesError.message);
 
     eventPages = (events || []).map((e) => ({
       url: `${BASE_URL}/e/${e.slug}`,
