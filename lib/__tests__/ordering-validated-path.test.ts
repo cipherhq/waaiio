@@ -842,10 +842,11 @@ describe('R31-7: expire-transfers cron route — no false expiry', () => {
     expect(cronSource).toContain('skipping transfer');
   });
 
-  it('non-order path preserves direct transfer update', () => {
-    // The else branch (non-order) still does direct update
+  it('non-order path expires the transfer itself (M595: one locked step that also checks the own-number hold)', () => {
+    // The else branch (non-order) expires the transfer directly, never through the order RPC
     const nonOrderSection = cronSource.slice(cronSource.indexOf('} else {'));
-    expect(nonOrderSection).toContain("update({ status: 'expired' })");
+    expect(nonOrderSection).toContain("rpc('svc_own_number_expire_transfer'");
+    expect(nonOrderSection).toContain('if (!expireResult?.expired)');
   });
 });
 
@@ -954,13 +955,14 @@ describe('R32-6: Behavioral cron false-expiry — mocked cancel_stale returns fa
     // (it's after the branch, only reached if cancelled=true fell through)
   });
 
-  it('non-order expired transfer: still uses direct update + notification', () => {
+  it('non-order expired transfer: still expires directly (M595 locked step) + notification', () => {
     const cronSource = readFileSync(join(process.cwd(), 'app/api/cron/expire-transfers/route.ts'), 'utf-8');
     const nonOrderSection = cronSource.slice(
       cronSource.indexOf('} else {', cronSource.indexOf('if (transfer.order_id)')),
       cronSource.indexOf('// Notify customer')
     );
-    expect(nonOrderSection).toContain("update({ status: 'expired' })");
+    expect(nonOrderSection).toContain("rpc('svc_own_number_expire_transfer'");
+    expect(nonOrderSection).not.toContain("rpc('cancel_stale_order_atomic'");
   });
 });
 

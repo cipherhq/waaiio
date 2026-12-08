@@ -30,6 +30,8 @@ interface PendingTransfer {
   rejected_reason: string | null;
   expires_at: string;
   created_at: string;
+  /** Own-number 7-day hold (M595): when this transfer goes away; null when not held. */
+  held_until: string | null;
 }
 
 type TabKey = 'pending' | 'confirmed' | 'rejected' | 'expired';
@@ -75,6 +77,18 @@ function maskPhone(phone: string): string {
   const last4 = cleaned.slice(-4);
   const countryAndPrefix = cleaned.slice(0, cleaned.length - 7);
   return `${countryAndPrefix} *** ${last4}`;
+}
+
+/** Exact date and time in the shop's time zone, with the zone's name (Owner Card A, 2026-12-08). */
+function formatHeldUntil(dateStr: string, timeZone: string | null | undefined): string {
+  const options: Intl.DateTimeFormatOptions = {
+    day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  };
+  try {
+    return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: timeZone || 'UTC' }).format(new Date(dateStr));
+  } catch {
+    return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(new Date(dateStr));
+  }
 }
 
 function getTimeRemaining(expiresAt: string): { text: string; urgent: boolean; expired: boolean } {
@@ -232,7 +246,7 @@ export default function PendingTransfersPage() {
     customer: (t: PendingTransfer) => t.customer_name || 'Unknown',
     amount: t => sortNumber(t.expected_amount),
     reference: t => t.reference_code,
-    timeLeft: t => sortTime(t.expires_at),
+    timeLeft: t => sortTime(t.held_until ?? t.expires_at),
     created: t => sortTime(t.created_at),
     status: t => (STATUS_STYLES[t.status] || STATUS_STYLES.pending).label,
   });
@@ -262,6 +276,13 @@ export default function PendingTransfersPage() {
         title="Pending Transfers"
         description="When customers choose to pay via direct bank transfer, their transfers appear here for you to confirm once you verify the funds in your account. Confirmed transfers will complete the booking automatically."
       />
+
+      {/* Own-number 7-day hold note (Owner-approved wording, Card A 2026-12-08) */}
+      {activeTab === 'pending' && transfers.some((t) => t.status === 'pending' && t.held_until) && (
+        <div role="note" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-800 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+          Because your WhatsApp number changed, some bank transfers are kept here for 7 days instead of expiring. Each one shows the exact date and time it will be removed. Check your bank and confirm or reject them before then. After that date they are cancelled automatically.
+        </div>
+      )}
 
       {/* Error banner */}
       {error && (
@@ -370,6 +391,7 @@ export default function PendingTransfersPage() {
                 {transferSort.sorted.map((t) => {
                   const style = STATUS_STYLES[t.status] || STATUS_STYLES.pending;
                   const remaining = getTimeRemaining(t.expires_at);
+                  const heldUntil = t.status === 'pending' && t.held_until ? formatHeldUntil(t.held_until, business.timezone) : null;
                   return (
                     <tr key={t.id} className="hover:bg-gray-50/50 dark:hover:bg-gray-700/30">
                       {/* Customer */}
@@ -424,6 +446,14 @@ export default function PendingTransfersPage() {
                       {/* Time remaining (pending tab only) */}
                       {activeTab === 'pending' && (
                         <td className="px-4 py-2.5 text-center whitespace-nowrap">
+                          {heldUntil ? (
+                            <div>
+                              <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Until {heldUntil}</span>
+                              <p className="mt-1 max-w-[16rem] whitespace-normal text-left text-xs text-amber-700 dark:text-amber-400">
+                                Unconfirmed transfer — check your bank. You can confirm or reject it until {heldUntil}.
+                              </p>
+                            </div>
+                          ) : (
                           <span
                             className={`text-xs font-medium ${
                               remaining.expired
@@ -435,6 +465,7 @@ export default function PendingTransfersPage() {
                           >
                             {remaining.text}
                           </span>
+                          )}
                         </td>
                       )}
 

@@ -55,7 +55,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch transfers' }, { status: 500 });
     }
 
-    return NextResponse.json({ transfers: transfers || [] });
+    // Own-number 7-day hold (M595): the exact time each held transfer goes away; null when not held.
+    const rows = (transfers || []) as unknown as Record<string, unknown>[];
+    let heldUntil = new Map<string, string>();
+    if (rows.some((t) => t.status === 'pending')) {
+      const { data: held, error: heldErr } = await service.rpc('svc_own_number_held_transfers', { p_business_id: businessId });
+      if (heldErr) {
+        logger.error('[PENDING_TRANSFERS] held read error:', heldErr.message);
+        return NextResponse.json({ error: 'Failed to fetch transfers' }, { status: 500 });
+      }
+      heldUntil = new Map(((held ?? []) as { transfer_id: string; held_until: string }[]).map((h) => [h.transfer_id, h.held_until]));
+    }
+
+    return NextResponse.json({ transfers: rows.map((t) => ({ ...t, held_until: heldUntil.get(t.id as string) ?? null })) });
   } catch (err) {
     logger.error('[PENDING_TRANSFERS] GET error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

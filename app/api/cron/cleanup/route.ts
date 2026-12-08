@@ -33,21 +33,41 @@ async function cleanUpRecords() {
   // First, fetch stale pending bookings (before cancelling) to restore tickets
   // #736 Finding 6: Exclude paid bookings awaiting merchant approval
   // (deposit_status='paid' means merchant verified funds but hasn't approved fulfillment yet)
-  const { data: staleBookings } = await supabase
+  const { data: candidateBookings } = await supabase
     .from('bookings')
     .select('id, event_id, quantity, flow_type')
     .eq('status', 'pending')
     .neq('deposit_status', 'paid')
     .lt('created_at', staleDate.toISOString());
 
-  // Cancel them (same filter — exclude paid-awaiting-approval)
-  const { data: expiredBookings } = await supabase
-    .from('bookings')
-    .update({ status: 'cancelled' })
-    .eq('status', 'pending')
-    .neq('deposit_status', 'paid')
-    .lt('created_at', staleDate.toISOString())
-    .select('id');
+  // Own-number 7-day hold (M595, contract #736 §5.4): a booking whose bank transfer is held stays pending,
+  // so staff can still confirm it. Skipped from both the ticket restore and the cancel. If the held list
+  // cannot be read, no booking is cancelled this run (they are picked up tomorrow).
+  let heldBookingIds = new Set<string>();
+  let heldReadFailed = false;
+  if (candidateBookings && candidateBookings.length > 0) {
+    const { data: held, error: heldErr } = await supabase.rpc('svc_own_number_held_transfers', {
+      p_booking_ids: candidateBookings.map((b) => b.id),
+    });
+    if (heldErr) heldReadFailed = true;
+    else heldBookingIds = new Set(((held ?? []) as { booking_id: string | null }[]).flatMap((h) => (h.booking_id ? [h.booking_id] : [])));
+  }
+  const staleBookings = heldReadFailed ? [] : (candidateBookings ?? []).filter((b) => !heldBookingIds.has(b.id));
+
+  // Cancel them (same filter — exclude paid-awaiting-approval), only the bookings read and checked above,
+  // so a held booking is never cancelled. In batches of 100 ids to keep each request short.
+  const expiredBookings: { id: string }[] = [];
+  for (let i = 0; i < staleBookings.length; i += 100) {
+    const { data: batch } = await supabase
+      .from('bookings')
+      .update({ status: 'cancelled' })
+      .in('id', staleBookings.slice(i, i + 100).map((b) => b.id))
+      .eq('status', 'pending')
+      .neq('deposit_status', 'paid')
+      .lt('created_at', staleDate.toISOString())
+      .select('id');
+    if (batch) expiredBookings.push(...batch);
+  }
 
   // Atomically restore tickets_sold for stale ticketing bookings
   let ticketsRestored = 0;
