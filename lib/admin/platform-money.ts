@@ -172,3 +172,48 @@ export function topShops(current: SqlMoney, limit = 5) {
   }
   return out;
 }
+
+/**
+ * The admin Finance and Accounts money (M593 `svc_admin_finance_money`; item 2
+ * SF-1/SF-2, Owner Q1 A, Q2 A, Q3 A). The same rules as M592 for fees, plans
+ * and customer payments, plus gross, refunds, provider fees, payouts and the
+ * breakdowns, every figure in its own currency (null = not recorded). Amounts
+ * come back in integer cents; counts are plain integers. Throws on any error.
+ */
+export type FinanceMoneyArgs = { from: string | null; to: string | null; tz: string; businessId?: string | null; country?: string | null };
+export type FinanceTotals = {
+  currency: string | null; fees: number; reseller_share: number; plans: number; customer_payments: number;
+  fees_direct: number; fees_gateway: number; provider_fees: number; gross: number; payments: number;
+  refunded_on_payments: number; refunds: number;
+};
+export type FinanceMoney = {
+  currencies: FinanceTotals[];
+  payouts: Array<{ currency: string | null; paid_out: number; outstanding: number }>;
+  months: Array<{ month: string; currency: string | null; transactions: number; gross: number; refunds: number; fees: number }>;
+  payment_status: Array<{ status: string; currency: string | null; count: number; amount: number }>;
+  payout_status: Array<{ status: string; currency: string | null; count: number; amount: number }>;
+  gateways: Array<{ gateway: string | null; currency: string | null; count: number; amount: number }>;
+  categories: Array<{ category: string | null; currency: string | null; count: number; amount: number }>;
+  countries: Array<{ country: string | null; currency: string | null; count: number; amount: number }>;
+};
+const FINANCE_KEYS = ['currencies', 'payouts', 'months', 'payment_status', 'payout_status', 'gateways', 'categories', 'countries'] as const;
+
+export async function readFinanceMoney(db: SupabaseClient, args: FinanceMoneyArgs): Promise<FinanceMoney> {
+  const { data, error } = await db.rpc('svc_admin_finance_money', {
+    p_from: args.from, p_to: args.to, p_tz: args.tz,
+    p_business_id: args.businessId ?? null, p_country: args.country ?? null,
+  });
+  if (error || !data || typeof data !== 'object') throw new Error('finance_money_read_failed');
+  const d = data as Record<string, unknown>;
+  if (!FINANCE_KEYS.every(k => Array.isArray(d[k]))) throw new Error('finance_money_bad_shape');
+  return d as FinanceMoney;
+}
+
+/** Cents to major units for the named money fields of each row; every other field is kept. */
+export function majorUnits<T extends Record<string, unknown>>(rows: readonly T[], fields: readonly (keyof T & string)[]): T[] {
+  return rows.map(r => {
+    const out: Record<string, unknown> = { ...r };
+    for (const f of fields) out[f] = int(r[f] ?? 0, f) / 100;
+    return out as T;
+  });
+}
