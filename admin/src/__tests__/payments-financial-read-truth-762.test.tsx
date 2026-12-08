@@ -690,3 +690,70 @@ describe('Payments headline counts successful payments only (#1108)', () => {
     expect(screen.getByText('Successful (of 5)').parentElement!).toHaveTextContent('2');
   });
 });
+
+// Item 4 (M597): refund request amounts keep pence and cents, and the page compares money
+// in whole pence or cents. 20.15 - 5.10 is 15.049999999999999 in floats, not 15.05.
+describe('refund request amounts with pence and cents (M597)', () => {
+  const left = { amount: 20.15, refund_amount: 5.10 };
+  const ITEMS = 'Choose item amounts that match the refund request before approving it.';
+  it('the float leftover these cases rely on is real', () => {
+    expect(left.amount - left.refund_amount).not.toBe(15.05);
+    expect(left.amount - left.refund_amount > 15.05).toBe(false);
+  });
+  async function authorize() {
+    await screen.findByText('Confirm operation');
+    fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }));
+    await waitFor(() => expect(calls('/payments/refund')).toHaveLength(1));
+    return JSON.parse(calls('/payments/refund')[0][1].body);
+  }
+  it('a £15.50 request is listed and confirmed as £15.50, and approved at 15.5', async () => {
+    rows('payments', [{ ...original, currency: 'GBP', amount: 15.5 }]); rows('refund_requests', [{ ...request, amount: 15.5 }]);
+    render(<Payments />); await ready();
+    expect(screen.getByText('Synthetic Customer').parentElement).toHaveTextContent('£15.50');
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' }));
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('£15.50'));
+    expect(await authorize()).toMatchObject({ amount: 15.5, refundRequestId: request.id });
+  });
+  it('taxed: a 15.05 request for the 15.05 left of 20.15 (5.10 refunded) is approved directly, with no item selection', async () => {
+    rows('payments', [{ ...original, ...left, currency: 'GBP', tax_allocation: { version: 1 } }]); rows('refund_requests', [{ ...request, amount: 15.05 }]);
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' }));
+    expect(await authorize()).toMatchObject({ amount: 15.05, refundRequestId: request.id });
+    expect(screen.queryByText(/needs item selection/)).not.toBeInTheDocument();
+  });
+  it('manual refund: the full 15.05 left of 20.15 (5.10 refunded) is accepted, not "Maximum refundable"', async () => {
+    rows('payments', [{ ...original, ...left, currency: 'GBP' }]); rows('refund_requests', []);
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByText('Synthetic Store').closest('tr')!);
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '15.05' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Refund' }));
+    expect(await authorize()).toMatchObject({ amount: 15.05 });
+    expect(screen.queryByText(/Maximum refundable/)).not.toBeInTheDocument();
+  });
+  it('manual taxed refund: selecting every item (15.05) against the 15.05 left is accepted', async () => {
+    h.taxLines.mockResolvedValue([{ id: 'item-a', label: 'Appointment', remainingMinor: 1505 }]);
+    rows('payments', [{ ...original, ...left, currency: 'GBP', tax_allocation: { version: 1 } }]); rows('refund_requests', []);
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByText('Synthetic Store').closest('tr')!);
+    await screen.findByText('Choose item amounts'); fireEvent.click(screen.getByLabelText('Choose item amounts'));
+    fireEvent.change(screen.getByLabelText('Refund for Appointment'), { target: { value: '15.05' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Refund' }));
+    expect(await authorize()).toMatchObject({ amount: 15.05, taxSelection: { mode: 'lines', lines: [{ id: 'item-a', grossAmount: 1505 }] } });
+    expect(screen.queryByText(/Maximum refundable/)).not.toBeInTheDocument();
+  });
+  it('taxed request smaller than what is left: a matching selection is approved; one 1p short is refused', async () => {
+    rows('payments', [{ ...original, ...left, currency: 'GBP', tax_allocation: { version: 1 } }]); rows('refund_requests', [{ ...request, amount: 10.05 }]);
+    render(<Payments />); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve & Refund' }));
+    await screen.findByText(/needs item selection/);
+    await screen.findByText('Choose item amounts'); fireEvent.click(screen.getByLabelText('Choose item amounts'));
+    fireEvent.change(screen.getByLabelText('Refund for Appointment'), { target: { value: '10.04' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Refund' }));
+    expect(await screen.findByText(ITEMS)).toBeInTheDocument();
+    expect(calls('/step-up/prepare')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Refund for Appointment'), { target: { value: '10.05' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Refund' }));
+    expect(await authorize()).toMatchObject({ amount: 10.05, refundRequestId: request.id });
+  });
+});

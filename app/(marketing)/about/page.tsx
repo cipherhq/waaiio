@@ -6,7 +6,8 @@ import CounterAnimation from '@/components/marketing/CounterAnimation';
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: 'About Waaiio',
+  alternates: { canonical: '/about' },
+  title: { absolute: 'About | Waaiio' },
   description:
     'waaiio — WA (WhatsApp) + AI (Artificial Intelligence) + IO (Input & Output). Learn why we built the platform and how it solves real business problems.',
 };

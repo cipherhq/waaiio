@@ -256,6 +256,13 @@ describe('shop email (F1–F4, S1, S5)', () => {
     expect(shopMails()[0].subject).toBe(`A refund request from a customer for £15 was rejected: ${WHY}.`);
   });
 
+  it('M597 (item 4): a £15.50 request is rejected, audited and emailed at £15.50', async () => {
+    seed({ currency: 'GBP', amount: 15.5 });
+    await reject();
+    expect(shopMails()[0].subject).toContain('for £15.50 was rejected');
+    expect(st.audits.find(a => a.action === 'refund_request_rejected')?.details).toMatchObject({ amount: 15.5 });
+  });
+
   it('the reason and the customer name arrive as text, never markup; the subject has no line breaks and is at most 200 characters', async () => {
     seed({ customerName: '<a href=x>Ada</a>' });
     await reject('<a href=x>click</a>\nnow');

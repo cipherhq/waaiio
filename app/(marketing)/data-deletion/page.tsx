@@ -7,7 +7,7 @@ import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
 export const metadata: Metadata = {
-  title: 'Data Deletion — Waaiio',
+  title: { absolute: 'Data Deletion | Waaiio' },
   description:
     'How to delete your Waaiio account. Self-service deletion from the dashboard, with immediate or grace-period options.',
   openGraph: {

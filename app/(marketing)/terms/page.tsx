@@ -4,7 +4,8 @@ import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 export const metadata: Metadata = {
-  title: 'Terms of Service — Waaiio',
+  alternates: { canonical: '/terms' },
+  title: { absolute: 'Terms of Service | Waaiio' },
   description:
     'Terms and conditions governing use of the Waaiio WhatsApp automation platform.',
 };

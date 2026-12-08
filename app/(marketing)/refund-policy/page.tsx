@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 
 export const metadata: Metadata = {
-  title: 'Refund Policy — Waaiio',
+  alternates: { canonical: '/refund-policy' },
+  title: { absolute: 'Refund Policy | Waaiio' },
   description:
     'Waaiio refund policy covering subscription refunds, transaction fees, gateway processing fees, and per-country refund procedures.',
 };

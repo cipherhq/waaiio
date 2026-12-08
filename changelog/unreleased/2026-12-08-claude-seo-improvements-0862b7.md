@@ -1,0 +1,12 @@
+## 2026-12-08 — SEO: per-page canonical links, "<Page> | Waaiio" titles, no Ghana in schema, no fixed capability count
+
+**What changed:**
+- **Canonical links:** the root layout (`app/layout.tsx`) no longer sets a site-wide canonical. Pages inherit it, so every page without its own canonical told search engines it was a copy of the home page. This was seen live on /features, /about, /help, /contact, /white-label and the legal pages. Each public marketing page now names itself: about, acceptable-use, aml-kyc, contact, cookies, dmca, do-not-sell, dpa, features, launch, privacy, refund-policy, terms (`app/(marketing)/<page>/page.tsx`), help (`help/layout.tsx`) and white-label (`generateMetadata`).
+- **Titles (Owner 2026-12-08):** every marketing page's browser/search title is now "<Page> | Waaiio", set with `title.absolute` so it never gains a second suffix. The home page is "Your Business, Running on WhatsApp | Waaiio"; it showed "Waaiio — Your Business, Running on WhatsApp | Waaiio" before. Pricing, directory, help, blog and blog posts follow the same pattern. Share-card (Open Graph / Twitter) titles are unchanged. The noindex Detty campaign page is unchanged.
+- **Schema (Owner 2026-12-08):** Ghana is removed from the home page Organization `areaServed` until Ghana launches, with a comment to restore it then.
+- **Capability count:** the /features description ("all 24 capabilities") and the llms.txt heading ("30 Capabilities") no longer state a number. `CAPABILITIES` has 33 entries, including add-ons and internal ones, and any fixed number goes stale.
+- New test: `lib/__tests__/seo-metadata.test.ts` loads each page's real metadata and checks the canonical, the title, the home schema countries and the absence of a count. `lib/__tests__/search-noindex-staging-admin.test.ts` no longer expects a root canonical; it checks that `metadataBase` is still set.
+
+**What it affects:** The `<title>` and `<link rel="canonical">` of the marketing pages, the home page JSON-LD, one /features meta description and one llms.txt heading. No page body text changes. Non-marketing pages (pay, tickets, dashboard and so on) now have no canonical tag, instead of one pointing at the home page.
+
+**What could break:** Nothing functional. Search results will show the new titles after Google recrawls. A new marketing page must set its own `alternates.canonical` and title, or it gets no canonical (safe) and the root template title.

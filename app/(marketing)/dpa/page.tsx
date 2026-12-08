@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 
 export const metadata: Metadata = {
-  title: 'Data Processing Agreement — Waaiio',
+  alternates: { canonical: '/dpa' },
+  title: { absolute: 'Data Processing Agreement | Waaiio' },
   description:
     'Data Processing Agreement covering how Waaiio processes personal data on behalf of business customers under GDPR, UK GDPR, and NDPR.',
 };

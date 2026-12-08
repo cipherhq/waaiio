@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import SetupWizard from './SetupWizard';
 
 export const metadata: Metadata = {
-  title: 'Partner Setup — Waaiio',
+  title: { absolute: 'Partner Setup | Waaiio' },
   description: 'Complete your Waaiio Partner Program setup and start managing client accounts.',
   robots: { index: false, follow: false },
 };

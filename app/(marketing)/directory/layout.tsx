@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Business Directory',
+  title: { absolute: 'Business Directory | Waaiio' },
   description: 'Discover businesses powered by Waaiio. Book appointments, place orders, and make payments directly on WhatsApp.',
   alternates: { canonical: '/directory' },
 };
