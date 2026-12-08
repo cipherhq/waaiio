@@ -1,0 +1,1289 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.late_payment_events.actor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.late_payment_events.at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.late_payment_events.from_state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.late_payment_events.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.late_payment_events.late_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.late_payment_events.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.late_payment_events.reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.late_payment_events.role",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.late_payment_events.to_state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.late_payments.admin_email_claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.late_payments.admin_email_sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "c58ebd77c74adb6e584f6f08638ad70529e58fb444030cee3b57ece85f4fb997",
+   "identity": "column:public.late_payments.amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
+   "identity": "column:public.late_payments.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "b9dbaba164733e5c587ae3a2623838b78fd2ec4ed3259642f713a8e650cb4b68",
+   "identity": "column:public.late_payments.close_result",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "a800f11d7bfe11855f76987a3a2fef0cb23edda75e6cf59f607338e376dfe9a9",
+   "identity": "column:public.late_payments.closed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "2345ce303b689acc1c28739a7cd91ae21adb5e86763657909ad0b5e37edc975d",
+   "identity": "column:public.late_payments.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.late_payments.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.late_payments.custody",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::jsonb",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
+   "identity": "column:public.late_payments.custody_evidence",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.late_payments.customer_notice_claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.late_payments.customer_notice_sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.late_payments.detected_via",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "a339e7ae31fc4c21800b5bb6d2d9ab4ecbfbafc70b1b51c78b3d14b4b8ccb1e4",
+   "identity": "column:public.late_payments.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.late_payments.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "f3ebda825c46143cb07f59fe365e716d42127415c2963ee07d1ac52e7a09f25d",
+   "identity": "column:public.late_payments.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
+   "identity": "column:public.late_payments.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.late_payments.provider",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "d2927712b8fb0455037599c4358bc30314625d91d6fb030c8c52493810405182",
+   "identity": "column:public.late_payments.provider_fee",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.late_payments.provider_transaction_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.late_payments.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.late_payments.refund_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.late_payments.return_path",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.late_payments.shop_notice_claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.late_payments.shop_notice_sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "'open'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "d114fead1144f0a23a2beb032235553b1a670b7824d9e7b65b1eedcd7f605fd5",
+   "identity": "column:public.late_payments.state",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "2345ce303b689acc1c28739a7cd91ae21adb5e86763657909ad0b5e37edc975d",
+   "identity": "column:public.late_payments.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "d2927712b8fb0455037599c4358bc30314625d91d6fb030c8c52493810405182",
+   "identity": "column:public.late_payments.waaiio_share_taken",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (late_payment_id) REFERENCES late_payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "8b2098dadcfa086e09997cb2d0f71101c6bbd8337c56ca26aa3fcf13a638e25f",
+   "identity": "constraint:public.late_payment_events.late_payment_events_late_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.late_payment_events.late_payment_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (role = ANY (ARRAY['system'::text, 'shop'::text, 'admin'::text]))",
+    "validated": true
+   },
+   "after_sha256": "23d8f01932ccc6c792a38c7b2eefbcba4b34634ca711e5944e28c4de88a9bedc",
+   "identity": "constraint:public.late_payment_events.late_payment_events_role_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "84150b4908c5aef530357f32ba006b25190b8d9050915153a7afb79f985e41ce",
+   "identity": "constraint:public.late_payments.late_payments_amount_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:public.late_payments.late_payments_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (close_result = ANY (ARRAY['money_returned'::text, 'no_action'::text]))",
+    "validated": true
+   },
+   "after_sha256": "fa4f585774609c90775440353801350edf3460e1513e63564271443a236753f9",
+   "identity": "constraint:public.late_payments.late_payments_close_result_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state = 'closed_by_hand'::text) = (close_result IS NOT NULL AND closed_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "d92059cd1db883759e3cc29348bc608e4a1ba318041b45bef709b14c49d64846",
+   "identity": "constraint:public.late_payments.late_payments_closed_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency ~ '^[A-Z]{3}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eb4d7ed77fab2a534130269f2f79fda4f995fa235ac506a7142e57fc48525f3c",
+   "identity": "constraint:public.late_payments.late_payments_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (custody = ANY (ARRAY['merchant_own'::text, 'merchant_split'::text, 'waaiio_held'::text, 'unknown'::text]))",
+    "validated": true
+   },
+   "after_sha256": "36c7093dde665acf4c81eb271e366219e674cd3958a7cd47a129078f5f3d7f9d",
+   "identity": "constraint:public.late_payments.late_payments_custody_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (jsonb_typeof(custody_evidence) = 'object'::text)",
+    "validated": true
+   },
+   "after_sha256": "8284e2429c57e17d172932a2f4823f0dea433f797714b497e7223f19620da081",
+   "identity": "constraint:public.late_payments.late_payments_custody_evidence_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (detected_via = ANY (ARRAY['webhook'::text, 'return_page'::text, 'ive_paid'::text, 'reconciliation'::text, 'sweep'::text, 'stage2'::text]))",
+    "validated": true
+   },
+   "after_sha256": "1dff3757651c1ca9f253646a437daf8b29ea878af119d80c4a41c5363675328f",
+   "identity": "constraint:public.late_payments.late_payments_detected_via_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind <> 'internal_review'::text OR close_result IS DISTINCT FROM 'money_returned'::text)",
+    "validated": true
+   },
+   "after_sha256": "475165ccd9b51f31dfe4e51eb6b588a69634f00cb484b8a08f143e1d7adf5cf7",
+   "identity": "constraint:public.late_payments.late_payments_internal_no_money_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['late'::text, 'payment_review'::text, 'internal_review'::text]))",
+    "validated": true
+   },
+   "after_sha256": "0d64a1396ff5e924e74805d6844bb3fb352ff99a628a6b791e962b8b202baec6",
+   "identity": "constraint:public.late_payments.late_payments_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "4e194d45fca539270d5996754173a2f7c8727761833449112f1b48f8bd489b24",
+   "identity": "constraint:public.late_payments.late_payments_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:public.late_payments.late_payments_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:public.late_payments.late_payments_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.late_payments.late_payments_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (btrim(provider) <> ''::text)",
+    "validated": true
+   },
+   "after_sha256": "cde13abd2ed97fd07f8c694b1a4be79afc48dad1c04857209d4880afa709382e",
+   "identity": "constraint:public.late_payments.late_payments_provider_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (provider_fee >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "14ab9e7d19a87743f1bf6c89f86e8d0e8f6b4ccaa72a4c382ac7cc4e7b2529ff",
+   "identity": "constraint:public.late_payments.late_payments_provider_fee_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reason = ANY (ARRAY['order_closed'::text, 'paid_by_transfer'::text, 'paid_online'::text, 'balance_closed'::text, 'held_marker_closed'::text, 'pending_order_closed'::text, 'order_moved_closed'::text, 'two_orders'::text, 'business_mismatch'::text]))",
+    "validated": true
+   },
+   "after_sha256": "ed2804f9cf903762b3e1e80fc5cf5ef3778b71c57e235fbd941e8f17ecd8e4d5",
+   "identity": "constraint:public.late_payments.late_payments_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (refund_id) REFERENCES refunds(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ec35d0d2b97a55ddf663fb517e57307f053445e96351bdb908345e53c281ce6a",
+   "identity": "constraint:public.late_payments.late_payments_refund_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((state <> ALL (ARRAY['refund_started'::text, 'refunded'::text])) OR refund_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "5a84580c7a1551e5ffcdbc7717fe5ddefc59a29409c07d2e788c8ee350c1f4f3",
+   "identity": "constraint:public.late_payments.late_payments_refund_started_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (return_path = ANY (ARRAY['refund_in_waaiio'::text, 'refund_outside'::text]))",
+    "validated": true
+   },
+   "after_sha256": "13f6a71de7e0e401733a3c0118b9fc5fb0000bbdf5cfdbef76ce3ed7d41d841f",
+   "identity": "constraint:public.late_payments.late_payments_return_path_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (state = ANY (ARRAY['open'::text, 'refund_started'::text, 'refunded'::text, 'closed_by_hand'::text]))",
+    "validated": true
+   },
+   "after_sha256": "eab9443907943de7cc09e4a9950d7fb61298c14a1089b19bf2747fe0caf1392f",
+   "identity": "constraint:public.late_payments.late_payments_state_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (waaiio_share_taken >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "b514c027fa5727c5f49f59eb1efa12be7e21165c279f7f797636ef2ebff6bce7",
+   "identity": "constraint:public.late_payments.late_payments_waaiio_share_taken_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "9725818bef5f6def7c91075fd55b2a8265373844b786369f4fddb58513121a5a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f688895c0878d6031443381c06817e8d1f21f083853a0903fd393b2a5a17b9c0",
+   "identity": "function:private.late_payment_events_append_only_576()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "19d10eaeb8af957aab611a7f5f7d4aecdd46017071a1b0dbaf3d3351f0d14fdb",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "57c20ce4b3ffa6e3dbf9d155f5f23ef5f65f7ac553d24edc52f811e3f2fd577f",
+   "identity": "function:private.late_payment_record_guard_576()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "dcb2c642fc3a18706556f7cbbf916e6562f7c28c759063c00305d0ee5a6ceae9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0cfcb266b4ca618276427c5197a5f58d4ae47bcc0f71f602bdaf3028ef337f3a",
+   "identity": "function:private.late_payment_refund_guard_576()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_gateway_status text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric, p_waaiio_share_taken numeric, p_detected_via text",
+    "body_sha256": "345d4e4dbbf3dd0fa52c549689a6daa402cf386afb6760a1c2042a0a8896c173",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b02961ff137c29b4e7d40c0f9679334d2f6a4cc297b73f8a28596c5c1a563ef8",
+   "identity": "function:private.record_order_payment_stage1(p_payment_id uuid, p_gateway_status text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric, p_waaiio_share_taken numeric, p_detected_via text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_gateway_status text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric, p_waaiio_share_taken numeric, p_detected_via text",
+    "body_sha256": "4876792ec5879ecc4f96710de9cf98d56b6dbd6ca99838712bd7d4bdb5eb7b4a",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b33feeb2a6d0e782bda0700e84f5492d0a8e1875829c6f238af1ffe2a5a7379a",
+   "identity": "function:public.svc_record_order_payment_stage1(p_payment_id uuid, p_gateway_status text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric, p_waaiio_share_taken numeric, p_detected_via text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX late_payment_events_pkey ON public.late_payment_events USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "98e485de849e0bd989e5d029209075587ba6d2c21dd55f63d4d8d77050796c09",
+   "identity": "index:public.late_payment_events.late_payment_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX late_payment_events_record_576 ON public.late_payment_events USING btree (late_payment_id, at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "2c785042a548294016bc4c92972313c2a122d4a82207ee51a746265867d272a1",
+   "identity": "index:public.late_payment_events.late_payment_events_record_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX late_payments_business_576 ON public.late_payments USING btree (business_id, created_at DESC)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "8d3a0e5881179e4862d96ddc3ebc5263e723c8f773f9c619578f3ccc326a69d8",
+   "identity": "index:public.late_payments.late_payments_business_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX late_payments_open_576 ON public.late_payments USING btree (state) WHERE (state = ANY (ARRAY['open'::text, 'refund_started'::text]))",
+    "predicate": "(state = ANY (ARRAY['open'::text, 'refund_started'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "c8170c45ecc3efac69e6a5e92cc41cc124d68473cbbc6900be45c62d1e173c2c",
+   "identity": "index:public.late_payments.late_payments_open_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX late_payments_order_576 ON public.late_payments USING btree (order_id) WHERE (order_id IS NOT NULL)",
+    "predicate": "(order_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "b0fab5cb8cd669cf303a4d296d105ee642c8a9f6fedccbbbea42b34b87256f93",
+   "identity": "index:public.late_payments.late_payments_order_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX late_payments_payment_id_key ON public.late_payments USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "812c86ffbe92cfcd96c9bb978b40cb85ef7b55c329aa92c0e1200a03c8abbf3f",
+   "identity": "index:public.late_payments.late_payments_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX late_payments_pkey ON public.late_payments USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c9ea30eec79b498e802c92dd6658075a5d6897794de27b3170c8de8d76bb42f9",
+   "identity": "index:public.late_payments.late_payments_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "((kind = ANY (ARRAY['late'::text, 'payment_review'::text])) AND (business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = ( SELECT auth.uid() AS uid)))))",
+    "with_check": null
+   },
+   "after_sha256": "919c8ffaa57689f0a18cb91f4f7fd8f42ecef3ef09de08e26f33cecbb90ee1d0",
+   "identity": "policy:public.late_payments.late_payments_owner_read_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.late_payment_events",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.late_payments",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER late_payment_events_append_only_576 BEFORE DELETE OR UPDATE ON late_payment_events FOR EACH ROW EXECUTE FUNCTION private.late_payment_events_append_only_576()",
+    "enabled": "O"
+   },
+   "after_sha256": "5c89a9443743d891ac963f715f84659fe3e57b89d41edf6cce35de2c2114a310",
+   "identity": "trigger:public.late_payment_events.late_payment_events_append_only_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER late_payment_record_guard_576 BEFORE DELETE OR UPDATE ON late_payments FOR EACH ROW EXECUTE FUNCTION private.late_payment_record_guard_576()",
+    "enabled": "O"
+   },
+   "after_sha256": "ca153c2a7be98da8ab21eef5783a4e27775a2ada0f6f956c2163af0db2f33822",
+   "identity": "trigger:public.late_payments.late_payment_record_guard_576",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER guard_late_payment_refund_576 BEFORE INSERT ON refunds FOR EACH ROW EXECUTE FUNCTION private.late_payment_refund_guard_576()",
+    "enabled": "O"
+   },
+   "after_sha256": "be6a84f9da6bdec0787285ebaf9808b4857c845bb115c0dce83c8053eb4ae83e",
+   "identity": "trigger:public.refunds.guard_late_payment_refund_576",
+   "operation": "add"
+  }
+ ],
+ "migration": "576_late_payment_records.sql",
+ "migration_sha256": "e9237ceb5b9f26d5c4344a74e9e220b5017a043e03771ba45507e9278267f39d",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
