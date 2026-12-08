@@ -46,15 +46,28 @@ export function metaRefusedForGood(err: unknown): boolean {
 
 /** Prefix of a delivery's failure_reason when Meta refused the receipt on a left number for good. */
 export const LEFT_NUMBER_REFUSED = 'left_number_refused: ';
+/**
+ * Prefix of a delivery's failure_reason when the receipt on a left number was not sent but may go later: a Meta
+ * rate limit, or the pass check blocked it before any Meta call (S6a follow-up 1).
+ */
+export const LEFT_NUMBER_RETRY = 'left_number_retry: ';
+/** Customer WhatsApp receipt attempts per payment (claim_confirmation_delivery, M342). */
+const RECEIPT_ATTEMPTS = 3;
 
 /**
- * True when every customer WhatsApp receipt attempt of this payment was refused by Meta for good on the left
- * number (none sent, none unclear, none only rate-limited). A read error answers false: finalized as today.
+ * What the receipt attempts on a left number say, when none was sent or is unclear:
+ *  'refused'   every attempt was refused by Meta for good;
+ *  'retry'     one was only rate-limited or blocked before sending, and attempts remain;
+ *  'exhausted' the same, but no attempt remains;
+ *  'other'     anything else (one sent or unclear, no attempt, a read error): finalized as today.
  */
-export async function receiptRefused(db: SupabaseClient, paymentId: string): Promise<boolean> {
-  const { data, error } = await db.from('payment_confirmation_deliveries').select('delivery_status, failure_reason').eq('payment_id', paymentId);
-  if (error || !data?.length) return false;
-  return data.every(row => row.delivery_status === 'failed' && String(row.failure_reason ?? '').startsWith(LEFT_NUMBER_REFUSED));
+export async function leftReceiptState(db: SupabaseClient, paymentId: string): Promise<'refused' | 'retry' | 'exhausted' | 'other'> {
+  const { data, error } = await db.from('payment_confirmation_deliveries').select('delivery_status, failure_reason, attempt_number').eq('payment_id', paymentId);
+  if (error || !data?.length || data.some(row => row.delivery_status !== 'failed')) return 'other';
+  const reasons = data.map(row => String(row.failure_reason ?? ''));
+  if (reasons.every(r => r.startsWith(LEFT_NUMBER_REFUSED))) return 'refused';
+  if (!reasons.some(r => r.startsWith(LEFT_NUMBER_RETRY))) return 'other';
+  return Math.max(...data.map(row => Number(row.attempt_number) || 0)) >= RECEIPT_ATTEMPTS ? 'exhausted' : 'retry';
 }
 
 const SENT = 'own_number_receipt_alert_sent';

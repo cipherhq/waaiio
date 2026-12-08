@@ -40,7 +40,8 @@ export interface ChannelForBusinessOptions {
    * r5 §6.1, opt-in only: when the row is no longer active, accept the shop's own number that it left, while
    * the database says its receipt window is open (svc_own_number_pass, M593). Only for a WhatsApp-origin
    * payment receipt (and the ticket or document that is the receipt) and a bank-transfer result or expiry
-   * notice. Never for follow-ups, alerts, opt-in, saved cards, forms or web payments.
+   * notice, and the one short answer a left number gives a customer who messages it (S7, W10/W11). Never for
+   * follow-ups, alerts, opt-in, saved cards, forms or web payments.
    */
   allowRetired?: boolean;
 }

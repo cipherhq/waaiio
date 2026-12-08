@@ -9,6 +9,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { installCustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
 import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
 import { recordNumberChangeMessage } from '@/lib/channels/number-change-proof';
+import { handleLeftNumberMessages } from '@/lib/channels/own-number-left-inbound';
 import { advanceDeliveryWait } from '@/lib/channels/delivery-wait';
 import { BotService } from '@/lib/bot/bot.service';
 import { BotIntelligenceService } from '@/lib/bot/bot-intelligence';
@@ -563,9 +564,12 @@ export async function POST(request: NextRequest) {
         if (!resolved) {
           log.debug('[META-WEBHOOK] No channel found for phone_number_id:', phoneNumberId);
           // A number that only waits to be changed to (r5 6.3): its time is noted, nothing else happens.
-          await recordNumberChangeMessage(supabase, {
+          const proof = await recordNumberChangeMessage(supabase, {
             wabaId: entry.id, phoneNumberId, displayPhone: value.metadata?.display_phone_number, messages,
           });
+          // A number its shop left (S7): STOP and START are recorded; while its window is open, one short answer.
+          // Not for a message just taken as a change's proof: nothing else happens with that one.
+          if (!proof) await handleLeftNumberMessages(supabase, resolver, phoneNumberId, messages);
           continue;
         }
 

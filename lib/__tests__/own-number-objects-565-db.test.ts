@@ -29,7 +29,8 @@ const ROLLBACK = rollbackFile('565-own-number-objects-rollback.sql');
 /** Later migrations that use these objects are rolled back first. */
 // Newest first: M595's transfer-hold functions read own_number_audit and own_number_retirements; M593's
 // private.own_number_pass and M583's private.own_number_in_use read own_number_retirements.
-const LATER_ROLLBACKS = rollbackFile('595-own-number-transfer-hold-rollback.sql')
+const LATER_ROLLBACKS = rollbackFile('596-own-number-leave-change-rollback.sql')
+  + rollbackFile('595-own-number-transfer-hold-rollback.sql')
   + rollbackFile('593-own-number-receipt-pass-rollback.sql')
   + rollbackFile('583-own-number-conversation-count-rollback.sql')
   + rollbackFile('568-own-number-step-up-rollback.sql');

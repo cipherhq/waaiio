@@ -34,13 +34,15 @@ export async function GET(request: NextRequest) {
 
   for (const broadcast of due) {
     // Mark as sending (prevents duplicate processing)
-    const { error: lockErr } = await supabase
+    const { data: locked, error: lockErr } = await supabase
       .from('business_broadcasts')
       .update({ status: 'sending' })
       .eq('id', broadcast.id)
-      .eq('status', 'scheduled');
+      .eq('status', 'scheduled')
+      .select('id');
 
-    if (lockErr) continue; // Another instance grabbed it
+    // Another instance grabbed it, or it was cancelled meanwhile (a shop leaving its own number, M596).
+    if (lockErr || !locked?.length) continue;
 
     try {
       // Fetch business for sender resolution
@@ -91,7 +93,16 @@ export async function GET(request: NextRequest) {
       const wrapper = broadcast.template_name ? TEMPLATE_WRAPPERS[broadcast.template_name] : null;
       const formattedText = wrapper ? wrapper(business.name, broadcast.message) : broadcast.message;
 
+      // A shop that leaves its own number cancels its sending broadcasts (M596); stop before the next 25
+      // recipients rather than go on sending from the number it left. An unreadable status also stops it.
+      let stopped = false;
+      let processed = 0;
       for (const phone of broadcast.phones) {
+        if (processed % 25 === 0) {
+          const { data: now, error: nowErr } = await supabase.from('business_broadcasts').select('status').eq('id', broadcast.id).maybeSingle();
+          if (nowErr || now?.status !== 'sending') { stopped = true; break; }
+        }
+        processed++;
         try {
           if (!await hasRecipientPermission(supabase, broadcast.business_id, phone, 'marketing')) continue;
           eligibleCount++;
@@ -162,8 +173,15 @@ export async function GET(request: NextRequest) {
       // Increment usage
       await supabase.rpc('increment_broadcast_usage', {
         p_business_id: broadcast.business_id,
-        p_recipient_count: broadcast.phones.length,
+        p_recipient_count: stopped ? processed : broadcast.phones.length,
       });
+
+      if (stopped) {
+        // It keeps the status and reason it was stopped with; only what went out is recorded.
+        await supabase.from('business_broadcasts').update({ sent_count: sentCount, failed_count: failedCount }).eq('id', broadcast.id);
+        logger.info(`[SCHEDULED BROADCAST] Stopped ${broadcast.id} after ${processed} recipients: ${sentCount} sent, ${failedCount} failed`);
+        continue;
+      }
 
       // "sent" means at least one provider dispatch was accepted, not merely processed.
       await supabase.from('business_broadcasts').update({
@@ -174,7 +192,7 @@ export async function GET(request: NextRequest) {
         error_message: sentCount > 0 ? null : eligibleCount === 0
           ? 'No eligible recipients at dispatch time'
           : 'No WhatsApp messages were accepted',
-      }).eq('id', broadcast.id);
+      }).eq('id', broadcast.id).eq('status', 'sending');
 
       totalProcessed++;
       logger.info(`[SCHEDULED BROADCAST] Processed ${broadcast.id}: ${sentCount} sent, ${failedCount} failed`);
@@ -184,7 +202,7 @@ export async function GET(request: NextRequest) {
       await supabase.from('business_broadcasts').update({
         status: 'failed',
         error_message: (err as Error).message,
-      }).eq('id', broadcast.id);
+      }).eq('id', broadcast.id).eq('status', 'sending');
     }
   }
 
