@@ -492,7 +492,7 @@ describe('P0: Real PostgreSQL authorization tests', () => {
     }
   });
 
-  // ─── M576: late payment records (full schema only) ───
+  // ─── M601: late payment records (full schema only) ───
 
   it('25. late_payments, late_payment_events: no client write; RLS on; only the shop read policy', () => {
     if (!isFullSchema) return;
@@ -505,7 +505,7 @@ describe('P0: Real PostgreSQL authorization tests', () => {
     }
     expect(runSQL(`SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), ' ' ORDER BY policyname)
       FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('late_payments', 'late_payment_events');`).stdout)
-      .toBe('late_payments_owner_read_576:SELECT:authenticated');
+      .toBe('late_payments_owner_read_601:SELECT:authenticated');
     for (const col of ['custody', 'custody_evidence']) {
       expect(runSQL(`SELECT has_column_privilege('authenticated', 'public.late_payments', '${col}', 'SELECT');`).stdout, col).toBe('f');
     }

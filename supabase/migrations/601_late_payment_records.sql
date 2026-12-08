@@ -1,9 +1,11 @@
--- M576: late payment records (late payment part 1, database only, not used yet).
+-- M601: late payment records (late payment part 1, database only, not used yet).
 --
 -- Requirements: late payment requirements r6.1 (approved 2026-12-03), part L1:
 -- S1 (the Stage 1 function), S3, S6, S6a, S7, S15b, R7. CTO-16 (coordinator
 -- 2026-12-03): the late tables are written only by private SECURITY DEFINER
 -- functions behind public.svc_* invoker wrappers; service_role may only read.
+-- Numbered 601, not the first reserved 576 (coordinator 2026-12-08, Owner #813
+-- precedent): the release lock already observes migrations through about M592.
 --
 -- 1. public.late_payments: one record per payment that the payment company says
 --    was paid but whose order cannot use it (late), or that needs a person to
@@ -20,7 +22,7 @@
 --    the record. Nothing calls it yet (late payment part 2 wires it).
 -- 4. Refund guard: a BEFORE INSERT trigger on public.refunds refuses a refund
 --    row for a payment with an unresolved late or payment_review record, or
---    one closed as money_returned (SQLSTATE WA576, never 23505). It is named to
+--    one closed as money_returned (SQLSTATE WA601, never 23505). It is named to
 --    fire before guard_merchant_tax_refund_980. While no record exists (all of
 --    part 1) it never refuses; it adds a payment row lock to every refund
 --    insert.
@@ -61,13 +63,13 @@ CREATE TABLE IF NOT EXISTS public.late_payments (
   admin_email_sent_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT late_payments_closed_576 CHECK ((state = 'closed_by_hand') = (close_result IS NOT NULL AND closed_at IS NOT NULL)),
-  CONSTRAINT late_payments_refund_started_576 CHECK (state NOT IN ('refund_started', 'refunded') OR refund_id IS NOT NULL),
-  CONSTRAINT late_payments_internal_no_money_576 CHECK (kind <> 'internal_review' OR close_result IS DISTINCT FROM 'money_returned')
+  CONSTRAINT late_payments_closed_601 CHECK ((state = 'closed_by_hand') = (close_result IS NOT NULL AND closed_at IS NOT NULL)),
+  CONSTRAINT late_payments_refund_started_601 CHECK (state NOT IN ('refund_started', 'refunded') OR refund_id IS NOT NULL),
+  CONSTRAINT late_payments_internal_no_money_601 CHECK (kind <> 'internal_review' OR close_result IS DISTINCT FROM 'money_returned')
 );
-CREATE INDEX IF NOT EXISTS late_payments_business_576 ON public.late_payments (business_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS late_payments_order_576 ON public.late_payments (order_id) WHERE order_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS late_payments_open_576 ON public.late_payments (state) WHERE state IN ('open', 'refund_started');
+CREATE INDEX IF NOT EXISTS late_payments_business_601 ON public.late_payments (business_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS late_payments_order_601 ON public.late_payments (order_id) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS late_payments_open_601 ON public.late_payments (state) WHERE state IN ('open', 'refund_started');
 
 CREATE TABLE IF NOT EXISTS public.late_payment_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -80,7 +82,7 @@ CREATE TABLE IF NOT EXISTS public.late_payment_events (
   reference text,
   reason text
 );
-CREATE INDEX IF NOT EXISTS late_payment_events_record_576 ON public.late_payment_events (late_payment_id, at);
+CREATE INDEX IF NOT EXISTS late_payment_events_record_601 ON public.late_payment_events (late_payment_id, at);
 
 -- ── 2. Access (S6, CTO-16) ──
 ALTER TABLE public.late_payments ENABLE ROW LEVEL SECURITY;
@@ -91,20 +93,20 @@ GRANT SELECT ON TABLE public.late_payments, public.late_payment_events TO servic
 -- (its label is rendered by a server route, F24).
 GRANT SELECT (id, payment_id, business_id, order_id, kind, reason, provider, amount, currency, state,
   close_result, closed_at, created_at, updated_at) ON TABLE public.late_payments TO authenticated;
-DROP POLICY IF EXISTS late_payments_owner_read_576 ON public.late_payments;
-CREATE POLICY late_payments_owner_read_576 ON public.late_payments
+DROP POLICY IF EXISTS late_payments_owner_read_601 ON public.late_payments;
+CREATE POLICY late_payments_owner_read_601 ON public.late_payments
   FOR SELECT TO authenticated
   USING (kind IN ('late', 'payment_review')
          AND business_id IN (SELECT b.id FROM public.businesses b WHERE b.owner_id = (SELECT auth.uid())));
 
 -- ── 3. Record guard (S3, S6a) ──
-CREATE OR REPLACE FUNCTION private.late_payment_record_guard_576()
+CREATE OR REPLACE FUNCTION private.late_payment_record_guard_601()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO ''
 AS $function$
--- M576: identity and money columns never change; only the S6a moves are allowed.
+-- M601: identity and money columns never change; only the S6a moves are allowed.
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'late_payment_record_immutable: delete' USING ERRCODE = '42501';
@@ -161,24 +163,24 @@ BEGIN
 END
 $function$;
 
-CREATE OR REPLACE FUNCTION private.late_payment_events_append_only_576()
+CREATE OR REPLACE FUNCTION private.late_payment_events_append_only_601()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO ''
 AS $function$
--- M576: the history is append-only.
+-- M601: the history is append-only.
 BEGIN
   RAISE EXCEPTION 'late_payment_events_append_only' USING ERRCODE = '42501';
 END
 $function$;
 
-DROP TRIGGER IF EXISTS late_payment_record_guard_576 ON public.late_payments;
-CREATE TRIGGER late_payment_record_guard_576 BEFORE UPDATE OR DELETE ON public.late_payments
-  FOR EACH ROW EXECUTE FUNCTION private.late_payment_record_guard_576();
-DROP TRIGGER IF EXISTS late_payment_events_append_only_576 ON public.late_payment_events;
-CREATE TRIGGER late_payment_events_append_only_576 BEFORE UPDATE OR DELETE ON public.late_payment_events
-  FOR EACH ROW EXECUTE FUNCTION private.late_payment_events_append_only_576();
+DROP TRIGGER IF EXISTS late_payment_record_guard_601 ON public.late_payments;
+CREATE TRIGGER late_payment_record_guard_601 BEFORE UPDATE OR DELETE ON public.late_payments
+  FOR EACH ROW EXECUTE FUNCTION private.late_payment_record_guard_601();
+DROP TRIGGER IF EXISTS late_payment_events_append_only_601 ON public.late_payment_events;
+CREATE TRIGGER late_payment_events_append_only_601 BEFORE UPDATE OR DELETE ON public.late_payment_events
+  FOR EACH ROW EXECUTE FUNCTION private.late_payment_events_append_only_601();
 
 -- ── 4. Stage 1 for order payments (S1, §6.1) ──
 CREATE OR REPLACE FUNCTION private.record_order_payment_stage1(
@@ -189,7 +191,7 @@ CREATE OR REPLACE FUNCTION private.record_order_payment_stage1(
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
--- M576: lock the order, then the payment; apply the §6.1 table (first match wins);
+-- M601: lock the order, then the payment; apply the §6.1 table (first match wins);
 -- then either mark the payment paid exactly as today's Stage 1 statement does, or
 -- close it and write the record and its first event, in one transaction.
 -- A deadlock or serialization error ends the call; the caller (part 2) retries.
@@ -328,13 +330,13 @@ AS $function$ SELECT private.record_order_payment_stage1(p_payment_id, p_gateway
   p_provider_transaction_id, p_provider_fee, p_waaiio_share_taken, p_detected_via) $function$;
 
 -- ── 5. Refund guard (S15b, R7) ──
-CREATE OR REPLACE FUNCTION private.late_payment_refund_guard_576()
+CREATE OR REPLACE FUNCTION private.late_payment_refund_guard_601()
  RETURNS trigger
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO ''
 AS $function$
--- M576: no refund row for a payment with an unresolved late or payment_review record,
+-- M601: no refund row for a payment with an unresolved late or payment_review record,
 -- or one closed as money_returned. Takes the payment row lock first.
 BEGIN
   IF NEW.payment_id IS NULL THEN RETURN NEW; END IF;
@@ -343,86 +345,86 @@ BEGIN
               WHERE r.payment_id = NEW.payment_id
                 AND ((r.kind IN ('late', 'payment_review') AND r.state IN ('open', 'refund_started'))
                      OR r.close_result = 'money_returned')) THEN
-    RAISE EXCEPTION 'late_payment_refund_blocked: payment %', NEW.payment_id USING ERRCODE = 'WA576';
+    RAISE EXCEPTION 'late_payment_refund_blocked: payment %', NEW.payment_id USING ERRCODE = 'WA601';
   END IF;
   RETURN NEW;
 END
 $function$;
 
-DROP TRIGGER IF EXISTS guard_late_payment_refund_576 ON public.refunds;
-CREATE TRIGGER guard_late_payment_refund_576 BEFORE INSERT ON public.refunds
-  FOR EACH ROW EXECUTE FUNCTION private.late_payment_refund_guard_576();
+DROP TRIGGER IF EXISTS guard_late_payment_refund_601 ON public.refunds;
+CREATE TRIGGER guard_late_payment_refund_601 BEFORE INSERT ON public.refunds
+  FOR EACH ROW EXECUTE FUNCTION private.late_payment_refund_guard_601();
 
 -- ── 6. Grants ──
-REVOKE ALL ON FUNCTION private.late_payment_record_guard_576(), private.late_payment_events_append_only_576(),
-  private.late_payment_refund_guard_576() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.late_payment_record_guard_601(), private.late_payment_events_append_only_601(),
+  private.late_payment_refund_guard_601() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text) TO service_role;
 REVOKE ALL ON FUNCTION public.svc_record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.svc_record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text) TO service_role;
 
 -- ── 7. Verification ──
-DO $m576_verify$
+DO $m601_verify$
 DECLARE v_role text; v_priv text; v_sig text;
 BEGIN
   -- Tables: RLS on; nobody but service_role reads everything; nobody writes directly.
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.late_payments'::regclass)
      OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.late_payment_events'::regclass) THEN
-    RAISE EXCEPTION 'M576 verify: RLS';
+    RAISE EXCEPTION 'M601 verify: RLS';
   END IF;
   FOREACH v_role IN ARRAY ARRAY['service_role', 'authenticated', 'anon'] LOOP
     FOREACH v_priv IN ARRAY ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] LOOP
       IF has_table_privilege(v_role, 'public.late_payments', v_priv) OR has_table_privilege(v_role, 'public.late_payment_events', v_priv) THEN
-        RAISE EXCEPTION 'M576 verify: % has % on a late table', v_role, v_priv;
+        RAISE EXCEPTION 'M601 verify: % has % on a late table', v_role, v_priv;
       END IF;
     END LOOP;
   END LOOP;
   IF NOT has_table_privilege('service_role', 'public.late_payments', 'SELECT')
      OR NOT has_table_privilege('service_role', 'public.late_payment_events', 'SELECT') THEN
-    RAISE EXCEPTION 'M576 verify: service_role read';
+    RAISE EXCEPTION 'M601 verify: service_role read';
   END IF;
   IF has_table_privilege('anon', 'public.late_payments', 'SELECT') OR has_table_privilege('anon', 'public.late_payment_events', 'SELECT')
      OR has_table_privilege('authenticated', 'public.late_payment_events', 'SELECT')
      OR has_column_privilege('authenticated', 'public.late_payments', 'custody', 'SELECT')
      OR has_column_privilege('authenticated', 'public.late_payments', 'custody_evidence', 'SELECT') THEN
-    RAISE EXCEPTION 'M576 verify: exposed to a client role';
+    RAISE EXCEPTION 'M601 verify: exposed to a client role';
   END IF;
   IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'late_payments') <> 1
      OR (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'late_payment_events') <> 0 THEN
-    RAISE EXCEPTION 'M576 verify: policies';
+    RAISE EXCEPTION 'M601 verify: policies';
   END IF;
   -- The writer: definer, empty search_path, service_role only; its wrapper: invoker.
   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)'::regprocedure
                    AND prosecdef AND proconfig = ARRAY['search_path=""'])
      OR NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.svc_record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)'::regprocedure
                       AND NOT prosecdef AND proconfig = ARRAY['search_path=public, pg_temp']) THEN
-    RAISE EXCEPTION 'M576 verify: writer attributes';
+    RAISE EXCEPTION 'M601 verify: writer attributes';
   END IF;
   FOREACH v_sig IN ARRAY ARRAY['private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)',
       'public.svc_record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)'] LOOP
     IF NOT has_function_privilege('service_role', v_sig, 'EXECUTE')
        OR has_function_privilege('anon', v_sig, 'EXECUTE') OR has_function_privilege('authenticated', v_sig, 'EXECUTE') THEN
-      RAISE EXCEPTION 'M576 verify: % grants', v_sig;
+      RAISE EXCEPTION 'M601 verify: % grants', v_sig;
     END IF;
   END LOOP;
   -- Trigger functions: invoker, empty search_path, no app-role EXECUTE.
-  FOREACH v_sig IN ARRAY ARRAY['private.late_payment_record_guard_576()', 'private.late_payment_events_append_only_576()',
-      'private.late_payment_refund_guard_576()'] LOOP
+  FOREACH v_sig IN ARRAY ARRAY['private.late_payment_record_guard_601()', 'private.late_payment_events_append_only_601()',
+      'private.late_payment_refund_guard_601()'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_sig::regprocedure AND NOT prosecdef AND proconfig = ARRAY['search_path=""'])
        OR has_function_privilege('service_role', v_sig, 'EXECUTE') OR has_function_privilege('authenticated', v_sig, 'EXECUTE')
        OR has_function_privilege('anon', v_sig, 'EXECUTE') THEN
-      RAISE EXCEPTION 'M576 verify: % attributes', v_sig;
+      RAISE EXCEPTION 'M601 verify: % attributes', v_sig;
     END IF;
   END LOOP;
   -- Triggers in place; the refund guard is the first BEFORE trigger on refunds.
-  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.late_payments'::regclass AND tgname = 'late_payment_record_guard_576' AND tgenabled = 'O')
-     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.late_payment_events'::regclass AND tgname = 'late_payment_events_append_only_576' AND tgenabled = 'O')
-     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND tgname = 'guard_late_payment_refund_576'
-                      AND tgfoid = 'private.late_payment_refund_guard_576()'::regprocedure AND tgenabled = 'O') THEN
-    RAISE EXCEPTION 'M576 verify: triggers';
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.late_payments'::regclass AND tgname = 'late_payment_record_guard_601' AND tgenabled = 'O')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.late_payment_events'::regclass AND tgname = 'late_payment_events_append_only_601' AND tgenabled = 'O')
+     OR NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND tgname = 'guard_late_payment_refund_601'
+                      AND tgfoid = 'private.late_payment_refund_guard_601()'::regprocedure AND tgenabled = 'O') THEN
+    RAISE EXCEPTION 'M601 verify: triggers';
   END IF;
   IF (SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
-        AND (tgtype & 2) = 2 AND (tgtype & 4) = 4 ORDER BY tgname LIMIT 1) <> 'guard_late_payment_refund_576' THEN
-    RAISE EXCEPTION 'M576 verify: refund guard must fire first';
+        AND (tgtype & 2) = 2 AND (tgtype & 4) = 4 ORDER BY tgname LIMIT 1) <> 'guard_late_payment_refund_601' THEN
+    RAISE EXCEPTION 'M601 verify: refund guard must fire first';
   END IF;
-END $m576_verify$;
+END $m601_verify$;

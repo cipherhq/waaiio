@@ -1,9 +1,9 @@
 /**
- * M576 refund guard (S15b, R7) and Stage 1 races (S8) on real PostgreSQL,
+ * M601 refund guard (S15b, R7) and Stage 1 races (S8) on real PostgreSQL,
  * every migration applied. Fails, never skips, without a database.
  *
  * - No refund row can be created for a payment with an unresolved late or
- *   payment_review record, or one closed as money returned: SQLSTATE WA576,
+ *   payment_review record, or one closed as money returned: SQLSTATE WA601,
  *   never 23505, whoever inserts (the app as service_role, or a definer).
  * - Internal review never blocks; ordinary refunds are unchanged, including
  *   reject_paid_order's shop obligation for a direct payment.
@@ -33,12 +33,12 @@ async function latePayment(orderStatus = 'cancelled', payStatus = 'pending') {
   return { payment: p, r };
 }
 
-describe('M576 S15b: refund guard', () => {
+describe('M601 S15b: refund guard', () => {
   it('refuses a refund row for an open late record, as service_role and as a definer would', async () => {
     const { payment: p } = await latePayment();
     for (const role of ['service_role', 'owner']) {
       const out = await as(role, REFUND, [p, biz, owner]);
-      expect(out, role).toMatchObject({ ok: false, code: 'WA576' });
+      expect(out, role).toMatchObject({ ok: false, code: 'WA601' });
       expect(out.ok === false && out.message, role).toMatch(/late_payment_refund_blocked/);
     }
     expect(Number((await q(`SELECT count(*) AS n FROM public.refunds WHERE payment_id = $1`, [p]))[0].n)).toBe(0);
@@ -47,13 +47,13 @@ describe('M576 S15b: refund guard', () => {
   it('refuses for an open payment review record', async () => {
     const { payment: p, r } = await latePayment('pending', 'failed');
     expect(r.outcome).toBe('payment_review');
-    expect(await as('service_role', REFUND, [p, biz, owner])).toMatchObject({ ok: false, code: 'WA576' });
+    expect(await as('service_role', REFUND, [p, biz, owner])).toMatchObject({ ok: false, code: 'WA601' });
   });
 
   it('refuses after a record is closed as money returned; allows after a no-action close', async () => {
     const a = await latePayment();
     await as('owner', `UPDATE public.late_payments SET state = 'closed_by_hand', close_result = 'money_returned', closed_at = now() WHERE id = $1`, [a.r.record_id]);
-    expect(await as('service_role', REFUND, [a.payment, biz, owner])).toMatchObject({ ok: false, code: 'WA576' });
+    expect(await as('service_role', REFUND, [a.payment, biz, owner])).toMatchObject({ ok: false, code: 'WA601' });
     const b = await latePayment();
     await as('owner', `UPDATE public.late_payments SET state = 'closed_by_hand', close_result = 'no_action', closed_at = now() WHERE id = $1`, [b.r.record_id]);
     expect(await as('service_role', REFUND, [b.payment, biz, owner])).toMatchObject({ ok: true });
@@ -78,23 +78,23 @@ describe('M576 S15b: refund guard', () => {
       .toEqual([{ status: 'merchant_obligation', gateway: 'direct' }]);
   });
 
-  it('fires before the tax guard: a tax-shaped refund row on a late payment gets WA576, on a plain payment the tax error', async () => {
+  it('fires before the tax guard: a tax-shaped refund row on a late payment gets WA601, on a plain payment the tax error', async () => {
     const TAXED = `INSERT INTO public.refunds (payment_id, business_id, amount, status, gateway, refund_type, initiated_by, tax_allocation)
       VALUES ($1, $2, 100, 'pending', 'paystack', 'partial', $3, '{"version":1}'::jsonb)`;
     const { payment: p } = await latePayment();
-    expect(await as('service_role', TAXED, [p, biz, owner])).toMatchObject({ ok: false, code: 'WA576' });
+    expect(await as('service_role', TAXED, [p, biz, owner])).toMatchObject({ ok: false, code: 'WA601' });
     const plain = await payment(biz, { status: 'success', orderId: await order(biz, owner, 'confirmed') });
     const out = await as('service_role', TAXED, [plain, biz, owner]);
     expect(out).toMatchObject({ ok: false });
-    expect(out.ok === false && out.code).not.toBe('WA576');
+    expect(out.ok === false && out.code).not.toBe('WA601');
     expect(out.ok === false && out.message).toMatch(/unexpected_refund_tax_allocation/);
   });
 
   it('is the first BEFORE trigger on refunds and an invoker with an empty search_path', async () => {
     expect((await q(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
       AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname))
-      .toEqual(['guard_late_payment_refund_576', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
-    expect(await q(`SELECT prosecdef, proconfig FROM pg_proc WHERE oid = 'private.late_payment_refund_guard_576()'::regprocedure`))
+      .toEqual(['guard_late_payment_refund_601', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
+    expect(await q(`SELECT prosecdef, proconfig FROM pg_proc WHERE oid = 'private.late_payment_refund_guard_601()'::regprocedure`))
       .toEqual([{ prosecdef: false, proconfig: ['search_path=""'] }]);
   });
 });
@@ -120,13 +120,13 @@ async function race(first: [string, unknown[]], second: [string, unknown[]], rol
   } finally { a.release(); b.release(); }
 }
 
-describe('M576 S8: two sessions', () => {
+describe('M601 S8: two sessions', () => {
   it('a refund insert waits for a Stage 1 record on the same payment, then is refused (no deadlock)', async () => {
     const p = await payment(biz, { status: 'pending', orderId: await order(biz, owner, 'cancelled') });
     const out = await race([STAGE1, [p, 'waaiio_held']], [REFUND, [p, biz, owner]]);
     expect(out.firstOut.ok && (out.firstOut.rows[0].r as Record<string, unknown>).outcome).toBe('late');
     expect(out.waited).toBe(true);
-    expect(out.secondOut).toMatchObject({ ok: false, code: 'WA576' });
+    expect(out.secondOut).toMatchObject({ ok: false, code: 'WA601' });
   });
 
   it('Stage 1 re-reads the link after the locks and uses the new order', async () => {

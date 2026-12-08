@@ -1,5 +1,5 @@
 /**
- * M576 on real PostgreSQL (every migration applied): late payment records,
+ * M601 on real PostgreSQL (every migration applied): late payment records,
  * late payment part 1 (requirements r6.1, L1). Fails, never skips, without a
  * database.
  *
@@ -13,20 +13,20 @@
  * - S8 / S10: a deadlock ends the call and leaves nothing written (the caller,
  *   part 2, retries).
  * - S16 / S30: re-running the migration is a no-op and its self-check passes;
- *   the rollback file removes every M576 object.
+ *   the rollback file removes every M601 object.
  */
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { as, marker, order, payment, paymentStatus, pool, q, record, settle, shop, stage1, STAGE1, user } from './fixtures/late-payment-world';
 
-const M576 = readFileSync('supabase/migrations/576_late_payment_records.sql', 'utf8');
+const M601 = readFileSync('supabase/migrations/601_late_payment_records.sql', 'utf8');
 
 let owner = '', biz = '';
 beforeAll(async () => { owner = await user(); biz = await shop(owner); });
 afterAll(async () => { await pool.end(); });
 
-describe('M576 §6.1: Stage 1 for order payments', () => {
+describe('M601 §6.1: Stage 1 for order payments', () => {
   it('P1: a payment with no order, or a bank-transfer payment, is not handled and not changed', async () => {
     const loose = await payment(biz, { status: 'pending' });
     expect(await stage1(loose)).toEqual({ outcome: 'not_handled' });
@@ -194,7 +194,7 @@ describe('M576 §6.1: Stage 1 for order payments', () => {
   });
 });
 
-describe('M576 S3/S6a: the record guard', () => {
+describe('M601 S3/S6a: the record guard', () => {
   async function late(custody = 'unknown') {
     const o = await order(biz, owner, 'cancelled');
     const p = await payment(biz, { status: 'pending', orderId: o });
@@ -254,7 +254,7 @@ describe('M576 S3/S6a: the record guard', () => {
   });
 });
 
-describe('M576 S6/S7: who may read and write', () => {
+describe('M601 S6/S7: who may read and write', () => {
   it('service_role, authenticated and anon cannot write either table directly', async () => {
     const o = await order(biz, owner, 'cancelled');
     const p = await payment(biz, { status: 'pending', orderId: o });
@@ -289,25 +289,25 @@ describe('M576 S6/S7: who may read and write', () => {
     const rows = await q(`SELECT p.oid::regprocedure::text AS sig, p.prosecdef AS definer, p.proconfig AS config,
         has_function_privilege('service_role', p.oid, 'EXECUTE') AS service, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon
-      FROM pg_proc p WHERE p.proname IN ('record_order_payment_stage1', 'svc_record_order_payment_stage1', 'late_payment_record_guard_576',
-        'late_payment_events_append_only_576', 'late_payment_refund_guard_576') ORDER BY 1`);
+      FROM pg_proc p WHERE p.proname IN ('record_order_payment_stage1', 'svc_record_order_payment_stage1', 'late_payment_record_guard_601',
+        'late_payment_events_append_only_601', 'late_payment_refund_guard_601') ORDER BY 1`);
     expect(rows).toEqual([
-      { sig: 'private.late_payment_events_append_only_576()', definer: false, config: ['search_path=""'], service: false, auth: false, anon: false },
-      { sig: 'private.late_payment_record_guard_576()', definer: false, config: ['search_path=""'], service: false, auth: false, anon: false },
-      { sig: 'private.late_payment_refund_guard_576()', definer: false, config: ['search_path=""'], service: false, auth: false, anon: false },
+      { sig: 'private.late_payment_events_append_only_601()', definer: false, config: ['search_path=""'], service: false, auth: false, anon: false },
+      { sig: 'private.late_payment_record_guard_601()', definer: false, config: ['search_path=""'], service: false, auth: false, anon: false },
+      { sig: 'private.late_payment_refund_guard_601()', definer: false, config: ['search_path=""'], service: false, auth: false, anon: false },
       { sig: 'private.record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)', definer: true, config: ['search_path=""'], service: true, auth: false, anon: false },
       { sig: 'svc_record_order_payment_stage1(uuid,text,text,jsonb,text,numeric,numeric,text)', definer: false, config: ['search_path=public, pg_temp'], service: true, auth: false, anon: false },
     ]);
   });
 });
 
-describe('M576 S16/S30: applied safely', () => {
+describe('M601 S16/S30: applied safely', () => {
   it('re-running the migration changes nothing and its self-check passes', async () => {
     const before = await q(`SELECT count(*) AS n FROM public.late_payments`);
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
-      await c.query(M576);
+      await c.query(M601);
       expect((await c.query(`SELECT count(*) AS n FROM public.late_payments`)).rows).toEqual(before);
       await c.query('ROLLBACK');
     } finally { c.release(); }
@@ -318,13 +318,13 @@ describe('M576 S16/S30: applied safely', () => {
     try {
       await c.query('BEGIN');
       await c.query('GRANT UPDATE ON public.late_payments TO service_role');
-      const verify = M576.slice(M576.indexOf('DO $m576_verify$'));
-      await expect(c.query(verify)).rejects.toThrow(/M576 verify: service_role has UPDATE/);
+      const verify = M601.slice(M601.indexOf('DO $m601_verify$'));
+      await expect(c.query(verify)).rejects.toThrow(/M601 verify: service_role has UPDATE/);
     } finally { await c.query('ROLLBACK'); c.release(); }
   });
 
-  it('the rollback file removes every M576 object and leaves the refund triggers as before', async () => {
-    const rollback = readFileSync('docs/ops/576-late-payment-records-rollback.sql', 'utf8')
+  it('the rollback file removes every M601 object and leaves the refund triggers as before', async () => {
+    const rollback = readFileSync('docs/ops/601-late-payment-records-rollback.sql', 'utf8')
       .replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
     const c = await pool.connect();
     try {
@@ -333,7 +333,7 @@ describe('M576 S16/S30: applied safely', () => {
       const left = await c.query(`SELECT
           to_regclass('public.late_payments') IS NULL AND to_regclass('public.late_payment_events') IS NULL AS tables_gone,
           (SELECT count(*)::int FROM pg_proc WHERE proname IN ('record_order_payment_stage1', 'svc_record_order_payment_stage1',
-            'late_payment_record_guard_576', 'late_payment_events_append_only_576', 'late_payment_refund_guard_576')) AS functions_left`);
+            'late_payment_record_guard_601', 'late_payment_events_append_only_601', 'late_payment_refund_guard_601')) AS functions_left`);
       expect(left.rows).toEqual([{ tables_gone: true, functions_left: 0 }]);
       expect((await c.query(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
         AND (tgtype & 2) = 2 ORDER BY tgname`)).rows.map(r => r.tgname)).toEqual(['guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
