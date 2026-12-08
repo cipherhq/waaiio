@@ -6,8 +6,13 @@
  * Runs the real handler through the real requirePlatformAdmin (Supabase mocked
  * at its boundary, as admin-staff-read-service.test.ts does): role matrix,
  * aal1 / no session refused, fixed field lists, per-currency totals (never one
- * cross-currency sum), paging past the 1,000-row cap, input checks, generic
- * errors, and no payout / bank / payout-account reads or writes.
+ * cross-currency sum), input checks, generic errors, and no payout / bank /
+ * payout-account reads or writes.
+ *
+ * Totals come from the shared money sum `svc_admin_finance_money` (M594, item 2
+ * SF-2). Here its answer is a fixed fake; the SQL rules themselves (waived fees
+ * left out, currency normalised, every row past 1,000, one shop only) are proved
+ * on real PostgreSQL in admin-finance-money-594.pg.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -18,6 +23,9 @@ const f = vi.hoisted(() => ({
   selects: [] as Array<{ table: string; columns: string }>,
   writes: [] as string[],
   tables: {} as Record<string, any[]>,
+  money: null as any,
+  moneyError: null as null | { message: string },
+  moneyCalls: [] as Array<Record<string, unknown>>,
   logs: [] as unknown[],
   authClient: vi.fn(),
 }));
@@ -26,7 +34,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth: { g
 vi.mock('@/lib/logger', () => ({ logger: { withContext: (ctx: unknown) => ({ error: (...a: unknown[]) => f.logs.push(ctx, ...a), warn: () => {}, info: () => {} }) } }));
 
 import { GET, OPTIONS } from '@/app/api/admin/accounts/route';
-import { ADMIN_ACCOUNT_FEE_TOTAL_FIELDS, ADMIN_ACCOUNT_FIELDS, ADMIN_ACCOUNT_PAYMENT_TOTAL_FIELDS } from '@/lib/admin-staff-read-fields';
+import { ADMIN_ACCOUNT_FIELDS } from '@/lib/admin-staff-read-fields';
 
 const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -65,33 +73,40 @@ beforeEach(() => {
   f.role = 'admin'; f.aal = 'aal2'; f.valid = true; f.fail = ''; f.selects = []; f.writes = []; f.logs = [];
   f.tables = {
     businesses: [shop(A, 'Alpha', '2026-11-02T00:00:00Z'), shop(B, 'Beta', '2026-11-01T00:00:00Z')],
-    payments: [
-      { id: 'p1', business_id: A, amount: 100, refund_amount: 20, currency: 'NGN', status: 'success' },
-      { id: 'p2', business_id: A, amount: 50, refund_amount: 50, currency: 'NGN', status: 'refunded' },
-      { id: 'p3', business_id: A, amount: 30, refund_amount: 0, currency: 'GBP', status: 'success' },
-      { id: 'p4', business_id: A, amount: 999, refund_amount: 0, currency: 'NGN', status: 'pending' },
-      { id: 'p5', business_id: A, amount: 7, refund_amount: 0, currency: null, status: 'success' },
-      { id: 'p-other', business_id: B, amount: 500, refund_amount: 0, currency: 'NGN', status: 'success' },
-    ],
-    platform_fees: [
-      { id: 'f1', business_id: A, payment_id: 'p1', fee_total: 5, gateway_fee: 2, refunded_at: null },
-      { id: 'f2', business_id: A, payment_id: 'p3', fee_total: 3, gateway_fee: 1, refunded_at: null },
-      { id: 'f3', business_id: A, payment_id: 'p1', fee_total: 99, gateway_fee: 99, refunded_at: '2026-11-03' },
-      // Its payment is not success/refunded: the currency is looked up by id.
-      { id: 'f4', business_id: A, payment_id: 'p4', fee_total: 4, gateway_fee: 0, refunded_at: null },
-      { id: 'f5', business_id: A, payment_id: null, fee_total: 1, gateway_fee: 1, refunded_at: null },
-    ],
     payout_accounts: [{ business_id: A, account_number_last4: '1234' }],
     business_payouts: [{ business_id: A, net_amount: 40, status: 'paid' }],
     business_bank_accounts: [{ business_id: A, account_number_last4: '9999' }],
   };
+  // The M594 answer per shop, in cents (zero lines are dropped by the route).
+  const line = (currency: string | null, o: Record<string, number>) => ({ currency, fees: 0, reseller_share: 0, plans: 0,
+    customer_payments: 0, fees_direct: 0, fees_gateway: 0, provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0, ...o });
+  f.moneyError = null; f.moneyCalls = [];
+  f.money = {
+    [A]: [
+      line('GBP', { gross: 3000, payments: 1, fees: 300, provider_fees: 100, customer_payments: 3000 }),
+      line('NGN', { gross: 15000, payments: 2, refunded_on_payments: 7000, fees: 900, provider_fees: 200, refunds: 7000 }),
+      line('ZAR', { plans: 5000 }),
+      line(null, { gross: 700, payments: 1, fees: 100, provider_fees: 100 }),
+    ],
+    [B]: [line('NGN', { gross: 50000, payments: 1, customer_payments: 50000 })],
+  };
+  const sums = (args: Record<string, unknown>) => ({
+    currencies: f.money[args.p_business_id as string] ?? [],
+    // Payout and breakdown figures the route must never pass on.
+    payouts: [{ currency: 'NGN', paid_out: 4000, outstanding: 1 }], months: [], payment_status: [],
+    payout_status: [{ status: 'paid', currency: 'NGN', count: 1, amount: 4000 }], gateways: [], categories: [], countries: [],
+  });
   f.authClient.mockReset().mockReturnValue({
     from: (t: string) => makeQuery(t),
     auth: {
       getClaims: async () => ({ data: f.valid ? { claims: { sub: 'actor', session_id: 'session', aal: f.aal } } : null }),
       getUser: async () => ({ data: { user: { id: 'actor', email: 'staff@example.invalid', app_metadata: { role: f.role } } } }),
     },
-    rpc: () => ({ maybeSingle: async () => ({ data: { session_exists: true }, error: null }) }),
+    rpc: (name: string, args: Record<string, unknown>) => {
+      if (name === 'check_session_exists') return { maybeSingle: async () => ({ data: { session_exists: true }, error: null }) };
+      f.moneyCalls.push({ name, ...args });
+      return Promise.resolve(f.moneyError ? { data: null, error: f.moneyError } : { data: sums(args), error: null });
+    },
   });
 });
 
@@ -150,37 +165,44 @@ describe('fields: exactly the Owner-approved list (D3)', () => {
     expect(LIST_KEYS).toEqual(['bot_code', 'category', 'country_code', 'created_at', 'email', 'flow_type', 'id', 'name', 'phone', 'slug', 'status', 'subscription_tier', 'verification_level', 'verification_status']);
   });
 
-  it('reads only businesses, payments and platform_fees, with the fixed lists, and never writes', async () => {
+  it('reads only businesses with the fixed list, and the one money sum for one shop; never writes', async () => {
     f.role = 'support';
     await GET(req());
     await GET(req(`?id=${A}`));
-    expect([...new Set(reads().map(r => r.table))].sort()).toEqual(['businesses', 'payments', 'platform_fees']);
-    for (const r of reads()) {
-      expect(r.columns).not.toContain('*');
-      if (r.table === 'businesses') expect(r.columns).toBe(ADMIN_ACCOUNT_FIELDS);
-      if (r.table === 'platform_fees') expect(r.columns).toBe(ADMIN_ACCOUNT_FEE_TOTAL_FIELDS);
-      if (r.table === 'payments') expect([ADMIN_ACCOUNT_PAYMENT_TOTAL_FIELDS, 'id,currency']).toContain(r.columns);
-    }
+    expect([...new Set(reads().map(r => r.table))]).toEqual(['businesses']);
+    for (const r of reads()) expect(r.columns).toBe(ADMIN_ACCOUNT_FIELDS);
+    expect(f.moneyCalls).toEqual([{ name: 'svc_admin_finance_money', p_from: null, p_to: null, p_tz: 'UTC', p_business_id: A, p_country: null }]);
     expect(f.writes).toEqual([]);
   });
 
-  it('the route source never touches payout, bank or payout-account data, figures or RPCs', () => {
+  it('the list never calls the money sum', async () => {
+    await GET(req());
+    expect(f.moneyCalls).toEqual([]);
+  });
+
+  it('the route source never touches payout, bank or payout-account data, payout figures, other RPCs or writes', () => {
     const src = readFileSync('app/api/admin/accounts/route.ts', 'utf8');
-    for (const banned of ['payout_accounts', 'business_payouts', 'business_bank_accounts', 'payouts/figures', 'payout_figures', '.rpc(', '.insert(', '.update(', '.upsert(', '.delete(', "select('*')"]) {
+    for (const banned of ['payout_accounts', 'business_payouts', 'business_bank_accounts', 'payouts/figures', 'payout_figures',
+      'paid_out', 'outstanding', 'payout_status', '.rpc(', '.insert(', '.update(', '.upsert(', '.delete(', "select('*')"]) {
       expect(src).not.toContain(banned);
     }
+    // The only money read is the shared reader, for one shop.
+    expect(src.match(/readFinanceMoney\(/g)).toHaveLength(1);
   });
 });
 
 describe('totals per currency (never one cross-currency sum)', () => {
-  it('collections and refunds from success/refunded payments; fees from rows not refunded, in their payment\'s currency', async () => {
+  it('maps the money sum to the four figures in major units; empty lines dropped; not recorded last', async () => {
     f.role = 'operations';
-    const { totals } = await (await GET(req(`?id=${A}`))).json();
-    expect(totals).toEqual([
+    const body = await (await GET(req(`?id=${A}`))).json();
+    expect(body.totals).toEqual([
       { currency: 'GBP', collections: 30, refunds: 0, waaiio_fees: 3, provider_fees: 1 },
       { currency: 'NGN', collections: 150, refunds: 70, waaiio_fees: 9, provider_fees: 2 },
       { currency: null, collections: 7, refunds: 0, waaiio_fees: 1, provider_fees: 1 },
     ]);
+    // Payout figures of the sum never leave the route (support and operations).
+    const text = JSON.stringify(body);
+    for (const hidden of ['paid_out', 'outstanding', 'payout', '4000']) expect(text).not.toContain(hidden);
   });
 
   it('another shop\'s money is never counted', async () => {
@@ -188,11 +210,9 @@ describe('totals per currency (never one cross-currency sum)', () => {
     expect(totals).toEqual([{ currency: 'NGN', collections: 500, refunds: 0, waaiio_fees: 0, provider_fees: 0 }]);
   });
 
-  it('sums every row past the 1,000-row cap', async () => {
-    f.tables.payments = Array.from({ length: 2500 }, (_, i) => ({ id: `p${i}`, business_id: A, amount: 2, refund_amount: 1, currency: 'NGN', status: 'success' }));
-    f.tables.platform_fees = Array.from({ length: 2500 }, (_, i) => ({ id: `f${i}`, business_id: A, payment_id: `p${i}`, fee_total: 3, gateway_fee: 1, refunded_at: null }));
-    const { totals } = await (await GET(req(`?id=${A}`))).json();
-    expect(totals).toEqual([{ currency: 'NGN', collections: 5000, refunds: 2500, waaiio_fees: 7500, provider_fees: 2500 }]);
+  it('a shop with no money has no lines', async () => {
+    f.money[A] = [];
+    expect((await (await GET(req(`?id=${A}`))).json()).totals).toEqual([]);
   });
 });
 
@@ -216,8 +236,15 @@ describe('input, paging and errors', () => {
     expect(next.truncated).toBe(false);
   });
 
-  for (const table of ['businesses', 'payments', 'platform_fees']) it(`a failed ${table} read is a generic 503`, async () => {
-    f.fail = table;
+  it('a failed businesses read is a generic 503', async () => {
+    f.fail = 'businesses';
+    const res = await GET(req(`?id=${A}`));
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(await res.json())).not.toContain('internal secret');
+  });
+
+  it('a failed money sum is a generic 503, never partial totals', async () => {
+    f.moneyError = { message: 'internal secret detail' };
     const res = await GET(req(`?id=${A}`));
     expect(res.status).toBe(503);
     expect(JSON.stringify(await res.json())).not.toContain('internal secret');
