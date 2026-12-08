@@ -5465,7 +5465,7 @@ jobs:
           test -f lib/__tests__/rider-dispatch-599-money.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_dispatch_599_money_test
           npx vitest run lib/__tests__/rider-dispatch-599-money.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-dispatch-599-money.json
-          node -e "const r=require('./rider-dispatch-599-money.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch M599 S17 money: 18 passed, 0 skipped')"
+          node -e "const r=require('./rider-dispatch-599-money.json');if(r.numTotalTests!==20||r.numPassedTests!==20||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 20 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch M599 S17 money: 20 passed, 0 skipped')"
       - name: "Fee-only allowance: M580 equals M573 (refund fix PR 6a, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

@@ -207,6 +207,15 @@ function scenarios(): Scenario[] {
         [x.ids.session, x.ids.biz, x.ids.owner, JSON.stringify([{ product_id: x.ids.product, quantity: 1, unit_price: 1000 }])]))[0].r,
     });
     out.push({
+      name: `checkout preview writes nothing: create_order_atomic(p_preview true) [${payout}]`,
+      payout, enqueues: false,
+      expected: { created: false, is_preview: true, server_total: 1000 },
+      setup: async () => {},
+      act: async x => (await x.q(`SELECT public.create_order_atomic(p_bot_session_id => $1, p_business_id => $2, p_user_id => $3, p_status => 'pending',
+          p_total_amount => 1000, p_items => $4::jsonb, p_validate_products => true, p_expected_total => 1000, p_preview => true) AS r`,
+        [x.ids.session, x.ids.biz, x.ids.owner, JSON.stringify([{ product_id: x.ids.product, quantity: 1, unit_price: 1000 }])]))[0].r,
+    });
+    out.push({
       name: `WhatsApp catalog order: create_catalog_order_atomic [${payout}]`,
       payout, enqueues: false,
       expected: { success: true, total_amount: 1000 },
