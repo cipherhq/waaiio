@@ -214,7 +214,9 @@ describe('leave', () => {
   it('goes back to the shared number as sign-up does, and keeps what the 30-day receipt pass needs', async () => {
     const shop = await connected();
     const before = await channelRow(shop.channel);
-    const transferMade = await one<Date>('SELECT clock_timestamp()'); // after the connect, before the leave
+    // As text, so it keeps PostgreSQL's microseconds: a JS Date rounds to the millisecond and a connect audit row in that same
+    // millisecond would then count as after the transfer.
+    const transferMade = await one<string>('SELECT clock_timestamp()::text'); // after the connect, before the leave
     const out = await leave(shop);
     expect(out).toEqual({ ok: true, channel_id: shop.channel, shared_channel_id: SHARED.NG, sessions: 0, followups: 0, bindings: 0,
       attempts: 0, broadcasts: 0, recipients: 0 });

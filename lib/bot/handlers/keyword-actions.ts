@@ -17,6 +17,7 @@ import { handleMyBookings } from './my-bookings';
 import { handleRefundRequest } from './refund-request';
 import { isFinancialDenial } from '../financial-denial';
 import { esc } from '@/lib/email/templates';
+import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
 
 /**
  * Execute the action from a unified keyword match.
@@ -35,10 +36,10 @@ export async function executeKeywordAction(
   const payload = parseKeywordPayload(kw.payload);
   const step = session.current_step;
 
-  const sendText = async (to: string, text: string) => {
+  const sendText = async (to: string, text: string, opts?: { billingPurpose?: BillingPurpose }) => {
     try {
       logger.debug('[BOT] sendText to:', to, 'text:', text.slice(0, 100));
-      const result = await messageSender.sendText({ to, text });
+      const result = await messageSender.sendText({ to, text, ...(opts?.billingPurpose ? { billingPurpose: opts.billingPurpose } : {}) });
       logger.debug('[BOT] sendText result:', JSON.stringify(result));
     } catch (err) {
       logger.error('[BOT] sendText FAILED to:', to, 'error:', err);

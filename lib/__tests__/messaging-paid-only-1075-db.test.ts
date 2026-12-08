@@ -120,10 +120,14 @@ suite('#1075 paid-only messaging charges (real PostgreSQL)', () => {
     expect(balance(BIZ_FUNDED)).toBe(before);
   });
 
-  it('without a configured service rate, service still falls back to the "all other" rate (config step required)', () => {
-    const id = psql(`INSERT INTO message_send_attempts (business_id, recipient_phone, attempt_scope, recipient_country_code, message_category)
-                     VALUES ('${BIZ_GH}', '+233200000000', 'business', 'GH', 'service') RETURNING id;`);
-    // No GHS credit: the 50 fallback cost cannot be reserved.
-    expect(authorize(id)).toMatchObject({ authorized: false, reason: 'insufficient_allowance_balance' });
+  it('without a configured rate, a paid category falls back to the "all other" rate; a service reply is an included free reply (M598)', () => {
+    const insert = (category: string) => psql(`INSERT INTO message_send_attempts (business_id, recipient_phone, attempt_scope, recipient_country_code, message_category)
+                     VALUES ('${BIZ_GH}', '+233200000000', 'business', 'GH', '${category}') RETURNING id;`);
+    // No GHS credit and no GH authentication rate: the 50 fallback cost cannot be reserved.
+    expect(authorize(insert('authentication'))).toMatchObject({ authorized: false, reason: 'insufficient_allowance_balance' });
+    // M598 (fair-use replies, requirements r4.2 R-L2/T-PG3c): an included reply is priced 0 whatever
+    // the service or "*" rate says, so it goes out with no credit and reserves nothing.
+    expect(authorize(insert('service'))).toMatchObject({ authorized: true, cost_minor: 0, reply_allowance: 'included' });
+    expect(balance(BIZ_GH)).toBe(0);
   });
 });

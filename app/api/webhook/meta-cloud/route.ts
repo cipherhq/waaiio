@@ -7,6 +7,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { installCustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
+import { installReplyTurn } from '@/lib/messaging/reply-turn';
 import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
 import { recordNumberChangeMessage } from '@/lib/channels/number-change-proof';
 import { handleLeftNumberMessages } from '@/lib/channels/own-number-left-inbound';
@@ -216,6 +217,8 @@ export async function POST(request: NextRequest) {
             status: string;
             timestamp: string;
             errors?: Array<{ code: number; title: string; error_data?: { details: string } }>;
+            /** M598: Meta's own pricing for this message; stored for the admin view, never used to settle. */
+            pricing?: unknown;
           }>;
         };
         field: string;
@@ -477,6 +480,14 @@ export async function POST(request: NextRequest) {
                     }
                     // 'sent' → no settlement, remains reserved
                   }
+                  // M598 (R-C9): keep what Meta says it billed, for the admin view only. After settlement,
+                  // never changes it; first value wins; a wrong number or bad shape records nothing.
+                  if (status.pricing !== undefined && phoneNumberId) {
+                    const { error: pricingErr } = await supabase.rpc('svc_record_message_pricing', {
+                      p_attempt_id: attempt.id, p_phone_number_id: phoneNumberId, p_pricing: status.pricing,
+                    });
+                    if (pricingErr) log.warn('[META-WEBHOOK] svc_record_message_pricing failed:', pricingErr.message);
+                  }
                   // Already terminal → contradiction: mark needs_reconciliation, buffer evidence
                   // Do NOT insert into message_cost_reconciliation_log (that's for admin resolution only)
                   if ((attempt.financial_disposition === 'released' && (newStatus === 'delivered' || newStatus === 'read'))
@@ -647,6 +658,9 @@ export async function POST(request: NextRequest) {
               text: msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.button?.payload ?? null),
               isCatalogOrder: msg.type === 'order',
             });
+            // M598: paying / transaction-in-progress facts for every reply to this message, from one
+            // session read per shop; a refused reply owes one free notice a day. Cleared in finally.
+            const replyTurn = installReplyTurn(resolved.sender, supabase, source);
             // Process the message — wrap in try/catch for state updates
             try {
               // ── Handle WhatsApp Catalog order messages ──
@@ -913,6 +927,7 @@ export async function POST(request: NextRequest) {
               // Don't rethrow — continue processing other messages in the batch
             } finally {
               await replyGuard.finish(preResolvedBusinessId);
+              await replyTurn.finish(preResolvedBusinessId);
             }
             continue; // Move to next message
           }

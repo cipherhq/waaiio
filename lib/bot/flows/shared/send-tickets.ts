@@ -226,14 +226,14 @@ export async function deliverTicketsWhatsApp(opts: TicketDeliveryContext): Promi
     const imageUrl = `${appUrl}/api/tickets/image?code=${encodeURIComponent(ticket.ticketCode)}`;
 
     try {
-      await emitTicketArtifact(opts, 'whatsapp', `image:${ticket.ticketCode}`, () => sender.sendImage({ to: phone, imageUrl, caption, messageCategory: 'service', noRetry: true }));
+      await emitTicketArtifact(opts, 'whatsapp', `image:${ticket.ticketCode}`, () => sender.sendImage({ to: phone, imageUrl, caption, messageCategory: 'service', noRetry: true, billingPurpose: 'payment_receipt' }));
       logger.info('[TICKETS] Ticket image sent for', ticket.ticketCode);
     } catch (err) {
       if (!(err instanceof EventTicketEmissionError) || err.reason !== 'ticket_provider_rejected') throw err;
       logger.error('[TICKETS] Ticket image send failed for', ticket.ticketCode, ':', err);
       // A successful text fallback still preserves a usable ticket/verification URL.
       const fallbackText = await t(caption);
-      await emitTicketArtifact(opts, 'whatsapp', `text:${ticket.ticketCode}`, () => sender.sendText({ to: phone, text: fallbackText, messageCategory: 'service', noRetry: true }));
+      await emitTicketArtifact(opts, 'whatsapp', `text:${ticket.ticketCode}`, () => sender.sendText({ to: phone, text: fallbackText, messageCategory: 'service', noRetry: true, billingPurpose: 'payment_receipt' }));
     }
   }
   // 4. Try to generate and send PDF (optional — may fail on serverless due to PDFKit fonts)
@@ -274,7 +274,7 @@ export async function deliverTicketsWhatsApp(opts: TicketDeliveryContext): Promi
           documentUrl: signedUrlData.signedUrl,
           filename: `${eventName.replace(/[^a-zA-Z0-9 ]/g, '').slice(0, 40)} - Tickets.pdf`,
           caption: fillFlowCopy(ticketCopyLang, 'notification.ticket_pdf_caption', { quantity: String(quantity), ticketLabel, eventName }),
-          messageCategory: 'service', noRetry: true,
+          messageCategory: 'service', noRetry: true, billingPurpose: 'payment_receipt',
         }));
         logger.info('[TICKETS] PDF sent to', phone);
       }

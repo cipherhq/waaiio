@@ -64,7 +64,8 @@ export async function dispatchEventCancellation(
     if (markError || marked?.marked !== true) continue;
     try {
       const result = await resolved.sender.sendText({
-        to: claim.recipient_phone, text: message, noRetry: true, messageCategory: 'service',
+        // M598: the notice promises a refund, so it is a refund message (never counted, never refused).
+        to: claim.recipient_phone, text: message, noRetry: true, messageCategory: 'service', billingPurpose: 'refund',
       });
       if (result?.messageId) await finalize(service, recipient.id, token, 'accepted', result.messageId);
       else await finalize(service, recipient.id, token, 'ambiguous');

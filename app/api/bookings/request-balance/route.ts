@@ -135,6 +135,7 @@ export async function POST(request: NextRequest) {
       await resolved.sender.sendText({
         to: toPhone,
         messageCategory: 'service',
+        billingPurpose: 'bill_sent',
         text: fillFlowCopy(l10n.language, 'notification.balance_due', { businessName: biz.name, referenceCode: booking.reference_code, balance: formatCurrency(balance, cc), paymentUrl }),
       });
     }

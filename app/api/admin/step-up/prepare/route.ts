@@ -18,6 +18,7 @@ const VALID_ACTIONS: StepUpAction[] = [
   'payout_record_sent', 'payout_cancel_unsent', 'refund_record_outside', 'refund_outside_close',
   'refund_debt_approve', 'payout_release_withheld', 'debt_writeoff_prepare', 'debt_writeoff_approve',
   'refund_request_decide',
+  'reply_topup', 'reply_rate_set', 'reply_rate_remove',
 ];
 
 export async function OPTIONS(request: NextRequest) {
