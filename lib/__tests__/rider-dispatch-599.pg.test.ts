@@ -193,7 +193,8 @@ describe('catalog and access (S10, S2, S11)', () => {
       expect(f.anon || f.auth, f.sig).toBe(false);
       if (f.nspname === 'private' && !f.trg) {
         expect(f.prosecdef, f.sig).toBe(true);
-        expect(f.proconfig, f.sig).toContain('search_path=""');
+        // dispatch_new_code alone needs extensions on its path (migration lint); its names are all qualified.
+        expect(f.proconfig, f.sig).toContain(f.sig === 'private.dispatch_new_code()' ? 'search_path=pg_catalog, extensions' : 'search_path=""');
         expect(f.svc, f.sig).toBe(true);
       }
       if (f.nspname === 'public') { expect(f.prosecdef, f.sig).toBe(false); expect(f.svc, f.sig).toBe(true); }
@@ -705,6 +706,27 @@ describe('rider links: pause, remove, leave, consent (S3, F3, F5, F58, Q30)', ()
     expect((await offers(j.id)).map((f) => f.staff_id)).toEqual([r1.staffId]);
     await onDuty(r2, [s.id]);
     expect((await offers(j.id)).map((f) => f.staff_id).sort()).toEqual([r1.staffId, r2.staffId].sort());
+  });
+});
+
+describe('ADD RIDER from WhatsApp (F48, S22)', () => {
+  it('only the owner\'s confirmed sign-in phone finds the shops; the draft adds the rider and invites', async () => {
+    const s = await shop();
+    const phone = nextPhone();
+    await q(`UPDATE auth.users SET phone = $2, phone_confirmed_at = NULL WHERE id = $1`, [s.owner, `+${phone}`]);
+    expect(await svc('svc_rider_add_owner_shops', [phone, [s.id]])).toBeNull();
+    await q(`UPDATE auth.users SET phone_confirmed_at = now() WHERE id = $1`, [s.owner]);
+    expect(await svc('svc_rider_add_owner_shops', [phone, [s.id]])).toEqual({ owner_user_id: s.owner, shops: [{ id: s.id, name: 'm599 shop' }] });
+    expect((await svc('svc_rider_add_owner_shops', [phone, [randomUUID()]])).shops).toEqual([]);
+    const ch = randomUUID();
+    expect((await svc('svc_rider_add_draft', [s.owner, ch, 'start', s.id, null, null, null])).reply).toBe('ask_name');
+    expect((await svc('svc_rider_add_draft', [s.owner, ch, 'answer', null, 'Femi', null, null])).reply).toBe('ask_phone');
+    expect((await svc('svc_rider_add_draft', [s.owner, ch, 'answer', null, 'call me', null, null])).reply).toBe('invalid_phone');
+    const riderPhone = nextPhone();
+    const done = await svc('svc_rider_add_draft', [s.owner, ch, 'answer', null, `+${riderPhone}`, hash(), `ph-${riderPhone}`]);
+    expect(done).toMatchObject({ ok: true, reply: 'added', name: 'Femi', phone: riderPhone });
+    expect((await q(`SELECT kind FROM public.delivery_outbox WHERE recipient_phone = $1`, [riderPhone])).map((x) => x.kind)).toEqual(['rider_invite']);
+    expect((await q(`SELECT count(*)::int AS n FROM public.rider_add_drafts WHERE owner_user_id = $1`, [s.owner]))[0].n).toBe(0);
   });
 });
 

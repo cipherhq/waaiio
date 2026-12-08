@@ -224,7 +224,7 @@ CREATE TABLE IF NOT EXISTS public.delivery_job_secrets (
   code_attempts            integer     NOT NULL DEFAULT 0,
   awaiting_code_until      timestamptz,
   code_locked_at           timestamptz,
-  customer_token           text        UNIQUE,
+  customer_token           text        NOT NULL UNIQUE DEFAULT replace(gen_random_uuid()::text, '-', ''),
   created_at               timestamptz NOT NULL DEFAULT now(),
   updated_at               timestamptz NOT NULL DEFAULT now()
 );
@@ -546,13 +546,15 @@ AS $$
                     AND pg_catalog.regexp_replace(m.phone, '[^0-9]', '', 'g') = p_phone);
 $$;
 
--- A strong-random 4-digit code (gen_random_uuid uses the server's strong random source).
+-- A strong-random 4-digit code (gen_random_uuid uses the server's strong random source). The only function here
+-- whose search_path is not empty: pg_catalog first, then extensions (migration lint EXTENSION_SEARCH_PATH);
+-- every name in it is schema-qualified, so nothing resolves through the path.
 CREATE OR REPLACE FUNCTION private.dispatch_new_code()
 RETURNS text
 LANGUAGE sql
 VOLATILE
 SECURITY DEFINER
-SET search_path = ''
+SET search_path = pg_catalog, extensions
 AS $$
   SELECT pg_catalog.lpad(((('x' || pg_catalog.substr(pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''), 1, 8))::bit(32)::bigint
           % 10000))::text, 4, '0');
@@ -826,8 +828,7 @@ BEGIN
   ON CONFLICT DO NOTHING
   RETURNING id INTO v_job;
   IF v_job IS NULL THEN RETURN 'duplicate'; END IF;
-  INSERT INTO public.delivery_job_secrets (job_id, customer_token)
-  VALUES (v_job, pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''));
+  INSERT INTO public.delivery_job_secrets (job_id) VALUES (v_job);
   IF o.status = 'ready' OR s.prep_minutes = 0 THEN
     RETURN 'release:' || private.dispatch_release_locked(v_job, CASE WHEN o.status = 'ready' THEN 'shop_ready' ELSE 'timer' END);
   END IF;
@@ -845,8 +846,8 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
   INSERT INTO public.delivery_job_secrets (job_id, pickup_code, pickup_attempts, pickup_assignment, pickup_locked_at,
-                                           pickup_code_sends, pickup_code_last_sent_at, customer_token)
-  SELECT j.id, private.dispatch_new_code(), 0, j.version, NULL, 0, NULL, pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', '')
+                                           pickup_code_sends, pickup_code_last_sent_at)
+  SELECT j.id, private.dispatch_new_code(), 0, j.version, NULL, 0, NULL
     FROM public.delivery_jobs j WHERE j.id = p_job_id
   ON CONFLICT (job_id) DO UPDATE
     SET pickup_code = EXCLUDED.pickup_code, pickup_attempts = 0, pickup_assignment = EXCLUDED.pickup_assignment,
@@ -1294,8 +1295,7 @@ BEGIN
     INSERT INTO public.delivery_jobs (business_id, order_id, status, offer_mode, ready_at, release_at, started_by)
     VALUES (p_business_id, v_order.id, 'scheduled', COALESCE(v_settings.offer_mode, 'all'), pg_catalog.now(), pg_catalog.now(), p_actor_user_id)
     RETURNING id INTO v_job;
-    INSERT INTO public.delivery_job_secrets (job_id, customer_token)
-    VALUES (v_job, pg_catalog.replace(pg_catalog.gen_random_uuid()::text, '-', ''));
+    INSERT INTO public.delivery_job_secrets (job_id) VALUES (v_job);
     v_result := private.dispatch_release_locked(v_job, 'resend');
     RETURN pg_catalog.jsonb_build_object('ok', v_result IN ('released','no_rider','postponed'), 'reason', v_result, 'job_id', v_job);
   END IF;
@@ -2355,21 +2355,27 @@ $$;
 -- owns the shop; the server passes the shops whose resolved channel is the inbound channel.
 CREATE OR REPLACE FUNCTION private.rider_add_owner_shops(p_phone text, p_business_ids uuid[])
 RETURNS jsonb
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT pg_catalog.jsonb_build_object('owner_user_id', u.id, 'shops',
-           COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id', b.id, 'name', b.name) ORDER BY b.name)
-                       FROM public.businesses b
-                      WHERE b.owner_id = u.id AND b.id = ANY (COALESCE(p_business_ids, '{}'))
-                        AND b.status = 'active' AND b.messaging_suspended IS NOT TRUE
-                        AND private.dispatch_plan_ok(b.id)), '[]'::jsonb))
-    FROM auth.users u
-   WHERE p_phone IS NOT NULL AND u.phone_confirmed_at IS NOT NULL
+DECLARE
+  v_owner uuid;
+BEGIN
+  IF p_phone IS NULL THEN RETURN NULL; END IF;
+  SELECT u.id INTO v_owner FROM auth.users u
+   WHERE u.phone_confirmed_at IS NOT NULL
      AND pg_catalog.regexp_replace(COALESCE(u.phone, ''), '[^0-9]', '', 'g') = p_phone
    LIMIT 1;
+  IF v_owner IS NULL THEN RETURN NULL; END IF;
+  RETURN pg_catalog.jsonb_build_object('owner_user_id', v_owner, 'shops',
+           COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id', b.id, 'name', b.name) ORDER BY b.name)
+                       FROM public.businesses b
+                      WHERE b.owner_id = v_owner AND b.id = ANY (COALESCE(p_business_ids, '{}'))
+                        AND b.status = 'active' AND b.messaging_suspended IS NOT TRUE
+                        AND private.dispatch_plan_ok(b.id)), '[]'::jsonb));
+END;
 $$;
 
 -- F48 conversation state (never bot_sessions). Actions: start, pick, answer, cancel.
@@ -2736,7 +2742,8 @@ BEGIN
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'private' AND (p.proname LIKE 'dispatch\_%' OR p.proname LIKE 'rider\_%' OR p.proname LIKE 'handover\_%')
      AND p.prorettype <> 'trigger'::regtype
-     AND (NOT p.prosecdef OR NOT (p.proconfig @> ARRAY['search_path=""']));
+     AND (NOT p.prosecdef OR NOT (p.proconfig @> ARRAY[CASE WHEN p.proname = 'dispatch_new_code'
+                                                         THEN 'search_path=pg_catalog, extensions' ELSE 'search_path=""' END]));
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'M599: private function not definer with empty search_path: %', v_bad; END IF;
   SELECT string_agg(p.oid::regprocedure::text, ', ') INTO v_bad FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE ((n.nspname = 'private' AND (p.proname LIKE 'dispatch\_%' OR p.proname LIKE 'rider\_%' OR p.proname LIKE 'handover\_%'))
