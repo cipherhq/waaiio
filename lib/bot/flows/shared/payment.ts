@@ -1,4 +1,3 @@
-import { createHash } from 'crypto';
 import { canonicalSavedCardPhone } from '@/lib/payments/saved-card-compat';
 import { reserveTaxPayment, openTaxCheckout } from '@/lib/payments/tax-authority';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -22,6 +21,7 @@ import { resolveTrialStatus } from '@/lib/trial-status';
 import { canonicalPublicOrigin } from '@/lib/url';
 import { encodePaymentId } from '@/lib/payments/pay-link-code';
 import { paystackSplitMarker } from '@/lib/payments/provider-split';
+import { campaignAttemptPaymentId } from '@/lib/campaigns/donation-attempt-ref';
 
 export async function initializePayment(
   supabase: SupabaseClient,
@@ -47,6 +47,8 @@ export async function initializePayment(
     donorName?: string;
     /** Stable public checkout attempt token; opt-in keeps legacy campaign callers compatible. */
     campaignAttemptKey?: string;
+    /** Donor-facing reference stored on the donation record of an attempt. Defaults to the attempt reference. */
+    donationReferenceCode?: string;
     /** #219: Exact inbound WhatsApp channel ID for post-payment confirmation routing */
     inboundChannelId?: string;
     /** #219: Interaction origin — determines confirmation delivery behavior */
@@ -117,8 +119,7 @@ export async function initializePayment(
     const donorPhone = opts.campaignId ? canonicalSavedCardPhone(opts.phone) : null;
     if (opts.campaignAttemptKey && (!opts.campaignId || !opts.businessId || !donorPhone || !opts.referenceCode)) return null;
     const campaignAttemptId = opts.campaignAttemptKey
-      ? createHash('sha256').update(JSON.stringify([opts.businessId, opts.campaignId, opts.campaignAttemptKey]))
-        .digest('hex').slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
+      ? campaignAttemptPaymentId(opts.businessId!, opts.campaignId!, opts.campaignAttemptKey)
       : null;
     // Provider and local identity use the same immutable attempt. Donor fields are verified separately.
     const referenceCode = campaignAttemptId ? `DON-${campaignAttemptId}` : opts.referenceCode;
@@ -126,7 +127,8 @@ export async function initializePayment(
       if (!donorPhone) return false;
       const { data, error } = await supabase.rpc('ensure_campaign_donation_intent_for_payment', {
         p_payment_id: paymentId, p_donor_phone: donorPhone,
-        p_donor_name: opts.donorName || null, p_reference_code: referenceCode,
+        p_donor_name: opts.donorName || null,
+        p_reference_code: (campaignAttemptId && opts.donationReferenceCode) || referenceCode,
       });
       return !error && Boolean(data?.donation_id) && (data.created === true || data.already_existed === true);
     }
