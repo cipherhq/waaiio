@@ -33,7 +33,8 @@ interface SendOrEmailOpts {
    * the phone is blocked, and the send carries on exactly as if the customer had
    * no email ('no_address'), so a clear phone still gets the SMS fallback when
    * WhatsApp fails (Owner Q16 A, 2026-11-27). Money and transactional sends
-   * never set this.
+   * never set this. Named exception, not through this helper: the refund-request
+   * rejection notice, Owner Q7 = C, 2026-12-08, checks the block itself.
    */
   emailBlock?: { send: string; businessId?: string | null; countryCode?: string | null };
 }

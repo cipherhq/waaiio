@@ -20,7 +20,7 @@ import * as Sentry from '@sentry/nextjs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email/client';
 import { wrap, p, esc } from '@/lib/email/templates';
-import { formatCurrencyCode } from '@/lib/constants';
+import { COUNTRIES, formatCurrencyCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { payoutFigures, figuresRefused } from '@/lib/payouts/one-sum';
 import { currencyKey } from '@/lib/admin/platform-money';
@@ -121,6 +121,59 @@ export async function sendRefundDecisionEmail(service: SupabaseClient, refundId:
     logger.error('[REFUND] Decision email not sent', { refund_id: refundId, error: (err as Error).message });
     return 'failed';
   }
+}
+
+/** A customer's refund request, as the reject route read it. */
+export type RejectedRefundRequest = {
+  id: string; business_id: string; payment_id: string; amount: number; customer_name?: string | null;
+};
+
+/**
+ * The shop email after an admin rejects a customer's refund request (Owner
+ * 2026-12-07; Q1 A, Q2 A, Q5 A): one sentence, subject and body, with the
+ * customer's name (never the phone), the amount in the payment's own currency and
+ * the admin's reason. Always sent, even when the shop switched email
+ * notifications off; once, never retried. Returns the formatted amount for the
+ * customer notice, or null when the payment cannot be read for this shop (then
+ * nothing is sent to anyone). Never throws.
+ */
+export async function sendRefundRequestRejectedEmail(
+  service: SupabaseClient, request: RejectedRefundRequest, reason: string,
+): Promise<{ amountText: string | null }> {
+  const report = (err: unknown) => {
+    Sentry.captureException(err, { tags: { op: 'refund_request.reject_email' }, extra: { refund_request_id: request.id } });
+    logger.error('[REFUND REQUEST] Reject email not sent', { refund_request_id: request.id, error: (err as Error).message });
+  };
+  let amountText: string | null = null;
+  try {
+    // Scoped to the request's own shop: another shop's payment is never used.
+    const { data: payment, error } = await service.from('payments').select('currency')
+      .eq('id', request.payment_id).eq('business_id', request.business_id).maybeSingle();
+    if (error || !payment?.currency) throw new Error(`payment_unreadable: ${error?.message ?? 'not found'}`);
+    const currency = String(payment.currency);
+    amountText = formatCurrencyCode(Number(request.amount), currency,
+      Object.values(COUNTRIES).find(c => c.currencyCode === currency)?.currencyLocale);
+  } catch (err) {
+    report(err);
+    return { amountText: null };
+  }
+  try {
+    const { data: shop } = await service.from('businesses').select('owner_id').eq('id', request.business_id).maybeSingle();
+    if (!shop?.owner_id) throw new Error('shop_owner_missing');
+    const { data: owner } = await service.from('profiles').select('email').eq('id', shop.owner_id).maybeSingle();
+    if (!owner?.email) throw new Error('shop_owner_email_missing');
+    const who = request.customer_name?.trim() || 'a customer';
+    // Approved words (Owner Q1 = A): the sentence is the whole email, and its subject.
+    const text = `A refund request from ${who} for ${amountText} was rejected: ${reason}.`;
+    const result = await sendEmail({
+      to: owner.email, subject: text.replace(/[\r\n]+/g, ' ').slice(0, 200), html: wrap(p(esc(text))),
+      noRetry: true, idempotencyKey: `refund-request-rejected/${request.id}`,
+    });
+    if (!result.success) throw new Error('reject_email_not_sent');
+  } catch (err) {
+    report(err);
+  }
+  return { amountText };
 }
 
 /** A request held "Refund in progress" longer than this is reported to admins (Owner D3, 2026-12-07). */
