@@ -39,7 +39,7 @@ const FIGURE_KEYS = ['currencies', 'payouts', 'months', 'payment_status', 'payou
 
 /** '' is the key for money whose currency was not recorded. */
 const curKey = (c: string | null) => c ?? '';
-const curLabel = (c: string) => c || 'currency not recorded';
+const curLabel = (c: string) => c || 'Currency not recorded';
 
 /** The page opens on the last 12 months (this month and the 11 before), on the viewer's clock. */
 export function defaultDateFrom(now = new Date()): string {
@@ -88,6 +88,8 @@ export default function Finance() {
   const [dateFrom, setDateFrom] = useState(defaultDateFrom);
   const [dateTo, setDateTo] = useState('');
   const [countryFilter, setCountryFilter] = useState<string>('all');
+  // A start date after the end date is stopped here; no request is sent for it.
+  const rangeInvalid = !!dateFrom && !!dateTo && dateFrom > dateTo;
   // N10: what Waaiio owes shops now, from the one sum, not filtered by date or country.
   const [owedNow, setOwedNow] = useState<Record<string, number> | null>(null);
   // The read error's text (shown under N10), or '' when the summary was read.
@@ -125,34 +127,44 @@ export default function Finance() {
     let cancelled = false;
     async function load() {
       setFiguresLoading(true);
-      const settled = await Promise.allSettled([
-        adminApiGet(financeQuery(dateFrom, dateTo, countryFilter)).then(async res => (res.ok ? res.json() : null)),
-        adminDb.from('businesses').select('id, category, country_code, subscription_tier'),
-        adminDb.from('subscriptions').select('id, business_id, plan, amount, currency, status, created_at').eq('status', 'active'),
-      ]);
-      if (cancelled) return;
-      const [money, biz, subs] = settled;
-      const errors: string[] = [];
-      const body = money.status === 'fulfilled' ? money.value : null;
-      const moneyOk = !!body && FIGURE_KEYS.every(k => Array.isArray(body[k]));
-      if (money.status === 'rejected') errors.push('finance figures (network)');
-      else if (!moneyOk) errors.push('finance figures');
-      const rows = [biz, subs].map((r, i) => {
-        const name = ['businesses', 'subscriptions'][i];
-        if (r.status === 'rejected') { errors.push(`${name} (network)`); return []; }
-        if (r.value.error || !Array.isArray(r.value.data)) { errors.push(name); return []; }
-        return r.value.data;
-      });
-      setQueryErrors(errors);
-      setFigures(errors.length === 0 ? body as FinanceFigures : null);
-      setBusinesses(errors.length === 0 ? rows[0] as Business[] : []);
-      setSubscriptions(errors.length === 0 ? rows[1] as Subscription[] : []);
-      setFiguresLoading(false);
-      setLoading(false);
+      try {
+        const settled = await Promise.allSettled([
+          adminApiGet(financeQuery(dateFrom, dateTo, countryFilter)).then(async res => (res.ok ? res.json() : null)),
+          adminDb.from('businesses').select('id, category, country_code, subscription_tier'),
+          adminDb.from('subscriptions').select('id, business_id, plan, amount, currency, status, created_at').eq('status', 'active'),
+        ]);
+        if (cancelled) return;
+        const [money, biz, subs] = settled;
+        const errors: string[] = [];
+        const body = money.status === 'fulfilled' ? money.value : null;
+        const moneyOk = !!body && FIGURE_KEYS.every(k => Array.isArray(body[k]));
+        if (money.status === 'rejected') errors.push('finance figures (network)');
+        else if (!moneyOk) errors.push('finance figures');
+        const rows = [biz, subs].map((r, i) => {
+          const name = ['businesses', 'subscriptions'][i];
+          if (r.status === 'rejected') { errors.push(`${name} (network)`); return []; }
+          if (r.value.error || !Array.isArray(r.value.data)) { errors.push(name); return []; }
+          return r.value.data;
+        });
+        setQueryErrors(errors);
+        setFigures(errors.length === 0 ? body as FinanceFigures : null);
+        setBusinesses(errors.length === 0 ? rows[0] as Business[] : []);
+        setSubscriptions(errors.length === 0 ? rows[1] as Subscription[] : []);
+      } catch {
+        // e.g. a date the browser accepts but cannot turn into a time: show the error, never stale figures.
+        if (cancelled) return;
+        setQueryErrors(['finance figures']);
+        setFigures(null);
+        setBusinesses([]);
+        setSubscriptions([]);
+      } finally {
+        if (!cancelled) { setFiguresLoading(false); setLoading(false); }
+      }
     }
+    if (rangeInvalid) { setFiguresLoading(false); setLoading(false); return; }
     if (hasAccess) void load();
     return () => { cancelled = true; };
-  }, [hasAccess, reloadCount, dateFrom, dateTo, countryFilter]);
+  }, [hasAccess, reloadCount, dateFrom, dateTo, countryFilter, rangeInvalid]);
 
   // Country map for the shop counts
   const bizCountryMap = useMemo(() => {
@@ -164,8 +176,10 @@ export default function Finance() {
   // Available countries for filter
   const availableCountries = useMemo(() => {
     const countries = new Set(businesses.map(b => b.country_code || 'NG'));
+    // Keep the chosen country listed even when the shop list could not be read (error screen).
+    if (countryFilter !== 'all') countries.add(countryFilter);
     return Array.from(countries).sort();
-  }, [businesses]);
+  }, [businesses, countryFilter]);
 
   const countryLabels: Record<string, string> = { NG: 'Nigeria', US: 'United States', CA: 'Canada', GB: 'United Kingdom', GH: 'Ghana' };
 
@@ -177,7 +191,7 @@ export default function Finance() {
   /** Format a per-currency record as "₦5,000 · $500" */
   function formatMultiCurrency(amounts: Record<string, number>): string {
     const entries = Object.entries(amounts).filter(([, a]) => a > 0);
-    if (entries.length === 0) return formatMoney(0);
+    if (entries.length === 0) return '—';
     return entries.map(([cur, amt]) => formatMoney(amt, cur)).join(' · ');
   }
 
@@ -201,8 +215,8 @@ export default function Finance() {
     };
   }, [figures]);
 
-  // Monthly rollup (newest 24 month and currency rows)
-  const monthly = useMemo(() => (figures?.months ?? []).slice(0, 24).map(m => ({
+  // Monthly rollup: every month and currency row in the chosen window (none dropped)
+  const monthly = useMemo(() => (figures?.months ?? []).map(m => ({
     month: m.month.slice(0, 7),
     currency: curKey(m.currency),
     transactions: Number(m.transactions || 0),
@@ -247,55 +261,72 @@ export default function Finance() {
     );
   }
 
+  const header = (
+    <div className="flex items-center justify-between flex-wrap gap-4">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Finance</h1>
+        <p className="mt-1 text-sm text-gray-500">Comprehensive financial dashboard</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Country"
+          value={countryFilter}
+          onChange={e => setCountryFilter(e.target.value)}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none"
+        >
+          <option value="all">All Countries</option>
+          {availableCountries.map(cc => (
+            <option key={cc} value={cc}>{countryLabels[cc] || cc}</option>
+          ))}
+        </select>
+        <input type="date" aria-label="From date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none" />
+        <span className="text-sm text-gray-400">to</span>
+        <input type="date" aria-label="To date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none" />
+        {(dateFrom || dateTo || countryFilter !== 'all') && (
+          <button onClick={() => { setDateFrom(''); setDateTo(''); setCountryFilter('all'); }}
+            className="text-xs text-brand hover:underline">Clear all</button>
+        )}
+        <button type="button" disabled title="Export unavailable until row coverage is complete and reconciled"
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-400 opacity-50">Export CSV</button>
+      </div>
+    </div>
+  );
+  const updating = <span role="status" aria-live="polite">{figuresLoading ? ' Updating…' : ''}</span>;
+
+  if (rangeInvalid) {
+    return (
+      <div>
+        {header}
+        <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          The start date is after the end date. Change one of the dates to see figures.
+        </div>
+      </div>
+    );
+  }
+
   if (queryErrors.length > 0) {
     return (
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Finance</h1>
+        {header}
         <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
           <p className="font-semibold text-red-800">Finance data unavailable — source queries failed</p>
           <p className="mt-1 text-sm text-red-700">Failed sources: {queryErrors.join(', ')}. Financial figures are hidden rather than shown as zeros.</p>
         </div>
-        <button type="button" onClick={() => { setLoading(true); setReloadCount(n => n + 1); }}
+        <button type="button" onClick={() => setReloadCount(n => n + 1)}
           className="mt-3 rounded-lg border px-3 py-2">Retry finance data</button>
-        <button type="button" disabled className="ml-2 rounded-lg border px-3 py-2 opacity-50">Export CSV</button>
+        <span className="ml-2 text-sm text-gray-500">{updating}</span>
       </div>
     );
   }
 
   return (
     <div>
-      <div className="flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Finance</h1>
-          <p className="mt-1 text-sm text-gray-500">Comprehensive financial dashboard</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={countryFilter}
-            onChange={e => setCountryFilter(e.target.value)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none"
-          >
-            <option value="all">All Countries</option>
-            {availableCountries.map(cc => (
-              <option key={cc} value={cc}>{countryLabels[cc] || cc}</option>
-            ))}
-          </select>
-          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none" />
-          <span className="text-sm text-gray-400">to</span>
-          <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand focus:outline-none" />
-          {(dateFrom || dateTo || countryFilter !== 'all') && (
-            <button onClick={() => { setDateFrom(''); setDateTo(''); setCountryFilter('all'); }}
-              className="text-xs text-brand hover:underline">Clear all</button>
-          )}
-          <button type="button" disabled title="Export unavailable until row coverage is complete and reconciled"
-            className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-400 opacity-50">Export CSV</button>
-        </div>
-      </div>
+      {header}
 
       <div className="mt-3 text-xs text-gray-400">
-        Every figure is in the money's own currency; 'Currency not recorded' is money with no valid currency.{figuresLoading ? ' Updating…' : ''}
+        Every figure is in the money's own currency; 'Currency not recorded' is money with no valid currency.{updating}
       </div>
 
       {/* Metric Cards */}
@@ -661,7 +692,7 @@ function formatMonth(m: string) {
 }
 
 function formatMoney(amount: number, currency = 'NGN'): string {
-  if (currency === '') return `${amount.toLocaleString()} (currency not recorded)`;
+  if (currency === '') return `${amount.toLocaleString()} (Currency not recorded)`;
   const locales: Record<string, string> = { NGN: 'en-NG', USD: 'en-US', GBP: 'en-GB', CAD: 'en-CA', GHS: 'en-GH', KES: 'en-KE', ZAR: 'en-ZA' };
   const wholeOnly = ['NGN', 'GHS', 'KES'].includes(currency);
   const hasCents = !wholeOnly && amount % 1 !== 0;
