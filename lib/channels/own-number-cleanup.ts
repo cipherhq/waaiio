@@ -54,11 +54,15 @@ async function run(out: { expired: number; stuck: number; unlinked: number }) {
       out.expired = kept.length + rest.length;
     }
   }
-  const keyed = ok(await attempts().select('id').eq('status', 'failed').eq('connection_source', 'embedded_signup')
-    .not('meta_access_token', 'is', null).limit(MOST)).data ?? [];
-  changes.push(...await endedChanges(db, keyed.map(row => row.id as string)));
-  ok(await attempts().update({ meta_access_token: null }).eq('status', 'failed').eq('connection_source', 'embedded_signup')
-    .not('meta_access_token', 'is', null));
+  // Every failed attempt's key is erased, MOST at a time, so every change among them is read (and unlinked) first.
+  for (;;) {
+    const keyed = (ok(await attempts().select('id').eq('status', 'failed').eq('connection_source', 'embedded_signup')
+      .not('meta_access_token', 'is', null).limit(MOST)).data ?? []).map(row => row.id as string);
+    if (!keyed.length) break;
+    changes.push(...await endedChanges(db, keyed));
+    ok(await attempts().update({ meta_access_token: null }).in('id', keyed));
+    if (keyed.length < MOST) break;
+  }
   for (const change of changes) if (await unlinkEndedChange(db, change)) out.unlinked++;
   ok(await attempts().update({ encrypted_registration_pin: null }).eq('status', 'failed').eq('connection_source', 'embedded_signup')
     .not('encrypted_registration_pin', 'is', null).lt('updated_at', iso(now - PIN_MS)));

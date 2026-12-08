@@ -6,21 +6,34 @@
  *   "{number} is connected." (S8 text 6); a refusal a new code cannot fix gives no new code;
  * - the leave screen (S7a review P3-2): a refusal a new code cannot fix gives no new code; an unknown answer reads
  *   the card again;
- * - the card (S7a review P2-2): after a leave it reads the shop again and shows the shared view with W7.
+ * - the card (S7a review P2-2): after a leave it reads the shop again and shows the shared view with W7;
+ * - "Use a different number" on the card and the connect page, from the status answer the real route gives a
+ *   connected shop (`available: false, refresh: true, change`) (review B P1-1);
+ * - the Owner-approved words as literal text (review B P2-1).
  */
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('next/link', () => ({ default: ({ children, href, className }: { children: ReactNode; href: string; className?: string }) => <a href={href} className={className}>{children}</a> }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz-1', name: 'Merchant', country_code: 'NG' }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
 
 import { OwnNumberChange } from '@/components/whatsapp/OwnNumberChange';
 import { OwnNumberLeave } from '@/components/whatsapp/OwnNumberLeave';
 import { YourWhatsAppNumberCard } from '@/components/whatsapp/YourWhatsAppNumberCard';
+import ConnectWhatsAppPage from '@/app/dashboard/whatsapp/connect/page';
 import { CHANGE_WORDS, LEAVE_WORDS, NUMBER_CARD } from '@/lib/own-number-setup-words';
 
 type Answer = { status?: number; body: unknown };
 const NEW = '+2348099990000';
+/** What connection-status answers for a shop with its own number (own-number-connect-routes-db.test.ts, B P1-1). */
+const CONNECTED = { available: false, refresh: true, change: true, refusal: null, email_step: false, candidate: null,
+  active_channel: { id: 'ch-1', phone_number: '+2348012345678', display_name: 'Shop', connection_status: 'active', connection_method: 'embedded_signup' } };
+/** Owner-approved 2026-12-08: the exact words, written out here so a change to the words file fails a test. */
+const APPROVED_BUTTON = 'Use a different number';
+const APPROVED_W3 = (number: string) => `Customers who use your Waaiio link reach you as normal. Customers who message ${number} directly get one short reply with your new Waaiio link, at most once a day, for 30 days.`;
 let answers: Record<string, () => Answer>;
 let posts: Record<string, unknown>[];
 let gets: string[];
@@ -32,7 +45,7 @@ beforeEach(() => {
     '/api/whatsapp/own-number-change': () => ({ body: { ok: true, channel_id: 'ch-2', number: NEW } }),
     '/api/whatsapp/own-number-leave': () => ({ body: { ok: true, transfers: 0, recipients: 0 } }),
     '/api/whatsapp/own-number-leave?': () => ({ body: { channel_id: 'ch-1', number: '+2348012345678', recipients: 0, shared_available: true } }),
-    '/api/whatsapp/connection-status?': () => ({ body: { active_channel: { id: 'ch-1', phone_number: '+2348012345678' }, available: true, refresh: false } }),
+    '/api/whatsapp/connection-status?': () => ({ body: CONNECTED }),
     '/api/own-number/in-use?': () => ({ body: { in_use: true } }),
     '/api/own-number/open': () => ({ body: { open: true } }),
   };
@@ -137,7 +150,7 @@ describe('the card after a leave (S7a review P2-2)', () => {
     render(<YourWhatsAppNumberCard businessId="biz-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
     // The server now has the shop on the shared number.
-    answers['/api/whatsapp/connection-status?'] = () => ({ body: { active_channel: null, available: true, refresh: false } });
+    answers['/api/whatsapp/connection-status?'] = () => ({ body: { ...CONNECTED, active_channel: null, available: true, refresh: false, change: false } });
     answers['/api/own-number/in-use?'] = () => ({ body: { in_use: false } });
     fireEvent.click(await screen.findByRole('button', { name: LEAVE_WORDS.confirm }));
     await enterCode();
@@ -145,5 +158,46 @@ describe('the card after a leave (S7a review P2-2)', () => {
     expect(screen.getByText(LEAVE_WORDS.done)).toBeTruthy();
     expect(gets.filter(u => u.startsWith('/api/whatsapp/connection-status?'))).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Leave' })).toBeNull();
+  });
+});
+
+describe('"Use a different number" from the real status answer (review B P1-1)', () => {
+  it('the card: a connected shop with the switch on gets the button, to the Facebook sign-in in change mode', async () => {
+    render(<YourWhatsAppNumberCard businessId="biz-1" />);
+    const link = await screen.findByRole('link', { name: APPROVED_BUTTON });
+    expect(link.getAttribute('href')).toBe('/dashboard/whatsapp/connect?change=1');
+    expect(screen.getByRole('link', { name: NUMBER_CARD.reconnect })).toBeTruthy();
+  });
+  it('the card: the switch off for this shop, no button; the number, Reconnect and Leave stay', async () => {
+    answers['/api/whatsapp/connection-status?'] = () => ({ body: { ...CONNECTED, change: false } });
+    render(<YourWhatsAppNumberCard businessId="biz-1" />);
+    await screen.findByRole('button', { name: 'Leave' });
+    await waitFor(() => expect(posts.some(p => p.url === '/api/whatsapp/number-change')).toBe(true));
+    expect(screen.queryByRole('link', { name: APPROVED_BUTTON })).toBeNull();
+    expect(screen.getByRole('link', { name: NUMBER_CARD.reconnect })).toBeTruthy();
+  });
+  it('the connect page: the button next to Reconnect; it opens the Facebook sign-in', async () => {
+    render(<ConnectWhatsAppPage />);
+    await waitFor(() => expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual([APPROVED_BUTTON, 'Reconnect', 'Back to Dashboard']));
+    fireEvent.click(screen.getByRole('button', { name: APPROVED_BUTTON }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: APPROVED_BUTTON })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull();
+  });
+  it('the connect page: the switch off for this shop, Reconnect only', async () => {
+    answers['/api/whatsapp/connection-status?'] = () => ({ body: { ...CONNECTED, change: false } });
+    render(<ConnectWhatsAppPage />);
+    await waitFor(() => expect(screen.getAllByRole('button').map(b => b.textContent)).toEqual(['Reconnect', 'Back to Dashboard']));
+  });
+});
+
+describe('Owner-approved words, as literal text (review B P2-1)', () => {
+  it('the button words', () => {
+    expect(CHANGE_WORDS.button).toBe(APPROVED_BUTTON);
+  });
+  it('W3 on the rendered leave screen: the approved third sentence, with the number', async () => {
+    render(<OwnNumberLeave businessId="biz-1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await screen.findByRole('button', { name: LEAVE_WORDS.confirm });
+    expect(document.body.textContent).toContain(APPROVED_W3('+2348012345678'));
   });
 });

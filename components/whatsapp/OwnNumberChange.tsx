@@ -29,7 +29,7 @@ const errorText = (data: unknown) => (typeof (data as { error?: unknown })?.erro
  * S7c: the owner changes the shop's own number. "Use a different number" opens the Facebook sign-in in change mode
  * (connect page); the new number then waits for a message to it (NumberChangeProof, S8 words), then the emailed
  * code makes the change, and "+{number} is connected." (S8 text 6). The server decides everything again.
- * `canStart`: connecting is on for this shop. `onChanged`: read the card again.
+ * `canStart`: the shop may change to another own number (the status answer `change`). `onChanged`: read the card again.
  */
 export function OwnNumberChange({ businessId, canStart, onChanged }: { businessId: string; canStart: boolean; onChanged: () => void }) {
   const [stage, setStage] = useState<Stage>({ at: 'reading' });

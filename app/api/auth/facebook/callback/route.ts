@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { encryptToken } from '@/lib/encryption';
 import {
-  ownChannel, ownNumberDbCode, ownNumberReply, ownNumberStep, ownNumberTake, type OwnChannel, type OwnNumberCode,
+  ownChannel, ownNumberDbCode, ownNumberOpenFor, ownNumberReply, ownNumberStep, ownNumberTake, type OwnChannel, type OwnNumberCode,
 } from '@/lib/channels/own-number-connect';
 import {
   digitsOf, failAttempt, forgetPins, isMetaId, mayRegister, moveAttempt, pinForConnect, register, storedPin, subscribedAndListed,
@@ -106,6 +106,8 @@ export async function POST(request: NextRequest) {
     const own = next.step === 'refresh' ? await ownChannel(service, business_id) : null;
     if (next.step === 'refresh' && !own) return ownNumberReply('support_required', true);
     if (change && !own) return ownNumberReply('not_connected', true);
+    // The switch may have closed since discover: refused before the one-use sign-in is used up (review B P3-3).
+    if (change && !await ownNumberOpenFor(service, business_id)) return ownNumberReply('mode_off', true);
     if (change && own!.phone_number_id === phone_number_id) return ownNumberReply('number_in_use', true);
     if (own && !change && (own.phone_number_id !== phone_number_id || own.waba_id !== waba_id)) return ownNumberReply('number_mismatch', true);
     if (!await ownNumberTake(service, `callback:${user.id}`, 5, '1 minute')) return ownNumberReply('too_many_tries', true);

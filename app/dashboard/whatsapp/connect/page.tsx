@@ -61,6 +61,8 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
   const [candidateAttempt, setCandidateAttempt] = useState<CandidateAttempt | null>(null);
   // A connected shop may always renew its Meta sign-in for the same number.
   const [canRefresh, setCanRefresh] = useState(false);
+  // S7c: a connected shop may change to another own number while the switch is on for it.
+  const [canChange, setCanChange] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -90,6 +92,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
     setAvailable(false);
     setEmailStep(false);
     setCanRefresh(false);
+    setCanChange(false);
     setRefusal(null);
     setExistingChannel(null);
     setCandidateAttempt(null);
@@ -101,6 +104,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       setAvailable(data.available === true);
       setEmailStep(data.email_step === true);
       setCanRefresh(data.refresh === true);
+      setCanChange(data.change === true);
       setRefusal(typeof data.refusal === 'string' ? data.refusal : null);
       const attempt: CandidateAttempt | null = data.candidate ?? null;
       setCandidateAttempt(attempt);
@@ -338,7 +342,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
         {errorBox}
 
         <div className="flex flex-wrap gap-3">
-          {canRefresh && available && !showAdvanced && <button
+          {canChange && !showAdvanced && <button
             onClick={() => { setNotice(null); setError(null); setChanging(true); setShowAdvanced(true); }}
             className="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
           >

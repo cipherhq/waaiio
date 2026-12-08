@@ -15,6 +15,7 @@
 import type { createServiceClient } from '@/lib/supabase/service';
 import type { ChannelForBusinessOptions, ResolvedChannel } from '@/lib/channels/channel-resolver';
 import { START_WORDS, STOP_WORDS } from '@/lib/bot/consent-words';
+import { AmbiguousSendError, WamidPersistenceError } from '@/lib/channels/attempt-recording';
 import { giveBackMovedReply, takeMovedReplySlot } from '@/lib/channels/own-number-moved';
 import { customerSuspensionStatus } from '@/lib/customer-suspension';
 import { buildShortMerchantLink } from '@/lib/url';
@@ -85,11 +86,14 @@ export async function handleLeftNumberMessages(
         if (!await blocked()) await reply(message.from!, resubscribed === null ? START_FAILED : resubscribed ? STARTED : ALREADY);
       } else if (left.window === 'open' && shop.data && !await blocked() && !await optedOut(db, phone, left.business_id)) {
         // r5: the 24-hour slot counts only when Meta accepts the reply; otherwise it is given back (M600).
+        // Kept when Meta may have accepted it: the answer was lost (AmbiguousSendError) or Meta accepted it and
+        // only our record of that failed (WamidPersistenceError). As lib/admin-broadcast/whatsapp.ts treats them.
         const slot = await takeMovedReplySlot(db, message.from!, left.business_id);
         if (slot) {
-          let accepted = false;
+          let accepted = false, maybeSent = false;
           try { accepted = await reply(message.from!, leftNumberMovedText(shop.data)); }
-          finally { if (!accepted) await giveBackMovedReply(db, slot); }
+          catch (err) { maybeSent = err instanceof AmbiguousSendError || err instanceof WamidPersistenceError; throw err; }
+          finally { if (!accepted && !maybeSent) await giveBackMovedReply(db, slot); }
         }
       }
     } catch {

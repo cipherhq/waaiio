@@ -49,6 +49,7 @@ import { POST as codePost } from '@/app/api/whatsapp/own-number-code/route';
 import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
 import { recordNumberChangeMessage } from '@/lib/channels/number-change-proof';
 import { handleLeftNumberMessages } from '@/lib/channels/own-number-left-inbound';
+import { AmbiguousSendError, WamidPersistenceError } from '@/lib/channels/attempt-recording';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 20 });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
@@ -120,6 +121,7 @@ const pointers = async (id: string) => (await q('SELECT wa_method, assigned_chan
 const attemptRow = async (id: string) => (await q(`SELECT status, failure_reason, meta_access_token, encrypted_registration_pin
   FROM whatsapp_channel_candidates WHERE id = $1`, [id]))[0];
 const unlinks = () => meta.filter(c => c.method === 'DELETE').map(c => ({ path: c.path, auth: c.auth }));
+const FILLER = 250;
 const unlinkOf = (c: Change) => ({ path: `/v22.0/${c.waba}/subscribed_apps`, auth: `Bearer EAAnew-${c.digits}` });
 
 let meta: { method: string; path: string; auth: string }[] = [];
@@ -292,6 +294,22 @@ describe('daily clean-up: a change that ended (amendment 31)', () => {
     meta = [];
     await cleanUpOwnNumberAttempts();
     expect(unlinks().map(u => u.path)).not.toContain(`/v22.0/${c.waba}/subscribed_apps`); // once
+  });  it('more failed changes holding a key than one read takes: every key erased, every one unlinked first (review A P3-3)', async () => {
+    const shop = await connectedShop(), c = await startChange(shop, { proved: false });
+    await q(`UPDATE whatsapp_channel_candidates SET status = 'failed', failure_reason = 'meta_unreadable' WHERE id = $1`, [c.attempt]);
+    // FILLER more failed changes, each on its own Meta account that nothing else uses: each must be unlinked.
+    await q(`WITH made AS (
+        INSERT INTO whatsapp_channel_candidates SELECT (jsonb_populate_record(NULL::whatsapp_channel_candidates, to_jsonb(c)
+          || jsonb_build_object('id', gen_random_uuid(), 'waba_id', 'waba-fill-' || n || '-' || $1::text))).*
+        FROM whatsapp_channel_candidates c, generate_series(1, $2::int) n WHERE c.id = $1::uuid RETURNING id)
+      INSERT INTO own_number_attempts SELECT (jsonb_populate_record(NULL::own_number_attempts, to_jsonb(a) || jsonb_build_object('attempt_id', made.id))).*
+      FROM own_number_attempts a, made WHERE a.attempt_id = $1::uuid`, [c.attempt, FILLER]);
+    meta = [];
+    expect(await cleanUpOwnNumberAttempts()).toMatchObject({ complete: true });
+    expect(unlinks()).toContainEqual(unlinkOf(c));
+    expect(unlinks().filter(u => u.path.includes(`-${c.attempt}/`))).toHaveLength(FILLER);
+    expect(await one(`SELECT count(*)::int FROM whatsapp_channel_candidates WHERE status = 'failed' AND connection_source = 'embedded_signup'
+      AND meta_access_token IS NOT NULL`)).toBe(0);
   });
 });
 
@@ -358,5 +376,15 @@ describe('"has moved" slot counts only when Meta accepts the reply (S7a review P
     expect(retried).toEqual([who]);
     await handleLeftNumberMessages(m.service as never, resolverWith(ok, retried), shop.pid, [msg(who)]);
     expect(retried).toEqual([who]); // then kept
+  });  it.each<[string, Send]>([
+    ['the answer was lost (AmbiguousSendError)', async () => { throw new AmbiguousSendError('socket hang up', randomUUID()); }],
+    ['Meta accepted it and only our record failed (WamidPersistenceError)', async () => { throw new WamidPersistenceError(randomUUID(), 'wamid.x', 'db down'); }],
+  ])('%s: Meta may have sent it, so the slot is kept (review A P2-1)', async (_n, send) => {
+    const shop = await leftShop(), who = customer(), sent: string[] = [];
+    await handleLeftNumberMessages(m.service as never, resolverWith(send, sent), shop.pid, [msg(who)]);
+    expect(sent).toEqual([who]);
+    const again: string[] = [];
+    await handleLeftNumberMessages(m.service as never, resolverWith(ok, again), shop.pid, [msg(who)]);
+    expect(again).toEqual([]);
   });
 });

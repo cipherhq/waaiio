@@ -18,6 +18,8 @@ interface CardState {
   available: boolean;
   /** The shop may reconnect its own number (an active own-number row that is not retired), switch on or off. */
   refresh: boolean;
+  /** S7c: the shop may change to another own number (connected, and the switch is on for it). */
+  change: boolean;
 }
 
 /**
@@ -48,7 +50,7 @@ export function YourWhatsAppNumberCard({ businessId }: { businessId: string }) {
         if (!current) return;
         const number = typeof data?.active_channel?.phone_number === 'string' ? data.active_channel.phone_number : null;
         const channelId = typeof data?.active_channel?.id === 'string' ? data.active_channel.id : null;
-        setState({ businessId, number, channelId, available: data?.available === true, refresh: data?.refresh === true });
+        setState({ businessId, number, channelId, available: data?.available === true, refresh: data?.refresh === true, change: data?.change === true });
       })
       .catch(() => {});
     return () => { current = false; };
@@ -67,7 +69,7 @@ export function YourWhatsAppNumberCard({ businessId }: { businessId: string }) {
             {NUMBER_CARD.reconnect}
           </Link>
         )}
-        <OwnNumberChange key={businessId} businessId={businessId} canStart={state.available} onChanged={() => setReads(n => n + 1)} />
+        <OwnNumberChange key={businessId} businessId={businessId} canStart={state.change} onChanged={() => setReads(n => n + 1)} />
         {state.channelId && (
           <OwnNumberLeave key={state.channelId} businessId={businessId}
             onLeft={transfers => { setLeft({ businessId, transfers }); setReads(n => n + 1); }}
