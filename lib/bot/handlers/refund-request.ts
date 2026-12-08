@@ -15,6 +15,11 @@ function showAmount(amount: number, currency: string): string {
   return formatCurrencyCode(amount, currency, Object.values(COUNTRIES).find(c => c.currencyCode === currency)?.currencyLocale);
 }
 
+/** What is left of a payment, to the cent: subtracting two amounts in floats can leave 15.049999999999999 for 15.05. */
+function remainingToCent(amount: unknown, refunded: unknown): number {
+  return Math.round((Number(amount) - (Number(refunded) || 0)) * 100) / 100;
+}
+
 /**
  * Handle the refund request flow inline (no full flow executor needed).
  * Steps:
@@ -120,7 +125,7 @@ async function handleRefundSelect(
         events?: { name: string } | null;
       } | null;
       const serviceName = booking?.events?.name || booking?.services?.name || 'Payment';
-      const refundable = p.amount - (Number(p.refund_amount) || 0);
+      const refundable = remainingToCent(p.amount, p.refund_amount);
       const dateStr = new Date(p.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
       // payments.amount is in major units; shown in the payment's own currency.
       const amountDisplay = p.tax_allocation ? new Intl.NumberFormat('en',{style:'currency',currency:p.currency}).format(refundable) : showAmount(refundable, p.currency || 'NGN');
@@ -292,7 +297,7 @@ async function handleRefundReason(
     const {data:current,error}=await supabase.from('payments').select('amount,refund_amount,tax_allocation,currency')
       .eq('id',selected.id).eq('business_id',selected.businessId).single();
     if(error||!current?.tax_allocation){await sendText(from,getFlowCopy(l,'refund.generic_error'));return;}
-    const remaining=Number(current.amount)-Number(current.refund_amount||0);
+    const remaining=remainingToCent(current.amount,current.refund_amount);
     if(!Number.isFinite(remaining)||remaining<=0){await sendText(from,getFlowCopy(l,'refund.no_eligible'));return;}
     // The bot requests the entire remaining payment. Partial item refunds are
     // selected by the merchant/admin in the refund form before authorization.

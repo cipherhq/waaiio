@@ -59,6 +59,22 @@ describe('refund request amounts are shown as stored, in the payment\'s own curr
     expect(descriptions).toEqual(['₦5,000', '$20', '£15.50', '₦60']);
   });
 
+  // M597 (item 4): what is left of a payment is rounded to the cent, so a float
+  // leftover is never shown as 15.049999 (or £15.00) nor stored as one.
+  it('a float leftover is shown to the cent: 20.15 - 5.10 shows £15.05, 16.10 - 1.10 shows £15', async () => {
+    expect(20.15 - 5.10).not.toBe(15.05); // the float leftover is real
+    expect(16.10 - 1.10).not.toBe(15);
+    const sendList = vi.fn(async () => undefined);
+    const supabase = supabaseWith([pay('a', 20.15, 'GBP', 5.10), pay('b', 16.10, 'GBP', 1.10)]);
+    await handleRefundRequest(supabase as never, { sendList, sendButtons: vi.fn() } as never, async () => {}, listSession() as never, PHONE, '', 'en');
+    const descriptions = (sendList.mock.calls[0] as unknown as [{ items: { description: string }[] }])[0].items.map(i => i.description.split(' • ')[0]);
+    expect(descriptions).toEqual(['£15.05', '£15']);
+    // The amounts kept for the request are the rounded ones.
+    const saved = JSON.stringify(supabase.rpc.mock.calls);
+    expect(saved).toContain('"amount":15.05');
+    expect(saved).not.toContain('15.049999');
+  });
+
   it.each([[5000, 'NGN', '₦5,000'], [20, 'USD', '$20'], [15.5, 'GBP', '£15.50']])(
     'the shop owner\'s New Refund Request email: %s %s shows %s', async (amount, currency, shown) => {
       await handleRefundRequest(supabaseWith([]) as never, {} as never, async () => {}, reasonSession(amount, currency) as never, PHONE, 'Changed my mind', 'en');
