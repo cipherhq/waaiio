@@ -403,8 +403,10 @@ BEGIN
     EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL TO anon, authenticated USING (false) WITH CHECK (false)', 'No client access', t);
   END LOOP;
 END $$;
--- Append-only tables: the service role may insert and read, never change or delete.
-REVOKE UPDATE, DELETE ON public.rider_consents, public.delivery_job_events FROM service_role;
+-- Append-only tables: the service role may insert and read, never change, delete or truncate (TRUNCATE skips row
+-- triggers). Exact grants, whatever the platform's default privileges gave.
+REVOKE ALL ON public.rider_consents, public.delivery_job_events FROM service_role;
+GRANT SELECT, INSERT ON public.rider_consents, public.delivery_job_events TO service_role;
 
 CREATE OR REPLACE FUNCTION private.dispatch_append_only()
 RETURNS trigger
