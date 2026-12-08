@@ -45,7 +45,7 @@ describe('S-1 Egress Inventory (#256)', () => {
       'booking-reminders', 'abandoned-cart-reminder', 'birthday-campaign',
       'noshow-reschedule', 'contract-reminders', 'low-stock-alerts',
       'recurring-reminder', 'customer-reengagement', 'waitlist-expiration',
-      'process-sequences', 'generate-sign-link', 'chat-timeout',
+      'process-sequences', 'generate-sign-link',
     ];
     for (const fn of sendingFunctions) {
       const fnPath = resolve(EDGE_FN_DIR, fn, 'index.ts');
@@ -133,7 +133,6 @@ describe('S-1 Egress Inventory (#256)', () => {
       'supabase/functions/waitlist-expiration/index.ts',
       'supabase/functions/process-sequences/index.ts',
       'supabase/functions/generate-sign-link/index.ts',
-      'supabase/functions/chat-timeout/index.ts',
     ]);
 
     for (const file of allFiles) {
@@ -471,7 +470,7 @@ describe('S-1 Edge Canonical Guard Pattern (#256)', () => {
       'booking-reminders', 'abandoned-cart-reminder', 'birthday-campaign',
       'noshow-reschedule', 'contract-reminders', 'low-stock-alerts',
       'recurring-reminder', 'customer-reengagement', 'waitlist-expiration',
-      'process-sequences', 'generate-sign-link', 'chat-timeout',
+      'process-sequences', 'generate-sign-link',
     ];
     for (const fn of sendingFunctions) {
       const fnPath = resolve(EDGE_FN_DIR, fn, 'index.ts');

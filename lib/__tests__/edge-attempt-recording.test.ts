@@ -150,10 +150,11 @@ describe('Shared Edge withEdgeAttemptRecording (actual production module)', () =
     expect(row?.needs_reconciliation).toBe(true);
   });
 
-  it('Structural: all 12 Edge functions import withEdgeAttemptRecording', async () => {
+  it('Structural: all 11 Edge functions import withEdgeAttemptRecording', async () => {
     const { readFileSync } = await import('fs');
     const funcsDir = resolve(__dirname, '../../supabase/functions');
-    const edgeFuncs = ['abandoned-cart-reminder', 'birthday-campaign', 'booking-reminders', 'chat-timeout',
+    // chat-timeout moved into the app (app/api/cron/chat-timeout, own number S5): it sends through the app sender.
+    const edgeFuncs = ['abandoned-cart-reminder', 'birthday-campaign', 'booking-reminders',
       'contract-reminders', 'customer-reengagement', 'generate-sign-link', 'low-stock-alerts',
       'noshow-reschedule', 'process-sequences', 'recurring-reminder', 'waitlist-expiration'];
     for (const func of edgeFuncs) {
@@ -308,10 +309,11 @@ describe('Edge #261 financial authorization', () => {
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
-  it('Structural: all 12 Edge functions pass messageCategory', async () => {
+  it('Structural: all 11 Edge functions pass messageCategory', async () => {
     const { readFileSync } = await import('fs');
     const funcsDir = resolve(__dirname, '../../supabase/functions');
-    const edgeFuncs = ['abandoned-cart-reminder', 'birthday-campaign', 'booking-reminders', 'chat-timeout',
+    // chat-timeout moved into the app (app/api/cron/chat-timeout, own number S5): it sends through the app sender.
+    const edgeFuncs = ['abandoned-cart-reminder', 'birthday-campaign', 'booking-reminders',
       'contract-reminders', 'customer-reengagement', 'generate-sign-link', 'low-stock-alerts',
       'noshow-reschedule', 'process-sequences', 'recurring-reminder', 'waitlist-expiration'];
     for (const func of edgeFuncs) {
