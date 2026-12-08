@@ -4,6 +4,7 @@
  * against a recording stand-in for the service client.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { logger } from '@/lib/logger';
 
 type Call = [string, ...unknown[]];
 type Result = { data: Array<{ slug: string; updated_at: string | null }> | null; error: { message: string } | null };
@@ -61,7 +62,7 @@ describe('sitemap shop booking pages', () => {
   });
 
   it('logs a failed shop query and still returns the static pages', async () => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
     results.businesses = { data: null, error: { message: 'column businesses.x does not exist' } };
     const entries = await loadSitemap();
     expect(entries.some((e) => e.url.endsWith('/pricing'))).toBe(true);

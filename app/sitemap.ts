@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { logger } from '@/lib/logger';
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
@@ -60,8 +61,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ]);
 
     // A failed query used to leave its pages out with no trace. Log it; the static pages still go out.
-    if (eventsError) console.error('[sitemap] events query failed:', eventsError.message);
-    if (businessesError) console.error('[sitemap] businesses query failed:', businessesError.message);
+    if (eventsError) logger.error('[sitemap] events query failed:', eventsError.message);
+    if (businessesError) logger.error('[sitemap] businesses query failed:', businessesError.message);
 
     eventPages = (events || []).map((e) => ({
       url: `${BASE_URL}/e/${e.slug}`,
