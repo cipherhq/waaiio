@@ -7,9 +7,10 @@
 - `app/(marketing)/help/HelpClient.tsx`: the payment methods answer starts "In Nigeria: bank transfer and card payments via Paystack (Ghana coming soon)."
 - `app/(marketing)/blog/posts.ts`: the church giving post says "Paystack for Nigeria, with Ghana coming soon".
 - `app/opengraph-image.tsx`: the share image says "4 countries" and shows "Ghana (coming soon)".
+- `lib/email/templates.ts`: the welcome email sent at sign-up says "across 16 industries in 4 countries, with Ghana coming soon" instead of "5 countries".
 
-New rendered test: `lib/__tests__/ghana-coming-soon-marketing.test.tsx` (about, home, features, help and the blog text).
+New rendered test: `lib/__tests__/ghana-coming-soon-marketing.test.tsx` (about, home, features, help, the blog text and the welcome email).
 
-**What it affects:** Public marketing text only. No payment, sign-up, country or database logic changed. `/llms.txt` and `/pricing` already follow the active countries in the database, so they are unchanged.
+**What it affects:** Public marketing text and the welcome email text only. No payment, sign-up, country or database logic changed. `/llms.txt` and `/pricing` already follow the active countries in the database, so they are unchanged.
 
-**What could break:** Nothing functional. At the Ghana launch, these lines must be switched back to "Live" (and the share image and counts to 5).
+**What could break:** Nothing functional. At the Ghana launch, these lines must be switched back to "Live" (and the share image, the welcome email and the counts to 5).

@@ -24,6 +24,7 @@ import FeaturesPage from '@/app/(marketing)/features/page';
 import HelpPage from '@/app/(marketing)/help/page';
 import HomePage from '@/app/(marketing)/page';
 import { BLOG_POSTS } from '@/app/(marketing)/blog/posts';
+import { welcomeEmail } from '@/lib/email/templates';
 
 beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -82,5 +83,11 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     const all = BLOG_POSTS.map((p) => p.content).join('\n');
     expect(all).toContain('Paystack for Nigeria, with Ghana coming soon');
     expect(all).not.toMatch(/Nigeria\/Ghana|Nigeria, Ghana|Nigeria and Ghana/);
+  });
+
+  it('welcome email: says 4 countries, with Ghana coming soon', () => {
+    const { html } = welcomeEmail('Ada Obi');
+    expect(html).toContain('across 16 industries in 4 countries, with Ghana coming soon,');
+    expect(html).not.toMatch(/5 countries/);
   });
 });
