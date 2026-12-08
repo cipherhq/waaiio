@@ -1,0 +1,80 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_business_id uuid DEFAULT NULL::uuid, p_country text DEFAULT NULL::text",
+    "body_sha256": "6cb3a0f1034d48fac73124ee4f55fe80d0f8ed6cf7f37082b04088458e13b27b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "4813da08f8284242797cc5aef2e2b682df521a3756e581a5252dcc022934dbf2",
+   "identity": "function:private.admin_finance_money(p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_business_id uuid, p_country text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_business_id uuid DEFAULT NULL::uuid, p_country text DEFAULT NULL::text",
+    "body_sha256": "fb9a77d23243b3c837031fad9de5377063930079c7a025b259b8e5b31ecb35d8",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "9d10bea19d8794693651edeb934c2d3a4174b082122b5a32479529c4bb81732d",
+   "identity": "function:public.svc_admin_finance_money(p_from timestamp with time zone, p_to timestamp with time zone, p_tz text, p_business_id uuid, p_country text)",
+   "operation": "add"
+  }
+ ],
+ "migration": "594_admin_finance_money.sql",
+ "migration_sha256": "c3888b9fd0135d6bf7f1930c5204ac506a1c8da79154b3fbea94ddba8af5bba0",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
