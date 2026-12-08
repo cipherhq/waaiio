@@ -28,6 +28,9 @@ const SKIP = [
   'app/api/waitlist/notify/route.ts',
   'lib/intake/send.ts',
   'lib/whatsapp-forms/email-broadcast.ts',
+  // Named exception S11 (refund-request rejection notice, Owner Q7 = C, 2026-12-08): a
+  // transactional email that honours the blocks because the Owner's chosen option said so.
+  'lib/refund-requests/reject-customer-notice.ts',
 ];
 /** Skip rows whose block check runs elsewhere, before this file sends. */
 const SKIP_CHECKED_ELSEWHERE: Record<string, { file: string; marker: RegExp }> = {

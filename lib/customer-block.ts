@@ -12,7 +12,10 @@
  *    as the #1103 sends do).
  *
  * Money is untouched: payments, refunds, payouts, settlement and payment
- * confirmations must never import this module.
+ * confirmations must never import this module. One named exception checks the
+ * email block on a transactional email: the refund-request rejection notice,
+ * Owner Q7 = C, 2026-12-08 (lib/refund-requests/reject-customer-notice.ts; it
+ * moves no money).
  *
  * Storage: public.customer_suspensions (M547, phones) and
  * public.customer_email_blocks (M559, emails), service role only. Logs never

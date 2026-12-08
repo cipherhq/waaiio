@@ -4,6 +4,9 @@ import { requirePlatformAdmin } from '@/lib/admin-auth';
 import { consumeStepUp, StepUpError } from '@/lib/admin-step-up';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { logger } from '@/lib/logger';
+import * as Sentry from '@sentry/nextjs';
+import { sendRefundRequestRejectedEmail } from '@/lib/payments/refund-approval-notify';
+import { notifyCustomerOfRejectedRequest, type CustomerNotice } from '@/lib/refund-requests/reject-customer-notice';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +22,12 @@ const REQUEST_PROCESSING = () => NextResponse.json({ error: 'This refund request
  * single-use and bound to this request and the decision (action
  * refund_request_decide, SEC-005); the request changes only while it is still
  * pending, and the decision is audited.
+ *
+ * After a reject (Owner 2026-12-07; item 3, 2026-12-08): the shop owner is
+ * emailed the reason, then the customer is told on WhatsApp, or by email when
+ * their 24-hour window has closed (never the reason). Both are best effort and
+ * sent once; neither can fail or undo the decision. A second audit row records
+ * whether and how the customer was told.
  *
  * Approving a request is not done here: the admin refund route makes the refund
  * and, only after it succeeds, marks the request approved (see
@@ -37,7 +46,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: 'Invalid reason' }, { status: 400 });
   }
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
-  // A reject needs a reason (Owner 2026-12-06). It stays internal: admin_notes and the audit only.
+  // A reject needs a reason (Owner 2026-12-06). It is emailed to the shop (Owner 2026-12-07) and never sent to the customer.
   if (!reason) return NextResponse.json({ error: 'Rejection reason is required', code: 'reason_required' }, { status: 400 });
   if (reason.length > REASON_MAX) return NextResponse.json({ error: `Reason too long (max ${REASON_MAX} characters)` }, { status: 400 });
   if (typeof body.stepUpId !== 'string' || !body.stepUpId) {
@@ -46,7 +55,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
   const service = createServiceClient();
   // Refuse a request that is missing or already decided before the step-up is used up.
-  const current = await service.from('refund_requests').select('id,status,payment_id,business_id,amount').eq('id', id).maybeSingle();
+  const current = await service.from('refund_requests').select('id,status,payment_id,business_id,amount,customer_phone,customer_name').eq('id', id).maybeSingle();
   if (current.error) {
     logger.withContext({ op: 'refund_request.decide', step: 'read' }).error('[REFUND REQUEST] Read failed');
     return NextResponse.json({ error: 'The decision was not saved. Please try again.' }, { status: 500 });
@@ -85,5 +94,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     entityId: id,
     details: { payment_id: current.data.payment_id, business_id: current.data.business_id, amount: current.data.amount, reason },
   });
+
+  // Only the request that made the reject reaches here (F6). Neither send can fail or undo it.
+  const req = current.data;
+  const { amountText } = await sendRefundRequestRejectedEmail(service, req, reason);
+  let notice: CustomerNotice = { customer_notified: 'not_told', why: 'payment_unreadable' };
+  if (amountText !== null) {
+    try {
+      notice = await notifyCustomerOfRejectedRequest(service, req, amountText);
+    } catch (err) {
+      Sentry.captureException(err, { tags: { op: 'refund_request.reject_customer' }, extra: { refund_request_id: id } });
+      notice = { customer_notified: 'not_told', why: 'error' };
+    }
+  }
+  const noticeAudit = await logAdminAudit({
+    actorId: admin.userId,
+    action: 'refund_request_customer_notified',
+    entityType: 'refund_request',
+    entityId: id,
+    details: { business_id: req.business_id, ...notice },
+  });
+  if (noticeAudit?.error) {
+    Sentry.captureException(new Error('refund_request_customer_notified audit not written'), {
+      tags: { op: 'refund_request.reject_customer_audit' }, extra: { refund_request_id: id },
+    });
+  }
   return NextResponse.json({ success: true, status: 'rejected' });
 }

@@ -38,6 +38,7 @@ const s = vi.hoisted(() => ({
   role: 'admin', service: null as unknown,
   audits: [] as Array<{ action: string; entityId?: string | null; details?: Record<string, unknown> | null }>,
   processRefund: vi.fn(), adminCalls: [] as unknown[],
+  shopEmail: vi.fn(), customerNotice: vi.fn(),
 }));
 const ADMIN = '00000000-0000-0000-0000-000000000588';
 const SESSION = 'session-588';
@@ -53,6 +54,10 @@ vi.mock('@/lib/admin-auth', () => ({
 }));
 vi.mock('@/lib/admin-audit', () => ({ logAdminAudit: async (e: { action: string }) => { s.audits.push(e); return {}; } }));
 vi.mock('@/lib/payments/refund-handler', () => ({ processRefund: s.processRefund }));
+// The reject's shop email and customer notice (item 3) are proved in refund-request-reject-notify.test.ts;
+// this database has no businesses or payments tables, so here they are counted, not run.
+vi.mock('@/lib/payments/refund-approval-notify', async orig => ({ ...(await orig() as object), sendRefundRequestRejectedEmail: s.shopEmail }));
+vi.mock('@/lib/refund-requests/reject-customer-notice', () => ({ notifyCustomerOfRejectedRequest: s.customerNotice }));
 vi.mock('@supabase/supabase-js', async orig => ({ ...(await orig() as object), createClient: () => ({ rls: true }) }));
 
 import { createPgSupabase } from './helpers/pg-supabase';
@@ -157,6 +162,8 @@ afterAll(async () => {
 beforeEach(async () => {
   s.role = 'admin'; s.audits = []; s.adminCalls = [];
   s.processRefund.mockReset().mockResolvedValue({ success: true, refundId: 'ref-1', state: 'success', isDirectSplit: false });
+  s.shopEmail.mockReset().mockResolvedValue({ amountText: '₦5,000.00' });
+  s.customerNotice.mockReset().mockResolvedValue({ customer_notified: 'whatsapp' });
   await q('DELETE FROM public.refund_requests');
   await q('DELETE FROM public.refunds');
   await q('DELETE FROM public.admin_audit_logs');
@@ -250,8 +257,8 @@ describe('Reject a refund request (server route, step-up, audit)', () => {
     expect(res.status).toBe(200);
     expect(await requestRow(id)).toMatchObject({ status: 'rejected', reviewed_by: ADMIN, admin_notes: WHY });
     expect(await consumed(grant)).toBe(true);
-    expect(s.audits.map(a => a.action)).toEqual(['step_up_consumed', 'refund_request_rejected']);
-    expect(s.audits.at(-1)?.details).toMatchObject({ reason: WHY });
+    expect(s.audits.map(a => a.action)).toEqual(['step_up_consumed', 'refund_request_rejected', 'refund_request_customer_notified']);
+    expect(s.audits.find(a => a.action === 'refund_request_rejected')?.details).toMatchObject({ reason: WHY });
     expect(s.adminCalls.at(-1)).toEqual({ requiredRole: 'admin' });
   });
 
@@ -342,6 +349,29 @@ describe('Concurrent decisions on one request (real PostgreSQL)', () => {
     expect(results.map(r => r.status).sort()).toEqual([200, 409]);
     expect(await requestRow(id)).toMatchObject({ status: 'rejected', reviewed_by: ADMIN, admin_notes: WHY });
     expect(s.audits.filter(x => x.action === 'refund_request_rejected')).toHaveLength(1);
+    expect(s.audits.filter(x => x.action === 'refund_request_customer_notified')).toHaveLength(1);
+    expect(s.shopEmail).toHaveBeenCalledTimes(1);
+    expect(s.customerNotice).toHaveBeenCalledTimes(1);
+  });
+
+  it('the real route against real PostgreSQL calls the shop email and the customer notice exactly once on the winning reject, and never on 409 or 400', async () => {
+    const id = await request();
+    const grant = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+    expect((await reject(id, { decision: 'reject', reason: WHY, stepUpId: grant })).status).toBe(200);
+    expect(s.shopEmail).toHaveBeenCalledTimes(1);
+    expect(s.shopEmail.mock.calls[0][1]).toMatchObject({ id, business_id: BIZ, payment_id: PAY, amount: 5000, customer_name: 'Ada' });
+    expect(s.shopEmail.mock.calls[0][2]).toBe(WHY);
+    expect(s.customerNotice).toHaveBeenCalledTimes(1);
+    expect(s.customerNotice.mock.calls[0][1]).toMatchObject({ id, business_id: BIZ, customer_phone: '2348000000000' });
+    expect(s.customerNotice.mock.calls[0][2]).toBe('₦5,000.00');
+    // A second reject of the same request (409) and a blank reason (400) send nothing.
+    const again = await insertGrant('refund_request_decide', id, { decision: 'reject', reason: WHY });
+    expect((await reject(id, { decision: 'reject', reason: WHY, stepUpId: again })).status).toBe(409);
+    const other = await request();
+    const blank = await insertGrant('refund_request_decide', other, { decision: 'reject', reason: '' });
+    expect((await reject(other, { decision: 'reject', reason: '  ', stepUpId: blank })).status).toBe(400);
+    expect(s.shopEmail).toHaveBeenCalledTimes(1);
+    expect(s.customerNotice).toHaveBeenCalledTimes(1);
   });
 
   it('an approval racing a reject: a paid refund never ends rejected; the refund is made only after a claim; one decision', async () => {

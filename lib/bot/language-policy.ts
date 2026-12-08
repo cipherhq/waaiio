@@ -60,6 +60,9 @@ export interface LanguageEntitlement {
 export function getEffectiveLanguages(
   subscriptionTier: string,
   configuredLanguages?: string[] | null,
+  // Refund-request rejection notice only (Owner Q9 = B, 2026-12-08): Premium may
+  // use all 8 languages. Starter and Growth are unchanged either way.
+  opts?: { allowUncertified?: boolean },
 ): LanguageEntitlement {
   const tier = subscriptionTier || 'free';
 
@@ -96,7 +99,7 @@ export function getEffectiveLanguages(
   // Unknown/malformed tiers fail closed to Free.
   if (tier === 'business') {
     return {
-      allowedLanguages: [...CERTIFIED_LANGUAGES],
+      allowedLanguages: opts?.allowUncertified ? [...SUPPORTED_LANGUAGES] : [...CERTIFIED_LANGUAGES],
       llmAllowed: true,
       translationAllowed: true,
     };
