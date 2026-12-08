@@ -185,7 +185,8 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
     catch<B>(bad: (e: unknown) => B | PromiseLike<B>) { return this.exec().catch(bad); }
   }
 
-  const functionTypes = new Map<string, Promise<{ set: boolean; args: Map<string, string> }>>();
+  type Fn = { set: boolean; args: Map<string, string> };
+  const functionTypes = new Map<string, Promise<Fn[]>>();
   return {
     from: (table: string) => new Query(table),
     rpc: async (name: string, args: Row = {}): Promise<Result> => {
@@ -193,9 +194,12 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
       await beforeRpc?.(name);
       if (!functionTypes.has(name)) functionTypes.set(name, pool.query(
         `SELECT proretset, proargnames, (SELECT array_agg(format_type(x, null) ORDER BY o) FROM unnest(proargtypes) WITH ORDINALITY u(x, o)) AS t
-           FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1 ORDER BY pronargs DESC LIMIT 1`, [name]).then(r => ({
-        set: !!r.rows[0]?.proretset, args: new Map<string, string>((r.rows[0]?.t ?? []).map((t: string, i: number) => [r.rows[0].proargnames[i], t])) })));
-      const f = await functionTypes.get(name)!;
+           FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname = $1 ORDER BY pronargs DESC`, [name]).then(r => r.rows.map(row => ({
+        set: !!row.proretset, args: new Map<string, string>((row.t ?? []).map((t: string, i: number) => [(row.proargnames ?? [])[i], t])) }))));
+      // Of overloads, the one whose argument names cover the call's, as PostgREST picks by name.
+      const named = Object.keys(args).filter(k => args[k] !== undefined);
+      const overloads = await functionTypes.get(name)!;
+      const f: Fn = overloads.find(o => named.every(k => o.args.has(k))) ?? overloads[0] ?? { set: false, args: new Map() };
       const entries = Object.entries(args).filter(([, v]) => v !== undefined);
       const call = `public.${name}(${entries.map(([k], i) => `${k} => $${i + 1}::${f.args.get(k) ?? 'text'}`).join(', ')})`;
       const out = await run(f.set ? `SELECT * FROM ${call}` : `SELECT ${call} AS r`,

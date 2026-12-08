@@ -197,7 +197,8 @@ export async function PATCH(
               logger.error(`[PENDING_TRANSFERS] Order transfer ${transferId} has no exact channel evidence — skipping notification`);
             }
             const resolved = exactChannelId
-              ? await resolver.resolveByChannelIdForBusiness(exactChannelId, business_id)
+              // A bank-transfer result may use the shop's left own number inside its receipt window (r5 §6.1).
+              ? await resolver.resolveByChannelIdForBusiness(exactChannelId, business_id, { allowRetired: true })
               : null;
             if (resolved) {
               const { data: biz } = await service.from('businesses').select('name').eq('id', business_id).single();
