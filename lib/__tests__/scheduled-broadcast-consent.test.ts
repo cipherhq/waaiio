@@ -43,6 +43,8 @@ const m = vi.hoisted(() => ({
   due: [] as Array<Record<string, unknown>>,
   consents: {} as Record<string, { status: string; expires_at: string | null } | null>,
   optOutCount: 0, readError: null as unknown,
+  // The broadcast's status as later reads see it: 'cancelled' after the k-th read (M596, a shop that left its number).
+  statusReads: 0, cancelAfterReads: Infinity, lockLost: false,
   suspended: new Set<string>(), // #1103: platform-suspended numbers (digits)
   writes: [] as Array<{ table: string; kind: string; row: Record<string, unknown> }>,
   calls: [] as unknown[][], from: vi.fn(), rpc: vi.fn(), capability: vi.fn(), cronAuth: vi.fn(),
@@ -82,6 +84,7 @@ beforeEach(() => {
   capture.reset(); network.state.attempts = 0; network.state.expected = 0; expectedMetaAttempts = 0;
   installMetaEgressDeny();
   vi.resetAllMocks(); m.user = { id: 'owner' }; m.owns = true; m.due = [];
+  m.statusReads = 0; m.cancelAfterReads = Infinity; m.lockLost = false;
   m.consents = { [phone]: grant }; m.optOutCount = 0; m.suspended = new Set(); m.readError = null; m.writes = []; m.calls = [];
   m.capability.mockResolvedValue({ allowed: true }); m.cronAuth.mockReturnValue(null);
   m.text.mockImplementation(msg => capture.sendText(msg));
@@ -91,20 +94,26 @@ beforeEach(() => {
     let phones: string[] = [];
     let eqPhone = '';
     let kind = 'read';
-    const result = () => ({
+    let selected = '';
+    const result = () => (table === 'business_broadcasts' && kind === 'read' && selected === 'status'
+      ? { data: { status: ++m.statusReads > m.cancelAfterReads ? 'cancelled' : 'sending' }, error: null }
+      : table === 'business_broadcasts' && kind === 'update' && selected === 'id'
+        ? { data: m.lockLost ? [] : [{ id: 'scheduled1' }], error: null }
+        : {
       data: table === 'business_broadcasts' ? kind === 'insert' ? { id: 'scheduled1', scheduled_at: body().scheduled_at } : m.due
         : table === 'businesses' ? m.owns ? { id: 'biz', owner_id: 'owner', name: 'QA', subscription_tier: 'growth' } : null
         : table === 'customer_consents' ? m.consents[(phones[0] || '').replace(/\D/g, '')] ?? null
         : table === 'customer_suspensions' ? m.suspended.has(eqPhone) ? { id: 'sus1' } : null : null,
       count: table === 'messaging_opt_outs' ? m.optOutCount : 0,
       error: ['customer_consents', 'messaging_opt_outs'].includes(table) ? m.readError : null,
-    });
+        });
     const query: Record<string, unknown> = {};
     for (const method of ['select', 'eq', 'neq', 'in', 'or', 'is', 'order', 'limit', 'lte']) {
       query[method] = (...args: unknown[]) => {
         m.calls.push([table, method, ...args]);
         if (method === 'in' && args[0] === 'phone') phones = args[1] as string[];
         if (method === 'eq' && args[0] === 'phone') eqPhone = args[1] as string;
+        if (method === 'select') selected = String(args[0] ?? '');
         return query;
       };
     }
@@ -257,5 +266,28 @@ describe('isolated acceptance network boundary', () => {
     expect(capture.getCapturedSends().map(send => send.to)).toEqual([phone]);
     expect(finalWrite()).toMatchObject({ status: 'sent', sent_count: 1, failed_count: 0 });
     expect(finalWrite()?.sent_at).toEqual(expect.any(String));
+  });
+  // M596: a shop that leaves its own number cancels its broadcasts; the cron must not keep sending from it.
+  it('a broadcast cancelled before the lock is not sent', async () => {
+    m.lockLost = true; enqueue();
+    expect((await tick()).status).toBe(200);
+    expect(capture.getCapturedSends()).toEqual([]);
+    expect(m.writes.filter(w => w.table === 'business_broadcasts').map(w => w.row)).toEqual([{ status: 'sending' }]);
+  });
+  it('a broadcast cancelled while sending stops at the next check and keeps its cancelled status', async () => {
+    const phones = Array.from({ length: 30 }, (_, i) => `+23480000${String(i).padStart(5, '0')}`);
+    m.consents = Object.fromEntries(phones.map(p => [p.replace(/\D/g, ''), grant]));
+    m.cancelAfterReads = 1; // the check before recipient 1 sees 'sending', the one before recipient 26 'cancelled'
+    enqueue({ phones });
+    expect((await tick()).status).toBe(200);
+    expect(capture.getCapturedSends()).toHaveLength(25);
+    expect(finalWrite()).toEqual({ sent_count: 25, failed_count: 0 });
+    expect(m.rpc).toHaveBeenCalledWith('increment_broadcast_usage', { p_business_id: 'biz', p_recipient_count: 25 });
+  });
+  it('cancelled before the first recipient: nothing is sent', async () => {
+    m.cancelAfterReads = 0; enqueue();
+    expect((await tick()).status).toBe(200);
+    expect(capture.getCapturedSends()).toEqual([]);
+    expect(finalWrite()).toEqual({ sent_count: 0, failed_count: 0 });
   });
 });

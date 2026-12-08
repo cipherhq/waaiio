@@ -204,7 +204,8 @@ export async function PATCH(
               const { data: biz } = await service.from('businesses').select('name').eq('id', business_id).single();
               const bizName = biz?.name || 'the business';
               const rejectionReason = reason || 'No reason provided';
-              const messageText = `❌ Your bank transfer (Ref: *${transfer.reference_code}*) was not verified by *${bizName}*.\nReason: ${rejectionReason}\n\nYour order has been cancelled. Send *Hi* to start a new order.`;
+              // A left own number takes no new chats, so it does not invite one (S6a follow-up 2).
+              const messageText = `❌ Your bank transfer (Ref: *${transfer.reference_code}*) was not verified by *${bizName}*.\nReason: ${rejectionReason}\n\nYour order has been cancelled.${resolved.retiredPass ? '' : ' Send *Hi* to start a new order.'}`;
 
               const customerEmail = await findCustomerEmail(service, transfer.customer_phone, business_id);
               await sendOrEmail({

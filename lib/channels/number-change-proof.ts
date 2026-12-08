@@ -17,15 +17,18 @@ interface Delivery { wabaId?: string; phoneNumberId?: string; displayPhone?: str
 
 /** For the Meta webhook only, after its signature check and for a phone id that is no Waaiio channel. The
  * database decides whether it is the number of a waiting change. Never throws. */
-export async function recordNumberChangeMessage(db: Db, { wabaId, phoneNumberId, displayPhone, messages }: Delivery): Promise<void> {
+/** True when the message was taken as a change's proof: then nothing else may happen with it (r5 6.3). */
+export async function recordNumberChangeMessage(db: Db, { wabaId, phoneNumberId, displayPhone, messages }: Delivery): Promise<boolean> {
   const newest = messages.map(message => customerMessage(message, displayPhone ?? '')?.sentAt ?? '').sort().at(-1);
-  if (!newest || !wabaId || !phoneNumberId) return;
+  if (!newest || !wabaId || !phoneNumberId) return false;
   try {
-    const { error } = await db.rpc('number_change_message_seen', { p_phone_number_id: phoneNumberId, p_waba_id: wabaId, p_sent_at: newest });
+    const { data, error } = await db.rpc('number_change_message_seen', { p_phone_number_id: phoneNumberId, p_waba_id: wabaId, p_sent_at: newest });
     if (error) throw error;
+    return data === true;
   } catch {
     // The sender can message again.
     logger.error('[OWN-NUMBER] message to a waiting number could not be recorded');
+    return false;
   }
 }
 

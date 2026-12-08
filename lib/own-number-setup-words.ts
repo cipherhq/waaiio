@@ -17,6 +17,19 @@ export const NUMBER_CARD = {
   reconnect: 'Reconnect',
 } as const;
 
+/** S7 leave words W1–W9, Owner-approved as written 2026-12-08. {number} is the shop's own number. */
+export const LEAVE_WORDS = {
+  button: 'Leave',
+  title: 'Stop using your own number?',
+  what: (number: string) => `Your shop goes back to Waaiio’s shared WhatsApp number. Your link stays the same. Customers who message ${number} will stop getting replies. Receipts for payments already started will still be sent from it for 30 days. Card offers and open forms will end.`,
+  broadcast: (n: number) => `${n} people in your broadcast won’t be messaged.`,
+  meta: (number: string) => `${number} stays on your Meta account. After 30 days you can remove Waaiio there and use the number elsewhere.`,
+  confirm: 'Leave my number',
+  done: 'Your shop now uses Waaiio’s shared number.',
+  transfers: (n: number) => `${n} bank transfers aren’t confirmed. Check your bank. You have 7 days to confirm or reject them in Waaiio.`,
+  noShared: 'We can’t move you right now. Your number keeps working. Contact support.',
+} as const;
+
 /** C9: WhatsApp Setup, Bot Code and link lines. */
 export function botCodeWords(open: boolean) {
   return {

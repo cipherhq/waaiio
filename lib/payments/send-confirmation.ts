@@ -65,9 +65,9 @@ async function releaseConfirmationClaim(
   return { ok: true };
 }
 
-async function receiptRefusedOnLeftNumber(supabase: SupabaseClient, paymentId: string): Promise<boolean> {
-  const { receiptRefused } = await import('@/lib/channels/own-number-receipt');
-  return receiptRefused(supabase, paymentId);
+async function leftNumberReceiptState(supabase: SupabaseClient, paymentId: string) {
+  const { leftReceiptState } = await import('@/lib/channels/own-number-receipt');
+  return leftReceiptState(supabase, paymentId);
 }
 
 /**
@@ -1024,13 +1024,17 @@ export async function sendProactiveConfirmation(
             // because Meta may have accepted the request despite the local failure.
             const { MetaApiError } = await import('@/lib/channels/meta-api-error');
             const isExplicitProviderRejection = sendErr instanceof MetaApiError && sendErr.httpStatus < 500;
-            const failureType = isExplicitProviderRejection ? 'failed' : 'indeterminate';
+            let failureType = isExplicitProviderRejection ? 'failed' : 'indeterminate';
             // r5 §6.1 (S6a): a refusal for good on a left number is marked, so a later run (an alert retry)
-            // still knows it; a rate limit or other passing 4xx is not marked (review B P2-3).
+            // still knows it (review B P2-3). S6a follow-up 1: a rate limit, or a pass check that blocked the
+            // send before any Meta call, is marked to be tried again while attempts and the window last.
             let refusedMark = '';
             if (resolved?.retiredPass) {
-              const { metaRefusedForGood, LEFT_NUMBER_REFUSED } = await import('@/lib/channels/own-number-receipt');
+              const { metaRefusedForGood, LEFT_NUMBER_REFUSED, LEFT_NUMBER_RETRY } = await import('@/lib/channels/own-number-receipt');
+              const { GateBlockError } = await import('@/lib/channels/attempt-recording');
               if (metaRefusedForGood(sendErr)) refusedMark = LEFT_NUMBER_REFUSED;
+              else if (isExplicitProviderRejection) refusedMark = LEFT_NUMBER_RETRY;
+              else if (sendErr instanceof GateBlockError) { refusedMark = LEFT_NUMBER_RETRY; failureType = 'failed'; }
             }
 
             await supabase.rpc('fail_confirmation_send', {
@@ -1834,9 +1838,16 @@ export async function sendProactiveConfirmation(
     }
 
     // r5 §6.1 (S6a): the receipt cannot go out on the shop's left number — its window is over or its key is
-    // gone, or Meta refused it there for good (a rate limit is not a refusal). Everything else above has run;
-    // never marked sent.
-    if (leftNumberReceiptEnded || (resolved?.retiredPass && await receiptRefusedOnLeftNumber(supabase, payment.id))) {
+    // gone, Meta refused it there for good, or it was only rate-limited (or blocked before sending) on every
+    // attempt allowed (S6a follow-up 1). Everything else above has run; never marked sent. Rate-limited with
+    // attempts left: released and tried again, never finalized without the receipt or the alert.
+    const leftState = resolved?.retiredPass && !leftNumberReceiptEnded ? await leftNumberReceiptState(supabase, payment.id) : 'other';
+    if (leftState === 'retry') {
+      logger.warn(`${logPrefix} Receipt on the left number not sent yet — releasing claim to try again`);
+      await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
+      return { status: 'retryable_failed', retryable: true, reason: 'left_number_receipt_retry' };
+    }
+    if (leftNumberReceiptEnded || leftState === 'refused' || leftState === 'exhausted') {
       return endLeftNumberReceipt(supabase, {
         paymentId: payment.id, businessId: businessId!, claimToken, logPrefix,
         customer: (customerPhone ? await getCustomerName(supabase, customerPhone) : null) || customerPhone || 'your customer',

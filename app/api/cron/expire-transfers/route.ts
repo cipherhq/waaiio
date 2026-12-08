@@ -144,7 +144,8 @@ export async function POST(request: NextRequest) {
             ? 'your order has been cancelled'
             : 'your booking has been cancelled';
           if (resolved) {
-            const waText = `⏰ Your bank transfer (Ref: *${transfer.reference_code || 'N/A'}*) has expired. The payment window has closed and ${entityCopy}.\n\nSend *Hi* to start over.`;
+            // A left own number takes no new chats, so it does not invite one (S6a follow-up 2).
+            const waText = `⏰ Your bank transfer (Ref: *${transfer.reference_code || 'N/A'}*) has expired. The payment window has closed and ${entityCopy}.${resolved.retiredPass ? '' : '\n\nSend *Hi* to start over.'}`;
 
             // Look up customer email for fallback/dual delivery
             const bizName = (transfer as any).businesses?.name || 'the business';
