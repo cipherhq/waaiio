@@ -1,13 +1,13 @@
 /**
  * Item 2 SF-1 (Owner Q1 A, Q2 A): GET /api/admin/finance — the admin Finance
- * page's money from one server sum (M593 `svc_admin_finance_money`).
+ * page's money from one server sum (M594 `svc_admin_finance_money`).
  *
  * Runs the real handler through the real requirePlatformAdmin (Supabase mocked
  * at its boundary, as admin-accounts-route.test.ts does): admin and finance
  * only, input checks before any read, the exact call, cents to major units
  * with counts kept, "currency not recorded" kept as null, no table reads or
  * writes, and generic errors. The SQL itself is proved on real PostgreSQL in
- * admin-finance-money-593.pg.test.ts.
+ * admin-finance-money-594.pg.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';

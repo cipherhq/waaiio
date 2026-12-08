@@ -1,5 +1,5 @@
 /**
- * M593 on real PostgreSQL 17 (a clone of the catalog oracle's database: every
+ * M594 on real PostgreSQL 17 (a clone of the catalog oracle's database: every
  * migration replayed with production default privileges). Item 2 SF-1/SF-2;
  * Owner "I accept the recommendation": Q1 A one shared function, Q2 A country
  * = shops of that country, Q3 A waived fees are not Waaiio fees.
@@ -34,7 +34,7 @@ import { createPgSupabase } from './helpers/pg-supabase';
 import { majorUnits, readFinanceMoney, type FinanceMoney, type FinanceTotals } from '@/lib/admin/platform-money';
 
 const url = process.env.TEST_DATABASE_URL;
-if (!url) throw new Error('TEST_DATABASE_URL is required for the M593 finance money tests');
+if (!url) throw new Error('TEST_DATABASE_URL is required for the M594 finance money tests');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
 const owner = randomUUID();
@@ -60,7 +60,7 @@ const cur = (m: FinanceMoney, c: string | null) => m.currencies.find(l => l.curr
 
 async function shop(id: string, country: string, category: string, mode: string) {
   await q(`INSERT INTO public.businesses (id, owner_id, name, slug, address, city, phone, status, subscription_tier, country_code, payout_mode, category)
-    VALUES ($1, $2, $3, $4, '1 St', 'City', '+2348000000593', 'active', 'free', $5, $6, $7)`, [id, owner, `M593 ${category}`, `m593-${id}`, country, mode, category]);
+    VALUES ($1, $2, $3, $4, '1 St', 'City', '+2348000000594', 'active', 'free', $5, $6, $7)`, [id, owner, `M594 ${category}`, `m594-${id}`, country, mode, category]);
 }
 /**
  * An older fee row (from before M500), whose guard now refuses a fee with no
@@ -84,7 +84,7 @@ async function sale(o: { biz: string; at: string; amount: number; currency: stri
   const pay = randomUUID();
   await q(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, paid_at, created_at, refund_amount)
     VALUES ($1, $2, $3, $4, $5, $6, $7::payment_status, $8, $8, $9)`,
-  [pay, o.biz, o.amount, o.currency, o.gateway ?? 'paystack', `m593-${pay}`, o.status ?? 'success', o.at, o.refund ?? 0]);
+  [pay, o.biz, o.amount, o.currency, o.gateway ?? 'paystack', `m594-${pay}`, o.status ?? 'success', o.at, o.refund ?? 0]);
   if (o.fee !== undefined) {
     const text = `INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat,
       fee_total, gateway_fee, waived, tier, created_at, reseller_commission, refunded_at)
@@ -106,11 +106,11 @@ beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 3 });
   pg.types.setTypeParser(1700, Number);
   const [{ v }] = await q<{ v: number }>(`SELECT current_setting('server_version_num')::int AS v`);
-  if (v < 170000 && process.env.M593_ALLOW_PG16 !== '1') throw new Error('PostgreSQL 17 required (production runs 17)');
+  if (v < 170000 && process.env.M594_ALLOW_PG16 !== '1') throw new Error('PostgreSQL 17 required (production runs 17)');
   await q(`ALTER TABLE auth.users DISABLE TRIGGER ALL`);
   await q(`INSERT INTO auth.users (id) VALUES ($1) ON CONFLICT DO NOTHING`, [owner]);
   await q(`ALTER TABLE auth.users ENABLE TRIGGER ALL`);
-  await q(`INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ($1, 'Finance', 'Owner', $2) ON CONFLICT DO NOTHING`, [owner, `m593-${owner}@test.local`]);
+  await q(`INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ($1, 'Finance', 'Owner', $2) ON CONFLICT DO NOTHING`, [owner, `m594-${owner}@test.local`]);
   await shop(held, 'NG', 'salon', 'platform_managed');   // Waaiio-owned gateway: Waaiio holds the money
   await shop(split, 'NG', 'restaurant', 'direct_split');         // merchant-connected split: the provider pays the shop
   await shop(gb, 'GB', 'cafe', 'platform_managed');
@@ -154,7 +154,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await pool?.end(); });
 
-describe('M593 totals (SF-1, SF-2)', () => {
+describe('M594 totals (SF-1, SF-2)', () => {
   it('NGN: waived and fully refunded fees left out; provider fees from every fee not refunded; gross, refunds and counts', async () => {
     const m = await finance(...MAR);
     // fees: held 3,000 + split 1,500 + part 450 + pending 90 + big 10,000 = 15,040 (full refund and waived out)
@@ -196,7 +196,7 @@ describe('M593 totals (SF-1, SF-2)', () => {
   });
 });
 
-describe('M593 parity with M592 (Q1 A: one set of rules)', () => {
+describe('M594 parity with M592 (Q1 A: one set of rules)', () => {
   const four = (l: Record<string, unknown>) => ({ currency: l.currency, fees: l.fees, reseller_share: l.reseller_share, plans: l.plans, customer_payments: l.customer_payments });
   it.each([['March', MAR[0], MAR[1]], ['open start', null, '2100-01-01T00:00:00Z']])('%s: fees, reseller share, plans and customer payments equal M592 per currency', async (_n, from, to) => {
     const [a, b] = await Promise.all([finance(from, to), platform(from, to)]);
@@ -206,7 +206,7 @@ describe('M593 parity with M592 (Q1 A: one set of rules)', () => {
   });
 });
 
-describe('M593 both custody routes (Owner custody policy)', () => {
+describe('M594 both custody routes (Owner custody policy)', () => {
   it('a Waaiio-held sale and a connected split sale each count in their own currency, split by direct transfer', async () => {
     const h = cur(await finance(...MAR, { biz: held }), 'NGN')!;
     const s = cur(await finance(...MAR, { biz: split }), 'NGN')!;
@@ -217,7 +217,7 @@ describe('M593 both custody routes (Owner custody policy)', () => {
   });
 });
 
-describe('M593 filters', () => {
+describe('M594 filters', () => {
   it('one shop: another shop\'s money is never counted', async () => {
     const m = await finance(...MAR, { biz: gb });
     expect(m.currencies.map(l => l.currency)).toEqual(['GBP']);
@@ -236,7 +236,7 @@ describe('M593 filters', () => {
   });
 });
 
-describe('M593 breakdowns', () => {
+describe('M594 breakdowns', () => {
   it('months on the given clock', async () => {
     const window = ['2033-03-01T00:00:00Z', '2033-05-01T00:00:00Z'] as const;
     const gbp = (m: FinanceMoney) => m.months.filter(x => x.currency === 'GBP').map(x => [x.month, x.transactions, x.gross]);
@@ -266,23 +266,23 @@ describe('M593 breakdowns', () => {
   });
 });
 
-describe('M593 exact at volume', () => {
+describe('M594 exact at volume', () => {
   it('2,500 payments and fees sum to the row-by-row total, to the cent', async () => {
     await q(`WITH p AS (
         INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, created_at)
-        SELECT gen_random_uuid(), $1, 100 + g, 'CAD', 'stripe', 'm593-vol-' || g, 'success', '2034-01-05T00:00:00Z'::timestamptz + g * interval '1 minute'
+        SELECT gen_random_uuid(), $1, 100 + g, 'CAD', 'stripe', 'm594-vol-' || g, 'success', '2034-01-05T00:00:00Z'::timestamptz + g * interval '1 minute'
           FROM generate_series(1, 2500) g RETURNING id, amount, created_at)
       INSERT INTO public.platform_fees (business_id, payment_id, is_direct_transfer, transaction_amount, fee_percentage, fee_flat, fee_total, gateway_fee, waived, tier, created_at)
       SELECT $1, p.id, false, p.amount, 3, 0, round(p.amount * 0.0333, 2), 0.3, false, 'free', p.created_at FROM p`, [gb]);
     const [o] = await q<{ fees: string; pays: string; n: string }>(`SELECT sum(f.fee_total * 100)::bigint AS fees, sum(p.amount * 100)::bigint AS pays, count(*) AS n
-      FROM public.platform_fees f JOIN public.payments p ON p.id = f.payment_id WHERE p.gateway_reference LIKE 'm593-vol-%'`);
+      FROM public.platform_fees f JOIN public.payments p ON p.id = f.payment_id WHERE p.gateway_reference LIKE 'm594-vol-%'`);
     const cad = cur(await finance('2034-01-01T00:00:00Z', '2034-02-01T00:00:00Z', { biz: gb }), 'CAD')!;
     expect(cad).toMatchObject({ fees: Number(o.fees), gross: Number(o.pays), customer_payments: Number(o.pays), payments: 2500, provider_fees: 75000 });
     expect(Number(o.n)).toBe(2500);
   });
 });
 
-describe('M593 refuses bad input (22023) and reads only', () => {
+describe('M594 refuses bad input (22023) and reads only', () => {
   it.each([
     ['a reversed window', () => finance(MAR[1], MAR[0]), /invalid window/],
     ['an unknown time zone', () => finance(...MAR, { tz: 'Mars/Base' }), /invalid time zone/],

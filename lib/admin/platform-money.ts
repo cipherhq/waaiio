@@ -174,7 +174,7 @@ export function topShops(current: SqlMoney, limit = 5) {
 }
 
 /**
- * The admin Finance and Accounts money (M593 `svc_admin_finance_money`; item 2
+ * The admin Finance and Accounts money (M594 `svc_admin_finance_money`; item 2
  * SF-1/SF-2, Owner Q1 A, Q2 A, Q3 A). The same rules as M592 for fees, plans
  * and customer payments, plus gross, refunds, provider fees, payouts and the
  * breakdowns, every figure in its own currency (null = not recorded). Amounts

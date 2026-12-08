@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
  * GET /api/admin/finance?from=<ISO>&to=<ISO>&tz=<IANA>&country=<CC>
  * (item 2 SF-1; Owner Q1 A, Q2 A). Admin and finance only. Read only.
  *
- * The admin Finance page's money from one server sum (M593), every figure in
+ * The admin Finance page's money from one server sum (M594), every figure in
  * the money's own currency: `currency: null` is "currency not recorded".
  * Nothing is summed across currencies or mapped from the shop's country.
  * `country` keeps only shops of that country (Q2 A); their money is still

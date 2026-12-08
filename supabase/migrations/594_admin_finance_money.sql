@@ -1,4 +1,4 @@
--- 593: one read-only sum of money for the admin Finance page and the Accounts
+-- 594: one read-only sum of money for the admin Finance page and the Accounts
 -- shop totals (SF-1, SF-2; Owner 2026-12-07 "I accept the recommendation":
 -- Q1 A one shared function, Q2 A country filter = shops in that country,
 -- Q3 A waived fees are not Waaiio fees).
@@ -57,7 +57,7 @@ CREATE OR REPLACE FUNCTION private.admin_finance_money(
  SECURITY DEFINER
  SET search_path TO ''
 AS $function$
--- M593: Finance and Accounts money (read only). NULL p_from / p_to = open.
+-- M594: Finance and Accounts money (read only). NULL p_from / p_to = open.
 DECLARE
   v_result jsonb;
 BEGIN
@@ -220,7 +220,7 @@ REVOKE ALL ON FUNCTION public.svc_admin_finance_money(timestamptz, timestamptz, 
 GRANT EXECUTE ON FUNCTION public.svc_admin_finance_money(timestamptz, timestamptz, text, uuid, text) TO service_role;
 
 -- Verify the final state.
-DO $m593_verify$
+DO $m594_verify$
 DECLARE
   v_body oid := 'private.admin_finance_money(timestamptz,timestamptz,text,uuid,text)'::regprocedure;
   v_svc oid := 'public.svc_admin_finance_money(timestamptz,timestamptz,text,uuid,text)'::regprocedure;
@@ -228,11 +228,11 @@ DECLARE
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = v_body AND p.prosecdef AND p.provolatile = 's'
                   AND p.proconfig = ARRAY['search_path=""']) THEN
-    RAISE EXCEPTION 'M593 verify: private.admin_finance_money must be STABLE, SECURITY DEFINER, search_path empty';
+    RAISE EXCEPTION 'M594 verify: private.admin_finance_money must be STABLE, SECURITY DEFINER, search_path empty';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = v_svc AND NOT p.prosecdef AND p.provolatile = 's'
                   AND p.proconfig = ARRAY['search_path=public, pg_temp']) THEN
-    RAISE EXCEPTION 'M593 verify: public.svc_admin_finance_money must be STABLE, SECURITY INVOKER, search_path public, pg_temp';
+    RAISE EXCEPTION 'M594 verify: public.svc_admin_finance_money must be STABLE, SECURITY INVOKER, search_path public, pg_temp';
   END IF;
   -- Only service_role (besides the owner) may execute either function.
   SELECT string_agg(DISTINCT p.proname || ':' || coalesce(r.rolname, 'PUBLIC'), ' ') INTO v_bad
@@ -242,11 +242,11 @@ BEGIN
    WHERE p.oid IN (v_body, v_svc) AND a.privilege_type = 'EXECUTE' AND a.grantee <> p.proowner
      AND coalesce(r.rolname, 'PUBLIC') <> 'service_role';
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'M593 verify: unexpected EXECUTE grants: %', v_bad;
+    RAISE EXCEPTION 'M594 verify: unexpected EXECUTE grants: %', v_bad;
   END IF;
   IF NOT pg_catalog.has_function_privilege('service_role', v_svc, 'EXECUTE')
      OR NOT pg_catalog.has_function_privilege('service_role', v_body, 'EXECUTE') THEN
-    RAISE EXCEPTION 'M593 verify: service_role must execute both functions';
+    RAISE EXCEPTION 'M594 verify: service_role must execute both functions';
   END IF;
-  RAISE NOTICE 'M593: admin finance money function in place';
-END $m593_verify$;
+  RAISE NOTICE 'M594: admin finance money function in place';
+END $m594_verify$;

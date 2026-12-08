@@ -1,5 +1,5 @@
 /**
- * M593 final state on real PostgreSQL 17 (a clone of the catalog oracle's
+ * M594 final state on real PostgreSQL 17 (a clone of the catalog oracle's
  * database: every migration replayed with production default privileges).
  * Item 2 SF-1/SF-2 catalog; Release Gate V2 DB-001, DB-002, DB-006.
  *
@@ -21,10 +21,10 @@ import { join } from 'node:path';
 import pg from 'pg';
 
 const url = process.env.TEST_DATABASE_URL;
-if (!url) throw new Error('TEST_DATABASE_URL is required for the M593 catalog tests');
+if (!url) throw new Error('TEST_DATABASE_URL is required for the M594 catalog tests');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
 
-const MIGRATION = readFileSync(join(process.cwd(), 'supabase/migrations/593_admin_finance_money.sql'), 'utf8');
+const MIGRATION = readFileSync(join(process.cwd(), 'supabase/migrations/594_admin_finance_money.sql'), 'utf8');
 const BODY = 'private.admin_finance_money(timestamptz,timestamptz,text,uuid,text)';
 const SVC = 'public.svc_admin_finance_money(timestamptz,timestamptz,text,uuid,text)';
 
@@ -50,11 +50,11 @@ const snapshot = () => q(`SELECT p.oid::regprocedure::text AS sig, p.prosecdef, 
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 2 });
   const [{ v }] = await q<{ v: number }>(`SELECT current_setting('server_version_num')::int AS v`);
-  if (v < 170000 && process.env.M593_ALLOW_PG16 !== '1') throw new Error('PostgreSQL 17 required (production runs 17)');
+  if (v < 170000 && process.env.M594_ALLOW_PG16 !== '1') throw new Error('PostgreSQL 17 required (production runs 17)');
 });
 afterAll(async () => { await pool?.end(); });
 
-describe('M593 catalog (SF-1, SF-2)', () => {
+describe('M594 catalog (SF-1, SF-2)', () => {
   it('the public wrapper is SECURITY INVOKER, STABLE, search_path public, pg_temp, service_role only', async () => {
     expect(await fn(SVC)).toMatchObject({ schema: 'public', prosecdef: false, provolatile: 's', proconfig: ['search_path=public, pg_temp'],
       returns: 'jsonb', lang: 'sql', anon: false, authenticated: false, service_role: true });
@@ -106,7 +106,7 @@ describe('M593 catalog (SF-1, SF-2)', () => {
   });
 
   it('applies twice with the same result, and M592 is untouched', async () => {
-    // M593 never creates, alters, grants or revokes on the M592 functions.
+    // M594 never creates, alters, grants or revokes on the M592 functions.
     expect(MIGRATION.replace(/--[^\n]*/g, '')).not.toMatch(/admin_platform_money/);
     const before = await snapshot();
     expect(before).toHaveLength(4);

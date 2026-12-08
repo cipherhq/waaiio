@@ -16,7 +16,7 @@ import { readFinanceMoney } from '@/lib/admin/platform-money';
  *   and a `truncated` flag instead of a silent server cap.
  * - `?id=<uuid>`: one shop with the same fields, plus its totals per currency
  *   (collections, refunds, Waaiio fees, provider fees) from the shared money
- *   sum (M593, item 2 SF-2): waived fees are not Waaiio fees (Owner Q3 A), the
+ *   sum (M594, item 2 SF-2): waived fees are not Waaiio fees (Owner Q3 A), the
  *   currency is the money's own (null = not recorded). Never one figure summed
  *   across currencies.
  *

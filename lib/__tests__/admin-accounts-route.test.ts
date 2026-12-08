@@ -9,10 +9,10 @@
  * cross-currency sum), input checks, generic errors, and no payout / bank /
  * payout-account reads or writes.
  *
- * Totals come from the shared money sum `svc_admin_finance_money` (M593, item 2
+ * Totals come from the shared money sum `svc_admin_finance_money` (M594, item 2
  * SF-2). Here its answer is a fixed fake; the SQL rules themselves (waived fees
  * left out, currency normalised, every row past 1,000, one shop only) are proved
- * on real PostgreSQL in admin-finance-money-593.pg.test.ts.
+ * on real PostgreSQL in admin-finance-money-594.pg.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -77,7 +77,7 @@ beforeEach(() => {
     business_payouts: [{ business_id: A, net_amount: 40, status: 'paid' }],
     business_bank_accounts: [{ business_id: A, account_number_last4: '9999' }],
   };
-  // The M593 answer per shop, in cents (zero lines are dropped by the route).
+  // The M594 answer per shop, in cents (zero lines are dropped by the route).
   const line = (currency: string | null, o: Record<string, number>) => ({ currency, fees: 0, reseller_share: 0, plans: 0,
     customer_payments: 0, fees_direct: 0, fees_gateway: 0, provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0, ...o });
   f.moneyError = null; f.moneyCalls = [];
