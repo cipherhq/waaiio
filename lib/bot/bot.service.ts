@@ -50,6 +50,7 @@ import { isFinancialDenial } from './financial-denial';
 import {
   isCustomerDailyLimitError, pauseCustomer, pausedNotice, recordCustomerInbound,
 } from '@/lib/messaging/customer-message-guard';
+import { isReplyLimitRefusal } from '@/lib/messaging/reply-fair-use';
 import { getActiveSession as _getActiveSession, deactivateSession as _deactivateSession, sendBotText, forwardToBusinessOwner as _forwardToBusinessOwner } from './bot-helpers';
 import { getFirstStep as _getFirstStep, getFirstStepFromCapabilities as _getFirstStepFromCapabilities, capabilityToFirstStep as _capabilityToFirstStep } from './handlers/flow-routing';
 import { handleQuoteResponse as _handleQuoteResponse } from './handlers/quote-response';
@@ -5185,6 +5186,12 @@ export class BotService {
       // else is sent or charged; the webhook sends the one notice afterwards.
       if (isCustomerDailyLimitError(err)) {
         logger.info('[BOT] Customer daily reply limit reached for', from.slice(-4));
+        return;
+      }
+      // M598: the shop is over its free replies with no credit and no grace. Nothing was sent or
+      // charged; the webhook sends the one notice a day (installReplyTurn), so no notice here.
+      if (isReplyLimitRefusal(err)) {
+        logger.info('[BOT] Shop reply limit reached (no credit) for', from.slice(-4));
         return;
       }
       // #976: same check FlowExecutor uses to pass refused flow replies up to here.

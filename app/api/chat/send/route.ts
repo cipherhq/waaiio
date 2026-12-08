@@ -82,8 +82,8 @@ export async function POST(request: NextRequest) {
     let delivery;
     try {
       delivery = audioUrl
-        ? await sender.sendAudio({ to: phone, audioUrl, messageCategory: 'service' })
-        : await sender.sendText({ to: phone, text: messageText, messageCategory: 'service' });
+        ? await sender.sendAudio({ to: phone, audioUrl, messageCategory: 'service', billingPurpose: 'staff_chat' })
+        : await sender.sendText({ to: phone, text: messageText, messageCategory: 'service', billingPurpose: 'staff_chat' });
     } catch (error) {
       const reason = await sendRefusalReason(supabase, businessId, resolved.channel.id, phone, error);
       if (reason === 'not_messaged_yet') return NextResponse.json({ code: NOT_MESSAGED_YET_CODE, error: NOT_MESSAGED_YET }, { status: 409 });

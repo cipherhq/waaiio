@@ -175,6 +175,7 @@ export async function POST(request: NextRequest) {
               // #721: free-form transactional notice; without a category the
               // financial authorization guard refuses it (missing_message_category).
               messageCategory: 'service',
+              billingPurpose: 'bill_sent',
             });
           }
         } catch (notifyErr) {
