@@ -108,8 +108,7 @@ When this evidence is missing, stop and ask the Owner instead of claiming it.
 **What stays the same:**
 - These rules cover only the Waaiio Delivery fee, which is Waaiio's own money in a combined payment.
 - The shop's goods money keeps its custody route (A stays A, B stays B), its fee and its gateway-fee rule, all unchanged.
-- NR2 and NR6 are the only cases where Waaiio bears a gateway fee on a customer payment: NR2 on its own delivery part, NR6 on the refund when Waaiio found no rider. In every other case, fee rule 4 ("Waaiio must not absorb any fee at all") stands.
-- The Paystack transfer fee on rider pay is Waaiio's own cost of paying its riders (Owner, 2026-12-08). It is not a fee on a merchant's payment.
+- *Summary, not Owner wording (from the private plan's §5.7 and its no-rider refund rule):* NR2 and NR6 are the only cases where Waaiio bears a gateway fee on a customer payment: NR2 on its own delivery part, NR6 on the refund when Waaiio found no rider. In every other case, fee rule 4 ("Waaiio must not absorb any fee at all") stands. The Paystack transfer fee on rider pay is Waaiio's own cost of paying its riders (Owner answer Q4, 2026-12-08). It is not a fee on a merchant's payment.
 
 **Rules:**
 - **NR1** — the Waaiio Delivery fee is a Waaiio service charge, outside the product fee base (WD-M3).

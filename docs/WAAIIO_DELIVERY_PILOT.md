@@ -31,16 +31,13 @@
 - There are no rider balances, no wallet and no weekly batch.
 - When the customer cancels after pickup, or refuses or can't be reached at the door, the rider gets the job's normal pay once the goods are confirmed back at the shop.
 - A cancel after the rider accepts but before pickup pays the rider ₦300; the customer gets the fee back minus ₦300.
-- VAT on Waaiio's delivery service comes out of Waaiio's 20%. No tax is held back from rider pay until the accountant answers.
+- VAT on Waaiio's delivery service comes out of Waaiio's 20%.
 
 ## Pilot gates
 
 - **Lagos only** until the legal and tax answer.
-- Before going wider (gate G-WIDE), a lawyer and an accountant must answer:
-  - riders as contractors;
-  - whether instant rider pay from Waaiio's float counts as holding others' money;
-  - VAT, withholding tax and data protection (NDPA);
-  - the prohibited-items list.
+- **Before go-live (gate G-PILOT):** the prohibited-items list is written by the lawyer (OL4).
+- **Before going wider (gate G-WIDE):** G-WIDE needs the legal and tax sign-off recorded in the private plan before the pilot widens.
 - The Owner then re-confirms NR1–NR7 and decides on other cities.
 
 ## Operational limits (standing order)
