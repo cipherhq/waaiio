@@ -103,6 +103,15 @@ let metaAnswer: () => Response = () => Response.json({ success: true });
 
 beforeAll(async () => {
   await q('CREATE TABLE IF NOT EXISTS auth.sessions (id uuid PRIMARY KEY, user_id uuid NOT NULL)');
+  // The CI replay database has no Supabase default privileges on tables older than the first catalog delta
+  // (scripts/release-v3/catalog-oracle.mjs): give service_role the rights the app has on Supabase, on the
+  // tables these handlers touch that have no grant at all (same pattern as own-number-s6b-hold-routes-db).
+  await q(`DO $$ DECLARE t text; BEGIN
+    FOREACH t IN ARRAY ARRAY['messaging_opt_outs','business_broadcasts'] LOOP
+      IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = t AND c.relacl IS NULL) THEN
+        EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON public.%I TO service_role', t);
+      END IF;
+    END LOOP; END $$`);
   SHARED = await one<string>(`INSERT INTO whatsapp_channels (country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method, connection_status, is_active)
     VALUES ('NG','shared','meta_cloud',$1,$2,'waba-shared','shared','active',true) RETURNING id`, [newDigits(), `pid-shared-${randomUUID()}`]);
 });
