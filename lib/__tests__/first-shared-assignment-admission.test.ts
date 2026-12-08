@@ -218,3 +218,20 @@ describe('onboarding verify gate for a shared business with no number', () => {
     expect(m.rpc).not.toHaveBeenCalled();
   });
 });
+
+describe('onboarding verify gate for an own-number shop (S4 part D, reader row 8, verify:308)', () => {
+  it.each([
+    ['own number connected', 'own-ch'],
+    ['own number, no channel', null],
+  ])('%s: never given a shared number, with or without the first-assignment switch', async (_l, assigned) => {
+    m.authFrom.mockImplementation(() => ownerRow({ owner_id: 'owner', subscription_tier: 'free', wa_method: 'transfer', assigned_channel_id: assigned }));
+    m.from.mockImplementation((table: string) => { expect(table).toBe('business_capabilities'); throw new Error('stop-after-gate'); });
+    for (const on of ['false', 'true']) {
+      vi.stubEnv('ENABLE_FIRST_SHARED_ASSIGNMENT', on);
+      const r = await onboardingVerify(verifyReq());
+      expect(r.status).not.toBe(503);
+      expect(m.rpc).not.toHaveBeenCalled();
+      expect(m.from).toHaveBeenCalledWith('business_capabilities');
+    }
+  });
+});
