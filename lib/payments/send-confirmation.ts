@@ -668,10 +668,12 @@ export async function sendProactiveConfirmation(
     if (inboundChId) resolved = await resolver.resolveByChannelIdForBusiness(inboundChId, businessId!, { allowRetired: confirmationOrigin === 'whatsapp' });
     if (!resolved && confirmationOrigin === 'whatsapp') {
       whatsappOriginMissingChannel = true;
-      // Left number that cannot be used ('closed', or 'open' but unusable): ends below. 'none': today's retry.
+      // Left number whose window is over or key erased ('closed'): ends below. 'none' or 'open': today's retry.
+      // Only a 'closed' answer ends it: 'open' with the number unresolved may be a passing read error, so it is
+      // retried as today, until the window ends (review B P2-2).
       if (inboundChId) {
         const { leftNumberWindow } = await import('@/lib/channels/own-number-receipt');
-        leftNumberReceiptEnded = (await leftNumberWindow(supabase, inboundChId, businessId)) !== 'none';
+        leftNumberReceiptEnded = (await leftNumberWindow(supabase, inboundChId, businessId)) === 'closed';
       }
     } else if (!resolved) {
       resolved = await resolver.resolveByBusinessId(businessId);
@@ -1023,12 +1025,19 @@ export async function sendProactiveConfirmation(
             const { MetaApiError } = await import('@/lib/channels/meta-api-error');
             const isExplicitProviderRejection = sendErr instanceof MetaApiError && sendErr.httpStatus < 500;
             const failureType = isExplicitProviderRejection ? 'failed' : 'indeterminate';
+            // r5 §6.1 (S6a): a refusal for good on a left number is marked, so a later run (an alert retry)
+            // still knows it; a rate limit or other passing 4xx is not marked (review B P2-3).
+            let refusedMark = '';
+            if (resolved?.retiredPass) {
+              const { metaRefusedForGood, LEFT_NUMBER_REFUSED } = await import('@/lib/channels/own-number-receipt');
+              if (metaRefusedForGood(sendErr)) refusedMark = LEFT_NUMBER_REFUSED;
+            }
 
             await supabase.rpc('fail_confirmation_send', {
               p_attempt_id: attemptId,
               p_claim_token: deliveryToken,
               p_failure_type: failureType,
-              p_failure_reason: sendErrorDescription.slice(0, 500),
+              p_failure_reason: (refusedMark + sendErrorDescription).slice(0, 500),
             });
             if (failureType === 'indeterminate') {
               Sentry.captureException(sendErr, { tags: { component: 'send-confirmation', operation: 'indeterminate-send-error' } });
@@ -1825,7 +1834,8 @@ export async function sendProactiveConfirmation(
     }
 
     // r5 §6.1 (S6a): the receipt cannot go out on the shop's left number — its window is over or its key is
-    // gone, or Meta refused it on that number. Everything else above has run; never marked sent.
+    // gone, or Meta refused it there for good (a rate limit is not a refusal). Everything else above has run;
+    // never marked sent.
     if (leftNumberReceiptEnded || (resolved?.retiredPass && await receiptRefusedOnLeftNumber(supabase, payment.id))) {
       return endLeftNumberReceipt(supabase, {
         paymentId: payment.id, businessId: businessId!, claimToken, logPrefix,

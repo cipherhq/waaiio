@@ -439,7 +439,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
         let loyaltyMsg = `+${earnedPoints} points earned at *${bizName}*! Your balance: *${newBalance}* points.`;
         if (pointsUntilReward === 0) { loyaltyMsg += `\n\nYou have enough points to redeem *${rewardDesc}*! Type *my points* to claim it.`; }
         else { loyaltyMsg += `\n\n${pointsUntilReward} more until ${rewardDesc}.`; }
-        if (sender) await sender.sendText({ to: customerPhone, text: await t(loyaltyMsg), messageCategory: 'service' });
+        if (sender && !receiptOnly) await sender.sendText({ to: customerPhone, text: await t(loyaltyMsg), messageCategory: 'service' });
       }
     } catch (err) {
       logger.withContext({ op: 'post-completion.loyalty', ...safeLogErrorContext(err) }).error('[POST-COMPLETION] Loyalty error');
@@ -522,6 +522,11 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
     };
 
     if (bizName) automationContext.business_name = bizName;
+    // A left number carries the receipt only (r5 §6.1): rule actions get no WhatsApp sender and no Meta
+    // client there, so no rule message, template (or its lookup) or owner ping goes out on it. Customer
+    // messages settle unsent; an owner ping falls back to the in-app notice; internal actions run as today.
+    const ruleSender = receiptOnly ? undefined : sender;
+    const ruleCloud = receiptOnly ? undefined : cloud;
 
     if (paymentId && claimToken) {
       const { driveInternalEffect } = await import('@/lib/payments/terminal-effects');
@@ -535,7 +540,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
         supabase, paymentId, 'automation_rule_handoff', claimToken,
         async () => {
           const { runSealedRuleActions } = await import('@/lib/bot/automation/sealed-rule-actions');
-          await runSealedRuleActions({ supabase, paymentId, businessId, event: ruleEvent, context: automationContext, sender, cloud });
+          await runSealedRuleActions({ supabase, paymentId, businessId, event: ruleEvent, context: automationContext, sender: ruleSender, cloud: ruleCloud });
         },
       );
       if (!ruleResult.ok) throw new Error(`automation_rule_handoff_failed:${ruleResult.error}`);
@@ -545,8 +550,8 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
       // Merchant-authored rule text: do NOT force a category. Proactive sends
       // without a category are blocked by the financial gate (fail-closed).
       const sendMsg = async (to: string, text: string) => {
-        if (!sender) throw new Error('rule_sender_unavailable');
-        await sender.sendText({ to, text });
+        if (!ruleSender) throw new Error('rule_sender_unavailable');
+        await ruleSender.sendText({ to, text });
       };
       await evaluateRules(supabase, businessId, ruleEvent, automationContext, sendMsg);
     }

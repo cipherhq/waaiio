@@ -32,11 +32,29 @@ export async function leftNumberWindow(db: SupabaseClient, channelId: string | u
   return data;
 }
 
-/** True when every customer WhatsApp receipt attempt of this payment was refused by Meta (none sent, none unclear). */
+// Meta's rate-limit replies (HTTP 429, or a 4xx carrying one of these codes): "try later", not a refusal.
+// 4 app calls, 80007 account, 130429 throughput, 131048 spam rate, 131056 pair rate.
+const RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131048, 131056]);
+
+/** True when Meta refused this send for good: a 4xx reply that is not a rate limit. */
+export function metaRefusedForGood(err: unknown): boolean {
+  const e = err as { name?: string; httpStatus?: number; metaErrorCode?: number } | null;
+  if (!e || e.name !== 'MetaApiError' || typeof e.httpStatus !== 'number') return false;
+  if (e.httpStatus < 400 || e.httpStatus >= 500 || e.httpStatus === 429) return false;
+  return !(e.metaErrorCode !== undefined && RATE_LIMIT_CODES.has(e.metaErrorCode));
+}
+
+/** Prefix of a delivery's failure_reason when Meta refused the receipt on a left number for good. */
+export const LEFT_NUMBER_REFUSED = 'left_number_refused: ';
+
+/**
+ * True when every customer WhatsApp receipt attempt of this payment was refused by Meta for good on the left
+ * number (none sent, none unclear, none only rate-limited). A read error answers false: finalized as today.
+ */
 export async function receiptRefused(db: SupabaseClient, paymentId: string): Promise<boolean> {
-  const { data, error } = await db.from('payment_confirmation_deliveries').select('delivery_status').eq('payment_id', paymentId);
+  const { data, error } = await db.from('payment_confirmation_deliveries').select('delivery_status, failure_reason').eq('payment_id', paymentId);
   if (error || !data?.length) return false;
-  return data.every(row => row.delivery_status === 'failed');
+  return data.every(row => row.delivery_status === 'failed' && String(row.failure_reason ?? '').startsWith(LEFT_NUMBER_REFUSED));
 }
 
 const SENT = 'own_number_receipt_alert_sent';

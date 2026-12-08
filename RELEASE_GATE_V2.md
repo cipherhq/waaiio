@@ -38,7 +38,7 @@ Every invariant has a unique ID, an owner (the PR/issue that established it), a 
 |----|-----------|-------|-------------------|
 | CH-001 | Channel resolver priority: `assigned_channel_id` → dedicated → country shared → any shared | Standing | Channel resolution unit tests |
 | CH-002 | Inbound channel provenance is recorded in payment metadata for confirmation routing | #358 | Metadata assertion in payment creation tests |
-| CH-003 | Outbound confirmation uses the same channel that received the inbound payment message | #358 | Round-trip channel test |
+| CH-003 | Outbound confirmation uses the same channel that received the inbound payment message. A retired own-number channel may finish its own payment receipt and bank-transfer result/expiry notice under its retirement pass (r5 §6.1, M593, S6a); nothing else may use a retired channel. | #358 | Round-trip channel test; `own-number-s6a-pass-db.test.ts`, `own-number-s6a-receipts.test.ts` |
 
 ### 1.4 Security / Authorization Invariants
 

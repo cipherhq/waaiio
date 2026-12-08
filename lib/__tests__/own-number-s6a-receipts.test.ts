@@ -9,7 +9,8 @@
  *                  the effect manifest is the same as on any number; finalized once
  *   origin         only a WhatsApp-origin confirmation asks for the left number (web never does)
  *   closed         no customer message; owner and Waaiio told; ended not_deliverable, never finalized
- *   refused        Meta refused every receipt attempt on the left number: told, ended not_deliverable
+ *   refused        Meta refused every receipt attempt on the left number for good: told, ended not_deliverable;
+ *                  a rate limit is not a refusal; an open window with the number unresolved is retried
  *   none           no retirement record: today's release-and-retry, unchanged
  *   alert pending  telling failed with tries left: claim released, retried later, not ended
  */
@@ -21,7 +22,8 @@ const { events, effects, rpcNames, rpcCalls, resolverCalls, state, tell } = vi.h
   rpcNames: [] as string[],
   rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
   resolverCalls: [] as unknown[][],
-  state: { confirmationOrigin: 'whatsapp', window: 'none' as string, resolved: 'pass' as 'pass' | 'none', deliveries: ['accepted'] as string[] },
+  state: { confirmationOrigin: 'whatsapp', window: 'none' as string, resolved: 'pass' as 'pass' | 'none', deliveries: ['accepted'] as string[],
+    sendError: null as null | { status: number; code?: number } },
   tell: { result: 'told' as 'told' | 'retry' | 'gave_up', calls: [] as unknown[] },
 }));
 
@@ -56,6 +58,10 @@ vi.mock('@/lib/payments/transaction-followup', () => ({
 let wamidSeq = 0;
 const customerSender = {
   sendText: vi.fn(async (m: { text: string }) => {
+    if (state.sendError) {
+      const { MetaApiError } = await import('@/lib/channels/meta-api-error');
+      throw new MetaApiError('Meta said no', state.sendError.status, state.sendError.code);
+    }
     events.push(`text:${m.text.split('\n')[0]}`);
     return { success: true, messageId: `wamid.text${++wamidSeq}` };
   }),
@@ -115,7 +121,10 @@ function fakeDb(gateway: string, origin: string, amount = 5000) {
         return op === 'select' ? { file_path: `receipts/${BUSINESS_ID}/pay-s6a.pdf`, generation_state: 'completed' } : null;
       case 'payment_loyalty_applications': return { points_awarded: 10 };
       case 'loyalty_points': return { points_balance: 10 };
-      case 'payment_confirmation_deliveries': return st.deliveries.map(delivery_status => ({ delivery_status }));
+      // 'refused': failed and marked refused for good on the left number; 'failed': failed, not so marked.
+      case 'payment_confirmation_deliveries': return st.deliveries.map(d => d === 'refused'
+        ? { delivery_status: 'failed', failure_reason: 'left_number_refused: Meta said no' }
+        : { delivery_status: d, failure_reason: d === 'failed' ? 'rate limited' : null });
       default: return null;
     }
   };
@@ -198,7 +207,7 @@ function fakeDb(gateway: string, origin: string, amount = 5000) {
 beforeEach(() => {
   events.length = 0; effects.length = 0; rpcNames.length = 0; rpcCalls.length = 0; resolverCalls.length = 0;
   tell.calls.length = 0; tell.result = 'told';
-  Object.assign(state, { confirmationOrigin: 'whatsapp', window: 'none', resolved: 'pass', deliveries: ['accepted'] });
+  Object.assign(state, { confirmationOrigin: 'whatsapp', window: 'none', resolved: 'pass', deliveries: ['accepted'], sendError: null });
   wamidSeq = 0;
   vi.clearAllMocks();
 });
@@ -260,18 +269,42 @@ describe('S6a left number that cannot carry the receipt', () => {
     expect(rpcNames).not.toContain('release_payment_confirmation');
   });
 
-  it('window open but the number unusable (resolver refused it): same end', async () => {
+  it('window open but the number unresolved (maybe a passing read error): retried as today, not ended (P2-2)', async () => {
     Object.assign(state, { resolved: 'none', window: 'open' });
+    expect(await run()).toEqual({ status: 'retryable_failed', retryable: true, reason: 'whatsapp_origin_missing_channel' });
+    expect(rpcNames).toContain('release_payment_confirmation');
+    expect(tell.calls).toEqual([]);
+    expect(terminations()).toEqual([]);
+  });
+
+  const failReasons = () => rpcCalls.filter(c => c.name === 'fail_confirmation_send').map(c => String(c.args.p_failure_reason));
+
+  it('Meta refused the receipt for good on the left number: marked, told, ended not_deliverable', async () => {
+    Object.assign(state, { sendError: { status: 400, code: 131026 }, deliveries: ['refused'] });
+    expect(await run()).toMatchObject({ status: 'not_deliverable', reason: 'left_number_receipt_not_sent' });
+    expect(failReasons()).toEqual(['left_number_refused: Meta said no']);
+    expect(tell.calls).toHaveLength(1);
+    expect(terminations()).toHaveLength(1);
+    expect(rpcNames).not.toContain('finalize_payment_confirmation');
+  });
+
+  it('a later run (alert retry) still knows an earlier refusal for good: told, ended', async () => {
+    state.deliveries = ['refused']; // the earlier run's attempt; no new send this run
     expect(await run()).toMatchObject({ status: 'not_deliverable', reason: 'left_number_receipt_not_sent' });
     expect(terminations()).toHaveLength(1);
   });
 
-  it('Meta refused every receipt attempt on the left number: told, ended not_deliverable', async () => {
-    state.deliveries = ['failed'];
-    expect(await run()).toMatchObject({ status: 'not_deliverable', reason: 'left_number_receipt_not_sent' });
-    expect(tell.calls).toHaveLength(1);
-    expect(terminations()).toHaveLength(1);
-    expect(rpcNames).not.toContain('finalize_payment_confirmation');
+  it.each([
+    ['HTTP 429', { status: 429 }],
+    ['rate-limit code 130429', { status: 400, code: 130429 }],
+    ['pair rate limit 131056', { status: 400, code: 131056 }],
+    ['spam rate limit 131048', { status: 400, code: 131048 }],
+  ])('%s is not a refusal (P2-3): not marked, nothing told, finalized as today', async (_name, sendError) => {
+    Object.assign(state, { sendError, deliveries: ['failed'] });
+    expect(await run()).toEqual({ status: 'completed' });
+    expect(failReasons()).toEqual(['Meta said no']);
+    expect(tell.calls).toEqual([]);
+    expect(terminations()).toEqual([]);
   });
 
   it.each([[['accepted']], [['failed', 'accepted']], [['failed', 'sending']]])('receipt sent or unclear (%j): finalized as today', async deliveries => {

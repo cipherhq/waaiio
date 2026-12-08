@@ -316,6 +316,8 @@ Source: `lib/bot/flows/shared/bank-transfer.ts`, `app/api/dashboard/pending-tran
 
 **Historical dependency receipt:** PR #741 at `0e7270fa`/M479 addressed separation; CTO R2-R8 blockers were recorded in #721. The dated current dependency context above supersedes this old head reference without asserting current acceptance or rollout.
 
+**Own number left (S6a, r5 §6.1):** when the shop has left its own WhatsApp number, the order transfer expiry and reject notices may still go out on that number inside its 30-day receipt window (CH-003). Deadlines, timers, approval and refund rules above are unchanged.
+
 **Historical test inventory**: `lib/bot/flows/shared/__tests__/bank-transfer.test.ts` (11 tests reported at the audit revision); not fresh exact-head execution evidence.
 
 ### 5.5 Saved Card Support
