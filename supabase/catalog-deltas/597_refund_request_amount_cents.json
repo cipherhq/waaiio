@@ -1,0 +1,23 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "a5dfc3a436ba248191929217eeb8faa08bfb02ecef4b6ba89981b2b0d22e7316",
+   "identity": "column:public.refund_requests.amount",
+   "operation": "modify"
+  }
+ ],
+ "migration": "597_refund_request_amount_cents.sql",
+ "migration_sha256": "edb8b74f9c23561133c439b06b6ebb4cec8e6eb7fefac70bf697ca3b75023007",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

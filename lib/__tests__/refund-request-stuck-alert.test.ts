@@ -66,6 +66,8 @@ describe('approved words (Q3)', () => {
       text: 'A refund request from Mama Put for NGN 100,000 has shown "Refund in progress" for more than 15 minutes. Check the payment in Admin, Payments and finish it by hand.',
     });
     expect(stuckRequestAlert('Shop', 25, 'usd').text).toContain('for $25 has shown');
+    // M597 (item 4): a request with pence or cents is shown to the cent.
+    expect(stuckRequestAlert('Shop', 15.5, 'GBP').text).toContain('for £15.50 has shown');
   });
 
   it('a missing or invalid currency says "currency not recorded", never a guess', () => {

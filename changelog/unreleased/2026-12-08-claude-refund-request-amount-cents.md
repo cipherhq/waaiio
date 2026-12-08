@@ -1,0 +1,22 @@
+## 2026-12-08 — A customer's refund request keeps pence and cents (M597)
+
+- **Why (Owner "Right after this", 2026-12-08):** `refund_requests.amount` was INTEGER (M108), but `payments.amount` has been numeric(20,2) since M529. A customer who asked for a refund of £15.50, or of what was left after a part refund, got "something went wrong". The database refused the request (22P02), so no request was saved and the shop and the admin never heard about it.
+- **Change:**
+  - New `supabase/migrations/597_refund_request_amount_cents.sql`: `amount` becomes numeric(20,2). NOT NULL is kept, and there is still no default.
+    - At the top, a snapshot records the table's ACL, RLS, policies, indexes, constraints and triggers. They must be the same after the change.
+    - A self-check also requires the type, NOT NULL, no default, RLS on and exactly the M590 policy pair. If any of these fails, the file raises and changes nothing.
+    - No function is replaced. The only database reader, `public.refund_request_link_refund_591`, is late-bound.
+    - The catalog delta is `supabase/catalog-deltas/597_refund_request_amount_cents.json`, and the reservation is in `docs/MIGRATION_REGISTRY.md`.
+  - `lib/bot/handlers/refund-request.ts`: what is left of a payment is rounded to the cent before the bot shows it, keeps it or saves it. For example, 20.15 − 5.10 is 15.049999999999999 in floats; it is now 15.05.
+  - `admin/src/pages/Payments.tsx`: three money comparisons now use whole pence or cents:
+    - "Is this request for the whole remaining amount?" decides whether to ask for item selection.
+    - "Maximum refundable" applies to manual and request refunds.
+    - "Do the chosen items match the request?" is a defensive change only.
+- **Unchanged:** the reject route, the refund route and handler, the notices, M591, RLS, grants, the release lock catalogs, and the money rules on every custody route.
+- **Tests:**
+  - New `lib/__tests__/refund-request-amount-cents-597.pg.test.ts` (17 tests, full replay on PostgreSQL 17, two clones). It covers the before/after of the file, the self-check, and the real bot.
+    - It also covers the reject route and the real admin refund route with the real `processRefund` on three routes: Waaiio-owned (instant and pending), merchant-connected `direct_split`, and Paystack split refused.
+    - It ends with the stuck-request alert.
+  - Added £15.50 and float-leftover cases to `refund-request-amount-display.test.ts`, `refund-request-reject-notify.test.ts`, `refund-request-stuck-alert.test.ts` and the admin `payments-financial-read-truth-762.test.tsx`.
+  - CI has one new pinned step, and the new file is excluded from the main run and the PG sweep.
+- **Could break:** applying M597 rewrites the small `refund_requests` table under an exclusive lock for a moment, so apply it at a quiet time. Each apply needs the Owner's OK. Until M597 is applied, requests with pence or cents keep failing as before.

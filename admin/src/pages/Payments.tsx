@@ -26,6 +26,8 @@ import { refundOutcome } from '@/lib/payoutWords';
 
 // Categories handled by the Giving page — excluded here
 const GIVING_CATEGORIES = ['church', 'mosque', 'ngo', 'crowdfunding_org'];
+/** Money compared in whole pence or cents: 20.15 - 5.10 is 15.049999999999999 in floats, not 15.05. */
+const cents = (n: number) => Math.round(n * 100);
 
 interface PaymentRecord {
   id: string;
@@ -369,9 +371,9 @@ export default function Payments() {
     }
     const remaining = Number(selected.amount) - Number(selected.refund_amount || 0);
     if (isNaN(amt) || amt < 0 || (amt === 0 && !zeroReturn)) { setRefundError('Enter a valid amount'); return; }
-    if (amt > remaining) { setRefundError(`Maximum refundable: ${fmtCurrency(remaining, selected.currency || 'UNKNOWN')}`); return; }
+    if (cents(amt) > cents(remaining)) { setRefundError(`Maximum refundable: ${fmtCurrency(remaining, selected.currency || 'UNKNOWN')}`); return; }
 
-    if(requestToApprove&&amt!==Number(requestToApprove.amount)){setRefundError('Choose item amounts that match the refund request before approving it.');return;}
+    if(requestToApprove&&cents(amt)!==cents(Number(requestToApprove.amount))){setRefundError('Choose item amounts that match the refund request before approving it.');return;}
     setRefundLoading(true);
     setRefundError('');
     setRefundSuccess('');
@@ -559,7 +561,7 @@ export default function Payments() {
                       if (!canMutate || !readableRef.current || loadingRef.current || !confirm(`Approve and process refund of ${fmtCurrency(req.amount, req.currency || 'UNKNOWN')} to ${req.customer_name || req.customer_phone}?`)) return;
                       try {
                         const originalPayment=paymentSnapshotRef.current.find(payment=>payment.id===req.payment_id);
-                        if(originalPayment?.tax_allocation && Number(req.amount)!==Number(originalPayment.amount)-Number(originalPayment.refund_amount||0)){
+                        if(originalPayment?.tax_allocation && cents(Number(req.amount))!==cents(Number(originalPayment.amount)-Number(originalPayment.refund_amount||0))){
                           setRequestToApprove({id:req.id,amount:Number(req.amount)});setSelected(originalPayment);setRefundReason(req.reason||'Approved refund request');
                           setActionError('This request needs item selection. Open the payment refund form and choose the item amounts before authorizing.');
                           return;
