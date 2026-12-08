@@ -7,10 +7,11 @@
 - `app/(marketing)/help/HelpClient.tsx`: the payment methods answer starts "In Nigeria: bank transfer and card payments via Paystack (Ghana coming soon)."
 - `app/(marketing)/blog/posts.ts`: the church giving post says "Paystack for Nigeria, with Ghana coming soon".
 - `app/opengraph-image.tsx`: the share image says "4 countries" and shows "Ghana (coming soon)".
+- `app/(marketing)/reseller-setup/SetupWizard.tsx`: the partner setup form's country picker no longer offers Ghana (Owner 2026-12-08: "Leave legal, hide Ghana in form (Recommended)"). Only the `COUNTRY_OPTIONS` list changed. The default stays United States. Legal pages are unchanged on purpose.
 - `lib/email/templates.ts`: the welcome email sent at sign-up says "across 16 industries in 4 countries, with Ghana coming soon" instead of "5 countries".
 
-New rendered test: `lib/__tests__/ghana-coming-soon-marketing.test.tsx` (about, home, features, help, the blog text and the welcome email).
+New rendered test: `lib/__tests__/ghana-coming-soon-marketing.test.tsx` (about, home, features, help, the blog text, the welcome email and the partner setup country picker).
 
-**What it affects:** Public marketing text and the welcome email text only. No payment, sign-up, country or database logic changed. `/llms.txt` and `/pricing` already follow the active countries in the database, so they are unchanged.
+**What it affects:** Public marketing text, the welcome email text and the partner setup country list. A partner can no longer pick Ghana for a new client account in that form. No payment, sign-up, country or database logic changed. `/llms.txt` and `/pricing` already follow the active countries in the database, so they are unchanged.
 
-**What could break:** Nothing functional. At the Ghana launch, these lines must be switched back to "Live" (and the share image, the welcome email and the counts to 5).
+**What could break:** Nothing functional. At the Ghana launch, these lines must be switched back to "Live" (and the share image, the welcome email and the counts to 5), and Ghana must be added back to the partner setup country list.

@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => false }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/' }));
@@ -25,6 +25,7 @@ import HelpPage from '@/app/(marketing)/help/page';
 import HomePage from '@/app/(marketing)/page';
 import { BLOG_POSTS } from '@/app/(marketing)/blog/posts';
 import { welcomeEmail } from '@/lib/email/templates';
+import SetupWizard from '@/app/(marketing)/reseller-setup/SetupWizard';
 
 beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -89,5 +90,21 @@ describe('Ghana shows as "Coming soon" on the public website', () => {
     const { html } = welcomeEmail('Ada Obi');
     expect(html).toContain('across 16 industries in 4 countries, with Ghana coming soon,');
     expect(html).not.toMatch(/5 countries/);
+  });
+});
+
+// Owner decision (2026-12-08, "Leave legal, hide Ghana in form (Recommended)"): the partner setup form does not
+// offer Ghana until it launches.
+describe('partner setup form does not offer Ghana', () => {
+  it('the country picker lists the US, Canada, Nigeria and the UK, and not Ghana', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reseller_id: 'r1', company_name: 'Acme', tier: 'basic', branding: null }))));
+    render(<SetupWizard token="t" />);
+    const next = await screen.findByRole('button', { name: 'Continue' });
+    await waitFor(() => expect((next as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(next);
+    const picker = (await screen.findByLabelText('Country')) as HTMLSelectElement;
+    expect([...picker.options].map((o) => o.textContent)).toEqual(['United States', 'Canada', 'Nigeria', 'United Kingdom']);
+    expect([...picker.options].map((o) => o.value)).not.toContain('GH');
+    expect(picker.value).toBe('US');
   });
 });
