@@ -7497,31 +7497,7 @@
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
       "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
      }
     ],
     "force_rls": false,
@@ -7530,7 +7506,7 @@
     "rls": true,
     "view": null
    },
-   "after_sha256": "fc6d7b943145fb297a34618ece948dc802e222d6afc5ea9a07f10d971dc800e6",
+   "after_sha256": "61a96b0432cea23642daf9c5d04d785deb8aa768b88b5598f16e00c9bd31976a",
    "identity": "table:public.delivery_job_events",
    "operation": "add"
   },
@@ -8579,31 +8555,7 @@
       "grantable": false,
       "grantee": "service_role",
       "grantor": "postgres",
-      "privilege": "MAINTAIN"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "REFERENCES"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
       "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRIGGER"
-     },
-     {
-      "grantable": false,
-      "grantee": "service_role",
-      "grantor": "postgres",
-      "privilege": "TRUNCATE"
      }
     ],
     "force_rls": false,
@@ -8612,7 +8564,7 @@
     "rls": true,
     "view": null
    },
-   "after_sha256": "e812107f1812ae43d1282e8499ab7683d7316563d961c0abaab3941a55582b5a",
+   "after_sha256": "fe96dc4db0104aaac0c5d53ae62725421e0a13efaedc23c44833a35e1de5aea2",
    "identity": "table:public.rider_consents",
    "operation": "add"
   },
@@ -9284,7 +9236,7 @@
   }
  ],
  "migration": "599_rider_dispatch_core.sql",
- "migration_sha256": "824f30f4fe6d1ccf6909644f6deda8d408d66e4ccb201bf311ea8ce4ee33b420",
+ "migration_sha256": "6c9b3fd2cbcbd540da291b2c93e77172e0af2dc92161c3067346d68b3e56f165",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
