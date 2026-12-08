@@ -294,7 +294,8 @@ describe('daily clean-up: a change that ended (amendment 31)', () => {
     meta = [];
     await cleanUpOwnNumberAttempts();
     expect(unlinks().map(u => u.path)).not.toContain(`/v22.0/${c.waba}/subscribed_apps`); // once
-  });  it('more failed changes holding a key than one read takes: every key erased, every one unlinked first (review A P3-3)', async () => {
+  });
+  it('more failed changes holding a key than one read takes: every key erased, every one unlinked first (review A P3-3)', async () => {
     const shop = await connectedShop(), c = await startChange(shop, { proved: false });
     await q(`UPDATE whatsapp_channel_candidates SET status = 'failed', failure_reason = 'meta_unreadable' WHERE id = $1`, [c.attempt]);
     // FILLER more failed changes, each on its own Meta account that nothing else uses: each must be unlinked.
