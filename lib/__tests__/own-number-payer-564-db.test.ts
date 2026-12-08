@@ -31,6 +31,7 @@ const q = (v: string | number | null | undefined) => (v === null || v === undefi
 const MIGRATION = readFileSync('supabase/migrations/564_message_attempt_payer.sql', 'utf8');
 const M371 = readFileSync('supabase/migrations/371_runtime_financial_integration.sql', 'utf8');
 const ROLLBACK = readFileSync('docs/ops/564-message-attempt-payer-rollback.sql', 'utf8');
+const M598 = readFileSync('supabase/migrations/598_fair_use_replies.sql', 'utf8');
 const start = M371.indexOf('CREATE OR REPLACE FUNCTION public.check_or_authorize_send');
 const M371_FUNCTION = M371.slice(start, M371.indexOf('$$;', start) + 3);
 // The old function under another name, for side-by-side comparison. Test database only.
@@ -388,6 +389,12 @@ describe('M564: identical to M371 for every other attempt', () => {
     'events', (SELECT jsonb_agg(to_jsonb(e) - 'id' - 'created_at' ORDER BY e.amount_minor) FROM messaging_allowance_events e WHERE attempt_id = :'aid'),
     'costs', (SELECT jsonb_agg(to_jsonb(c) - 'id' - 'created_at' ORDER BY c.event_type) FROM message_cost_events c WHERE attempt_id = :'aid'),
     'remaining', (SELECT jsonb_agg(remaining_minor ORDER BY id) FROM messaging_allowances WHERE business_id IN ('${SHOP}', '${EMPTY_SHOP}')))`;
+  const withoutFairUseStamp = (out: string) => out
+    .replace(/"fair_use_soft": (true|false), /g, '')
+    .replace(/"reply_allowance": "[a-z_]+", "config_version_id"/g, '"config_version_id"')
+    .replace(/"price_class": "included"/g, '"price_class": null')
+    .replace(/"reply_trial": (true|false)/g, '"reply_trial": null')
+    .replace(/"reply_allowance": "[a-z_]+"/g, '"reply_allowance": null');
   const strip = (line: string) => line.replace(/"(decision_time|reservation_expires_at)": "[^"]*"/g, '"$1": "-"');
 
   function compare(row: Row, setup: string): { before: string; after: string } {
@@ -403,7 +410,14 @@ describe('M564: identical to M371 for every other attempt', () => {
       for (const [name, row] of rows) {
         const { before, after } = compare(row, setup);
         expect(before, name).toContain('{');
-        expect(after, name).toBe(before);
+        if (row.message_category === 'service') {
+          // M598 (fair-use replies) later stamps a service reply on a Waaiio-paid number that authorize accepts.
+          // The money is unchanged; only the stamp differs. The stamp itself is proved in fair-use-replies-598-db.
+          if (gateName === 'gate on') expect(after, name).toContain('"reply_allowance": "included"');
+          expect(withoutFairUseStamp(after), name).toBe(before);
+        } else {
+          expect(after, name).toBe(before);
+        }
       }
     });
   }
@@ -429,7 +443,9 @@ describe('M564: identical to M371 for every other attempt', () => {
   it('the live body is the M371 body plus only the marked block and two variables', () => {
     const src = psql(`SELECT prosrc FROM pg_proc WHERE oid = 'public.check_or_authorize_send(uuid)'::regprocedure;`);
     const old = psql(`SELECT prosrc FROM pg_proc WHERE oid = 'public.m371_check_or_authorize_send(uuid)'::regprocedure;`);
-    expect(src.replace(/ {2}-- M564 begin[\s\S]*-- M564 end\n\n/, '').replace('  v_attempt RECORD;\n  v_channel RECORD;\n', '')).toBe(old);
+    // M598 (fair-use replies) later adds its own marked block after this one; it is proved in fair-use-replies-598-db.
+    const withoutLater = src.replace(/ {2}-- M598 begin[\s\S]*-- M598 end\n\n/, '');
+    expect(withoutLater.replace(/ {2}-- M564 begin[\s\S]*-- M564 end\n\n/, '').replace('  v_attempt RECORD;\n  v_channel RECORD;\n', '')).toBe(old);
   });
 });
 
@@ -451,6 +467,8 @@ describe('M564: catalog, re-run and rollback', () => {
     const digest = `SELECT md5(string_agg(pg_get_functiondef(oid), '' ORDER BY oid)) FROM pg_proc WHERE proname IN ('check_or_authorize_send', 'message_attempt_payer_guard');`;
     const before = psql(digest);
     psql(MIGRATION);
+    // M598 replaces check_or_authorize_send after M564; re-running the chain from M564 on changes nothing.
+    psql(M598);
     expect(psql(digest)).toBe(before);
     expect(state(id)).toBe('merchant/pending_authorization/null');
   });

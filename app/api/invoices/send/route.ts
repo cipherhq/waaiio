@@ -48,6 +48,7 @@ async function sendWhatsAppMessage(
         templateName: 'invoice_payment_request',
         templateParams: [templateParams.businessName, templateParams.invoiceNumber, templateParams.amount],
         messageCategory: 'utility',
+        billingPurpose: 'bill_sent',
       });
       if (result.success !== false && result.messageId) {
         return result.messageId;
@@ -60,7 +61,7 @@ async function sendWhatsAppMessage(
   // Fallback to plain text (within 24h window only)
   try {
     // Plain text, not a template: WhatsApp does not charge it (#1075).
-    const result = await resolved.sender.sendText({ to: cleanPhone, text: message, messageCategory: 'service' });
+    const result = await resolved.sender.sendText({ to: cleanPhone, text: message, messageCategory: 'service', billingPurpose: 'bill_sent' });
     if (result.success !== false && result.messageId) return result.messageId;
   } catch (waErr) {
     logger.warn('[INVOICE] sendText failed:', waErr);
@@ -291,6 +292,7 @@ export async function POST(request: NextRequest) {
               caption: `Invoice ${invoice.reference_code} from ${biz.name}`,
               // A document, not a template: WhatsApp does not charge it (#1075).
               messageCategory: 'service',
+              billingPurpose: 'bill_sent',
             });
           }
         }

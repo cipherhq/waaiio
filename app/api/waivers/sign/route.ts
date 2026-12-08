@@ -152,7 +152,7 @@ export async function POST(request: NextRequest) {
             '',
             `📎 Ref: WAI-${signed.id.slice(0, 6).toUpperCase()}`,
           ].join('\n');
-          const waResult = await resolved.sender.sendText({ to: cleanPhone, text: confirmMsg, messageCategory: 'service' });
+          const waResult = await resolved.sender.sendText({ to: cleanPhone, text: confirmMsg, messageCategory: 'service', billingPurpose: 'bill_sent' });
           customerWaStatus = (waResult && waResult.success === false) ? 'failed' : 'accepted';
         } else {
           customerWaStatus = 'failed';

@@ -530,7 +530,8 @@ describe('B2 — saved-card PIN/security localization', () => {
 describe('B3 — stale-payment recovery (supplementary structural)', () => {
   it('bot.service.ts wires sendSessionLocalizedText for recovery sends', () => {
     const source = readFileSync(resolve(ROOT, 'lib/bot/bot.service.ts'), 'utf-8');
-    expect(source).toContain("sendSessionLocalizedText(from, result.message, session, recoveryOpts)");
+    // M598: the recovery reply also carries the paid_check purpose (never counted).
+    expect(source).toContain("sendSessionLocalizedText(from, result.message, session, recoveryOpts, PAID_CHECK)");
   });
 });
 

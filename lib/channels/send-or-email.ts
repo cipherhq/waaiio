@@ -4,6 +4,7 @@ import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { sendBusinessSms } from '@/lib/sms/send';
 import { customerEmailSendBlocked } from '@/lib/customer-block';
+import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
 
 interface SendOrEmailOpts {
   supabase: SupabaseClient;
@@ -37,6 +38,8 @@ interface SendOrEmailOpts {
    * rejection notice, Owner Q7 = C, 2026-12-08, checks the block itself.
    */
   emailBlock?: { send: string; businessId?: string | null; countryCode?: string | null };
+  /** M598: why the WhatsApp text is sent (lib/messaging/reply-fair-use.ts); only allowlisted call sites set it. */
+  billingPurpose?: BillingPurpose;
 }
 
 interface SendOrEmailResult {
@@ -66,7 +69,7 @@ export async function sendOrEmail(opts: SendOrEmailOpts): Promise<SendOrEmailRes
 
   // 1. Try WhatsApp — inspect both thrown errors AND resolved {success:false}
   try {
-    const waResult = await sender.sendText({ to, text, messageCategory: opts.messageCategory });
+    const waResult = await sender.sendText({ to, text, messageCategory: opts.messageCategory, billingPurpose: opts.billingPurpose });
     result.whatsapp = (waResult && waResult.success === false) ? 'failed' : 'sent';
     if (result.whatsapp === 'failed') {
       logger.warn(`[SEND_OR_EMAIL] WhatsApp sendText returned success:false for ${to}`);
