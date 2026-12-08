@@ -27,8 +27,10 @@ const CATALOG_QUERY = readFileSync('scripts/release-v3/catalog-v3.sql', 'utf8');
 const rollbackFile = (name: string) => readFileSync(`docs/ops/${name}`, 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
 const ROLLBACK = rollbackFile('565-own-number-objects-rollback.sql');
 /** Later migrations that use these objects are rolled back first. */
-// Newest first: M593's private.own_number_pass and M583's private.own_number_in_use read own_number_retirements.
-const LATER_ROLLBACKS = rollbackFile('593-own-number-receipt-pass-rollback.sql')
+// Newest first: M595's transfer-hold functions read own_number_audit and own_number_retirements; M593's
+// private.own_number_pass and M583's private.own_number_in_use read own_number_retirements.
+const LATER_ROLLBACKS = rollbackFile('595-own-number-transfer-hold-rollback.sql')
+  + rollbackFile('593-own-number-receipt-pass-rollback.sql')
   + rollbackFile('583-own-number-conversation-count-rollback.sql')
   + rollbackFile('568-own-number-step-up-rollback.sql');
 const DELTA = JSON.parse(readFileSync('supabase/catalog-deltas/565_own_number_objects.json', 'utf8'));

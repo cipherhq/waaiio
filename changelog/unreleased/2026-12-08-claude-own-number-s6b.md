@@ -13,7 +13,7 @@
 - Migration and ops: `supabase/migrations/595_own_number_transfer_hold.sql`, `supabase/catalog-deltas/595_own_number_transfer_hold.json`, `docs/ops/595-own-number-transfer-hold-rollback.sql`, `docs/MIGRATION_REGISTRY.md`.
 - App: `app/api/cron/expire-transfers/route.ts`, `app/api/cron/cleanup/route.ts`, `lib/bot/flows/ordering.flow.ts`, `app/api/dashboard/pending-transfers/route.ts`, `app/dashboard/payments/pending/page.tsx`.
 - Docs: `docs/contracts/736-capability-e2e-contract.md`.
-- Tests: three new suites, two updated source tests, and `ci.yml`.
+- Tests: three new suites, three updated tests (two source tests; the M565 rollback test now runs M595's rollback first, like M593/M583/M568), and `ci.yml`.
 
 **Affects.** Only shops with an own-number connect or retirement after a transfer was made. Connect is switched off and no retirement exists until S7, so nothing changes live until then. For every other shop the timers answer exactly as before (proved against the M479 body). No amount, fee, payout, refund, payer or custody change: a held confirm produces exactly the in-time payment and fee.
 
