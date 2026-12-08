@@ -48,6 +48,8 @@ const REFUSALS = {
   notice_email_required: [409, 'Add and confirm an email first, so we can tell you if your number changes.'],
   // Emailed code (connect again, change, leave)
   support_only: [409, 'Please contact Waaiio support to do this.'],
+  // Leave (W9, approved 2026-12-08)
+  no_shared_number: [409, 'We can’t move you right now. Your number keeps working. Contact support.'],
   session_ended: [401, AGAIN],
   code_not_sent: [503, 'We couldn’t send the code. Please try again.'],
   step_up_invalid: [400, 'That code is wrong or has expired. Check it or ask for a new one.'],

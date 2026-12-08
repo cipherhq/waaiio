@@ -5411,7 +5411,7 @@ jobs:
           test -f lib/__tests__/own-number-s7-app-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_own_number_s7_app_test
           npx vitest run lib/__tests__/own-number-s7-app-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=own-number-s7-app.json
-          node -e "const r=require('./own-number-s7-app.json');if(r.numTotalTests!==9||r.numPassedTests!==9||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 9 passed, 0 skipped');process.exit(1)}console.log('Own-number S7 app: 9 passed, 0 skipped')"
+          node -e "const r=require('./own-number-s7-app.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Own-number S7 app: 17 passed, 0 skipped')"
       - name: "Refund requests read-only for signed-in sessions (M590, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
