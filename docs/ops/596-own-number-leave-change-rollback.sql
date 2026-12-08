@@ -1,4 +1,4 @@
--- Rollback of M596 (own number: leave, change, left-number lookup, daily key erase). NOT a migration: copy into a
+-- Rollback of M596 (own number: leave, change, connect again, left-number lookup, daily key erase). NOT a migration: copy into a
 -- new, reviewed migration with its own number, catalog delta and Owner approval. Tested by
 -- lib/__tests__/own-number-leave-change-596.pg.test.ts.
 --
@@ -12,6 +12,9 @@ DROP FUNCTION public.own_number_counters_clean();
 DROP FUNCTION public.own_number_erase_key(uuid, text);
 DROP FUNCTION public.own_number_keys_to_erase(integer);
 DROP FUNCTION public.own_number_retired_number(text);
+DROP FUNCTION public.own_number_connect_again(uuid, uuid, uuid, uuid, uuid);
+DROP FUNCTION public.own_number_start_again(uuid, uuid, text, text, text, text, timestamptz, text, text);
+DROP FUNCTION private.own_number_again_refusal(uuid, uuid);
 DROP FUNCTION public.own_number_change(uuid, uuid, uuid, uuid, uuid);
 DROP FUNCTION public.own_number_start_change(uuid, uuid, text, text, text, text, timestamptz, text, text);
 DROP FUNCTION public.own_number_leave(uuid, uuid, uuid, uuid, uuid);

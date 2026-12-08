@@ -9,6 +9,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { installCustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
 import { recordInboundReceipt } from '@/lib/channels/inbound-receipts';
 import { recordNumberChangeMessage } from '@/lib/channels/number-change-proof';
+import { recordLeftNumberConsent } from '@/lib/channels/own-number-left-inbound';
 import { advanceDeliveryWait } from '@/lib/channels/delivery-wait';
 import { BotService } from '@/lib/bot/bot.service';
 import { BotIntelligenceService } from '@/lib/bot/bot-intelligence';
@@ -566,6 +567,8 @@ export async function POST(request: NextRequest) {
           await recordNumberChangeMessage(supabase, {
             wabaId: entry.id, phoneNumberId, displayPhone: value.metadata?.display_phone_number, messages,
           });
+          // A number its shop left (S7): STOP and START are still recorded for that shop; nothing is sent.
+          await recordLeftNumberConsent(supabase, phoneNumberId, messages);
           continue;
         }
 

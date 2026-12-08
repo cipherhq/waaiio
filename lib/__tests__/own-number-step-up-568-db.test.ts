@@ -491,11 +491,12 @@ describe('who may ask', () => {
     expect((await ask(shop, 'leave', shop.channel)).status).toBe(200);
     expect(m.mail.map(x => x.to)).toEqual([email]);
   });
-  // M596: own_number_change writes the connect record of the number changed to, the same way.
-  it('only own_number_connect and own_number_change write a connect record, and only the first proof stores an address row', async () => {
+  // M596: own_number_change and own_number_connect_again write the connect record of the new number, the same way.
+  it('only own_number_connect, own_number_connect_again and own_number_change write a connect record, and only the first proof stores an address row', async () => {
     const fns = (pattern: string) => one<string[]>(`SELECT array_agg(proname::text ORDER BY 1) FROM pg_proc WHERE prosrc ~ $1`, [pattern]);
-    expect(await fns(`own_number_audit[^;]*'connect'`)).toEqual(expect.arrayContaining(['own_number_change', 'own_number_connect']));
-    expect(await one<string[]>(`SELECT array_agg(proname::text ORDER BY 1) FROM pg_proc WHERE prosrc ~ 'INSERT INTO public.own_number_audit[^;]*VALUES [(]''connect'','`)).toEqual(['own_number_change', 'own_number_connect']);
+    expect(await fns(`own_number_audit[^;]*'connect'`)).toEqual(expect.arrayContaining(['own_number_change', 'own_number_connect', 'own_number_connect_again']));
+    expect((await one<string[]>(`SELECT array_agg(proname::text) FROM pg_proc WHERE prosrc ~ 'INSERT INTO public.own_number_audit[^;]*VALUES [(]''connect'','`)).sort())
+      .toEqual(['own_number_change', 'own_number_connect', 'own_number_connect_again']);
     expect(await fns('INSERT INTO public.own_number_notice_addresses')).toEqual(['own_number_notice_prove']);
     expect(await fns('UPDATE public.own_number_notice_addresses[^;]*SET[^;]*created_at')).toBeNull();
     for (const t of ['own_number_audit', 'own_number_notice_addresses']) {

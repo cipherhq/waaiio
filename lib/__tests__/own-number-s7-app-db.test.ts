@@ -1,6 +1,7 @@
 /**
  * Own number S7 (M596), the app side on a real PostgreSQL with every migration applied: the daily job that
- * unlinks Waaiio's app and erases the key of a left number once its 30 days end, and cleans old limit counters.
+ * unlinks Waaiio's app and erases the key of a left number once its 30 days end, and cleans old limit counters;
+ * and STOP or START sent to a left number, recorded for the shop that left it.
  * The service client is a real service_role client on the database; only Meta (fetch) is a stand-in.
  * FAILS, never skips, without TEST_DATABASE_URL. Must not share a database.
  */
@@ -21,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service 
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: (...a: unknown[]) => { m.failures.push(a); } }));
 
 import { eraseLeftNumberKeys } from '@/lib/channels/own-number-erase';
+import { recordLeftNumberConsent } from '@/lib/channels/own-number-left-inbound';
 import { encryptToken } from '@/lib/encryption';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 20 });
@@ -141,5 +143,38 @@ describe('daily job: a left number whose 30 days ended', () => {
     } finally { m.service = real; }
     expect(await keyOf(shop)).toBe(shop.key);
     expect(m.failures.map(f => (f[1] as Row).op)).toContain('own_number_erase_keys');
+  });
+});
+
+describe('webhook: STOP and START sent to a left number', () => {
+  const text = (from: string, body: string) => ({ from, type: 'text', text: { body } });
+  const optOuts = (phone: string, shop: string) =>
+    q('SELECT business_id, resubscribed_at FROM messaging_opt_outs WHERE phone = $1 AND business_id = $2', [phone, shop]);
+  const customer = () => `23480${String(serial++).padStart(9, '0')}`;
+
+  it('records STOP for the shop that left the number, once even when Meta sends it twice, and START reopens it', async () => {
+    const shop = await leftShop(), other = await leftShop(), who = customer();
+    await recordLeftNumberConsent(m.service as never, shop.pid, [text(who, ' STOP ')]);
+    await recordLeftNumberConsent(m.service as never, shop.pid, [text(who, 'stop')]);
+    expect(await optOuts(`+${who}`, shop.id)).toEqual([{ business_id: shop.id, resubscribed_at: null }]);
+    expect(await optOuts(`+${who}`, other.id)).toEqual([]); // never another shop
+    await recordLeftNumberConsent(m.service as never, shop.pid, [text(who, 'start')]);
+    expect((await optOuts(`+${who}`, shop.id))[0].resubscribed_at).not.toBeNull();
+  });
+  it('records nothing for other text, an unknown number, an active number, or once the 30-day block ended', async () => {
+    const shop = await leftShop(), who = customer();
+    await recordLeftNumberConsent(m.service as never, shop.pid, [text(who, 'hello stop')]);
+    await recordLeftNumberConsent(m.service as never, `pid-unknown-${randomUUID()}`, [text(who, 'stop')]);
+    const active = await one<string>('SELECT phone_number_id FROM whatsapp_channels WHERE id = $1', [SHARED]);
+    await recordLeftNumberConsent(m.service as never, active, [text(who, 'stop')]);
+    await q(`UPDATE own_number_retirements SET quarantined_until = clock_timestamp() - interval '1 second' WHERE channel_id = $1`, [shop.channel]);
+    await recordLeftNumberConsent(m.service as never, shop.pid, [text(who, 'stop')]);
+    expect(await one<number>('SELECT count(*)::int FROM messaging_opt_outs WHERE phone = $1', [`+${who}`])).toBe(0);
+  });
+  it('a lookup error records nothing and does not throw', async () => {
+    const shop = await leftShop(), who = customer();
+    const failing = { rpc: async () => ({ data: null, error: { message: 'unavailable' } }) };
+    await expect(recordLeftNumberConsent(failing as never, shop.pid, [text(who, 'stop')])).resolves.toBeUndefined();
+    expect(await one<number>('SELECT count(*)::int FROM messaging_opt_outs WHERE phone = $1', [`+${who}`])).toBe(0);
   });
 });

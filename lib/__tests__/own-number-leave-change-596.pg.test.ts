@@ -1,6 +1,7 @@
 /**
  * Own number S7 (M596): leaving an own number (back to the shared number) and changing to a new one, the 30-day
  * block, the webhook lookup of a left number, the daily key erase and counter clean-up, and the support way out.
+ * Also connecting again after leaving (Owner decision 2026-12-08).
  * The real functions on a real PostgreSQL with every migration applied, called as service_role the way the app
  * calls them. FAILS, never skips, without TEST_DATABASE_URL. Must not share a database.
  */
@@ -22,6 +23,8 @@ const APP_FUNCTIONS = [
   'public.own_number_leave(uuid,uuid,uuid,uuid,uuid)',
   'public.own_number_start_change(uuid,uuid,text,text,text,text,timestamptz,text,text)',
   'public.own_number_change(uuid,uuid,uuid,uuid,uuid)',
+  'public.own_number_start_again(uuid,uuid,text,text,text,text,timestamptz,text,text)',
+  'public.own_number_connect_again(uuid,uuid,uuid,uuid,uuid)',
   'public.own_number_retired_number(text)',
   'public.own_number_keys_to_erase(integer)',
   'public.own_number_erase_key(uuid,text)',
@@ -31,6 +34,7 @@ const OWNER_FUNCTIONS = [
   'private.own_number_shared_target(text)',
   'private.own_number_retire(uuid,uuid,text,text,boolean,uuid)',
   'private.own_number_way_out(uuid,text,text,text,boolean)',
+  'private.own_number_again_refusal(uuid,uuid)',
 ];
 const SALT = 'ab'.repeat(16);
 const DAY = 864e5;
@@ -89,7 +93,7 @@ async function connected(country = 'NG'): Promise<Shop> {
   return shop;
 }
 /** A confirmed emailed code (M568), made with the real functions. */
-async function code(shop: Shop, action: 'leave' | 'change', target: string) {
+async function code(shop: Shop, action: 'leave' | 'change' | 'connect_again', target: string) {
   const id = randomUUID();
   await app('SELECT own_number_step_up_start($1,$2,$3,$4,$5,$6,$7)', [id, shop.owner, shop.session, shop.id, action, target, 'ab'.repeat(32)]);
   expect(await app('SELECT own_number_step_up_sent($1,$2)', [id, shop.owner])).toBe(true);
@@ -187,7 +191,8 @@ describe('migration and rights', () => {
     const id = randomUUID();
     for (const sql of [`SELECT own_number_leave('${id}','${id}','${id}','${id}','${id}')`, `SELECT own_number_retired_number('x')`,
       `SELECT * FROM own_number_keys_to_erase(1)`, `SELECT own_number_erase_key('${id}','x')`, 'SELECT own_number_counters_clean()',
-      `SELECT own_number_change('${id}','${id}','${id}','${id}','${id}')`]) {
+      `SELECT own_number_change('${id}','${id}','${id}','${id}','${id}')`, `SELECT own_number_connect_again('${id}','${id}','${id}','${id}','${id}')`,
+      `SELECT own_number_start_again('${id}','${id}','1','p','w','k',now(),'p')`]) {
       expect(await refusal(tx(c => c.query(sql), role))).toMatch(/permission denied/);
     }
   });
@@ -464,6 +469,104 @@ describe.each(['production', 'staging'] as const)('change (%s promote)', where =
     expect(await refusal(start(shop, shop.owner, '12'))).toBe('own_number:invalid_number');
     await q(`SELECT private.own_number_set_mode('off','test','test')`);
     expect(await refusal(start(shop, shop.owner, newDigits()))).toBe('own_number:mode_off');
+  });
+
+  // Connect again (Owner decision 2026-12-08): a shop that left connects an own number again by itself, with the code.
+  const START_AGAIN = 'SELECT own_number_start_again($1,$2,$3,$4,$5,$6,$7,$8,$9)';
+  async function againAttempt(shop: Shop, o: { digits?: string; pid?: string } = {}) {
+    const digits = o.digits ?? newDigits(), pid = o.pid ?? `pid-${digits}`;
+    const attempt = await app<string>(START_AGAIN, [shop.id, shop.owner, `+${digits}`, pid, `waba-again-${shop.id}`, 'enc:againkey',
+      new Date(Date.now() + 60 * DAY), 'enc:againpin', 'Shop']);
+    await q(`UPDATE whatsapp_channel_candidates SET status = 'ready' WHERE id = $1`, [attempt]);
+    return { attempt, digits, pid };
+  }
+  const CONNECT_AGAIN = 'SELECT own_number_connect_again($1,$2,$3,$4,$5)';
+  const connectAgain = async (shop: Shop, attempt: string, o: { owner?: string; stepUp?: string } = {}) =>
+    app<Row>(CONNECT_AGAIN, [attempt, shop.id, o.owner ?? shop.owner, shop.session, o.stepUp ?? await code(shop, 'connect_again', attempt)]);
+
+  it('connect again: a shop that left connects a new own number with the code; the left number keeps its own receipt pass', async () => {
+    const shop = await connected();
+    await leave(shop);
+    expect(await refusal(app(`SELECT own_number_start_attempt($1,$2,$3,$4,'w','k',now(),'p')`, [shop.id, shop.owner, `+${newDigits()}`, `pid-${randomUUID()}`])))
+      .toBe('own_number:step_up_required'); // the first-connect path stays closed to it
+    const { attempt, pid } = await againAttempt(shop);
+    const out = await connectAgain(shop, attempt);
+    expect(out).toMatchObject({ ok: true, case: 'again' });
+    expect(out.channel_id).not.toBe(shop.channel);
+    expect(await pointers(shop.id)).toEqual({ wa_method: 'transfer', assigned_channel_id: out.channel_id, whatsapp_channel_id: out.channel_id });
+    expect(await channelRow(out.channel_id)).toMatchObject({ is_active: true, phone_number_id: pid, business_id: shop.id, channel_type: 'dedicated' });
+    // The left number is still the left number: its own row, record and open pass; the new number has no pass.
+    expect(await retirement(shop.channel)).toMatchObject({ business_id: shop.id, reason: 'own_number_leave', key_erased_at: null });
+    expect(await channelRow(shop.channel)).toMatchObject({ is_active: false, phone_number_id: shop.pid, meta_access_token: 'enc:key' });
+    expect(await app('SELECT svc_own_number_pass($1,$2)', [shop.channel, shop.id])).toBe('open');
+    expect(await app('SELECT svc_own_number_pass($1,$2)', [out.channel_id, shop.id])).toBe('none');
+    expect(await app('SELECT own_number_retired_number($1)', [shop.pid])).toEqual({ channel_id: shop.channel, business_id: shop.id, window: 'open' });
+    expect(await app('SELECT own_number_retired_number($1)', [pid])).toBeNull();
+    expect(await q(`SELECT details->>'case' AS c FROM own_number_audit WHERE channel_id = $1 AND action = 'connect'`, [out.channel_id])).toEqual([{ c: 'again' }]);
+    // And it can leave the new number in turn, with its own code.
+    expect(await leave({ ...shop, channel: out.channel_id })).toMatchObject({ ok: true, channel_id: out.channel_id });
+  });
+  it('connect again with the same number inside its 30 days: a new row; the old row keeps its pass and the webhook goes to the new one', async () => {
+    const shop = await connected();
+    await leave(shop);
+    const { attempt } = await againAttempt(shop, { digits: shop.digits, pid: shop.pid });
+    const out = await connectAgain(shop, attempt);
+    expect(out.channel_id).not.toBe(shop.channel);
+    expect(await channelRow(out.channel_id)).toMatchObject({ is_active: true, phone_number: shop.digits, phone_number_id: shop.pid });
+    expect(await app('SELECT svc_own_number_pass($1,$2)', [shop.channel, shop.id])).toBe('open');
+    expect(await app('SELECT svc_own_number_pass($1,$2)', [out.channel_id, shop.id])).toBe('none');
+    expect(await app('SELECT own_number_retired_number($1)', [shop.pid])).toBeNull(); // the active row answers
+    const other = await makeShop(); // another shop still cannot take the number
+    expect(await refusal(app(`SELECT own_number_start_attempt($1,$2,$3,$4,'w','k',now(),'p')`, [other.id, other.owner, `+${shop.digits}`, shop.pid])))
+      .toBe('own_number:number_in_use');
+  });
+  it('connect again is refused for a suspended or inactive shop, one needing support, a stolen number, a shop that never left, and with the switch off', async () => {
+    const plain = await makeShop();
+    expect(await refusal(againAttempt(plain))).toBe('own_number:not_left');
+    const suspended = await connected();
+    await leave(suspended);
+    await q('UPDATE businesses SET messaging_suspended = true WHERE id = $1', [suspended.id]);
+    expect(await refusal(againAttempt(suspended))).toBe('own_number:shop_suspended');
+    const paused = await connected();
+    await leave(paused);
+    await q(`UPDATE businesses SET status = 'suspended' WHERE id = $1`, [paused.id]);
+    expect(await refusal(againAttempt(paused))).toBe('own_number:shop_not_active');
+    const moved = await connected();
+    await leave(moved);
+    await q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [moved.id]);
+    expect(await refusal(againAttempt(moved))).toBe('own_number:support_required');
+    const stolen = await connected();
+    await q(`SELECT private.own_number_way_out($1,'Ann','Ben','number stolen',true)`, [stolen.id]);
+    expect(await refusal(againAttempt(stolen))).toBe('own_number:support_only');
+    const off = await connected();
+    await leave(off);
+    await q(`SELECT private.own_number_set_mode('off','test','test')`);
+    expect(await refusal(againAttempt(off))).toBe('own_number:mode_off');
+    for (const s of [plain, suspended, paused, moved, stolen, off]) {
+      expect(await q(`SELECT c.id FROM whatsapp_channel_candidates c JOIN own_number_attempts a ON a.attempt_id = c.id
+        WHERE c.business_id = $1 AND a.kind = 'again'`, [s.id])).toEqual([]);
+    }
+  });
+  it('connect again needs this shop\'s code and attempt; anything else is refused and changes nothing', async () => {
+    const shop = await connected(), other = await connected();
+    await leave(shop);
+    await leave(other);
+    const { attempt } = await againAttempt(shop);
+    const otherAttempt = (await againAttempt(other)).attempt;
+    const otherCode = await code(other, 'connect_again', otherAttempt);
+    const before = await snapshot(shop), otherBefore = await snapshot(other);
+    expect(await refusal(connectAgain(shop, attempt, { stepUp: randomUUID() }))).toBe('own_number:step_up_invalid');
+    expect(await refusal(connectAgain(shop, attempt, { owner: other.owner, stepUp: otherCode }))).toBe('own_number:not_owner');
+    expect(await refusal(connectAgain(shop, otherAttempt, { stepUp: otherCode }))).toBe('own_number:attempt_not_found');
+    expect(await refusal(connectAgain(shop, attempt, { stepUp: otherCode }))).toBe('own_number:step_up_invalid');
+    // The first-connect function does not take an 'again' attempt.
+    expect(await refusal(app('SELECT own_number_connect($1,$2,$3)', [attempt, shop.id, shop.owner]))).toBe('own_number:step_up_required');
+    expect((await snapshot(shop)).business).toEqual(before.business);
+    expect((await snapshot(shop)).channels).toEqual(before.channels);
+    expect(await snapshot(other)).toEqual(otherBefore);
+    await q(`UPDATE own_number_attempts SET expires_at = clock_timestamp() - interval '1 second' WHERE attempt_id = $1`, [attempt]);
+    expect(await refusal(connectAgain(shop, attempt, { stepUp: randomUUID() }))).toBe('own_number:attempt_expired');
+    expect((await snapshot(shop)).channels).toEqual(before.channels);
   });
 });
 

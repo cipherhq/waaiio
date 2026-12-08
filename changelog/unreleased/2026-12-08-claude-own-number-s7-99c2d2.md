@@ -1,13 +1,15 @@
 ## 2026-12-08 — Own number S7: leave or change an own number (M596), daily key erase, broadcast stop, S6a follow-ups
 
 **What changed.**
-- **M596** adds ten new functions and changes nothing that exists.
+- **M596** adds thirteen new functions and changes nothing that exists.
   - **Leave.** `own_number_leave` lets the owner leave their own number with the emailed code. The shop goes back to the shared number, just as at sign-up.
   - **Change.** `own_number_start_change` and `own_number_change` change to a new number that has proved it receives messages. Both steps happen in one transaction: the old number is retired and the new one promoted. If promote refuses, nothing changes.
+  - **Connect again.** `own_number_start_again` and `own_number_connect_again` let a shop that left connect an own number again by itself, as the first time, with the emailed code. A suspended shop, one needing support, or one whose number was stolen is still refused. A left number still in its 30 days keeps its receipt pass; the new number is a new row.
   - **Webhook lookup.** `own_number_retired_number` tells the webhook when a message arrives on a left number.
   - **Daily job.** `own_number_keys_to_erase`, `own_number_erase_key` and `own_number_counters_clean` support the daily clean-up.
   - **Support way out.** `private.own_number_way_out` is support only (database owner, two named people).
   - **Retiring a number** writes the `own_number_retirements` record. That starts 30 days in which receipts can still go out (M593) and 30 days in which no other shop can connect the number. It also starts the M595 7-day transfer hold. Retiring ends the shop's bot sessions, follow-ups and conversation bindings on that number, fails its open connect attempts, and cancels its scheduled or sending broadcasts. The number's row is kept with its key and Meta id, inactive, with its digits cleared.
+- **STOP and START on a left number.** For 30 days after a shop leaves a number, a customer who sends STOP or START to that number is recorded for that shop, with the same words and rows as the bot, so the shop's broadcasts from its new number respect it. Nothing is sent back; a reply waits for approved words.
 - **Daily job.** The cleanup cron now finds left numbers whose 30 days have ended. It unlinks Waaiio's app from that Meta account unless another Waaiio number still uses it, then erases the stored key. The key is erased even if Meta refuses the unlink. The job also removes limit counters nobody has touched for 31 days.
 - **Scheduled broadcasts.** A broadcast cancelled before it starts is no longer sent; until now a lost start lock went unnoticed. A broadcast cancelled while sending stops at its next check, every 25 recipients, keeps its "cancelled" status and records what went out.
 - **S6a follow-up 1.** A receipt that Meta rate-limits on a left number, or that the pass check blocks before sending, is now retried while delivery attempts remain. When none remain, the owner and Waaiio get the approved "receipt not sent" alert. Until now it was finalized without a receipt and without an alert.
@@ -15,9 +17,9 @@
 
 **Files.**
 - Migration and ops: `supabase/migrations/596_own_number_leave_change.sql`, `supabase/catalog-deltas/596_own_number_leave_change.json`, `docs/ops/596-own-number-leave-change-rollback.sql`, `docs/MIGRATION_REGISTRY.md`.
-- App: `lib/channels/own-number-erase.ts` (new), `app/api/cron/cleanup/route.ts`, `lib/channels/own-number-cleanup.ts` (comment), `app/api/cron/scheduled-broadcasts/route.ts`, `lib/channels/own-number-receipt.ts`, `lib/payments/send-confirmation.ts`, `app/api/dashboard/pending-transfers/[id]/route.ts`, `app/api/cron/expire-transfers/route.ts`.
+- App: `lib/channels/own-number-erase.ts` (new), `lib/channels/own-number-left-inbound.ts` (new), `app/api/webhook/meta-cloud/route.ts`, `app/api/cron/cleanup/route.ts`, `lib/channels/own-number-cleanup.ts` (comment), `app/api/cron/scheduled-broadcasts/route.ts`, `lib/channels/own-number-receipt.ts`, `lib/payments/send-confirmation.ts`, `app/api/dashboard/pending-transfers/[id]/route.ts`, `app/api/cron/expire-transfers/route.ts`.
 - Tests:
-  - New: `lib/__tests__/own-number-leave-change-596.pg.test.ts` (with and without M430; both custody routes) and `lib/__tests__/own-number-s7-app-db.test.ts`.
+  - New: `lib/__tests__/own-number-leave-change-596.pg.test.ts` (with and without M430; both custody routes) and `lib/__tests__/own-number-s7-app-db.test.ts` (daily job; STOP and START on a left number).
   - Updated: the S6a receipt tests (rate limit is now retried and then alerted), the broadcast consent tests (new stop cases), the M565 rollback test (runs M596's rollback first) and the M568 test (`own_number_change` may also write a connect record).
   - `ci.yml`.
 
@@ -27,4 +29,5 @@
 - After the 30 days, a left number's Meta account stays linked to Waaiio if Meta refuses the unlink. The refusal is reported and the key is erased anyway, so Waaiio can no longer send from it.
 - Up to 25 broadcast messages can go out on a number after its shop left, before the next check stops the broadcast.
 - A rate-limited receipt on a left number is retried up to the 3 delivery attempts, within the 30 days; after that the owner is told instead.
+- A customer who messages a left number with anything other than STOP or START gets no answer until the reply words are approved.
 - Rollback cannot un-leave a shop. It drops the new functions only (see the rollback file).

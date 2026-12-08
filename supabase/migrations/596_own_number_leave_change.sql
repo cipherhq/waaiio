@@ -13,6 +13,8 @@
 --       own_number_leave          the owner, with the code, goes back to the shared number
 --       own_number_start_change   stores a change attempt (24 hours) before Meta registration
 --       own_number_change         the owner, with the code and the inbound proof (M569), changes number
+--       own_number_start_again    stores an 'again' attempt for a shop that left (private.own_number_again_refusal)
+--       own_number_connect_again  the owner of a shop that left, with the code, connects an own number again
 --       own_number_retired_number for the webhook: a left number that may still answer or record STOP
 --       own_number_keys_to_erase / own_number_erase_key   daily job: keys whose 30 days ended
 --       own_number_counters_clean daily job: limit counters nobody touched for 31 days
@@ -367,6 +369,197 @@ BEGIN
 END;
 $$;
 
+-- §2b Connect again (Owner decision 2026-12-08: a shop that left connects again by itself, as the first time,
+-- with the emailed code of M568). NULL = this owner may connect this shop again. The checks of a first connect
+-- (M565 own_number_shop_refusal) apply, except that the shop must have left before, and not for theft.
+CREATE FUNCTION private.own_number_again_refusal(p_business_id uuid, p_owner_id uuid) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  b record;
+  v_left text;
+BEGIN
+  SELECT owner_id, status::text AS status, messaging_suspended, wa_method, assigned_channel_id, whatsapp_channel_id
+    INTO b FROM public.businesses WHERE id = p_business_id;
+  IF NOT FOUND OR b.owner_id IS DISTINCT FROM p_owner_id THEN RETURN 'not_owner'; END IF;
+  IF b.status IS DISTINCT FROM 'active' THEN RETURN 'shop_not_active'; END IF;
+  IF b.messaging_suspended IS DISTINCT FROM false THEN RETURN 'shop_suspended'; END IF;
+  IF EXISTS (SELECT 1 FROM public.whatsapp_channels c
+              WHERE c.business_id = p_business_id AND c.channel_type = 'dedicated'
+                AND c.connection_method = 'embedded_signup' AND c.is_active
+                AND NOT EXISTS (SELECT 1 FROM public.own_number_retirements r WHERE r.channel_id = c.id)) THEN
+    RETURN 'already_connected';
+  END IF;
+  IF b.wa_method IS DISTINCT FROM 'shared'
+     OR (b.whatsapp_channel_id IS NOT NULL AND b.whatsapp_channel_id IS DISTINCT FROM b.assigned_channel_id)
+     OR NOT EXISTS (SELECT 1 FROM public.whatsapp_channels c
+                     WHERE c.id = b.assigned_channel_id AND c.channel_type = 'shared') THEN
+    RETURN 'support_required';
+  END IF;
+  -- Every own row the shop has must be retired; one that is not needs support, as for a first connect.
+  IF EXISTS (SELECT 1 FROM public.whatsapp_channels c
+              LEFT JOIN public.own_number_retirements r ON r.channel_id = c.id
+              WHERE c.business_id = p_business_id AND c.channel_type = 'dedicated'
+                AND (c.is_active OR r.channel_id IS NULL)) THEN
+    RETURN 'support_required';
+  END IF;
+  SELECT r.reason INTO v_left FROM public.own_number_retirements r
+   WHERE r.business_id = p_business_id ORDER BY r.retired_at DESC, r.channel_id LIMIT 1;
+  IF NOT FOUND THEN RETURN 'not_left'; END IF;            -- a first connect, not this
+  IF v_left = 'own_number_theft' THEN RETURN 'support_only'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.own_number_notice_addresses n WHERE n.owner_id = p_owner_id) THEN
+    RETURN 'notice_email_required';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+-- As own_number_start_attempt (M565), for a shop that left: an 'again' attempt, 15 minutes, as the first time.
+-- p_meta_access_token and p_registration_pin arrive already encrypted by the app.
+CREATE FUNCTION public.own_number_start_again(
+  p_business_id uuid, p_owner_id uuid, p_phone_number text, p_phone_number_id text, p_waba_id text,
+  p_meta_access_token text, p_meta_token_expires_at timestamptz, p_registration_pin text, p_display_name text DEFAULT NULL
+) RETURNS uuid
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  b record;
+  v_digits text := pg_catalog.regexp_replace(coalesce(p_phone_number, ''), '[^0-9]', '', 'g');
+  v_reason text;
+  v_expired uuid[];
+  v_id uuid;
+BEGIN
+  SELECT assigned_channel_id, whatsapp_channel_id, wa_method, country_code INTO b
+    FROM public.businesses WHERE id = p_business_id FOR UPDATE;
+  v_reason := private.own_number_again_refusal(p_business_id, p_owner_id);
+  IF v_reason IS NULL AND NOT private.own_number_mode_allows(p_business_id) THEN
+    v_reason := 'mode_off';
+  END IF;
+  IF v_reason IS NULL AND (v_digits !~ '^[1-9][0-9]{7,14}$'
+     OR pg_catalog.btrim(coalesce(p_phone_number_id, '')) = '' OR pg_catalog.length(p_phone_number_id) > 64
+     OR pg_catalog.btrim(coalesce(p_waba_id, '')) = '' OR pg_catalog.length(p_waba_id) > 64
+     OR pg_catalog.btrim(coalesce(p_meta_access_token, '')) = ''
+     OR pg_catalog.btrim(coalesce(p_registration_pin, '')) = '') THEN
+    v_reason := 'invalid_number';
+  END IF;
+  IF v_reason IS NOT NULL THEN
+    RAISE EXCEPTION 'own_number:%', v_reason;
+  END IF;
+
+  SELECT pg_catalog.array_agg(x.id) INTO v_expired FROM (
+    SELECT c.id FROM public.whatsapp_channel_candidates c
+      JOIN public.own_number_attempts a ON a.attempt_id = c.id
+     WHERE (c.business_id = p_business_id OR c.phone_number_normalized = v_digits)
+       AND c.status IN ('pending', 'validating', 'ready') AND a.expires_at <= pg_catalog.clock_timestamp()
+       FOR UPDATE OF c SKIP LOCKED) x;
+  UPDATE public.whatsapp_channel_candidates SET
+      status = 'failed', failure_reason = 'expired', meta_access_token = NULL, updated_at = pg_catalog.now(),
+      encrypted_registration_pin = CASE WHEN provider_state ->> 'registered' = 'true' THEN encrypted_registration_pin END
+    WHERE id = ANY (v_expired);
+
+  BEGIN
+    INSERT INTO public.whatsapp_channel_candidates (
+      business_id, connection_source, business_wa_method, provider, phone_number, phone_number_normalized,
+      phone_number_id, waba_id, meta_access_token, meta_token_expires_at, display_name, country_code, status,
+      expected_assigned_channel_id, expected_whatsapp_channel_id, expected_wa_method, encrypted_registration_pin
+    ) VALUES (
+      p_business_id, 'embedded_signup', 'transfer', 'meta_cloud', v_digits, v_digits,
+      p_phone_number_id, p_waba_id, p_meta_access_token, p_meta_token_expires_at, pg_catalog.left(p_display_name, 128),
+      b.country_code, 'pending', b.assigned_channel_id, b.whatsapp_channel_id, b.wa_method, p_registration_pin
+    ) RETURNING id INTO v_id;
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION 'own_number:attempt_in_progress';
+  END;
+  -- The shop's own left number is not blocked for it (M565): it may come back to it inside its 30 days.
+  v_reason := private.own_number_number_refusal(p_business_id, v_digits, p_phone_number_id);
+  IF v_reason IS NOT NULL THEN
+    RAISE EXCEPTION 'own_number:%', v_reason;
+  END IF;
+  INSERT INTO public.own_number_attempts (attempt_id, initiated_by, kind, expires_at)
+    VALUES (v_id, p_owner_id, 'again', pg_catalog.clock_timestamp() + interval '15 minutes');
+  RETURN v_id;
+END;
+$$;
+
+-- As own_number_connect (M565), for an 'again' attempt, with the code (M568 action 'connect_again', target = the
+-- attempt). A left number still inside its 30 days keeps its own row, retirement and receipt pass: the new number
+-- is a new row, even for the same digits, so the two are never confused.
+CREATE FUNCTION public.own_number_connect_again(
+  p_attempt_id uuid, p_business_id uuid, p_owner_id uuid, p_session_id uuid, p_step_up_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  b record;
+  a record;
+  v_reason text;
+  v_result jsonb;
+  v_key bigint;
+BEGIN
+  -- Shop, then attempt, then number, then channel, then mode row.
+  SELECT assigned_channel_id INTO b FROM public.businesses WHERE id = p_business_id FOR UPDATE;
+  SELECT c.status, c.connection_source, c.business_wa_method, c.provider, c.phone_number, c.phone_number_normalized,
+         c.phone_number_id, c.waba_id, c.meta_access_token, c.replacing_dedicated_channel_id,
+         s.initiated_by, s.kind, s.expires_at
+    INTO a
+    FROM public.whatsapp_channel_candidates c
+    JOIN public.own_number_attempts s ON s.attempt_id = c.id
+   WHERE c.id = p_attempt_id AND c.business_id = p_business_id
+     FOR UPDATE OF c;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'own_number:attempt_not_found';
+  END IF;
+  FOR v_key IN
+    SELECT DISTINCT pg_catalog.hashtextextended(k, 565) FROM unnest(ARRAY[
+      'own_number:digits:' || coalesce(a.phone_number_normalized, ''),
+      'own_number:phone_id:' || coalesce(a.phone_number_id, '')]) k ORDER BY 1
+  LOOP
+    PERFORM pg_catalog.pg_advisory_xact_lock(v_key);
+  END LOOP;
+  PERFORM 1 FROM public.whatsapp_channels WHERE id = b.assigned_channel_id FOR SHARE;
+  PERFORM 1 FROM public.own_number_connect_mode WHERE id FOR SHARE;
+
+  v_reason := CASE
+    WHEN a.initiated_by IS DISTINCT FROM p_owner_id THEN 'not_owner'
+    WHEN a.kind IS DISTINCT FROM 'again' THEN 'attempt_invalid'
+    WHEN a.status IS DISTINCT FROM 'ready' THEN 'attempt_not_ready'
+    WHEN a.expires_at <= pg_catalog.clock_timestamp() THEN 'attempt_expired'
+    WHEN a.connection_source IS DISTINCT FROM 'embedded_signup' OR a.business_wa_method IS DISTINCT FROM 'transfer'
+      OR a.provider IS DISTINCT FROM 'meta_cloud' OR a.replacing_dedicated_channel_id IS NOT NULL
+      OR coalesce(a.phone_number_normalized, '') !~ '^[1-9][0-9]{7,14}$'
+      OR a.phone_number IS DISTINCT FROM a.phone_number_normalized
+      OR pg_catalog.btrim(coalesce(a.phone_number_id, '')) = '' OR pg_catalog.btrim(coalesce(a.waba_id, '')) = ''
+      OR pg_catalog.btrim(coalesce(a.meta_access_token, '')) = '' THEN 'attempt_invalid'
+    ELSE private.own_number_again_refusal(p_business_id, p_owner_id)
+  END;
+  IF v_reason IS NULL THEN
+    v_reason := private.own_number_number_refusal(p_business_id, a.phone_number_normalized, a.phone_number_id);
+  END IF;
+  IF v_reason IS NULL AND NOT private.own_number_mode_allows(p_business_id) THEN
+    v_reason := 'mode_off';
+  END IF;
+  IF v_reason IS NOT NULL THEN
+    RAISE EXCEPTION 'own_number:%', v_reason;
+  END IF;
+  -- Checks the session, the address and that this is the shop's ready 'again' attempt; then uses the code.
+  PERFORM private.own_number_step_up_consume(p_step_up_id, p_owner_id, p_session_id, p_business_id, 'connect_again', p_attempt_id);
+
+  v_result := public.promote_channel_candidate(p_attempt_id, p_business_id);
+  IF (v_result -> 'ok') IS DISTINCT FROM 'true'::jsonb OR v_result ->> 'channel_id' IS NULL THEN
+    RAISE EXCEPTION 'own_number:promote_refused:%', coalesce(v_result ->> 'reason', 'unknown');
+  END IF;
+  -- Promote can wait on the unique phone index, so both clocks are read again. Raising undoes it all.
+  IF a.expires_at <= pg_catalog.clock_timestamp() THEN
+    RAISE EXCEPTION 'own_number:attempt_expired';
+  END IF;
+  IF NOT private.own_number_mode_allows(p_business_id) THEN
+    RAISE EXCEPTION 'own_number:mode_off';
+  END IF;
+
+  INSERT INTO public.own_number_audit (action, business_id, channel_id, actor, details)
+    VALUES ('connect', p_business_id, (v_result ->> 'channel_id')::uuid, p_owner_id::text,
+            pg_catalog.jsonb_build_object('case', 'again', 'attempt_id', p_attempt_id, 'from_channel_id', b.assigned_channel_id));
+  RETURN pg_catalog.jsonb_build_object('ok', true, 'case', 'again', 'channel_id', v_result ->> 'channel_id');
+END;
+$$;
+
 -- For the webhook, after its signature check, for a Meta phone id no active row uses: the newest retirement of it
 -- still inside its 30-day block whose shop exists. 'window' is the M593 answer: 'open' may reply, 'closed' may not.
 -- STOP and START are recorded either way. NULL: not a left number (or the block is over): nothing happens.
@@ -454,6 +647,9 @@ REVOKE ALL ON FUNCTION
   public.own_number_leave(uuid, uuid, uuid, uuid, uuid),
   public.own_number_start_change(uuid, uuid, text, text, text, text, timestamptz, text, text),
   public.own_number_change(uuid, uuid, uuid, uuid, uuid),
+  private.own_number_again_refusal(uuid, uuid),
+  public.own_number_start_again(uuid, uuid, text, text, text, text, timestamptz, text, text),
+  public.own_number_connect_again(uuid, uuid, uuid, uuid, uuid),
   public.own_number_retired_number(text),
   public.own_number_keys_to_erase(integer),
   public.own_number_erase_key(uuid, text),
@@ -463,6 +659,8 @@ GRANT EXECUTE ON FUNCTION
   public.own_number_leave(uuid, uuid, uuid, uuid, uuid),
   public.own_number_start_change(uuid, uuid, text, text, text, text, timestamptz, text, text),
   public.own_number_change(uuid, uuid, uuid, uuid, uuid),
+  public.own_number_start_again(uuid, uuid, text, text, text, text, timestamptz, text, text),
+  public.own_number_connect_again(uuid, uuid, uuid, uuid, uuid),
   public.own_number_retired_number(text),
   public.own_number_keys_to_erase(integer),
   public.own_number_erase_key(uuid, text),
@@ -480,6 +678,7 @@ BEGIN
             WHERE (n.nspname, p.proname) IN (
               ('private', 'own_number_shared_target'), ('private', 'own_number_retire'), ('private', 'own_number_way_out'),
               ('public', 'own_number_leave'), ('public', 'own_number_start_change'), ('public', 'own_number_change'),
+              ('private', 'own_number_again_refusal'), ('public', 'own_number_start_again'), ('public', 'own_number_connect_again'),
               ('public', 'own_number_retired_number'), ('public', 'own_number_keys_to_erase'), ('public', 'own_number_erase_key'),
               ('public', 'own_number_counters_clean')) LOOP
     v_functions := v_functions + 1;
@@ -491,7 +690,7 @@ BEGIN
       RAISE EXCEPTION 'M596: EXECUTE on % is wrong', r.proname;
     END IF;
   END LOOP;
-  IF v_functions <> 10 THEN RAISE EXCEPTION 'M596: expected 10 functions, found %', v_functions; END IF;
+  IF v_functions <> 13 THEN RAISE EXCEPTION 'M596: expected 13 functions, found %', v_functions; END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p, LATERAL pg_catalog.aclexplode(p.proacl) a
               WHERE p.oid = 'private.own_number_way_out(uuid, text, text, text, boolean)'::regprocedure
                 AND a.grantee <> p.proowner) THEN
