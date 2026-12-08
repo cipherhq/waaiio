@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
  * Does this shop send from its own number? null until the server answers; a failed read is "no".
  * For words and for hiding pages; never for access.
  */
-export function useOwnNumberInUseState(businessId: string): boolean | null {
+export function useOwnNumberInUseState(businessId: string, readAgainOn?: unknown): boolean | null {
   const [answer, setAnswer] = useState<{ businessId: string; inUse: boolean } | null>(null);
   useEffect(() => {
     let current = true;
@@ -15,7 +15,7 @@ export function useOwnNumberInUseState(businessId: string): boolean | null {
       .catch(() => false)
       .then((inUse) => { if (current) setAnswer({ businessId, inUse }); });
     return () => { current = false; };
-  }, [businessId]);
+  }, [businessId, readAgainOn]);
   // Kept per shop, so switching shop never shows the last shop's answer.
   return answer?.businessId === businessId ? answer.inUse : null;
 }

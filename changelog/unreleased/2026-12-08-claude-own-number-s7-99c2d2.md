@@ -1,4 +1,4 @@
-## 2026-12-08 — Own number S7a: leave an own number (screen, route, email, M596), connect again, left-number answers, daily key erase, broadcast stop, S6a follow-ups
+## 2026-12-08 — Own number S7a: leave an own number (screen, route, email, M596), connect again (database only), left-number answers, daily key erase, broadcast stop, S6a follow-ups
 
 **What changed.**
 - **M596** adds thirteen new functions and changes nothing that exists.
@@ -10,7 +10,7 @@
   - **Support way out.** `private.own_number_way_out` is support only (database owner, two named people).
   - **Retiring a number** writes the `own_number_retirements` record. That starts 30 days in which receipts can still go out (M593) and 30 days in which no other shop can connect the number. It also starts the M595 7-day transfer hold. Retiring ends the shop's bot sessions, follow-ups and conversation bindings on that number, fails its open connect attempts, and cancels its scheduled or sending broadcasts. The number's row is kept with its key and Meta id, inactive, with its digits cleared.
 - **Leave screen and route.** WhatsApp Setup's number card gains **Leave** for an own number. The screen shows what changes (approved words W1–W9), then asks for the emailed code and leaves (`GET`/`POST /api/whatsapp/own-number-leave`). Owner only; the database checks owner, session and code again. If no shared number is available, the owner is told (W9) and nothing changes. After leaving, the owner is emailed (W12) at the notice address and the account email.
-- **A customer who messages a left number.** For 30 days, STOP and START are recorded for that shop, with the same words and rows as the bot. While the receipt window is open, they get today's STOP/START answer (W11) and any other message gets "{Shop} has moved: {link}" (W10, waaiio.com/m link) once per customer in 24 hours, sent from the left number as a free service reply. Blocked or opted-out customers get no "has moved" answer. No bot or session starts.
+- **A customer who messages a left number.** For 30 days, STOP and START are recorded for that shop, with the same words and rows as the bot. While the receipt window is open, they get today's STOP/START answer (W11) and any other message gets "{Shop} has moved: {link}" (W10, waaiio.com/m link) once per customer in 24 hours, sent from the left number as a service reply on the shop's Meta account (Meta may charge). Blocked or opted-out customers get no "has moved" answer. No bot or session starts.
 - **Daily job.** The cleanup cron now finds left numbers whose 30 days have ended. It unlinks Waaiio's app from that Meta account unless another Waaiio number still uses it, then erases the stored key. The key is erased even if Meta refuses the unlink. The job also removes limit counters nobody has touched for 31 days.
 - **Scheduled broadcasts.** A broadcast cancelled before it starts is no longer sent; until now a lost start lock went unnoticed. A broadcast cancelled while sending stops at its next check, every 25 recipients, keeps its "cancelled" status and records what went out.
 - **S6a follow-up 1.** A receipt that Meta rate-limits on a left number, or that the pass check blocks before sending, is now retried while delivery attempts remain. When none remain, the owner and Waaiio get the approved "receipt not sent" alert. Until now it was finalized without a receipt and without an alert.
@@ -31,5 +31,5 @@
 - Up to 25 broadcast messages can go out on a number after its shop left, before the next check stops the broadcast.
 - A rate-limited receipt on a left number is retried up to the 3 delivery attempts, within the 30 days; after that the owner is told instead.
 - If the leave email cannot be sent, the leave still stands; the failure is reported, not retried.
-- A left number's answers are sent from that number on the shop's Meta account, as a free service reply.
+- A left number's answers are sent from that number on the shop's Meta account, as a service reply (Meta may charge).
 - Rollback cannot un-leave a shop. It drops the new functions only (see the rollback file).

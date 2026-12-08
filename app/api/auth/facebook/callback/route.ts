@@ -25,6 +25,8 @@ interface Selected { token: string; expiresAt: string | null; wabaId: string; ph
 type Failure = { code: OwnNumberCode };
 /** `notice` was recorded before the change, so the owner email is owed whatever happens next. */
 type Done = { channelId: string; notice: Notice };
+/** S7c: the new number is set up at Meta and waits for its proof message; nothing has changed for the shop. */
+type Started = { changeAttemptId: string };
 
 /** Eight Meta calls of up to 8 seconds each, the emails, then the templates. */
 export const maxDuration = 300;
@@ -35,6 +37,10 @@ export const maxDuration = 300;
  * Finishes a Meta sign-in started by /discover: connects a first own number, or stores a new key for the
  * number the shop already has. Which one is decided by the database, never by the request. Every check that
  * needs no Meta call runs before the one-use sign-in is used up.
+ *
+ * `purpose: 'change'` (S7c): the owner of a shop with its own number starts a change to another number. The
+ * new number is set up at Meta and then waits for a message (M569); the change itself needs the emailed code
+ * (/api/whatsapp/own-number-change). The database decides whether a change may start.
  */
 export async function POST(request: NextRequest) {
   const origin = request.headers.get('origin');
@@ -57,7 +63,10 @@ export async function POST(request: NextRequest) {
       waba_id,
       phone_number_id,
       connection_method,
+      purpose,
     } = await request.json().catch(() => null) ?? {};
+    if (purpose !== undefined && purpose !== 'change') return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+    const change = purpose === 'change';
 
     // Coexistence MUST NOT fall through to standard Cloud API registration.
     // An untrusted browser connection_method value is not Meta provider evidence.
@@ -96,14 +105,19 @@ export async function POST(request: NextRequest) {
     if (next.step === 'refused') return ownNumberReply(next.code, true);
     const own = next.step === 'refresh' ? await ownChannel(service, business_id) : null;
     if (next.step === 'refresh' && !own) return ownNumberReply('support_required', true);
-    if (own && (own.phone_number_id !== phone_number_id || own.waba_id !== waba_id)) return ownNumberReply('number_mismatch', true);
+    if (change && !own) return ownNumberReply('not_connected', true);
+    if (change && own!.phone_number_id === phone_number_id) return ownNumberReply('number_in_use', true);
+    if (own && !change && (own.phone_number_id !== phone_number_id || own.waba_id !== waba_id)) return ownNumberReply('number_mismatch', true);
     if (!await ownNumberTake(service, `callback:${user.id}`, 5, '1 minute')) return ownNumberReply('too_many_tries', true);
     assertSignupSessionConfigured();
 
-    const done = await finish(service, user.id, business, connection_id, waba_id, phone_number_id, own);
+    const done = await finish(service, user.id, business, connection_id, waba_id, phone_number_id, own, change);
     if ('code' in done) {
       if (!own) emitServerEvent(request, 'whatsapp.connect_failed', user.id, { business_id, error_code: done.code });
       return ownNumberReply(done.code);
+    }
+    if ('changeAttemptId' in done) {
+      return NextResponse.json({ change: true, attempt_id: done.changeAttemptId, phone_number: done.selected.phoneNumber });
     }
     const { selected, channelId, notice } = done;
     if (!own) emitServerEvent(request, 'whatsapp.connect_completed', user.id, { business_id, entity_id: channelId });
@@ -132,12 +146,13 @@ export async function POST(request: NextRequest) {
 
 async function finish(
   db: Db, userId: string, business: Business, connectionId: string, wabaId: string, phoneId: string, own: OwnChannel | null,
-): Promise<(Done & { selected: Selected }) | Failure> {
+  change: boolean,
+): Promise<((Done | Started) & { selected: Selected }) | Failure> {
   try {
     const selected = await selectNumber(userId, business, connectionId, wabaId, phoneId);
     if ('code' in selected) return selected;
-    const result = own
-      ? await refreshNumber(db, userId, business.id, own, selected)
+    const result = change ? await startChange(db, userId, business.id, own!, selected)
+      : own ? await refreshNumber(db, userId, business.id, own, selected)
       : await connectNumber(db, userId, business.id, selected);
     return 'code' in result ? result : { selected, ...result };
   } catch {
@@ -210,6 +225,41 @@ async function connectNumber(db: Db, ownerId: string, businessId: string, n: Sel
     const connected = await db.rpc('own_number_connect', { p_attempt_id: attempt, p_business_id: businessId, p_owner_id: ownerId });
     if (!connected.error && connected.data?.ok === true && connected.data.channel_id) return { channelId: connected.data.channel_id, notice };
     return await fail(ownNumberDbCode(connected.error) ?? 'failed');
+  } catch {
+    return fail('failed');
+  }
+}
+
+/** S7c: a change attempt is stored (M596 checks the shop, the switch and the number), then the new number is
+ * registered and linked at Meta exactly as for a first connect. It then waits, 'validating', for a message to it
+ * (M569). Any failure erases the key, and keeps the PIN only if Meta may hold it. */
+async function startChange(db: Db, ownerId: string, businessId: string, own: OwnChannel, n: Selected): Promise<Started | Failure> {
+  if (n.digits === digitsOf(own.phone_number)) return { code: 'number_in_use' };
+  const { pin, reused } = await pinForConnect(db, businessId, n.phoneId);
+  const started = await db.rpc('own_number_start_change', {
+    p_business_id: businessId, p_owner_id: ownerId, p_phone_number: n.digits, p_phone_number_id: n.phoneId, p_waba_id: n.wabaId,
+    p_meta_access_token: encryptToken(n.token), p_meta_token_expires_at: n.expiresAt,
+    p_registration_pin: encryptToken(pin), p_display_name: n.displayName,
+  });
+  if (started.error) return { code: ownNumberDbCode(started.error) ?? 'failed' };
+  const attempt = started.data as string;
+
+  let registered = reused;
+  const fail = async (code: OwnNumberCode): Promise<Failure> => { await failAttempt(db, attempt, code, registered); return { code }; };
+  try {
+    if (!await mayRegister(db, n.digits)) return await fail('too_many_tries');
+    // Written before the call: if this server stops in the middle, the PIN is kept.
+    if (!await moveAttempt(db, attempt, 'pending', 'validating', { registered: true })) return await fail('attempt_not_ready');
+    registered = true;
+    const registration = await register(n.cloud, pin);
+    if (!registration.ok) {
+      if (registration.code === 'meta_pin') { registered = false; if (reused) await forgetPins(db, businessId, n.phoneId); }
+      else if (registration.refused) registered = reused;
+      return await fail(registration.code);
+    }
+    const refused = await subscribedAndListed(n.wabaId, n.phoneId, n.token);
+    if (refused) return await fail(refused);
+    return { changeAttemptId: attempt };
   } catch {
     return fail('failed');
   }

@@ -5,15 +5,17 @@
  *
  * - STOP and START are recorded for that shop, with the same words and rows as the bot, for the whole 30 days.
  * - While the number's receipt window is open (M593), they get today's STOP / START answer (W11), and any other
- *   message gets "{Shop} has moved: {link}" (W10) once per customer and shop in 24 hours. The link is
- *   waaiio.com/m/<BOTCODE>. Sent from the left number itself, as a free service reply.
+ *   message gets "{Shop} has moved: {link}" (W10) once per customer and shop in 24 hours, counted only when Meta
+ *   accepts it (M600: a reply not sent gives the slot back). The link is
+ *   waaiio.com/m/<BOTCODE> only: never the new number, never wa.me. Sent from the left number itself, as a service
+ *   reply on the shop's Meta account (Meta may charge).
  * - A blocked customer, or one who opted out of this shop, gets no "has moved" reply. Nothing else happens:
  *   no bot, no session, no inbound receipt.
  */
 import type { createServiceClient } from '@/lib/supabase/service';
 import type { ChannelForBusinessOptions, ResolvedChannel } from '@/lib/channels/channel-resolver';
 import { START_WORDS, STOP_WORDS } from '@/lib/bot/consent-words';
-import { takeMovedShopReply } from '@/lib/channels/own-number-moved';
+import { giveBackMovedReply, takeMovedReplySlot } from '@/lib/channels/own-number-moved';
 import { customerSuspensionStatus } from '@/lib/customer-suspension';
 import { buildShortMerchantLink } from '@/lib/url';
 import { ensurePlus } from '@/lib/utils/phone';
@@ -54,12 +56,14 @@ export async function handleLeftNumberMessages(
 
   const shop = await db.from('businesses').select('id, name, bot_code').eq('id', left.business_id).maybeSingle();
   let sender: ResolvedChannel['sender'] | null | undefined;
-  const reply = async (to: string, text: string) => {
-    if (left!.window !== 'open' || !shop.data) return;
+  /** True only when Meta accepted it. */
+  const reply = async (to: string, text: string): Promise<boolean> => {
+    if (left!.window !== 'open' || !shop.data) return false;
     // The left number itself, only while the database says its window is open (svc_own_number_pass).
     sender ??= (await resolver.resolveByChannelIdForBusiness(left!.channel_id, left!.business_id, { allowRetired: true }))?.sender ?? null;
-    if (!sender) return;
-    await sender.sendText({ to, text, messageCategory: 'service' });
+    if (!sender) return false;
+    const sent = await sender.sendText({ to, text, messageCategory: 'service' });
+    return sent?.success === true;
   };
 
   for (const message of inbound) {
@@ -79,9 +83,14 @@ export async function handleLeftNumberMessages(
         const resubscribed = await optIn(db, phone, left.business_id);
         if (resubscribed === null) logger.error('[OWN-NUMBER] START on a left number could not be recorded');
         if (!await blocked()) await reply(message.from!, resubscribed === null ? START_FAILED : resubscribed ? STARTED : ALREADY);
-      } else if (left.window === 'open' && shop.data && !await blocked() && !await optedOut(db, phone, left.business_id)
-        && await takeMovedShopReply(db, message.from!, left.business_id)) {
-        await reply(message.from!, leftNumberMovedText(shop.data));
+      } else if (left.window === 'open' && shop.data && !await blocked() && !await optedOut(db, phone, left.business_id)) {
+        // r5: the 24-hour slot counts only when Meta accepts the reply; otherwise it is given back (M600).
+        const slot = await takeMovedReplySlot(db, message.from!, left.business_id);
+        if (slot) {
+          let accepted = false;
+          try { accepted = await reply(message.from!, leftNumberMovedText(shop.data)); }
+          finally { if (!accepted) await giveBackMovedReply(db, slot); }
+        }
       }
     } catch {
       logger.error('[OWN-NUMBER] message to a left number could not be answered');

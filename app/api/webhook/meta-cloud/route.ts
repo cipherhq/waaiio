@@ -564,12 +564,12 @@ export async function POST(request: NextRequest) {
         if (!resolved) {
           log.debug('[META-WEBHOOK] No channel found for phone_number_id:', phoneNumberId);
           // A number that only waits to be changed to (r5 6.3): its time is noted, nothing else happens.
-          const proof = await recordNumberChangeMessage(supabase, {
+          await recordNumberChangeMessage(supabase, {
             wabaId: entry.id, phoneNumberId, displayPhone: value.metadata?.display_phone_number, messages,
           });
           // A number its shop left (S7): STOP and START are recorded; while its window is open, one short answer.
-          // Not for a message just taken as a change's proof: nothing else happens with that one.
-          if (!proof) await handleLeftNumberMessages(supabase, resolver, phoneNumberId, messages);
+          // Also for the proof of a change back to that number: its sender gets "has moved" (amendment 30).
+          await handleLeftNumberMessages(supabase, resolver, phoneNumberId, messages);
           continue;
         }
 

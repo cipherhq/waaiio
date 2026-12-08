@@ -3,6 +3,7 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { OPEN_ATTEMPT } from '@/lib/channels/own-number-attempt';
 import { within } from '@/lib/channels/own-number-notice';
+import { unlinkEndedChange } from '@/lib/channels/own-number-change';
 import { reportFailure } from '@/lib/observability/report-failure';
 
 const LIMIT_MS = 15_000;
@@ -11,8 +12,8 @@ const PIN_MS = 30 * 86_400_000;
 /** Newest first, so attempts that ended since yesterday are always in. */
 const MOST = 200;
 
-export async function cleanUpOwnNumberAttempts(): Promise<{ expired: number; stuck: number; complete: boolean }> {
-  const out = { expired: 0, stuck: 0, complete: false };
+export async function cleanUpOwnNumberAttempts(): Promise<{ expired: number; stuck: number; unlinked: number; complete: boolean }> {
+  const out = { expired: 0, stuck: 0, unlinked: 0, complete: false };
   try {
     await within(LIMIT_MS, run(out));
     out.complete = true;
@@ -24,7 +25,7 @@ export async function cleanUpOwnNumberAttempts(): Promise<{ expired: number; stu
   return out;
 }
 
-async function run(out: { expired: number; stuck: number }) {
+async function run(out: { expired: number; stuck: number; unlinked: number }) {
   const db = createServiceClient();
   const attempts = () => db.from('whatsapp_channel_candidates');
   const ok = <T extends { error: unknown }>(result: T): T => {
@@ -36,11 +37,14 @@ async function run(out: { expired: number; stuck: number }) {
 
   const open = ok(await attempts().select('id').in('status', OPEN_ATTEMPT).lt('created_at', iso(now - ATTEMPT_MS))
     .order('created_at', { ascending: false }).limit(MOST)).data ?? [];
+  /** Changes whose key is erased below, read first: amendment 31 unlinks their Meta account afterwards, with that key. */
+  const changes: Awaited<ReturnType<typeof endedChanges>> = [];
   if (open.length) {
     const ids = open.map(row => row.id as string);
     const sides = ok(await db.from('own_number_attempts').select('attempt_id, expires_at').in('attempt_id', ids)).data ?? [];
     out.stuck = ids.length - sides.length;
     const expired = sides.filter(side => Date.parse(side.expires_at) <= now).map(side => side.attempt_id as string);
+    changes.push(...await endedChanges(db, expired));
     if (expired.length) {
       const failed = { status: 'failed', failure_reason: 'attempt_expired', meta_access_token: null, updated_at: iso(now) };
       const kept = ok(await attempts().update(failed).in('id', expired).in('status', OPEN_ATTEMPT)
@@ -50,9 +54,26 @@ async function run(out: { expired: number; stuck: number }) {
       out.expired = kept.length + rest.length;
     }
   }
+  const keyed = ok(await attempts().select('id').eq('status', 'failed').eq('connection_source', 'embedded_signup')
+    .not('meta_access_token', 'is', null).limit(MOST)).data ?? [];
+  changes.push(...await endedChanges(db, keyed.map(row => row.id as string)));
   ok(await attempts().update({ meta_access_token: null }).eq('status', 'failed').eq('connection_source', 'embedded_signup')
     .not('meta_access_token', 'is', null));
+  for (const change of changes) if (await unlinkEndedChange(db, change)) out.unlinked++;
   ok(await attempts().update({ encrypted_registration_pin: null }).eq('status', 'failed').eq('connection_source', 'embedded_signup')
     .not('encrypted_registration_pin', 'is', null).lt('updated_at', iso(now - PIN_MS)));
   ok(await db.from('whatsapp_signup_sessions').delete().lt('expires_at', iso(now)));
+}
+
+/** The change attempts among these, with the key they still hold (read before it is erased). */
+async function endedChanges(db: ReturnType<typeof createServiceClient>, ids: string[]) {
+  if (!ids.length) return [];
+  const sides = await db.from('own_number_attempts').select('attempt_id').in('attempt_id', ids).eq('kind', 'change');
+  if (sides.error) throw new Error('own number clean-up step failed');
+  const changeIds = sides.data.map(side => side.attempt_id as string);
+  if (!changeIds.length) return [];
+  const rows = await db.from('whatsapp_channel_candidates').select('business_id, waba_id, meta_access_token').in('id', changeIds)
+    .not('meta_access_token', 'is', null);
+  if (rows.error) throw new Error('own number clean-up step failed');
+  return rows.data as { business_id: string; waba_id: string | null; meta_access_token: string | null }[];
 }

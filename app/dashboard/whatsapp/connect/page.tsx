@@ -8,7 +8,7 @@ import { NoticeEmailStep } from '@/components/whatsapp/NoticeEmailStep';
 import { EmbeddedSignupSelection } from '@/components/whatsapp/EmbeddedSignupSelection';
 import type { SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
-import { connectHelpLink, connectWords, CONTACT_SUPPORT } from '@/lib/own-number-setup-words';
+import { CHANGE_WORDS, connectHelpLink, connectWords, CONTACT_SUPPORT } from '@/lib/own-number-setup-words';
 import { buildShortMerchantLink } from '@/lib/url';
 
 declare global {
@@ -28,7 +28,7 @@ interface CandidateAttempt {
   phone_number_display: string | null; failure_message: string | null;
 }
 
-interface Discovery { connection_id: string; accounts: SignupAccount[]; refresh: boolean }
+interface Discovery { connection_id: string; accounts: SignupAccount[]; refresh: boolean; /** S7c: a change to another number. */ change: boolean }
 
 interface ExistingChannel {
   id: string;
@@ -121,6 +121,11 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
 
   // Load FB SDK (only when the owner asks for the Facebook button)
   const [showAdvanced, setShowAdvanced] = useState(false);
+  /** S7c: the Facebook sign-in picks a new number to change to (?change=1 from "Your WhatsApp number"). */
+  const [changing, setChanging] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('change') === '1') { setChanging(true); setShowAdvanced(true); }
+  }, []);
   useEffect(() => {
     if (!(available || canRefresh) || !showAdvanced || !appId || fbSdkLoaded.current) return;
     window.fbAsyncInit = function () {
@@ -157,7 +162,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
           fetch('/api/auth/facebook/discover', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...buildDiscoverRequestBody(code), business_id: business.id }),
+            body: JSON.stringify({ ...buildDiscoverRequestBody(code), business_id: business.id, ...(changing ? { purpose: 'change' } : {}) }),
           })
             .then(r => r.json().then(d => ({ ok: r.ok, d })))
             .then(({ ok, d }) => {
@@ -165,7 +170,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
               const wabas = d.wabas || [];
               if (wabas.length === 0) { setError(words.noAccount); setFbConnecting(false); return; }
               if (!d.connection_id) { setError('Meta connection could not be saved. Please retry.'); setFbConnecting(false); return; }
-              const discovery: Discovery = { connection_id: d.connection_id, accounts: wabas, refresh: d.refresh === true };
+              const discovery: Discovery = { connection_id: d.connection_id, accounts: wabas, refresh: d.refresh === true, change: d.change === true };
               // A refresh holds only the number the shop already has, so there is nothing to choose.
               if (discovery.refresh) return confirmFacebookNumber(discovery, wabas[0].waba_id, wabas[0].phones[0]?.id);
               setFbDiscovery(discovery);
@@ -187,7 +192,8 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
     try {
       const response = await fetch('/api/auth/facebook/callback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ business_id: business.id, connection_id: discovery.connection_id, waba_id: accountId, phone_number_id: phoneId }),
+        body: JSON.stringify({ business_id: business.id, connection_id: discovery.connection_id, waba_id: accountId, phone_number_id: phoneId,
+          ...(discovery.change ? { purpose: 'change' } : {}) }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -196,6 +202,8 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
         setError(data.message || data.error || 'Connection failed.');
         return;
       }
+      // S7c: the new number now waits for its message; "Your WhatsApp number" shows the next steps.
+      if (discovery.change && data.change === true) { router.push('/dashboard/whatsapp'); return; }
       if (data.connection_status !== 'active') { setError('Meta setup is not active yet. Refresh to check connection status.'); return; }
       if (discovery.refresh) {
         setShowAdvanced(false);
@@ -330,8 +338,14 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
         {errorBox}
 
         <div className="flex flex-wrap gap-3">
+          {canRefresh && available && !showAdvanced && <button
+            onClick={() => { setNotice(null); setError(null); setChanging(true); setShowAdvanced(true); }}
+            className="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            {CHANGE_WORDS.button}
+          </button>}
           {canRefresh && !showAdvanced && <button
-            onClick={() => { setNotice(null); setError(null); setShowAdvanced(true); }}
+            onClick={() => { setNotice(null); setError(null); setChanging(false); setShowAdvanced(true); }}
             className="flex-1 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
           >
             Reconnect

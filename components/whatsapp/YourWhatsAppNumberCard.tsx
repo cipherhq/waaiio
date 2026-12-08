@@ -2,10 +2,11 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { NUMBER_CARD } from '@/lib/own-number-setup-words';
+import { LEAVE_WORDS, NUMBER_CARD } from '@/lib/own-number-setup-words';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { useOwnNumberInUseState } from '@/hooks/useOwnNumberInUse';
 import { OwnNumberLeave } from '@/components/whatsapp/OwnNumberLeave';
+import { OwnNumberChange } from '@/components/whatsapp/OwnNumberChange';
 
 interface CardState {
   businessId: string;
@@ -21,8 +22,8 @@ interface CardState {
 
 /**
  * C8, "Your WhatsApp number" on WhatsApp Setup (Owner point 14, answer 14). Owner only: the status answers only
- * the shop's owner, so anyone else, or any failed read, sees no card. Leave is S7a (the server checks it again);
- * Change follows with S7c.
+ * the shop's owner, so anyone else, or any failed read, sees no card. Leave (S7a) and Change (S7c): the server
+ * checks both again.
  *
  * Words follow the switch being open to everyone only (approved S4 words: off text shows during the one-shop
  * live test). The Connect button follows `available`, so the test shop can still connect.
@@ -31,8 +32,12 @@ interface CardState {
  */
 export function YourWhatsAppNumberCard({ businessId }: { businessId: string }) {
   const [state, setState] = useState<CardState | null>(null);
-  const open = useOwnNumberOpen(businessId);
-  const inUse = useOwnNumberInUseState(businessId);
+  /** Read the card again: after a leave, or when its answer was lost. */
+  const [reads, setReads] = useState(0);
+  /** The shop just left here: W7, and W8 when transfers are waiting. Kept per shop. */
+  const [left, setLeft] = useState<{ businessId: string; transfers: number | null } | null>(null);
+  const open = useOwnNumberOpen(`${businessId}:${reads}`);
+  const inUse = useOwnNumberInUseState(businessId, reads);
 
   useEffect(() => {
     let current = true;
@@ -47,7 +52,7 @@ export function YourWhatsAppNumberCard({ businessId }: { businessId: string }) {
       })
       .catch(() => {});
     return () => { current = false; };
-  }, [businessId]);
+  }, [businessId, reads]);
 
   // Kept per shop, so switching shop never shows the last shop's number. Wait for both answers.
   if (!state || state.businessId !== businessId || inUse === null) return null;
@@ -62,15 +67,28 @@ export function YourWhatsAppNumberCard({ businessId }: { businessId: string }) {
             {NUMBER_CARD.reconnect}
           </Link>
         )}
-        {state.channelId && <OwnNumberLeave key={state.channelId} businessId={businessId} />}
+        <OwnNumberChange key={businessId} businessId={businessId} canStart={state.available} onChanged={() => setReads(n => n + 1)} />
+        {state.channelId && (
+          <OwnNumberLeave key={state.channelId} businessId={businessId}
+            onLeft={transfers => { setLeft({ businessId, transfers }); setReads(n => n + 1); }}
+            onUnsure={() => { setLeft({ businessId, transfers: null }); setReads(n => n + 1); }} />
+        )}
       </Card>
     );
   }
   // A dedicated row that is not the shop's own number (or an own number without its number): say nothing.
   if (own || state.number) return null;
 
+  // Shown only when the card, read again, says the shop is now on the shared number.
+  const justLeft = left?.businessId === businessId ? left : null;
   return (
     <Card>
+      {justLeft && (
+        <div role="status" className="mt-2 space-y-2 text-sm text-gray-700">
+          <p>{LEAVE_WORDS.done}</p>
+          {!!justLeft.transfers && <p>{LEAVE_WORDS.transfers(justLeft.transfers)}</p>}
+        </div>
+      )}
       <p className="mt-2 text-sm text-gray-600">{open ? NUMBER_CARD.sharedOpen : NUMBER_CARD.sharedOff}</p>
       {state.available && (
         <Link href="/dashboard/whatsapp/connect" className="mt-3 inline-block rounded-lg bg-brand px-4 py-2 text-sm font-medium text-white hover:bg-brand/90">
