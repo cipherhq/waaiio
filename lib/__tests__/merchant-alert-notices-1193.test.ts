@@ -190,7 +190,8 @@ describe('#1193 F20/F21 low-balance warning with WhatsApp alerts on', () => {
     });
     await checkLowBalanceAlerts(db, 'biz', new Date('2026-11-29T10:00:00Z'));
     const [alert] = [...db.alerts.values()] as any[];
-    expect(alert.message).toContain('about 10 messages');
+    expect(String(alert.message).replace(/\u00a0/g, ' ')).toBe('Your messaging balance is NGN 130.00. It pays for SMS, campaigns and your WhatsApp alerts. Bot replies to customers are free. Your WhatsApp alerts use this balance too (₦13.00 each). They will pause if it runs out.');
+    expect(alert.metadata).toMatchObject({ estimated_messages: 10 });
     expect(alert.message).toContain('Your WhatsApp alerts use this balance too (₦13.00 each). They will pause if it runs out.');
     expect(h.sendEmail.mock.calls[0][0].html).toContain('Your WhatsApp alerts use this balance too (₦13.00 each). They will pause if it runs out.');
   });
