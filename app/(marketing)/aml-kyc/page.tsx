@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 
 export const metadata: Metadata = {
-  title: 'Anti-Money Laundering & KYC Policy — Waaiio',
+  alternates: { canonical: '/aml-kyc' },
+  title: { absolute: 'Anti-Money Laundering & KYC Policy | Waaiio' },
   description:
     'Waaiio AML and KYC policy covering business verification levels, document requirements, transaction monitoring, and payout controls across 5 countries.',
 };

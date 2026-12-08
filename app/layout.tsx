@@ -40,9 +40,8 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     images: [WORDMARK_PATH],
   },
-  alternates: {
-    canonical: process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com',
-  },
+  // No site-wide canonical here: pages inherit it, so a root value made every page without
+  // its own claim to be a copy of the home page. Each public page sets its own canonical.
   verification: {
     google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
   },

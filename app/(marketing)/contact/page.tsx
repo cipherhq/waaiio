@@ -4,7 +4,8 @@ import { ContactForm } from './ContactForm';
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: 'Contact Us',
+  alternates: { canonical: '/contact' },
+  title: { absolute: 'Contact Us | Waaiio' },
   description:
     'Get in touch with the Waaiio team. Reach us via email, WhatsApp, or our contact form for support, partnerships, or general enquiries.',
 };

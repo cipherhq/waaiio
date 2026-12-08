@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { BLOG_POSTS } from './posts';
 
 export const metadata: Metadata = {
-  title: 'Blog — Waaiio',
+  title: { absolute: 'Blog | Waaiio' },
   description: 'Tips, guides, and stories about automating your business on WhatsApp. Learn how salons, restaurants, churches, and more use Waaiio.',
   alternates: { canonical: '/blog' },
 };

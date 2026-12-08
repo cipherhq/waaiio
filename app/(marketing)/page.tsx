@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
 export const metadata: Metadata = {
-  title: 'Waaiio — Your Business, Running on WhatsApp',
+  title: { absolute: 'Your Business, Running on WhatsApp | Waaiio' },
   description:
     'Customers book, order, pay, and get confirmations — just by messaging on WhatsApp. Waaiio automates bookings, payments, orders, and tickets for businesses.',
   openGraph: {
@@ -73,11 +73,12 @@ const JSON_LD_ORG = {
     'https://www.tiktok.com/@waaiiobot',
     'https://x.com/waaiiobot',
   ],
+  // Ghana is left out until it launches (Owner 2026-12-08). Restore
+  // { '@type': 'Country', name: 'Ghana' } here at the Ghana launch.
   areaServed: [
     { '@type': 'Country', name: 'United States' },
     { '@type': 'Country', name: 'Canada' },
     { '@type': 'Country', name: 'Nigeria' },
-    { '@type': 'Country', name: 'Ghana' },
     { '@type': 'Country', name: 'United Kingdom' },
   ],
 };
