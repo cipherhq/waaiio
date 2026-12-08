@@ -703,3 +703,88 @@ describe('review round 3: switch-on candidates and its email retry', () => {
     expect(mailsTo(w)).toEqual([]);
   });
 });
+
+describe('stuck refund requests (Owner D3, 2026-12-07): one admin email, read only', () => {
+  type Mail = { to: string; subject: string; html: string; idempotencyKey?: string };
+  const stuckMails = () => (s.mails as Mail[]).filter(m => m.to === 'hello@waaiio.com' && m.idempotencyKey?.startsWith('refund-request-stuck/'));
+  /** A customer's refund request, as the admin refund route claims it ('processing'), claimed `minutes` ago. */
+  async function request(w: World, paymentId: string, status: string, minutes: number, amount = 100000) {
+    const [r] = await q(`INSERT INTO public.refund_requests (business_id, payment_id, customer_phone, customer_name, amount, reason, status, reviewed_at, reviewed_by, claim_token)
+      VALUES ($1, $2, '+2340000000000', 'Customer', $3, 'x', $4, now() - make_interval(mins => $5), $6, gen_random_uuid()) RETURNING id, claim_token`,
+      [w.biz, paymentId, amount, status, minutes, status === 'pending' ? null : ADMIN]);
+    return r as { id: string; claim_token: string };
+  }
+  /** Every money and request row of these shops, to prove the step changes nothing. */
+  const snapshot = async (bizIds: string[]) => q(`SELECT 'request' AS t, to_jsonb(r) AS row FROM public.refund_requests r WHERE r.business_id = ANY($1::uuid[])
+    UNION ALL SELECT 'refund', to_jsonb(f) FROM public.refunds f WHERE f.business_id = ANY($1::uuid[])
+    UNION ALL SELECT 'payment', to_jsonb(p) FROM public.payments p WHERE p.business_id = ANY($1::uuid[])
+    UNION ALL SELECT 'fee', to_jsonb(pf) FROM public.platform_fees pf WHERE pf.business_id = ANY($1::uuid[])
+    UNION ALL SELECT 'payout', to_jsonb(bp) FROM public.business_payouts bp WHERE bp.business_id = ANY($1::uuid[])
+    UNION ALL SELECT 'mark', to_jsonb(m) FROM public.payout_email_marks m WHERE m.business_id = ANY($1::uuid[])
+    UNION ALL SELECT 'audit', to_jsonb(a) FROM public.admin_audit_logs a WHERE a.entity_type = 'refund_request'
+      AND a.entity_id IN (SELECT id FROM public.refund_requests WHERE business_id = ANY($1::uuid[]))
+    ORDER BY 1, 2`, [bizIds]);
+  const closeAll = (ids: string[]) => q(`UPDATE public.refund_requests SET status = 'rejected' WHERE id = ANY($1::uuid[])`, [ids]);
+
+  it('both custody routes: a request in progress over 15 minutes gets one email each with the approved words; nothing else is emailed or changed', async () => {
+    // Waaiio-owned route: the sale is paid into Waaiio's Paystack (fee row held by Waaiio).
+    const held = await shop('Stuck Held Shop');
+    const sale = await held.pay({ at: '2026-11-03T10:00:00Z' });
+    // Merchant-connected route: a split shop, its sale paid through its own connected account.
+    const split = new World(pool); await split.init('Stuck Split Shop');
+    await q(`UPDATE public.businesses SET payout_mode = 'direct_split' WHERE id = $1`, [split.biz]);
+    const [splitSale] = await q(`INSERT INTO public.payments (business_id, user_id, amount, currency, gateway, gateway_reference, status, metadata, gateway_fee, paid_at)
+      VALUES ($1, $2, 2500, 'USD', 'stripe', 'pi_split_' || gen_random_uuid(), 'success', '{"payment_origin":"connect"}', 0, now()) RETURNING id`, [split.biz, split.owner]);
+
+    const heldStuck = await request(held, sale.id, 'processing', 16);
+    const splitStuck = await request(split, splitSale.id, 'processing', 40, 2500);
+    const fresh = await request(held, sale.id, 'processing', 14);
+    const others = [await request(held, sale.id, 'pending', 120), await request(held, sale.id, 'approved', 120), await request(split, splitSale.id, 'rejected', 120)];
+    const before = await snapshot([held.biz, split.biz]);
+
+    expect(await hourly()).toMatchObject({ http: 200, errors: 0, stuck_requests_alerted: 2 });
+    expect(stuckMails().map(m => [plain(m.subject), m.idempotencyKey])).toEqual([
+      ['Refund stuck in progress: Stuck Split Shop', `refund-request-stuck/${splitStuck.id}/${splitStuck.claim_token}`],
+      ['Refund stuck in progress: Stuck Held Shop', `refund-request-stuck/${heldStuck.id}/${heldStuck.claim_token}`],
+    ]);
+    expect(plain(stuckMails()[1].html)).toContain('A refund request from Stuck Held Shop for NGN 100,000 has shown &quot;Refund in progress&quot; for more than 15 minutes. Check the payment in Admin, Payments and finish it by hand.');
+    expect(plain(stuckMails()[0].html)).toContain('for $2,500 has shown');
+    // No customer data in the email; shop owners get nothing from this step.
+    for (const m of stuckMails()) expect(m.html).not.toMatch(/\+234|0000000000/);
+    expect(mailsTo(held)).toEqual([]); expect(mailsTo(split)).toEqual([]);
+    // Read only: every money and request row is exactly as before.
+    expect(await snapshot([held.biz, split.biz])).toEqual(before);
+
+    // The next run: the same key and words (the provider de-duplicates within a day); still nothing changed.
+    const first = stuckMails().map(m => [m.subject, m.html, m.idempotencyKey]);
+    s.mails.length = 0;
+    await hourly();
+    expect(stuckMails().map(m => [m.subject, m.html, m.idempotencyKey])).toEqual(first);
+    expect(await snapshot([held.biz, split.biz])).toEqual(before);
+    await closeAll([heldStuck.id, splitStuck.id, fresh.id, ...others.map(o => o.id)]);
+  });
+
+  it('a payment with no valid currency: the amount says "currency not recorded"; a request that leaves processing is no longer emailed', async () => {
+    const w = await shop('Stuck No Currency');
+    const [sale] = await q(`INSERT INTO public.payments (business_id, user_id, amount, currency, gateway, gateway_reference, status, metadata, gateway_fee, paid_at)
+      VALUES ($1, $2, 100000, 'X1', 'paystack', 'ref_x1_' || gen_random_uuid(), 'success', '{"payment_origin":"platform"}', 0, now()) RETURNING id`, [w.biz, w.owner]);
+    const r = await request(w, sale.id, 'processing', 20);
+    await hourly();
+    expect(stuckMails().map(m => plain(m.html))).toEqual([expect.stringContaining('A refund request from Stuck No Currency for 100,000 (currency not recorded) has shown')]);
+    await q(`UPDATE public.refund_requests SET status = 'approved' WHERE id = $1`, [r.id]);
+    s.mails.length = 0;
+    expect(await hourly()).toMatchObject({ http: 200, stuck_requests_alerted: 0 });
+    expect(stuckMails()).toEqual([]);
+  });
+
+  it('a failed send is counted as an error and the run still answers 200; the next run tries again', async () => {
+    const w = await shop('Stuck Send Fails');
+    const sale = await w.pay({ at: '2026-11-03T10:00:00Z' });
+    const r = await request(w, sale.id, 'processing', 30);
+    s.failTo.set('hello@waaiio.com', 1);
+    expect(await hourly()).toMatchObject({ http: 200, errors: 1, stuck_requests_alerted: 0 });
+    expect(await hourly()).toMatchObject({ http: 200, errors: 0, stuck_requests_alerted: 1 });
+    expect(stuckMails().map(m => m.idempotencyKey)).toEqual([`refund-request-stuck/${r.id}/${r.claim_token}`]);
+    await closeAll([r.id]);
+  });
+});

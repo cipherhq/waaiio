@@ -11,6 +11,10 @@
  * figures (max(0, -debt_view)): the debt view already counts every waiting
  * refund by its settlement effect. The decision function works it out again
  * under the shop lock when an admin decides.
+ *
+ * Also the stuck-request alert (Owner D3, 2026-12-07): a customer's refund request
+ * held "Refund in progress" for more than 15 minutes is emailed to the admin inbox
+ * from the hourly refund job.
  */
 import * as Sentry from '@sentry/nextjs';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -19,6 +23,7 @@ import { wrap, p, esc } from '@/lib/email/templates';
 import { formatCurrencyCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { payoutFigures, figuresRefused } from '@/lib/payouts/one-sum';
+import { currencyKey } from '@/lib/admin/platform-money';
 
 export const ADMIN_ALERT_ADDRESS = 'hello@waaiio.com';
 
@@ -116,4 +121,78 @@ export async function sendRefundDecisionEmail(service: SupabaseClient, refundId:
     logger.error('[REFUND] Decision email not sent', { refund_id: refundId, error: (err as Error).message });
     return 'failed';
   }
+}
+
+/** A request held "Refund in progress" longer than this is reported to admins (Owner D3, 2026-12-07). */
+export const STUCK_REQUEST_AFTER_MS = 15 * 60 * 1000;
+
+type StuckRequest = { id: string; business_id: string; payment_id: string; amount: number; claim_token: string | null; reviewed_at: string };
+
+/** The stuck-request email (approved words, Owner Q3 2026-12-07); the same on every run, so its key de-duplicates. */
+export function stuckRequestAlert(shopName: string, amount: number, currency: unknown): { subject: string; text: string } {
+  const code = currencyKey(currency);
+  const amountText = code
+    ? formatCurrencyCode(Number(amount), code)
+    : `${Number(amount).toLocaleString('en-US', { maximumFractionDigits: 2 })} (currency not recorded)`;
+  return {
+    subject: `Refund stuck in progress: ${shopName}`,
+    text: `A refund request from ${shopName} for ${amountText} has shown "Refund in progress" for more than 15 minutes. Check the payment in Admin, Payments and finish it by hand.`,
+  };
+}
+
+/**
+ * Customer refund requests held "Refund in progress" ('processing') for more than
+ * 15 minutes: one email each to the admin inbox (Owner D3; Q1 A, Q2 A). Read only:
+ * no request, refund or payout is changed; they are fixed by hand. The email key is
+ * the request and its approval's claim, so the hourly job sends it once a day at
+ * most (Resend keeps a key 24 hours) while the same approval stays stuck, and a new
+ * approval is a new alert. No customer data, link or token. Never throws: a read or
+ * send error is reported and the next run tries again.
+ */
+export async function sendStuckRefundRequestAlerts(
+  service: SupabaseClient,
+  opts: { limit?: number; deadline?: number; now?: number } = {},
+): Promise<{ alerted: number; failed: number }> {
+  const tally = { alerted: 0, failed: 0 };
+  const inTime = () => opts.deadline === undefined || Date.now() < opts.deadline;
+  try {
+    const before = new Date((opts.now ?? Date.now()) - STUCK_REQUEST_AFTER_MS).toISOString();
+    const { data, error } = await service.from('refund_requests')
+      .select('id, business_id, payment_id, amount, claim_token, reviewed_at')
+      .eq('status', 'processing').lt('reviewed_at', before)
+      .order('reviewed_at', { ascending: true }).order('id', { ascending: true }).limit(opts.limit ?? 25);
+    if (error) throw new Error(`stuck_requests_read_failed: ${error.message}`);
+    const rows = (data ?? []) as StuckRequest[];
+    if (rows.length === 0) return tally;
+    const [shops, payments] = await Promise.all([
+      service.from('businesses').select('id, name').in('id', [...new Set(rows.map((r) => r.business_id))]),
+      service.from('payments').select('id, currency').in('id', [...new Set(rows.map((r) => r.payment_id))]),
+    ]);
+    if (shops.error) throw new Error(`stuck_requests_shops_read_failed: ${shops.error.message}`);
+    if (payments.error) throw new Error(`stuck_requests_payments_read_failed: ${payments.error.message}`);
+    const shopName = new Map(((shops.data ?? []) as { id: string; name: string | null }[]).map((b) => [b.id, b.name]));
+    const currency = new Map(((payments.data ?? []) as { id: string; currency: string | null }[]).map((p) => [p.id, p.currency]));
+    for (const r of rows) {
+      if (!inTime()) break;
+      try {
+        const name = shopName.get(r.business_id);
+        if (!name) throw new Error('stuck_request_shop_missing');
+        const email = stuckRequestAlert(name, r.amount, currency.get(r.payment_id));
+        const result = await sendEmail({
+          to: ADMIN_ALERT_ADDRESS, subject: email.subject, html: wrap(p(esc(email.text))), noRetry: true,
+          idempotencyKey: `refund-request-stuck/${r.id}/${r.claim_token ?? 'none'}`,
+        });
+        if (!result.success) throw new Error('stuck_request_email_not_sent');
+        tally.alerted += 1;
+      } catch (err) {
+        tally.failed += 1;
+        Sentry.captureException(err, { tags: { op: 'refund_request.stuck_alert' }, extra: { refund_request_id: r.id } });
+      }
+    }
+  } catch (err) {
+    tally.failed += 1;
+    Sentry.captureException(err, { tags: { op: 'refund_request.stuck_alert' } });
+    logger.error('[REFUND REQUEST] Stuck alerts not sent', { error: (err as Error).message });
+  }
+  return tally;
 }
