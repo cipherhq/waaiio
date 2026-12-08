@@ -3,12 +3,17 @@ import type { MessageSender } from '@/lib/channels/message-sender';
 import type { BotSession } from '../bot-types';
 import { logger } from '@/lib/logger';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
-import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { COUNTRIES, formatCurrencyCode } from '@/lib/constants';
 import { createNotification } from '../flows/shared/notifications';
 import { notifyOwnerGeneric } from '../flows/shared/notify-owner';
 import { getPoweredByHtml } from '@/lib/whitelabel';
 import { esc } from '@/lib/email/templates';
 import { getFlowCopy } from '../flows/flow-localization';
+
+/** A stored amount (major units) in its own currency, with that currency's local symbol (₦5,000, $20). */
+function showAmount(amount: number, currency: string): string {
+  return formatCurrencyCode(amount, currency, Object.values(COUNTRIES).find(c => c.currencyCode === currency)?.currencyLocale);
+}
 
 /**
  * Handle the refund request flow inline (no full flow executor needed).
@@ -117,9 +122,8 @@ async function handleRefundSelect(
       const serviceName = booking?.events?.name || booking?.services?.name || 'Payment';
       const refundable = p.amount - (Number(p.refund_amount) || 0);
       const dateStr = new Date(p.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-      const currency = (p.currency || 'NGN') as CountryCode;
-      // formatCurrency expects amount in major units for display
-      const amountDisplay = p.tax_allocation ? new Intl.NumberFormat('en',{style:'currency',currency:p.currency}).format(refundable) : formatCurrency(refundable / 100, currency);
+      // payments.amount is in major units; shown in the payment's own currency.
+      const amountDisplay = p.tax_allocation ? new Intl.NumberFormat('en',{style:'currency',currency:p.currency}).format(refundable) : showAmount(refundable, p.currency || 'NGN');
 
       const key = `refund_${i + 1}`;
       paymentMap[key] = {
@@ -296,7 +300,7 @@ async function handleRefundReason(
   }
   const requestedDisplay=selected.taxed
     ? new Intl.NumberFormat('en',{style:'currency',currency:selected.currency}).format(selected.amount)
-    : formatCurrency(selected.amount/100,selected.currency as CountryCode);
+    : showAmount(selected.amount, selected.currency);
 
   // Insert refund request
   const { data: refundRow, error: insertError } = await supabase.from('refund_requests').insert({
