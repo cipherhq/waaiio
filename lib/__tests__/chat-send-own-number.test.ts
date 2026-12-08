@@ -56,6 +56,21 @@ describe.each([['text', { messageText: 'Hi' }], ['voice', { audioUrl: 'https://x
     expect(sendFailureText(json)).toBe("We couldn't send the message. Please try again.");
     expect(H.writes).toBe(0);
   });
+  it('M598 T-H9 (Q14): past the free replies and the grace with no credit, staff are told to top up', async () => {
+    H.send.mockRejectedValue(new Error('Financial authorization denied: reply_limit_no_credit'));
+    const res = await call(body);
+    expect(res.status).toBe(402);
+    const json = await res.json();
+    expect(json).toEqual({ code: 'reply_limit_no_credit', error: 'Top up to keep replying' });
+    expect(sendFailureText(json)).toBe('Top up to keep replying');
+    expect(H.reason).not.toHaveBeenCalled();
+    expect(H.writes).toBe(0);
+  });
+  it('M598 T-H9: a staff reply is sent as staff_chat (counted, may use grace)', async () => {
+    H.send.mockResolvedValue({ success: true });
+    expect((await call(body)).status).toBe(200);
+    expect(H.send).toHaveBeenCalledWith(expect.objectContaining({ messageCategory: 'service', billingPurpose: 'staff_chat' }));
+  });
   it('a send that works is not checked', async () => {
     H.send.mockResolvedValue({ success: true });
     expect((await call(body)).status).toBe(200);

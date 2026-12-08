@@ -100,7 +100,7 @@ ALTER TABLE public.message_send_attempts ADD CONSTRAINT message_send_attempts_me
          AND coalesce(length(meta_pricing_subtype), 0) <= 64);
 
 COMMENT ON COLUMN public.message_send_attempts.billing_purpose IS
-  'M598: why this message was sent (fixed list, lib/messaging/billing-purpose.ts). Set by the server at insert; never changes.';
+  'M598: why this message was sent (fixed list, lib/messaging/reply-fair-use.ts). Set by the server at insert; never changes.';
 COMMENT ON COLUMN public.message_send_attempts.flow_active IS
   'M598: the customer had a transaction in progress when this reply was sent. Set at insert; never changes.';
 COMMENT ON COLUMN public.message_send_attempts.reply_allowance IS
@@ -201,6 +201,9 @@ CREATE TABLE IF NOT EXISTS public.business_reply_usage (
   over_limit_count integer NOT NULL DEFAULT 0 CHECK (over_limit_count >= 0),
   grace_count integer NOT NULL DEFAULT 0 CHECK (grace_count >= 0),
   topup_count integer NOT NULL DEFAULT 0 CHECK (topup_count >= 0),
+  -- Included replies this month that came out of a Free shop's trial total; the rest of included_count
+  -- in a trial month came out of the month's admin top-up.
+  trial_included_count integer NOT NULL DEFAULT 0 CHECK (trial_included_count >= 0),
   warned_80_at timestamptz,
   warned_100_at timestamptz,
   warned_no_credit_at timestamptz,
@@ -286,6 +289,26 @@ EXCEPTION WHEN OTHERS THEN
 END;
 $$;
 
+-- A jsonb number as a whole integer (100 and 100.0 alike); NULL when it is not a whole number from 0 to 2147483647.
+-- Every read of a fair-use number or an extra-reply price goes through this, so a value such as 13.0 never
+-- breaks a cast; the callers treat NULL as "no limit / no price" (the reply is included, never refused).
+CREATE OR REPLACE FUNCTION private.reply_jsonb_whole(v jsonb) RETURNS integer
+LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
+DECLARE n numeric;
+BEGIN
+  IF v IS NULL OR jsonb_typeof(v) <> 'number' THEN RETURN NULL; END IF;
+  n := (v #>> '{}')::numeric;
+  IF n < 0 OR n <> trunc(n) OR n > 2147483647 THEN RETURN NULL; END IF;
+  RETURN n::integer;
+END;
+$$;
+
+-- Release condition: the fair-use settings may be saved (which starts counting against the limits, now or at
+-- counting_starts_at) only after the warnings, emails and staff "Top up" text (PR-B) are live. M598 ships this
+-- as false; the release that ships PR-B replaces it with true in its own small migration, with Owner approval.
+CREATE OR REPLACE FUNCTION private.reply_fair_use_release_ready() RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$ SELECT false $$;
+
 -- NULL when `reply_fair_use` is valid, else the first problem.
 CREATE OR REPLACE FUNCTION private.reply_fair_use_problem(p jsonb) RETURNS text
 LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
@@ -355,7 +378,8 @@ LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
 $$;
 
 REVOKE ALL ON FUNCTION private.reply_fair_use_timestamp_ok(jsonb), private.reply_fair_use_problem(jsonb),
-  private.reply_price_ceiling_problem(jsonb), private.reply_fair_use_settings(jsonb)
+  private.reply_price_ceiling_problem(jsonb), private.reply_fair_use_settings(jsonb),
+  private.reply_jsonb_whole(jsonb), private.reply_fair_use_release_ready()
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -373,9 +397,9 @@ DECLARE
       RETURN jsonb_build_object(''authorized'', false, ''reason'', ''invalid_price_class'');
     END IF;
     IF p_price_class = ''over_limit'' THEN
-      IF jsonb_typeof(v_currency_bucket -> ''rates'' -> v_country -> ''service_over_limit'') = ''number''
-         AND (v_currency_bucket -> ''rates'' -> v_country ->> ''service_over_limit'')::NUMERIC >= 0 THEN
-        v_resolved_cost := (v_currency_bucket -> ''rates'' -> v_country ->> ''service_over_limit'')::INTEGER;
+      /* a whole number (13 or 13.0); anything else is no price: cost 0, source none, admin alert */
+      v_resolved_cost := private.reply_jsonb_whole(v_currency_bucket -> ''rates'' -> v_country -> ''service_over_limit'');
+      IF v_resolved_cost IS NOT NULL THEN
         v_rate_source := ''country'';
         SELECT o.id, o.rate_minor INTO v_override_id, v_override_minor
           FROM public.business_reply_rate_overrides o
@@ -442,8 +466,9 @@ BEGIN
   END IF;
 END $m598_authorize$;
 
-REVOKE ALL ON FUNCTION public.authorize_message_send(uuid, uuid, timestamptz, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.authorize_message_send(uuid, uuid, timestamptz, text) TO service_role;
+-- No app role calls the price-class overload: only the 3-arg wrapper and the fair-use block inside
+-- check_or_authorize_send do, both as the function owner. service_role keeps the 3-arg and 1-arg forms.
+REVOKE ALL ON FUNCTION public.authorize_message_send(uuid, uuid, timestamptz, text) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.authorize_message_send(p_attempt_id uuid, p_config_id uuid, p_decision_time timestamp with time zone)
 RETURNS jsonb
@@ -484,7 +509,9 @@ DECLARE
   v_ps boolean := false;
   v_ps_count integer;
   v_trial_used integer;
-  v_allow integer;
+  v_topup boolean := false;
+  v_allow bigint;
+  v_phone text;
   v_r jsonb;
   v_grace jsonb;
 BEGIN
@@ -496,6 +523,8 @@ BEGIN
 
   SELECT business_id, recipient_phone, billing_purpose, flow_active INTO a
     FROM public.message_send_attempts WHERE id = p_attempt_id;
+  -- One key per customer whatever the format: +234..., 234... and 234 ... are the same person.
+  v_phone := regexp_replace(COALESCE(a.recipient_phone, ''), '[^0-9]', '', 'g');
 
   INSERT INTO public.business_reply_usage (business_id, period_start) VALUES (a.business_id, v_period)
   ON CONFLICT (business_id, period_start) DO NOTHING;
@@ -513,10 +542,10 @@ BEGIN
     v_class := 'exempt';
   ELSIF a.billing_purpose = 'payment_step' THEN
     INSERT INTO public.payment_step_reply_usage (business_id, recipient_phone, usage_date)
-    VALUES (a.business_id, a.recipient_phone, v_day) ON CONFLICT DO NOTHING;
+    VALUES (a.business_id, v_phone, v_day) ON CONFLICT DO NOTHING;
     SELECT count INTO v_ps_count FROM public.payment_step_reply_usage
-     WHERE business_id = a.business_id AND recipient_phone = a.recipient_phone AND usage_date = v_day FOR UPDATE;
-    IF v_ps_count < COALESCE((s ->> 'payment_step_exempt_daily_cap')::integer, 30) THEN
+     WHERE business_id = a.business_id AND recipient_phone = v_phone AND usage_date = v_day FOR UPDATE;
+    IF v_ps_count < COALESCE(private.reply_jsonb_whole(s -> 'payment_step_exempt_daily_cap'), 30) THEN
       v_class := 'exempt';
       v_ps := true;
     END IF;
@@ -533,15 +562,21 @@ BEGIN
         INSERT INTO public.business_reply_trial_usage (business_id) VALUES (a.business_id) ON CONFLICT DO NOTHING;
         SELECT trial_replies_used INTO v_trial_used FROM public.business_reply_trial_usage
          WHERE business_id = a.business_id FOR UPDATE;
-        IF v_trial_used < (s ->> 'trial_free_replies')::integer THEN
+        -- A number that is not whole cannot happen in valid settings; if it did, the reply is included.
+        IF v_trial_used < COALESCE(private.reply_jsonb_whole(s -> 'trial_free_replies'), 2147483647) THEN
           v_class := 'included';
           v_trial := true;
+        ELSIF u.included_count - u.trial_included_count < u.topup_count THEN
+          -- Trial replies used up: this month's admin top-up still counts (it is per month, not per trial).
+          v_class := 'included';
+          v_topup := true;
         ELSE
           v_class := 'over_limit';
         END IF;
       ELSE
-        v_allow := COALESCE((s -> 'monthly_free_replies_by_tier' ->> b.tier)::integer,
-                            (s -> 'monthly_free_replies_by_tier' ->> 'free')::integer) + u.topup_count;
+        v_allow := COALESCE(private.reply_jsonb_whole(s -> 'monthly_free_replies_by_tier' -> b.tier),
+                            private.reply_jsonb_whole(s -> 'monthly_free_replies_by_tier' -> 'free'),
+                            2147483647)::bigint + u.topup_count;
         v_class := CASE WHEN u.included_count < v_allow THEN 'included' ELSE 'over_limit' END;
       END IF;
     END IF;
@@ -556,7 +591,7 @@ BEGIN
   IF (v_r ->> 'authorized') IS DISTINCT FROM 'true' AND v_class = 'over_limit' AND NOT v_soft THEN
     IF v_r ->> 'reason' = 'insufficient_allowance_balance'
        AND (a.flow_active IS TRUE OR a.billing_purpose = 'staff_chat')
-       AND u.grace_count < (s ->> 'reply_grace_per_month')::integer THEN
+       AND u.grace_count < COALESCE(private.reply_jsonb_whole(s -> 'reply_grace_per_month'), 0) THEN
       v_grace := public.authorize_message_send(p_attempt_id, p_config_id, p_decision_time, 'grace');
       IF (v_grace ->> 'authorized') = 'true' THEN
         v_class := 'grace';
@@ -579,11 +614,12 @@ BEGIN
          exempt_count = exempt_count + (v_class = 'exempt')::integer,
          over_limit_count = over_limit_count + (v_class = 'over_limit')::integer,
          grace_count = grace_count + (v_class = 'grace')::integer,
+         trial_included_count = trial_included_count + v_trial::integer,
          updated_at = now()
    WHERE business_id = a.business_id AND period_start = v_period;
   IF v_ps THEN
     UPDATE public.payment_step_reply_usage SET count = count + 1
-     WHERE business_id = a.business_id AND recipient_phone = a.recipient_phone AND usage_date = v_day;
+     WHERE business_id = a.business_id AND recipient_phone = v_phone AND usage_date = v_day;
   END IF;
   IF v_trial THEN
     UPDATE public.business_reply_trial_usage SET trial_replies_used = trial_replies_used + 1, updated_at = now()
@@ -764,6 +800,7 @@ BEGIN
          exempt_count = CASE WHEN p_class = 'exempt' THEN GREATEST(exempt_count - 1, 0) ELSE exempt_count END,
          over_limit_count = CASE WHEN p_class = 'over_limit' THEN GREATEST(over_limit_count - 1, 0) ELSE over_limit_count END,
          grace_count = CASE WHEN p_class = 'grace' THEN GREATEST(grace_count - 1, 0) ELSE grace_count END,
+         trial_included_count = CASE WHEN p_trial IS TRUE THEN GREATEST(trial_included_count - 1, 0) ELSE trial_included_count END,
          updated_at = now()
    WHERE business_id = p_business_id AND period_start = p_period_start;
   IF p_trial IS TRUE THEN
@@ -830,6 +867,9 @@ BEGIN
      'IF\s+p_key\s*=\s*''messaging_topup_packages''\s+THEN',
      'IF p_key = ''reply_fair_use'' AND private.reply_fair_use_problem(p_value) IS NOT NULL THEN
     RAISE EXCEPTION ''reply_fair_use: %'', private.reply_fair_use_problem(p_value); /* M598: validated */
+  END IF;
+  IF p_key = ''reply_fair_use'' AND NOT private.reply_fair_use_release_ready() THEN
+    RAISE EXCEPTION ''reply_fair_use: not yet released: the warnings, emails and staff Top up text must ship first''; /* M598: release condition */
   END IF;
   IF p_key = ''messaging_topup_packages'' THEN',
      'M598: validated'),
@@ -922,8 +962,7 @@ $$;
 -- The country extra-reply price that applies to the shop now, in its billing currency (NULL = none).
 CREATE OR REPLACE FUNCTION private.business_reply_country_price(p_business_id uuid, p_currency text) RETURNS integer
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
-  SELECT CASE WHEN jsonb_typeof(v.config_snapshot -> 'messaging_pricing' -> p_currency -> 'rates' -> b.country_code::text -> 'service_over_limit') = 'number'
-              THEN (v.config_snapshot -> 'messaging_pricing' -> p_currency -> 'rates' -> b.country_code::text ->> 'service_over_limit')::integer END
+  SELECT private.reply_jsonb_whole(v.config_snapshot -> 'messaging_pricing' -> p_currency -> 'rates' -> b.country_code::text -> 'service_over_limit')
     FROM public.businesses b,
          LATERAL (SELECT config_snapshot FROM public.platform_config_versions
                    WHERE effective_from <= clock_timestamp() ORDER BY effective_from DESC LIMIT 1) v
@@ -941,7 +980,7 @@ CREATE OR REPLACE FUNCTION private.add_business_reply_topup(
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
-  v_reason text := btrim(COALESCE(p_reason, ''));
+  v_reason text := btrim(COALESCE(p_reason, ''), E' \t\n\r\f\013');
   v_period timestamptz := date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
   v_total integer;
 BEGIN
@@ -971,7 +1010,7 @@ CREATE OR REPLACE FUNCTION private.set_business_reply_rate(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
-  v_reason text := btrim(COALESCE(p_reason, ''));
+  v_reason text := btrim(COALESCE(p_reason, ''), E' \t\n\r\f\013');
   v_starts timestamptz := date_trunc('second', COALESCE(p_starts_at, clock_timestamp()));
   v_ends timestamptz := date_trunc('second', p_ends_at);
   v_currency text;
@@ -1049,7 +1088,7 @@ CREATE OR REPLACE FUNCTION private.remove_business_reply_rate(
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   v_now timestamptz := clock_timestamp();
-  v_reason text := btrim(COALESCE(p_reason, ''));
+  v_reason text := btrim(COALESCE(p_reason, ''), E' \t\n\r\f\013');
   v record;
   v_country_price integer;
 BEGIN
@@ -1102,7 +1141,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_claimed boolean;
 BEGIN
   INSERT INTO public.reply_limit_notice_claims (business_id, recipient_phone, notice_date)
-  VALUES (p_business_id, p_phone, (clock_timestamp() AT TIME ZONE 'UTC')::date)
+  VALUES (p_business_id, regexp_replace(COALESCE(p_phone, ''), '[^0-9]', '', 'g'), (clock_timestamp() AT TIME ZONE 'UTC')::date)
   ON CONFLICT DO NOTHING
   RETURNING true INTO v_claimed;
   RETURN COALESCE(v_claimed, false);
@@ -1197,7 +1236,6 @@ BEGIN
   FOR r IN SELECT p.oid::regprocedure AS sig, p.prosecdef, p.proconfig, p.proowner FROM pg_proc p
             WHERE p.oid IN ('public.check_or_authorize_send(uuid)'::regprocedure,
                             'public.authorize_message_send(uuid,uuid,timestamptz)'::regprocedure,
-                            'public.authorize_message_send(uuid,uuid,timestamptz,text)'::regprocedure,
                             'public.settle_message_cost(uuid,text)'::regprocedure,
                             'private.add_business_reply_topup(uuid,text,uuid,integer,text,uuid)'::regprocedure,
                             'private.set_business_reply_rate(uuid,text,uuid,text,integer,text,timestamptz,timestamptz,uuid)'::regprocedure,
@@ -1215,6 +1253,16 @@ BEGIN
       RAISE EXCEPTION 'M598: service_role cannot execute %', r.sig;
     END IF;
   END LOOP;
+  -- The price-class overload: SECURITY DEFINER, no app role at all (only the wrapper and the fair-use block call it).
+  IF NOT (SELECT prosecdef AND proconfig IS NOT DISTINCT FROM ARRAY['search_path=""'] FROM pg_proc
+           WHERE oid = 'public.authorize_message_send(uuid,uuid,timestamptz,text)'::regprocedure) THEN
+    RAISE EXCEPTION 'M598: authorize_message_send(4-arg) must be SECURITY DEFINER with search_path ''''';
+  END IF;
+  IF has_function_privilege('anon', 'public.authorize_message_send(uuid,uuid,timestamptz,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.authorize_message_send(uuid,uuid,timestamptz,text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.authorize_message_send(uuid,uuid,timestamptz,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'M598: an app role can execute authorize_message_send(4-arg)';
+  END IF;
   -- One owner for the functions the attempt guard trusts.
   IF EXISTS (SELECT 1 FROM pg_proc WHERE proname IN ('authorize_message_send', 'record_message_pricing')
                AND pronamespace IN ('public'::regnamespace, 'private'::regnamespace) AND proowner <> v_owner) THEN
@@ -1245,7 +1293,8 @@ BEGIN
               AND p.proname IN ('message_attempt_fair_use_guard', 'reply_rate_override_guard', 'reply_fair_use_timestamp_ok',
                                 'reply_fair_use_problem', 'reply_price_ceiling_problem', 'reply_fair_use_settings',
                                 'reply_fair_use_authorize', 'reply_usage_give_back', 'business_billing_currency',
-                                'business_reply_country_price', 'reply_rate_ts') LOOP
+                                'business_reply_country_price', 'reply_rate_ts', 'reply_jsonb_whole',
+                                'reply_fair_use_release_ready') LOOP
     IF has_function_privilege('service_role', r.sig, 'EXECUTE') OR has_function_privilege('authenticated', r.sig, 'EXECUTE')
        OR has_function_privilege('anon', r.sig, 'EXECUTE') THEN
       RAISE EXCEPTION 'M598: helper % must have no app-role EXECUTE', r.sig;

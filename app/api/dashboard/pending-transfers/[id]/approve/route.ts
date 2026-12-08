@@ -247,6 +247,9 @@ async function notifyCustomer(
       sender: resolved.sender,
       to: transfer.customer_phone,
       text: messageText,
+      // Fair-use (M598): a payment confirmation is a receipt; a rejection promises a refund. Neither is counted.
+      messageCategory: 'service',
+      billingPurpose: outcome === 'order_rejected' ? 'refund' : 'payment_receipt',
       businessName: bizName,
       alwaysEmail: true,
       email: customerEmail ? {

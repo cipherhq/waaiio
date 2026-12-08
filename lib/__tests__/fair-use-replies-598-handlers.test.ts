@@ -43,7 +43,8 @@ vi.mock('@/lib/channels/attempt-recording', () => ({
 }));
 
 import { MetaCloudSender } from '@/lib/channels/message-sender';
-import { BILLING_PURPOSES, isReplyLimitRefusal, REPLY_LIMIT_NO_CREDIT } from '@/lib/messaging/reply-fair-use';
+import { BILLING_PURPOSES, EXEMPT_PURPOSES, isReplyLimitRefusal, REPLY_LIMIT_NO_CREDIT } from '@/lib/messaging/reply-fair-use';
+import { assertMessagingAllowed, MessagingSuspendedError } from '@/lib/channels/send-guard';
 import {
   createReplyTurn, installReplyTurn, replyLimitNotice, replyTurnFactsFor, transactionStepIds,
 } from '@/lib/messaging/reply-turn';
@@ -162,6 +163,34 @@ describe('T-H2 the sender stamps the purpose and flowActive at insert', () => {
   });
 });
 
+describe('T-H11 a suspended shop is not counted', () => {
+  it('the suspension check refuses before authorization: no check_or_authorize_send, nothing sent, no notice', async () => {
+    vi.mocked(assertMessagingAllowed).mockRejectedValueOnce(new MessagingSuspendedError(`Messaging suspended for business ${BIZ}`, 'suspended'));
+    const cloud = { sendText: vi.fn().mockResolvedValue({ messageId: 'wamid.s' }) };
+    const s = new MetaCloudSender(cloud as never, {} as never);
+    s.bindBusiness(BIZ);
+    const { db, rpcs } = fakeDb({ session: { current_step: 'select_ticket_type', session_data: {} } });
+    const turn = installReplyTurn(s, db, CUSTOMER);
+    const err = await s.sendText({ to: CUSTOMER, text: 'menu', messageCategory: 'service' }).catch(e => e);
+    expect(err).toBeInstanceOf(MessagingSuspendedError);
+    expect(isReplyLimitRefusal(err)).toBe(false);
+    expect(h.authorize).not.toHaveBeenCalled(); // the only place a reply is counted
+    expect(cloud.sendText).not.toHaveBeenCalled();
+    await turn.finish(BIZ);
+    expect(rpcs).toEqual([]); // no reply-limit notice is claimed for a suspended shop
+  });
+});
+
+describe('the exempt list matches migration 598', () => {
+  it('EXEMPT_PURPOSES (used by the over-limit test model) equals the SQL IN-list', () => {
+    const sql = readFileSync(join(process.cwd(), 'supabase/migrations/598_fair_use_replies.sql'), 'utf8');
+    const m = /a\.billing_purpose IN \(([^)]*)\) THEN/.exec(sql);
+    expect(m, 'exempt IN-list in 598').not.toBeNull();
+    const fromSql = [...m![1].matchAll(/'([a-z_]+)'/g)].map(x => x[1]).sort();
+    expect(fromSql).toEqual([...EXEMPT_PURPOSES].sort());
+  });
+});
+
 describe('T-H3 refusal and the customer notice', () => {
   it('a reply_limit_no_credit refusal: nothing sent, a financial denial the bot treats quietly, and one claimed notice', async () => {
     h.authorize.mockResolvedValue({ data: { authorized: false, reason: REPLY_LIMIT_NO_CREDIT, cause: 'insufficient_allowance_balance' }, error: null });
@@ -235,15 +264,25 @@ describe('step-up text matches the database', () => {
 });
 
 describe('T-H2 / T-H10 source allowlist of purposes', () => {
-  /** Every call site that passes a purpose. A new one fails here until it is reviewed. */
+  /** Every file that sets a purpose. A new one fails here until it is reviewed. */
   const ALLOWED: Record<string, string[]> = {
-    payment_receipt: ['lib/bot/flows/shared/send-tickets.ts', 'lib/payments/send-confirmation.ts'],
-    staff_chat: ['app/api/chat/send/route.ts'],
     bill_sent: [
+      'app/api/bookings/request-balance/route.ts',
       'app/api/contracts/send/route.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/invoices/send/route.ts',
       'app/api/payment-request/send/route.ts', 'app/api/waivers/sign/route.ts',
     ],
-    refund: ['lib/refund-requests/reject-customer-notice.ts'],
+    paid_check: ['lib/bot/bot.service.ts'],
+    payment_receipt: [
+      'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',
+      'lib/bot/flows/shared/send-tickets.ts', 'lib/bot/transaction-followups.ts', 'lib/payments/send-confirmation.ts',
+    ],
+    payment_step: ['lib/channels/message-sender.ts'],
+    refund: [
+      'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/handlers/refund-request.ts',
+      'lib/events/event-cancellation-notifications.ts', 'lib/refund-requests/reject-customer-notice.ts',
+    ],
+    security: ['app/api/contracts/otp/send/route.ts'],
+    staff_chat: ['app/api/chat/send/route.ts'],
   };
 
   function files(dir: string, out: string[] = []): string[] {
@@ -256,14 +295,92 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     return out;
   }
 
-  it('each purpose literal appears only in its allowlisted files', () => {
+  it('each purpose appears only in its allowlisted files (literal, ternary, constant or wrapper)', () => {
     const found: Record<string, Set<string>> = {};
+    const literal = new RegExp(`'(${BILLING_PURPOSES.join('|')})'`, 'g');
     for (const f of [...files('app'), ...files('lib'), ...files('components'), ...files('supabase/functions')]) {
-      const src = readFileSync(f, 'utf8');
-      for (const m of src.matchAll(/billing_?[pP]urpose\s*[:=]\s*'([a-z_]+)'/g)) (found[m[1]] ??= new Set()).add(f);
+      if (f === join('lib', 'messaging', 'reply-fair-use.ts')) continue; // the list itself
+      for (const line of readFileSync(f, 'utf8').split('\n')) {
+        if (!/billing_?[pP]urpose|BillingPurpose/.test(line)) continue;
+        for (const m of line.matchAll(literal)) (found[m[1]] ??= new Set()).add(f);
+      }
     }
-    expect(Object.fromEntries(Object.entries(found).map(([k, v]) => [k, [...v].sort()]))).toEqual(ALLOWED);
-    for (const p of Object.keys(ALLOWED)) expect(BILLING_PURPOSES).toContain(p);
+    expect(Object.fromEntries(Object.entries(found).sort().map(([k, v]) => [k, [...v].sort()]))).toEqual(ALLOWED);
+  });
+
+  /** Every send call in a file: the call text, from the method name to its closing parenthesis. */
+  function sendCalls(src: string): string[] {
+    const calls: string[] = [];
+    const re = /(\.send(Text|Document|Buttons|List|Image|Audio|Template)\s*\(|\bsendOrEmail\s*\(|\bsendBotText\s*\(|\bsendSessionLocalizedText\s*\()/g;
+    for (const m of src.matchAll(re)) {
+      let i = m.index! + m[0].length, depth = 1;
+      while (i < src.length && depth) { const c = src[i++]; if (c === '(') depth++; else if (c === ')') depth--; }
+      calls.push(src.slice(m.index, i).replace(/\s+/g, ' '));
+    }
+    return calls;
+  }
+
+  /**
+   * Payment, receipt, refund and bill files. Every send in them must carry a purpose, except the ones named
+   * here with the reason they are ordinary counted messages. A new untagged send fails this test.
+   */
+  const MONEY_FILES: Record<string, Array<[string, string]>> = {
+    'lib/payments/send-confirmation.ts': [],
+    'lib/bot/flows/shared/send-tickets.ts': [],
+    'lib/bot/flows/shared/post-completion.ts': [
+      ['text: await t(loyaltyMsg)', 'loyalty points earned: not a receipt'],
+      ['text: await t(loyaltyMsg)', 'loyalty points earned (second path): not a receipt'],
+      ['.sendText({ to, text })', 'merchant-authored automation rule text, deliberately no category'],
+    ],
+    'app/api/bookings/request-balance/route.ts': [],
+    'app/api/dashboard/pending-transfers/[id]/approve/route.ts': [],
+    'app/api/invoices/send/route.ts': [],
+    'app/api/payment-request/send/route.ts': [],
+    'app/api/contracts/send/route.ts': [],
+    'app/api/contracts/otp/send/route.ts': [],
+    'app/api/waivers/sign/route.ts': [['text: ownerMsg', 'copy to the shop owner, not the customer']],
+    'app/api/cron/expire-transfers/route.ts': [],
+    'lib/refund-requests/reject-customer-notice.ts': [],
+    'lib/events/event-cancellation-notifications.ts': [],
+    'lib/bot/transaction-followups.ts': [['updates.confirm', 'opt-in question for updates, not part of the receipt']],
+  };
+
+  it('no untagged send in the payment, receipt, refund and bill files', () => {
+    for (const [file, allowed] of Object.entries(MONEY_FILES)) {
+      const untagged = sendCalls(readFileSync(file, 'utf8')).filter(c => !/billingPurpose/.test(c));
+      const left = [...untagged];
+      for (const [needle, reason] of allowed) {
+        const i = left.findIndex(c => c.includes(needle));
+        expect(i, `${file}: expected the untagged send "${needle}" (${reason})`).toBeGreaterThanOrEqual(0);
+        left.splice(i, 1);
+      }
+      expect(left, `${file}: untagged sends`).toEqual([]);
+    }
+  });
+
+  it('the stale "I\'ve Paid" recovery: every reply is paid_check', () => {
+    const src = readFileSync('lib/bot/bot.service.ts', 'utf8');
+    const start = src.indexOf("// ── #197: Stale \"I've Paid\" button recovery ──");
+    const end = src.indexOf("logger.error('[BOT] Stale payment recovery error (non-fatal):'", start);
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const calls = sendCalls(src.slice(start, end));
+    expect(calls.length).toBe(10);
+    for (const c of calls) expect(c, c).toMatch(/PAID_CHECK/);
+    expect(src.slice(start, end)).toContain("const PAID_CHECK: BillingPurpose = 'paid_check';");
+  });
+
+  it('the bot refund request: every reply goes through the refund-tagged sender', () => {
+    const src = readFileSync('lib/bot/handlers/refund-request.ts', 'utf8');
+    expect(src).toContain("const refundSender = withBillingPurpose(messageSender, 'refund');");
+    expect(src).toContain("const refundText = (to: string, text: string) => sendText(to, text, { billingPurpose: 'refund' });");
+    expect(src).toContain('await handleRefundSelect(supabase, refundSender, refundText, session, from, input, lang);');
+    expect(src).toContain('await handleRefundReason(supabase, refundSender, refundText, session, from, input, lang);');
+    // In the entry function the caller's sender and text function are used only to build the tagged ones.
+    const start = src.indexOf('export async function handleRefundRequest(');
+    const body = src.slice(src.indexOf(': Promise<void> {', start), src.indexOf('\n}\n', start));
+    expect(body.match(/\bmessageSender\b/g)).toHaveLength(1);
+    expect(body.match(/\bsendText\(/g)).toHaveLength(1);
   });
 
   it('payment_step is set by the sender only, from the turn facts or payingCustomer', () => {

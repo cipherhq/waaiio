@@ -50,7 +50,7 @@ import { isFinancialDenial } from './financial-denial';
 import {
   isCustomerDailyLimitError, pauseCustomer, pausedNotice, recordCustomerInbound,
 } from '@/lib/messaging/customer-message-guard';
-import { isReplyLimitRefusal } from '@/lib/messaging/reply-fair-use';
+import { isReplyLimitRefusal, type BillingPurpose } from '@/lib/messaging/reply-fair-use';
 import { getActiveSession as _getActiveSession, deactivateSession as _deactivateSession, sendBotText, forwardToBusinessOwner as _forwardToBusinessOwner } from './bot-helpers';
 import { getFirstStep as _getFirstStep, getFirstStepFromCapabilities as _getFirstStepFromCapabilities, capabilityToFirstStep as _capabilityToFirstStep } from './handlers/flow-routing';
 import { handleQuoteResponse as _handleQuoteResponse } from './handlers/quote-response';
@@ -4038,6 +4038,8 @@ export class BotService {
       : { isStalePaymentButton: false } as ReturnType<typeof parseStalePaymentButton>;
 
     if (staleButton.isStalePaymentButton) {
+      // M598: every reply here answers "I've paid" (paid_check): never counted, never capped (R-X1).
+      const PAID_CHECK: BillingPurpose = 'paid_check';
       try {
         // #375: If session has a known saved-card payment ID, use payment-ID recovery
         // instead of gateway_reference lookup (which fails for sc_pending_ references).
@@ -4049,33 +4051,33 @@ export class BotService {
           switch (scRecovery.type) {
             case 'completed':
             case 'already_completed':
-              await this.sendSessionLocalizedText(from, '✅ *Payment Confirmed!*\n\nYour payment has been verified and processed.\n\n💡 Type *my bookings* to view details, or *receipt* for your payment receipt.', session);
+              await this.sendSessionLocalizedText(from, '✅ *Payment Confirmed!*\n\nYour payment has been verified and processed.\n\n💡 Type *my bookings* to view details, or *receipt* for your payment receipt.', session, undefined, PAID_CHECK);
               return;
             case 'requires_auth':
               // authUrl is a protected transactional value — preserve exactly
               await this.sendSessionLocalizedText(from, `🔒 Your bank requires verification.\n\nPlease complete here 👇\n${scRecovery.authUrl}\n\n⚠️ Return to WhatsApp after verifying.`, session,
-                { protectedValues: [scRecovery.authUrl].filter(Boolean) as string[] });
+                { protectedValues: [scRecovery.authUrl].filter(Boolean) as string[] }, PAID_CHECK);
               return;
             case 'terminal_decline':
               await this.sendSessionLocalizedText(from, `❌ Payment could not be completed: ${scRecovery.message || 'card declined'}.\n\nPlease try again with a different payment method by typing *Hi*.`, session,
-                scRecovery.message ? { protectedValues: [scRecovery.message] } : undefined);
+                scRecovery.message ? { protectedValues: [scRecovery.message] } : undefined, PAID_CHECK);
               return;
             case 'quarantined':
-              await this.sendSessionLocalizedText(from, 'Your payment session has expired. Please start a new payment by typing *Hi*.', session);
+              await this.sendSessionLocalizedText(from, 'Your payment session has expired. Please start a new payment by typing *Hi*.', session, undefined, PAID_CHECK);
               return;
             case 'indeterminate':
-              await this.sendSessionLocalizedText(from, "We're still verifying your previous payment. Tap *I've Paid* again shortly.", session);
+              await this.sendSessionLocalizedText(from, "We're still verifying your previous payment. Tap *I've Paid* again shortly.", session, undefined, PAID_CHECK);
               return;
             case 'provider_confirmed':
-              await this.sendSessionLocalizedText(from, "Your payment is confirmed by the provider and is still being finalized. Tap *I've Paid* again shortly.", session);
+              await this.sendSessionLocalizedText(from, "Your payment is confirmed by the provider and is still being finalized. Tap *I've Paid* again shortly.", session, undefined, PAID_CHECK);
               return;
             case 'authority_rejected':
               // Provider may already have collected funds. Keep payment-ID authority
               // fenced and never fall through to ordinary reference recovery / retry.
-              await this.sendSessionLocalizedText(from, "Your payment was received by the payment provider, but Waaiio could not safely finalize it. Please do NOT pay again. Tap *I've Paid* to check the same payment again while we resolve it.", session);
+              await this.sendSessionLocalizedText(from, "Your payment was received by the payment provider, but Waaiio could not safely finalize it. Please do NOT pay again. Tap *I've Paid* to check the same payment again while we resolve it.", session, undefined, PAID_CHECK);
               return;
             case 'error':
-              await this.sendSessionLocalizedText(from, 'We could not verify your saved-card payment right now. Please try again shortly.', session);
+              await this.sendSessionLocalizedText(from, 'We could not verify your saved-card payment right now. Please try again shortly.', session, undefined, PAID_CHECK);
               return;
             case 'not_applicable':
               // Only genuinely non-saved-card cases may use reference recovery.
@@ -4122,7 +4124,7 @@ export class BotService {
           case 'not_found':
           case 'integrity_error':
           case 'error':
-            await this.sendSessionLocalizedText(from, result.message, session, recoveryOpts);
+            await this.sendSessionLocalizedText(from, result.message, session, recoveryOpts, PAID_CHECK);
             return;
 
           case 'disambiguation': {
@@ -4148,6 +4150,7 @@ export class BotService {
               to: from,
               body: disambigBody,
               buttons,
+              billingPurpose: PAID_CHECK,
             });
             return;
           }
@@ -5755,8 +5758,8 @@ export class BotService {
     });
   }
 
-  private async sendText(to: string, text: string): Promise<void> {
-    return sendBotText(this.messageSender, to, text);
+  private async sendText(to: string, text: string, opts?: { billingPurpose?: BillingPurpose }): Promise<void> {
+    return sendBotText(this.messageSender, to, text, opts);
   }
 
   /** #1005 PR 3a: after Yes, one link to the RSVP page with Yes pre-selected. False when it could not be sent. */
@@ -5889,17 +5892,19 @@ export class BotService {
     text: string,
     session: { session_data: Record<string, unknown>; business_id?: string | null },
     opts?: TranslateOptions,
+    billingPurpose?: BillingPurpose,
   ): Promise<void> {
+    const purpose = billingPurpose ? { billingPurpose } : undefined;
     const lang = (session.session_data._detected_language as string) || '';
     if (!lang || lang === 'en') {
-      return sendBotText(this.messageSender, to, text);
+      return sendBotText(this.messageSender, to, text, purpose);
     }
     const tier = session.business_id
       ? (await this.supabase.from('businesses').select('subscription_tier').eq('id', session.business_id).single()).data?.subscription_tier || 'free'
       : 'free';
     const tCtx = await this.buildTranslationContext(session.business_id || null, tier);
     const translated = await translateBotResponse(text, lang, tCtx, opts);
-    return sendBotText(this.messageSender, to, translated);
+    return sendBotText(this.messageSender, to, translated, purpose);
   }
 
   /**

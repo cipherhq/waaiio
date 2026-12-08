@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import type { MessageSender } from '@/lib/channels/message-sender';
+import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
 import type { BotSession, BotContext } from './bot-types';
 import { CARD_PIN_STEPS } from '@/lib/payments/abandoned-card-step';
 
@@ -98,11 +99,13 @@ export async function sendBotText(
   to: string,
   text: string,
   /** #536: payingCustomer = the reply carries a payment link and is never daily-limited. */
-  opts?: { payingCustomer?: boolean },
+  /** M598: billingPurpose = why the reply is sent (an exempt purpose is never counted). */
+  opts?: { payingCustomer?: boolean; billingPurpose?: BillingPurpose },
 ): Promise<void> {
   try {
     logger.debug('[BOT] sendText to:', to, 'text:', text.slice(0, 100));
-    const result = await messageSender.sendText({ to, text, ...(opts?.payingCustomer ? { payingCustomer: true } : {}) });
+    const result = await messageSender.sendText({ to, text, ...(opts?.payingCustomer ? { payingCustomer: true } : {}),
+      ...(opts?.billingPurpose ? { billingPurpose: opts.billingPurpose } : {}) });
     logger.debug('[BOT] sendText result:', JSON.stringify(result));
   } catch (err) {
     logger.error('[BOT] sendText FAILED to:', to, 'error:', err);

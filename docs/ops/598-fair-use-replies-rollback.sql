@@ -86,7 +86,7 @@ BEGIN
     'public.save_provider_plan_refs(text,jsonb,uuid,uuid,jsonb)']) AS sig LOOP
     v_def := pg_temp.m598_swap(pg_get_functiondef(r.sig::regprocedure), ', ''reply_fair_use'' /* M598: fair-use replies */', '');
     IF r.sig LIKE 'public._save_commercial_config_impl%' THEN
-      v_def := pg_temp.m598_swap(v_def, E'IF p_key = ''reply_fair_use'' AND private.reply_fair_use_problem(p_value) IS NOT NULL THEN\n    RAISE EXCEPTION ''reply_fair_use: %'', private.reply_fair_use_problem(p_value); /* M598: validated */\n  END IF;\n  ', '');
+      v_def := pg_temp.m598_swap(v_def, E'IF p_key = ''reply_fair_use'' AND private.reply_fair_use_problem(p_value) IS NOT NULL THEN\n    RAISE EXCEPTION ''reply_fair_use: %'', private.reply_fair_use_problem(p_value); /* M598: validated */\n  END IF;\n  IF p_key = ''reply_fair_use'' AND NOT private.reply_fair_use_release_ready() THEN\n    RAISE EXCEPTION ''reply_fair_use: not yet released: the warnings, emails and staff Top up text must ship first''; /* M598: release condition */\n  END IF;\n  ', '');
     ELSIF r.sig LIKE 'public._save_messaging_config_impl%' THEN
       v_def := pg_temp.m598_swap(v_def,
         E',''service_over_limit'',''service_over_limit_max''] /* M551: SMS cost per page */ /* M598: extra reply price */; BEGIN\n        IF private.reply_price_ceiling_problem(v_rate_val) IS NOT NULL THEN\n          RAISE EXCEPTION ''messaging_pricing[%].rates[%]: %'', v_currency, v_country_key, private.reply_price_ceiling_problem(v_rate_val);\n        END IF;',
@@ -141,6 +141,8 @@ DROP FUNCTION private.reply_fair_use_settings(jsonb);
 DROP FUNCTION private.reply_price_ceiling_problem(jsonb);
 DROP FUNCTION private.reply_fair_use_problem(jsonb);
 DROP FUNCTION private.reply_fair_use_timestamp_ok(jsonb);
+DROP FUNCTION private.reply_jsonb_whole(jsonb);
+DROP FUNCTION private.reply_fair_use_release_ready();
 
 DROP TRIGGER trg_message_attempt_fair_use_insert ON public.message_send_attempts;
 DROP TRIGGER trg_message_attempt_fair_use_update ON public.message_send_attempts;

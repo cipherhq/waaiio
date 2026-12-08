@@ -12,6 +12,7 @@
  * owner / start the follow-up (recorded as events).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { overLimitGate, type GateRecord } from './helpers/over-limit-gate';
 
 const { events, effects, rpcNames } = vi.hoisted(() => ({
   events: [] as string[],
@@ -66,10 +67,14 @@ const customerSender = {
 };
 vi.mock('@/lib/channels/channel-resolver', () => ({
   ChannelResolver: class {
-    async resolveByChannelIdForBusiness() { return { channel: { id: 'ch-1' }, channelId: 'ch-1', sender: customerSender }; }
-    async resolveByBusinessId() { return { channel: { id: 'ch-1' }, channelId: 'ch-1', sender: customerSender }; }
+    async resolveByChannelIdForBusiness() { return { channel: { id: 'ch-1' }, channelId: 'ch-1', sender: activeSender() }; }
+    async resolveByBusinessId() { return { channel: { id: 'ch-1' }, channelId: 'ch-1', sender: activeSender() }; }
   },
 }));
+
+// M598 T-H8: when set, the shop is at 0 credit and over its reply limit (see helpers/over-limit-gate).
+let gatedSender: (typeof customerSender & { gateLog: GateRecord[] }) | null = null;
+const activeSender = () => gatedSender ?? customerSender;
 
 const BUSINESS_ID = 'biz-1070';
 const BOOKING = {
@@ -186,6 +191,7 @@ beforeEach(() => {
   rpcNames.length = 0;
   wamidSeq = 0;
   customerSuspended = false;
+  gatedSender = null;
   vi.clearAllMocks();
 });
 
@@ -262,6 +268,26 @@ describe('#1103 a suspended customer still gets what they paid for', () => {
       const result = await sendProactiveConfirmation(fakeDb(gateway, origin) as never, { id: 'pay-1070', amount: 5000, booking_id: 'bk-1070' } as never);
       expect(result).toEqual({ status: 'completed' });
       expect(events.filter(e => e !== 'owner:notified').slice(0, EXPECTED_ORDER.length)).toEqual(EXPECTED_ORDER);
+      expect(rpcNames.filter(n => n === 'finalize_payment_confirmation')).toHaveLength(1);
+    });
+});
+
+describe('M598 T-H8 a paying customer of a shop at 0 credit, over its reply limit, still gets what they paid for', () => {
+  it.each([['paystack', 'platform'], ['paystack', 'connect'], ['stripe', 'platform']] as const)(
+    '%s/%s: confirmation, ticket and receipt PDF go out; nothing paid-for is refused', async (gateway, origin) => {
+      gatedSender = overLimitGate(customerSender, { paymentStepLeft: 0 });
+      const { sendProactiveConfirmation } = await import('@/lib/payments/send-confirmation');
+      const result = await sendProactiveConfirmation(fakeDb(gateway, origin) as never, { id: 'pay-1070', amount: 5000, booking_id: 'bk-1070' } as never);
+
+      expect(result).toEqual({ status: 'completed' });
+      expect(events.filter(e => e !== 'owner:notified').slice(0, EXPECTED_ORDER.length)).toEqual(EXPECTED_ORDER);
+      const log = gatedSender.gateLog;
+      // The confirmation, the ticket image, the ticket PDF and the receipt PDF were all let through as receipts.
+      const paidFor = log.filter(r => r.allowed);
+      expect(paidFor.map(r => r.method)).toEqual(['sendText', 'sendImage', 'sendDocument', 'sendDocument']);
+      expect(paidFor.every(r => r.purpose === 'payment_receipt')).toBe(true);
+      // Only the untagged loyalty note (not something the customer paid for) may be refused.
+      expect(log.filter(r => !r.allowed).every(r => r.purpose === undefined && r.method === 'sendText')).toBe(true);
       expect(rpcNames.filter(n => n === 'finalize_payment_confirmation')).toHaveLength(1);
     });
 });

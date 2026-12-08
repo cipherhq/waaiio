@@ -96,7 +96,8 @@ export async function POST(request: NextRequest) {
 
       if (resolved) {
         try {
-          await resolved.sender.sendText({ to: phone, text: message });
+          // M598: a signing code is a security message: never counted, never refused (R-X1).
+          await resolved.sender.sendText({ to: phone, text: message, messageCategory: 'service', billingPurpose: 'security' });
         } catch (chErr) {
           logger.warn('OTP channel send failed:', chErr);
         }

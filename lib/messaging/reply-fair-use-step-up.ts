@@ -5,9 +5,18 @@
  */
 import { stableStringify } from '@/lib/admin-step-up';
 
+/**
+ * Trims exactly what the database trims: btrim(reason, E' \t\n\r\f\013'), the ASCII spaces and controls.
+ * String.prototype.trim() also strips Unicode spaces (such as U+00A0) that the database keeps, so a reason
+ * ending in one would refuse the action as step_up_invalid.
+ */
+export function trimReason(reason: string): string {
+  return reason.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, '');
+}
+
 /** Step-up text for an admin top-up of free replies (action 'reply_topup', target business id). */
 export function replyTopupCanonical(p: { replies: number; reason: string }): string {
-  return stableStringify({ reason: p.reason.trim(), replies: p.replies });
+  return stableStringify({ reason: trimReason(p.reason), replies: p.replies });
 }
 
 /**
@@ -17,13 +26,13 @@ export function replyTopupCanonical(p: { replies: number; reason: string }): str
 export function replyRateCanonical(p: { currency: string; rateMinor: number; reason: string; startsAt: string; endsAt: string }): string {
   return stableStringify({
     currency: p.currency, ends_at: replyRateTimestamp(p.endsAt), rate_minor: p.rateMinor,
-    reason: p.reason.trim(), starts_at: replyRateTimestamp(p.startsAt),
+    reason: trimReason(p.reason), starts_at: replyRateTimestamp(p.startsAt),
   });
 }
 
 /** Step-up text for removing a shop's extra-reply price (action 'reply_rate_remove', target override id). */
 export function replyRateRemoveCanonical(p: { reason: string }): string {
-  return stableStringify({ reason: p.reason.trim() });
+  return stableStringify({ reason: trimReason(p.reason) });
 }
 
 /** Whole seconds, UTC, no milliseconds: the form the database binds the step-up to. */

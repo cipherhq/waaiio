@@ -4825,7 +4825,7 @@ jobs:
           test -f lib/__tests__/fair-use-replies-598-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_m598_test
           npx vitest run lib/__tests__/fair-use-replies-598-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-replies.json
-          node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==58||r.numPassedTests!==58||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 58 passed, 0 skipped');process.exit(1)}console.log('M598 fair-use reply limit proof: 58 passed, 0 skipped')"
+          node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==64||r.numPassedTests!==64||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 64 passed, 0 skipped');process.exit(1)}console.log('M598 fair-use reply limit proof: 64 passed, 0 skipped')"
           # Rollback proof. The oracle replays this branch, so it already has M598.
           # before = oracle + rollback; again = before + M598 + rollback; redo = before + M598.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).

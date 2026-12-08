@@ -11,11 +11,17 @@
  *   - never counted (exempt): payment_receipt, paid_check, refund, security, delivery_update, bill_sent
  *   - payment_step: exempt up to the daily cap per customer, then counted
  *   - staff_chat: counted like any reply; past the limit with no credit it may use the grace allowance
+ *   - delivery_update is set by the rider-dispatch build (#1305); nothing in this PR sends one.
  */
 export const BILLING_PURPOSES = [
   'payment_receipt', 'paid_check', 'payment_step', 'refund', 'security', 'staff_chat', 'delivery_update', 'bill_sent',
 ] as const;
 export type BillingPurpose = typeof BILLING_PURPOSES[number];
+
+/** Purposes never counted and never capped. Must equal the list in migration 598 (pinned by a test). */
+export const EXEMPT_PURPOSES: readonly BillingPurpose[] = [
+  'payment_receipt', 'paid_check', 'refund', 'security', 'delivery_update', 'bill_sent',
+];
 
 export function isBillingPurpose(value: unknown): value is BillingPurpose {
   return typeof value === 'string' && (BILLING_PURPOSES as readonly string[]).includes(value);
@@ -44,4 +50,24 @@ export interface ReplyTurnHooks {
   facts(businessId: string, recipientPhone: string): Promise<ReplyTurnFacts | null>;
   /** A reply to `recipientPhone` was refused with reply_limit_no_credit. */
   refused(businessId: string, recipientPhone: string): void;
+}
+
+const PURPOSE_SEND_METHODS = new Set(['sendText', 'sendList', 'sendButtons', 'sendImage', 'sendDocument', 'sendAudio']);
+
+/**
+ * The same sender, with `purpose` on every reply that does not already name one. Used where a whole
+ * handler sends one kind of message (e.g. the bot refund request: every reply is a refund message).
+ */
+export function withBillingPurpose<T extends object>(sender: T, purpose: BillingPurpose): T {
+  return new Proxy(sender, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== 'function') return value;
+      if (typeof prop === 'string' && PURPOSE_SEND_METHODS.has(prop)) {
+        return (msg: Record<string, unknown>, ...rest: unknown[]) =>
+          value.call(target, { ...msg, billingPurpose: msg?.billingPurpose ?? purpose }, ...rest);
+      }
+      return value.bind(target);
+    },
+  });
 }

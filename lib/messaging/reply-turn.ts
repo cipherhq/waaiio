@@ -99,6 +99,9 @@ export function createReplyTurn(db: SupabaseClient, phone: string): ReplyTurnHan
     hooks: {
       facts(businessId, recipientPhone) {
         if (!isCustomer(recipientPhone)) return Promise.resolve(null);
+        // R-C2a: read once per shop per inbound message and kept for the turn. Known limit (review B P2-6):
+        // a reply sent after the session moves into a payment step later in the same turn keeps the first
+        // answer. Today advanceToStep saves the new step before sending its prompt, so no path is known.
         let f = facts.get(businessId);
         if (!f) { f = read(businessId); facts.set(businessId, f); }
         return f;

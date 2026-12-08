@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { sendRefusalReason } from '@/lib/channels/own-number-shop';
-import { NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE, WINDOW_CLOSED, WINDOW_CLOSED_CODE } from '@/lib/own-number-words';
+import { NOT_MESSAGED_YET, NOT_MESSAGED_YET_CODE, WINDOW_CLOSED, WINDOW_CLOSED_CODE, REPLY_LIMIT_CODE, REPLY_LIMIT_TOP_UP } from '@/lib/own-number-words';
+import { isReplyLimitRefusal } from '@/lib/messaging/reply-fair-use';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
@@ -85,6 +86,8 @@ export async function POST(request: NextRequest) {
         ? await sender.sendAudio({ to: phone, audioUrl, messageCategory: 'service', billingPurpose: 'staff_chat' })
         : await sender.sendText({ to: phone, text: messageText, messageCategory: 'service', billingPurpose: 'staff_chat' });
     } catch (error) {
+      // Q14 / T-H9: past the free replies and the grace, with no credit: say so, never fail quietly.
+      if (isReplyLimitRefusal(error)) return NextResponse.json({ code: REPLY_LIMIT_CODE, error: REPLY_LIMIT_TOP_UP }, { status: 402 });
       const reason = await sendRefusalReason(supabase, businessId, resolved.channel.id, phone, error);
       if (reason === 'not_messaged_yet') return NextResponse.json({ code: NOT_MESSAGED_YET_CODE, error: NOT_MESSAGED_YET }, { status: 409 });
       if (reason === 'window_closed') return NextResponse.json({ code: WINDOW_CLOSED_CODE, error: WINDOW_CLOSED }, { status: 409 });

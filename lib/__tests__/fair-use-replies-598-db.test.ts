@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { replyRateCanonical, replyTopupCanonical } from '@/lib/messaging/reply-fair-use-step-up';
+import { replyRateCanonical, replyTopupCanonical, trimReason } from '@/lib/messaging/reply-fair-use-step-up';
 
 const dbUrl = process.env.TEST_DATABASE_URL || '';
 if (!dbUrl) throw new Error('TEST_DATABASE_URL is required for the M598 fair-use tests');
@@ -70,6 +70,14 @@ async function setConfig(opts: { fair?: unknown; pricing?: unknown; gate?: unkno
   if (opts.fair !== undefined) snap.reply_fair_use = opts.fair;
   const [r] = await q<{ id: string }>(`INSERT INTO platform_config_versions (config_snapshot, effective_from, created_by)
     VALUES ($1::jsonb, clock_timestamp(), $2) RETURNING id`, [JSON.stringify(snap), OWNER]);
+  configId = r.id;
+  return r.id;
+}
+
+/** A config from raw JSON text, for numbers JSON.stringify cannot write (such as 100.0). */
+async function setConfigRaw(json: string): Promise<string> {
+  const [r] = await q<{ id: string }>(`INSERT INTO platform_config_versions (config_snapshot, effective_from, created_by)
+    VALUES ($1::jsonb, clock_timestamp(), $2) RETURNING id`, [json, OWNER]);
   configId = r.id;
   return r.id;
 }
@@ -257,8 +265,10 @@ describe('counting (R-C)', () => {
       VALUES ($1, 'business', '+447700900000', 'GB', 'sms') RETURNING id`, [biz]);
     expect(await check(abroad[0].id)).toMatchObject({ authorized: false, reason: 'sms_country_not_allowed' });
     const util = await attempt(biz, { category: 'utility' });
-    const [bad] = await svc<{ r: Row }>(`SELECT public.authorize_message_send($1, $2, clock_timestamp(), 'included') AS r`, [util, configId]);
+    const [bad] = await q<{ r: Row }>(`SELECT public.authorize_message_send($1, $2, clock_timestamp(), 'included') AS r`, [util, configId]);
     expect(bad.r).toMatchObject({ authorized: false, reason: 'invalid_price_class' });
+    // Review B P1-3: the app role cannot pick a price class itself; only check_or_authorize_send does.
+    expect(await svcError(`SELECT public.authorize_message_send($1, $2, clock_timestamp(), 'included')`, [util, configId])).toContain('permission denied');
   });
 
   it('T-PG3f an attempt already reserved before release is not stamped or counted when checked again', async () => {
@@ -282,7 +292,8 @@ describe('counting (R-C)', () => {
     expect((await q(`SELECT 1 FROM reply_fair_use_alerts WHERE kind = 'missing_service_over_limit' AND country_code = 'NG'`)).length).toBe(1);
   });
 
-  it.each([['missing', undefined], ['malformed', { monthly_free_replies_by_tier: { free: -1 } }], ['not an object', 'x']])(
+  it.each([['missing', undefined], ['malformed', { monthly_free_replies_by_tier: { free: -1 } }], ['not an object', 'x'],
+    ['not a whole number', { ...SMALL, trial_free_replies: 1.5 }]])(
     'T-PG3h reply_fair_use %s: every reply included, never charged or refused, admin alert', async (_label, fair) => {
       await setConfig({ fair });
       const biz = await shop();
@@ -291,6 +302,82 @@ describe('counting (R-C)', () => {
       const kind = fair === undefined ? 'config_missing' : 'config_malformed';
       expect((await q(`SELECT 1 FROM reply_fair_use_alerts WHERE kind = $1`, [kind])).length).toBe(1);
     });
+
+  it('review B P1-2: whole numbers written as 2.0 or 13.0 work everywhere; a price that is not whole is no price (0, alert)', async () => {
+    const snap = JSON.stringify({ messaging_financial_gate: true, messaging_pricing: pricing(), reply_fair_use: SMALL })
+      .replace('"free":2,', '"free":2.0,').replace('"growth":3,', '"growth":3.0,').replace('"trial_free_replies":3,', '"trial_free_replies":3.0,')
+      .replace('"reply_grace_per_month":2,', '"reply_grace_per_month":2.0,').replace('"payment_step_exempt_daily_cap":2,', '"payment_step_exempt_daily_cap":2.0,')
+      .replace('"service_over_limit":13,', '"service_over_limit":13.0,').replace('"service_over_limit_max":30', '"service_over_limit_max":30.0');
+    expect(snap).toContain('"free":2.0');
+    expect(snap).toContain('"service_over_limit":13.0');
+    await setConfigRaw(snap);
+    const biz = await shop({ credit: 1000 });
+    await fill(biz, 2);
+    expect((await send(biz)).r).toMatchObject({ authorized: true, reply_allowance: 'over_limit', cost_minor: 13, rate_source: 'country' });
+    const [price] = await q<{ p: number }>(`SELECT private.business_reply_country_price($1, 'NGN') AS p`, [biz]);
+    expect(price.p).toBe(13);
+    const phone = '+2348000000555';
+    for (let i = 0; i < 2; i++) expect((await send(biz, { purpose: 'payment_step', phone })).r).toMatchObject({ reply_allowance: 'exempt' });
+    const trial = await shop({ trialDays: 7 });
+    for (let i = 0; i < 3; i++) expect((await send(trial)).r).toMatchObject({ reply_allowance: 'included' });
+    for (let i = 0; i < 2; i++) expect((await send(trial, { flow: true })).r).toMatchObject({ reply_allowance: 'grace' });
+    expect((await send(trial, { flow: true })).r).toMatchObject({ authorized: false, reason: 'reply_limit_no_credit' });
+
+    await setConfigRaw(snap.replace('"service_over_limit":13.0', '"service_over_limit":13.5'));
+    const half = await shop({ credit: 1000 });
+    await fill(half, 2);
+    expect((await send(half)).r).toMatchObject({ authorized: true, reply_allowance: 'over_limit', cost_minor: 0, rate_source: 'none' });
+    expect(await balance(half)).toBe(1000);
+    const [none] = await q<{ p: number | null }>(`SELECT private.business_reply_country_price($1, 'NGN') AS p`, [half]);
+    expect(none.p).toBeNull();
+    expect((await q(`SELECT 1 FROM reply_fair_use_alerts WHERE kind = 'missing_service_over_limit' AND country_code = 'NG'`)).length).toBe(1);
+  });
+
+  it('T-PG3b a credit top-up landing between the over-limit and the grace authorize: exactly one outcome, counted once', async () => {
+    for (const flow of [true, false]) {
+      const biz = await shop();
+      await fill(biz, 2);
+      const id = await attempt(biz, { flow });
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        // Test-only, rolled back: the price-class overload adds 1000 of credit right after the over-limit call,
+        // as a top-up committed by another session would appear to the next statement (READ COMMITTED).
+        await c.query(`ALTER FUNCTION public.authorize_message_send(uuid, uuid, timestamptz, text) RENAME TO authorize_message_send_t598`);
+        await c.query(`CREATE FUNCTION public.authorize_message_send(p_attempt_id uuid, p_config_id uuid, p_decision_time timestamptz, p_price_class text)
+          RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $f$
+          DECLARE r jsonb;
+          BEGIN
+            r := public.authorize_message_send_t598(p_attempt_id, p_config_id, p_decision_time, p_price_class);
+            IF p_price_class = 'over_limit' THEN
+              INSERT INTO public.messaging_allowances (business_id, type, amount_minor, currency_code, remaining_minor, source_ref)
+              VALUES ('${biz}', 'purchased', 1000, 'NGN', 1000, 'm598-t-pg3b-${flow}');
+            END IF;
+            RETURN r;
+          END $f$`);
+        await c.query('SET LOCAL ROLE service_role');
+        const r = (await c.query(`SELECT public.check_or_authorize_send($1) AS r`, [id])).rows[0].r as Row;
+        await c.query('RESET ROLE');
+        const st = (await c.query(`SELECT reply_allowance, financial_disposition, estimated_cost_minor FROM message_send_attempts WHERE id = $1`, [id])).rows[0];
+        const u = (await c.query(`SELECT included_count, over_limit_count, grace_count FROM business_reply_usage WHERE business_id = $1`, [biz])).rows[0];
+        const bal = Number((await c.query(`SELECT COALESCE(SUM(remaining_minor), 0) AS b FROM messaging_allowances WHERE business_id = $1`, [biz])).rows[0].b);
+        const money = Number((await c.query(`SELECT count(*) AS n FROM messaging_allowance_events WHERE attempt_id = $1`, [id])).rows[0].n);
+        if (flow) {
+          // The first answer (no credit) stands; the reply goes on grace at 0 and the new credit is not touched.
+          expect(r).toMatchObject({ authorized: true, reply_allowance: 'grace', cost_minor: 0 });
+          expect(st).toMatchObject({ reply_allowance: 'grace', financial_disposition: 'reserved', estimated_cost_minor: 0 });
+          expect(u).toMatchObject({ included_count: 2, over_limit_count: 0, grace_count: 1 });
+        } else {
+          expect(r).toMatchObject({ authorized: false, reason: 'reply_limit_no_credit', cause: 'insufficient_allowance_balance' });
+          expect(st).toMatchObject({ reply_allowance: null, financial_disposition: 'pending_authorization' });
+          expect(u).toMatchObject({ included_count: 2, over_limit_count: 0, grace_count: 0 });
+        }
+        expect(bal).toBe(1000);
+        expect(money).toBe(0);
+        // The top-up seen before the first call is T-PG2: over_limit at the price, from credit.
+      } finally { await c.query('ROLLBACK'); c.release(); }
+    }
+  });
 
   it('T-PG4 exempt purposes: never refused for the limit or credit, never charged, at 0 credit and past the limit', async () => {
     const biz = await shop();
@@ -429,7 +516,10 @@ describe('payment step, soft month, plans, months (R-X1a, R-L4a, Q1b, Q16)', () 
     const biz = await shop({ credit: 1000 });
     const phone = '+2348000000777';
     for (let i = 0; i < 2; i++) expect((await send(biz, { purpose: 'payment_step', phone })).r).toMatchObject({ reply_allowance: 'exempt' });
-    expect((await send(biz, { purpose: 'payment_step', phone })).r).toMatchObject({ reply_allowance: 'included' });
+    // The same customer written without the plus (review B P3): the same daily key, so counted.
+    expect((await send(biz, { purpose: 'payment_step', phone: phone.slice(1) })).r).toMatchObject({ reply_allowance: 'included' });
+    const [key] = await q<{ n: number; phone: string }>(`SELECT count, recipient_phone AS phone FROM payment_step_reply_usage WHERE business_id = $1`, [biz]);
+    expect(key).toEqual({ count: 2, phone: '2348000000777' });
     expect((await send(biz, { purpose: 'payment_step', phone: '+2348000000778' })).r).toMatchObject({ reply_allowance: 'exempt' });
     expect((await send(biz, { purpose: 'payment_receipt', phone })).r).toMatchObject({ reply_allowance: 'exempt' });
     // The cap is per UTC day.
@@ -481,6 +571,31 @@ describe('payment step, soft month, plans, months (R-X1a, R-L4a, Q1b, Q16)', () 
     expect(t).toMatchObject({ trial_replies_used: 3 });
     const paid = await shop({ tier: 'business', trialDays: 7 });
     await fill(paid, 4);
+  });
+
+  it('review B P1-4: an admin top-up counts for a Free shop in its trial once the trial replies are used; a release gives back the right one', async () => {
+    const trial = await shop({ tier: 'free', trialDays: 7 });
+    for (let i = 0; i < 3; i++) expect((await send(trial)).r).toMatchObject({ reply_allowance: 'included' });
+    expect((await send(trial)).r).toMatchObject({ authorized: false, reason: 'reply_limit_no_credit' });
+    const reason = 'Trial shop asked for more replies';
+    const step = await stepUp('reply_topup', trial, replyTopupCanonical({ replies: 2, reason }));
+    await svc(`SELECT public.svc_add_business_reply_topup($1, $2, $3, 2, $4, $5)`, [ADMIN, SESSION, trial, reason, step]);
+    const first = await send(trial);
+    expect(first.r).toMatchObject({ authorized: true, reply_allowance: 'included' });
+    expect(await stamp(first.id)).toMatchObject({ reply_allowance: 'included', reply_trial: false });
+    expect((await send(trial)).r).toMatchObject({ reply_allowance: 'included' });
+    expect((await send(trial)).r).toMatchObject({ authorized: false, reason: 'reply_limit_no_credit' });
+    const [t] = await q(`SELECT trial_replies_used FROM business_reply_trial_usage WHERE business_id = $1`, [trial]);
+    expect(t).toMatchObject({ trial_replies_used: 3 });
+    const [u] = await q(`SELECT included_count, trial_included_count, topup_count FROM business_reply_usage WHERE business_id = $1`, [trial]);
+    expect(u).toMatchObject({ included_count: 5, trial_included_count: 3, topup_count: 2 });
+    // A released top-up reply gives back the top-up, not the trial.
+    expect(await settle(first.id, 'released')).toMatchObject({ settled: true });
+    const [u2] = await q(`SELECT included_count, trial_included_count FROM business_reply_usage WHERE business_id = $1`, [trial]);
+    expect(u2).toMatchObject({ included_count: 4, trial_included_count: 3 });
+    const again = await send(trial);
+    expect(again.r).toMatchObject({ authorized: true, reply_allowance: 'included' });
+    expect(await stamp(again.id)).toMatchObject({ reply_trial: false });
   });
 
   it('T-PG9f / Q16 a plan change mid-month counts from the next reply; a trial ending mid-month is over Free at once; the trial is not given twice across months', async () => {
@@ -599,7 +714,7 @@ describe('guards and catalog (T-PG14, T-PG15, T-P11, T-P17)', () => {
       expect(await svcError(`SELECT * FROM public.${t} LIMIT 1`)).toBe('');
     }
     const fns = ['public.check_or_authorize_send(uuid)', 'public.authorize_message_send(uuid,uuid,timestamptz)',
-      'public.authorize_message_send(uuid,uuid,timestamptz,text)', 'public.settle_message_cost(uuid,text)',
+      'public.settle_message_cost(uuid,text)',
       'private.add_business_reply_topup(uuid,text,uuid,integer,text,uuid)',
       'private.set_business_reply_rate(uuid,text,uuid,text,integer,text,timestamptz,timestamptz,uuid)',
       'private.remove_business_reply_rate(uuid,text,uuid,text,uuid)', 'private.claim_reply_price_notice(uuid,text,integer)',
@@ -611,13 +726,21 @@ describe('guards and catalog (T-PG14, T-PG15, T-P11, T-P17)', () => {
         FROM pg_proc p WHERE p.oid = $1::regprocedure`, [f]);
       expect(r, f).toEqual({ definer: true, config: ['search_path=""'], anon: false, auth: false, svc: true, same_owner: true });
     }
+    // The price-class overload: definer, same owner, and no app role at all, service_role included (review B P1-3).
+    const [four] = await q(`SELECT p.prosecdef AS definer, p.proconfig AS config, has_function_privilege('anon', p.oid, 'EXECUTE') AS anon,
+      has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth, has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc,
+      p.proowner = (SELECT proowner FROM pg_proc WHERE oid = 'public.check_or_authorize_send(uuid)'::regprocedure) AS same_owner
+      FROM pg_proc p WHERE p.oid = 'public.authorize_message_send(uuid,uuid,timestamptz,text)'::regprocedure`);
+    expect(four).toEqual({ definer: true, config: ['search_path=""'], anon: false, auth: false, svc: false, same_owner: true });
     for (const f of ['private.reply_fair_use_authorize(uuid,uuid,jsonb,timestamptz)', 'private.reply_usage_give_back(uuid,timestamptz,text,boolean)',
-      'private.message_attempt_fair_use_guard()', 'private.reply_fair_use_problem(jsonb)']) {
+      'private.message_attempt_fair_use_guard()', 'private.reply_fair_use_problem(jsonb)', 'private.reply_jsonb_whole(jsonb)',
+      'private.reply_fair_use_release_ready()']) {
       const [r] = await q(`SELECT has_function_privilege('service_role', $1::regprocedure, 'EXECUTE') AS svc,
         has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS auth`, [f]);
       expect(r, f).toEqual({ svc: false, auth: false });
     }
-    // The 1-arg overload is untouched and only check_or_authorize_send calls authorize for service attempts.
+    // The 1-arg overload is untouched and only check_or_authorize_send calls authorize for service attempts;
+    // the 4-arg overload is called only by the 3-arg wrapper (excluded here) and the fair-use block.
     const callers = await q<{ sig: string }>(`SELECT p.oid::regprocedure::text AS sig FROM pg_proc p
       WHERE p.prosrc ~ 'authorize_message_send\\(' AND p.oid <> 'public.authorize_message_send(uuid,uuid,timestamptz)'::regprocedure ORDER BY 1`);
     expect(callers.map(c => c.sig)).toEqual(['check_or_authorize_send(uuid)', 'private.reply_fair_use_authorize(uuid,uuid,jsonb,timestamp with time zone)']);
@@ -658,8 +781,29 @@ describe('config save (T-PG16, T-P14)', () => {
     await q(`INSERT INTO profiles (id, role) VALUES ($1, 'admin') ON CONFLICT (id) DO UPDATE SET role = 'admin'`, [ADMIN]).catch(() => undefined);
   });
 
+  it('release condition: until the release flag is turned on, a valid reply_fair_use is refused and nothing is saved', async () => {
+    await asAdmin(async c => {
+      const before = await latest(c);
+      expect(await error(saveFair(c, DECIDED, before))).toContain('reply_fair_use: not yet released');
+    });
+    await asAdmin(async c => {
+      // A start date or a soft month is refused too: any save would start counting against the limits.
+      const before = await latest(c);
+      await c.query('SAVEPOINT a');
+      expect(await error(saveFair(c, { ...DECIDED, soft_until: '2027-01-01T00:00:00Z', counting_starts_at: '2027-01-01T00:00:00Z' }, before)))
+        .toContain('reply_fair_use: not yet released');
+      await c.query('ROLLBACK TO SAVEPOINT a');
+      expect(await latest(c)).toBe(before);
+    });
+    const [flag] = await q<{ ready: boolean }>(`SELECT private.reply_fair_use_release_ready() AS ready`);
+    expect(flag.ready).toBe(false);
+  });
+
   it('reply_fair_use is accepted, versioned, and survives an unrelated save through every other save path, including a provider switch', async () => {
     await asAdmin(async c => {
+      // The release that ships PR-B turns the flag on; here only inside this rolled-back transaction.
+      await c.query(`CREATE OR REPLACE FUNCTION private.reply_fair_use_release_ready() RETURNS boolean
+        LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $f$ SELECT true $f$`);
       await c.query(`SAVEPOINT s`);
       await saveFair(c, DECIDED, await latest(c));
       expect((await snapshot(c)).reply_fair_use).toEqual(DECIDED);
@@ -742,6 +886,17 @@ describe('admin top-up (T-PG17)', () => {
     expect(audits).toHaveLength(1);
     expect(audits[0].details).toMatchObject({ replies: 600, reason, step_up_id: step });
     expect(await svcError(`UPDATE business_reply_usage SET topup_count = 5000 WHERE business_id = $1`, [biz])).toContain('permission denied');
+  });
+
+  it('review B P3: the reason is trimmed the same way in TypeScript and SQL, so the step-up text matches', async () => {
+    for (const raw of ['  Pilot shop, more replies \n', '\tPilot shop, more replies\r\n', '\u00a0Pilot shop, more replies\u00a0', 'Pilot shop\f\v']) {
+      const [r] = await q<{ t: string }>(`SELECT btrim($1, E' \\t\\n\\r\\f\\013') AS t`, [raw]);
+      expect(trimReason(raw), JSON.stringify(raw)).toBe(r.t);
+    }
+    const biz = await shop();
+    const reason = 'Pilot shop, extra replies\n';
+    const step = await stepUp('reply_topup', biz, replyTopupCanonical({ replies: 1, reason }));
+    expect(await svcError(`SELECT public.svc_add_business_reply_topup($1, $2, $3, 1, $4, $5)`, [ADMIN, SESSION, biz, reason, step])).toBe('');
   });
 });
 
@@ -874,6 +1029,7 @@ describe('notices and Meta pricing (R-D4, R-C9)', () => {
     const claim = async (phone: string) => (await svc<{ r: boolean }>(`SELECT public.svc_claim_reply_limit_notice($1, $2) AS r`, [biz, phone]))[0].r;
     expect(await claim('+2348000000901')).toBe(true);
     expect(await claim('+2348000000901')).toBe(false);
+    expect(await claim('2348000000901')).toBe(false); // the same customer without the plus
     expect(await claim('+2348000000902')).toBe(true);
   });
 
