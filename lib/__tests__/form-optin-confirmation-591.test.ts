@@ -812,3 +812,35 @@ describe('Meta webhook: template quick replies and interactive buttons', () => {
     expect(m.bot.mock.calls[0][1]).toBe('menu');
   });
 });
+
+describe('own number (S4 part D, reader row 10): an own-number sign-up row', () => {
+  const ownOf = (businessId: string) => ({ ...dedicatedOf(businessId), connection_method: 'embedded_signup' });
+  const direct = () => {
+    const nonce = newOptInNonce();
+    const row = seedRequest(A, nonce, 0);
+    return sendOptInConfirmationRequest(m.db as never, { businessId: A, phone: PHONE, requestId: row.id, nonce, evidenceReference: row.evidence_reference });
+  };
+
+  it('a receipt on the own number opens the window: Yes/No buttons are sent', async () => {
+    m.channelFor = (b: string) => ownOf(b);
+    m.db.tables.whatsapp_inbound_receipts.push({ channel_id: `chan-ded-${A}`, sender_phone: PHONE.slice(1), provider_timestamp: ago(HOUR) });
+    expect(await direct()).toBe('sent_buttons');
+    expect(m.sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it('outside the window: skipped_no_window_dedicated, no template read or sent (even an approved one)', async () => {
+    m.channelFor = (b: string) => ownOf(b);
+    m.getTemplates.mockResolvedValue({ data: [optInTemplate()] });
+    expect(await direct()).toBe('skipped_no_window_dedicated');
+    expect(m.getTemplates).not.toHaveBeenCalled();
+    expect(m.sendTemplate).not.toHaveBeenCalled();
+    expect(m.sendButtons).not.toHaveBeenCalled();
+  });
+
+  it('no usable channel: skipped_no_channel, never the shared number', async () => {
+    m.channelFor = () => null;
+    expect(await direct()).toBe('skipped_no_channel');
+    expect(m.sendButtons).not.toHaveBeenCalled();
+    expect(m.sendTemplate).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 export const metadata: Metadata = {
   title: 'Terms of Service — Waaiio',
@@ -7,7 +9,11 @@ export const metadata: Metadata = {
     'Terms and conditions governing use of the Waaiio WhatsApp automation platform.',
 };
 
-export default function TermsOfServicePage() {
+/** The own-number rows show only while it is open to everyone, read fresh on every request. */
+export const dynamic = 'force-dynamic';
+
+export default async function TermsOfServicePage() {
+  const ownNumberOpen = await ownNumberOpenToEveryone();
   return (
     <>
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand to-brand-700 py-20 lg:py-24">
@@ -131,6 +137,11 @@ export default function TermsOfServicePage() {
                 within 14 days of the charge. Refund requests will be evaluated on a case-by-case basis.
                 For booking, order, and invoice payments handled by our refund workflow, a successfully processed full refund reverses the associated Waaiio platform fee; a partial refund reduces it proportionally, subject to rounding. Subscription refunds and third-party processing fees are treated separately under our Refund Policy.
               </p>
+
+              {ownNumberOpen && <>
+                <h3 className="mt-4 text-lg font-medium text-gray-900">5.5 {OWN_NUMBER_LEGAL.G6_HEADING}</h3>
+                <p className="mt-2 leading-relaxed">{OWN_NUMBER_LEGAL.G6}</p>
+              </>}
             </section>
 
             {/* ── Intellectual Property ───────────────────────── */}

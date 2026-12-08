@@ -149,6 +149,23 @@ describe('Settings → Features', () => {
     expect(body).toEqual({ business_id: BIZ, unset: ['customer_daily_reply_limit'] });
   });
 
+  // C28 (D4, Owner 2026-12-08): shared shops are told bot replies are free; own-number shops get no price line.
+  const C28_REST = 'When one customer reaches this many replies in a day, the bot stops answering them until tomorrow and tells them once.';
+  it('C28 shared shop: "Bot replies to customers are free." before the limit text', async () => {
+    render(<FeaturesTab {...tabProps([], ['message_protection'])} />);
+    const p = await screen.findByText((_t, el) => el?.tagName === 'P' && !!el.textContent?.includes(C28_REST));
+    await waitFor(() => expect(p.textContent!.startsWith(`Bot replies to customers are free. ${C28_REST}`)).toBe(true));
+    expect(p.textContent).not.toContain('messaging credit');
+  });
+  it('C28 own-number shop: the limit text with no price line', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).startsWith('/api/own-number/in-use')
+      ? { ok: true, json: async () => ({ in_use: true }) } : { ok: true, json: async () => ({}) })));
+    render(<FeaturesTab {...tabProps([], ['message_protection'])} />);
+    const p = await screen.findByText((_t, el) => el?.tagName === 'P' && !!el.textContent?.includes(C28_REST));
+    await waitFor(() => expect(p.textContent!.startsWith(C28_REST)).toBe(true));
+    expect(p.textContent).not.toMatch(/free|messaging credit/);
+  });
+
   it('daily reply limit: a failed save shows the existing message', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
     render(<FeaturesTab {...tabProps([], ['message_protection'])} />);

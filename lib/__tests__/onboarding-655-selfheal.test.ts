@@ -86,7 +86,8 @@ describe('PR #655 regression: free-plan self-healing success path', () => {
     });
   });
 
-  function setupServiceFrom(firstUpdateFails: boolean, secondUpdateFails: boolean, channelConnectionReady = true) {
+  function setupServiceFrom(firstUpdateFails: boolean, secondUpdateFails: boolean, channelConnectionReady = true,
+    healRow: Record<string, unknown> = { country_code: 'NG', wa_method: 'shared', assigned_channel_id: null }) {
     let bizSelectCount = 0;
     mockServiceFrom.mockImplementation((table: string) => {
       if (table === 'business_capabilities') {
@@ -124,7 +125,7 @@ describe('PR #655 regression: free-plan self-healing success path', () => {
                 const callNum = bizSelectCount++;
                 if (callNum === 0) {
                   // Self-heal query: business country/method
-                  return Promise.resolve({ data: { country_code: 'NG', wa_method: 'shared', assigned_channel_id: null }, error: null });
+                  return Promise.resolve({ data: healRow, error: null });
                 }
                 // Post-allocation: business with assigned channel
                 return Promise.resolve({ data: { assigned_channel_id: 'ch-healed' }, error: null });
@@ -201,6 +202,20 @@ describe('PR #655 regression: free-plan self-healing success path', () => {
     const body = await res.json();
     expect(body.recoverable).toBe(true);
     expect(body.message).toContain('WhatsApp channel routing');
+  });
+
+  it.each([
+    ['own number connected', { country_code: 'NG', wa_method: 'transfer', assigned_channel_id: 'own-ch' }],
+    ['own number, no channel', { country_code: 'NG', wa_method: 'transfer', assigned_channel_id: null }],
+  ])('own number (S4 part D, reader row 8, verify:750): %s → never self-healed onto a shared number', async (_l, healRow) => {
+    setupServiceFrom(/* firstFails */ true, /* secondFails */ false, true, healRow);
+
+    const { POST } = await import('@/app/api/onboarding/verify/route');
+    const res = await POST(makeRequest({ business_id: 'biz-1', plan: 'free' }));
+
+    expect(mockAllocate).not.toHaveBeenCalled();
+    expect(businessUpdateCalls).toBe(1);
+    expect(res.status).toBe(500);
   });
 
   it('TEST 7: first update succeeds (no CHECK failure) → 200 immediately, no self-healing', async () => {

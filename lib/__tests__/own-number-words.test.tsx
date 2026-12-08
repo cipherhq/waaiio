@@ -359,7 +359,7 @@ describe('other dashboard lines (source)', () => {
     expect(s).toContain('useOwnNumberInUse(business.id)');
   });
   it('C28 features and C40 broadcasts', () => {
-    expect(src('app/dashboard/settings/tabs/FeaturesTab.tsx')).toContain("{!ownNumber && 'Every bot reply uses your messaging credit. '}When one customer reaches");
+    expect(src('app/dashboard/settings/tabs/FeaturesTab.tsx')).toContain("{!ownNumber && 'Bot replies to customers are free. '}When one customer reaches");
     expect(src('app/dashboard/broadcasts/page.tsx')).toContain("non-promotional content.{ownNumber && ' Meta bills you for messages on your own number.'}");
   });
   it('C46 chat: all three sends (text, voice, new conversation) show the reason; rendered in chat-send-failure-ui.test.tsx', () => {

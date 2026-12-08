@@ -5,6 +5,8 @@ import { createClient } from '@/lib/supabase/server';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
+import { isOwnNumber } from '@/lib/channels/channel-key';
+import { buildShortMerchantLink } from '@/lib/url';
 
 /**
  * POST /api/checkin
@@ -182,19 +184,26 @@ export async function GET(request: NextRequest) {
   }
 }
 
-/** Resolve the WhatsApp link for the business */
+/**
+ * Resolve the WhatsApp link for the business.
+ * Own number (S4 part D): the shop's Waaiio link (/m/CODE), never the number itself and never a shared
+ * number. The link page shows the blocked and not-connected messages. Other shops: as before.
+ */
 async function resolveWaLink(
   supabase: ReturnType<typeof createServiceClient>,
   business: { id: string; phone: string | null; assigned_channel_id: string | null; whatsapp_channel_id: string | null; wa_method: string | null; bot_code: string | null },
 ): Promise<string> {
+  const shopLink = () => buildShortMerchantLink(business.bot_code, business.id);
+  // M565 marks a shop that connected its own number 'transfer'; no channel read is needed to know.
+  if (business.wa_method === 'transfer') return shopLink();
   try {
     const channelId = business.assigned_channel_id || business.whatsapp_channel_id;
 
     const [assignedResult, dedicatedResult, sharedResult] = await Promise.all([
       channelId
-        ? supabase.from('whatsapp_channels').select('phone_number').eq('id', channelId).eq('is_active', true).maybeSingle()
+        ? supabase.from('whatsapp_channels').select('phone_number, channel_type, connection_method').eq('id', channelId).eq('is_active', true).maybeSingle()
         : Promise.resolve({ data: null }),
-      supabase.from('whatsapp_channels').select('phone_number')
+      supabase.from('whatsapp_channels').select('phone_number, channel_type, connection_method')
         .eq('business_id', business.id).eq('channel_type', 'dedicated').eq('is_active', true).maybeSingle(),
       // Staging: only the designated shared number.
       isStagingWhatsAppRouting()
@@ -202,6 +211,11 @@ async function resolveWaLink(
         : supabase.from('whatsapp_channels').select('phone_number')
           .eq('channel_type', 'shared').eq('is_active', true).limit(1).maybeSingle(),
     ]);
+
+    // An own-number row reached any other way still gets the shop link.
+    if ((assignedResult.data && isOwnNumber(assignedResult.data)) || (dedicatedResult.data && isOwnNumber(dedicatedResult.data))) {
+      return shopLink();
+    }
 
     const phone = (
       assignedResult.data?.phone_number ||

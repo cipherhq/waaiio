@@ -224,11 +224,11 @@ async function raiseAlert(
   }
 
   // Replies on an own number don't use this balance (Meta bills the shop), so they are not mentioned there.
+  // Shared shops (C32, Owner 2026-12-08): bot replies are free (service rate 0), so no reply count.
   const message = (ownNumber
     ? `Your messaging balance is ${amount}. It pays for SMS and for messages sent from Waaiio's number, like your WhatsApp alerts.`
-    : estimated !== null
-    ? `Your messaging balance is ${amount}, about ${estimated} message${estimated === 1 ? '' : 's'}. Top up to keep your WhatsApp replies going.`
-    : `Your messaging balance is ${amount}. Top up to keep your WhatsApp replies going.`) + (alertsLine ? ` ${alertsLine}` : '');
+    : `Your messaging balance is ${amount}. It pays for SMS, campaigns and your WhatsApp alerts. Bot replies to customers are free.`)
+    + (alertsLine ? ` ${alertsLine}` : '');
   const claimedAt = now.toISOString();
   const metadata: Record<string, unknown> = {
     level: level.key, currency_code: currency, balance_minor: balance, cost_per_message_minor: cost,
@@ -285,15 +285,14 @@ async function emailOwner(b: Biz, amount: string, estimated: number | null, aler
   if (!to) return { status: 'not_sent', reason: 'no_owner_email' };
   const name = escapeHtml(b?.name || 'your business');
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
-  const left = estimated !== null ? ` That is about ${estimated} message${estimated === 1 ? '' : 's'}.` : '';
   try {
     const r = await sendEmail({
       to,
       subject: `Messaging balance is low — ${b?.name || 'Waaiio'}`,
       html: (ownNumber
         ? `<p>Hi,</p><p>The messaging balance for <strong>${name}</strong> is ${escapeHtml(amount)}. It pays for SMS and for messages sent from Waaiio's number. Replies on your own number don't use it.</p>`
-        : `<p>Hi,</p><p>The WhatsApp messaging balance for <strong>${name}</strong> is ${escapeHtml(amount)}.${left}</p>`
-          + `<p>When it runs out, replies to your customers stop until you top up.</p>`)
+        // C33 (Owner 2026-12-08): shared shops.
+        : `<p>Hi,</p><p>The messaging balance for <strong>${name}</strong> is ${escapeHtml(amount)}. It pays for SMS, campaigns and WhatsApp alerts. Replies to your customers are free and keep going.</p>`)
         + (alertsLine ? `<p>${escapeHtml(alertsLine)}</p>` : '')
         + `<p><a href="${appUrl}/dashboard/billing">Top up messaging credit</a></p>`,
       noRetry: true,

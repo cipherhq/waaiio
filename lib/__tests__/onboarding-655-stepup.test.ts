@@ -92,6 +92,7 @@ function chain(data: unknown, error?: unknown) {
  * can be configured per-call to simulate race conditions and error scenarios.
  */
 function setupService(overrides?: {
+  business?: Record<string, unknown>;
   dedicatedResult?: { data: unknown; error?: unknown };
   candidateResult?: { data: unknown; error?: unknown };
   // Post-step-up re-verification results
@@ -114,7 +115,7 @@ function setupService(overrides?: {
     }
     if (table === 'businesses') {
       const callNum = bizCallIdx++;
-      if (callNum === 0) return chain(BUSINESS);
+      if (callNum === 0) return chain(overrides?.business ?? BUSINESS);
       // Post-allocation: business with assigned channel
       const postBiz = overrides?.postBizResult ?? { data: { ...BUSINESS, assigned_channel_id: 'ch-1' } };
       return chain(postBiz.data, postBiz.error);
@@ -328,5 +329,40 @@ describe('PR #655 CTO R2: ensure_shared_channel hardening', () => {
     }));
     // Must NOT report successful allocation
     expect(body.success).toBeUndefined();
+  });
+});
+
+describe('ensure_shared_channel for an own-number shop (S4 part D, reader row 8, admin/onboarding/[id]:80)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.authorize.mockResolvedValue(ADMIN);
+    mocks.rateLimit.mockResolvedValue(null);
+    mocks.logAudit.mockResolvedValue({ error: null });
+    mocks.isReady.mockReturnValue(true);
+    mocks.consumeStepUp.mockResolvedValue(true);
+  });
+  const run = async () => {
+    const { POST } = await import('@/app/api/admin/onboarding/[id]/route');
+    return POST(makeRequest({ action: 'ensure_shared_channel', stepUpId: 'x' }), { params: Promise.resolve({ id: 'onb-1' }) });
+  };
+
+  it.each([
+    ['own number connected', 'own-ch'],
+    ['own number, no channel', null],
+  ])('%s (wa_method transfer): 409, never moved to a shared number', async (_l, assigned) => {
+    setupService({ business: { ...BUSINESS, wa_method: 'transfer', status: 'active', assigned_channel_id: assigned } });
+    const res = await run();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('explicit owner-led channel transition');
+    expect(mocks.consumeStepUp).not.toHaveBeenCalled();
+    expect(mocks.allocate).not.toHaveBeenCalled();
+  });
+
+  it('an active own-number row on a shop still marked shared: 409, no shared number', async () => {
+    setupService({ dedicatedResult: { data: { id: 'own-ch', channel_type: 'dedicated', connection_method: 'embedded_signup' } } });
+    const res = await run();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('active own number');
+    expect(mocks.allocate).not.toHaveBeenCalled();
   });
 });

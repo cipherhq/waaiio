@@ -698,7 +698,7 @@ export function FeaturesTab({ business, capabilities, country, curr, saving, set
               <div className="mt-4 rounded-xl border border-gray-100 bg-white p-6">
                 <label htmlFor="daily-reply-limit" className="text-sm font-bold text-gray-900">Replies per customer per day</label>
                 <p className="mt-1 text-xs text-gray-500">
-                  {!ownNumber && 'Every bot reply uses your messaging credit. '}When one customer reaches this many replies in a day, the bot stops answering them until tomorrow and tells them once. Customers who are paying are never cut off. Leave blank to use Waaiio&apos;s default (50). Lowest 10; Waaiio sets the highest.
+                  {!ownNumber && 'Bot replies to customers are free. '}When one customer reaches this many replies in a day, the bot stops answering them until tomorrow and tells them once. Customers who are paying are never cut off. Leave blank to use Waaiio&apos;s default (50). Lowest 10; Waaiio sets the highest.
                 </p>
                 <input
                   id="daily-reply-limit"
