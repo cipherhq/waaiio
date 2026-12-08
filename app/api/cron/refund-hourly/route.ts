@@ -6,6 +6,7 @@ import { createCronLogger } from '@/lib/observability/cron';
 import { dispatchApprovedRefund, finishUnfinishedRefund, settleCutOffApprovedRefund } from '@/lib/payments/refund-handler';
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { ensurePayoutsOn, RECHECK_AFTER_MS, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
+import { sendStuckRefundRequestAlerts } from '@/lib/payments/refund-approval-notify';
 
 /**
  * GET /api/cron/refund-hourly (refund fix PR 7a; r7 F50, F52, F68, R2)
@@ -27,6 +28,10 @@ import { ensurePayoutsOn, RECHECK_AFTER_MS, recheckUncheckedRefunds, retryUnsent
  *  e. Emails: refunds whose debt check was refused, the one retry of an email that
  *     was not sent, then the switch-on run (last, with its own deadline: it reads
  *     every shop's figures, so it can never starve the other two).
+ *  f. Customer refund requests held "Refund in progress" for more than 15 minutes:
+ *     one email each to the admin inbox (Owner D3, 2026-12-07). Read only; they are
+ *     fixed by hand. Its email key keeps it to about one a day while still stuck.
+ *     Runs before e's switch-on run, which reads every shop and must not starve it.
  * Rotation: every item a step looks at is stamped (checked_at, M581) and the
  * steps read the least recently checked first, skipping items checked within the
  * last 50 minutes (so every hourly run sees each one again), so items that stay
@@ -152,11 +157,14 @@ export async function GET(request: NextRequest) {
     // e. Emails. Each step stands alone; a failed read is reported and the next step runs.
     const rechecked = inTime() ? await recheckUncheckedRefunds(service, 100, { deadline: started + BUDGET_MS }).catch((err) => { failed('recheck', err, {}); return null; }) : null;
     const retried = inTime() ? await retryUnsentMarks(service).catch((err) => { failed('retry', err, {}); return null; }) : null;
+    // f. Stuck refund requests: reported to admins, never changed (Owner D3). Before the switch-on run.
+    const stuck = inTime() ? await sendStuckRefundRequestAlerts(service, { deadline: started + BUDGET_MS, now: started }) : null;
+    if (stuck?.failed) totals.errors += stuck.failed;
     const switchOn = inTime() ? await sendSwitchOnEmails(service, { deadline: started + BUDGET_MS }) : null;
     totals.out_of_time = !inTime();
 
     cron.completed({ successCount: totals.finished + totals.dispatched, skippedCount: totals.not_finished, failureCount: totals.errors });
-    return NextResponse.json({ ...totals, switch_on_emails: switchOn, rechecked, retried });
+    return NextResponse.json({ ...totals, switch_on_emails: switchOn, rechecked, retried, stuck_requests_alerted: stuck?.alerted ?? null });
   } catch (error) {
     cron.failed(error, { failureCount: totals.errors });
     Sentry.captureException(error, { tags: { cron: 'refund-hourly' } });

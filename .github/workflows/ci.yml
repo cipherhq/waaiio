@@ -5151,7 +5151,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_refund_emails_test
           npx vitest run lib/__tests__/refund-fix-emails.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-emails.json
           node -e "const r=require('./refund-fix-emails.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Refund emails and preview: 23 passed, 0 skipped')"
-      - name: "Refund hourly job (refund fix PR 7a, M581, real routes, full replay, real PostgreSQL 17)"
+      - name: "Refund hourly job (refund fix PR 7a, M581, stuck refund request alert, real routes, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
           PGPORT: 5432
@@ -5163,7 +5163,7 @@ jobs:
           test -f lib/__tests__/refund-hourly-check.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_hourly_test
           npx vitest run lib/__tests__/refund-hourly-check.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=refund-hourly-check.json
-          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 29 passed, 0 skipped')"
+          node -e "const r=require('./refund-hourly-check.json');if(r.numTotalTests!==32||r.numPassedTests!==32||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 32 passed, 0 skipped');process.exit(1)}console.log('Refund hourly job: 32 passed, 0 skipped')"
       - name: "Money-table grants (M585, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

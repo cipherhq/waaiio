@@ -189,6 +189,8 @@ const rt = vi.hoisted(() => ({
   /** The raw or() filters, to check the rotation cutoff exactly. */
   rawOr: [] as string[],
   switchOnDeadline: null as number | null,
+  stuck: { alerted: 0, failed: 0 },
+  stuckArgs: null as null | { deadline?: number; now?: number },
 }));
 vi.mock('@/lib/cron-auth', () => ({ verifyCronAuth: (req: NextRequest) => (req.headers.get('authorization') === 'Bearer ok' ? null : new Response('no', { status: 401 })) }));
 
@@ -219,6 +221,10 @@ describe('GET /api/cron/refund-hourly', () => {
       retryUnsentMarks: async () => { rt.calls.push('retry'); return { sent: 0, failed: 0, no_payload: 0 }; },
     }));
     vi.doMock('@/lib/payouts/rebuild', () => ({ rebuildStoppedPayouts: async (_s: unknown, cause: Row) => { rt.calls.push(`rebuild:${cause.eventId}`); return []; } }));
+    // The stuck-request step itself is tested in refund-request-stuck-alert.test.ts and on real PostgreSQL.
+    vi.doMock('@/lib/payments/refund-approval-notify', () => ({
+      sendStuckRefundRequestAlerts: async (_s: unknown, opts: { deadline?: number; now?: number }) => { rt.calls.push('stuck'); rt.stuckArgs = opts; return rt.stuck; },
+    }));
     vi.doMock('@/lib/supabase/service', () => ({
       createServiceClient: () => ({
         rpc: async (name: string, args: Row) => {
@@ -263,7 +269,7 @@ describe('GET /api/cron/refund-hourly', () => {
   }
 
   beforeEach(() => {
-    rt.lists = {}; rt.filters = []; rt.calls = []; rt.failOn = new Set(); rt.reportedAfter = []; rt.active = []; rt.stamps = []; rt.rawOr = []; rt.switchOnDeadline = null;
+    rt.lists = {}; rt.filters = []; rt.calls = []; rt.failOn = new Set(); rt.reportedAfter = []; rt.active = []; rt.stamps = []; rt.rawOr = []; rt.switchOnDeadline = null; rt.stuck = { alerted: 0, failed: 0 }; rt.stuckArgs = null;
     rt.clock = Date.parse('2026-12-03T10:00:00Z'); rt.advanceOnDispatch = 0;
     vi.spyOn(Date, 'now').mockImplementation(() => rt.clock);
   });
@@ -300,7 +306,7 @@ describe('GET /api/cron/refund-hourly', () => {
     expect(rt.calls).toEqual([
       'payouts_on', 'dispatch:a1', 'finish:r1', 'finish:bad', 'finish:r2',
       'svc_rematch_outside_events:pay-1', 'rebuild:e2', 'svc_rematch_outside_events:pay-bad', 'svc_rematch_outside_events:pay-2',
-      'recheck', 'retry', 'switch_on',
+      'recheck', 'retry', 'stuck', 'switch_on',
     ]);
     expect(body).toMatchObject({ finished: 2, dispatched: 1, rematched: 2, rebuilt: 1, errors: 3, rechecked: null, out_of_time: false });
     // Every item looked at is stamped, whatever happened to it, so the next run starts with others.
@@ -321,8 +327,16 @@ describe('GET /api/cron/refund-hourly', () => {
     const cutoff = new Date(rt.clock - 50 * 60 * 1000).toISOString();
     expect(rt.rawOr.length).toBeGreaterThan(0);
     for (const f of rt.rawOr) expect(f).toBe(`checked_at.is.null,checked_at.lt."${cutoff}"`);
-    expect(rt.calls.slice(-3)).toEqual(['recheck', 'retry', 'switch_on']);
+    expect(rt.calls.slice(-4)).toEqual(['recheck', 'retry', 'stuck', 'switch_on']);
     expect(rt.switchOnDeadline).toBe(rt.clock + 40_000);
+  });
+
+  it('stuck refund requests (Owner D3): run before the switch-on run, inside the budget; failures count as errors', async () => {
+    rt.stuck = { alerted: 2, failed: 1 };
+    const { status, body } = await run();
+    expect(status).toBe(200);
+    expect(rt.stuckArgs).toEqual({ deadline: rt.clock + 40_000, now: rt.clock });
+    expect(body).toMatchObject({ stuck_requests_alerted: 2, errors: 1 });
   });
 
   it('a payment with an in-app refund still active is not matched again (its events are stamped and wait)', async () => {
@@ -340,6 +354,6 @@ describe('GET /api/cron/refund-hourly', () => {
     const { status, body } = await run();
     expect(status).toBe(200);
     expect(rt.calls).toEqual(['payouts_on', 'dispatch:a1']);
-    expect(body).toMatchObject({ dispatched: 1, finished: 0, out_of_time: true, switch_on_emails: null, rechecked: null, retried: null });
+    expect(body).toMatchObject({ dispatched: 1, finished: 0, out_of_time: true, switch_on_emails: null, rechecked: null, retried: null, stuck_requests_alerted: null });
   });
 });
