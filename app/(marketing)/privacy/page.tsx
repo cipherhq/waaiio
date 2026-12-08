@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy — Waaiio',
@@ -7,7 +9,11 @@ export const metadata: Metadata = {
     'How Waaiio collects, uses, stores, and protects personal information. Covers CCPA, GDPR, UK GDPR, NDPR, PIPEDA, and Ghana DPA compliance.',
 };
 
-export default function PrivacyPolicyPage() {
+/** The own-number rows show only while it is open to everyone, read fresh on every request. */
+export const dynamic = 'force-dynamic';
+
+export default async function PrivacyPolicyPage() {
+  const ownNumberOpen = await ownNumberOpenToEveryone();
   return (
     <>
       <section className="relative overflow-hidden bg-gradient-to-br from-brand-900 via-brand to-brand-700 py-20 lg:py-24">
@@ -63,6 +69,7 @@ export default function PrivacyPolicyPage() {
                 <li>Payment credentials (processed by third-party payment gateways; we do not store card numbers)</li>
                 <li>Business logo and branding assets you upload</li>
                 <li>Subscription plan and billing history</li>
+                {ownNumberOpen && <li>{OWN_NUMBER_LEGAL.G1}</li>}
               </ul>
 
               <h3 className="mt-6 text-lg font-medium text-gray-900">1.2 End Customers</h3>
@@ -242,6 +249,7 @@ export default function PrivacyPolicyPage() {
                 <li><strong>WhatsApp conversation logs:</strong> Retained for 2 years from the date of the last message, then automatically purged.</li>
                 <li><strong>Analytics data:</strong> Aggregated and anonymized; retained indefinitely in aggregate form.</li>
                 <li><strong>Error logs:</strong> Retained for 90 days.</li>
+                {ownNumberOpen && <li>{OWN_NUMBER_LEGAL.G4}</li>}
               </ul>
               <p className="mt-3 leading-relaxed">
                 Business owners may request earlier deletion of their data and their customers&rsquo; data by contacting us (see Section 10 below).

@@ -41,6 +41,22 @@ export function ownNumberHelp(open: boolean): OwnNumberHelp[] {
   ];
 }
 
+/**
+ * Legal rows, open state only (S4 part D, interpretation I10). Owner approved G1, G4, G5 and G6 exactly as
+ * written (OQ1, 2026-12-07). G2 and the lawyer rows (e) are not here.
+ */
+export const OWN_NUMBER_LEGAL = {
+  /** Privacy 1.1, what we collect from businesses. */
+  G1: 'If you connect your own WhatsApp number: the number and display name, your Meta account and number references, the access key Meta gives us (stored encrypted), and the email you confirm for number notices.',
+  /** Privacy 5, how long we keep data. */
+  G4: 'After you stop using a number, we keep access for up to 30 days so receipts already started can be sent, and keep a record of the number so no one else can connect it for 30 days. We may keep connection and security records longer.',
+  /** Data deletion, what happens to your data. */
+  G5: "If your shop has its own WhatsApp number, deleting your account counts as leaving that number. It stays on your Meta account. Another shop can't use it on Waaiio for 30 days.",
+  /** Terms 5, payment terms: heading, then the text. */
+  G6_HEADING: 'Your own WhatsApp number',
+  G6: 'You connect it with your own Meta account and payment method. Meta bills you for WhatsApp messages. Waaiio charges no WhatsApp message fee for messages sent on it. Plan, transaction, SMS and other Waaiio charges still apply.',
+} as const;
+
 /** Staff sending to a customer: why the send was refused (Q7, interpretation I3). */
 export const NOT_MESSAGED_YET_CODE = 'customer_not_on_new_number';
 export const NOT_MESSAGED_YET = "This customer hasn't messaged your new number yet.";

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
+import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
+import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
@@ -21,7 +23,11 @@ export const metadata: Metadata = {
   },
 };
 
-export default function DataDeletionPage() {
+/** The own-number rows show only while it is open to everyone, read fresh on every request. */
+export const dynamic = 'force-dynamic';
+
+export default async function DataDeletionPage() {
+  const ownNumberOpen = await ownNumberOpenToEveryone();
   return (
     <>
       {/* ── Hero ──────────────────────────────────────────────── */}
@@ -146,6 +152,7 @@ export default function DataDeletionPage() {
                   <strong>Bot sessions</strong> &mdash; active WhatsApp bot
                   sessions are deactivated.
                 </li>
+                {ownNumberOpen && <li>{OWN_NUMBER_LEGAL.G5}</li>}
               </ul>
             </section>
 
