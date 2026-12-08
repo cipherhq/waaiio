@@ -2966,8 +2966,8 @@ export const orderingFlow: FlowDefinition = {
             } else {
               // Map semantic refusal reason per R27
               const reason = staleResult?.reason as string || '';
-              if (reason === 'instant_not_expired' || reason === 'bank_transfer_not_expired') {
-                // Valid non-expired reservation — reuse order
+              if (reason === 'instant_not_expired' || reason === 'bank_transfer_not_expired' || reason === 'own_number_hold') {
+                // Valid non-expired reservation, or a transfer held by the own-number 7-day hold (M595) — reuse order
                 order = { id: existingOrder.id, reference_code: existingOrder.reference_code };
               } else if (reason === 'prepayment_not_stale') {
                 // Legacy prepayment — preserve/reuse

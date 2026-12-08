@@ -101,15 +101,18 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        // Mark transfer as expired
-        const { error: updateErr } = await service
-          .from('pending_transfers')
-          .update({ status: 'expired' })
-          .eq('id', transfer.id)
-          .eq('status', 'pending'); // Guard against race conditions
+        // Mark transfer as expired, in one locked step that re-checks it is still pending and not held
+        // by the own-number 7-day hold (M595, contract #736 §5.4).
+        const { data: expireResult, error: updateErr } = await service.rpc('svc_own_number_expire_transfer', {
+          p_transfer_id: transfer.id,
+        });
 
         if (updateErr) {
           logger.error(`[EXPIRE_TRANSFERS] Failed to expire transfer ${transfer.id}:`, updateErr.message);
+          continue;
+        }
+        if (!expireResult?.expired) {
+          logger.info(`[EXPIRE_TRANSFERS] Transfer ${transfer.id} not expired (reason: ${expireResult?.reason})`);
           continue;
         }
 

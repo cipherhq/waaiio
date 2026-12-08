@@ -33,7 +33,11 @@ let paidBookings: string[] = [];
 
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
-    rpc: vi.fn(),
+    // M595: a non-order transfer is expired in one locked step that also checks the own-number hold.
+    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      calls.push({ table: `rpc:${fn}`, op: 'rpc', row: args, filters: [] });
+      return fn === 'svc_own_number_expire_transfer' ? { data: { expired: true }, error: null } : { data: null, error: null };
+    }),
     from: (table: string) => {
       const call: Call = { table, op: 'select', filters: [] };
       calls.push(call);
@@ -64,6 +68,7 @@ const base = {
 };
 
 const updatesTo = (table: string) => calls.filter(c => c.table === table && c.op === 'update');
+const expiresOf = () => calls.filter(c => c.table === 'rpc:svc_own_number_expire_transfer').map(c => c.row);
 
 beforeEach(() => {
   vi.resetModules();
@@ -90,7 +95,7 @@ describe('expire-transfers cron', () => {
     const body = await runCron();
 
     expect(body.expired).toBe(1);
-    expect(updatesTo('pending_transfers')[0].row).toEqual({ status: 'expired' });
+    expect(expiresOf()).toEqual([{ p_transfer_id: 'xf-1' }]);
     expect(updatesTo('bookings')[0].row).toEqual({ status: 'cancelled' });
     expect(mockSendOrEmail).toHaveBeenCalledTimes(1);
   });
@@ -127,6 +132,7 @@ describe('expire-transfers cron', () => {
     expect(updatesTo('pending_transfers')).toHaveLength(1);
     expect(updatesTo('pending_transfers')[0].row).toEqual({ status: 'cancelled' });
     expect(updatesTo('pending_transfers')[0].filters).toEqual(expect.arrayContaining([['eq', 'status', 'pending']]));
+    expect(expiresOf()).toEqual([]);
     expect(updatesTo('bookings')).toHaveLength(0);
     expect(mockSendOrEmail).not.toHaveBeenCalled();
   });
@@ -138,6 +144,7 @@ describe('expire-transfers cron', () => {
     expect(body.expired).toBe(0);
     expect(updatesTo('pending_transfers')).toHaveLength(1);
     expect(updatesTo('pending_transfers')[0].row).toEqual({ proof_protected: true });
+    expect(expiresOf()).toEqual([]);
     expect(updatesTo('bookings')).toHaveLength(0);
     expect(mockSendOrEmail).not.toHaveBeenCalled();
   });
@@ -149,6 +156,7 @@ describe('expire-transfers cron', () => {
 
     expect(body.expired).toBe(0);
     expect(updatesTo('pending_transfers').map(u => u.row)).toEqual([{ proof_protected: true }]);
+    expect(expiresOf()).toEqual([]);
     expect(mockSendOrEmail).not.toHaveBeenCalled();
   });
 
@@ -158,6 +166,7 @@ describe('expire-transfers cron', () => {
 
     expect(body.expired).toBe(0);
     expect(updatesTo('pending_transfers')).toHaveLength(0);
+    expect(expiresOf()).toEqual([]);
     expect(mockSendOrEmail).not.toHaveBeenCalled();
   });
 });

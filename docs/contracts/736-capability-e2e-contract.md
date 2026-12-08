@@ -318,6 +318,8 @@ Source: `lib/bot/flows/shared/bank-transfer.ts`, `app/api/dashboard/pending-tran
 
 **Own number left (S6a, r5 §6.1):** when the shop has left its own WhatsApp number, the order transfer expiry and reject notices may still go out on that number inside its 30-day receipt window (CH-003). Deadlines, timers, approval and refund rules above are unchanged.
 
+**Own-number exception (S6b, r5 6.7, Owner Card A 2026-12-08, M595):** an unconfirmed transfer created before its shop's own-number connect or retirement is not ended by any timer until 7 days after that event; staff may confirm or reject throughout; the 24-hour proof deadline and proof protection are unchanged. The date never moves. The Pending Transfers page shows each held transfer's exact end date and time in the shop's time zone, with the approved label and note.
+
 **Historical test inventory**: `lib/bot/flows/shared/__tests__/bank-transfer.test.ts` (11 tests reported at the audit revision); not fresh exact-head execution evidence.
 
 ### 5.5 Saved Card Support
