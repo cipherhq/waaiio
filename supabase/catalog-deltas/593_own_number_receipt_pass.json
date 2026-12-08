@@ -1,0 +1,80 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_channel_id uuid, p_business_id uuid",
+    "body_sha256": "e02b595abc35787b673c108219e641f0b61086f4867f2ae8df67c7c5031fe6e8",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "b56563803f580f9919e86b8281ce08d88e47523c30dc9327ca1c0186c4b41abf",
+   "identity": "function:private.own_number_pass(p_channel_id uuid, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_channel_id uuid, p_business_id uuid",
+    "body_sha256": "5fd79f45dbefb79de73dd2ec0a51926ac78cc05810473d7b511b158e68fbc618",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "ab9289a8832968a2dd02d1ae4f64e52e27b6a7472ccea3ec93ce27fa742f00d4",
+   "identity": "function:public.svc_own_number_pass(p_channel_id uuid, p_business_id uuid)",
+   "operation": "add"
+  }
+ ],
+ "migration": "593_own_number_receipt_pass.sql",
+ "migration_sha256": "c67a23d150c4a493b32dfbe93b6890e3c413098fc885895a54ee82896c46396f",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
