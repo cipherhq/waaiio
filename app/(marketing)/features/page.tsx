@@ -5,9 +5,10 @@ import AnimatedSection from '@/components/marketing/AnimatedSection';
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: 'Features — Waaiio',
+  alternates: { canonical: '/features' },
+  title: { absolute: 'Features | Waaiio' },
   description:
-    'Explore all 24 capabilities of Waaiio — WhatsApp automation, booking, payments, ordering, ticketing, loyalty, broadcasts, analytics, and more.',
+    'Explore everything Waaiio can do — WhatsApp automation, booking, payments, ordering, ticketing, loyalty, broadcasts, analytics, and more.',
 };
 
 const CHECK = (

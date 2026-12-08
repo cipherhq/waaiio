@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 
 export const metadata: Metadata = {
-  title: 'Acceptable Use Policy — Waaiio',
+  alternates: { canonical: '/acceptable-use' },
+  title: { absolute: 'Acceptable Use Policy | Waaiio' },
   description:
     'Rules governing acceptable use of the Waaiio WhatsApp automation platform, including prohibited activities and content restrictions.',
 };

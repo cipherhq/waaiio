@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 
 export const metadata: Metadata = {
-  title: 'DMCA / IP Takedown Policy — Waaiio',
+  alternates: { canonical: '/dmca' },
+  title: { absolute: 'DMCA / IP Takedown Policy | Waaiio' },
   description:
     'How to file a DMCA takedown notice or counter-notification with Waaiio. Designated agent, repeat infringer policy, and good faith requirements.',
 };

@@ -4,7 +4,8 @@ import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { OWN_NUMBER_LEGAL } from '@/lib/own-number-words';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy — Waaiio',
+  alternates: { canonical: '/privacy' },
+  title: { absolute: 'Privacy Policy | Waaiio' },
   description:
     'How Waaiio collects, uses, stores, and protects personal information. Covers CCPA, GDPR, UK GDPR, NDPR, PIPEDA, and Ghana DPA compliance.',
 };

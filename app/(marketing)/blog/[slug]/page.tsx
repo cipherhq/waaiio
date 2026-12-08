@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
   return {
-    title: `${post.title} — Waaiio Blog`,
+    title: { absolute: `${post.title} | Waaiio` },
     description: post.excerpt,
     alternates: { canonical: `${baseUrl}/blog/${slug}` },
     openGraph: {

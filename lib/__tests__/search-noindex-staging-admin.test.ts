@@ -127,7 +127,9 @@ describe('root layout robots meta tag', () => {
     useEnvironment(PRODUCTION_PROJECT_ID, PRODUCTION_SUPABASE_URL);
     const metadata = await loadMetadata();
     expect(metadata).not.toHaveProperty('robots');
-    expect(metadata.alternates?.canonical).toBeDefined();
+    // The rest of the metadata is still there. (No site-wide canonical any more: each page
+    // sets its own; see seo-metadata.test.ts.)
+    expect(metadata.metadataBase).toBeDefined();
   });
 });
 

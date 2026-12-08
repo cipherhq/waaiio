@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'Do Not Sell My Personal Information',
+  alternates: { canonical: '/do-not-sell' },
+  title: { absolute: 'Do Not Sell My Personal Information | Waaiio' },
   description: 'Learn about your rights under CCPA and how Waaiio handles your personal information.',
 };
 

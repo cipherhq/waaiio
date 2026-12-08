@@ -33,7 +33,7 @@ Waaiio is a no-code platform that automates bookings, payments, orders, donation
 15. **Real Estate & Property** — Real Estate Agent, Property Manager, Mortgage Broker
 16. **Government & Public** — Government Office, Utility Company, Parking Authority
 
-## 30 Capabilities
+## Capabilities
 
 ### Booking & Scheduling
 - **Appointments** — 1:1 bookings with date, time, and staff selection (salon, clinic, tutor)

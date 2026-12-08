@@ -11,7 +11,8 @@ const bring = (open: boolean) => (open ? 'Bring your own WhatsApp number and you
 export async function generateMetadata(): Promise<Metadata> {
   const open = await ownNumberOpenToEveryone();
   return {
-    title: 'White Label — Waaiio',
+    alternates: { canonical: '/white-label' },
+    title: { absolute: 'White Label | Waaiio' },
     description:
       `White-label WhatsApp automation for your brand. ${bring(open)} we power the automation, under your brand.`,
     openGraph: {

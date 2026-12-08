@@ -2,7 +2,8 @@ import type { Metadata } from 'next';
 import AnimatedSection from '@/components/marketing/AnimatedSection';
 
 export const metadata: Metadata = {
-  title: 'Cookie Policy — Waaiio',
+  alternates: { canonical: '/cookies' },
+  title: { absolute: 'Cookie Policy | Waaiio' },
   description:
     'How Waaiio uses cookies and similar technologies on our website and dashboard.',
 };
