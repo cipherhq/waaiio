@@ -11,6 +11,7 @@ type Result = { data: Array<{ slug: string; updated_at: string | null }> | null;
 
 const calls: Record<string, Call[]> = {};
 const results: Record<string, Result> = {};
+let throwOnFrom: Error | null = null;
 
 function chain(table: string) {
   calls[table] = [];
@@ -26,7 +27,12 @@ function chain(table: string) {
 }
 
 vi.mock('@/lib/supabase/service', () => ({
-  createServiceClient: () => ({ from: (table: string) => chain(table) }),
+  createServiceClient: () => ({
+    from: (table: string) => {
+      if (throwOnFrom) throw throwOnFrom;
+      return chain(table);
+    },
+  }),
 }));
 
 const loadSitemap = async () => (await import('@/app/sitemap')).default();
@@ -35,6 +41,7 @@ describe('sitemap shop booking pages', () => {
   beforeEach(() => {
     results.events = { data: [], error: null };
     results.businesses = { data: [], error: null };
+    throwOnFrom = null;
   });
 
   it('lists each active shop returned by the query as /b/<slug>', async () => {
@@ -69,5 +76,22 @@ describe('sitemap shop booking pages', () => {
     expect(entries.some((e) => e.url.includes('/b/'))).toBe(false);
     expect(log).toHaveBeenCalledWith('[sitemap] businesses query failed:', 'column businesses.x does not exist');
     log.mockRestore();
+  });
+
+  it('logs a thrown error and still returns the static pages', async () => {
+    const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+    throwOnFrom = new Error('connection refused');
+    const entries = await loadSitemap();
+    expect(entries.some((e) => e.url.endsWith('/pricing'))).toBe(true);
+    expect(log).toHaveBeenCalledWith('[sitemap] dynamic pages failed:', throwOnFrom);
+    log.mockRestore();
+  });
+
+  it('URL-encodes shop and event slugs', async () => {
+    results.businesses = { data: [{ slug: 'café & co', updated_at: null }], error: null };
+    results.events = { data: [{ slug: 'night/out?x=1', updated_at: null }], error: null };
+    const urls = (await loadSitemap()).map((e) => e.url);
+    expect(urls.some((u) => u.endsWith('/b/caf%C3%A9%20%26%20co'))).toBe(true);
+    expect(urls.some((u) => u.endsWith('/e/night%2Fout%3Fx%3D1'))).toBe(true);
   });
 });

@@ -5,33 +5,54 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import type { Metadata } from 'next';
+import { existsSync, readdirSync, statSync } from 'fs';
+import { join } from 'path';
 
 vi.mock('@/lib/channels/own-number-open', () => ({ ownNumberOpenToEveryone: async () => false }));
 // next/font only works inside the Next compiler.
 vi.mock('next/font/google', () => ({ Inter: () => ({ variable: '', className: '' }) }));
 
-const canonicalOf = (m: Metadata) => (m.alternates?.canonical ?? null) as string | null;
-
 type Loader = () => Promise<{ metadata: Metadata }>;
-const STATIC_PAGES: Array<[string, Loader]> = [
-  ['/about', () => import('@/app/(marketing)/about/page')],
-  ['/acceptable-use', () => import('@/app/(marketing)/acceptable-use/page')],
-  ['/aml-kyc', () => import('@/app/(marketing)/aml-kyc/page')],
-  ['/contact', () => import('@/app/(marketing)/contact/page')],
-  ['/cookies', () => import('@/app/(marketing)/cookies/page')],
-  ['/dmca', () => import('@/app/(marketing)/dmca/page')],
-  ['/do-not-sell', () => import('@/app/(marketing)/do-not-sell/page')],
-  ['/dpa', () => import('@/app/(marketing)/dpa/page')],
-  ['/features', () => import('@/app/(marketing)/features/page')],
-  ['/launch', () => import('@/app/(marketing)/launch/page')],
-  ['/privacy', () => import('@/app/(marketing)/privacy/page')],
-  ['/refund-policy', () => import('@/app/(marketing)/refund-policy/page')],
-  ['/terms', () => import('@/app/(marketing)/terms/page')],
-  ['/help', () => import('@/app/(marketing)/help/layout')],
-  ['/pricing', () => import('@/app/(marketing)/pricing/layout')],
-  ['/directory', () => import('@/app/(marketing)/directory/layout')],
-  ['/blog', () => import('@/app/(marketing)/blog/page')],
-];
+
+const MARKETING = join(process.cwd(), 'app', '(marketing)');
+const BASE = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
+
+/** Strips the site origin so absolute and relative canonicals compare as paths ("" → "/"). */
+const pathOf = (url: string | null | undefined) =>
+  url == null ? null : url.replace(/^https?:\/\/(www\.)?waaiio\.com/, '').replace(BASE, '') || '/';
+
+/** Every static marketing route (no [param] segments), found from the page files on disk. */
+function marketingRoutes(dir = MARKETING, route = ''): Array<{ route: string; dir: string }> {
+  const out: Array<{ route: string; dir: string }> = [];
+  if (existsSync(join(dir, 'page.tsx'))) out.push({ route: route || '/', dir });
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory() && !entry.startsWith('[') && !entry.startsWith('_') && entry !== '__tests__') {
+      out.push(...marketingRoutes(full, `${route}/${entry}`));
+    }
+  }
+  return out;
+}
+
+type Mod = { metadata?: Metadata; generateMetadata?: () => Promise<Metadata> };
+const metaOf = async (mod: Mod | null) =>
+  mod?.metadata ?? (mod?.generateMetadata ? await mod.generateMetadata() : undefined);
+
+/** Next merges metadata per field: the page's own field wins, else its folder's layout, else the marketing layout. */
+async function effectiveMetadata(dir: string) {
+  const page = await metaOf((await import(join(dir, 'page.tsx'))) as Mod);
+  const layoutFile = join(dir, 'layout.tsx');
+  const layout = dir !== MARKETING && existsSync(layoutFile) ? await metaOf((await import(layoutFile)) as Mod) : undefined;
+  const marketing = await metaOf((await import(join(MARKETING, 'layout.tsx'))) as Mod);
+  const robots = page?.robots ?? layout?.robots;
+  return {
+    canonical: (page?.alternates?.canonical ?? layout?.alternates?.canonical ?? null) as string | null,
+    ogUrl: ((page?.openGraph ?? layout?.openGraph ?? marketing?.openGraph) as { url?: string } | undefined)?.url,
+    noindex: typeof robots === 'object' && robots !== null && (robots as { index?: boolean }).index === false,
+  };
+}
+
+const ROUTES = marketingRoutes();
 
 describe('SEO canonical URLs', () => {
   it('root layout sets no site-wide canonical', async () => {
@@ -39,14 +60,31 @@ describe('SEO canonical URLs', () => {
     expect(metadata.alternates?.canonical).toBeUndefined();
   });
 
-  it.each(STATIC_PAGES)('%s names itself as canonical', async (path, load) => {
-    const { metadata } = await load();
-    expect(canonicalOf(metadata)).toBe(path);
+  it('finds the marketing pages on disk', () => {
+    expect(ROUTES.map((r) => r.route)).toEqual(expect.arrayContaining(['/', '/features', '/help', '/pricing', '/data-deletion']));
   });
 
-  it('/white-label names itself as canonical', async () => {
-    const { generateMetadata } = await import('@/app/(marketing)/white-label/page');
-    expect(canonicalOf(await generateMetadata())).toBe('/white-label');
+  // A new marketing page without its own canonical fails here (noindex pages may leave it out).
+  it.each(ROUTES)('$route names itself as canonical', async ({ route, dir }) => {
+    const { canonical, noindex } = await effectiveMetadata(dir);
+    if (noindex && canonical === null) return;
+    expect(pathOf(canonical)).toBe(route);
+  });
+
+  // Share cards: a page's og:url, when set, is its own canonical, never the home page.
+  it.each(ROUTES)('$route share card links to the page itself', async ({ route, dir }) => {
+    const { ogUrl } = await effectiveMetadata(dir);
+    if (ogUrl !== undefined) expect(pathOf(ogUrl)).toBe(route);
+  });
+
+  it('every blog post names itself as canonical and share-card url', async () => {
+    const { generateMetadata } = await import('@/app/(marketing)/blog/[slug]/page');
+    const { BLOG_POSTS } = await import('@/app/(marketing)/blog/posts');
+    for (const post of BLOG_POSTS) {
+      const m = await generateMetadata({ params: Promise.resolve({ slug: post.slug }) });
+      expect(pathOf(m.alternates?.canonical as string)).toBe(`/blog/${post.slug}`);
+      expect(pathOf((m.openGraph as { url?: string }).url)).toBe(`/blog/${post.slug}`);
+    }
   });
 });
 
