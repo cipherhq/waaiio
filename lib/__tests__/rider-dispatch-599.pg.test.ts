@@ -53,7 +53,7 @@ const CH2 = randomUUID();
 
 async function shop(o: { tier?: string; payoutMode?: string; prep?: number | null; lead?: number; mode?: string; dispatch?: boolean } = {}) {
   const owner = randomUUID(), id = randomUUID();
-  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@m599.test`]);
+  await q('INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())', [owner, `${owner}@m599.test`]);
   await q(`INSERT INTO public.profiles (id, first_name, last_name, email) VALUES ($1, 'M599', 'Test', $2) ON CONFLICT (id) DO NOTHING`,
     [owner, `${owner}@m599.test`]);
   await q(`INSERT INTO public.businesses (id, name, slug, owner_id, country_code, address, city, neighborhood, phone, status, wa_method,
@@ -139,6 +139,8 @@ const moneyCounts = async (shopId: string) => (await q(`SELECT
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 30 });
   await q('SELECT 1');
+  // Supabase's auth.users has email_confirmed_at; the CI stub does not (hand-over needs a verified email, S28).
+  await q('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
 });
 afterAll(async () => { await pool?.end(); });
 
@@ -167,8 +169,12 @@ describe('catalog and access (S10, S2, S11)', () => {
     const grants = await q(`SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants
       WHERE table_schema = 'public' AND table_name = ANY($1) AND grantee IN ('anon', 'authenticated', 'PUBLIC') ORDER BY 1, 2, 3`, [tables]);
     expect(grants.map((g) => `${g.table_name}:${g.grantee}:${g.privilege_type}`)).toEqual([
-      'delivery_job_events:authenticated:SELECT', 'delivery_jobs:authenticated:SELECT', 'delivery_offers:authenticated:SELECT',
+      'delivery_job_events:authenticated:SELECT', 'delivery_jobs:authenticated:SELECT',
       'delivery_settings:authenticated:SELECT', 'rider_shifts:authenticated:SELECT']);
+    // Offers: owners read every column but the tap token (A P3-3).
+    const col = async (c: string) => (await q(`SELECT has_column_privilege('authenticated', 'public.delivery_offers', $1, 'SELECT') AS v`, [c]))[0].v;
+    expect(await col('status')).toBe(true);
+    expect(await col('offer_token')).toBe(false);
     const sr = await q(`SELECT table_name, privilege_type FROM information_schema.role_table_grants
       WHERE table_schema = 'public' AND grantee = 'service_role' AND table_name IN ('rider_consents', 'delivery_job_events') ORDER BY 1, 2`);
     expect(sr.map((g) => `${g.table_name}:${g.privilege_type}`)).toEqual([
@@ -221,11 +227,40 @@ describe('catalog and access (S10, S2, S11)', () => {
     };
     expect(await readAs(a.owner)).toEqual({ jobs: 1, secretsDenied: true });
     expect(await readAs(b.owner)).toEqual({ jobs: 0, secretsDenied: true });
+    // The browser guard itself (A P2-1, P2-2): the shop owner's real JWT claim, and the table grants Supabase gives
+    // `authenticated` in production (the CI catalog has none on business_staff), so only the guard can refuse.
+    const [a2] = await q(`INSERT INTO public.businesses (id, name, slug, owner_id, country_code, address, city, neighborhood, phone, status,
+        wa_method, subscription_tier) VALUES (gen_random_uuid(), 'm599 second', 'm599-2-' || gen_random_uuid(), $1, 'NG', '1 Test', 'T', 'T',
+        '+1', 'active', 'transfer', 'growth') RETURNING id`, [a.owner]);
+    const gone = await addRider(a, 'Gone');
+    await svc('svc_rider_link_set', [a.id, a.owner, gone.staffId, 'remove', `ph-${gone.phone}`]);
     const c = await pool.connect();
     try {
-      await c.query('BEGIN'); await c.query('SET LOCAL ROLE authenticated');
-      await expect(c.query(`UPDATE public.business_staff SET rider_status = 'active' WHERE id = $1`, [r.staffId])).rejects.toMatchObject({ code: '42501' });
+      await c.query('BEGIN');
+      await c.query('GRANT SELECT, UPDATE, DELETE ON public.business_staff TO authenticated');
+      await c.query('GRANT SELECT ON public.businesses TO authenticated');
+      await c.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: a.owner, role: 'authenticated' })]);
+      await c.query('SET LOCAL ROLE authenticated');
+      const attempt = async (sql: string, args: unknown[]) => {
+        await c.query('SAVEPOINT g');
+        try { const res = await c.query(sql, args); await c.query('RELEASE SAVEPOINT g'); return `rows:${res.rowCount}`; }
+        catch (e) { await c.query('ROLLBACK TO SAVEPOINT g'); return (e as Error).message; }
+      };
+      expect(await attempt(`UPDATE public.business_staff SET rider_status = 'paused' WHERE id = $1`, [r.staffId])).toMatch(/set by Waaiio only/);
+      expect(await attempt(`UPDATE public.business_staff SET phone = '+2348000000009' WHERE id = $1`, [r.staffId])).toMatch(/number cannot change/);
+      expect(await attempt(`UPDATE public.business_staff SET business_id = $2 WHERE id = $1`, [r.staffId, a2.id])).toMatch(/cannot move to another shop/);
+      expect(await attempt(`DELETE FROM public.business_staff WHERE id = $1`, [r.staffId])).toMatch(/removed through Waaiio/);
+      expect(await attempt(`UPDATE public.business_staff SET is_active = true WHERE id = $1`, [gone.staffId])).toMatch(/Invite the rider again/);
+      // The owner really reaches the row (so the refusals above are the guard's): a plain field still saves.
+      expect(await attempt(`UPDATE public.business_staff SET name = 'Ade B' WHERE id = $1`, [r.staffId])).toBe('rows:1');
+      // Staff page toggle (S3): switching the rider off moves their live job to the shop.
+      expect(await attempt(`UPDATE public.business_staff SET is_active = false WHERE id = $1`, [r.staffId])).toBe('rows:1');
+      await c.query('RESET ROLE');
+      expect((await c.query('SELECT status, needs_attention FROM public.delivery_jobs WHERE id = $1', [jobId])).rows[0])
+        .toEqual({ status: 'manual', needs_attention: 'rider_paused' });
     } finally { await c.query('ROLLBACK'); c.release(); }
+    // Not even the server moves a rider link to another shop.
+    await expect(asService(`UPDATE public.business_staff SET business_id = $2 WHERE id = $1`, [r.staffId, a2.id])).rejects.toMatchObject({ code: '42501' });
     // Even the server cannot move a rider link to another number.
     await expect(asService(`UPDATE public.business_staff SET rider_phone = '2348000000001' WHERE id = $1`, [r.staffId])).rejects.toMatchObject({ code: '42501' });
   });
@@ -321,7 +356,7 @@ describe('the delivery, end to end', () => {
     expect(await svc('svc_dispatch_hand_over', [jobId, s.id, s.owner, r1.staffId, v, wrong])).toEqual({ ok: false, reason: 'locked', tries_left: 0 });
     expect((await svc('svc_dispatch_hand_over', [jobId, s.id, s.owner, r1.staffId, v, old])).reason).toBe('locked');
     expect((await job(jobId)).needs_attention).toBe('pickup_locked');
-    expect((await svc('svc_dispatch_shop_action', [jobId, null, s.id, s.owner, 'give_to', r2.staffId, null])).reason).toBe('given');
+    expect((await svc('svc_dispatch_shop_action', [jobId, null, s.id, s.owner, 'give_to', r2.staffId, null, CH])).reason).toBe('given');
     const j = await job(jobId), sec = await secrets(jobId);
     expect(j).toMatchObject({ status: 'accepted', rider_staff_id: r2.staffId, needs_attention: null });
     expect(sec).toMatchObject({ pickup_attempts: 0, pickup_locked_at: null, pickup_assignment: j.version });
@@ -343,7 +378,7 @@ describe('the delivery, end to end', () => {
     expect((await svc('svc_dispatch_delivery_code', [r.phone, CH, null, bad])).reply).toBe('code_locked');
     expect(await job(jobId)).toMatchObject({ status: 'picked_up', needs_attention: 'code_locked' });
     expect((await act(token, r.phone, 'delivered', ctx)).reply).toBe('code_locked');
-    expect((await svc('svc_dispatch_shop_action', [jobId, null, s.id, s.owner, 'new_code', null, null])).reason).toBe('new_code');
+    expect((await svc('svc_dispatch_shop_action', [jobId, null, s.id, s.owner, 'new_code', null, null, null])).reason).toBe('new_code');
     const fresh = (await secrets(jobId)).delivery_code;
     expect((await act(token, r.phone, 'delivered', ctx)).reply).toBe('code_prompt');
     expect((await svc('svc_dispatch_delivery_code', [r.phone, CH, null, fresh])).reply).toBe('delivered');
@@ -374,7 +409,7 @@ describe('who gets a job, and when (S5, S7, F25, F77–F81, F88)', () => {
     expect(Math.round((ready - release) / 60000)).toBe(10);
     expect(await reconcile(free)).toBe('agree'); // idempotent
     // Shop marks it ready: released at once.
-    expect(await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'ready', null, null])).toMatchObject({ ok: true, reason: 'no_rider' });
+    expect(await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'ready', null, null, null])).toMatchObject({ ok: true, reason: 'no_rider' });
     expect((await q('SELECT status::text AS s FROM public.orders WHERE id = $1', [free]))[0].s).toBe('ready');
     // No prep time set: wait for Ready.
     const s2 = await shop({ prep: null });
@@ -404,10 +439,10 @@ describe('who gets a job, and when (S5, S7, F25, F77–F81, F88)', () => {
     expect((await outbox(j.id)).map((x) => x.kind)).toContain('shop_no_rider');
     expect(await reconcile(o)).toBe('had_job'); // never restarts by itself
     const r = await addRider(s); await onDuty(r, [s.id]);
-    const re = await svc('svc_dispatch_shop_action', [null, o, s.id, s.owner, 'resend', null, null]);
+    const re = await svc('svc_dispatch_shop_action', [null, o, s.id, s.owner, 'resend', null, null, null]);
     expect(re).toMatchObject({ ok: true, reason: 'released' });
     expect(await job(j.id)).toMatchObject({ status: 'cancelled', close_reason: 'replaced' });
-    expect((await svc('svc_dispatch_shop_action', [re.job_id, null, s.id, s.owner, 'stop', null, null])).reason).toBe('stopped');
+    expect((await svc('svc_dispatch_shop_action', [re.job_id, null, s.id, s.owner, 'stop', null, null, null])).reason).toBe('stopped');
     expect((await offers(re.job_id)).map((f) => f.status)).toEqual(['withdrawn']);
     expect(await reconcile(o)).toBe('had_job');
   });
@@ -467,9 +502,9 @@ describe('who gets a job, and when (S5, S7, F25, F77–F81, F88)', () => {
     const o = await order(s, { status: 'confirmed' });
     expect(await reconcile(o)).toBe('scheduled');
     const j = await jobOf(o);
-    expect((await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'extend', null, 15])).reason).toBe('invalid_minutes');
-    for (const m of [10, 20]) expect((await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'extend', null, m])).running_late).toBe(false);
-    expect((await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'extend', null, 30])).running_late).toBe(true);
+    expect((await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'extend', null, 15, null])).reason).toBe('invalid_minutes');
+    for (const m of [10, 20]) expect((await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'extend', null, m, null])).running_late).toBe(false);
+    expect((await svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'extend', null, 30, null])).running_late).toBe(true);
     const after = await job(j.id);
     expect(after).toMatchObject({ extensions: 3, extended_minutes: 60, delay_notices: 3 });
     expect(Math.round((new Date(after.ready_at).getTime() - new Date(j.ready_at).getTime()) / 60000)).toBe(60);
@@ -604,7 +639,7 @@ describe('first accept wins (S6, Q7 = A)', () => {
     await reconcile(o);
     const j = await jobOf(o);
     const m = (await sendOffers(j.id)).get(r1.phone)!;
-    await Promise.all([act(m.token, r1.phone, 'accept', m.ctx), svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'give_to', r2.staffId, null])]);
+    await Promise.all([act(m.token, r1.phone, 'accept', m.ctx), svc('svc_dispatch_shop_action', [j.id, null, s.id, s.owner, 'give_to', r2.staffId, null, CH])]);
     const after = await job(j.id);
     expect(after.status).toBe('accepted');
     const fs = await offers(j.id);
@@ -614,9 +649,9 @@ describe('first accept wins (S6, Q7 = A)', () => {
 });
 
 describe('who may hand over (S27, S28, Q37 = B)', () => {
-  async function member(s: { id: string }, status = 'active', email?: string) {
+  async function member(s: { id: string }, status = 'active', email?: string, verified = true) {
     const uid = randomUUID(), mail = `${uid}@m599.test`;
-    await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [uid, mail]);
+    await q('INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, $3)', [uid, mail, verified ? new Date() : null]);
     const [m] = await q(`INSERT INTO public.business_members (business_id, user_id, email, role, status) VALUES ($1, $2, $3, 'staff', $4) RETURNING id`,
       [s.id, uid, email ?? mail, status]);
     return { uid, memberId: m.id as string };
@@ -649,6 +684,10 @@ describe('who may hand over (S27, S28, Q37 = B)', () => {
     const other = await member(s, 'active', 'someone-else@m599.test');
     await svc('svc_handover_grant_set', [s.id, s.owner, other.memberId, true]);
     expect((await asService('SELECT * FROM public.svc_handover_shops($1)', [other.uid]))).toHaveLength(0);
+    // The same email, never verified: no right either (S28 "verified auth email").
+    const unverified = await member(s, 'active', undefined, false);
+    await svc('svc_handover_grant_set', [s.id, s.owner, unverified.memberId, true]);
+    expect((await asService('SELECT * FROM public.svc_handover_shops($1)', [unverified.uid]))).toHaveLength(0);
   });
 });
 
@@ -803,6 +842,368 @@ describe('money: dispatch never writes payment, fee, payout or refund rows (S17)
       expect((await q('SELECT status::text AS s FROM public.orders WHERE id = $1', [orderId]))[0].s).toBe('delivered');
     });
   }
+});
+
+describe('review round 1 (PR #1305): Give to, one-by-one, shop and rider state, codes, invites, proof', () => {
+  const ordStatus = async (id: string) => (await q('SELECT status::text AS s FROM public.orders WHERE id = $1', [id]))[0].s;
+  const tick = (jobId: string) => svc('svc_dispatch_tick_job', [jobId]);
+
+  it('Give to a rider with no offer (off duty, after No rider): every WhatsApp step works, on that channel only', async () => {
+    const s = await shop();
+    const r = await addRider(s, 'Kemi'); // linked, never on duty, never offered
+    const o = await order(s, { status: 'ready' });
+    expect(await reconcile(o)).toBe('release:no_rider');
+    const j0 = await jobOf(o);
+    expect(j0.status).toBe('no_rider');
+    expect(await offers(j0.id)).toHaveLength(0);
+    // No shift and no channel from the server: refused, nothing changes.
+    expect((await svc('svc_dispatch_shop_action', [j0.id, null, s.id, s.owner, 'give_to', r.staffId, null, null])).reason).toBe('no_channel');
+    expect((await job(j0.id)).status).toBe('no_rider');
+    expect((await svc('svc_dispatch_shop_action', [j0.id, null, s.id, s.owner, 'give_to', r.staffId, null, CH])).reason).toBe('given');
+    const f = (await offers(j0.id)).find((x) => x.staff_id === r.staffId)!;
+    expect(f).toMatchObject({ status: 'accepted', channel_id: CH });
+    const ctx = await jobMessage(j0.id, r.phone);
+    expect((await act(f.offer_token, r.phone, 'arrived', ctx, CH2)).reply).toBe('invalid');
+    expect((await act(f.offer_token, r.phone, 'arrived', ctx)).reply).toBe('arrived');
+    expect((await act(f.offer_token, r.phone, 'show_pickup_code', ctx)).reply).toBe('pickup_code_sent');
+    const j1 = await job(j0.id);
+    expect((await svc('svc_dispatch_hand_over', [j0.id, s.id, s.owner, r.staffId, j1.version, (await secrets(j0.id)).pickup_code])).ok).toBe(true);
+    expect((await act(f.offer_token, r.phone, 'delivered', ctx)).reply).toBe('code_prompt');
+    const code = (await secrets(j0.id)).delivery_code;
+    // The customer's code counts only on the job's own channel (B P3-4): elsewhere it goes to the normal bot.
+    expect((await svc('svc_dispatch_delivery_code', [r.phone, CH2, null, code])).reply).toBe('not_awaiting');
+    expect((await secrets(j0.id)).code_attempts).toBe(0);
+    expect((await svc('svc_dispatch_delivery_code', [r.phone, CH, null, code])).reply).toBe('delivered');
+    expect(await ordStatus(o)).toBe('delivered');
+
+    // A rider on duty here: their shift's channel wins over the one the server passes.
+    const r2 = await addRider(s, 'Tunde'); await onDuty(r2, [s.id], CH2);
+    const o2 = await order(s, { status: 'ready' });
+    await reconcile(o2);
+    const j2 = await jobOf(o2);
+    expect((await svc('svc_dispatch_shop_action', [j2.id, null, s.id, s.owner, 'give_to', r2.staffId, null, CH])).reason).toBe('given');
+    expect((await offers(j2.id)).find((x) => x.staff_id === r2.staffId)).toMatchObject({ status: 'accepted', channel_id: CH2 });
+  });
+
+  it('one-by-one: 3 minutes per rider, then the next; No rider only after the last (F25), past the 5 minutes', async () => {
+    const s = await shop({ mode: 'sequential' });
+    const rs = [await addRider(s, 'A'), await addRider(s, 'B'), await addRider(s, 'C')];
+    for (const r of rs) await onDuty(r, [s.id]);
+    const o = await order(s, { status: 'ready' });
+    expect(await reconcile(o)).toBe('release:released');
+    const j = await jobOf(o);
+    const seen = new Set<string>();
+    for (let k = 1; k <= 3; k++) {
+      const open = (await offers(j.id)).filter((f) => f.status === 'offered');
+      expect(open).toHaveLength(1);
+      seen.add(open[0].staff_id);
+      const left = new Date(open[0].expires_at).getTime() - Date.now();
+      expect(left).toBeGreaterThan(170_000); expect(left).toBeLessThanOrEqual(180_000);
+      expect(new Date((await job(j.id)).offers_expire_at).getTime()).toBe(new Date(open[0].expires_at).getTime());
+      const sent = await sendOffers(j.id);
+      // This rider's 3 minutes run out; the job has been open longer than 5 minutes by now.
+      await q(`UPDATE public.delivery_offers SET expires_at = now() - interval '1 second' WHERE id = $1`, [open[0].id]);
+      await q(`UPDATE public.delivery_jobs SET offers_expire_at = now() - interval '1 second', released_at = now() - interval '7 minutes' WHERE id = $1`, [j.id]);
+      const mine = sent.get(open[0].rider_phone)!;
+      // A late tap is too late for that rider; it never ends the job while riders remain.
+      expect((await act(mine.token, open[0].rider_phone, 'accept', mine.ctx)).reply).toBe('too_late');
+      expect((await job(j.id)).status).toBe('offered');
+      expect(await tick(j.id)).toBe(k < 3 ? 'offered' : 'no_rider');
+    }
+    expect(seen.size).toBe(3);
+    expect(await job(j.id)).toMatchObject({ status: 'no_rider', needs_attention: 'no_rider' });
+    expect((await offers(j.id)).map((f) => f.status)).toEqual(['expired', 'expired', 'expired']);
+  });
+
+  it('S11: Accept re-checks the shop; a live job at a suspended or inactive shop goes to the shop', async () => {
+    const s = await shop();
+    const r = await addRider(s); await onDuty(r, [s.id]);
+    const o = await order(s, { status: 'ready' });
+    expect(await reconcile(o)).toBe('release:released');
+    const j = await jobOf(o);
+    const mine = (await sendOffers(j.id)).get(r.phone)!;
+    await q(`UPDATE public.businesses SET messaging_suspended = true WHERE id = $1`, [s.id]);
+    expect((await act(mine.token, r.phone, 'accept', mine.ctx)).reply).toBe('too_late');
+    expect(await job(j.id)).toMatchObject({ status: 'manual', needs_attention: 'shop_unavailable', rider_staff_id: null });
+    expect((await outbox(j.id)).some((x) => x.kind === 'customer_accepted')).toBe(false);
+
+    const s2 = await shop();
+    const r2 = await addRider(s2); await onDuty(r2, [s2.id]);
+    const { jobId } = await acceptedJob(s2, r2);
+    expect(await tick(jobId)).toBe('nothing');
+    await q(`UPDATE public.businesses SET status = 'suspended' WHERE id = $1`, [s2.id]);
+    expect(await tick(jobId)).toBe('closed');
+    expect(await job(jobId)).toMatchObject({ status: 'manual', needs_attention: 'shop_unavailable' });
+    expect((await outbox(jobId)).map((x) => x.kind)).toEqual(expect.arrayContaining(['rider_job_closed', 'shop_needs_you']));
+  });
+
+  it('S3: blocking, suspending or opting out the rider moves their live job; the code steps re-check the rider', async () => {
+    const s = await shop();
+    // Blocked by the shop: the timer moves the accepted job.
+    const r1 = await addRider(s); await onDuty(r1, [s.id]);
+    const a1 = await acceptedJob(s, r1);
+    await q(`INSERT INTO public.blocked_phones (business_id, phone) VALUES ($1, $2)`, [s.id, `+${r1.phone}`]);
+    expect(await tick(a1.jobId)).toBe('closed');
+    expect(await job(a1.jobId)).toMatchObject({ status: 'manual', needs_attention: 'rider_blocked' });
+    // Suspended on Waaiio while waiting for the customer's code: the right code no longer delivers.
+    const r2 = await addRider(s); await onDuty(r2, [s.id]);
+    const a2 = await acceptedJob(s, r2);
+    const v2 = (await job(a2.jobId)).version;
+    await svc('svc_dispatch_hand_over', [a2.jobId, s.id, s.owner, r2.staffId, v2, (await secrets(a2.jobId)).pickup_code]);
+    const ctx2 = await jobMessage(a2.jobId, r2.phone);
+    expect((await act(a2.token, r2.phone, 'delivered', ctx2)).reply).toBe('code_prompt');
+    await q(`INSERT INTO public.customer_suspensions (phone, reason, suspended_by) VALUES ($1, 'm599 test', $2)`, [r2.phone, s.owner]);
+    expect((await svc('svc_dispatch_delivery_code', [r2.phone, CH, null, (await secrets(a2.jobId)).delivery_code])).reply).toBe('invalid');
+    expect(await job(a2.jobId)).toMatchObject({ status: 'manual', needs_attention: 'rider_blocked' });
+    expect(await ordStatus(a2.orderId)).toBe('shipped');
+    // Opted out of this shop's messages: the next tap moves the job; the shop's hand-over is refused too.
+    const r3 = await addRider(s); await onDuty(r3, [s.id]);
+    const a3 = await acceptedJob(s, r3);
+    const ctx3 = await jobMessage(a3.jobId, r3.phone);
+    await q(`INSERT INTO public.messaging_opt_outs (phone, business_id, opt_out_type) VALUES ($1, $2, 'all')`, [r3.phone, s.id]);
+    const v3 = (await job(a3.jobId)).version;
+    expect((await svc('svc_dispatch_hand_over', [a3.jobId, s.id, s.owner, r3.staffId, v3, (await secrets(a3.jobId)).pickup_code])).reason).toBe('job_changed');
+    expect(await job(a3.jobId)).toMatchObject({ status: 'manual', needs_attention: 'rider_blocked' });
+    expect((await act(a3.token, r3.phone, 'arrived', ctx3)).reply).toBe('invalid');
+    expect(await ordStatus(a3.orderId)).toBe('ready');
+  });
+
+  it('S6 cross-shop: R wins A1 holding an offer on B1 while S wins B1 holding an offer on A1, in parallel', async () => {
+    for (let round = 0; round < 5; round++) {
+      const A = await shop(), B = await shop(), C = await shop();
+      const R = await addRider(A, 'R'), S = await addRider(A, 'S');
+      for (const x of [B, C]) { await addRider(x, 'R', R.phone); await addRider(x, 'S', S.phone); }
+      await onDuty(R, [A.id, B.id, C.id]); await onDuty(S, [A.id, B.id, C.id]);
+      const oA = await order(A, { status: 'ready' }), oB = await order(B, { status: 'ready' }), oC = await order(C, { status: 'ready' });
+      for (const o of [oA, oB, oC]) expect(await reconcile(o)).toBe('release:released');
+      const jA = await jobOf(oA), jB = await jobOf(oB), jC = await jobOf(oC);
+      const sA = await sendOffers(jA.id), sB = await sendOffers(jB.id);
+      await sendOffers(jC.id);
+      const rA = sA.get(R.phone)!, sb = sB.get(S.phone)!;
+      const [x, y] = await Promise.all([act(rA.token, R.phone, 'accept', rA.ctx), act(sb.token, S.phone, 'accept', sb.ctx)]);
+      expect([x.reply, y.reply]).toEqual(['accepted', 'accepted']);
+      expect((await job(jA.id)).rider_phone).toBe(R.phone);
+      expect((await job(jB.id)).rider_phone).toBe(S.phone);
+      // The crossed taps lose cleanly ("already taken"), never an error.
+      const rB = sB.get(R.phone)!, sa = sA.get(S.phone)!;
+      const [x2, y2] = await Promise.all([act(rB.token, R.phone, 'accept', rB.ctx), act(sa.token, S.phone, 'accept', sa.ctx)]);
+      expect([x2.reply, y2.reply]).toEqual(['taken', 'taken']);
+      // Both withdrawals of the winners' other offers at once (the outbox rows): no deadlock, both end.
+      const [w1, w2] = await Promise.all([svc('svc_dispatch_withdraw_other_offers', [R.riderId]),
+        svc('svc_dispatch_withdraw_other_offers', [S.riderId])]);
+      expect([w1, w2]).toEqual([1, 1]);
+      expect((await offers(jC.id)).map((f) => f.status)).toEqual(['expired', 'expired']);
+    }
+  });
+
+  it('Hand over racing Wrong person, order cancel, Stop dispatch and a grant revoke: one order of events, never half', async () => {
+    for (const rival of ['wrong_person', 'cancel', 'stop', 'revoke'] as const) {
+      for (let round = 0; round < 3; round++) {
+        const s = await shop();
+        const r = await addRider(s); await onDuty(r, [s.id]);
+        const { jobId, orderId } = await acceptedJob(s, r);
+        const v = (await job(jobId)).version, code = (await secrets(jobId)).pickup_code;
+        let actor = s.owner, memberId: string | null = null;
+        if (rival === 'revoke') {
+          const uid = randomUUID(), mail = `${uid}@m599.test`;
+          await q('INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())', [uid, mail]);
+          memberId = (await q(`INSERT INTO public.business_members (business_id, user_id, email, role, status) VALUES ($1, $2, $3, 'staff', 'active') RETURNING id`,
+            [s.id, uid, mail]))[0].id;
+          await svc('svc_handover_grant_set', [s.id, s.owner, memberId, true]);
+          actor = uid;
+        }
+        const other = rival === 'cancel' ? setStatus(orderId, 'cancelled').then(() => reconcile(orderId))
+          : rival === 'revoke' ? svc('svc_handover_grant_set', [s.id, s.owner, memberId, false])
+          : svc('svc_dispatch_shop_action', [jobId, null, s.id, s.owner, rival, null, null, null]);
+        const [h, o] = await Promise.all([svc('svc_dispatch_hand_over', [jobId, s.id, actor, r.staffId, v, code]), other]);
+        const j = await job(jobId), os = await ordStatus(orderId);
+        if (rival === 'wrong_person') {
+          expect([h.ok, o.ok].filter(Boolean)).toHaveLength(1);
+          if (h.ok) expect([j.status, os, o.reason]).toEqual(['picked_up', 'shipped', 'invalid']);
+          else expect([h.reason, os, j.rider_staff_id]).toEqual(['job_changed', 'ready', null]);
+        } else if (rival === 'cancel') {
+          expect([j.status, os]).toEqual(['cancelled', 'cancelled']);
+          expect(h.ok ? 'handed_over' : h.reason).toMatch(/handed_over|job_changed/);
+        } else if (rival === 'stop') {
+          expect(o).toMatchObject({ ok: true, reason: 'stopped' });
+          expect(j.status).toBe('cancelled');
+          expect(os).toBe(h.ok ? 'shipped' : 'ready');
+        } else {
+          expect(h.ok ? 'ok' : h.reason).toMatch(/ok|not_allowed/);
+          expect([j.status, os]).toEqual(h.ok ? ['picked_up', 'shipped'] : ['accepted', 'ready']);
+          expect((await q('SELECT count(*)::int AS n FROM public.order_handover_grants WHERE member_id = $1 AND revoked_at IS NULL', [memberId]))[0].n).toBe(0);
+        }
+      }
+    }
+  });
+
+  it('customer code: the 15-minute window ends back at picked_up; another job\'s pickup code is a wrong try', async () => {
+    const s = await shop();
+    const r1 = await addRider(s), r2 = await addRider(s);
+    await onDuty(r1, [s.id]); await onDuty(r2, [s.id]);
+    const a = await acceptedJob(s, r1);
+    const b = await acceptedJob(s, r2);
+    let codeA = (await secrets(a.jobId)).pickup_code, codeB = (await secrets(b.jobId)).pickup_code;
+    while (codeA === codeB) {
+      await svc('svc_dispatch_shop_action', [b.jobId, null, s.id, s.owner, 'give_to', r2.staffId, null, CH]);
+      codeB = (await secrets(b.jobId)).pickup_code;
+    }
+    const vB = (await job(b.jobId)).version;
+    expect(await svc('svc_dispatch_hand_over', [b.jobId, s.id, s.owner, r2.staffId, vB, codeA])).toEqual({ ok: false, reason: 'wrong_code', tries_left: 4 });
+    expect(await job(a.jobId)).toMatchObject({ status: 'accepted' });
+    expect((await secrets(a.jobId)).pickup_attempts).toBe(0);
+    expect((await job(b.jobId)).status).toBe('accepted');
+    // Another shop cannot enter this shop's job at all, and this shop's code is a wrong try on its own job.
+    const t = await shop();
+    const r3 = await addRider(t); await onDuty(r3, [t.id]);
+    const c = await acceptedJob(t, r3);
+    expect((await svc('svc_dispatch_hand_over', [a.jobId, t.id, t.owner, r1.staffId, (await job(a.jobId)).version, codeA])).reason).toBe('not_found');
+    const codeC = (await secrets(c.jobId)).pickup_code;
+    if (codeC !== codeA) {
+      expect((await svc('svc_dispatch_hand_over', [c.jobId, t.id, t.owner, r3.staffId, (await job(c.jobId)).version, codeA])).reason).toBe('wrong_code');
+    }
+    expect(await job(a.jobId)).toMatchObject({ status: 'accepted' });
+
+    // The customer's code window: 15 minutes, then back to picked_up; Delivered opens a new window.
+    const va = (await job(a.jobId)).version;
+    expect((await svc('svc_dispatch_hand_over', [a.jobId, s.id, s.owner, r1.staffId, va, codeA])).ok).toBe(true);
+    const ctx = await jobMessage(a.jobId, r1.phone);
+    expect((await act(a.token, r1.phone, 'delivered', ctx)).reply).toBe('code_prompt');
+    const until = new Date((await secrets(a.jobId)).awaiting_code_until).getTime() - Date.now();
+    expect(until).toBeGreaterThan(14 * 60_000); expect(until).toBeLessThanOrEqual(15 * 60_000);
+    await q(`UPDATE public.delivery_job_secrets SET awaiting_code_until = now() - interval '1 second' WHERE job_id = $1`, [a.jobId]);
+    const dc = (await secrets(a.jobId)).delivery_code;
+    expect((await svc('svc_dispatch_delivery_code', [r1.phone, CH, null, dc])).reply).toBe('code_time_up');
+    expect((await job(a.jobId)).status).toBe('picked_up');
+    expect((await act(a.token, r1.phone, 'delivered', ctx)).reply).toBe('code_prompt');
+    await q(`UPDATE public.delivery_job_secrets SET awaiting_code_until = now() - interval '1 second' WHERE job_id = $1`, [a.jobId]);
+    expect(await tick(a.jobId)).toBe('code_time_up');
+    expect((await job(a.jobId)).status).toBe('picked_up');
+    expect((await outbox(a.jobId)).some((x) => x.kind === 'rider_code_time_up')).toBe(true);
+    expect((await secrets(a.jobId)).code_attempts).toBe(0);
+  });
+
+  it('invites: template tap must answer the template sent; 7-day expiry; re-invite once a day, 3 in total; 20 a day', async () => {
+    const s = await shop();
+    const backdate = async (phoneHash: string) => {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query('SET LOCAL session_replication_role = replica'); // test only: age the append-only log
+        await c.query(`UPDATE public.rider_consents SET created_at = created_at - interval '25 hours' WHERE business_id = $1 AND phone_hash = $2`, [s.id, phoneHash]);
+        await c.query('COMMIT');
+      } finally { c.release(); }
+    };
+    const expireInvites = (staffId: string) => q(`UPDATE public.rider_invites SET expires_at = now() - interval '1 second' WHERE staff_id = $1`, [staffId]);
+
+    // Template tap: only an answer to the template Waaiio recorded as sent (B P3-1, F49/S22).
+    const p1 = nextPhone(), h1 = `ph-${p1}`;
+    const l1 = await svc('svc_rider_link_create', [s.id, s.owner, 'Tolu', p1, 'dashboard', hash(), h1]);
+    const tap = (inviteId: string, ctx: string | null, phone = p1, ph = h1) =>
+      svc('svc_rider_invite_respond', [inviteId, null, phone, CH, ctx, null, 'accept', ph]);
+    expect((await tap(l1.invite_id, 'wamid.T1')).reply).toBe('invalid'); // nothing sent yet
+    await svc('svc_rider_invite_sent', [l1.invite_id, 'wamid.T1', false]);
+    expect((await q('SELECT sends, template_message_id, delivery_failed_at FROM public.rider_invites WHERE id = $1', [l1.invite_id]))[0])
+      .toEqual({ sends: 1, template_message_id: 'wamid.T1', delivery_failed_at: null });
+    expect((await tap(l1.invite_id, 'wamid.OTHER')).reply).toBe('invalid');
+    // 7 days: after that, the right tap is too late.
+    await expireInvites(l1.staff_id);
+    expect((await tap(l1.invite_id, 'wamid.T1')).reply).toBe('invite_expired');
+    // Re-invite: once in 24 hours, 3 times in total for this shop and number.
+    const re = () => svc('svc_rider_reinvite', [s.id, s.owner, l1.staff_id, hash(), h1]);
+    const re1 = await re();
+    expect(re1).toMatchObject({ ok: true, reinvites_left: 2 });
+    await expireInvites(l1.staff_id);
+    expect(await re()).toEqual({ ok: false, reason: 'once_a_day' });
+    await backdate(h1);
+    expect(await re()).toMatchObject({ ok: true, reinvites_left: 1 });
+    await expireInvites(l1.staff_id); await backdate(h1);
+    const re3 = await re();
+    expect(re3).toMatchObject({ ok: true, reinvites_left: 0 });
+    // The latest template answers; a failed send is recorded for the shop (S-W4d).
+    await svc('svc_rider_invite_sent', [re3.invite_id, null, true]);
+    expect((await q('SELECT delivery_failed_at FROM public.rider_invites WHERE id = $1', [re3.invite_id]))[0].delivery_failed_at).not.toBeNull();
+    await svc('svc_rider_invite_sent', [re3.invite_id, 'wamid.T3', false]);
+    expect((await tap(re1.invite_id, 'wamid.T3')).reply).toBe('invalid'); // an old invite does not answer the new template
+    await expireInvites(l1.staff_id); await backdate(h1);
+    expect(await re()).toEqual({ ok: false, reason: 'no_more' });
+
+    // 20 invites a day per shop.
+    const s2 = await shop();
+    let made = 0, last: any;
+    for (let i = 0; i < 25; i++) {
+      const p = nextPhone();
+      last = await svc('svc_rider_link_create', [s2.id, s2.owner, `R${i}`, p, 'dashboard', hash(), `ph-${p}`]);
+      if (!last.ok) break;
+      made++;
+    }
+    expect(made).toBe(20);
+    expect(last).toEqual({ ok: false, reason: 'daily_limit' });
+  });
+
+  it('paid proof negatives: awaiting approval, unpaid balance, fully refunded, cancelled then confirmed again', async () => {
+    const s = await shop();
+    const r = await addRider(s); await onDuty(r, [s.id]);
+    const ppa = await order(s, { status: 'paid_pending_approval' });
+    expect(await reconcile(ppa)).toBe('nothing');
+    const bal = await order(s);
+    await q(`UPDATE public.orders SET balance_amount = 500, balance_paid_at = NULL WHERE id = $1`, [bal]);
+    await setStatus(bal, 'ready');
+    expect(await reconcile(bal)).toBe('not_eligible');
+    const full = await order(s);
+    await q(`UPDATE public.payments SET status = 'refunded' WHERE order_id = $1`, [full]);
+    await setStatus(full, 'ready');
+    expect(await reconcile(full)).toBe('not_eligible');
+    // Cancelled, then typed back to confirmed and ready: no proof (never paid, or refunded) -> never dispatched.
+    const unpaid = await order(s, { paid: false, status: 'cancelled' });
+    const refunded = await order(s, { status: 'cancelled' });
+    await q(`UPDATE public.payments SET status = 'refunded' WHERE order_id = $1`, [refunded]);
+    for (const o of [unpaid, refunded]) {
+      await setStatus(o, 'confirmed'); expect(await reconcile(o)).toBe('not_eligible');
+      await setStatus(o, 'ready'); expect(await reconcile(o)).toBe('not_eligible');
+    }
+    for (const o of [ppa, bal, full, unpaid, refunded]) expect(await jobOf(o)).toBeUndefined();
+    expect((await q(`SELECT count(*)::int AS n FROM public.delivery_offers WHERE business_id = $1`, [s.id]))[0].n).toBe(0);
+  });
+
+  it('paid proof gone at Accept and at Hand over: the job goes to the shop, nothing is sent out', async () => {
+    const s = await shop();
+    const r = await addRider(s); await onDuty(r, [s.id]);
+    const o = await order(s, { status: 'ready' });
+    expect(await reconcile(o)).toBe('release:released');
+    const j = await jobOf(o);
+    const mine = (await sendOffers(j.id)).get(r.phone)!;
+    await q(`UPDATE public.payments SET refund_amount = amount WHERE order_id = $1`, [o]);
+    expect((await act(mine.token, r.phone, 'accept', mine.ctx)).reply).toBe('too_late');
+    expect(await job(j.id)).toMatchObject({ status: 'manual', needs_attention: 'proof_gone', rider_staff_id: null });
+    expect((await outbox(j.id)).some((x) => x.kind === 'rider_job' || x.kind === 'customer_accepted')).toBe(false);
+
+    const { jobId, orderId } = await acceptedJob(s, r);
+    const v = (await job(jobId)).version, code = (await secrets(jobId)).pickup_code;
+    await q(`UPDATE public.payments SET refund_amount = amount / 2 WHERE order_id = $1`, [orderId]);
+    expect((await svc('svc_dispatch_hand_over', [jobId, s.id, s.owner, r.staffId, v, code])).reason).toBe('job_changed');
+    expect(await job(jobId)).toMatchObject({ status: 'manual', needs_attention: 'proof_gone' });
+    expect(await ordStatus(orderId)).toBe('ready');
+    expect((await secrets(jobId)).pickup_code).toBeNull();
+  });
+
+  it('a job left with the shop closes when the order is later cancelled or delivered (no stale banner)', async () => {
+    const s = await shop();
+    const o1 = await order(s, { status: 'ready' });
+    expect(await reconcile(o1)).toBe('release:no_rider');
+    await setStatus(o1, 'cancelled');
+    expect((await q(`SELECT count(*)::int AS n FROM public.delivery_outbox WHERE order_id = $1 AND kind = 'reconcile' AND step LIKE '%:cancelled'`, [o1]))[0].n).toBe(1);
+    expect(await reconcile(o1)).toBe('closed:cancelled');
+    expect(await jobOf(o1)).toMatchObject({ status: 'cancelled', close_reason: 'order_cancelled', needs_attention: null });
+    const o2 = await order(s, { status: 'ready' });
+    expect(await reconcile(o2)).toBe('release:no_rider');
+    await setStatus(o2, 'shipped');
+    await setStatus(o2, 'delivered');
+    expect(await reconcile(o2)).toBe('closed:delivered');
+    expect(await jobOf(o2)).toMatchObject({ status: 'delivered', close_reason: 'shop_delivered', needs_attention: null });
+    // Mark delivered on a job the shop handles by hand: dispatch's own write, no second close.
+    expect(await reconcile(o2)).toBe('nothing');
+  });
 });
 
 describe('rollback and re-run (Release Gate V2 §2)', () => {

@@ -98,6 +98,15 @@ BEGIN
   IF v_browser AND OLD.is_rider AND (NEW.phone IS DISTINCT FROM OLD.phone) THEN
     RAISE EXCEPTION 'A rider link''s number cannot change' USING ERRCODE = '42501';
   END IF;
+  -- A rider link belongs to one shop for good: moving it would skip the other shop's invite and the rider's Yes.
+  IF OLD.rider_id IS NOT NULL AND NEW.business_id IS DISTINCT FROM OLD.business_id THEN
+    RAISE EXCEPTION 'A rider link cannot move to another shop' USING ERRCODE = '42501';
+  END IF;
+  -- A removed, left or declined link stays closed: the rider must be invited again and say Yes.
+  IF v_browser AND OLD.is_rider AND OLD.rider_status IN ('removed','left','declined')
+     AND NEW.is_active IS TRUE AND OLD.is_active IS NOT TRUE THEN
+    RAISE EXCEPTION 'Invite the rider again instead' USING ERRCODE = '42501';
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -167,7 +176,7 @@ CREATE TABLE IF NOT EXISTS public.delivery_jobs (
   wait_minutes      integer,
   needs_attention   text        CHECK (needs_attention IS NULL OR needs_attention IN ('no_rider','rider_paused',
                                   'rider_removed','rider_left','pickup_locked','code_locked','proof_gone',
-                                  'channel_changed','shop_unavailable')),
+                                  'channel_changed','shop_unavailable','rider_blocked')),
   needs_attention_at timestamptz,
   give_count        integer     NOT NULL DEFAULT 0,
   customer_no_thanks_at timestamptz,
@@ -403,6 +412,11 @@ BEGIN
     EXECUTE format('CREATE POLICY %I ON public.%I FOR ALL TO anon, authenticated USING (false) WITH CHECK (false)', 'No client access', t);
   END LOOP;
 END $$;
+-- Owners read offers without the tap token (A P3-3): column-level SELECT only.
+REVOKE SELECT ON public.delivery_offers FROM authenticated;
+GRANT SELECT (id, job_id, business_id, staff_id, rider_id, rider_phone, channel_id, status, sent_at, expires_at,
+              meta_message_id, responded_at, created_at) ON public.delivery_offers TO authenticated;
+
 -- Append-only tables: the service role may insert and read, never change, delete or truncate (TRUNCATE skips row
 -- triggers). Exact grants, whatever the platform's default privileges gave.
 REVOKE ALL ON public.rider_consents, public.delivery_job_events FROM service_role;
@@ -677,14 +691,17 @@ BEGIN
                        s.started_at), s.started_at
      LIMIT CASE WHEN j.offer_mode = 'sequential' THEN 1 ELSE 500 END
   LOOP
-    v_expires := CASE WHEN j.offer_mode = 'sequential'
-                      THEN LEAST(pg_catalog.now() + interval '3 minutes', COALESCE(j.offers_expire_at, 'infinity'))
+    v_expires := CASE WHEN j.offer_mode = 'sequential' THEN pg_catalog.now() + interval '3 minutes'
                       ELSE j.offers_expire_at END;
     INSERT INTO public.delivery_offers (job_id, business_id, staff_id, rider_id, rider_phone, channel_id, expires_at)
     VALUES (j.id, j.business_id, r.staff_id, r.rider_id, r.rider_phone, r.channel_id, v_expires)
     ON CONFLICT DO NOTHING;
     IF FOUND THEN
       v_count := v_count + 1;
+      -- One-by-one: the job stays open as long as the current rider's 3 minutes; No rider only after the last.
+      IF j.offer_mode = 'sequential' THEN
+        UPDATE public.delivery_jobs SET offers_expire_at = v_expires WHERE id = j.id;
+      END IF;
       PERFORM private.dispatch_outbox_add(j.business_id, j.order_id, j.id, 'rider_offer', r.rider_phone, 'v' || j.version::text);
     END IF;
   END LOOP;
@@ -814,6 +831,19 @@ BEGIN
     END IF;
     RETURN 'agree';
   END IF;
+  -- A job left with the shop (No rider / by hand) closes once the order is cancelled or delivered (B P3-2).
+  IF o.status IN ('cancelled','delivered') THEN
+    SELECT * INTO j FROM public.delivery_jobs WHERE order_id = o.id AND status IN ('no_rider','manual')
+     ORDER BY created_at DESC LIMIT 1 FOR UPDATE;
+    IF FOUND THEN
+      PERFORM private.dispatch_close_job(j.id, CASE WHEN o.status = 'cancelled' THEN 'cancelled' ELSE 'delivered' END,
+        CASE WHEN o.status = 'cancelled' THEN 'order_cancelled' ELSE 'shop_delivered' END);
+      UPDATE public.delivery_jobs SET needs_attention = NULL, needs_attention_at = NULL,
+             delivered_at = CASE WHEN o.status = 'delivered' THEN pg_catalog.now() ELSE delivered_at END
+       WHERE id = j.id;
+      RETURN 'closed:' || o.status;
+    END IF;
+  END IF;
   -- No live job: consider schedule (confirmed/processing, rules a and f) or dispatch (ready, rule e).
   IF o.status NOT IN ('confirmed','processing','ready') THEN RETURN 'nothing'; END IF;
   -- No restart after the shop stopped or any earlier job: only Send to riders again starts a new one.
@@ -870,6 +900,23 @@ AS $$
      AND NOT private.dispatch_rider_barred(p_business_id, p_phone);
 $$;
 
+-- Why the rider holding a job may no longer act on it (NULL: they still may). S3, F34, B P2-3.
+CREATE OR REPLACE FUNCTION private.dispatch_rider_gone(p_staff_id uuid, p_business_id uuid, p_phone text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN private.dispatch_rider_barred(p_business_id, p_phone) THEN 'rider_blocked'
+    WHEN private.dispatch_link_usable(p_staff_id, p_business_id, p_phone) THEN NULL
+    ELSE COALESCE((SELECT CASE WHEN bs.rider_status = 'paused' AND bs.is_active THEN 'rider_paused'
+                               WHEN bs.rider_status IN ('left','declined') THEN 'rider_left'
+                               ELSE 'rider_removed' END
+                     FROM public.business_staff bs WHERE bs.id = p_staff_id), 'rider_removed') END;
+$$;
+
 -- A valid rider web session for this phone (S23); NULL session = WhatsApp path.
 CREATE OR REPLACE FUNCTION private.rider_web_session_phone(p_session_id uuid)
 RETURNS text
@@ -904,6 +951,7 @@ DECLARE
   v_updated integer;
   v_won boolean := false;
   v_sec public.delivery_job_secrets%ROWTYPE;
+  v_gone text;
 BEGIN
   IF v_web THEN
     v_phone := private.rider_web_session_phone(p_web_session_id);
@@ -929,7 +977,8 @@ BEGIN
 
   IF p_action IN ('accept','decline') THEN
     -- Lazy expiry (X1): a job whose acceptance time ran out is closed on the tap.
-    IF j.status = 'offered' AND j.offers_expire_at <= pg_catalog.now() AND NOT private.dispatch_setting_on('maintenance_mode') THEN
+    IF j.status = 'offered' AND j.offer_mode <> 'sequential' AND j.offers_expire_at <= pg_catalog.now()
+       AND NOT private.dispatch_setting_on('maintenance_mode') THEN
       PERFORM private.dispatch_no_rider(j.id);
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'too_late', 'job_id', j.id);
     END IF;
@@ -959,7 +1008,8 @@ BEGIN
     IF v_updated = 0 THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'job_id', j.id, 'reply',
         CASE WHEN j.status IN ('accepted','picked_up','awaiting_code','delivered') THEN 'taken'
-             WHEN f.status IN ('expired','lost') OR j.status IN ('no_rider','cancelled','manual') THEN 'too_late'
+             WHEN f.status IN ('expired','lost') OR j.status IN ('no_rider','cancelled','manual')
+                  OR (f.status = 'offered' AND f.expires_at <= pg_catalog.now()) THEN 'too_late'
              ELSE 'invalid' END);
     END IF;
     -- (2) checks at this moment: link, block/suspension/opt-out, paid proof, order status, shop state.
@@ -978,6 +1028,12 @@ BEGIN
       PERFORM private.dispatch_close_job(j.id, 'manual', 'proof_gone', 'proof_gone');
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'too_late', 'job_id', j.id);
     END IF;
+    -- S11: a shop that became inactive or messaging-suspended sends nobody out; the job goes to the shop.
+    IF private.dispatch_shop_state(j.business_id) IN ('inactive','messaging_suspended','not_found') THEN
+      UPDATE public.delivery_offers SET status = 'lost' WHERE id = f.id;
+      PERFORM private.dispatch_close_job(j.id, 'manual', 'shop_unavailable', 'shop_unavailable');
+      RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'too_late', 'job_id', j.id);
+    END IF;
     SELECT bs.name INTO v_name FROM public.business_staff bs WHERE bs.id = f.staff_id;
     -- (3) the job, still open; the per-rider unique index refuses a second live job (Q7 = A).
     BEGIN
@@ -988,7 +1044,7 @@ BEGIN
        WHERE id = j.id AND status = 'offered' AND offers_expire_at > pg_catalog.now();
       v_won := FOUND;
     EXCEPTION WHEN unique_violation THEN
-      UPDATE public.delivery_offers SET status = 'withdrawn' WHERE id = f.id;
+      UPDATE public.delivery_offers SET status = 'expired' WHERE id = f.id;
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'busy', 'job_id', j.id);
     END;
     IF NOT v_won THEN
@@ -1013,7 +1069,9 @@ BEGIN
      OR f.status <> 'accepted' THEN
     RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'invalid', 'job_id', j.id);
   END IF;
-  IF NOT private.dispatch_link_usable(f.staff_id, j.business_id, v_phone) THEN
+  v_gone := private.dispatch_rider_gone(f.staff_id, j.business_id, v_phone);
+  IF v_gone IS NOT NULL THEN
+    IF j.status IN ('accepted','picked_up','awaiting_code') THEN PERFORM private.dispatch_close_job(j.id, 'manual', NULL, v_gone); END IF;
     RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'invalid', 'job_id', j.id);
   END IF;
   IF p_action = 'arrived' THEN
@@ -1080,6 +1138,7 @@ DECLARE
   v_order record;
   j public.delivery_jobs%ROWTYPE;
   v_sec public.delivery_job_secrets%ROWTYPE;
+  v_gone text;
 BEGIN
   IF p_web_session_id IS NOT NULL THEN
     v_phone := private.rider_web_session_phone(p_web_session_id);
@@ -1089,14 +1148,18 @@ BEGIN
   SELECT x.id INTO v_job FROM public.delivery_jobs x
    WHERE x.rider_phone = v_phone AND x.status = 'awaiting_code'
      AND (p_web_session_id IS NOT NULL OR EXISTS (SELECT 1 FROM public.delivery_offers o
-            WHERE o.job_id = x.id AND o.staff_id = x.rider_staff_id AND o.channel_id IS NOT DISTINCT FROM p_channel_id)
-          OR x.release_source = 'shop_give')
+            WHERE o.job_id = x.id AND o.staff_id = x.rider_staff_id AND o.channel_id IS NOT DISTINCT FROM p_channel_id))
    LIMIT 1;
   IF v_job IS NULL THEN RETURN '{"ok":false,"reply":"not_awaiting"}'::jsonb; END IF;
   SELECT o.id, o.status::text AS status INTO v_order FROM public.orders o
    WHERE o.id = (SELECT x.order_id FROM public.delivery_jobs x WHERE x.id = v_job) FOR UPDATE;
   SELECT * INTO j FROM public.delivery_jobs WHERE id = v_job FOR UPDATE;
   IF j.status <> 'awaiting_code' OR j.rider_phone <> v_phone THEN RETURN '{"ok":false,"reply":"not_awaiting"}'::jsonb; END IF;
+  v_gone := private.dispatch_rider_gone(j.rider_staff_id, j.business_id, v_phone);
+  IF v_gone IS NOT NULL THEN
+    PERFORM private.dispatch_close_job(j.id, 'manual', NULL, v_gone);
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'invalid', 'job_id', j.id);
+  END IF;
   SELECT * INTO v_sec FROM public.delivery_job_secrets WHERE job_id = j.id FOR UPDATE;
   IF v_sec.awaiting_code_until IS NULL OR v_sec.awaiting_code_until <= pg_catalog.now() THEN
     UPDATE public.delivery_jobs SET status = 'picked_up', updated_at = pg_catalog.now() WHERE id = j.id;
@@ -1164,7 +1227,7 @@ BEGIN
      WHERE gr.business_id = p_business_id AND gr.member_id = m.id AND gr.revoked_at IS NULL;
   END IF;
   IF g IS NULL THEN RETURN NULL; END IF;
-  SELECT u.email INTO v_email FROM auth.users u WHERE u.id = p_actor_user_id;
+  SELECT u.email INTO v_email FROM auth.users u WHERE u.id = p_actor_user_id AND u.email_confirmed_at IS NOT NULL;
   IF v_email IS NULL OR m.email IS NULL OR pg_catalog.lower(v_email) <> pg_catalog.lower(m.email) THEN RETURN NULL; END IF;
   RETURN pg_catalog.jsonb_build_object('role', m.role, 'label', m.email, 'member_id', m.id);
 END;
@@ -1185,6 +1248,7 @@ DECLARE
   v_sec public.delivery_job_secrets%ROWTYPE;
   v_actor jsonb;
   v_wait integer;
+  v_gone text;
 BEGIN
   SELECT o.id, o.status::text AS status INTO v_order FROM public.orders o
    WHERE o.id = (SELECT x.order_id FROM public.delivery_jobs x WHERE x.id = p_job_id AND x.business_id = p_business_id) FOR UPDATE;
@@ -1210,6 +1274,12 @@ BEGIN
   IF v_sec.pickup_locked_at IS NOT NULL THEN RETURN '{"ok":false,"reason":"locked"}'::jsonb; END IF;
   IF NOT private.dispatch_paid_proof(j.order_id) THEN
     PERFORM private.dispatch_close_job(j.id, 'manual', 'proof_gone', 'proof_gone');
+    RETURN '{"ok":false,"reason":"job_changed"}'::jsonb;
+  END IF;
+  -- The rider shown was blocked, suspended, opted out or unlinked since: the job goes to the shop (S3).
+  v_gone := private.dispatch_rider_gone(j.rider_staff_id, j.business_id, j.rider_phone);
+  IF v_gone IS NOT NULL THEN
+    PERFORM private.dispatch_close_job(j.id, 'manual', NULL, v_gone);
     RETURN '{"ok":false,"reason":"job_changed"}'::jsonb;
   END IF;
   IF p_code IS NULL OR p_code !~ '^[0-9]{4}$' OR v_sec.pickup_code IS NULL OR v_sec.pickup_code <> p_code
@@ -1247,7 +1317,7 @@ $$;
 
 -- F31, F80, F81, F92, F93, F43: owner-only shop actions on a job. p_staff_id for give_to; p_minutes for extend.
 CREATE OR REPLACE FUNCTION private.dispatch_shop_action(p_job_id uuid, p_order_id uuid, p_business_id uuid,
-  p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer)
+  p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer, p_channel_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -1262,6 +1332,7 @@ DECLARE
   v_old_phone text;
   v_result text;
   v_settings public.delivery_settings%ROWTYPE;
+  v_channel uuid;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.businesses b WHERE b.id = p_business_id AND b.owner_id = p_actor_user_id) THEN
     RETURN '{"ok":false,"reason":"not_allowed"}'::jsonb;
@@ -1356,7 +1427,8 @@ BEGIN
   IF p_action = 'mark_delivered' THEN
     IF j.status NOT IN ('picked_up','awaiting_code','manual','no_rider','accepted') THEN RETURN '{"ok":false,"reason":"closed"}'::jsonb; END IF;
     IF v_order.status <> 'shipped' THEN
-      IF v_order.status = 'cancelled' THEN PERFORM private.dispatch_close_job(j.id, 'cancelled', 'order_cancelled'); END IF;
+      PERFORM private.dispatch_close_job(j.id, CASE WHEN v_order.status = 'cancelled' THEN 'cancelled' ELSE 'manual' END,
+        CASE WHEN v_order.status = 'cancelled' THEN 'order_cancelled' ELSE 'order_status' END);
       RETURN '{"ok":false,"reason":"order_status"}'::jsonb;
     END IF;
     PERFORM private.dispatch_mark_own_write(j.id);
@@ -1375,7 +1447,11 @@ BEGIN
 
   IF p_action = 'new_code' THEN
     IF j.status NOT IN ('picked_up','awaiting_code') THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
-    IF v_order.status <> 'shipped' THEN RETURN '{"ok":false,"reason":"order_status"}'::jsonb; END IF;
+    IF v_order.status <> 'shipped' THEN
+      PERFORM private.dispatch_close_job(j.id, CASE WHEN v_order.status = 'cancelled' THEN 'cancelled' ELSE 'manual' END,
+        CASE WHEN v_order.status = 'cancelled' THEN 'order_cancelled' ELSE 'order_status' END);
+      RETURN '{"ok":false,"reason":"order_status"}'::jsonb;
+    END IF;
     UPDATE public.delivery_job_secrets SET delivery_code = private.dispatch_new_code(), code_attempts = 0, code_locked_at = NULL,
            updated_at = pg_catalog.now() WHERE job_id = j.id;
     UPDATE public.delivery_jobs SET needs_attention = NULL, needs_attention_at = NULL, version = version + 1,
@@ -1405,7 +1481,11 @@ BEGIN
 
   -- give_to: any time before pickup, also after a pickup lock (F93); same conditional claim as Accept (S6).
   IF j.status NOT IN ('scheduled','searching','offered','no_rider','manual','accepted') THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
-  IF v_order.status NOT IN ('confirmed','processing','ready') THEN RETURN '{"ok":false,"reason":"order_status"}'::jsonb; END IF;
+  IF v_order.status NOT IN ('confirmed','processing','ready') THEN
+    PERFORM private.dispatch_close_job(j.id, CASE WHEN v_order.status = 'cancelled' THEN 'cancelled' ELSE 'manual' END,
+      CASE WHEN v_order.status = 'cancelled' THEN 'order_cancelled' ELSE 'order_status' END);
+    RETURN '{"ok":false,"reason":"order_status"}'::jsonb;
+  END IF;
   IF NOT private.dispatch_paid_proof(v_order.id) THEN RETURN '{"ok":false,"reason":"not_eligible"}'::jsonb; END IF;
   IF j.give_count >= 5 THEN RETURN '{"ok":false,"reason":"limit"}'::jsonb; END IF;
   SELECT bs.id, bs.name, bs.rider_id, bs.rider_phone INTO v_link FROM public.business_staff bs
@@ -1413,6 +1493,13 @@ BEGIN
   IF NOT FOUND OR private.dispatch_rider_barred(p_business_id, v_link.rider_phone) THEN
     RETURN '{"ok":false,"reason":"rider_unavailable"}'::jsonb;
   END IF;
+  -- The channel the rider talks to this shop on (P1-1): their open shift here, else the shop's channel the
+  -- server resolved (S12). Every later WhatsApp tap and typed code is checked against it.
+  SELECT s.channel_id INTO v_channel FROM public.rider_shifts s
+   WHERE s.staff_id = v_link.id AND s.business_id = p_business_id AND s.ended_at IS NULL
+   ORDER BY s.started_at DESC LIMIT 1;
+  v_channel := COALESCE(v_channel, p_channel_id);
+  IF v_channel IS NULL THEN RETURN '{"ok":false,"reason":"no_channel"}'::jsonb; END IF;
   v_old_phone := CASE WHEN j.status = 'accepted' AND j.rider_staff_id IS DISTINCT FROM v_link.id THEN j.rider_phone END;
   BEGIN
     UPDATE public.delivery_jobs
@@ -1429,9 +1516,9 @@ BEGIN
   UPDATE public.delivery_offers SET status = CASE WHEN staff_id = v_link.id THEN 'accepted' ELSE 'withdrawn' END,
          responded_at = pg_catalog.now()
    WHERE job_id = j.id AND (status = 'offered' OR (status = 'accepted' AND staff_id IS DISTINCT FROM v_link.id));
-  INSERT INTO public.delivery_offers (job_id, business_id, staff_id, rider_id, rider_phone, status, expires_at, responded_at)
-  VALUES (j.id, p_business_id, v_link.id, v_link.rider_id, v_link.rider_phone, 'accepted', pg_catalog.now(), pg_catalog.now())
-  ON CONFLICT (job_id, staff_id) DO UPDATE SET status = 'accepted', responded_at = pg_catalog.now();
+  INSERT INTO public.delivery_offers (job_id, business_id, staff_id, rider_id, rider_phone, channel_id, status, expires_at, responded_at)
+  VALUES (j.id, p_business_id, v_link.id, v_link.rider_id, v_link.rider_phone, v_channel, 'accepted', pg_catalog.now(), pg_catalog.now())
+  ON CONFLICT (job_id, staff_id) DO UPDATE SET status = 'accepted', channel_id = EXCLUDED.channel_id, responded_at = pg_catalog.now();
   PERFORM private.dispatch_assign_code(j.id);
   SELECT * INTO j FROM public.delivery_jobs WHERE id = j.id;
   INSERT INTO public.delivery_job_events (business_id, job_id, kind, actor_user_id, actor_role, actor_label)
@@ -1487,6 +1574,7 @@ DECLARE
   j public.delivery_jobs%ROWTYPE;
   v_maint boolean := private.dispatch_setting_on('maintenance_mode');
   v_open integer;
+  v_gone text;
 BEGIN
   PERFORM 1 FROM public.orders x WHERE x.id = (SELECT d.order_id FROM public.delivery_jobs d WHERE d.id = p_job_id) FOR UPDATE;
   SELECT * INTO j FROM public.delivery_jobs WHERE id = p_job_id FOR UPDATE;
@@ -1503,11 +1591,24 @@ BEGIN
   -- Backstop for a lost close intent and the paid-proof sweep (S5, S7).
   IF private.dispatch_reconcile(j.order_id) LIKE 'closed:%' THEN RETURN 'closed'; END IF;
   SELECT * INTO j FROM public.delivery_jobs WHERE id = p_job_id;
+  -- S11: the shop became inactive or messaging-suspended -> the live job goes to the shop.
+  IF private.dispatch_shop_state(j.business_id) IN ('inactive','messaging_suspended','not_found') THEN
+    PERFORM private.dispatch_close_job(j.id, 'manual', 'shop_unavailable', 'shop_unavailable');
+    RETURN 'closed';
+  END IF;
+  -- S3: the rider holding the job was blocked, suspended, opted out or unlinked -> the job goes to the shop.
+  IF j.status IN ('accepted','picked_up','awaiting_code') THEN
+    v_gone := private.dispatch_rider_gone(j.rider_staff_id, j.business_id, j.rider_phone);
+    IF v_gone IS NOT NULL THEN
+      PERFORM private.dispatch_close_job(j.id, 'manual', NULL, v_gone);
+      RETURN 'closed';
+    END IF;
+  END IF;
   IF j.status IN ('scheduled','searching') AND COALESCE(j.release_at, pg_catalog.now()) <= pg_catalog.now() THEN
     RETURN 'release:' || private.dispatch_release_locked(j.id, COALESCE(j.release_source, 'timer'));
   END IF;
   IF j.status = 'offered' THEN
-    IF j.offers_expire_at <= pg_catalog.now() THEN
+    IF j.offer_mode <> 'sequential' AND j.offers_expire_at <= pg_catalog.now() THEN
       PERFORM private.dispatch_no_rider(j.id);
       RETURN 'no_rider';
     END IF;
@@ -1560,6 +1661,8 @@ DECLARE
   v_count integer := 0;
   v_reason text;
 BEGIN
+  -- A mark only matters inside its own transaction (S6); old ones are cleared here.
+  DELETE FROM private.dispatch_write_marks WHERE created_at < pg_catalog.now() - interval '10 minutes';
   IF private.dispatch_setting_on('maintenance_mode') THEN RETURN 0; END IF;
   FOR s IN SELECT x.* FROM public.rider_shifts x WHERE x.ended_at IS NULL ORDER BY x.id LOOP
     v_reason := NULL;
@@ -1755,7 +1858,14 @@ BEGIN
     END IF;
     SELECT j.id INTO v_job FROM public.delivery_jobs j
      WHERE j.order_id = NEW.id AND j.status IN ('scheduled','searching','offered','accepted','picked_up','awaiting_code');
-    IF v_job IS NULL THEN
+    IF v_job IS NULL AND NEW.status::text IN ('cancelled','delivered') THEN
+      SELECT j.id INTO v_job FROM public.delivery_jobs j
+       WHERE j.order_id = NEW.id AND j.status IN ('no_rider','manual') ORDER BY j.created_at DESC LIMIT 1;
+      IF v_job IS NULL THEN RETURN NEW; END IF;
+      IF EXISTS (SELECT 1 FROM private.dispatch_write_marks m WHERE m.txid = pg_catalog.txid_current() AND m.job_id = v_job) THEN
+        RETURN NEW;
+      END IF;
+    ELSIF v_job IS NULL THEN
       IF NEW.status::text NOT IN ('confirmed','processing','ready') THEN RETURN NEW; END IF;
       IF NOT EXISTS (SELECT 1 FROM public.delivery_settings d WHERE d.business_id = NEW.business_id AND d.dispatch_enabled) THEN
         RETURN NEW;
@@ -1904,7 +2014,7 @@ BEGIN
   IF p_phone IS NULL OR p_phone !~ '^[1-9][0-9]{6,14}$' THEN RETURN '{"ok":false,"reason":"invalid_phone"}'::jsonb; END IF;
   IF p_code_hash IS NULL OR pg_catalog.length(p_code_hash) < 32 OR p_phone_hash IS NULL THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
   IF NOT private.dispatch_plan_ok(p_business_id) THEN RETURN '{"ok":false,"reason":"plan"}'::jsonb; END IF;
-  PERFORM 1 FROM public.businesses b WHERE b.id = p_business_id FOR UPDATE;
+  PERFORM 1 FROM public.businesses b WHERE b.id = p_business_id FOR NO KEY UPDATE;
   IF EXISTS (SELECT 1 FROM public.business_staff bs WHERE bs.business_id = p_business_id AND bs.is_rider
                AND bs.rider_phone = p_phone AND bs.rider_status NOT IN ('removed','left','declined')) THEN
     RETURN '{"ok":false,"reason":"duplicate"}'::jsonb;
@@ -1943,6 +2053,24 @@ BEGIN
 END;
 $$;
 
+-- The sender records each invite template it sent (or failed to send): a template tap must answer the latest
+-- one (T36 whitelist + context.id, B P3-1); an undeliverable invite shows S-W4d to the shop.
+CREATE OR REPLACE FUNCTION private.rider_invite_sent(p_invite_id uuid, p_meta_message_id text, p_failed boolean)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.rider_invites
+     SET sends = sends + 1, last_sent_at = pg_catalog.now(),
+         template_message_id = CASE WHEN p_failed OR p_meta_message_id IS NULL THEN template_message_id ELSE p_meta_message_id END,
+         delivery_failed_at = CASE WHEN p_failed THEN pg_catalog.now() ELSE NULL END
+   WHERE id = p_invite_id AND used_at IS NULL;
+END;
+$$;
+
 -- F59: re-invite an Invited link whose invite expired: at most once per 24 h and 3 times per (shop, number).
 CREATE OR REPLACE FUNCTION private.rider_reinvite(p_business_id uuid, p_actor_user_id uuid, p_staff_id uuid, p_code_hash text, p_phone_hash text)
 RETURNS jsonb
@@ -1961,7 +2089,7 @@ BEGIN
   END IF;
   IF p_code_hash IS NULL OR pg_catalog.length(p_code_hash) < 32 OR p_phone_hash IS NULL THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
   SELECT bs.id, bs.rider_id, bs.rider_phone, bs.rider_status INTO v_link FROM public.business_staff bs
-   WHERE bs.id = p_staff_id AND bs.business_id = p_business_id AND bs.is_rider FOR UPDATE;
+   WHERE bs.id = p_staff_id AND bs.business_id = p_business_id AND bs.is_rider FOR NO KEY UPDATE;
   IF NOT FOUND OR v_link.rider_status <> 'invited' THEN RETURN '{"ok":false,"reason":"not_invited"}'::jsonb; END IF;
   IF EXISTS (SELECT 1 FROM public.rider_invites i WHERE i.staff_id = v_link.id AND i.used_at IS NULL AND i.expires_at > pg_catalog.now()) THEN
     RETURN '{"ok":false,"reason":"invite_open"}'::jsonb;
@@ -2009,7 +2137,7 @@ BEGIN
   END IF;
   IF p_code_hash IS NULL OR pg_catalog.length(p_code_hash) < 32 THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
   SELECT bs.id, bs.rider_id, bs.rider_status INTO v_link FROM public.business_staff bs
-   WHERE bs.id = p_staff_id AND bs.business_id = p_business_id AND bs.is_rider FOR UPDATE;
+   WHERE bs.id = p_staff_id AND bs.business_id = p_business_id AND bs.is_rider FOR NO KEY UPDATE;
   IF NOT FOUND OR v_link.rider_status NOT IN ('invited','declined','left') THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
   IF (SELECT pg_catalog.count(*) FROM public.rider_invites i WHERE i.business_id = p_business_id
         AND i.created_at > pg_catalog.now() - interval '24 hours') >= 50 THEN
@@ -2038,7 +2166,7 @@ BEGIN
     RETURN '{"ok":false,"reason":"not_allowed"}'::jsonb;
   END IF;
   SELECT bs.id, bs.rider_id, bs.rider_status INTO v_link FROM public.business_staff bs
-   WHERE bs.id = p_staff_id AND bs.business_id = p_business_id AND bs.is_rider FOR UPDATE;
+   WHERE bs.id = p_staff_id AND bs.business_id = p_business_id AND bs.is_rider FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
   v_new := CASE
     WHEN p_action = 'pause' AND v_link.rider_status = 'active' THEN 'paused'
@@ -2099,7 +2227,7 @@ BEGIN
   END IF;
   IF i.used_at IS NOT NULL OR i.expires_at <= pg_catalog.now() THEN RETURN '{"ok":false,"reply":"invite_expired"}'::jsonb; END IF;
   SELECT bs.id, bs.rider_status, bs.name INTO v_link FROM public.business_staff bs
-   WHERE bs.id = i.staff_id AND bs.business_id = i.business_id AND bs.is_rider FOR UPDATE;
+   WHERE bs.id = i.staff_id AND bs.business_id = i.business_id AND bs.is_rider FOR NO KEY UPDATE;
   IF NOT FOUND OR v_link.rider_status IN ('removed') THEN RETURN '{"ok":false,"reply":"invite_expired"}'::jsonb; END IF;
   v_from := v_link.rider_status;
   UPDATE public.rider_invites SET used_at = pg_catalog.now() WHERE id = i.id;
@@ -2146,7 +2274,7 @@ BEGIN
   IF p_via NOT IN ('link','web','stop') OR p_phone_hash IS NULL THEN RETURN '{"ok":false,"reason":"invalid"}'::jsonb; END IF;
   SELECT bs.id, bs.rider_id INTO v_link FROM public.business_staff bs
    WHERE bs.business_id = p_business_id AND bs.is_rider AND bs.rider_phone = p_phone
-     AND bs.rider_status IN ('invited','active','paused') FOR UPDATE;
+     AND bs.rider_status IN ('invited','active','paused') FOR NO KEY UPDATE;
   IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
   UPDATE public.business_staff SET rider_status = 'left', rider_status_at = pg_catalog.now(), updated_at = pg_catalog.now()
    WHERE id = v_link.id;
@@ -2287,19 +2415,24 @@ $$;
 -- F98: the shops this signed-in user may hand over for (owner, or member with a live grant and matching email).
 CREATE OR REPLACE FUNCTION private.handover_shops(p_actor_user_id uuid)
 RETURNS TABLE (business_id uuid, business_name text, role text)
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT b.id, b.name, 'owner' FROM public.businesses b WHERE b.owner_id = p_actor_user_id AND p_actor_user_id IS NOT NULL
+#variable_conflict use_column
+BEGIN
+  -- plpgsql so the body is not bound at create time (the CI auth stub has no email_confirmed_at; Supabase has).
+  RETURN QUERY
+  SELECT b.id, b.name::text, 'owner'::text FROM public.businesses b WHERE b.owner_id = p_actor_user_id AND p_actor_user_id IS NOT NULL
   UNION
-  SELECT b.id, b.name, bm.role FROM public.business_members bm
+  SELECT b.id, b.name::text, bm.role::text FROM public.business_members bm
     JOIN public.businesses b ON b.id = bm.business_id
     JOIN public.order_handover_grants g ON g.member_id = bm.id AND g.business_id = bm.business_id AND g.revoked_at IS NULL
     JOIN auth.users u ON u.id = bm.user_id
-   WHERE bm.user_id = p_actor_user_id AND bm.status = 'active'
+   WHERE bm.user_id = p_actor_user_id AND bm.status = 'active' AND u.email_confirmed_at IS NOT NULL
      AND u.email IS NOT NULL AND pg_catalog.lower(u.email) = pg_catalog.lower(bm.email);
+END;
 $$;
 
 -- F98: the accepted jobs of one shop the actor may hand over (no customer data, no codes, no prices).
@@ -2630,8 +2763,8 @@ BEGIN
     ('dispatch_delivery_code',        'p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text', 'p_phone, p_channel_id, p_web_session_id, p_code', 'jsonb'),
     ('dispatch_hand_over',            'p_job_id uuid, p_business_id uuid, p_actor_user_id uuid, p_shown_rider_staff_id uuid, p_version integer, p_code text',
                                       'p_job_id, p_business_id, p_actor_user_id, p_shown_rider_staff_id, p_version, p_code', 'jsonb'),
-    ('dispatch_shop_action',          'p_job_id uuid, p_order_id uuid, p_business_id uuid, p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer',
-                                      'p_job_id, p_order_id, p_business_id, p_actor_user_id, p_action, p_staff_id, p_minutes', 'jsonb'),
+    ('dispatch_shop_action',          'p_job_id uuid, p_order_id uuid, p_business_id uuid, p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer, p_channel_id uuid',
+                                      'p_job_id, p_order_id, p_business_id, p_actor_user_id, p_action, p_staff_id, p_minutes, p_channel_id', 'jsonb'),
     ('dispatch_withdraw_other_offers','p_rider_id uuid',                                                  'p_rider_id',                                         'integer'),
     ('dispatch_tick_job',             'p_job_id uuid',                                                    'p_job_id',                                           'text'),
     ('dispatch_tick_shifts',          '',                                                                 '',                                                   'integer'),
@@ -2670,7 +2803,8 @@ BEGIN
     ('rider_web_login_answer',        'p_phone text, p_context_message_id text, p_yes boolean',           'p_phone, p_context_message_id, p_yes',               'jsonb'),
     ('rider_web_login_finish',        'p_login_id uuid, p_browser_hash text, p_token_hash text',          'p_login_id, p_browser_hash, p_token_hash',           'jsonb'),
     ('rider_web_session_get',         'p_token_hash text',                                                'p_token_hash',                                       'jsonb'),
-    ('rider_web_sessions_revoke',     'p_phone text, p_session_id uuid',                                  'p_phone, p_session_id',                              'integer')
+    ('rider_web_sessions_revoke',     'p_phone text, p_session_id uuid',                                  'p_phone, p_session_id',                              'integer'),
+    ('rider_invite_sent',             'p_invite_id uuid, p_meta_message_id text, p_failed boolean',       'p_invite_id, p_meta_message_id, p_failed',           'void')
   ) AS v(fname, args, names, rtype) LOOP
     EXECUTE format('CREATE OR REPLACE FUNCTION public.%I(%s) RETURNS %s LANGUAGE sql VOLATILE SECURITY INVOKER '
                    'SET search_path TO ''public'', ''pg_temp'' AS $w$ SELECT private.%I(%s) $w$',
