@@ -587,7 +587,8 @@ describe('the Meta webhook', () => {
     expect(asked).toContain('number_change_message_seen');
     expect(m.bot).toEqual([]);
     expect(net).not.toHaveBeenCalled();
-    expect(asked.filter(name => !['whatsapp_channels', 'number_change_message_seen'].includes(name))).toEqual([]);
+    // The left-number lookup (S7, amendment 30) also asks; this number was never left, so it finds nothing.
+    expect(asked.filter(name => !['whatsapp_channels', 'number_change_message_seen', 'own_number_retired_number'].includes(name))).toEqual([]);
     expect(await kept()).toBe(before);
     expect(await picture(c)).toBe(picBefore);
     expect(JSON.stringify(m.logs)).not.toMatch(new RegExp(`SECRET TEXT|${SENDER}`));

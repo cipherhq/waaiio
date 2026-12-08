@@ -13,15 +13,23 @@ type Stage =
   | { at: 'screen'; summary: Summary }
   | { at: 'code'; summary: Summary; tries: number }
   | { at: 'leaving'; summary: Summary }
+  /** Refused for a reason a new code cannot fix: the message stays, with no way on. */
+  | { at: 'refused'; summary: Summary }
   | { at: 'done'; transfers: number };
+
+/** Only these refusals can be fixed with another code; 'failed' may also hide a leave whose answer was lost. */
+const NEW_CODE = new Set(['step_up_invalid', 'session_ended', 'failed']);
 
 const errorText = (data: unknown) => (typeof (data as { error?: unknown })?.error === 'string' ? (data as { error: string }).error : FAILED);
 
 /**
  * S7: the owner leaves their own number (words W1–W8, Owner-approved 2026-12-08). Leave → what changes → the emailed
  * code → done. The server decides everything again; this only shows its answers.
+ * `onLeft(transfers)`: it left. `onUnsure()`: the answer was lost or unknown, so the card reads its state again.
  */
-export function OwnNumberLeave({ businessId, onLeft }: { businessId: string; onLeft?: () => void }) {
+export function OwnNumberLeave({ businessId, onLeft, onUnsure }: {
+  businessId: string; onLeft?: (transfers: number) => void; onUnsure?: () => void;
+}) {
   const [stage, setStage] = useState<Stage>({ at: 'closed' });
   const [error, setError] = useState<string | null>(null);
 
@@ -47,11 +55,20 @@ export function OwnNumberLeave({ businessId, onLeft }: { businessId: string; onL
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ business_id: businessId, channel_id: summary.channel_id, step_up_id: stepUpId }),
       });
-      const data = await res.json();
-      if (res.ok) { setStage({ at: 'done', transfers: Number(data.transfers) || 0 }); onLeft?.(); return; }
+      const data = await res.json().catch(() => null);
+      if (res.ok) {
+        const transfers = Number(data?.transfers) || 0;
+        setStage({ at: 'done', transfers });
+        onLeft?.(transfers);
+        return;
+      }
       setError(errorText(data));
+      const code = typeof data?.code === 'string' ? data.code : 'failed';
+      if (code === 'failed') onUnsure?.();
+      if (!NEW_CODE.has(code)) { setStage({ at: 'refused', summary }); return; }
     } catch {
       setError(FAILED);
+      onUnsure?.();
     }
     // A used or refused code cannot be used again: a new code step.
     setStage({ at: 'code', summary, tries: tries + 1 });

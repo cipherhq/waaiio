@@ -1,4 +1,4 @@
-import { ownNumberEnvOn, ownNumberStep, ownNumberText, type OwnNumberCode } from '@/lib/channels/own-number-connect';
+import { ownNumberEnvOn, ownNumberOpenFor, ownNumberStep, ownNumberText, type OwnNumberCode } from '@/lib/channels/own-number-connect';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -10,7 +10,8 @@ import { createServiceClient } from '@/lib/supabase/service';
  * Returns only: candidate_id, connection_source, status, masked phone,
  * updated_at, a user-safe failure message, and what the owner may do with an own
  * number: `available` (connect, the switch is on for this shop), `refresh`
- * (reconnect the number the shop has, always) or why not (`refusal`). No secrets.
+ * (reconnect the number the shop has, always), `change` (S7c: change to another own number, a connected shop
+ * while the switch is on for it, as discover checks) or why not (`refusal`). No secrets.
  * Any read that fails answers 503: a connected shop is never shown as not connected.
  */
 export async function GET(request: NextRequest) {
@@ -80,6 +81,9 @@ export async function GET(request: NextRequest) {
   // A connected shop that may not reconnect is told why, whatever the switch says.
   const shopStopped = activeChannel?.connection_method === 'embedded_signup' && next.step === 'refused'
     && (next.shop === 'shop_suspended' || next.shop === 'shop_not_active') ? next.shop : null;
+  // `available` is false for every connected shop (its step is 'refresh'), so a change has its own answer.
+  // A paused or inactive shop is never offered one.
+  const change = next.step === 'refresh' && !shopStopped && await ownNumberOpenFor(service, businessId);
 
   // Mask phone for safe display
   function maskPhone(phone: string | null): string | null {
@@ -101,6 +105,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     available,
     refresh: next.step === 'refresh',
+    change,
     // Confirming an email has its own step on the page.
     refusal: shopStopped ? ownNumberText(shopStopped)
       : available && blocked && blocked !== 'notice_email_required' ? ownNumberText(blocked)
