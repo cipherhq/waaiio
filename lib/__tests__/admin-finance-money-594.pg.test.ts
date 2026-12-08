@@ -246,11 +246,12 @@ describe('M594 breakdowns', () => {
 
   it('payment status (all), gateway, category and country (success and refunded)', async () => {
     const m = await finance(...MAR, { biz: held });
+    // In the payment_status enum's own order (pending, success, failed, refunded).
     expect(m.payment_status.filter(s => s.currency === 'NGN')).toEqual([
-      { status: 'failed', currency: 'NGN', count: 1, amount: 500000 },
       { status: 'pending', currency: 'NGN', count: 1, amount: 300000 },
-      { status: 'refunded', currency: 'NGN', count: 1, amount: 1000000 },
       { status: 'success', currency: 'NGN', count: 3, amount: 12700000 },
+      { status: 'failed', currency: 'NGN', count: 1, amount: 500000 },
+      { status: 'refunded', currency: 'NGN', count: 1, amount: 1000000 },
     ]);
     expect(m.gateways).toEqual([
       { gateway: 'paystack', currency: 'NGN', count: 4, amount: 13700000 },
