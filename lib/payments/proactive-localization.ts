@@ -16,14 +16,26 @@
  *   - CERTIFIED_LANGUAGES
  *
  * Language never selects/disambiguates a business.
+ *
+ * Options (off by default; used only by the refund-request rejection notice,
+ * Owner Q9 = B and Q10 = A, 2026-12-08):
+ *   - allowUncertified: a Premium shop may use all 8 languages (plan limits stay).
+ *   - readShopLanguage: the language the customer picked for this shop
+ *     (customer_profiles.preferred_language) comes before the customer-wide
+ *     preference when the plan allows it, as the live bot does.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { translateBotResponse, type TranslationContext, type TranslateOptions } from '@/lib/bot/translate';
-import { getEffectiveLanguages, loadBusinessLanguages, CERTIFIED_LANGUAGES } from '@/lib/bot/language-policy';
+import { getEffectiveLanguages, loadBusinessLanguages, CERTIFIED_LANGUAGES, SUPPORTED_LANGUAGES } from '@/lib/bot/language-policy';
 import { resolveEffectiveResponseLanguage, readPreferredResponseLanguage } from '@/lib/bot/language-preference';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { logger } from '@/lib/logger';
+
+export interface ProactiveLocalizationOptions {
+  allowUncertified?: boolean;
+  readShopLanguage?: boolean;
+}
 
 export interface ProactiveLocalization {
   /** Resolved response language code (e.g. 'en', 'fr', 'pcm') */
@@ -47,6 +59,7 @@ export async function resolveProactiveLocalization(
   supabase: SupabaseClient,
   customerPhone: string,
   businessId: string,
+  opts: ProactiveLocalizationOptions = {},
 ): Promise<ProactiveLocalization> {
   // 1. Load business tier + configured languages
   let tier = 'free';
@@ -60,7 +73,8 @@ export async function resolveProactiveLocalization(
   } catch { /* fail closed to free */ }
 
   const configuredLangs = await loadBusinessLanguages(supabase, businessId);
-  const entitlement = getEffectiveLanguages(tier, configuredLangs);
+  const entitlement = getEffectiveLanguages(tier, configuredLangs, opts);
+  const allowedSet = opts.allowUncertified ? SUPPORTED_LANGUAGES : CERTIFIED_LANGUAGES;
   const tCtx: TranslationContext = { entitlement, businessId, supabase };
 
   // 2. Look up session language from EXACT (phone, business_id) active non-expired session
@@ -86,9 +100,15 @@ export async function resolveProactiveLocalization(
     logger.warn('[PROACTIVE-L10N] Session language lookup failed (non-fatal):', err);
   }
 
-  // 3. Look up remembered language from profiles
+  // 3. The language picked for this shop (option), else the customer-wide one from profiles
   let rememberedLanguage: string | null = null;
-  try {
+  if (opts.readShopLanguage) {
+    const pick = await readShopLanguage(supabase, customerPhone, businessId);
+    if (pick && resolveEffectiveResponseLanguage({
+      explicitLanguage: null, sessionLanguage: null, rememberedLanguage: pick, entitlement, certifiedLanguages: allowedSet,
+    }).source === 'remembered') rememberedLanguage = pick;
+  }
+  if (!rememberedLanguage) try {
     const phoneP = customerPhone.startsWith('+') ? customerPhone : `+${customerPhone}`;
     const phoneN = customerPhone.startsWith('+') ? customerPhone.slice(1) : customerPhone;
     const { data: profile } = await supabase
@@ -110,7 +130,7 @@ export async function resolveProactiveLocalization(
     sessionLanguage,
     rememberedLanguage,
     entitlement,
-    certifiedLanguages: CERTIFIED_LANGUAGES,
+    certifiedLanguages: allowedSet,
   });
 
   const language = resolved.language;
@@ -125,4 +145,25 @@ export async function resolveProactiveLocalization(
   };
 
   return { language, translationContext: tCtx, translate };
+}
+
+/** customer_profiles.preferred_language for this shop, both phone forms; '+digits' wins as the bot reads it. A failed read is no pick. */
+async function readShopLanguage(supabase: SupabaseClient, customerPhone: string, businessId: string): Promise<string | null> {
+  const digits = customerPhone.replace(/^\+/, '');
+  const phoneP = `+${digits}`;
+  try {
+    const { data, error } = await supabase
+      .from('customer_profiles')
+      .select('phone, preferred_language')
+      .eq('business_id', businessId)
+      .in('phone', [phoneP, digits])
+      .limit(2);
+    if (error) throw error;
+    const rows = (data ?? []) as Array<{ phone: string; preferred_language: string | null }>;
+    const pick = rows.find(r => r.phone === phoneP)?.preferred_language ?? rows.find(r => r.phone === digits)?.preferred_language;
+    return pick || null;
+  } catch (err) {
+    logger.warn('[PROACTIVE-L10N] Shop language lookup failed (non-fatal):', err);
+    return null;
+  }
 }

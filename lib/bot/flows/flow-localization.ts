@@ -710,6 +710,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'refund.error': 'Something went wrong. Please type *refund* to start over.',
     'refund.already_pending': 'You already have a pending refund request for this payment. The business will review it shortly.',
     'refund.submitted': 'Your refund request has been submitted. The business will review it shortly.',
+    'refund.rejected': 'Your refund request for {amount} at {shop} was not approved. If you have questions, please contact {shop}.',
     'refund.generic_error': 'Something went wrong on our end. Please try again later.',
     'ordering.edit_change_name': '✏️ Change Name',
     'ordering.edit_change_address': '📍 Change Address',
@@ -1574,6 +1575,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'refund.error': 'Something no go well. Abeg type *refund* to start over.',
     'refund.already_pending': 'You already get pending refund request for this payment. The business go review am soon.',
     'refund.submitted': 'Your refund request don submit. The business go review am soon.',
+    'refund.rejected': 'Dem no approve your refund request for {amount} for {shop}. If you get question, abeg contact {shop}.',
     'refund.generic_error': 'Something no go well for our end. Abeg try again later.',
     'ordering.edit_change_name': "✏️ Change Name",
     'ordering.edit_change_address': "📍 Change Address",
@@ -2399,6 +2401,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'docs.lbl_invoice': "Ìwé-ìsanwó:",
     'docs.continue_hint': "Tẹ *Hi* láti tẹ̀síwájú",
     'refund.submitted': "A ti fi ìbéèrè ìdápadà owó yín ránṣẹ́. Iṣòwò náà yóò ṣàyẹ̀wò rẹ̀ láìpẹ́.",
+    'refund.rejected': 'A kò fọwọ́ sí ìbéèrè ìdápadà owó yín ti {amount} ní {shop}. Tí ẹ bá ní ìbéèrè, ẹ jọ̀wọ́ kàn sí {shop}.',
     'refund.generic_error': "Nǹkan kan ò ṣiṣẹ́ ní ọ̀dọ̀ wa. Jọ̀wọ́ gbìyànjú lẹ́ẹ̀kan sí nígbà míì.",
     'confirm.lbl_checkin': "📅 Ọjọ́ wíwọlé:",
     'confirm.lbl_checkout': "📅 Ọjọ́ ìjáde:",
@@ -3192,6 +3195,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'docs.lbl_invoice': "Akwụkwọ ụgwọ:",
     'docs.continue_hint': "Pịnye *Hi* ịga n'ihu",
     'refund.submitted': "E zigala arịrịọ nkwụghachi ego gị. Azụmaahịa ga-enyocha ya n'oge na-adịghị anya.",
+    'refund.rejected': 'Akwadoghị arịrịọ nkwụghachi ego gị nke {amount} na {shop}. Ọ bụrụ na ị nwere ajụjụ, biko kpọtụrụ {shop}.',
     'refund.generic_error': "Ihe adaghị mma n'akụkụ anyị. Biko nwaa ọzọ mgbe e mesịrị.",
     'confirm.lbl_checkin': "📅 Ịbata:",
     'confirm.lbl_checkout': "📅 Ịpụ:",
@@ -3985,6 +3989,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'docs.lbl_invoice': 'Invoice:',
     'docs.continue_hint': 'Type *Hi* to continue',
     'refund.submitted': 'Your refund request has been submitted. The business will review it shortly.',
+    'refund.rejected': 'Ba a amince da buƙatar mayar da kuɗinka na {amount} a {shop} ba. Idan kana da tambaya, don Allah tuntuɓi {shop}.',
     'refund.generic_error': 'Something went wrong on our end. Please try again later.',
     'confirm.lbl_checkin': '📅 Check-in:',
     'confirm.lbl_checkout': '📅 Check-out:',
@@ -4778,6 +4783,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'docs.lbl_invoice': 'Invoice:',
     'docs.continue_hint': 'Type *Hi* to continue',
     'refund.submitted': 'Your refund request has been submitted. The business will review it shortly.',
+    'refund.rejected': 'Wɔannye wo sika a wobisaa sɛ wɔmfa nsan mma wo, {amount}, wɔ {shop} no antom. Sɛ wowɔ nsɛmmisa a, yɛsrɛ wo, frɛ {shop}.',
     'refund.generic_error': 'Something went wrong on our end. Please try again later.',
     'confirm.lbl_checkin': '📅 Check-in:',
     'confirm.lbl_checkout': '📅 Check-out:',
@@ -5571,6 +5577,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'docs.lbl_invoice': 'Invoice:',
     'docs.continue_hint': 'Type *Hi* to continue',
     'refund.submitted': 'Your refund request has been submitted. The business will review it shortly.',
+    'refund.rejected': "Votre demande de remboursement de {amount} chez {shop} n'a pas été approuvée. Pour toute question, veuillez contacter {shop}.",
     'refund.generic_error': 'Something went wrong on our end. Please try again later.',
     'confirm.lbl_checkin': '📅 Check-in:',
     'confirm.lbl_checkout': '📅 Check-out:',
@@ -6364,6 +6371,7 @@ const FLOW_COPY: Record<string, Record<string, string>> = {
     'docs.lbl_invoice': 'Invoice:',
     'docs.continue_hint': 'Type *Hi* to continue',
     'refund.submitted': 'Your refund request has been submitted. The business will review it shortly.',
+    'refund.rejected': 'Su solicitud de reembolso de {amount} en {shop} no fue aprobada. Si tiene preguntas, comuníquese con {shop}.',
     'refund.generic_error': 'Something went wrong on our end. Please try again later.',
     'confirm.lbl_checkin': '📅 Check-in:',
     'confirm.lbl_checkout': '📅 Check-out:',
@@ -6566,6 +6574,11 @@ export const OWNER_REVIEW_ITEMS: ReadonlyArray<{
   { locale: 'tw', key: 'updates.optin_title', issue: 'Customer updates opt-in copy added 2026-11-06 is best-effort; native review for the row title, its line and the replies (updates.*). Must keep naming the business and Waaiio, and keep STOP/START in English' },
   { locale: 'fr', key: 'updates.optin_title', issue: 'Customer updates opt-in copy added 2026-11-06 is best-effort; native review for the row title, its line and the replies (updates.*). Must keep naming the business and Waaiio, and keep STOP/START in English' },
   { locale: 'es', key: 'updates.optin_title', issue: 'Customer updates opt-in copy added 2026-11-06 is best-effort; native review for the row title, its line and the replies (updates.*). Must keep naming the business and Waaiio, and keep STOP/START in English' },
+  // Refund-request rejection notice added 2026-12-08 (Owner Q8/Q9): ships unchecked; yo and ig are tracked in the item's requirements.
+  ...(['pcm', 'ha', 'tw', 'fr', 'es'] as const).map(locale => ({
+    locale, key: 'refund.rejected',
+    issue: 'Refund-request rejection notice added 2026-12-08 is a builder draft; native review. Must keep {amount} and {shop}, and never include the admin reason',
+  })),
   ...(['pcm', 'ha', 'tw', 'fr', 'es'] as const).map(locale => ({
     locale, key: 'updates.confirm',
     issue: 'Typed "updates" / My Account confirmation copy added 2026-11-06 (#591 Q6) is best-effort; native review for updates.account_title, confirm, confirm_business, confirm_yes, confirm_no, declined and choose_business. Must keep naming the business and Waaiio, keep STOP in English, and keep the typed words *updates* and *directory* in English',
@@ -6582,6 +6595,7 @@ export const ALL_FLOW_COPY_KEYS: readonly string[] = Object.keys(FLOW_COPY.en);
 /** Keys that contain {placeholder} tokens requiring integrity checks. */
 export const PLACEHOLDER_SCHEMA: ReadonlyMap<string, readonly string[]> = new Map([
   ['nav.exit_what_next', ['businessName']],
+  ['refund.rejected', ['amount', 'shop']],
   ['lang.switched', ['langName']],
   ['lang.not_available', ['langName']],
   ['lang.not_offered_english', ['businessName']],
@@ -6797,6 +6811,13 @@ export const KEYS_WITH_COMMANDS: readonly string[] = [
 // ═══════════════════════════════════════════════════════════════
 
 /**
+ * allowUncertified: used only by the refund-request rejection notice (Owner Q9 = B,
+ * 2026-12-08), which may use any of the 8 languages. Every other caller passes
+ * nothing and keeps the certified-language rule.
+ */
+export interface FlowCopyOptions { allowUncertified?: boolean }
+
+/**
  * Get deterministic flow copy for a framework message.
  *
  * 4-layer resolution (when inside runWithTranslationOverrides):
@@ -6807,8 +6828,9 @@ export const KEYS_WITH_COMMANDS: readonly string[] = [
  *
  * Outside the ALS scope, layers 1+2 are skipped (backwards-compatible).
  */
-export function getFlowCopy(effectiveLang: string | undefined, key: string): string {
-  const lang = effectiveLang && CERTIFIED_LANGUAGES.includes(effectiveLang) ? effectiveLang : 'en';
+export function getFlowCopy(effectiveLang: string | undefined, key: string, opts?: FlowCopyOptions): string {
+  const allowed = opts?.allowUncertified ? SUPPORTED_LANGUAGES : CERTIFIED_LANGUAGES;
+  const lang = effectiveLang && allowed.includes(effectiveLang) ? effectiveLang : 'en';
   const lookupKey = `${lang}.${key}`;
 
   // Layers 1+2: check override resolver for business/platform overrides
@@ -6833,8 +6855,9 @@ export function fillFlowCopy(
   effectiveLang: string | undefined,
   key: string,
   values: Record<string, string | number>,
+  opts?: FlowCopyOptions,
 ): string {
-  let text = getFlowCopy(effectiveLang, key);
+  let text = getFlowCopy(effectiveLang, key, opts);
   for (const [k, v] of Object.entries(values)) {
     // Function replacer so names with $& or $1 render literally
     text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), () => String(v));
