@@ -9,6 +9,7 @@ import { notifyOwnerGeneric } from '../flows/shared/notify-owner';
 import { getPoweredByHtml } from '@/lib/whitelabel';
 import { esc } from '@/lib/email/templates';
 import { getFlowCopy } from '../flows/flow-localization';
+import { withBillingPurpose, type BillingPurpose } from '@/lib/messaging/reply-fair-use';
 
 /** A stored amount (major units) in its own currency, with that currency's local symbol (₦5,000, $20). */
 function showAmount(amount: number, currency: string): string {
@@ -29,18 +30,23 @@ function remainingToCent(amount: unknown, refunded: unknown): number {
 export async function handleRefundRequest(
   supabase: SupabaseClient,
   messageSender: MessageSender,
-  sendText: (to: string, text: string) => Promise<void>,
+  /** M598: callers pass the purpose on to the sender (bot.service sendText, keyword-actions sendText). */
+  sendText: (to: string, text: string, opts?: { billingPurpose?: BillingPurpose }) => Promise<void>,
   session: BotSession,
   from: string,
   input: string,
   lang?: string,
 ): Promise<void> {
   const step = session.current_step;
+  // M598: every reply of the refund request is a refund message: never counted, never refused (R-X1).
+  // Texts go through the caller's sendText with the purpose; buttons and lists through the tagged sender.
+  const refundSender = withBillingPurpose(messageSender, 'refund');
+  const refundText = (to: string, text: string) => sendText(to, text, { billingPurpose: 'refund' });
 
   if (step === 'refund_select') {
-    await handleRefundSelect(supabase, messageSender, sendText, session, from, input, lang);
+    await handleRefundSelect(supabase, refundSender, refundText, session, from, input, lang);
   } else if (step === 'refund_reason') {
-    await handleRefundReason(supabase, messageSender, sendText, session, from, input, lang);
+    await handleRefundReason(supabase, refundSender, refundText, session, from, input, lang);
   }
 }
 

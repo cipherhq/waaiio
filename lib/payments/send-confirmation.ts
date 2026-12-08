@@ -953,7 +953,7 @@ export async function sendProactiveConfirmation(
         if (sendAuth?.authorized) {
           sideEffectsMayHaveOccurred = true;
           try {
-            const sendResult = await resolved.sender.sendText({ to: phone, text: localizedText, messageCategory: 'service' });
+            const sendResult = await resolved.sender.sendText({ to: phone, text: localizedText, messageCategory: 'service', billingPurpose: 'payment_receipt' });
             const wamid = sendResult?.messageId;
 
             if (wamid) {

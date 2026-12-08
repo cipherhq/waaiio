@@ -63,11 +63,15 @@ export const NOT_MESSAGED_YET = "This customer hasn't messaged your new number y
 export const WINDOW_CLOSED_CODE = 'reply_window_closed';
 export const WINDOW_CLOSED = "WhatsApp only lets you reply within 24 hours of the customer's last message. Ask them to message you again.";
 export const SEND_FAILED = "We couldn't send the message. Please try again.";
+/** M598 fair-use (Q14, Owner-approved words): over the free replies, no credit and grace used. Same code as REPLY_LIMIT_NO_CREDIT. */
+export const REPLY_LIMIT_CODE = 'reply_limit_no_credit';
+export const REPLY_LIMIT_TOP_UP = 'Top up to keep replying';
 
 /** What staff see when /api/chat/send did not send. Customers, Guests and Chat. */
 export function sendFailureText(body: { code?: string } | null): string {
   if (body?.code === NOT_MESSAGED_YET_CODE) return NOT_MESSAGED_YET;
   if (body?.code === WINDOW_CLOSED_CODE) return WINDOW_CLOSED;
+  if (body?.code === REPLY_LIMIT_CODE) return REPLY_LIMIT_TOP_UP;
   return SEND_FAILED;
 }
 

@@ -51,6 +51,7 @@ vi.mock('@/lib/payments/bot-recovery', () => ({
 
 import { BotService } from '../bot.service';
 import { createCaptureSender } from './bot-harness';
+import { overLimitGate } from '@/lib/__tests__/helpers/over-limit-gate';
 import type { StandaloneService } from '../standalone.service';
 import type { BotIntelligenceService } from '../bot-intelligence';
 
@@ -271,4 +272,35 @@ describe('F2: BotService stale-payment recovery localization', () => {
     expect(sender.getMessages().length).toBeGreaterThan(0);
     expect(sender.hasMessageContaining('WA-BK-5555')).toBe(true);
   });
+});
+
+describe('M598 T-H8: stale "I\'ve paid" replies are paid_check — sent at 0 credit, over the limit', () => {
+  const outcomes = [
+    { type: 'confirmed', referenceCode: 'WA-BK-7001', amount: 5000, countryCode: 'NG', message: '✅ *Payment Confirmed!* Ref: *WA-BK-7001*', expect: 'WA-BK-7001' },
+    { type: 'reconciling', referenceCode: 'WA-BK-7002', message: 'Payment received! Being processed.', expect: 'Being processed' },
+    { type: 'not_found', message: 'No payment found. Please contact support.', expect: 'No payment found' },
+    { type: 'error', message: 'Something went wrong. Please try again.', expect: 'Something went wrong' },
+    {
+      type: 'disambiguation', message: 'We found multiple payments. Which one did you pay?', expect: 'multiple payments',
+      candidates: [
+        { gatewayReference: 'GW-1', referenceCode: 'WA-BK-7101', amount: 3000, purpose: 'booking' },
+        { gatewayReference: 'GW-2', referenceCode: 'WA-BK-7102', amount: 5000, purpose: 'booking' },
+      ],
+    },
+  ];
+  for (const { expect: needle, ...result } of outcomes) {
+    it(`${result.type}: the reply is delivered and every send is tagged paid_check`, async () => {
+      mockRecoverGeneric.mockResolvedValue(result);
+      const session = makeSession('en');
+      const capture = createCaptureSender();
+      const sender = overLimitGate(capture, { paymentStepLeft: 0 });
+      const bot = new BotService(createTableMock(session), sender, createMockStandalone(), createMockIntelligence());
+
+      await bot.handleMessage(PHONE, 'i_paid', 'text', undefined, BIZ_ID);
+
+      expect(capture.hasMessageContaining(needle)).toBe(true);
+      expect(sender.gateLog.length).toBeGreaterThan(0);
+      expect(sender.gateLog.every(r => r.allowed && r.purpose === 'paid_check')).toBe(true);
+    });
+  }
 });
