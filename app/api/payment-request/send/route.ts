@@ -187,6 +187,7 @@ export async function POST(request: NextRequest) {
           alwaysEmail: true,
           // Plain text, not a template: WhatsApp does not charge it (#1075).
           messageCategory: 'service',
+          billingPurpose: 'bill_sent',
           email: emailAllowed ? {
             address: fallbackEmail,
             subject: emailSubject,

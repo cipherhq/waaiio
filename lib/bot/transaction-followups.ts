@@ -253,6 +253,8 @@ async function progress(db: SupabaseClient, input: TransactionFollowupRow): Prom
       ? [{ id: viewOptionsPostback('menu', row.business_id), title: getFlowCopy(row.lang, 'nav.view_options') }]
       : buildPaymentNextStepsButtons(row.kind, resolved.channel.channel_type === 'shared', row.lang, row.business_id);
     const body = [row.acknowledgment, getFlowCopy(row.lang, 'menu.what_next')].filter(Boolean).join('\n\n');
+    // M598: straight after a payment this menu completes the receipt (completion-menu rule), so it is never counted.
+    const billingPurpose = row.payment_id ? 'payment_receipt' as const : undefined;
     // Recurring setup remains an explicit option, not a second competing prompt
     // and not an implicit subscription or consent grant.
     const sent = recurring
@@ -261,9 +263,9 @@ async function progress(db: SupabaseClient, input: TransactionFollowupRow): Prom
         buttonLabel: getFlowCopy(row.lang, 'nav.view_options'),
         items: [...buttons.map(button => ({ title: button.title, postbackText: button.id })),
           { title: recurring.title, description: recurring.description, postbackText: recurring.id }],
-        footer, messageCategory: 'service', noRetry: true,
+        footer, messageCategory: 'service', noRetry: true, billingPurpose,
       })
-      : await resolved.sender.sendButtons({ to: row.phone, body, buttons, footer, messageCategory: 'service', noRetry: true });
+      : await resolved.sender.sendButtons({ to: row.phone, body, buttons, footer, messageCategory: 'service', noRetry: true, billingPurpose });
     if (sent.messageId) await transition(db, row, 'done');
   } catch (err) {
     if (isProvenPreEmission(err)) await transition(db, row, 'menu_ready');

@@ -8,6 +8,7 @@
  * Retries create fresh attempts; ambiguous outcomes stop retry.
  */
 
+import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 
@@ -28,6 +29,10 @@ export interface AttemptParams {
   /** #1193 S12: price checked before the send; billing refuses (uncharged) if it differs. */
   estimatedCostMinor?: number;
   currencyCode?: string;
+  /** M598: why the message is sent (never-counted purposes are exempt from the reply limit). Never changes after insert. */
+  billingPurpose?: BillingPurpose;
+  /** M598: the customer has a transaction in progress (may use the grace replies). Never changes after insert. */
+  flowActive?: boolean;
 }
 
 /**
@@ -97,6 +102,8 @@ export async function createAttempt(
         config_version_id: params.configVersionId || null,
         estimated_cost_minor: params.estimatedCostMinor ?? null,
         currency_code: params.currencyCode || null,
+        billing_purpose: params.billingPurpose ?? null,
+        flow_active: params.flowActive ?? null,
         status: 'pending_authorization',
         financial_disposition: 'pending_authorization',
       })

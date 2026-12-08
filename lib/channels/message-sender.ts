@@ -29,6 +29,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import type { CustomerReplyGuard } from '@/lib/messaging/customer-message-guard';
+import { REPLY_LIMIT_NO_CREDIT, type BillingPurpose, type ReplyTurnHooks } from '@/lib/messaging/reply-fair-use';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 // Suspension detection for retry logic — uses message-based matching
@@ -183,7 +184,7 @@ export interface MessageSender {
   enterPlatformDiscovery?(): void;
   /** S-1 (#256): Read the currently bound business identity. */
   readonly boundBusinessId?: string;
-  sendText(msg: { to: string; text: string; noRetry?: boolean; messageCategory?: string; /** #536: payment-link reply, never daily-limited. */ payingCustomer?: boolean }): Promise<{ success?: boolean; messageId?: string }>;
+  sendText(msg: { to: string; text: string; noRetry?: boolean; messageCategory?: string; /** #536: payment-link reply, never daily-limited. */ payingCustomer?: boolean; /** M598 purpose (reply-fair-use.ts). */ billingPurpose?: BillingPurpose }): Promise<{ success?: boolean; messageId?: string }>;
   sendList(msg: {
     to: string;
     title: string;
@@ -197,6 +198,8 @@ export interface MessageSender {
     footer?: string;
     messageCategory?: string;
     noRetry?: boolean;
+    /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
+    billingPurpose?: BillingPurpose;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendButtons(msg: {
     to: string;
@@ -206,6 +209,8 @@ export interface MessageSender {
     messageCategory?: string;
     /** Single application attempt where an ambiguous retry must not send twice. */
     noRetry?: boolean;
+    /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
+    billingPurpose?: BillingPurpose;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendImage(msg: {
     to: string;
@@ -214,6 +219,8 @@ export interface MessageSender {
     messageCategory?: string;
     /** Single application attempt for durably authorized ticket delivery. */
     noRetry?: boolean;
+    /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
+    billingPurpose?: BillingPurpose;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendDocument(msg: {
     to: string;
@@ -223,11 +230,14 @@ export interface MessageSender {
     messageCategory?: string;
     /** Single application attempt for durably authorized ticket delivery. */
     noRetry?: boolean;
+    /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
+    billingPurpose?: BillingPurpose;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendAudio(msg: {
     to: string;
     audioUrl: string;
     messageCategory?: string;
+    billingPurpose?: BillingPurpose;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendTemplate?(msg: {
     /** Notification queue only: report strictly proven zero-emission transient failures. */
@@ -246,6 +256,8 @@ export interface MessageSender {
     configVersionId?: string;
     estimatedCostMinor?: number;
     currencyCode?: string;
+    /** M598: why this message is sent (lib/messaging/reply-fair-use.ts). Only allowlisted call sites set it. */
+    billingPurpose?: BillingPurpose;
   }): Promise<{ success?: boolean; messageId?: string }>;
   sendFlow?(msg: {
     noRetry?: boolean;
@@ -319,6 +331,13 @@ export class MetaCloudSender implements MessageSender {
   customerReplyGuard?: CustomerReplyGuard;
 
   /**
+   * M598 per-turn reply facts for the inbound message being answered: set by the webhook
+   * around bot.handleMessage only (installReplyTurn). Supplies paying/flowActive for the
+   * attempt insert and hears a reply-limit refusal so the customer gets one notice a day.
+   */
+  replyTurn?: ReplyTurnHooks;
+
+  /**
    * S-1 (#256): Private business identity for the hard-stop guard.
    * Only modifiable through bindBusiness() and enterPlatformDiscovery().
    */
@@ -377,9 +396,19 @@ export class MetaCloudSender implements MessageSender {
     // best-effort update to obtain the recipient country or message category.
     const recipientCountryCode = !isPlatform ? resolveRecipientCountry(params.recipientPhone) : null;
     const messageCategory = params.messageCategory || null;
+    // M598: a call-site purpose wins; otherwise a paying customer's reply is a payment-step reply.
+    // The facts come from one session read per inbound message and fail to false/false.
+    const turnFacts = !isPlatform && this._businessId && this.replyTurn
+      ? await this.replyTurn.facts(this._businessId, params.recipientPhone)
+      : null;
+    const billingPurpose: BillingPurpose | undefined = !isPlatform
+      ? params.billingPurpose ?? (turnFacts?.paying || options?.payingCustomer ? 'payment_step' : undefined)
+      : undefined;
     const attemptId = this._supabase
       ? await createAttempt(this._supabase, {
           ...params,
+          billingPurpose,
+          flowActive: !isPlatform ? turnFacts?.flowActive === true : undefined,
           recipientCountryCode: recipientCountryCode || undefined,
           messageCategory: messageCategory || undefined,
           businessId: this._businessId || null,
@@ -439,6 +468,7 @@ export class MetaCloudSender implements MessageSender {
               wasReserved = true;
             } else if (result.authorized === false) {
               // Gate ON, rejected: zero Meta emission
+              if (result.reason === REPLY_LIMIT_NO_CREDIT) this.replyTurn?.refused(this._businessId, params.recipientPhone);
               throw new Error(`Financial authorization denied: ${result.reason || 'unknown'}`);
             } else {
               // Unexpected response shape: fail closed
@@ -663,12 +693,12 @@ export class MetaCloudSender implements MessageSender {
 
   // ── Business-scoped sends — require business identity, fail-closed ──
 
-  async sendText(msg: { to: string; text: string; noRetry?: boolean; messageCategory?: string; payingCustomer?: boolean }) {
+  async sendText(msg: { to: string; text: string; noRetry?: boolean; messageCategory?: string; payingCustomer?: boolean; billingPurpose?: BillingPurpose }) {
     // #257 lifecycle: attempt → deadline → #256 guard → deadline → sending → emission
     const textCall = async () => {
       return this.withAttemptAndGuard(
         () => this.cloud.sendText({ to: msg.to, text: msg.text }),
-        { recipientPhone: msg.to, messageCategory: msg.messageCategory },
+        { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose },
         msg.payingCustomer ? { payingCustomer: true } : undefined,
       );
     };
@@ -689,6 +719,7 @@ export class MetaCloudSender implements MessageSender {
     footer?: string;
     messageCategory?: string;
     noRetry?: boolean;
+    billingPurpose?: BillingPurpose;
   }) {
     // Enforce WhatsApp API limits: title 24 chars, body 1024 chars, buttonLabel 20 chars, item title 24 chars, item description 72 chars
     const truncatedTitle = msg.title.length > 24 ? msg.title.slice(0, 21) + '...' : msg.title;
@@ -720,7 +751,7 @@ export class MetaCloudSender implements MessageSender {
       footerText: msg.footer ? msg.footer.slice(0, 60) : undefined,
       buttonText: truncatedButtonLabel,
       sections,
-    }), { recipientPhone: msg.to, messageCategory: msg.messageCategory });
+    }), { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose });
     const result = msg.noRetry ? await listCall() : await withRetry(listCall, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
   }
@@ -732,37 +763,38 @@ export class MetaCloudSender implements MessageSender {
     footer?: string;
     messageCategory?: string;
     noRetry?: boolean;
+    billingPurpose?: BillingPurpose;
   }) {
     const buttonsCall = async () => this.withAttemptAndGuard(() => this.cloud.sendButtons({
       to: msg.to,
       bodyText: msg.body.slice(0, 1024),
       footerText: msg.footer ? msg.footer.slice(0, 60) : undefined,
       buttons: msg.buttons.map(b => ({ id: b.id, title: b.title.slice(0, 20) })),
-    }), { recipientPhone: msg.to, messageCategory: msg.messageCategory });
+    }), { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose });
     const result = msg.noRetry ? await buttonsCall() : await withRetry(buttonsCall, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
   }
 
-  async sendImage(msg: { to: string; imageUrl: string; caption?: string; messageCategory?: string; noRetry?: boolean }) {
+  async sendImage(msg: { to: string; imageUrl: string; caption?: string; messageCategory?: string; noRetry?: boolean; billingPurpose?: BillingPurpose }) {
     const imageCall = async () => this.withAttemptAndGuard(
       () => this.cloud.sendImage({ to: msg.to, imageUrl: msg.imageUrl, caption: msg.caption }),
-      { recipientPhone: msg.to, messageCategory: msg.messageCategory },
+      { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose },
     );
     const result = msg.noRetry ? await imageCall() : await withRetry(imageCall, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
   }
 
-  async sendDocument(msg: { to: string; documentUrl: string; filename: string; caption?: string; messageCategory?: string; noRetry?: boolean }) {
+  async sendDocument(msg: { to: string; documentUrl: string; filename: string; caption?: string; messageCategory?: string; noRetry?: boolean; billingPurpose?: BillingPurpose }) {
     const documentCall = async () => this.withAttemptAndGuard(
       () => this.cloud.sendDocument({ to: msg.to, documentUrl: msg.documentUrl, filename: msg.filename, caption: msg.caption }),
-      { recipientPhone: msg.to, messageCategory: msg.messageCategory },
+      { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose },
     );
     const result = msg.noRetry ? await documentCall() : await withRetry(documentCall, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
   }
 
-  async sendAudio(msg: { to: string; audioUrl: string; messageCategory?: string }) {
-    const result = await withRetry(async () => { return this.withAttemptAndGuard(() => this.cloud.sendAudio({ to: msg.to, audioUrl: msg.audioUrl }), { recipientPhone: msg.to, messageCategory: msg.messageCategory }); }, 2, 1000, this.beforeEachAttempt);
+  async sendAudio(msg: { to: string; audioUrl: string; messageCategory?: string; billingPurpose?: BillingPurpose }) {
+    const result = await withRetry(async () => { return this.withAttemptAndGuard(() => this.cloud.sendAudio({ to: msg.to, audioUrl: msg.audioUrl }), { recipientPhone: msg.to, messageCategory: msg.messageCategory, billingPurpose: msg.billingPurpose }); }, 2, 1000, this.beforeEachAttempt);
     return { success: true, messageId: result.messageId };
   }
 
@@ -784,6 +816,7 @@ export class MetaCloudSender implements MessageSender {
     configVersionId?: string;
     estimatedCostMinor?: number;
     currencyCode?: string;
+    billingPurpose?: BillingPurpose;
   }) {
     const components: Array<{ type: 'body' | 'button'; parameters: Array<{ type: 'text'; text: string } | { type: 'payload'; payload: string }>; sub_type?: string; index?: number }> = [{
       type: 'body' as const,
@@ -802,7 +835,7 @@ export class MetaCloudSender implements MessageSender {
     const templateCall = async () => {
       return this.withAttemptAndGuard(
         () => this.cloud.sendTemplate({ to: msg.to, templateName: msg.templateName, languageCode: msg.languageCode, components }),
-        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory, configVersionId: msg.configVersionId, estimatedCostMinor: msg.estimatedCostMinor, currencyCode: msg.currencyCode },
+        { recipientPhone: msg.to, templateName: msg.templateName, messageCategory: msg.messageCategory, configVersionId: msg.configVersionId, estimatedCostMinor: msg.estimatedCostMinor, currencyCode: msg.currencyCode, billingPurpose: msg.billingPurpose },
         {reportSafePreEmissionFailure: msg.reportSafePreEmissionFailure},
       );
     };

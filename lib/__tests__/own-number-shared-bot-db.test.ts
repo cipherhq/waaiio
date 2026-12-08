@@ -236,8 +236,11 @@ describe('a shop that never moved is served as before', () => {
     await step('card menu', () => tap(SHARED, from, `savedcard_menu:${payment}`));
     await step('unknown words', () => text(SHARED, customer(), 'NOSUCHSHOPCODE77'));
     // Counted on main fbf8aec1c with this test (the changed app files taken from there).
-    expect(calls).toEqual({ code: 60, 'next reply': 41, 'mid-flow Hi': 80, 'start over': 50, 'old View Options': 67, 'old My bookings': 25,
-      'go back': 63, directory: 22, name: 63, 'waitlist yes': 72, 'card menu': 70, 'unknown words': 27 });
+    // M598 (fair-use replies, requirements r4.2 R-C2a) adds exactly one bot_sessions read per inbound message
+    // for each shop that replies (lib/messaging/reply-turn.ts), so every step that replies for a shop is +1;
+    // directory and unknown words reply for no shop and are unchanged. Checked call by call against main b2f74ece0.
+    expect(calls).toEqual({ code: 61, 'next reply': 42, 'mid-flow Hi': 81, 'start over': 51, 'old View Options': 68, 'old My bookings': 26,
+      'go back': 64, directory: 22, name: 64, 'waitlist yes': 73, 'card menu': 71, 'unknown words': 27 });
   });
   it.each<[string, (shop: Shop) => Promise<unknown>]>([
     ['its pointer is the shared number', async shop => q(`UPDATE businesses SET wa_method = 'transfer' WHERE id = $1`, [shop.id])],

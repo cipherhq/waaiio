@@ -283,7 +283,7 @@ describe('Lane 1: Invoice send route delivery truthfulness', () => {
     const templateBlock = src.match(/sendTemplate\(\{[\s\S]*?\}\)/);
     expect(templateBlock![0]).toContain("messageCategory: 'utility'");
     expect(src.match(/messageCategory:\s*'utility'/g)).toHaveLength(1);
-    expect(src).toContain("sendText({ to: cleanPhone, text: message, messageCategory: 'service' })");
+    expect(src).toContain("sendText({ to: cleanPhone, text: message, messageCategory: 'service', billingPurpose: 'bill_sent' })");
     const documentBlock = src.match(/sendDocument\(\{[\s\S]*?\}\)/);
     expect(documentBlock![0]).toContain("messageCategory: 'service'");
   });
