@@ -6,6 +6,7 @@ import { initializePayment } from '@/lib/bot/flows/shared/payment';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logger } from '@/lib/logger';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,13 +32,18 @@ export async function POST(request: NextRequest) {
     // Fetch order
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, reference_code, business_id, user_id, total_amount, balance_amount, balance_paid_at, delivery_phone, status')
+      .select('id, reference_code, business_id, user_id, total_amount, balance_amount, balance_paid_at, delivery_phone, status, payment_due')
       .eq('id', order_id)
       .eq('business_id', business_id)
       .single();
 
     if (orderError || !order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    // Pay on delivery (M606): the door payment has its own link; Request balance would mark the order ready.
+    if (isUnpaidPayOnDelivery(order)) {
+      return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
     }
 
     if (!order.balance_amount || order.balance_amount <= 0) {
