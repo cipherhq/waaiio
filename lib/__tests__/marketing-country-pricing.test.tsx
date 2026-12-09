@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 // Asked separately (S4); this test scripts the pricing requests in order.
 vi.mock('@/hooks/useOwnNumberOpen', () => ({ useOwnNumberOpen: () => false }));
+vi.mock('@/lib/rider-dispatch/visibility', async (orig) => ({ ...(await orig<typeof import('@/lib/rider-dispatch/visibility')>()), useRiderDispatchOn: () => false }));
 import PricingPage from '@/app/(marketing)/pricing/page';
 
 const countries = [

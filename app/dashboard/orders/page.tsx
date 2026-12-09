@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { OrderDeliveryPanel } from '@/components/dashboard/delivery/OrderDeliveryPanel';
 import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
@@ -443,6 +444,9 @@ export default function OrdersPage() {
                 ))}
               </div>
             </div>
+
+            {/* Rider dispatch (renders nothing while rider dispatch is off) */}
+            <OrderDeliveryPanel businessId={business.id} orderId={selectedOrder.id} timeZone={business.timezone} onChanged={fetchOrders} />
 
             {/* Balance Payment Request (for custom orders with deposit) */}
             {selectedOrder.balance_amount != null && selectedOrder.balance_amount > 0 && !selectedOrder.balance_paid_at && (

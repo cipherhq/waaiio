@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
       const { data: roleData } = await serviceClient
         .from('business_staff')
         .select('role')
+        .eq('is_rider', false)
         .eq('business_id', businessId);
       const uniqueRoles = [...new Set((roleData || []).map(r => r.role).filter(Boolean))];
       return NextResponse.json({ roles: uniqueRoles });
@@ -45,6 +46,7 @@ export async function GET(request: NextRequest) {
     const { data, error } = await serviceClient
       .from('business_staff')
       .select('*')
+      .eq('is_rider', false)
       .eq('business_id', businessId)
       .order('name');
 
@@ -175,7 +177,9 @@ export async function PUT(request: NextRequest) {
       .from('business_staff')
       .update(updateData)
       .eq('id', staffId)
-      .eq('business_id', businessId);
+      .eq('business_id', businessId)
+      // Rider links are managed only through /api/riders (S2/F5): never edited or deleted here.
+      .eq('is_rider', false);
 
     if (error) {
       logger.error('[STAFF] Update error:', error);
@@ -221,7 +225,8 @@ export async function DELETE(request: NextRequest) {
       .from('business_staff')
       .delete()
       .eq('id', staffId)
-      .eq('business_id', businessId);
+      .eq('business_id', businessId)
+      .eq('is_rider', false);
 
     if (error) {
       logger.error('[STAFF] Delete error:', error);

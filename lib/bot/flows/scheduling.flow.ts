@@ -144,6 +144,7 @@ async function loadStaffSchedule(ctx: FlowContext): Promise<StaffSchedule | null
   const { data: staffRow } = await ctx.supabase
     .from('business_staff')
     .select('schedule')
+    .eq('is_rider', false)
     .eq('id', staffId)
     .maybeSingle();
   return (staffRow?.schedule as StaffSchedule | null) || null;
@@ -1232,6 +1233,7 @@ export const schedulingFlow: FlowDefinition = {
           const { data } = await ctx.supabase
             .from('business_staff')
             .select('id, name, schedule')
+            .eq('is_rider', false)
             .in('id', serviceStaffIds)
             .eq('is_active', true);
           staff = data || [];
@@ -1239,6 +1241,7 @@ export const schedulingFlow: FlowDefinition = {
           const { data } = await ctx.supabase
             .from('business_staff')
             .select('id, name, schedule, services')
+            .eq('is_rider', false)
             .eq('business_id', ctx.business.id)
             .eq('is_active', true);
           // Filter by service name match (legacy behavior)

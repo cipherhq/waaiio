@@ -426,6 +426,38 @@ describe('ts-rpc-linker', () => {
     });
   });
 
+  // ── 6b. Functions created by a VALUES loop (M599 svc_ wrappers) ──
+
+  describe('VALUES-loop definitions', () => {
+    let tmp: string;
+    afterAll(() => tmp && rmSync(tmp, { recursive: true, force: true }));
+
+    it('maps loop-created svc_ wrappers and not other loop names', () => {
+      tmp = buildFixture({
+        tsFiles: { 'lib/caller.ts': "await service.rpc('svc_loop_one', {});\nawait service.rpc('loop_two', {});" },
+        sqlFiles: {
+          '060_loop.sql': [
+            'DO $$',
+            'DECLARE w record;',
+            'BEGIN',
+            '  FOR w IN SELECT * FROM (VALUES',
+            "    ('loop_one', 'p_id uuid', 'p_id', 'jsonb'),",
+            "    ('loop_two', 'p_id uuid', 'p_id', 'jsonb')",
+            '  ) AS v(fname, args, names, rtype) LOOP',
+            "    EXECUTE format('CREATE OR REPLACE FUNCTION public.%I(%s) RETURNS %s LANGUAGE sql AS $w$ SELECT private.%I(%s) $w$',",
+            "                   'svc_' || w.fname, w.args, w.rtype, w.fname, w.names);",
+            '  END LOOP;',
+            'END $$;',
+          ].join('\n'),
+        },
+      });
+      const one = runJson(`--root ${tmp} --check svc_loop_one`);
+      expect(one.sql_definitions).toEqual([{ file: '060_loop.sql', line: 5 }]);
+      const two = runJson(`--root ${tmp} --check loop_two`);
+      expect(two.sql_definitions).toHaveLength(0);
+    });
+  });
+
   // ── 7. Real codebase smoke test ─────────────────────────────────
 
   describe('real codebase smoke test', () => {
