@@ -262,6 +262,7 @@ export default function ClassesPage() {
     const { data } = await supabase
       .from('business_staff')
       .select('id, name')
+      .eq('is_rider', false)
       .eq('business_id', business.id)
       .eq('is_active', true)
       .order('name');

@@ -30,7 +30,7 @@ Each capability has **five independent dimensions**:
 
 ### 1.2 Full 33-Capability Matrix
 
-**Invariant: exactly 33 rows, matching `shared/capabilities.ts` CapabilityId union and `capability-index.json` array length.**
+**Invariant: exactly 34 rows, matching `shared/capabilities.ts` CapabilityId union and `capability-index.json` array length.**
 
 | # | ID | Tier | Entry Type | Bot Implementation | First Step | Payment | Backing Data Predicate | Test Coverage | Certification | Dependency |
 |---|-----|------|------------|-------------------|------------|---------|----------------------|---------------|---------------|------------|
@@ -67,20 +67,21 @@ Each capability has **five independent dimensions**:
 | 31 | `waiver` | growth | top-level-menu | no-bot-flow (regex match in `capability-selection.flow.ts`) | Waiver template selection | No | `waiver_templates` active | partial | unverified | ready |
 | 32 | `promo_verification` | growth | contextual | no-bot-flow (dedicated entry step `promo_entry`) | `promo_entry` | No | Active promo campaigns | tested | code-tested | ready |
 | 33 | `custom_flow` | business | top-level-menu (also keyword) | data-driven engine (`lib/bot/custom-flow/engine.ts`) | Published flow choice or entry keyword | No (Phase 1; Payment Link in Phase 4) | `custom_flows` status=published, valid published snapshot; keyword optional for menu entry | tested | code-tested | ready |
+| 34 | `delivery` | growth | contextual (riders: `RIDER` keyword and job buttons; customers: delivery updates) | no-bot-flow (rider handler in slice C; shop dashboard, `/handover` and routes in slice B) | Rider keyword / offer button | No — reads paid-in-full proof only (`dispatch_paid_proof`); writes no payment, fee, payout or refund row | Shop dispatch on + active rider links; job only after T3/T4 payment authorities mark the order paid | partial | unverified | blocked (platform switch `rider_dispatch_enabled` off) |
 
 ### 1.3 Count Validation
 
 | Dimension | Value | Count | IDs |
 |-----------|-------|-------|-----|
 | **Entry: top-level-menu** | Shown in WhatsApp capability list | 16 | scheduling, appointment, payment, ordering, ticketing, giving, chat, reservation, table_reservation, invoice, queue, crowdfunding, class_booking, waiver, loyalty (via My Account), custom_flow (individual published flows) |
-| **Entry: contextual** | Triggered by events, post-completion, automation, merchant action, or a flow entry keyword | 9 | feedback, poll, recurring, survey, auto_reply, referral, reminders, waitlist, promo_verification |
+| **Entry: contextual** | Triggered by events, post-completion, automation, merchant action, or a flow entry keyword | 10 | feedback, poll, recurring, survey, auto_reply, referral, reminders, waitlist, promo_verification, delivery |
 | **Entry: dashboard-only** | No customer-facing WhatsApp interaction | 8 | broadcast, membership, staff, whatsapp_sign, reports, estimates, packages, multi_location |
-| **Total** | | **33** | *Validated: 16 + 9 contextual + 8 dashboard = 33 (table_reservation counted once as top-level-menu)* |
+| **Total** | | **34** | *Validated: 16 + 10 contextual + 8 dashboard = 34 (table_reservation counted once as top-level-menu)* |
 
 **`getUserFacingCapabilities()` logic** (source: `lib/bot/handlers/flow-routing.ts:36-42`):
-- **Excluded from the generic capability-ID menu filter** (18 IDs in `nonUserFacing` set): reminders, feedback, loyalty, referral, reports, staff, whatsapp_sign, survey, poll, broadcast, recurring, auto_reply, membership, estimates, packages, multi_location, promo_verification, custom_flow
+- **Excluded from the generic capability-ID menu filter** (19 IDs in `nonUserFacing` set): reminders, feedback, loyalty, referral, reports, staff, whatsapp_sign, survey, poll, broadcast, recurring, auto_reply, membership, estimates, packages, multi_location, promo_verification, custom_flow, delivery
 - **Conditionally excluded** (+2 when `scheduling` or `table_reservation` present): payment, invoice
-- **Maximum generic user-facing capability items**: 15 (all 33 minus 18 always-excluded)
+- **Maximum generic user-facing capability items**: 15 (all 34 minus 19 always-excluded)
 - **Minimum generic user-facing capability items**: 13 (when scheduling/table_reservation adds payment+invoice to exclusion)
 - Note: `waitlist` passes the filter but `prepareCapabilityMenu()` returns false for its backing check — it never appears in the menu, only triggered contextually when no slots available
 
@@ -91,7 +92,7 @@ Custom-flow discovery appends individual tenant-scoped, entitled, published flow
 | Certification Level | Count | IDs |
 |--------------------|-------|-----|
 | **code-tested** | 21 | scheduling, appointment, payment, ordering, ticketing, giving, chat, feedback, poll, reservation, recurring, broadcast, survey, invoice, auto_reply, loyalty, waitlist, queue, crowdfunding, class_booking, promo_verification |
-| **unverified** | 11 | table_reservation, membership, referral, reminders, staff, whatsapp_sign, reports, estimates, packages, multi_location, waiver |
+| **unverified** | 12 | table_reservation, membership, referral, reminders, staff, whatsapp_sign, reports, estimates, packages, multi_location, waiver, delivery |
 | **staging-e2e-verified** | 0 | None (Phase D not yet authorized) |
 
 ---

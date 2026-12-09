@@ -1,0 +1,68 @@
+/**
+ * Rider dispatch, step 1 (M599): server helpers shared by the dashboard routes (slice B) and, later, the
+ * WhatsApp handler (slice C) and the rider web (slice D). Server only: uses TOKEN_ENCRYPTION_KEY.
+ *
+ * The database never sees a plain invite code or a plain number in the consent log: it gets keyed hashes
+ * made here (S22). Codes are 10 base32 characters (50 bits), single use (F50).
+ */
+import { createHmac, randomBytes } from 'crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { canonicalPublicOrigin } from '@/lib/url';
+
+export const RIDER_DISPATCH_SETTING_KEY = 'rider_dispatch_enabled';
+
+const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567';
+
+function secret(): string {
+  const key = process.env.TOKEN_ENCRYPTION_KEY;
+  if (!key) throw new Error('TOKEN_ENCRYPTION_KEY is missing');
+  return key;
+}
+
+function keyed(label: string, value: string): string {
+  return createHmac('sha256', secret()).update(`rider_dispatch:${label}:${value}`).digest('hex');
+}
+
+/** A WhatsApp number with country code, as digits (S1 check). Null when it isn't one. */
+export function normaliseRiderPhone(input: unknown): string | null {
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  // A leading 0 is a local number without the country code (S-W4b asks for the code).
+  if (!/^\+?[0-9 ()\-.]+$/.test(trimmed)) return null;
+  const digits = trimmed.replace(/\D/g, '');
+  return /^[1-9][0-9]{6,14}$/.test(digits) ? digits : null;
+}
+
+/** A new single-use invite code: 10 base32 characters from 50 random bits. */
+export function newInviteCode(): string {
+  const bytes = randomBytes(10);
+  let out = '';
+  for (let i = 0; i < 10; i++) out += BASE32[bytes[i] & 31];
+  return out;
+}
+
+export const hashInviteCode = (code: string) => keyed('invite', code.trim().toLowerCase());
+export const hashRiderPhone = (digits: string) => keyed('phone', digits);
+
+/** S-W44: the free invite link. It opens the shop's WhatsApp number pre-filled "RIDER JOIN <code>". */
+export function riderInviteLink(businessId: string, code: string): string {
+  return `${canonicalPublicOrigin()}/m/${businessId}/rider/${code}`;
+}
+
+/** The platform switch (S11). Off, or unreadable, means off. */
+export async function riderDispatchOn(service: SupabaseClient): Promise<boolean> {
+  const { data, error } = await service.from('platform_settings').select('value')
+    .eq('key', RIDER_DISPATCH_SETTING_KEY).maybeSingle();
+  if (error || !data) return false;
+  const v = (data as { value: unknown }).value;
+  return v === true || (typeof v === 'object' && v !== null && String((v as Record<string, unknown>).enabled) === 'true');
+}
+
+/** Q1/X3: Pro, Premium, the feature trial, or an admin override of `delivery` (M599 dispatch_plan_ok). */
+export async function riderPlanOk(service: SupabaseClient, businessId: string): Promise<boolean> {
+  const { data, error } = await service.rpc('svc_dispatch_plan_ok', { p_business_id: businessId });
+  return !error && data === true;
+}
+
+/** Only the last 4 digits of a rider number ever reach a log (S21). */
+export const maskPhone = (digits: string | null | undefined) => (digits ? `…${digits.slice(-4)}` : '');

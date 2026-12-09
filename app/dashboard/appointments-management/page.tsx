@@ -79,7 +79,7 @@ export default function AppointmentsManagementPage() {
     const supabase = createClient();
     const [{ data: appts }, { data: staffData }] = await Promise.all([
       supabase.from('appointments').select('*').eq('business_id', business.id).order('sort_order'),
-      supabase.from('business_staff').select('id, name, is_active').eq('business_id', business.id).eq('is_active', true).order('name'),
+      supabase.from('business_staff').select('id, name, is_active').eq('business_id', business.id).eq('is_active', true).eq('is_rider', false).order('name'),
     ]);
     setAppointments((appts || []) as Appointment[]);
     setStaff((staffData || []) as StaffMember[]);

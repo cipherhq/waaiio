@@ -154,6 +154,7 @@ export async function POST(request: NextRequest) {
       const { data: staffMember } = await serviceClient
         .from('business_staff')
         .select('name, is_active')
+        .eq('is_rider', false)
         .eq('id', staffId)
         .eq('business_id', businessId)
         .single();

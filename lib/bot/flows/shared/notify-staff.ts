@@ -23,6 +23,7 @@ export async function notifyStaffNewBooking(opts: NotifyStaffOpts): Promise<void
   const { data: staff } = await opts.supabase
     .from('business_staff')
     .select('name, phone')
+    .eq('is_rider', false)
     .eq('id', opts.staffId)
     .eq('business_id', opts.businessId)
     .maybeSingle();
@@ -64,6 +65,7 @@ export async function notifyStaffBookingCancelled(opts: {
   const { data: staff } = await opts.supabase
     .from('business_staff')
     .select('name, phone')
+    .eq('is_rider', false)
     .eq('id', opts.staffId)
     .eq('business_id', opts.businessId)
     .maybeSingle();

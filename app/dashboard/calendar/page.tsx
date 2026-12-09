@@ -218,6 +218,7 @@ export default function CalendarPage() {
       const { data } = await supabase
         .from('business_staff')
         .select('id, name, color')
+        .eq('is_rider', false)
         .eq('business_id', business.id)
         .eq('is_active', true)
         .order('name');

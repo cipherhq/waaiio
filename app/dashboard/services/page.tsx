@@ -189,6 +189,7 @@ export default function ServicesPage() {
     const { data } = await supabase
       .from('business_staff')
       .select('id, name, schedule')
+      .eq('is_rider', false)
       .eq('business_id', business.id)
       .eq('is_active', true);
     setStaffList((data as StaffMember[]) || []);

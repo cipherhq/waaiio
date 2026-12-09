@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCapabilities } from '@/components/dashboard/DashboardProvider';
@@ -36,6 +37,7 @@ function isAccountConsent(value: unknown): value is AccountConsent {
 }
 
 export function AccountTab({ business, capabilities, country, curr, saving, setSaving, saved, setSaved, openSections, toggleSection }: SettingsTabProps) {
+  const riderDispatchOn = useRiderDispatchOn();
   const router = useRouter();
   const searchParams = useSearchParams();
   const tier = PRICING_TIERS[business.subscription_tier as keyof typeof PRICING_TIERS];
@@ -175,7 +177,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
           const newTier = (data.plan || targetPlan) as SubscriptionTier;
           const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
 
-          const newlyUnlocked = CAPABILITIES.filter(cap => {
+          const newlyUnlocked = visibleCapabilities(CAPABILITIES, riderDispatchOn).filter(cap => {
             const reqTier = CAPABILITY_TIER_REQUIREMENTS[cap.id];
             const wasAvailable = tierRank[previousTier] >= tierRank[reqTier];
             const nowAvailable = tierRank[newTier] >= tierRank[reqTier];
@@ -1373,7 +1375,7 @@ export function AccountTab({ business, capabilities, country, curr, saving, setS
                 const previousTier = (business.subscription_tier || 'free') as SubscriptionTier;
                 const tierRank: Record<string, number> = { free: 0, growth: 1, business: 2 };
 
-                return CAPABILITIES.filter(cap => {
+                return visibleCapabilities(CAPABILITIES, riderDispatchOn).filter(cap => {
                   const reqTier = CAPABILITY_TIER_REQUIREMENTS[cap.id];
                   const wasAvailable = tierRank[previousTier] >= tierRank[reqTier];
                   const nowAvailable = tierRank[upgradedTier] >= tierRank[reqTier];
