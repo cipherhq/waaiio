@@ -48,8 +48,11 @@ export async function GET(request: NextRequest) {
   //    but NOT not_deliverable (terminal — no contact info to retry with)
   const { data: stalePayments, error: queryError } = await supabase
     .from('payments')
-    .select('id, amount, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, metadata, status, payment_authority_version, finalization_completed_at, confirmation_sent_at, fee_policy_version, provider_init_state, tax_allocation')
+    .select('id, amount, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, metadata, status, payment_authority_version, finalization_completed_at, confirmation_sent_at, fee_policy_version, provider_init_state, tax_allocation, late_payments!left(id)')
     .or(`status.eq.pending,and(status.eq.success,payment_authority_version.not.is.null,finalization_completed_at.is.null),and(status.eq.success,payment_authority_version.not.is.null,finalization_completed_at.not.is.null,confirmation_sent_at.is.null,confirmation_terminal_reason.is.null)`)
+    // Late payment part 2 (S15d): a payment with a late, payment-review or internal-review
+    // record is never reprocessed, so it never takes one of the 50 places.
+    .is('late_payments', null)
     .lt('created_at', twoHoursAgo.toISOString())
     .limit(50);
 

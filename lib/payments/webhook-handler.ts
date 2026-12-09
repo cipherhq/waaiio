@@ -18,8 +18,12 @@ export interface PaymentScope {
   businessId: string;
 }
 
-/** P1-C: outcome tells the caller what happened. */
-export type SuccessOutcome = 'finalized' | 'already_finalized' | 'amount_mismatch' | 'incomplete';
+/**
+ * P1-C: outcome tells the caller what happened.
+ * Late payment part 2 (S10): `late_recorded` = the payment is held by a late record and
+ * must not be redelivered; `retryable` = it must be redelivered (not acknowledged).
+ */
+export type SuccessOutcome = 'finalized' | 'already_finalized' | 'amount_mismatch' | 'incomplete' | 'late_recorded' | 'retryable';
 
 /** P1-A: typed error for scoped update failures. */
 export class ScopedUpdateError extends Error {
@@ -164,6 +168,9 @@ export async function processPaystackChargeSuccess(
       verifiedAt: new Date().toISOString(),
     },
   });
+
+  if (result.lifecycle?.status === 'late_payment') return 'late_recorded';
+  if (result.acknowledgeSuccess === false) return 'retryable';
 
   if (result.lifecycle) {
     logger.info(`[PAYSTACK WEBHOOK] Authority result: ${result.lifecycle.status} | stages: paid=${result.lifecycle.stages.providerPaid} fin=${result.lifecycle.stages.businessFinalized} conf=${result.lifecycle.stages.customerConfirmed}`);

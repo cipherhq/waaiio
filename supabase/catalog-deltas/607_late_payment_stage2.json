@@ -1,0 +1,91 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reason = ANY (ARRAY['order_closed'::text, 'paid_by_transfer'::text, 'paid_online'::text, 'balance_closed'::text, 'held_marker_closed'::text, 'pending_order_closed'::text, 'order_moved_closed'::text, 'two_orders'::text, 'business_mismatch'::text, 'stage2_real_sale'::text, 'stage2_taxed'::text, 'stage2_refused'::text]))",
+    "validated": true
+   },
+   "after_sha256": "3667279b0ac02dccc88a07890a7526bde1b91b1d3bad21d387ce02896fbfc87c",
+   "identity": "constraint:public.late_payments.late_payments_reason_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_claim_token uuid, p_stock_reason text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric",
+    "body_sha256": "2b80aa8adda5787746a434e90febb5d1a012e6d6017f107546813358247ccf96",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9a0bfbc84b0b2c509827bc2b508b897a0579714173612ba65341db492f61076b",
+   "identity": "function:private.record_order_payment_stage2(p_payment_id uuid, p_claim_token uuid, p_stock_reason text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payment_id uuid, p_claim_token uuid, p_stock_reason text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric",
+    "body_sha256": "ef173f732b961fbd456256fdf450a1eae09a19978e6220a6ac9216f35d397f9c",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "468c981b913de5d3a46d2a46f664872c6cf7d095923a64d748d51f59d19e05b3",
+   "identity": "function:public.svc_record_order_payment_stage2(p_payment_id uuid, p_claim_token uuid, p_stock_reason text, p_custody text, p_custody_evidence jsonb, p_provider_transaction_id text, p_provider_fee numeric)",
+   "operation": "add"
+  }
+ ],
+ "migration": "607_late_payment_stage2.sql",
+ "migration_sha256": "6cfeb94bd40a91d36f8d4be01d878d7eef37aec34268f409cb81610ccb537ee2",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
