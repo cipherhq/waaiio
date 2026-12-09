@@ -21,9 +21,10 @@ const CLOSED_ORDER_REASONS = new Set(['order_cancelled', 'payment_conflict', 'pa
 const REVIEW_REASONS = new Set(['order_not_found', 'payment_order_mismatch', 'payment_not_successful', 'committed_no_winner']);
 
 export type StockFirstResult =
-  | { applied: true; reason?: undefined; stop?: undefined }
-  | { applied: false; reason: string; stop?: undefined }
-  | { stop: FinalizationResult; applied?: undefined; reason?: undefined };
+  | { applied: true; balance?: undefined; reason?: undefined; stop?: undefined }
+  /** P7: a balance payment on a live order (the only not-applied answer that continues). */
+  | { applied: false; balance: true; reason: string; stop?: undefined }
+  | { stop: FinalizationResult; applied?: undefined; balance?: undefined; reason?: undefined };
 
 export interface StockFirstPayment {
   id: string;
@@ -74,7 +75,7 @@ export async function applyOrderStockFirst(
     if (error) return stop(['order_balance_read_failed']);
     const balance = Number(order?.balance_amount ?? 0);
     if (order && order.status !== 'cancelled' && balance > 0 && !order.balance_paid_at && payment.amount === balance) {
-      return { applied: false, reason };
+      return { applied: false, balance: true, reason };
     }
   }
 

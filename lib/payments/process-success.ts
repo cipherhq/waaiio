@@ -276,7 +276,11 @@ export async function processSuccessfulPayment(
       // when the stock step applied this payment to its order (fresh or already).
       const stock = await applyOrderStockFirst(supabase, payment, orderId);
       if (stock.stop) return stock.stop;
-      if (stock.applied) {
+      // A balance payment on a live order (P7) is a sale too: it keeps its own fee row
+      // (per-payment fee, Owner 2026-12-04, #1261 / M586; confirmed for L2 by the Owner on
+      // 2026-12-09, "Yes, fee on each payment"). This supersedes r6.1 S15's "fee only if stock
+      // applied" for balances, because stock never applies to a balance payment.
+      if (stock.applied || stock.balance) {
         try {
           await recordPlatformFee(supabase, {
             orderId, paymentId: payment.id, paymentAmount: payment.amount, gatewayFee: payment.gateway_fee,
@@ -289,8 +293,9 @@ export async function processSuccessfulPayment(
           criticalErrors.push('order_platform_fee_failed');
           logger.withContext({ op: 'platform-fee.order', ...safeLogErrorContext(feeErr) }).error('[PLATFORM-FEE] Failed to record fee for order');
         }
-      } else {
-        // A balance payment on a live order: today's result and later effects, but no fee.
+      }
+      if (!stock.applied) {
+        // A balance payment on a live order: today's result and later effects.
         criticalErrors.push(`order_stock_semantic_failure:${stock.reason}`);
       }
     } else try {

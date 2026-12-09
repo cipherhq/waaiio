@@ -291,8 +291,8 @@ describe('S15: database error at the stock step', () => {
   });
 });
 
-describe('P7 / S2: a balance payment on a live order keeps today\'s result, with no fee', () => {
-  it('stock refuses (payment_conflict); no record; no fee row for the balance', async () => {
+describe('P7 / S2: a balance payment on a live order keeps today\'s result and its own fee row (per-payment fee, #1261 / M586)', () => {
+  it('stock refuses (payment_conflict); no record; the balance keeps its own fee row', async () => {
     const s = await shop(); const o = await order(s, 'pending', { balance: 40 });
     const deposit = await payment(s, { orderId: o, amount: 60 });
     expect((await finalize(deposit)).status).toBe('completed');
@@ -301,8 +301,25 @@ describe('P7 / S2: a balance payment on a live order keeps today\'s result, with
     expect(r.status).toBe('retryable_failed');
     const st = await state(balance.id, o);
     expect(st.rec).toBeUndefined();
-    expect(st.fees).toEqual([]);
+    expect(st.fees.map((f: Row) => [Number(f.transaction_amount), Number(f.fee_total)])).toEqual([[40, 1.2]]);
     expect(st.pay.status).toBe('success');
+    // A retry never writes a second fee row.
+    await finalize(balance);
+    expect((await state(balance.id, o)).fees).toHaveLength(1);
+  });
+
+  it.each(['held', 'split', 'own'] as const)('%s route: deposit + balance with the real apply_order_stock_once → two fee rows, and the payout figures count both', async route => {
+    const s = await shop(); const o = await order(s, 'pending', { balance: 40 });
+    const deposit = await payment(s, { orderId: o, amount: 60, route });
+    expect((await finalize(deposit)).status).toBe('completed');
+    const balance = await payment(s, { orderId: o, amount: 40, route });
+    await finalize(balance);
+    const fees = await q(`SELECT payment_id, transaction_amount::numeric AS amount, fee_total::numeric AS fee FROM public.platform_fees
+      WHERE order_id = $1 ORDER BY transaction_amount DESC`, [o]);
+    expect(fees.map((f: Row) => [f.payment_id, Number(f.amount), Number(f.fee)])).toEqual([[deposit.id, 60, 1.8], [balance.id, 40, 1.2]]);
+    const [{ f }] = await q(`SELECT private.payout_figures($1, 'NGN') AS f`, [s]);
+    // Waaiio-held: both sales owed to the shop less both fees (100 - 3 = 97); merchant-connected: nothing to settle.
+    expect([Number(f.sales), Number(f.platform_fees), Number(f.owed_now)]).toEqual(route === 'held' ? [100, 3, 97] : [0, 0, 0]);
   });
 });
 
