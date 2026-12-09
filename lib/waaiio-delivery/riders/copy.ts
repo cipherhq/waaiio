@@ -77,6 +77,11 @@ export const RIDER_COPY = {
     `Your payout account change to ${bank} ••••${last4} is approved. For your safety, pay goes there after ${hours} hours.`,
   bankChangeRejected: "Your payout account change wasn't approved. Your pay still goes to your current account.",
   rejected: (reason: string) => `Sorry, your Waaiio rider sign-up wasn't approved: ${reason}`,
+  // Owner-approved error line: any failure while answering a rider message (never handed on to the shop bot).
+  error: 'Something went wrong. Please try again.',
+  // NEW (PR #1318 review, sent to the coordinator): the rider's YES to an account the desk entered.
+  deskBankConfirm: (bank: string, last4: string) => `Waaiio staff added ${bank} ••••${last4} as your payout account. Is this your account?`,
+  deskBankRefused: "OK, we won't use that account.",
 } as const;
 
 /** WhatsApp button ids start with this, so nothing else answers them. */

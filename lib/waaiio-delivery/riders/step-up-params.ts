@@ -12,6 +12,11 @@ export function bankDecisionStepUpParams(decision: 'approve' | 'reject', reason:
   return { decision, reason: trimSpaces(reason) };
 }
 
+/** Action 'delivery_rider_approve', target = the application being approved. Empty when there is no override. */
+export function approveStepUpParams(nameOverrideReason: string | null | undefined): Record<string, unknown> {
+  return { decision: 'approve', name_override_reason: trimSpaces(nameOverrideReason ?? '') };
+}
+
 /** Action 'delivery_rider_adjust', target = the earning being corrected. */
 export function adjustStepUpParams(amountMinor: number, idempotencyKey: string, reason: string): Record<string, unknown> {
   return { amount_minor: amountMinor, idempotency_key: idempotencyKey, reason: trimSpaces(reason) };

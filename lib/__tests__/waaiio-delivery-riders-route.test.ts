@@ -37,7 +37,7 @@ vi.mock('@/lib/supabase/service', () => ({
 }));
 
 import { GET, POST } from '@/app/api/admin/waaiio-delivery/riders/route';
-import { identityHmac } from '@/lib/waaiio-delivery/riders/identity';
+import { identityHmac, uploadToken } from '@/lib/waaiio-delivery/riders/identity';
 import { clearBankCache } from '@/lib/waaiio-delivery/riders/paystack';
 import { RIDER_COPY } from '@/lib/waaiio-delivery/riders/copy';
 // A made-up test-mode key, built at runtime so the secret scan does not mistake it for a real one.
@@ -69,7 +69,7 @@ beforeEach(() => {
 describe('roles (OL6)', () => {
   it('desk work is admin + operations; bank and adjustments admin + finance; terms admin only', async () => {
     const cases: Array<[string, Record<string, unknown>, string[]]> = [
-      ['decide', { applicationId: APP, decision: 'approve' }, ['admin', 'operations']],
+      ['decide', { applicationId: APP, decision: 'approve', stepUpId: STEP }, ['admin', 'operations']],
       ['nin_check', { applicationId: APP, result: 'pass' }, ['admin', 'operations']],
       ['set_status', { riderId: RIDER, status: 'paused', reason: 'Late twice this week' }, ['admin', 'operations']],
       ['bank_decide', { accountId: APP, decision: 'approve', reason: 'Checked by phone', stepUpId: STEP }, ['admin', 'finance']],
@@ -110,6 +110,42 @@ describe('step-up (AT-27 bank change, earnings, terms)', () => {
     expect(res.status).toBe(403);
     expect(s.rpc).toHaveBeenCalledWith('svc_wdr_bank_change_decide', { p_admin_id: 'admin-1', p_session_id: 'sess-1', p_step_up_id: STEP,
       p_account_id: APP, p_decision: 'approve', p_reason: 'Checked' });
+  });
+});
+
+describe('approval step-up and desk payout rules (PR #1318 review)', () => {
+  it('approve without a step-up → 403 step_up_required, nothing called; with one, the step-up and session go to the database', async () => {
+    const res = await post({ action: 'decide', applicationId: APP, decision: 'approve', nameOverrideReason: 'Bank lists maiden name' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('step_up_required');
+    expect(s.rpc).not.toHaveBeenCalled();
+    await post({ action: 'decide', applicationId: APP, decision: 'approve', nameOverrideReason: 'Bank lists maiden name', stepUpId: STEP });
+    expect(s.rpc).toHaveBeenCalledWith('svc_wdr_decide', { p_admin_id: 'admin-1', p_session_id: 'sess-1', p_application_id: APP,
+      p_decision: 'approve', p_reason: null, p_name_override_reason: 'Bank lists maiden name', p_redo: null, p_step_up_id: STEP });
+  });
+
+  it('the desk cannot add a bank account to a WhatsApp sign-up or answer for the rider\'s bank confirmation; nothing reaches Paystack', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    s.rows.rider_applications = { full_name: 'Ada Obi', channel: 'whatsapp' };
+    const res = await post({ action: 'desk_bank', applicationId: APP, bankCode: '058', accountNumber: '0123456789' });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('rider_only');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const conf = await post({ action: 'desk_answer', applicationId: APP, field: 'bank_confirm', value: true });
+    expect(conf.status).toBe(409);
+    expect(s.rpc).not.toHaveBeenCalled();
+  });
+
+  it('document_upload_url binds the path to the sign-up; document_confirm without that token is 409 upload_not_issued, storage untouched', async () => {
+    s.rows.rider_applications = { rider_id: RIDER, status: 'in_progress' };
+    s.uploadUrl.mockResolvedValue({ data: { signedUrl: 'https://storage.test/upload', token: 'tok' }, error: null });
+    const out = await (await post({ action: 'document_upload_url', applicationId: APP, contentType: 'image/jpeg' })).json();
+    expect(out.uploadToken).toBe(uploadToken(APP, out.path));
+    const res = await post({ action: 'document_confirm', applicationId: APP, kind: 'selfie', path: out.path, uploadToken: 'f'.repeat(64) });
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('upload_not_issued');
+    expect(s.rpc).not.toHaveBeenCalled();
   });
 });
 
@@ -186,10 +222,11 @@ describe('documents (AT-27f)', () => {
 describe('decisions (OL-T4)', () => {
   it('passes the redo list; database refusals come back as 409 with their code and detail', async () => {
     await post({ action: 'decide', applicationId: APP, decision: 'more_info', reason: 'The selfie is blurred, please redo', redo: ['selfie', 'bank'] });
-    expect(s.rpc).toHaveBeenCalledWith('svc_wdr_decide', { p_admin_id: 'admin-1', p_application_id: APP, p_decision: 'more_info',
-      p_reason: 'The selfie is blurred, please redo', p_name_override_reason: null, p_redo: ['selfie', 'bank'] });
+    expect(s.rpc).toHaveBeenCalledWith('svc_wdr_decide', { p_admin_id: 'admin-1', p_session_id: 'sess-1', p_application_id: APP,
+      p_decision: 'more_info', p_reason: 'The selfie is blurred, please redo', p_name_override_reason: null, p_redo: ['selfie', 'bank'],
+      p_step_up_id: null });
     s.rpc.mockResolvedValueOnce({ data: null, error: { message: 'rider_decide_refused: incomplete (selfie,bank)' } });
-    const res = await post({ action: 'decide', applicationId: APP, decision: 'approve' });
+    const res = await post({ action: 'decide', applicationId: APP, decision: 'approve', stepUpId: STEP });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'rider_decide_incomplete', detail: 'selfie,bank' });
   });
@@ -206,7 +243,7 @@ describe('rider notices after a saved decision (W-D62; best effort)', () => {
   it('approve sends the approved W-D62 words from the platform number; a failed send is reported, never undoes the decision', async () => {
     s.rows.riders = { phone: '2348031234567' };
     s.rpc.mockResolvedValueOnce({ data: { status: 'approved', rider_id: RIDER }, error: null });
-    let res = await post({ action: 'decide', applicationId: APP, decision: 'approve' });
+    let res = await post({ action: 'decide', applicationId: APP, decision: 'approve', stepUpId: STEP });
     expect(await res.json()).toMatchObject({ success: true, riderNotified: true });
     expect(s.platformText).toHaveBeenCalledWith('2348031234567', RIDER_COPY.approved, 'waaiio-delivery-rider-approved');
     s.platformText.mockResolvedValueOnce(false);
@@ -225,7 +262,7 @@ describe('rider notices after a saved decision (W-D62; best effort)', () => {
     expect(s.platformText).toHaveBeenCalledWith('2348031234567', RIDER_COPY.bankChangeApproved('GTBank', '6789', 48), 'waaiio-delivery-rider-bank-approved');
     s.platformText.mockClear();
     s.rpc.mockResolvedValueOnce({ data: null, error: { message: 'rider_decide_refused: incomplete (selfie)' } });
-    await post({ action: 'decide', applicationId: APP, decision: 'approve' });
+    await post({ action: 'decide', applicationId: APP, decision: 'approve', stepUpId: STEP });
     s.rpc.mockResolvedValueOnce({ data: { nin_check: 'match' }, error: null });
     await post({ action: 'nin_check', applicationId: APP, result: 'match' });
     expect(s.platformText).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 -- Rollback for M605 (Waaiio Delivery PR-4: pool riders, applications, documents, payout accounts and bank changes,
 -- rider terms, rider earnings ledger). Apply as a reviewed migration, after the app is reverted (the app calls the
--- public.svc_wdr_* functions below and the admin step-up actions delivery_rider_bank_approve / delivery_rider_adjust).
+-- public.svc_wdr_* functions below and the admin step-up actions delivery_rider_bank_approve / delivery_rider_adjust / delivery_rider_approve).
 --
 -- What it does, in one transaction:
 --   1. Drops every function M605 created (public.svc_wdr_* wrappers, private.wdr_* helpers and decision functions)

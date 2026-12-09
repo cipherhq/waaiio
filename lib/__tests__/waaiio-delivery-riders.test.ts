@@ -5,7 +5,7 @@
  * PostgreSQL in waaiio-delivery-605.pg.test.ts; here the database is a small in-memory stand-in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { identityHmac, maskedNumber, namesMatch, normaliseAccountNumber, normaliseIdNumber } from '@/lib/waaiio-delivery/riders/identity';
+import { identityHmac, maskedNumber, namesMatch, normaliseAccountNumber, normaliseIdNumber, uploadToken } from '@/lib/waaiio-delivery/riders/identity';
 import { clearBankCache, createRecipient, findBanks, listBanks, resolveAccount } from '@/lib/waaiio-delivery/riders/paystack';
 import { sniffImage, storeRiderDocument, storeRecordedDocument, RIDER_DOCUMENTS_BUCKET } from '@/lib/waaiio-delivery/riders/documents';
 import { clearRiderSwitchCache, handlePoolRiderMessage, parseDate, parsePhone } from '@/lib/waaiio-delivery/riders/whatsapp';
@@ -169,16 +169,52 @@ describe('documents (AT-27f, WD-F48)', () => {
     expect(none.rpc).not.toHaveBeenCalled();
   });
 
+  const confirm = (db: any, path: string, token: unknown = uploadToken(APP, path), applicationId = APP) =>
+    storeRecordedDocument(db, { applicationId, kind: 'licence', path, adminId: 'admin-1', uploadToken: token });
+
   it('desk upload: the server reads the file back; a PNG named .jpg or a non-image is removed and not recorded', async () => {
     const f = fakeDb(async () => ({ id: 'doc-2', application: { id: APP } }));
     f.files.set(`${RIDER}/x.jpg`, PNG);
-    expect(await storeRecordedDocument(f.db, { applicationId: APP, kind: 'licence', path: `${RIDER}/x.jpg`, adminId: 'admin-1' }))
-      .toEqual({ ok: false, reason: 'not_image' });
+    expect(await confirm(f.db, `${RIDER}/x.jpg`)).toEqual({ ok: false, reason: 'not_image' });
     expect(f.removed).toEqual([`${RIDER}/x.jpg`]);
     f.files.set(`${RIDER}/y.jpg`, JPEG);
-    expect(await storeRecordedDocument(f.db, { applicationId: APP, kind: 'licence', path: `${RIDER}/y.jpg`, adminId: 'admin-1' }))
-      .toMatchObject({ ok: true, documentId: 'doc-2' });
+    expect(await confirm(f.db, `${RIDER}/y.jpg`)).toMatchObject({ ok: true, documentId: 'doc-2' });
     expect(f.rpc.mock.calls.at(-1)![1]).toMatchObject({ p_admin_id: 'admin-1', p_phone: null, p_storage_path: `${RIDER}/y.jpg` });
+  });
+
+  it('desk upload: confirming the same photo twice is a replay and the file is kept', async () => {
+    let calls = 0;
+    const f = fakeDb(async () => (calls++ === 0 ? { id: 'doc-3', application: { id: APP } } : { id: 'doc-3', replayed: true, application: { id: APP } }));
+    f.files.set(`${RIDER}/z.jpg`, JPEG);
+    expect(await confirm(f.db, `${RIDER}/z.jpg`)).toMatchObject({ ok: true, documentId: 'doc-3' });
+    expect(await confirm(f.db, `${RIDER}/z.jpg`)).toMatchObject({ ok: true, documentId: 'doc-3', replayed: true });
+    expect(f.removed).toEqual([]);
+  });
+
+  it('desk upload: a recorded path is never removed, even when the database refuses it here', async () => {
+    const f = fakeDb(async () => ({ refused: 'path_taken' }));
+    f.tables.rider_documents = { id: 'doc-other' };
+    f.files.set(`${RIDER}/r.jpg`, JPEG);
+    expect(await confirm(f.db, `${RIDER}/r.jpg`)).toEqual({ ok: false, reason: 'refused', refusal: 'path_taken' });
+    // A database error does not remove a recorded file either.
+    const g = fakeDb(async () => { throw new Error('connection reset'); });
+    g.tables.rider_documents = { id: 'doc-4' };
+    g.files.set(`${RIDER}/s.jpg`, JPEG);
+    expect(await confirm(g.db, `${RIDER}/s.jpg`)).toMatchObject({ ok: false, reason: 'refused' });
+    expect([...f.removed, ...g.removed]).toEqual([]);
+  });
+
+  it('desk upload: a path not issued for this sign-up (another sign-up\'s, or no token) is refused before storage is touched', async () => {
+    const f = fakeDb(async () => ({ id: 'never' }));
+    f.files.set(`${RIDER}/f.jpg`, JPEG);
+    const OTHER_APP = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    // A token issued for another sign-up's upload, or none at all.
+    for (const token of [uploadToken(OTHER_APP, `${RIDER}/f.jpg`), null, '', 'x'.repeat(64)]) {
+      expect(await confirm(f.db, `${RIDER}/f.jpg`, token)).toEqual({ ok: false, reason: 'refused', refusal: 'upload_not_issued' });
+    }
+    expect(f.removed).toEqual([]);
+    expect(f.rpc).not.toHaveBeenCalled();
+    expect(f.files.has(`${RIDER}/f.jpg`)).toBe(true);
   });
 });
 
@@ -353,6 +389,58 @@ describe('WhatsApp RIDER JOIN (WD-F46, AT-23)', () => {
     expect(await w.say('cancel')).toBe(true);
     expect(w.f.rpc.mock.calls.map(c => c[0])).toContain('svc_wdr_withdraw');
     expect(w.sent.at(-1)).toBe(RIDER_COPY.cancelled);
+  });
+});
+
+describe('WhatsApp review fixes (PR #1318)', () => {
+  it('a database error answers exactly the approved error line, once, and the message never goes to the bot', async () => {
+    const w = riderWorld({ app: { step: 'full_name' } });
+    w.f.rpc.mockImplementation(async () => ({ data: null, error: { message: 'connection reset' } }));
+    // Even the state read failing: this may be a sign-up answer (a NIN, an account number), so it is handled here.
+    expect(await w.say('12345678901')).toBe(true);
+    expect(w.sent).toEqual(['Something went wrong. Please try again.']);
+    expect(RIDER_COPY.error).toBe('Something went wrong. Please try again.');
+
+    const x = riderWorld({ app: { step: 'full_name' } });
+    const real = x.f.rpc.getMockImplementation()!;
+    x.f.rpc.mockImplementation(async (fn: string, a: any) => (fn === 'svc_wdr_answer' ? { data: null, error: { message: 'deadlock detected' } } : real(fn, a)));
+    expect(await x.say('Ada Obi')).toBe(true);
+    expect(x.sent).toEqual([RIDER_COPY.error]);
+    expect(x.sent).not.toContain(RIDER_COPY.closed);
+  });
+
+  it('a refusal that is not "closed" never says the pool is not taking riders', async () => {
+    const w = riderWorld({ app: { step: 'lasrra_held' } });
+    const real = w.f.rpc.getMockImplementation()!;
+    w.f.rpc.mockImplementation(async (fn: string, a: any) => (fn === 'svc_wdr_answer' ? { data: { refused: 'not_open' }, error: null } : real(fn, a)));
+    expect(await w.say('wdr:lasrra_held:no')).toBe(true);
+    expect(w.sent).toEqual([RIDER_COPY.error]);
+  });
+
+  it('after the 30-minute step expiry, "I want jollof rice" reaches the shop bot; RIDER JOIN resumes the sign-up', async () => {
+    // The database returns the sign-up with no step once step_at is over 30 minutes old.
+    const w = riderWorld({ app: { step: null, full_name: 'Ada Obi', missing: ['date_of_birth', 'city'] } });
+    expect(await w.say('I want jollof rice')).toBe(false);
+    expect(w.sent).toEqual([]);
+    expect(w.f.rpc.mock.calls.map(c => c[0])).toEqual(['svc_wdr_whatsapp_state']);
+    expect(await w.say('RIDER JOIN')).toBe(true);
+    expect(w.sent.at(-1)).toBe(RIDER_COPY.dateOfBirth);
+  });
+
+  it('a desk-entered account is shown to the rider; YES confirms it, NO says it will not be used', async () => {
+    const acct = { bank_name: 'GTBank', account_last4: '7890' };
+    const w = riderWorld({ app: { step: null, channel: 'desk', full_name: 'Ada Obi', missing: ['bank_confirm', 'orientation'], pending_account: acct } as any });
+    expect(await w.say('RIDER JOIN')).toBe(true);
+    expect(w.buttons.at(-1)).toEqual({ body: RIDER_COPY.deskBankConfirm('GTBank', '7890'), ids: ['wdr:bank_confirm:yes', 'wdr:bank_confirm:no'] });
+    expect(RIDER_COPY.deskBankConfirm('GTBank', '7890')).toBe('Waaiio staff added GTBank ••••7890 as your payout account. Is this your account?');
+    expect(await w.say('wdr:bank_confirm:yes')).toBe(true);
+    expect(w.f.rpc.mock.calls.find(c => c[0] === 'svc_wdr_answer' && c[1].p_field === 'bank_confirm')![1]).toMatchObject({ p_value: true, p_phone: PHONE });
+    expect(w.sent).not.toContain(RIDER_COPY.deskBankRefused);
+
+    const n = riderWorld({ app: { step: 'bank_confirm', channel: 'desk', full_name: 'Ada Obi', missing: ['bank_confirm', 'orientation'], pending_account: acct } as any });
+    expect(await n.say('wdr:bank_confirm:no')).toBe(true);
+    expect(n.f.rpc.mock.calls.find(c => c[0] === 'svc_wdr_answer' && c[1].p_field === 'bank_confirm')![1]).toMatchObject({ p_value: false });
+    expect(n.sent).toContain("OK, we won't use that account.");
   });
 });
 

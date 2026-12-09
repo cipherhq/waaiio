@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS public.rider_applications (
     CHECK (status IN ('in_progress', 'submitted', 'more_info', 'approved', 'rejected', 'withdrawn')),
   step text CHECK (step IS NULL OR step ~ '^[a-z_]{2,40}$'),
   step_data jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(step_data) = 'object' AND length(step_data::text) <= 2000),
+  -- When the rider's WhatsApp step was last set: a step older than 30 minutes no longer captures their messages.
+  step_at timestamptz,
   full_name text CHECK (full_name IS NULL OR length(btrim(full_name)) BETWEEN 3 AND 120),
   date_of_birth date,
   city_id uuid REFERENCES public.delivery_cities(id),
@@ -348,7 +350,7 @@ GRANT SELECT ON public.rider_pool_members, public.rider_terms, public.rider_appl
   public.rider_payout_accounts, public.rider_earnings TO service_role;
 
 -- ════════════════════════════════════════════════════════════════════════════
--- §7. Step-up action types (the M603 list plus two)
+-- §7. Step-up action types (the M603 list plus three)
 -- ════════════════════════════════════════════════════════════════════════════
 ALTER TABLE public.admin_step_up_authorizations
   DROP CONSTRAINT IF EXISTS admin_step_up_authorizations_action_type_check;
@@ -372,7 +374,7 @@ ALTER TABLE public.admin_step_up_authorizations
     'refund_request_decide',
     'reply_topup','reply_rate_set','reply_rate_remove',
     'delivery_tariff_create','delivery_setting_change',
-    'delivery_rider_bank_approve','delivery_rider_adjust'
+    'delivery_rider_bank_approve','delivery_rider_adjust','delivery_rider_approve'
   ));
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -408,6 +410,10 @@ BEGIN
   ELSIF a.lasdri_held AND NOT ('lasdri' = ANY (docs)) THEN v := array_append(v, 'lasdri'); END IF;
   IF NOT EXISTS (SELECT 1 FROM public.rider_payout_accounts p WHERE p.application_id = a.id AND p.status = 'pending') THEN
     v := array_append(v, 'bank');
+  -- An account the desk entered needs the rider's own YES on WhatsApp before approval (CTO, PR #1318 review).
+  ELSIF EXISTS (SELECT 1 FROM public.rider_payout_accounts p WHERE p.application_id = a.id AND p.status = 'pending'
+                 AND p.rider_confirmed_at IS NULL) THEN
+    v := array_append(v, 'bank_confirm');
   END IF;
   IF a.emergency_name IS NULL OR a.emergency_phone IS NULL THEN v := array_append(v, 'emergency_contact'); END IF;
   IF a.orientation_passed_at IS NULL THEN v := array_append(v, 'orientation'); END IF;
@@ -444,6 +450,8 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
     'lasdri_held', a.lasdri_held, 'emergency_name', a.emergency_name, 'orientation_score', a.orientation_score,
     'orientation_passed', a.orientation_passed_at IS NOT NULL, 'terms_version', a.terms_version,
     'decision_reason', CASE WHEN a.status = 'more_info' THEN a.decision_reason END,
+    'pending_account', (SELECT jsonb_build_object('bank_name', p.bank_name, 'account_last4', p.account_last4)
+       FROM public.rider_payout_accounts p WHERE p.application_id = a.id AND p.status = 'pending'),
     'missing', to_jsonb(private.wdr_missing(a.id)))
   FROM public.rider_applications a WHERE a.id = p_application_id
 $$;
@@ -491,7 +499,11 @@ BEGIN
     'member_name', (SELECT ap.full_name FROM public.rider_applications ap WHERE ap.id = m.approved_application_id),
     'member_step', CASE WHEN m.step IS NOT NULL AND m.step_at > now() - interval '30 minutes'
       THEN jsonb_build_object('step', m.step, 'data', m.step_data) END,
-    'application', CASE WHEN a.id IS NULL THEN NULL ELSE private.wdr_app_json(a.id) END,
+    -- Like the member step: a sign-up step older than 30 minutes no longer captures the rider's messages (they go
+    -- to the bot); RIDER JOIN resumes the sign-up.
+    'application', CASE WHEN a.id IS NULL THEN NULL ELSE private.wdr_app_json(a.id)
+      || CASE WHEN a.step_at IS NULL OR a.step_at <= now() - interval '30 minutes' THEN jsonb_build_object('step', NULL)
+         ELSE '{}'::jsonb END END,
     'bank_change', CASE WHEN c.id IS NULL THEN NULL ELSE jsonb_build_object('id', c.id, 'bank_name', c.bank_name,
       'account_last4', c.account_last4) END);
 END;
@@ -524,6 +536,10 @@ DECLARE a public.rider_applications; v_text text; v_date date; v_score integer; 
 BEGIN
   a := private.wdr_open_app(p_application_id, p_phone, p_admin_id);
   v_text := CASE WHEN jsonb_typeof(p_value) = 'string' THEN btrim(p_value #>> '{}') END;
+  -- The payout name (the name the bank account must match) on a WhatsApp sign-up comes only from the rider.
+  IF p_admin_id IS NOT NULL AND p_field = 'full_name' AND a.channel = 'whatsapp' THEN
+    RETURN jsonb_build_object('refused', 'rider_only');
+  END IF;
   IF p_field = 'full_name' THEN
     IF v_text IS NULL OR length(v_text) NOT BETWEEN 3 AND 120 OR v_text !~ '\S\s+\S' THEN RETURN jsonb_build_object('refused', 'invalid_value'); END IF;
     UPDATE public.rider_applications SET full_name = regexp_replace(v_text, '\s+', ' ', 'g') WHERE id = a.id;
@@ -596,6 +612,18 @@ BEGIN
       RETURN jsonb_build_object('refused', 'terms_outdated');
     END IF;
     UPDATE public.rider_applications SET terms_version = (p_value #>> '{}')::integer, terms_accepted_at = now() WHERE id = a.id;
+  ELSIF p_field = 'bank_confirm' THEN
+    -- The rider's YES (or NO) to the account the desk entered. NO cancels it, so the rider enters their own.
+    IF p_phone IS NULL THEN RETURN jsonb_build_object('refused', 'rider_only'); END IF;
+    IF jsonb_typeof(p_value) <> 'boolean' THEN RETURN jsonb_build_object('refused', 'invalid_value'); END IF;
+    IF (p_value #>> '{}')::boolean THEN
+      UPDATE public.rider_payout_accounts SET rider_confirmed_at = now()
+       WHERE application_id = a.id AND status = 'pending' AND rider_confirmed_at IS NULL;
+    ELSE
+      UPDATE public.rider_payout_accounts SET status = 'cancelled', decided_at = now(), reason = 'the rider said it is not their account'
+       WHERE application_id = a.id AND status = 'pending' AND rider_confirmed_at IS NULL;
+    END IF;
+    IF NOT FOUND THEN RETURN jsonb_build_object('refused', 'invalid_value'); END IF;
   ELSIF p_field IS NOT NULL THEN
     RETURN jsonb_build_object('refused', 'unknown_field');
   END IF;
@@ -603,8 +631,17 @@ BEGIN
   IF p_step_data IS NOT NULL AND (jsonb_typeof(p_step_data) <> 'object' OR length(p_step_data::text) > 2000) THEN
     RETURN jsonb_build_object('refused', 'invalid_step');
   END IF;
-  UPDATE public.rider_applications SET step = p_step, step_data = COALESCE(p_step_data, '{}'::jsonb), updated_at = now()
-   WHERE id = a.id;
+  IF p_phone IS NOT NULL THEN
+    UPDATE public.rider_applications SET step = p_step, step_data = COALESCE(p_step_data, '{}'::jsonb),
+      step_at = CASE WHEN p_step IS NULL THEN NULL ELSE now() END, updated_at = now() WHERE id = a.id;
+  ELSE
+    -- A desk answer never moves the rider's WhatsApp step; it is audited (the field, never the value).
+    UPDATE public.rider_applications SET updated_at = now() WHERE id = a.id;
+    IF p_field IS NOT NULL THEN
+      PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_rider_desk_answer', 'rider_application', a.id,
+        jsonb_build_object('field', p_field));
+    END IF;
+  END IF;
   RETURN jsonb_build_object('application', private.wdr_app_json(a.id));
 END;
 $$;
@@ -613,7 +650,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.wdr_add_document(p_application_id uuid, p_phone text, p_admin_id uuid, p_kind text,
   p_storage_path text, p_content_type text, p_size integer, p_sha256 text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE a public.rider_applications; v_id uuid;
+DECLARE a public.rider_applications; v_id uuid; d record;
 BEGIN
   a := private.wdr_open_app(p_application_id, p_phone, p_admin_id);
   IF p_kind IS NULL OR p_kind NOT IN ('id_photo', 'nin_photo', 'selfie', 'licence', 'vehicle_licence', 'proof_of_ownership',
@@ -623,14 +660,32 @@ BEGIN
   IF p_storage_path IS NULL OR split_part(p_storage_path, '/', 1) <> a.rider_id::text THEN
     RETURN jsonb_build_object('refused', 'invalid_path');
   END IF;
-  UPDATE public.rider_documents SET superseded_at = now()
-   WHERE application_id = a.id AND kind = p_kind AND superseded_at IS NULL AND deleted_at IS NULL;
-  INSERT INTO public.rider_documents (application_id, rider_id, kind, storage_path, content_type, size_bytes, sha256,
-    uploaded_via, uploaded_by_admin)
-  VALUES (a.id, a.rider_id, p_kind, p_storage_path, p_content_type, p_size, p_sha256,
-    CASE WHEN p_admin_id IS NULL THEN 'whatsapp' ELSE 'desk' END, p_admin_id)
-  RETURNING id INTO v_id;
+  -- A path that is already recorded is never recorded again: the same photo of this sign-up is a replay (a double
+  -- confirm), anything else is refused. Either way the caller must keep the file.
+  SELECT id, application_id, kind INTO d FROM public.rider_documents WHERE storage_path = p_storage_path;
+  IF FOUND THEN
+    IF d.application_id = a.id AND d.kind = p_kind THEN
+      RETURN jsonb_build_object('id', d.id, 'replayed', true, 'application', private.wdr_app_json(a.id));
+    END IF;
+    RETURN jsonb_build_object('refused', 'path_taken');
+  END IF;
+  BEGIN
+    UPDATE public.rider_documents SET superseded_at = now()
+     WHERE application_id = a.id AND kind = p_kind AND superseded_at IS NULL AND deleted_at IS NULL;
+    INSERT INTO public.rider_documents (application_id, rider_id, kind, storage_path, content_type, size_bytes, sha256,
+      uploaded_via, uploaded_by_admin)
+    VALUES (a.id, a.rider_id, p_kind, p_storage_path, p_content_type, p_size, p_sha256,
+      CASE WHEN p_admin_id IS NULL THEN 'whatsapp' ELSE 'desk' END, p_admin_id)
+    RETURNING id INTO v_id;
+  EXCEPTION WHEN unique_violation THEN
+    -- Recorded at the same moment by another sign-up's call: keep the file, record nothing here.
+    RETURN jsonb_build_object('refused', 'path_taken');
+  END;
   UPDATE public.rider_applications SET updated_at = now() WHERE id = a.id;
+  IF p_admin_id IS NOT NULL THEN
+    PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_rider_desk_document', 'rider_application', a.id,
+      jsonb_build_object('kind', p_kind, 'document_id', v_id));
+  END IF;
   RETURN jsonb_build_object('id', v_id, 'application', private.wdr_app_json(a.id));
 END;
 $$;
@@ -642,14 +697,21 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE a public.rider_applications; v_id uuid;
 BEGIN
   a := private.wdr_open_app(p_application_id, p_phone, p_admin_id);
+  -- Where a rider is paid comes from the rider (CTO, PR #1318 review): the desk never sets the account of a WhatsApp
+  -- sign-up, and an account the desk enters for a desk sign-up waits for the rider's YES (wdr_missing 'bank_confirm').
+  IF p_admin_id IS NOT NULL AND a.channel = 'whatsapp' THEN RETURN jsonb_build_object('refused', 'rider_only'); END IF;
   UPDATE public.rider_payout_accounts SET status = 'cancelled', decided_at = now(), reason = 'replaced during sign-up'
    WHERE application_id = a.id AND status = 'pending';
   INSERT INTO public.rider_payout_accounts (rider_id, application_id, purpose, bank_code, bank_name, account_last4,
-    account_hmac, resolved_name, name_match, recipient_code, status, created_by_admin)
+    account_hmac, resolved_name, name_match, recipient_code, status, created_by_admin, rider_confirmed_at)
   VALUES (a.rider_id, a.id, 'signup', p_bank_code, btrim(p_bank_name), p_last4, p_hmac, btrim(p_resolved_name), p_name_match,
-    p_recipient_code, 'pending', p_admin_id)
+    p_recipient_code, 'pending', p_admin_id, CASE WHEN p_phone IS NOT NULL THEN now() END)
   RETURNING id INTO v_id;
   UPDATE public.rider_applications SET updated_at = now() WHERE id = a.id;
+  IF p_admin_id IS NOT NULL THEN
+    PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_rider_desk_bank', 'rider_application', a.id,
+      jsonb_build_object('account_id', v_id, 'bank_name', btrim(p_bank_name), 'account_last4', p_last4, 'name_match', p_name_match));
+  END IF;
   RETURN jsonb_build_object('id', v_id, 'name_match', p_name_match, 'application', private.wdr_app_json(a.id));
 END;
 $$;
@@ -734,9 +796,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     FROM (SELECT DISTINCT * FROM hits) h
 $$;
 
--- WD-F47/OL6: Approve / Reject (reason) / Ask for more (reason). Approval needs every OL-T4 item.
-CREATE OR REPLACE FUNCTION private.wdr_decide(p_admin_id uuid, p_application_id uuid, p_decision text, p_reason text,
-  p_name_override_reason text, p_redo text[]) RETURNS jsonb
+-- WD-F47/OL6: Approve / Reject (reason) / Ask for more (reason). Approval needs every OL-T4 item and a step-up
+-- ('delivery_rider_approve', target the application) bound to {decision, name_override_reason} (CTO, PR #1318 review).
+CREATE OR REPLACE FUNCTION private.wdr_decide(p_admin_id uuid, p_session_id text, p_application_id uuid, p_decision text,
+  p_reason text, p_name_override_reason text, p_redo text[], p_step_up_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE a record; acct record; v_reason text := NULLIF(btrim(COALESCE(p_reason, '')), '');
   v_override text := NULLIF(btrim(COALESCE(p_name_override_reason, '')), ''); v_missing text[]; v_min_age integer; v_tz text;
@@ -794,8 +857,11 @@ BEGIN
        WHERE rider_id = a.rider_id AND status = 'applied';
     END IF;
   ELSE
-    -- OL-T4: nothing missing (documents, licence, vehicle papers, orientation, terms), the NIN photo checked by an
-    -- admin as a match, 18+ (setting min_rider_age), no blocking duplicate, and a name match or an override reason.
+    PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_rider_approve', a.id::text,
+      '{"decision":"approve","name_override_reason":' || to_json(COALESCE(v_override, ''))::text || '}');
+    -- OL-T4: nothing missing (documents, licence, vehicle papers, orientation, terms, the rider's YES to a desk-entered
+    -- account), the NIN photo checked by an admin as a match, 18+ (setting min_rider_age), no blocking duplicate, and
+    -- a name match or an override reason.
     v_missing := private.wdr_missing(a.id);
     IF cardinality(v_missing) > 0 THEN
       RAISE EXCEPTION 'rider_decide_refused: incomplete (%)', array_to_string(v_missing, ',');
@@ -828,7 +894,8 @@ BEGIN
   END IF;
   PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_rider_' || p_decision, 'rider_application', a.id,
     jsonb_build_object('rider_id', a.rider_id, 'reason', v_reason, 'name_override_reason', v_override,
-      'redo', CASE WHEN p_decision = 'more_info' THEN to_jsonb(v_redo) END));
+      'redo', CASE WHEN p_decision = 'more_info' THEN to_jsonb(v_redo) END,
+      'step_up_id', CASE WHEN p_decision = 'approve' THEN p_step_up_id END));
   RETURN jsonb_build_object('status', CASE p_decision WHEN 'approve' THEN 'approved' WHEN 'reject' THEN 'rejected' ELSE 'more_info' END,
     'rider_id', a.rider_id);
 END;
@@ -1060,16 +1127,29 @@ BEGIN
   END IF;
   SELECT * INTO e FROM public.rider_earnings WHERE id = p_earning_id FOR UPDATE;
   IF NOT FOUND OR e.kind = 'adjustment' THEN RAISE EXCEPTION 'rider_earning_refused: not_found'; END IF;
+  -- Again under the lock: a parallel call with the same key that got here first is now visible, so this is its replay.
+  SELECT * INTO prior FROM public.rider_earnings WHERE idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF prior.corrects_earning_id <> p_earning_id OR prior.amount_minor <> p_amount_minor THEN
+      RAISE EXCEPTION 'rider_earning_refused: conflicting_replay';
+    END IF;
+    RETURN jsonb_build_object('id', prior.id, 'replayed', true);
+  END IF;
   PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_rider_adjust', e.id::text,
     '{"amount_minor":' || p_amount_minor::text || ',"idempotency_key":' || to_json(p_idempotency_key)::text
     || ',"reason":' || to_json(v_reason)::text || '}');
   SELECT e.amount_minor + COALESCE(sum(x.amount_minor), 0) INTO v_total
     FROM public.rider_earnings x WHERE x.corrects_earning_id = e.id;
   IF v_total + p_amount_minor < 0 THEN RAISE EXCEPTION 'rider_earning_refused: below_zero'; END IF;
-  INSERT INTO public.rider_earnings (rider_id, job_id, amount_minor, currency, kind, corrects_earning_id, idempotency_key,
-    reason, created_by, step_up_id)
-  VALUES (e.rider_id, e.job_id, p_amount_minor, e.currency, 'adjustment', e.id, p_idempotency_key, v_reason, p_admin_id, p_step_up_id)
-  RETURNING id INTO v_id;
+  BEGIN
+    INSERT INTO public.rider_earnings (rider_id, job_id, amount_minor, currency, kind, corrects_earning_id, idempotency_key,
+      reason, created_by, step_up_id)
+    VALUES (e.rider_id, e.job_id, p_amount_minor, e.currency, 'adjustment', e.id, p_idempotency_key, v_reason, p_admin_id, p_step_up_id)
+    RETURNING id INTO v_id;
+  EXCEPTION WHEN unique_violation THEN
+    -- The same key used at the same moment on another earning.
+    RAISE EXCEPTION 'rider_earning_refused: conflicting_replay';
+  END;
   PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_rider_earning_adjust', 'rider_earning', v_id,
     jsonb_build_object('corrects', e.id, 'amount_minor', p_amount_minor, 'reason', v_reason, 'step_up_id', p_step_up_id));
   RETURN jsonb_build_object('id', v_id, 'replayed', false);
@@ -1110,7 +1190,7 @@ REVOKE ALL ON FUNCTION private.wdr_start(text, text, uuid), private.wdr_whatsapp
   private.wdr_add_document(uuid, text, uuid, text, text, text, integer, text),
   private.wdr_signup_bank(uuid, text, uuid, text, text, text, text, text, text, text), private.wdr_submit(uuid, text),
   private.wdr_withdraw(uuid, text), private.wdr_nin_check(uuid, uuid, text, text),
-  private.wdr_decide(uuid, uuid, text, text, text, text[]), private.wdr_set_status(uuid, uuid, text, text),
+  private.wdr_decide(uuid, text, uuid, text, text, text, text[], uuid), private.wdr_set_status(uuid, uuid, text, text),
   private.wdr_document_for_view(uuid, uuid),
   private.wdr_documents_due(integer), private.wdr_document_deleted(uuid), private.wdr_payout_account(uuid),
   private.wdr_bank_change_start(text, text, text, text, text, text, text, text), private.wdr_bank_change_reply(text, boolean),
@@ -1122,7 +1202,7 @@ GRANT EXECUTE ON FUNCTION private.wdr_start(text, text, uuid), private.wdr_whats
   private.wdr_add_document(uuid, text, uuid, text, text, text, integer, text),
   private.wdr_signup_bank(uuid, text, uuid, text, text, text, text, text, text, text), private.wdr_submit(uuid, text),
   private.wdr_withdraw(uuid, text), private.wdr_nin_check(uuid, uuid, text, text),
-  private.wdr_decide(uuid, uuid, text, text, text, text[]), private.wdr_set_status(uuid, uuid, text, text),
+  private.wdr_decide(uuid, text, uuid, text, text, text, text[], uuid), private.wdr_set_status(uuid, uuid, text, text),
   private.wdr_document_for_view(uuid, uuid),
   private.wdr_documents_due(integer), private.wdr_document_deleted(uuid), private.wdr_payout_account(uuid),
   private.wdr_bank_change_start(text, text, text, text, text, text, text, text), private.wdr_bank_change_reply(text, boolean),
@@ -1157,10 +1237,10 @@ AS $function$ SELECT private.wdr_withdraw(p_application_id, p_phone) $function$;
 CREATE OR REPLACE FUNCTION public.svc_wdr_nin_check(p_admin_id uuid, p_application_id uuid, p_result text, p_note text)
  RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.wdr_nin_check(p_admin_id, p_application_id, p_result, p_note) $function$;
-CREATE OR REPLACE FUNCTION public.svc_wdr_decide(p_admin_id uuid, p_application_id uuid, p_decision text, p_reason text,
-  p_name_override_reason text, p_redo text[])
+CREATE OR REPLACE FUNCTION public.svc_wdr_decide(p_admin_id uuid, p_session_id text, p_application_id uuid, p_decision text,
+  p_reason text, p_name_override_reason text, p_redo text[], p_step_up_id uuid)
  RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
-AS $function$ SELECT private.wdr_decide(p_admin_id, p_application_id, p_decision, p_reason, p_name_override_reason, p_redo) $function$;
+AS $function$ SELECT private.wdr_decide(p_admin_id, p_session_id, p_application_id, p_decision, p_reason, p_name_override_reason, p_redo, p_step_up_id) $function$;
 CREATE OR REPLACE FUNCTION public.svc_wdr_duplicates(p_application_id uuid)
  RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.wdr_duplicates(p_application_id) $function$;
@@ -1210,7 +1290,7 @@ REVOKE ALL ON FUNCTION public.svc_wdr_start(text, text, uuid), public.svc_wdr_wh
   public.svc_wdr_add_document(uuid, text, uuid, text, text, text, integer, text),
   public.svc_wdr_signup_bank(uuid, text, uuid, text, text, text, text, text, text, text), public.svc_wdr_submit(uuid, text),
   public.svc_wdr_withdraw(uuid, text), public.svc_wdr_nin_check(uuid, uuid, text, text),
-  public.svc_wdr_decide(uuid, uuid, text, text, text, text[]), public.svc_wdr_set_status(uuid, uuid, text, text),
+  public.svc_wdr_decide(uuid, text, uuid, text, text, text, text[], uuid), public.svc_wdr_set_status(uuid, uuid, text, text),
   public.svc_wdr_document_for_view(uuid, uuid),
   public.svc_wdr_documents_due(integer), public.svc_wdr_document_deleted(uuid), public.svc_wdr_payout_account(uuid),
   public.svc_wdr_bank_change_start(text, text, text, text, text, text, text, text), public.svc_wdr_bank_change_reply(text, boolean),
@@ -1222,7 +1302,7 @@ GRANT EXECUTE ON FUNCTION public.svc_wdr_start(text, text, uuid), public.svc_wdr
   public.svc_wdr_add_document(uuid, text, uuid, text, text, text, integer, text),
   public.svc_wdr_signup_bank(uuid, text, uuid, text, text, text, text, text, text, text), public.svc_wdr_submit(uuid, text),
   public.svc_wdr_withdraw(uuid, text), public.svc_wdr_nin_check(uuid, uuid, text, text),
-  public.svc_wdr_decide(uuid, uuid, text, text, text, text[]), public.svc_wdr_set_status(uuid, uuid, text, text),
+  public.svc_wdr_decide(uuid, text, uuid, text, text, text, text[], uuid), public.svc_wdr_set_status(uuid, uuid, text, text),
   public.svc_wdr_document_for_view(uuid, uuid),
   public.svc_wdr_documents_due(integer), public.svc_wdr_document_deleted(uuid), public.svc_wdr_payout_account(uuid),
   public.svc_wdr_bank_change_start(text, text, text, text, text, text, text, text), public.svc_wdr_bank_change_reply(text, boolean),

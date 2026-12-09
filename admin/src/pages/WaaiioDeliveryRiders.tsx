@@ -18,7 +18,7 @@ import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { useAdminSession } from '@/components/AdminLayout';
-import { adjustStepUpParams, bankDecisionStepUpParams, riderTermsStepUpParams } from '../../../lib/waaiio-delivery/riders/step-up-params';
+import { adjustStepUpParams, approveStepUpParams, bankDecisionStepUpParams, riderTermsStepUpParams } from '../../../lib/waaiio-delivery/riders/step-up-params';
 
 type Row = Record<string, any>;
 interface Overview {
@@ -72,9 +72,13 @@ const WORDS: Record<string, string> = {
   invalid_body: 'The terms text is too short or too long.',
   owner_ok_required: 'Record the Owner’s OK (where and when they said yes) first.',
   rider_only: 'Only the rider can do this, on WhatsApp.',
+  path_taken: 'That photo belongs to another sign-up.',
+  upload_not_issued: 'That upload was not started from this sign-up. Add the photo again.',
   step_up_required: 'Confirmation expired. Please try again.',
   not_found: 'Not found.',
 };
+/** Said after "Some items are still missing." when the rider has not yet said YES to a desk-entered account. */
+const BANK_CONFIRM_MISSING = 'The rider has not confirmed the bank account on WhatsApp yet.';
 const say = (code: string | undefined, fallback: string) => {
   const key = (code ?? '').replace(/^rider_(signup|decide|document|status|bank|earning|terms)_/, '');
   return WORDS[key] ?? (code || fallback);
@@ -120,7 +124,10 @@ export default function WaaiioDeliveryRiders() {
       const out = await res.json().catch(() => ({}));
       if (!res.ok) {
         const words = say(out.code, out.error || 'The change was not saved.');
-        throw new Error(out.detail ? `${words} (${out.detail.split(',').map((d: string) => DOCUMENT_LABELS[d] ?? d.replace(/_/g, ' ')).join(', ')})` : words);
+        const items: string[] = out.detail ? out.detail.split(',') : [];
+        const listed = items.filter(d => d !== 'bank_confirm');
+        const line = listed.length ? `${words} (${listed.map(d => DOCUMENT_LABELS[d] ?? d.replace(/_/g, ' ')).join(', ')})` : words;
+        throw new Error(items.includes('bank_confirm') ? `${line} ${BANK_CONFIRM_MISSING}` : line);
       }
       result = out;
       setNotice(out.riderNotified === false ? `${done} The WhatsApp message could not be delivered: please call the rider.` : done);
@@ -284,8 +291,11 @@ function Application({ id, cities, send, onClose }: { id: string; cities: Row[];
           </span>
         </p>
       ) : <p className={muted}>No bank account yet.</p>}
+      {account && account.status === 'pending' && !account.rider_confirmed_at && (
+        <p className="text-sm text-amber-700 dark:text-amber-300">Waiting for the rider to confirm this account on WhatsApp.</p>
+      )}
 
-      {open && <DeskEntry id={id} riderId={a.rider_id} cities={cities} send={send} />}
+      {open && <DeskEntry id={id} riderId={a.rider_id} channel={a.channel} cities={cities} send={send} />}
 
       {a.status === 'submitted' && (
         <div className="mt-4 space-y-2 border-t border-gray-200 pt-3 dark:border-gray-700">
@@ -311,7 +321,9 @@ function Application({ id, cities, send, onClose }: { id: string; cities: Row[];
             </div>
           </fieldset>
           <div className="flex gap-2">
-            <button type="button" className={button} onClick={() => void send({ action: 'decide', applicationId: id, decision: 'approve', nameOverrideReason: override || null }, 'Rider approved.')}>Approve</button>
+            <button type="button" className={button} onClick={() => void send({ action: 'decide', applicationId: id, decision: 'approve', nameOverrideReason: override || null }, 'Rider approved.',
+              { actionType: 'delivery_rider_approve', targetId: id, params: approveStepUpParams(override),
+                description: `Approve ${a.phone ?? 'this rider'} as a Waaiio Delivery rider` })}>Approve</button>
             <button type="button" className={secondary} onClick={() => void send({ action: 'decide', applicationId: id, decision: 'more_info', reason, redo }, 'Asked the rider for more.')}>Ask for more</button>
             <button type="button" className={secondary} onClick={() => void send({ action: 'decide', applicationId: id, decision: 'reject', reason }, 'Sign-up rejected.')}>Reject</button>
           </div>
@@ -321,8 +333,11 @@ function Application({ id, cities, send, onClose }: { id: string; cities: Row[];
   );
 }
 
-function DeskEntry({ id, riderId, cities, send }: { id: string; riderId: string; cities: Row[]; send: Send }) {
-  const [field, setField] = useState('full_name');
+function DeskEntry({ id, riderId, channel, cities, send }: { id: string; riderId: string; channel: string; cities: Row[]; send: Send }) {
+  // A WhatsApp sign-up's name (what the bank account must match) and bank account come only from the rider.
+  const riderOwnsPayout = channel === 'whatsapp';
+  const fields = riderOwnsPayout ? DESK_FIELDS.filter(([k]) => k !== 'full_name') : DESK_FIELDS;
+  const [field, setField] = useState(fields[0][0]);
   const [value, setValue] = useState('');
   const [cityId, setCityId] = useState('');
   const [banks, setBanks] = useState<Array<{ code: string; name: string }> | null>(null);
@@ -353,7 +368,7 @@ function DeskEntry({ id, riderId, cities, send }: { id: string; riderId: string;
     if (!res.ok || !out.signedUrl || !String(out.path).startsWith(`${riderId}/`)) { setUploadError(say(out.code, out.error || 'Upload failed.')); return; }
     const put = await fetch(out.signedUrl, { method: 'PUT', headers: { 'content-type': file.type, 'x-upsert': 'false' }, body: file });
     if (!put.ok) { setUploadError('Upload failed.'); return; }
-    await send({ action: 'document_confirm', applicationId: id, kind, path: out.path }, `${DOCUMENT_LABELS[kind]} added.`);
+    await send({ action: 'document_confirm', applicationId: id, kind, path: out.path, uploadToken: out.uploadToken }, `${DOCUMENT_LABELS[kind]} added.`);
     setFile(null);
   }
 
@@ -362,7 +377,7 @@ function DeskEntry({ id, riderId, cities, send }: { id: string; riderId: string;
       <h4 className="text-sm font-medium">Fill in at the desk</h4>
       <div className="flex gap-2">
         <select aria-label="Field" className={input} value={field} onChange={e => setField(e.target.value)}>
-          {DESK_FIELDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          {fields.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
         </select>
         <input aria-label="Value" className={input} value={value} onChange={e => setValue(e.target.value)} autoComplete="off" />
         <button type="button" className={button} onClick={async () => { await send({ action: 'desk_answer', applicationId: id, field, value: typed() }, 'Saved.'); setValue(''); }}>Save</button>
@@ -374,6 +389,7 @@ function DeskEntry({ id, riderId, cities, send }: { id: string; riderId: string;
         </select>
         <button type="button" className={secondary} disabled={!cityId} onClick={() => void send({ action: 'desk_answer', applicationId: id, field: 'city', value: cityId }, 'City saved.')}>Save city</button>
       </div>
+      {riderOwnsPayout ? <p className={muted}>For a WhatsApp sign-up, only the rider can enter the name and the bank account.</p> : (
       <div className="flex gap-2">
         {banks === null ? <button type="button" className={secondary} onClick={() => void loadBanks()}>Add bank account</button> : (
           <>
@@ -390,6 +406,7 @@ function DeskEntry({ id, riderId, cities, send }: { id: string; riderId: string;
           </>
         )}
       </div>
+      )}
       <div className="flex gap-2">
         <select aria-label="Photo kind" className={input} value={kind} onChange={e => setKind(e.target.value)}>
           {Object.entries(DOCUMENT_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}

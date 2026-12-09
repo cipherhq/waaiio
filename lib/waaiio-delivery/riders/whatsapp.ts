@@ -7,8 +7,12 @@
  *
  * Messages are captured only when they are clearly for this flow: the exact words RIDER JOIN or BANK, a button
  * this flow sent, YES/NO to a waiting bank change, or any message while the rider is in a sign-up step this flow
- * asked (CANCEL leaves it). Everything is decided by the private.wdr_* database functions; this file only asks,
- * parses and checks bank accounts with Paystack. Sends are platform sends (Waaiio's number, not billed to a shop).
+ * asked in the last 30 minutes (CANCEL leaves it; after 30 minutes messages go to the bot and RIDER JOIN resumes).
+ * Everything is decided by the private.wdr_* database functions; this file only asks, parses and checks bank
+ * accounts with Paystack. Sends are platform sends (Waaiio's number, not billed to a shop).
+ *
+ * Once the switch is on, any error answers the rider with the approved error line and the message counts as
+ * handled: a rider's answer (a NIN, an account number) is never handed on to the bot, its storage or its LLM.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
@@ -18,6 +22,8 @@ import { maskedNumber, normaliseIdNumber, type IdType } from './identity';
 import { findBanks, listBanks } from './paystack';
 import { checkBankAccount } from './bank-account';
 import { isDocumentKind, RIDER_DOCUMENT_MAX_BYTES, storeRiderDocument } from './documents';
+import { logger } from '@/lib/logger';
+import { safeLogErrorContext } from '@/lib/errors';
 
 export type MediaDownloader = (mediaId: string, maxBytes: number) => Promise<
   { ok: true; buffer: Buffer; mimeType: string } | { ok: false; reason: 'too_large' | 'unavailable' }>;
@@ -55,6 +61,7 @@ type State = {
   member_step?: { step: string; data: Record<string, any> } | null;
   application?: App | null; bank_change?: { id: string; bank_name: string; account_last4: string } | null;
 };
+type AppWithAccount = App & { pending_account?: { bank_name: string; account_last4: string } | null };
 
 class Conversation {
   constructor(private m: RiderMessage) {}
@@ -78,6 +85,17 @@ class Conversation {
 
 export async function handlePoolRiderMessage(m: RiderMessage): Promise<boolean> {
   if (!(await platformOn(m.supabase))) return false;
+  try {
+    return await handle(m);
+  } catch (err) {
+    // Includes a failed state read: the message may be a sign-up answer, so it is never passed on to the bot.
+    logger.withContext({ op: 'waaiio_delivery.pool_rider', ...safeLogErrorContext(err) }).error('[WAAIIO-DELIVERY] Rider message failed');
+    try { await m.sender.sendPlatformText?.({ to: m.from, text: C.error }); } catch { /* the error is already logged */ }
+    return true;
+  }
+}
+
+async function handle(m: RiderMessage): Promise<boolean> {
   const text = (m.text ?? '').trim();
   const c = new Conversation(m);
   const state: State = (await c.rpc('svc_wdr_whatsapp_state', { p_phone: m.from })) ?? {};
@@ -126,7 +144,8 @@ export async function handlePoolRiderMessage(m: RiderMessage): Promise<boolean> 
 async function startOrResume(c: Conversation, m: RiderMessage): Promise<boolean> {
   const r = await c.rpc('svc_wdr_start', { p_phone: m.from, p_channel: 'whatsapp', p_admin_id: null });
   if (r?.refused) {
-    await c.text(r.refused === 'already_member' ? C.alreadyRider : r.refused === 'removed' ? C.notAccepted : C.closed);
+    await c.text(r.refused === 'already_member' ? C.alreadyRider : r.refused === 'removed' ? C.notAccepted
+      : r.refused === 'not_open' ? C.closed : C.error);
     return true;
   }
   const app: App = r.application;
@@ -142,6 +161,7 @@ function nextStep(app: App): string | null {
   const first = app.missing[0];
   if (!first) return null;
   if (first === 'bank') return 'bank_name';
+  if (first === 'bank_confirm') return 'bank_confirm';
   if (first === 'emergency_contact') return app.emergency_name ? 'emergency_phone' : 'emergency_name';
   return first;
 }
@@ -151,12 +171,12 @@ async function askNext(c: Conversation, app: App, first = false): Promise<void> 
   if (!step) {
     const r = await c.rpc('svc_wdr_submit', { p_application_id: app.id, p_phone: c.from });
     if (r?.status === 'submitted') await c.text(C.submitted((app.full_name ?? '').split(' ')[0] || 'rider'));
-    else await c.text(C.closed);
+    else await c.text(C.error);
     return;
   }
   const data = step === 'orientation' ? { i: 0, score: 0 } : {};
   const saved = await c.answer(app, null, null, step, data);
-  if (saved?.refused) { await c.text(C.closed); return; }
+  if (saved?.refused) { await c.text(C.error); return; }
   await prompt(c, saved.application as App, step, data, first);
 }
 
@@ -178,6 +198,12 @@ async function prompt(c: Conversation, app: App, step: string, data: Record<stri
   if (step === 'lasrra_held') { await c.buttons(C.holdsCard('LASRRA'), YES_NO_BUTTONS('lasrra_held')); return; }
   if (step === 'lasdri_held') { await c.buttons(C.holdsCard('LASDRI'), YES_NO_BUTTONS('lasdri_held')); return; }
   if (step === 'bank_name') { await c.text(C.bankName); return; }
+  if (step === 'bank_confirm') {
+    const acct = (app as AppWithAccount).pending_account;
+    if (!acct) { await c.text(C.error); return; }
+    await c.buttons(C.deskBankConfirm(acct.bank_name, acct.account_last4), YES_NO_BUTTONS('bank_confirm'));
+    return;
+  }
   if (step === 'account_number') { await c.text(C.accountNumber); return; }
   if (step === 'emergency_name') { await c.text(C.emergencyName); return; }
   if (step === 'emergency_phone') { await c.text(C.emergencyPhone); return; }
@@ -302,6 +328,13 @@ async function answerStep(c: Conversation, m: RiderMessage, app: App, text: stri
         p_recipient_code: picked.account.recipient_code });
       break;
     }
+    case 'bank_confirm': {
+      const v = button(text, 'bank_confirm');
+      if (v !== 'yes' && v !== 'no') return prompt(c, app, step, {});
+      r = await c.answer(app, 'bank_confirm', v === 'yes');
+      if (!r?.refused && v === 'no') await c.text(C.deskBankRefused);
+      break;
+    }
     case 'emergency_name':
       r = await c.answer(app, 'emergency_name', text);
       if (r?.refused) return retry(C.emergencyName);
@@ -346,7 +379,7 @@ async function answerStep(c: Conversation, m: RiderMessage, app: App, text: stri
     default:
       return askNext(c, app);
   }
-  if (r?.refused) { await c.text(C.closed); return; }
+  if (r?.refused) { await c.text(C.error); return; }
   await askNext(c, (r?.application ?? app) as App);
 }
 
@@ -399,7 +432,7 @@ async function bankChangeStep(c: Conversation, m: RiderMessage, state: State, te
     p_recipient_code: picked.account.recipient_code });
   if (r?.refused) {
     await c.text(r.refused === 'phone_change_lock' ? C.bankChangeLocked : r.refused === 'name_mismatch' ? C.bankChangeMismatch
-      : r.refused === 'same_account' ? C.bankChangeSame : C.closed);
+      : r.refused === 'same_account' ? C.bankChangeSame : C.error);
     return;
   }
   await c.text(C.bankConfirm(picked.bankName, picked.account.last4));

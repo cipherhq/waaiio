@@ -4,8 +4,9 @@
  *
  * Roles (existing platform roles): sign-up, review, approval and rider status are desk work (admin + operations);
  * bank changes and earnings adjustments move where money goes (admin + finance); rider terms are admin only. Every
- * change runs inside a private.wdr_* function that checks and audits it; bank decisions, adjustments and terms also
- * consume a step-up bound to the exact values.
+ * change runs inside a private.wdr_* function that checks and audits it; approving a rider, bank decisions,
+ * adjustments and terms also consume a step-up bound to the exact values. The desk never enters the name or the bank
+ * account of a WhatsApp sign-up, and an account it enters for a desk sign-up waits for the rider's YES on WhatsApp.
  *
  *   GET                                         overview: applications, members, bank changes, terms
  *   GET ?application=<id>                       one application: details, documents, bank account, duplicates
@@ -13,10 +14,11 @@
  *   POST { action: 'desk_answer', applicationId, field, value }      ID/NIN numbers are masked + HMAC'd here
  *   POST { action: 'desk_bank', applicationId, bankCode, accountNumber }
  *   POST { action: 'document_upload_url', applicationId, contentType }  → a signed upload URL into the private bucket
- *   POST { action: 'document_confirm', applicationId, kind, path }     checks the bytes, then records the document
+ *                                                                        and an uploadToken binding the path to it
+ *   POST { action: 'document_confirm', applicationId, kind, path, uploadToken }  checks the bytes, then records it
  *   POST { action: 'view_document', documentId }                       → a 60-second signed URL (audited)
  *   POST { action: 'nin_check', applicationId, result, note? }
- *   POST { action: 'decide', applicationId, decision, reason?, nameOverrideReason?, redo? }
+ *   POST { action: 'decide', applicationId, decision, reason?, nameOverrideReason?, redo?, stepUpId (approve) }
  *   POST { action: 'set_status', riderId, status, reason }
  *   POST { action: 'bank_decide', accountId, decision, reason, stepUpId }
  *   POST { action: 'adjust_earning', earningId, amountMinor, reason, idempotencyKey, stepUpId }
@@ -31,7 +33,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { adminPreflight, adminResponder, readJsonObject, UUID_RE } from '@/lib/admin-route';
 import { stepUpDbError, stepUpPresent } from '@/lib/admin-step-up-db';
 import { trimSpaces } from '@/lib/waaiio-delivery/step-up-params';
-import { ID_TYPES, maskedNumber, normaliseIdNumber, type IdType } from '@/lib/waaiio-delivery/riders/identity';
+import { ID_TYPES, maskedNumber, normaliseIdNumber, uploadToken, type IdType } from '@/lib/waaiio-delivery/riders/identity';
 import { checkBankAccount } from '@/lib/waaiio-delivery/riders/bank-account';
 import { listBanks } from '@/lib/waaiio-delivery/riders/paystack';
 import { isDocumentKind, RIDER_DOCUMENT_MAX_BYTES, RIDER_DOCUMENT_URL_SECONDS, RIDER_DOCUMENTS_BUCKET, sniffImage,
@@ -159,7 +161,7 @@ export async function POST(request: NextRequest) {
   const admin = await requirePlatformAdmin(request, { requiredRole: roles });
   if (!admin) return reply({ error: 'Unauthorized' }, 403);
   const service = createServiceClient();
-  const needsStepUp = STEP_UP_ACTIONS.includes(action);
+  const needsStepUp = STEP_UP_ACTIONS.includes(action) || (action === 'decide' && body.decision === 'approve');
   if (needsStepUp) {
     const missing = stepUpPresent(body.stepUpId, admin.sessionId);
     if (missing) return missing;
@@ -186,7 +188,7 @@ export async function POST(request: NextRequest) {
         if (!n) return reply({ error: 'That ID number is not valid', code: 'invalid_value' }, 409);
         value = maskedNumber(type, n);
       }
-      if (['orientation', 'terms'].includes(body.field)) return reply({ error: 'Only the rider can do this', code: 'rider_only' }, 409);
+      if (['orientation', 'terms', 'bank_confirm'].includes(body.field)) return reply({ error: 'Only the rider can do this', code: 'rider_only' }, 409);
       call = { fn: 'svc_wdr_answer', args: { p_application_id: body.applicationId, p_phone: null, p_admin_id: admin.userId,
         p_field: body.field, p_value: value, p_step: null, p_step_data: {} } };
       break;
@@ -196,9 +198,11 @@ export async function POST(request: NextRequest) {
       if (!(await checkRateLimitAsync(`wd-rider-bank:${admin.userId}`, 30, 60 * 60 * 1000)).allowed) {
         return reply({ error: 'Too many requests. Try again later.' }, 429);
       }
-      const [{ data: app }, banks] = await Promise.all([
-        service.from('rider_applications').select('full_name').eq('id', body.applicationId).maybeSingle(), listBanks()]);
+      const { data: app } = await service.from('rider_applications').select('full_name, channel').eq('id', body.applicationId).maybeSingle();
+      // Checked again inside wdr_signup_bank; refused here before any Paystack call.
+      if (app?.channel === 'whatsapp') return reply({ error: 'Only the rider can do this', code: 'rider_only' }, 409);
       if (!app?.full_name) return reply({ error: 'Enter the name on the ID first', code: 'name_missing' }, 409);
+      const banks = await listBanks();
       if (!banks.ok) return reply({ error: 'Bank check unavailable', code: banks.reason }, 503);
       const bank = banks.value.find(b => b.code === body.bankCode);
       if (!bank) return reply({ error: 'Unknown bank' }, 400);
@@ -222,18 +226,20 @@ export async function POST(request: NextRequest) {
       const path = `${app.rider_id}/${randomUUID()}.${body.contentType === 'image/png' ? 'png' : 'jpg'}`;
       const { data, error } = await service.storage.from(RIDER_DOCUMENTS_BUCKET).createSignedUploadUrl(path);
       if (error || !data) return fail(reply, 'upload_url', error);
-      return reply({ path, signedUrl: data.signedUrl, token: data.token, maxBytes: RIDER_DOCUMENT_MAX_BYTES });
+      return reply({ path, signedUrl: data.signedUrl, token: data.token, uploadToken: uploadToken(body.applicationId, path),
+        maxBytes: RIDER_DOCUMENT_MAX_BYTES });
     }
     case 'document_confirm': {
       if (!uuid(body.applicationId) || !isDocumentKind(body.kind) || typeof body.path !== 'string'
         || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png)$/.test(body.path)) return reply({ error: 'Invalid request' }, 400);
-      const result = await storeRecordedDocument(service, { applicationId: body.applicationId, kind: body.kind, path: body.path, adminId: admin.userId });
+      const result = await storeRecordedDocument(service, { applicationId: body.applicationId, kind: body.kind, path: body.path,
+        adminId: admin.userId, uploadToken: body.uploadToken });
       if (!result.ok) {
         const status = result.reason === 'refused' ? 409 : result.reason === 'storage_failed' ? 503 : 400;
         return reply({ error: result.reason === 'not_image' ? 'Not a JPEG or PNG photo' : result.reason === 'too_large' ? 'The photo is over 5 MB'
           : 'The photo was not saved', code: result.refusal ?? result.reason }, status);
       }
-      return reply({ success: true, result: { id: result.documentId, application: result.application } });
+      return reply({ success: true, result: { id: result.documentId, application: result.application, replayed: result.replayed === true } });
     }
     case 'view_document': {
       if (!uuid(body.documentId)) return reply({ error: 'Invalid request' }, 400);
@@ -250,8 +256,9 @@ export async function POST(request: NextRequest) {
     case 'decide': {
       if (!uuid(body.applicationId)) return reply({ error: 'Invalid request' }, 400);
       const redo = Array.isArray(body.redo) && body.redo.every(r => typeof r === 'string') ? body.redo as string[] : null;
-      call = { fn: 'svc_wdr_decide', args: { ...base, p_application_id: body.applicationId, p_decision: text(body.decision),
-        p_reason: text(body.reason), p_name_override_reason: text(body.nameOverrideReason), p_redo: redo } };
+      call = { fn: 'svc_wdr_decide', args: { ...base, p_session_id: admin.sessionId, p_application_id: body.applicationId,
+        p_decision: text(body.decision), p_reason: text(body.reason), p_name_override_reason: text(body.nameOverrideReason),
+        p_redo: redo, p_step_up_id: needsStepUp ? body.stepUpId : null } };
       break;
     }
     case 'set_status':

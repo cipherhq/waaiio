@@ -75,7 +75,8 @@ export type StepUpAction =
   | 'delivery_tariff_create'
   | 'delivery_setting_change'
   | 'delivery_rider_bank_approve'
-  | 'delivery_rider_adjust';
+  | 'delivery_rider_adjust'
+  | 'delivery_rider_approve';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

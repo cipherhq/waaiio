@@ -31,7 +31,7 @@ vi.mock('@/lib/supabase', () => {
 });
 vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => ({ role: m.role }) }));
 
-import { adjustStepUpParams, bankDecisionStepUpParams } from '../../../lib/waaiio-delivery/riders/step-up-params';
+import { adjustStepUpParams, approveStepUpParams, bankDecisionStepUpParams } from '../../../lib/waaiio-delivery/riders/step-up-params';
 import WaaiioDeliveryRiders from '@/pages/WaaiioDeliveryRiders';
 
 const OVERVIEW = {
@@ -124,10 +124,36 @@ describe('Waaiio Delivery riders admin page', () => {
     expect(within(d).getByText('This number is also a shop’s phone number.')).toBeTruthy();
     fireEvent.change(within(d).getByLabelText('Name override reason'), { target: { value: 'Married name, saw the marriage certificate' } });
     fireEvent.click(within(d).getByRole('button', { name: 'Approve' }));
+    // Approval asks for a step-up bound to the decision and the override reason (PR #1318 review).
+    await waitFor(() => expect(prepares()).toEqual([{ actionType: 'delivery_rider_approve', targetId: APP,
+      params: approveStepUpParams('Married name, saw the marriage certificate') }]));
+    expect(posts()).toEqual([]);
+    authorize();
     await waitFor(() => expect(posts()).toEqual([{ action: 'decide', applicationId: APP, decision: 'approve',
-      nameOverrideReason: 'Married name, saw the marriage certificate' }]));
+      nameOverrideReason: 'Married name, saw the marriage certificate', stepUpId: 'grant-1' }]));
     expect(await screen.findByText('Rider approved.')).toBeTruthy();
     expect(m.directWrites).toEqual([]);
+  });
+
+  it('a WhatsApp sign-up: no name or bank entry for the desk; a desk-entered account shows it waits for the rider', async () => {
+    const open = (application: Record<string, unknown>, accounts: unknown[]) => m.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith(`${API}?application=${APP}`)) return json({ ...DETAIL, application: { ...DETAIL.application, ...application }, accounts });
+      if (url.endsWith(API) && (init?.method || 'GET') === 'GET') return json(OVERVIEW);
+      return json({ success: true });
+    });
+    open({ status: 'in_progress', channel: 'whatsapp' }, []);
+    render(<WaaiioDeliveryRiders />);
+    let d = await openApplication();
+    expect(within(d).getByText('For a WhatsApp sign-up, only the rider can enter the name and the bank account.')).toBeTruthy();
+    expect(within(d).queryByRole('button', { name: 'Add bank account' })).toBeNull();
+    expect(within(d).queryByRole('option', { name: 'Name on ID' })).toBeNull();
+    cleanup();
+    open({ status: 'in_progress', channel: 'desk' }, [{ id: 'acct', purpose: 'signup', bank_name: 'GTBank', account_last4: '7890',
+      resolved_name: 'ADA OBI', name_match: 'pass', status: 'pending', rider_confirmed_at: null }]);
+    render(<WaaiioDeliveryRiders />);
+    d = await openApplication();
+    expect(within(d).getByText('Waiting for the rider to confirm this account on WhatsApp.')).toBeTruthy();
+    expect(within(d).getByRole('button', { name: 'Add bank account' })).toBeTruthy();
   });
 
   it('ask for more sends the ticked items; the refusal shows in plain words with the missing items', async () => {

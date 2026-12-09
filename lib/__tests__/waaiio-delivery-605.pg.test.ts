@@ -14,6 +14,10 @@
  *   documents  AT-24 view audited, nothing for anon/authenticated; retention (WD-F48)
  *   bank       AT-27 YES + name match + admin step-up + 48 h hold + 7-day phone lock
  *   earnings   AT-27e job + cancel_trip + adjustment per job; replay refused; append-only; pool jobs only
+ *   review     PR #1318 fixes: the desk never sets a WhatsApp sign-up's payout name or account; a desk-entered
+ *              account waits for the rider's YES; approval needs a step-up; desk writes audited; a recorded photo
+ *              path is a replay, never a second row; a sign-up step lives 30 minutes; same-key adjustments racing
+ *              in two sessions return the replay
  * Fails, never skips, without its disposable local database.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -23,7 +27,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stableStringify } from '@/lib/admin-step-up';
 import { settingStepUpParams } from '@/lib/waaiio-delivery/step-up-params';
-import { adjustStepUpParams, bankDecisionStepUpParams, riderTermsStepUpParams } from '@/lib/waaiio-delivery/riders/step-up-params';
+import { adjustStepUpParams, approveStepUpParams, bankDecisionStepUpParams, riderTermsStepUpParams } from '@/lib/waaiio-delivery/riders/step-up-params';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the M605 tests');
@@ -119,8 +123,13 @@ async function signUp(o: { phone?: string; nin?: string; acct?: string; match?: 
   if (o.submit !== false) expect(await svc('svc_wdr_submit', [app.id, phone])).toEqual({ status: 'submitted' });
   return { phone, app: app.id as string, rider, nin };
 }
-const decide = (app: string, decision: string, reason: string | null = null, override: string | null = null, redo: string[] | null = null, admin = ADMIN) =>
-  svc('svc_wdr_decide', [admin, app, decision, reason, override, redo]);
+/** Approval consumes a step-up bound to {decision, name_override_reason}; reject and ask for more do not. */
+const decide = async (app: string, decision: string, reason: string | null = null, override: string | null = null, redo: string[] | null = null,
+  admin = ADMIN, stepUpId?: string | null) => {
+  const step = stepUpId !== undefined ? stepUpId
+    : decision === 'approve' ? await stepUp('delivery_rider_approve', app, approveStepUpParams(override), admin) : null;
+  return svc('svc_wdr_decide', [admin, SESSION, app, decision, reason, override, redo, step]);
+};
 const ninOk = (app: string) => svc('svc_wdr_nin_check', [ADMIN, app, 'match', null]);
 async function approved(o: Parameters<typeof signUp>[0] = {}) {
   const s = await signUp(o);
@@ -196,9 +205,10 @@ describe('catalog and ships switched off', () => {
     expect(pols).toEqual([{ policyname: 'Service manages rider documents', roles: ['service_role'] }]);
   });
 
-  it('step-up action types include the two rider actions; trigger names stay clear of step 1 names', async () => {
+  it('step-up action types include the three rider actions; trigger names stay clear of step 1 names', async () => {
     const def = (await one(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conname = 'admin_step_up_authorizations_action_type_check'`)).d;
     expect(def).toContain("'delivery_rider_bank_approve'");
+    expect(def).toContain("'delivery_rider_approve'");
     expect(def).toContain("'delivery_rider_adjust'");
     expect(def).toContain("'delivery_setting_change'");
     const trig = await q(`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE 'pool\\_%' ORDER BY 1`);
@@ -329,12 +339,16 @@ describe('sign-up (AT-23, WD-F46)', () => {
     }
     for (const k of ALL_DOCS) await doc(a.id, a.rider_id, null, k, ADMIN);
     await bank(a.id, null, '2234567890', 'pass', ADMIN);
-    expect((await svc('svc_wdr_whatsapp_state', [phone])).application.missing).toEqual(['orientation', 'terms']);
+    // The account the desk entered waits for the rider's own YES on WhatsApp.
+    expect((await svc('svc_wdr_whatsapp_state', [phone])).application.missing).toEqual(['bank_confirm', 'orientation', 'terms']);
     expect((await one(`SELECT uploaded_via, uploaded_by_admin FROM rider_documents WHERE application_id = $1 LIMIT 1`, [a.id])))
       .toEqual({ uploaded_via: 'desk', uploaded_by_admin: ADMIN });
     expect((await one(`SELECT count(*)::int AS n FROM admin_audit_logs WHERE action = 'waaiio_delivery_rider_desk_signup' AND entity_id = $1`, [a.id])).n).toBe(1);
     // RIDER JOIN resumes the desk application.
-    expect((await svc('svc_wdr_start', [phone, 'whatsapp', null])).resumed).toBe(true);
+    const resumed = await svc('svc_wdr_start', [phone, 'whatsapp', null]);
+    expect(resumed.resumed).toBe(true);
+    expect(resumed.application.pending_account).toEqual({ bank_name: 'GTBank', account_last4: '7890' });
+    await ans(a.id, phone, 'bank_confirm', true);
     await ans(a.id, phone, 'orientation', 5);
     await ans(a.id, phone, 'terms', 1);
     expect(await svc('svc_wdr_submit', [a.id, phone])).toEqual({ status: 'submitted' });
@@ -691,5 +705,133 @@ describe('earnings ledger (AT-27e, WD-M11)', () => {
     const job = (await one(`INSERT INTO delivery_jobs (business_id, order_id, status, rider_id) VALUES ($1, $2, 'delivered', $3) RETURNING id`, [biz, order, s.rider])).id;
     await expect(svc('svc_wdr_record_earning', [s.rider, job, 'job', 280000])).rejects.toThrow(/not_pool_job/);
     await expect(svc('svc_wdr_record_earning', [s.rider, randomUUID(), 'job', 280000])).rejects.toThrow(/job_not_found/);
+  });
+});
+
+describe('review fixes (PR #1318)', () => {
+  const audits = async (action: string, app: string) =>
+    q(`SELECT details FROM admin_audit_logs WHERE action = $1 AND entity_id = $2 ORDER BY created_at`, [action, app]);
+
+  it('the desk never sets a WhatsApp sign-up\'s payout name or bank account; its other answers never move the rider\'s step and are audited', async () => {
+    const s = await signUp({ submit: false });
+    await ans(s.app, s.phone, 'emergency_name', 'Chidi Obi', null, 'emergency_phone');
+    expect(await ans(s.app, null, 'full_name', 'Someone Else', ADMIN)).toEqual({ refused: 'rider_only' });
+    expect(await bank(s.app, null, '7000000001', 'pass', ADMIN)).toEqual({ refused: 'rider_only' });
+    expect(await ans(s.app, null, 'bank_confirm', true, ADMIN)).toEqual({ refused: 'rider_only' });
+    expect(await one('SELECT full_name FROM rider_applications WHERE id = $1', [s.app])).toEqual({ full_name: 'Ada Obi' });
+    expect((await one(`SELECT count(*)::int AS n FROM rider_payout_accounts WHERE application_id = $1 AND account_last4 = '0001'`, [s.app])).n).toBe(0);
+    // A desk answer: saved, audited with the field only, the rider's step untouched.
+    expect((await ans(s.app, null, 'plate_number', 'KJA 2 CD', ADMIN, null)).refused).toBeUndefined();
+    expect(await one('SELECT step, plate_number FROM rider_applications WHERE id = $1', [s.app]))
+      .toMatchObject({ step: 'emergency_phone' });
+    expect((await audits('waaiio_delivery_rider_desk_answer', s.app)).map(r => r.details)).toEqual([expect.objectContaining({ field: 'plate_number' })]);
+    expect(JSON.stringify(await audits('waaiio_delivery_rider_desk_answer', s.app))).not.toContain('KJA');
+  });
+
+  it('a desk-entered account waits for the rider\'s YES; NO cancels it; desk bank and documents are audited', async () => {
+    const phone = newPhone();
+    const a = (await svc('svc_wdr_start', [phone, 'desk', ADMIN])).application;
+    expect((await ans(a.id, null, 'full_name', 'Ada Obi', ADMIN)).refused).toBeUndefined();
+    await bank(a.id, null, '7100000001', 'pass', ADMIN);
+    await doc(a.id, a.rider_id, null, 'selfie', ADMIN);
+    expect((await audits('waaiio_delivery_rider_desk_bank', a.id)).map(r => r.details))
+      .toEqual([expect.objectContaining({ bank_name: 'GTBank', account_last4: '0001', name_match: 'pass' })]);
+    expect((await audits('waaiio_delivery_rider_desk_document', a.id)).map(r => r.details)).toEqual([expect.objectContaining({ kind: 'selfie' })]);
+    let state = await svc('svc_wdr_whatsapp_state', [phone]);
+    expect(state.application.missing).toContain('bank_confirm');
+    expect(state.application.pending_account).toEqual({ bank_name: 'GTBank', account_last4: '0001' });
+    // The rider says NO: the account is cancelled, the rider enters their own.
+    await ans(a.id, phone, 'bank_confirm', false);
+    expect(await one('SELECT status, reason FROM rider_payout_accounts WHERE application_id = $1', [a.id]))
+      .toEqual({ status: 'cancelled', reason: 'the rider said it is not their account' });
+    state = await svc('svc_wdr_whatsapp_state', [phone]);
+    expect(state.application.missing).toContain('bank');
+    expect(state.application.missing).not.toContain('bank_confirm');
+    expect(await ans(a.id, phone, 'bank_confirm', true)).toEqual({ refused: 'invalid_value' });
+    // The rider's own account needs no YES.
+    await bank(a.id, phone, '7100000002');
+    expect((await svc('svc_wdr_whatsapp_state', [phone])).application.missing).not.toContain('bank');
+    expect((await one(`SELECT rider_confirmed_at IS NOT NULL AS ok FROM rider_payout_accounts WHERE application_id = $1 AND status = 'pending'`, [a.id])).ok).toBe(true);
+  });
+
+  it('approval needs a step-up bound to the decision and the override reason; reject and ask for more do not', async () => {
+    const s = await signUp();
+    await ninOk(s.app);
+    await expect(decide(s.app, 'approve', null, null, null, ADMIN, null)).rejects.toThrow(/step_up/);
+    const wrong = await stepUp('delivery_rider_approve', s.app, approveStepUpParams('A different override reason here'));
+    await expect(decide(s.app, 'approve', null, null, null, ADMIN, wrong)).rejects.toThrow(/step_up/);
+    const other = await stepUp('delivery_rider_approve', randomUUID(), approveStepUpParams(null));
+    await expect(decide(s.app, 'approve', null, null, null, ADMIN, other)).rejects.toThrow(/step_up/);
+    const ok = await stepUp('delivery_rider_approve', s.app, approveStepUpParams(null));
+    expect(await decide(s.app, 'approve', null, null, null, ADMIN, ok)).toMatchObject({ status: 'approved' });
+    const audit = await one(`SELECT details FROM admin_audit_logs WHERE action = 'waaiio_delivery_rider_approve' AND entity_id = $1`, [s.app]);
+    expect(audit.details).toMatchObject({ step_up_id: ok });
+    const r = await signUp();
+    expect(await decide(r.app, 'reject', 'Licence photo shows a different person', null, null, ADMIN, null)).toMatchObject({ status: 'rejected' });
+  });
+
+  it('a recorded photo path is a replay for the same sign-up and kind, refused otherwise, never a second row', async () => {
+    const s = await signUp({ submit: false });
+    const path = `${s.rider}/${randomUUID()}.jpg`;
+    const add = (kind: string) => svc('svc_wdr_add_document', [s.app, null, ADMIN, kind, path, 'image/jpeg', 1000, hex(path)]);
+    const first = await add('selfie');
+    expect(first.replayed).toBeUndefined();
+    const again = await add('selfie');
+    expect(again).toMatchObject({ id: first.id, replayed: true });
+    expect(await add('licence')).toEqual({ refused: 'path_taken' });
+    expect((await one('SELECT count(*)::int AS n FROM rider_documents WHERE storage_path = $1', [path])).n).toBe(1);
+    expect((await one(`SELECT count(*)::int AS n FROM rider_documents WHERE application_id = $1 AND kind = 'selfie' AND superseded_at IS NULL`, [s.app])).n).toBe(1);
+    // A path under another rider is not this sign-up's.
+    const t = await signUp({ submit: false });
+    expect(await svc('svc_wdr_add_document', [t.app, null, ADMIN, 'selfie', path, 'image/jpeg', 1000, hex(path)])).toEqual({ refused: 'invalid_path' });
+  });
+
+  it('a sign-up step lives 30 minutes: then the state shows no step (messages go to the bot) and RIDER JOIN resumes', async () => {
+    const s = await signUp({ submit: false });
+    await ans(s.app, s.phone, 'emergency_name', 'Chidi Obi', null, 'emergency_phone');
+    expect((await svc('svc_wdr_whatsapp_state', [s.phone])).application.step).toBe('emergency_phone');
+    await q(`UPDATE rider_applications SET step_at = now() - interval '31 minutes' WHERE id = $1`, [s.app]);
+    expect((await svc('svc_wdr_whatsapp_state', [s.phone])).application.step).toBeNull();
+    const resumed = await svc('svc_wdr_start', [s.phone, 'whatsapp', null]);
+    expect(resumed).toMatchObject({ resumed: true, application: { id: s.app } });
+  });
+
+  it('two sessions adjusting the same earning with the same key at once: one row, the second call returns the replay', async () => {
+    const s = await approved();
+    const owner = randomUUID(), biz = randomUUID(), order = randomUUID();
+    await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@m605.test`]);
+    await q(`INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [owner, `${owner}@m605.test`]);
+    await asRole('service_role', `INSERT INTO businesses (id, name, slug, owner_id, country_code, address, city, phone, status, subscription_tier)
+      VALUES ($1, 'm605 shop', $3, $2, 'NG', '1 Road', 'Lagos', '+2348011111113', 'active', 'growth')`, [biz, owner, `m605-${biz}`]);
+    await q(`INSERT INTO orders (id, business_id, user_id, reference_code, status, total_amount) VALUES ($1, $2, $3, $4, 'pending', 1000)`, [order, biz, owner, `OR-${order.slice(0, 8)}`]);
+    const job = (await one(`INSERT INTO delivery_jobs (business_id, order_id, status, rider_id) VALUES ($1, $2, 'delivered', $3) RETURNING id`, [biz, order, s.rider])).id;
+    // The earning row is written directly: the race is in the adjustment, not in how the job earned.
+    const earning = (await one(`INSERT INTO rider_earnings (rider_id, job_id, amount_minor, currency, kind) VALUES ($1, $2, 280000, 'NGN', 'job') RETURNING id`, [s.rider, job])).id;
+    const reason = 'Extra wait at pickup agreed by desk', key = `race-${randomUUID()}`;
+    const params = adjustStepUpParams(50000, key, reason);
+    const [stepA, stepB] = [await stepUp('delivery_rider_adjust', earning, params), await stepUp('delivery_rider_adjust', earning, params)];
+    const a = await pool.connect(), b = await pool.connect();
+    try {
+      await a.query('BEGIN');
+      await a.query('SET LOCAL ROLE service_role');
+      const ra = (await a.query('SELECT public.svc_wdr_adjust_earning($1, $2, $3, $4, $5, $6, $7) AS r', [ADMIN, SESSION, earning, 50000, reason, key, stepA])).rows[0].r;
+      expect(ra.replayed).toBe(false);
+      // B starts while A holds the earning's row lock, so it waits; A commits; B sees A's row and replays it.
+      const pb = (async () => {
+        await b.query('BEGIN');
+        await b.query('SET LOCAL ROLE service_role');
+        const r = (await b.query('SELECT public.svc_wdr_adjust_earning($1, $2, $3, $4, $5, $6, $7) AS r', [ADMIN, SESSION, earning, 50000, reason, key, stepB])).rows[0].r;
+        await b.query('COMMIT');
+        return r;
+      })();
+      for (let i = 0; i < 50; i++) {
+        const waiting = await one(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%svc_wdr_adjust_earning%'`);
+        if (waiting.n > 0) break;
+        await new Promise(r => setTimeout(r, 20));
+      }
+      await a.query('COMMIT');
+      expect(await pb).toEqual({ id: ra.id, replayed: true });
+    } finally { a.release(); b.release(); }
+    expect((await one('SELECT count(*)::int AS n FROM rider_earnings WHERE idempotency_key = $1', [key])).n).toBe(1);
   });
 });

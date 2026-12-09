@@ -22,6 +22,14 @@ export function identityHmac(label: 'nin' | 'voters_card' | 'drivers_licence' | 
 }
 
 /**
+ * Binds a desk photo upload to the sign-up it was started for (PR #1318 review): document_upload_url hands this
+ * out with the path, and document_confirm accepts only a path whose token matches its application.
+ */
+export function uploadToken(applicationId: string, path: string): string {
+  return createHmac('sha256', secret()).update(`waaiio_delivery_riders:upload:${applicationId}:${path}`).digest('hex');
+}
+
+/**
  * The number as the rider typed it, cleaned and checked. NIN: 11 digits. Voter's card (VIN): 19 letters/digits.
  * Driver's licence: 8–20 letters/digits. Null when it isn't one.
  */
