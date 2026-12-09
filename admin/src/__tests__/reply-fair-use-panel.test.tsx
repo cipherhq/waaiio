@@ -1,5 +1,5 @@
 /**
- * M602 fair-use replies, admin panel (Q10, §18), rendered: shown to admin and finance only; each change goes
+ * M602 fair-use replies, admin panel (Q10, §18), rendered: shown to admin only; each change goes
  * through a step-up whose parameters are exactly the text the database binds (trimmed reason, whole-second UTC
  * times, price in minor units) and posts to the route with the step-up id. The server side is proven in
  * lib/__tests__/fair-use-602-handlers.test.ts and on real PostgreSQL.
@@ -41,8 +41,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('ReplyFairUsePanel', () => {
-  it('support and operations see nothing and load nothing', () => {
-    for (const role of ['support', 'operations', undefined]) {
+  it('finance, support and operations see nothing and load nothing', () => {
+    for (const role of ['finance', 'support', 'operations', undefined]) {
       const { container } = render(<ReplyFairUsePanel businessId={BIZ} businessName="Mama Put" role={role} />);
       expect(container.innerHTML).toBe('');
       cleanup();
@@ -50,8 +50,8 @@ describe('ReplyFairUsePanel', () => {
     expect(m.get).not.toHaveBeenCalled();
   });
 
-  it('finance sees the counts, never-counted purposes, alerts and the current shop price', async () => {
-    render(<ReplyFairUsePanel businessId={BIZ} businessName="Mama Put" role="finance" />);
+  it('admin sees the counts, never-counted purposes, alerts and the current shop price', async () => {
+    render(<ReplyFairUsePanel businessId={BIZ} businessName="Mama Put" role="admin" />);
     expect(await screen.findByText(/Used 90 of 100 free replies/)).toBeTruthy();
     expect(m.get).toHaveBeenCalledWith(`/api/admin/businesses/${BIZ}/replies`);
     expect(screen.getByText('Never counted by purpose: payment_receipt 10, refund 2')).toBeTruthy();

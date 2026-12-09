@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  *
  * One shop's fair-use replies this month for admins (R-A2, Q10, §18): the counts and price the shop sees,
  * never-counted replies by purpose (so misuse of a purpose is visible), the shop's price history, and this
- * month's config-fault alerts for its country. Read-only; admin or finance with aal2 (requirePlatformAdmin).
+ * month's config-fault alerts for its country. Read-only; admin with aal2 (requirePlatformAdmin).
  * The tables have no app grants, so the read is service role, after the role check.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {

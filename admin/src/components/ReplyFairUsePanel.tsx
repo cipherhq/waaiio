@@ -1,7 +1,7 @@
 /**
  * Fair-use WhatsApp replies for one shop (M598/M602; r4.2 Q10, §18, R-A2): this month's counts, never-counted
  * replies by purpose, config faults, free-reply top-up and the shop's extra-reply price.
- * Admin and finance only; the server checks the role again, and each change needs a step-up the database consumes.
+ * Admin only (the Businesses page is admin-only); the server checks the role again, and each change needs a step-up the database consumes.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStepUp } from '@/hooks/useStepUp';
@@ -23,7 +23,7 @@ type View = {
   alerts: { kind: string; country_code: string; words: string }[];
 };
 
-export const REPLY_PANEL_ROLES = ['admin', 'finance'];
+export const REPLY_PANEL_ROLES = ['admin'];
 
 /** The database trims exactly these (btrim with ASCII spaces and controls); the step-up is bound to the trimmed text. */
 const trimReason = (s: string) => s.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, '');

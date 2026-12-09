@@ -5,4 +5,4 @@
 export const REPLY_TOP_UP_LABEL = 'Top up';
 export const REPLY_UPGRADE_LABEL = 'Upgrade';
 export const REPLY_TOP_UP_PATH = '/dashboard/billing';
-export const REPLY_UPGRADE_PATH = '/dashboard/settings?tab=subscription';
+export const REPLY_UPGRADE_PATH = '/dashboard/settings?tab=account'; // the plan section of settings

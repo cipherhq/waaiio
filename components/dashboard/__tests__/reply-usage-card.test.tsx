@@ -32,7 +32,7 @@ describe('billing card and banner', () => {
     expect(screen.getByText(usage.info!)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain(usage.banner!.text);
     expect(screen.getByText('Top up').getAttribute('href')).toBe('/dashboard/billing');
-    expect(screen.getByText('Upgrade').getAttribute('href')).toBe('/dashboard/settings?tab=subscription');
+    expect(screen.getByText('Upgrade').getAttribute('href')).toBe('/dashboard/settings?tab=account');
   });
 
   it('100% and credit-empty banners are alerts', () => {

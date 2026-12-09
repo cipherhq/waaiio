@@ -5,7 +5,7 @@
  *   claim, given back when the email fails, nothing without a claim.
  * - O3: the price-change email words, set/remove check at once, the daily job, give-back on failure.
  * - R-D1: the owner status route (ownership checked; hidden when inactive).
- * - Admin routes (Q10, §18): admin or finance only, step-up required, admin id and session from the token,
+ * - Admin routes (Q10, §18): admin only, step-up required, admin id and session from the token,
  *   refusals in plain words.
  * - The sender queues a warning only when the billing check says one may be due, and never waits for it.
  * The SQL side is proven in fair-use-warnings-602-db.test.ts (real PostgreSQL).
@@ -16,6 +16,7 @@ import { NextRequest, NextResponse } from 'next/server';
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
   owner: { email: 'owner@shop.example' } as { email: string | null } | null,
+  ownerReadError: null as { message: string } | null,
   sendEmail: vi.fn(),
   admin: null as null | { userId: string; sessionId?: string; role: string },
   adminRoles: [] as unknown[],
@@ -37,7 +38,7 @@ vi.mock('@/lib/supabase/service', () => ({
     from: () => {
       const chain = {
         select: () => chain, eq: () => chain,
-        maybeSingle: async () => ({ data: { name: 'Mama Put', profiles: h.owner }, error: null }),
+        maybeSingle: async () => (h.ownerReadError ? { data: null, error: h.ownerReadError } : { data: { name: 'Mama Put', profiles: h.owner }, error: null }),
       };
       return chain;
     },
@@ -102,6 +103,7 @@ beforeEach(() => {
   h.rpc.mockReset();
   h.sendEmail.mockReset().mockResolvedValue({ success: true, id: 'em_1' });
   h.owner = { email: 'owner@shop.example' };
+  h.ownerReadError = null;
   h.admin = { userId: 'admin-1', sessionId: 'sess-1', role: 'admin' };
   h.adminRoles = [];
   h.auth = { user: { id: 'u1' }, businessId: BIZ, service: { rpc: (...a: unknown[]) => h.rpc(...a) } };
@@ -146,7 +148,7 @@ describe('R-D3 approved words', () => {
     expect(html).toContain('WhatsApp replies this month');
     expect(html).toContain('You&#39;ve &lt;b&gt;');
     expect(html).toMatch(/href="[^"]*\/dashboard\/billing"[^>]*>Top up</);
-    expect(html).toMatch(/href="[^"]*\/dashboard\/settings\?tab=subscription"[^>]*>Upgrade</);
+    expect(html).toMatch(/href="[^"]*\/dashboard\/settings\?tab=account"[^>]*>Upgrade</);
   });
 });
 
@@ -195,6 +197,14 @@ describe('T-H4 one warning email per claim', () => {
     expect(h.sendEmail).not.toHaveBeenCalled();
     expect(h.rpc).toHaveBeenCalledTimes(1);
   });
+
+  it('a failed owner-email read is not "no address": nothing sent and the stamp given back', async () => {
+    h.ownerReadError = { message: 'timeout' };
+    h.rpc.mockResolvedValueOnce(claimed('80')).mockResolvedValueOnce({ data: true, error: null });
+    expect(await maybeSendReplyWarning(BIZ)).toBe('released');
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(h.rpc).toHaveBeenLastCalledWith('svc_release_reply_usage_warning', expect.objectContaining({ p_business_id: BIZ }));
+  });
 });
 
 describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
@@ -235,6 +245,16 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
       { p_business_id: BIZ, p_currency: 'NGN', p_price_minor: 1300, p_previous_minor: 700 });
   });
 
+  it('a failed owner-email read gives the claim back, so the daily job retries', async () => {
+    h.ownerReadError = { message: 'timeout' };
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 1300, starts_at: '2027-01-05T09:00:00Z', ends_at: null, previous_minor: 700 }, error: null })
+      .mockResolvedValueOnce({ data: true, error: null });
+    expect(await notifyReplyPriceChange(BIZ)).toBe('released');
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(h.rpc).toHaveBeenLastCalledWith('svc_release_reply_price_change',
+      { p_business_id: BIZ, p_currency: 'NGN', p_price_minor: 1300, p_previous_minor: 700 });
+  });
+
   it('the daily job: cron auth first, then each listed shop in seed mode', async () => {
     h.cron = NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     expect((await priceCron(new NextRequest('https://x.test/api/cron/reply-price-notices'))).status).toBe(401);
@@ -242,9 +262,26 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
     h.cron = null;
     h.rpc.mockResolvedValueOnce({ data: [BIZ], error: null }).mockResolvedValueOnce({ data: { due: false, seeded: true }, error: null });
     const res = await priceCron(new NextRequest('https://x.test/api/cron/reply-price-notices'));
-    expect(await res.json()).toEqual({ checked: 1, seeded: 1 });
+    expect(await res.json()).toEqual({ checked: 1, left: 0, seeded: 1 });
     expect(h.rpc).toHaveBeenNthCalledWith(1, 'svc_reply_price_notices_due', { p_limit: 200 });
     expect(h.rpc).toHaveBeenNthCalledWith(2, 'svc_claim_reply_price_change', { p_business_id: BIZ, p_seed_missing: true });
+  });
+
+  it('the daily job stops starting shops after its time budget; the rest wait for the next run', async () => {
+    const ids = ['a', 'b', 'c', 'd'].map(c => `00000000-0000-4000-8000-00000000000${c}`);
+    let clock = 0;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      h.rpc.mockImplementation(async (fn: string) => {
+        if (fn === 'svc_reply_price_notices_due') return { data: ids, error: null };
+        clock += 25_000; // each shop takes 25 s (slow email)
+        return { data: { due: false }, error: null };
+      });
+      const res = await priceCron(new NextRequest('https://x.test/api/cron/reply-price-notices'));
+      expect(await res.json()).toEqual({ checked: 2, left: 2, not_due: 2 });
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 
@@ -285,13 +322,13 @@ describe('admin routes: role checked here, step-up in the database', () => {
   const params = (id: string) => ({ params: Promise.resolve({ id }) });
   const post = (body: unknown) => new NextRequest('https://x.test/api/admin/x', { method: 'POST', body: JSON.stringify(body) });
 
-  it('every route asks for admin or finance; no admin is 403 with no database call', async () => {
+  it('every route asks for admin only; no admin is 403 with no database call', async () => {
     h.admin = null;
     expect((await adminView(new NextRequest('https://x.test/a'), params(BIZ))).status).toBe(403);
     expect((await topup(post({ replies: 5, reason: 'Pilot shop agreed', stepUpId: STEP }), params(BIZ))).status).toBe(403);
     expect((await setPrice(post({}), params(BIZ))).status).toBe(403);
     expect((await removePrice(post({}), params(OVERRIDE))).status).toBe(403);
-    expect(h.adminRoles).toEqual(Array(4).fill(['admin', 'finance']));
+    expect(h.adminRoles).toEqual(Array(4).fill(['admin']));
     expect(h.rpc).not.toHaveBeenCalled();
   });
 

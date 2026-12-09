@@ -63,14 +63,16 @@ export async function notifyReplyPriceChange(businessId: string, seedMissing = f
     if (c.seeded) return 'seeded';
     if (!c.due || !c.currency || c.price_minor == null || !c.starts_at) return 'not_due';
 
-    const { data: biz } = await service.from('businesses')
+    const { data: biz, error: bizErr } = await service.from('businesses')
       .select('profiles:owner_id (email)').eq('id', businessId).maybeSingle();
     const to = (biz as { profiles?: { email?: string | null } | null } | null)?.profiles?.email;
     // No address: nothing can be sent now or later; keep the stored price.
-    if (!to) return 'no_owner_email';
+    // A failed read is not "no address": it is handled like a failed email, so the claim is given back.
+    if (!bizErr && !to) return 'no_owner_email';
+    if (bizErr) logger.warn('[REPLY-PRICE] Owner email read failed:', bizErr.message);
 
     let accepted = false;
-    try {
+    if (to) try {
       const sent = await within(8_000, sendEmail({
         to, subject: REPLY_PRICE_SUBJECT,
         html: replyPriceEmailHtml(replyPriceLines({ ...c, currency: c.currency, price_minor: c.price_minor, starts_at: c.starts_at })),

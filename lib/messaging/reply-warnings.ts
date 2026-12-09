@@ -146,14 +146,16 @@ export async function maybeSendReplyWarning(businessId: string): Promise<ReplyWa
     // No price to quote: keep the stamp (nothing to tell the owner later either) and send nothing.
     if (!text) return 'not_due';
 
-    const { data: biz } = await service.from('businesses')
+    const { data: biz, error: bizErr } = await service.from('businesses')
       .select('name, profiles:owner_id (email)').eq('id', businessId).maybeSingle();
     const to = (biz as { profiles?: { email?: string | null } | null } | null)?.profiles?.email;
     // No address: the dashboard banner still shows; retrying on every reply would only repeat this read.
-    if (!to) return 'no_owner_email';
+    // A failed read is not "no address": it is handled like a failed email, so the stamp is given back.
+    if (!bizErr && !to) return 'no_owner_email';
+    if (bizErr) logger.warn('[REPLY-WARN] Owner email read failed:', bizErr.message);
 
     let accepted = false;
-    try {
+    if (to) try {
       const sent = await within(EMAIL_LIMIT_MS, sendEmail({
         to, subject: REPLY_CARD_TITLE, html: replyWarningEmailHtml(text), noRetry: true,
         idempotencyKey: `reply-warning:${businessId}:${claim.period_start}:${claim.level}`,

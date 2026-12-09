@@ -5,8 +5,12 @@
 import { NextResponse } from 'next/server';
 import { stepUpDbError } from '@/lib/admin-step-up-db';
 
-/** Who may view and change a shop's free replies and extra-reply price: the money pages' level (R-P5, SEC-005). */
-export const REPLY_ADMIN_ROLES = ['admin', 'finance'] as const;
+/**
+ * Who may view and change a shop's free replies and extra-reply price (R-P6, SEC-005): admin only, with aal2.
+ * The controls live in the Businesses side panel, which only admin can open, so finance is not given a route it
+ * has no page for.
+ */
+export const REPLY_ADMIN_ROLES = ['admin'] as const;
 
 const REFUSAL_WORDS: Record<string, string> = {
   replies_1_to_600: 'Enter between 1 and 600 free replies.',
