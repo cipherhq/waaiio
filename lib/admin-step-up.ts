@@ -70,7 +70,10 @@ export type StepUpAction =
   // Fair-use replies (M598): consumed inside their database functions; never passkey-waivable
   | 'reply_topup'
   | 'reply_rate_set'
-  | 'reply_rate_remove';
+  | 'reply_rate_remove'
+  // Waaiio Delivery (M603): consumed inside their database functions; never passkey-waivable
+  | 'delivery_tariff_create'
+  | 'delivery_setting_change';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

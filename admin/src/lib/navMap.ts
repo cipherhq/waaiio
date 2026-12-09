@@ -14,7 +14,7 @@ import {
   ClipboardList, Contact, CreditCard, Eye, FileSpreadsheet, FileText, Gift, Globe, Handshake, Hash,
   Heart, Inbox, KeyRound, Landmark, Layers, LayoutDashboard, LifeBuoy, ListOrdered, Megaphone,
   MessageCircle, MessagesSquare, QrCode, Repeat, RefreshCw, ScanLine, ScrollText, Settings, ShieldCheck,
-  ShoppingCart, Sparkles, Store, Target, Ticket, TrendingDown, UserCog, Users, Wallet, Zap,
+  ShoppingCart, Sparkles, Store, Target, Ticket, TrendingDown, Truck, UserCog, Users, Wallet, Zap,
 } from 'lucide-react';
 import type { AdminRole } from '@/lib/adminAuth';
 import { hasAccess } from '@/lib/permissions';
@@ -66,6 +66,7 @@ export const NAV_AREAS: NavArea[] = [
     key: 'sales', label: 'Sales & bookings', icon: CalendarDays, tabs: [
       { label: 'Bookings', path: '/bookings', permissionKey: 'bookings', icon: ClipboardList },
       { label: 'Orders', path: '/orders', permissionKey: 'orders', icon: ShoppingCart },
+      { label: 'Waaiio Delivery', path: '/waaiio-delivery', permissionKey: 'waaiio-delivery', icon: Truck },
       { label: 'Class Sessions', path: '/class-sessions', permissionKey: 'bookings', icon: Users },
       { label: 'Tickets', path: '/tickets', permissionKey: 'tickets', icon: Ticket },
       { label: 'Events', path: '/events', permissionKey: 'events', icon: CalendarDays },
