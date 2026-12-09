@@ -6,6 +6,7 @@ import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } fro
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
+import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { truncTitle } from '../utils/truncate';
 import { getOrderConfirmationMessage } from './shared/templates';
@@ -3214,6 +3215,9 @@ export const orderingFlow: FlowDefinition = {
 
           if (paymentResult) {
             d.payment_reference = paymentResult.reference;
+            // Owner 2026-12-09: say under a Paystack link that transfer also works (English only).
+            const transferNote = await paystackPayLinkTransferNote(ctx.supabase, cc, ctx.copyLang);
+            const payLinkWithNote = transferNote ? `${paymentResult.url}\n${transferNote}` : paymentResult.url;
 
             if (bankAccount) {
               // Dual-option: online + bank transfer
@@ -3259,7 +3263,7 @@ export const orderingFlow: FlowDefinition = {
                 orderSummary,
                 '',
                 getFlowCopy(ctx.copyLang, 'ordering.pay_online_option'),
-                paymentResult.url,
+                payLinkWithNote,
                 '',
                 getFlowCopy(ctx.copyLang, 'ordering.bank_transfer_option'),
                 formatBankTransferBlock(bankAccount, formatCurrency(total, cc), d.bank_transfer_reference as string),
@@ -3299,7 +3303,7 @@ export const orderingFlow: FlowDefinition = {
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
               lang: ctx.copyLang,
-            }) + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: paymentResult.url, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
+            }) + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: payLinkWithNote, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
 
             return [{
               type: 'buttons',
