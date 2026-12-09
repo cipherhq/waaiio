@@ -569,6 +569,13 @@ describe('O3 price-change email claim (R-P2a)', () => {
     // Nothing counted on a Waaiio-paid number yet: it pays Meta itself.
     expect(await status(own)).toMatchObject({ active: false, pays_meta_itself: true });
     expect(await due()).not.toContain(own);
+    // A granted top-up is not a reply: still pays Meta itself, no card and no price email.
+    await q(`INSERT INTO business_reply_usage (business_id, period_start, topup_count)
+      VALUES ($1, date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', 3)`, [own]);
+    expect(await status(own)).toMatchObject({ active: false, pays_meta_itself: true });
+    expect(await due()).not.toContain(own);
+    expect(await priceClaim(own)).toEqual({ due: false });
+    await q(`DELETE FROM business_reply_usage WHERE business_id = $1`, [own]);
     // A reply through the shared number is charged per send (unchanged), so the card, warnings and price email apply.
     await fill(own, 4);
     expect(await usage(own)).toMatchObject({ included_count: 4 });

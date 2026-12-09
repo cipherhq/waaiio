@@ -320,7 +320,8 @@ BEGIN
     AND NOT EXISTS (
     SELECT 1 FROM public.business_reply_usage r
      WHERE r.business_id = p_business_id AND r.period_start = v_period
-       AND r.included_count + r.exempt_count + r.over_limit_count + r.grace_count + r.topup_count > 0);
+       -- Replies actually counted; a granted top-up (topup_count) is not a reply.
+       AND r.included_count + r.exempt_count + r.over_limit_count + r.grace_count > 0);
   SELECT config_snapshot INTO v_snap FROM public.platform_config_versions
    WHERE effective_from <= p_at ORDER BY effective_from DESC LIMIT 1;
   s := private.reply_fair_use_settings(v_snap -> 'reply_fair_use');
@@ -518,7 +519,7 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public.business_reply_usage r
               WHERE r.business_id = p_business_id
                 AND r.period_start = date_trunc('month', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-                AND r.included_count + r.exempt_count + r.over_limit_count + r.grace_count + r.topup_count > 0) THEN
+                AND r.included_count + r.exempt_count + r.over_limit_count + r.grace_count > 0) THEN
     RETURN NULL;
   END IF;
   SELECT config_snapshot INTO v_snap FROM public.platform_config_versions
