@@ -62,6 +62,10 @@
       "schedule": "0 9 * * *"
     },
     {
+      "path": "/api/cron/reply-price-notices",
+      "schedule": "20 8 * * *"
+    },
+    {
       "path": "/api/cron/balance-reminder",
       "schedule": "15 9 * * *"
     },

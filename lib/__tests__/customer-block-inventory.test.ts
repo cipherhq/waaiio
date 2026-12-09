@@ -107,6 +107,8 @@ const NOT_CUSTOMERS = [
   'lib/trial-credit/phone-added-notice.ts', // phone number added to the owner's login (credit claim)
   'lib/payments/refund-approval-notify.ts', // refund fix PR 5: N24 to admins (hello@) and N14 to the shop owner
   'lib/payouts/refund-emails.ts', // refund fix PR 6a: W10, W13, N32, N36 to the shop owner (the weekly job's switch-on goes through it)
+  'lib/messaging/reply-warnings.ts', // M602: fair-use 80% / 100% / credit-empty warnings to the shop owner
+  'lib/messaging/reply-price-notice.ts', // M602 O3: extra WhatsApp reply price change, to the shop owner
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];

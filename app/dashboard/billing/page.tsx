@@ -16,6 +16,7 @@ import {
 } from '@/lib/constants';
 import Link from 'next/link';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
+import { ReplyUsageCard, useReplyUsage } from '@/components/dashboard/ReplyUsageCard';
 import { OWN_NUMBER_USAGE } from '@/lib/own-number-words';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -97,6 +98,7 @@ export default function BillingPage() {
   // Part of the count made while on the shop's own number: never limited (S4 part C, M583).
   const [ownNumberConversationCount, setOwnNumberConversationCount] = useState(0);
   const ownNumber = useOwnNumberInUse(business.id);
+  const replyUsage = useReplyUsage(business.id);
   const [broadcastCount, setBroadcastCount] = useState(0);
   const [aiCallCount, setAiCallCount] = useState(0);
 
@@ -585,6 +587,9 @@ export default function BillingPage() {
           <p className="mt-1 text-xs text-gray-400">Bot sessions this month</p>
         </div>
       </div>
+
+      {/* M602 fair-use replies (R-D1) */}
+      <ReplyUsageCard usage={replyUsage} />
 
       {/* WhatsApp Messaging Allowance */}
       <div className="mt-6 rounded-xl border border-gray-100 bg-white">
