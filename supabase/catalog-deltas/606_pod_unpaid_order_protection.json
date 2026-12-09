@@ -1,0 +1,443 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": "clock_timestamp()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "eafc3f546168b8528335b06c2ae72563b55065f0f898dbb9983b2cf3e7620ef8",
+   "identity": "column:private.pod_status_marks.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:private.pod_status_marks.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:private.pod_status_marks.txid",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text[]"
+   },
+   "after_sha256": "9f40b9da94073ab7a2e874a06cb656a83c0642213fc3f380c3109bc605491f31",
+   "identity": "column:public.orders.door_methods",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.orders.payment_due",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.orders.shop_accepted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.orders.shop_accepted_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (txid, order_id)",
+    "validated": true
+   },
+   "after_sha256": "65d08859d2ae1ffc72d42a46a7a8b1cd8b969dea4f295678bec67110485b5989",
+   "identity": "constraint:private.pod_status_marks.pod_status_marks_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (payment_due IS NULL AND door_methods IS NULL AND shop_accepted_at IS NULL AND shop_accepted_by IS NULL OR payment_due IS NOT NULL AND (payment_due = ANY (ARRAY['on_delivery'::text, 'at_pickup'::text])) AND door_methods IS NOT NULL AND cardinality(door_methods) >= 1 AND cardinality(door_methods) <= 2 AND door_methods <@ ARRAY['link'::text, 'cash'::text] AND array_position(door_methods, NULL::text) IS NULL AND (shop_accepted_by IS NULL OR shop_accepted_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "8bcd92e0d03e846992757ee1a1a30accd932880233b3d678f0a839afc48b5db9",
+   "identity": "constraint:public.orders.orders_payment_due_606",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "b751a55b7a8bfd7f30c2878067299d41bcd7f6331bc2e0ecd553fc6a8fd09aaf",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e57c1cfa66d3283238012641adc66ae76e9fa2614ea1361e2d9d1dbe37567ad6",
+   "identity": "function:private.orders_pod_fields_guard_606()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "16bed9b80b3fcd65445fc83605df572a1eedda419d054367d098a3e0c945d97c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e2a45acb0479b1bb0bd54698224a7d2a2599a35dcef8089d69b2425a47cf0cc6",
+   "identity": "function:private.orders_pod_status_guard_606()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid",
+    "body_sha256": "a4c82ee55386b8944774b365c07eb919f293f75972f6ca525e4b9c7a8040439d",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3cb44179c9a8cad74abe41a2af4120f06952dd0dc07bb8b49220de52ce6c3489",
+   "identity": "function:private.pod_allow_status_change_606(p_order_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_payment_id uuid DEFAULT NULL::uuid, p_validate_sufficient boolean DEFAULT false",
+    "body_sha256": "d427d0e7482adb343d378cf34369e0e3aa0b18d0d03a8360cab65278220e5f98",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0b6b664f4cdcde96b68833bdbee5ef595516f13650c304a8bcb052e3e2caffb5",
+   "identity": "function:public.apply_order_stock_once(p_order_id uuid, p_payment_id uuid, p_validate_sufficient boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_reason text DEFAULT 'customer_cancel'::text",
+    "body_sha256": "d0527bb3ef8bb2b087c691696901339cb0de19ff4dda38526d87acfe06feebb8",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "aed724be83ca62b71b5e3242060f3c13b8249036007c5e3bfb245b5db0b5057e",
+   "identity": "function:public.cancel_order_immediate(p_order_id uuid, p_reason text)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid",
+    "body_sha256": "afe18b31e9e89175c76d44599e216d353c56017f1d44f1f01f5a9da63d8f3bd2",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8c06902e086dfed08bd72bf4c2ae229de6c42c955c31d2dfe930f0972f9c45a8",
+   "identity": "function:public.cancel_stale_order_atomic(p_order_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_business_id uuid, p_user_id uuid, p_carrier text, p_tracking_number text, p_notify_customer boolean DEFAULT false",
+    "body_sha256": "f74fe9ef225e9b743f138df63394bcfdf412e07c0f11203c1c8daac04f26bfd4",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0ca9d4daf7b5a7dd52ae6f73538951049cbb625fe67796621f31193e85b90417",
+   "identity": "function:public.update_order_tracking(p_order_id uuid, p_business_id uuid, p_user_id uuid, p_carrier text, p_tracking_number text, p_notify_customer boolean)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX pod_status_marks_pkey ON private.pod_status_marks USING btree (txid, order_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "db2732057cdd987c5fc2ed13bbc9eb02b7def29d9e8db2666c63b447e415f2dd",
+   "identity": "index:private.pod_status_marks.pod_status_marks_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "d047dc2f36f6bceea103cbff13cd6ef4ec0c655a07498ea54c57940a11ef43bb",
+   "identity": "table:private.pod_status_marks",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER orders_pod_fields_guard_606 BEFORE INSERT OR UPDATE OF payment_due, door_methods, shop_accepted_at, shop_accepted_by ON orders FOR EACH ROW EXECUTE FUNCTION private.orders_pod_fields_guard_606()",
+    "enabled": "O"
+   },
+   "after_sha256": "933bf7966d475b4ad8b0a492e809696199d495421065ee5a0269338eeb3b98d6",
+   "identity": "trigger:public.orders.orders_pod_fields_guard_606",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER orders_pod_status_guard_606 BEFORE UPDATE OF status ON orders FOR EACH ROW EXECUTE FUNCTION private.orders_pod_status_guard_606()",
+    "enabled": "O"
+   },
+   "after_sha256": "f7f94d8b3093e58414350fc230d714dad7f0233578e2d1bf32352888e8006d94",
+   "identity": "trigger:public.orders.orders_pod_status_guard_606",
+   "operation": "add"
+  }
+ ],
+ "migration": "606_pod_unpaid_order_protection.sql",
+ "migration_sha256": "9444eda5b7eb97d99040703178b2cb5d439a29f62e0dc8745479d88feacd57b8",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

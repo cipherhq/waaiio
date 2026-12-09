@@ -6,6 +6,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
     // Fetch all orders in one query — validate they belong to this business
     const { data: orders, error: fetchError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, status')
+      .select('id, reference_code, delivery_phone, status, payment_due')
       .in('id', orderIds)
       .eq('business_id', businessId);
 
@@ -63,6 +64,10 @@ export async function POST(request: NextRequest) {
 
     // Filter out orders already in target status
     const toUpdate = orders.filter(o => o.status !== status);
+    // Pay on delivery (M606): refuse the whole batch before writing if it holds an unpaid pay-at-the-door order.
+    if (toUpdate.some(o => isUnpaidPayOnDelivery(o))) {
+      return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
+    }
     if (toUpdate.length === 0) {
       return NextResponse.json({ success: true, updated: 0, notified: 0 });
     }
