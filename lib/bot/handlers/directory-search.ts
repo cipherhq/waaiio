@@ -282,7 +282,7 @@ export const NEAR_RADIUS_KM = 25;
 /** How long "salons near me" waits for the pin before a pin searches all categories. */
 export const NEAR_PENDING_MS = 10 * 60_000;
 /** Text the webhook passes for a location pin; the coordinates travel separately. */
-export const LOCATION_PIN_TEXT = '[Location]';
+export { LOCATION_PIN_TEXT } from './location-pin';
 
 /** Reply to media the bot cannot read (images, files and, outside the directory, location pins). */
 export const UNSUPPORTED_MEDIA_TEXT = "I can't process images or files yet. Please reply with text instead.\n\nType *Hi* to start over, *menu* to see options, or *cancel* to exit.";

@@ -5,7 +5,7 @@
  * DRIVE, not TWO_WHEELER: two-wheeler routing for Nigeria is UNVERIFIED (requirements WD-S6); a car route is the
  * conservative distance until Google confirms coverage.
  */
-import type { GeocodeResult, LatLng, MapsProvider, MapsResult } from './provider';
+import type { CheckoutMapsProvider, DropoffGeocode, GeocodeResult, LatLng, MapsResult, SearchArea } from './provider';
 
 const GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 const ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
@@ -47,7 +47,30 @@ interface GeocodeBody {
     place_id?: string;
     geometry?: { location?: { lat?: number; lng?: number } };
     address_components?: Array<{ short_name?: string; types?: string[] }>;
+    partial_match?: boolean;
+    types?: string[];
   }>;
+}
+
+/** Street-level result types: a match of one of these (and not a partial match) needs no pin (WD-F13). */
+const STREET_LEVEL_TYPES = ['street_address', 'premise', 'subpremise', 'route', 'intersection', 'establishment',
+  'point_of_interest'];
+
+function isPrecise(body: unknown): boolean {
+  const r = (body as { results?: Array<{ partial_match?: boolean; types?: string[]; geometry?: { location_type?: string } }> })
+    ?.results?.[0];
+  if (!r || r.partial_match) return false;
+  const lt = r.geometry?.location_type;
+  return lt === 'ROOFTOP' || lt === 'RANGE_INTERPOLATED'
+    || (Array.isArray(r.types) && r.types.some(t => STREET_LEVEL_TYPES.includes(t)));
+}
+
+/** A rectangle around the service area for Geocoding API `bounds` (a bias, not a limit). */
+function boundsFor(area: SearchArea): string {
+  const dLat = area.radiusKm / 111.195;
+  const dLng = area.radiusKm / (111.195 * Math.max(Math.cos((area.centre.lat * Math.PI) / 180), 0.01));
+  const f = (n: number) => n.toFixed(5);
+  return `${f(area.centre.lat - dLat)},${f(area.centre.lng - dLng)}|${f(area.centre.lat + dLat)},${f(area.centre.lng + dLng)}`;
 }
 
 function readGeocode(body: unknown): MapsResult<GeocodeResult> {
@@ -69,7 +92,7 @@ function readGeocode(body: unknown): MapsResult<GeocodeResult> {
   };
 }
 
-export function createGoogleMapsProvider(key: string, fetchImpl: typeof fetch = fetch): MapsProvider {
+export function createGoogleMapsProvider(key: string, fetchImpl: typeof fetch = fetch): CheckoutMapsProvider {
   return {
     name: 'google',
 
@@ -81,6 +104,21 @@ export function createGoogleMapsProvider(key: string, fetchImpl: typeof fetch = 
 
     async geocodeAddress(text, countryCode) {
       const url = `${GEOCODE_URL}?${new URLSearchParams({ address: text, components: `country:${countryCode}`, key })}`;
+      const r = await callWithOneRetry(url, { method: 'GET' }, fetchImpl);
+      return r.ok ? readGeocode(r.value) : r;
+    },
+
+    async geocodeDropoff(text: string, countryCode: string, area: SearchArea): Promise<MapsResult<DropoffGeocode>> {
+      const url = `${GEOCODE_URL}?${new URLSearchParams({ address: text, components: `country:${countryCode}`,
+        bounds: boundsFor(area), key })}`;
+      const r = await callWithOneRetry(url, { method: 'GET' }, fetchImpl);
+      if (!r.ok) return r;
+      const g = readGeocode(r.value);
+      return g.ok ? { ok: true, value: { ...g.value, precise: isPrecise(r.value) } } : g;
+    },
+
+    async reverseGeocode(point: LatLng) {
+      const url = `${GEOCODE_URL}?${new URLSearchParams({ latlng: `${point.lat},${point.lng}`, key })}`;
       const r = await callWithOneRetry(url, { method: 'GET' }, fetchImpl);
       return r.ok ? readGeocode(r.value) : r;
     },

@@ -6,7 +6,11 @@ const EDGES: Readonly<Record<string, readonly string[]>> = {
   continue_or_checkout: ['apply_promo'],
   apply_promo: ['enter_promo_code', 'select_delivery_zone', 'collect_pickup_address'],
   enter_promo_code: ['select_delivery_zone', 'collect_pickup_address'],
-  select_delivery_zone: ['delivery_details', 'collect_address', 'collect_name'],
+  select_delivery_zone: ['delivery_details', 'collect_address', 'collect_name', 'wd_dropoff'],
+  // Waaiio Delivery (PR-2): drop-off point, its confirmation, the W-D5 quote.
+  wd_dropoff: ['wd_confirm_dropoff', 'wd_quote_confirm'],
+  wd_confirm_dropoff: ['wd_quote_confirm'],
+  wd_quote_confirm: ['collect_name'],
   delivery_details: ['collect_address', 'collect_name'],
   collect_pickup_address: ['collect_dropoff_address'],
   collect_dropoff_address: ['collect_package_description'],

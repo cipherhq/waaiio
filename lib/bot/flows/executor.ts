@@ -65,6 +65,13 @@ function promptLogText(msg: PromptMessage): string {
 
 export class FlowExecutor {
   private currentBusinessId: string | null = null;
+  /** Waaiio Delivery (PR-2): a pin for the next execute() only; cleared when read. */
+  private inboundLocationPin: { lat: number; lng: number } | null = null;
+
+  /** Hand a location pin to the next execute() call (the drop-off step reads it as ctx.locationPin). */
+  setInboundLocationPin(pin: { lat: number; lng: number }): void {
+    this.inboundLocationPin = pin;
+  }
 
   constructor(
     private readonly supabase: SupabaseClient,
@@ -111,6 +118,9 @@ export class FlowExecutor {
     /** @internal Test-only seam: skip instrumentation for benchmark comparison. Production default: false. */
     _skipInstrumentation?: boolean,
   ): Promise<void> {
+    // Waaiio Delivery (PR-2): the pin belongs to this message only, taken before any early return.
+    const locationPin = this.inboundLocationPin;
+    this.inboundLocationPin = null;
     // Determine which flow to use: active_capability takes priority
     const activeCap = session.session_data.active_capability as CapabilityId | undefined;
     const flowType = activeCap
@@ -288,6 +298,7 @@ export class FlowExecutor {
       business,
       mediaUrl,
       mediaType,
+      locationPin,
       t: (text: string) => {
         const currentLang = (session.session_data._detected_language as string) || '';
         return translateBotResponse(text, currentLang, translationCtx);
