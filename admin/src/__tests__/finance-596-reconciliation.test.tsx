@@ -287,6 +287,21 @@ describe('Finance: honest labels (PR-1 reviewer P2s)', () => {
     expect(screen.queryByText('Refunds (NGN)')).not.toBeInTheDocument();
   });
 
+  it('Waaiio Delivery refunds are their own card, never inside the provider refunds (M609, X8 = B)', async () => {
+    money.body = { ...FIGURES, waaiio_delivery_refunds: [{ currency: 'NGN', count: 1, amount: 2500 }] };
+    try {
+      render(<Finance />);
+      expect(card(await screen.findByText('Waaiio Delivery refunds (NGN)').then(e => e.textContent!))).toHaveTextContent('₦2,500');
+      expect(card(screen.getByText('Provider refunds (NGN)').textContent!)).toHaveTextContent('₦25');
+    } finally { money.body = FIGURES; }
+  });
+
+  it('no Waaiio Delivery refunds card when there are none (or an older server sends no line)', async () => {
+    render(<Finance />);
+    await screen.findByText('Provider refunds (NGN)');
+    expect(screen.queryByText(/Waaiio Delivery refunds/)).not.toBeInTheDocument();
+  });
+
   it('monthly: gross − refunds − fees, each in its own month, not recorded labelled', async () => {
     render(<Finance />);
     await screen.findByText('Monthly Rollup');

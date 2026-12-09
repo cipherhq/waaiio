@@ -131,7 +131,7 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   // ── 1. Load + validate payment ──
   const { data: payment, error: paymentErr } = await supabase
     .from('payments')
-    .select('id, amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
+    .select('id, amount, waaiio_delivery_amount, currency, refund_amount, status, gateway, gateway_reference, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, tax_allocation')
     .eq('id', paymentId)
     .single();
   if (paymentErr || !payment) return { success: false, errorMessage: 'Payment not found', state: 'failed' };
@@ -184,7 +184,10 @@ export async function processRefund(opts: ProcessRefundOpts): Promise<ProcessRef
   // F54: amounts compared in minor units (never floats), so the last refund of a part-refunded sale is exact.
   const { data: completedRefunds } = await service.from('refunds').select('amount').eq('payment_id', paymentId).eq('status', 'success');
   const ledgerRefundedMinor = (completedRefunds || []).reduce((s, r) => s + Math.round(Number(r.amount) * 100), 0);
-  const remainingMinor = Math.round(Number(payment.amount) * 100) - ledgerRefundedMinor;
+  // M609: the Waaiio Delivery part is Waaiio's money, never part of a merchant refund (a "full" refund is the goods).
+  // The database refuses more than the goods too (refunds_waaiio_delivery_goods_cap).
+  const goodsMinor = Math.round(Number(payment.amount) * 100) - Math.round(Number(payment.waaiio_delivery_amount ?? 0) * 100);
+  const remainingMinor = goodsMinor - ledgerRefundedMinor;
   const remaining = remainingMinor / 100;
   const amountMinor = Math.round(amount * 100);
 

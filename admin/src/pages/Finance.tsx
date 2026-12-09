@@ -34,6 +34,8 @@ interface FinanceFigures {
   gateways: Array<Counted & { gateway: string | null }>;
   categories: Array<Counted & { category: string | null }>;
   countries: Array<Counted & { country: string | null }>;
+  /** M609: refunds of the Waaiio Delivery part, sent (Waaiio's own money; never in `refunds`). */
+  waaiio_delivery_refunds?: Array<{ currency: string; count: number; amount: number }>;
 }
 const FIGURE_KEYS = ['currencies', 'payouts', 'months', 'payment_status', 'payout_status', 'gateways', 'categories', 'countries'] as const;
 
@@ -340,6 +342,10 @@ export default function Finance() {
             ))}
             {Object.entries(metrics.totalRefunds).filter(([, a]) => a > 0).map(([cur, amt]) => (
               <MetricCard key={`ref-${cur}`} label={`Provider refunds (${curLabel(cur)})`} value={formatMoney(amt, cur)} color="red" />
+            ))}
+            {(figures?.waaiio_delivery_refunds ?? []).filter(r => r.amount > 0).map(r => (
+              <MetricCard key={`wdref-${r.currency}`} label={`Waaiio Delivery refunds (${curLabel(r.currency)})`}
+                value={formatMoney(r.amount, r.currency)} color="red" />
             ))}
           </div>
           {Object.values(metrics.totalRefunds).some(a => a > 0) && (

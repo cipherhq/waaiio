@@ -66,6 +66,7 @@ export async function GET(request: NextRequest) {
       gateways: majorUnits(m.gateways, ['amount']),
       categories: majorUnits(m.categories, ['amount']),
       countries: majorUnits(m.countries, ['amount']),
+      waaiio_delivery_refunds: majorUnits(m.waaiio_delivery_refunds, ['amount']),
     });
   } catch (error) {
     logger.withContext({ op: 'admin.finance.read', step: error instanceof Error ? error.message : 'unknown' }).error('[ADMIN] Finance read failed');

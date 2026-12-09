@@ -33,11 +33,11 @@ import { pageListRows, isListPageNav, nextListPage, LIST_PAGE_MORE, LIST_PAGE_PR
 import { getCheckoutMapsProvider } from '@/lib/maps/provider';
 import { LOCATION_PIN_TEXT } from '@/lib/bot/handlers/location-pin';
 import {
-  WAAIIO_DELIVERY_PAYMENT_READY, WD_DROPOFF_STEP, checkCheckoutEligibility, checkoutQuoteState, createCheckoutQuote,
+  WAAIIO_DELIVERY_PAYMENT_READY, WD_DROPOFF_STEP, attachCheckoutQuote, checkCheckoutEligibility, checkoutQuoteState, createCheckoutQuote,
   phoneDigits, requoteCheckout, resolvePinDropoff, resolveTypedDropoff, toMinor, voidCheckoutQuotes,
   type CheckoutQuote, type QuoteRefusal,
 } from '@/lib/waaiio-delivery/checkout';
-import { WD_COPY } from '@/lib/waaiio-delivery/bot-copy';
+import { WD_COPY, km as wdKm } from '@/lib/waaiio-delivery/bot-copy';
 
 
 interface OptionGroup {
@@ -3134,7 +3134,8 @@ export const orderingFlow: FlowDefinition = {
         let shippingCost = 0;
         if (zoneName) {
           shippingCost = zonePrice;
-        } else if (d.delivery_type === 'delivery' && ctx.business) {
+        } else if (d.delivery_type === 'delivery' && ctx.business && !d._wd_chosen) {
+          // Waaiio Delivery replaces the shop's own shipping (its fee is Waaiio's, added to the payment below).
           shippingCost = (d._calc_shipping_cost as number) || 0;
           // Fallback: recalculate if not pre-calculated
           if (!shippingCost) {
@@ -3414,6 +3415,25 @@ export const orderingFlow: FlowDefinition = {
         d.total_amount = total;
         d.shipping_cost = shippingCost;
 
+        // Waaiio Delivery (PR-3, WD-M1, WD-F22): the quote is tied to the order (its delivery record), and the customer
+        // pays goods + delivery once. The order's total stays the goods; the delivery part is Waaiio's money, pinned on
+        // the payment from the record (M609). No bank transfer, cash or pay on delivery (WD-F20).
+        let payTotal = total;
+        let wdLine: { name: string; price: number } | null = null;
+        if (d._wd_chosen) {
+          const offer = d._wd_offer as CheckoutQuote | undefined;
+          const attached = offer && ctx.business && total > 0
+            ? await attachCheckoutQuote(ctx.supabase, { quoteId: offer.quoteId, orderId: order.id, businessId: ctx.business.id })
+            : { ok: false as const };
+          if (!attached.ok || !offer) {
+            d._wd_refused = true;
+            return [{ type: 'text', text: WD_COPY.error }];
+          }
+          payTotal = Math.round(total * 100 + attached.feeMinor) / 100;
+          wdLine = { name: `Waaiio Delivery (${wdKm(offer.roadTenthsKm)} km)`, price: attached.feeMinor / 100 };
+          d._order_total = payTotal;
+        }
+
         // ACC-008: Convert referral only for free orders at creation time.
         // Paid orders defer conversion to payment.completed (referral reward tied to revenue).
         if (d.referral_id && freshlyCreated && total === 0) {
@@ -3506,10 +3526,10 @@ export const orderingFlow: FlowDefinition = {
 
           // #268: Saved-card offer — check BEFORE payment link
           // Note: No direct current_step write (ACC-008). Step stays at process_order.
-          const savedCardOffer = await buildSavedCardOffer(ctx, total);
+          const savedCardOffer = await buildSavedCardOffer(ctx, payTotal);
           if (savedCardOffer) {
             d._saved_method_id = savedCardOffer.display.id;
-            d._pending_deposit = total;
+            d._pending_deposit = payTotal;
             d.order_id = order.id;
             d.reference_code = order.reference_code;
             return [savedCardOffer.prompt];
@@ -3519,7 +3539,7 @@ export const orderingFlow: FlowDefinition = {
           const paymentResult = await initializePayment(ctx.supabase, {
             orderId: order.id,
             userId,
-            amount: total,
+            amount: payTotal,
             referenceCode: order.reference_code,
             businessName: ctx.business?.name || 'Shop',
             phone: ctx.from,
@@ -3531,13 +3551,15 @@ export const orderingFlow: FlowDefinition = {
             transactionCategory: 'ordering',
           });
 
-          // Check if business qualifies for direct bank transfer option
-          const { qualifies: _btQualifies, bankAccount, platformSettings: ps } = await checkBankTransferEligibility(ctx.supabase, {
+          // Check if business qualifies for direct bank transfer option (never with Waaiio Delivery, WD-F20)
+          const btEligibility = await checkBankTransferEligibility(ctx.supabase, {
             businessId: ctx.business!.id,
             countryCode: cc,
             subscriptionTier: ctx.business?.subscription_tier || 'free',
             amount: total,
           });
+          const { platformSettings: ps } = btEligibility;
+          const bankAccount = wdLine ? null : btEligibility.bankAccount;
 
           if (paymentResult) {
             d.payment_reference = paymentResult.reference;
@@ -3618,12 +3640,12 @@ export const orderingFlow: FlowDefinition = {
             const orderConfirmBody = getOrderConfirmationMessage({
               businessName: ctx.business?.name || 'Shop',
               items: cart,
-              totalAmount: total,
+              totalAmount: payTotal,
               referenceCode: order.reference_code,
               deliveryAddress: d.delivery_address as string | undefined,
-              shippingCost: zoneName ? undefined : (shippingCost || undefined),
-              deliveryZoneName: zoneName,
-              deliveryZonePrice: zoneName ? zonePrice : undefined,
+              shippingCost: zoneName || wdLine ? undefined : (shippingCost || undefined),
+              deliveryZoneName: wdLine ? wdLine.name : zoneName,
+              deliveryZonePrice: wdLine ? wdLine.price : (zoneName ? zonePrice : undefined),
               addonsTotal: addonsTotal || undefined,
               volumeDiscountAmount: volumeDiscountTotal || undefined,
               countryCode: cc,

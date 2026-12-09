@@ -95,6 +95,7 @@ beforeEach(() => {
     // Payout and breakdown figures the route must never pass on.
     payouts: [{ currency: 'NGN', paid_out: 4000, outstanding: 1 }], months: [], payment_status: [],
     payout_status: [{ status: 'paid', currency: 'NGN', count: 1, amount: 4000 }], gateways: [], categories: [], countries: [],
+    waaiio_delivery_refunds: [{ currency: 'NGN', count: 1, amount: 230000 }],
   });
   f.authClient.mockReset().mockReturnValue({
     from: (t: string) => makeQuery(t),

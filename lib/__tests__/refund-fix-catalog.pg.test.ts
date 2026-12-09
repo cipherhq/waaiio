@@ -8,6 +8,7 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -47,6 +48,23 @@ const RESTATED_BY_581 = ['private.claim_email_mark(text,uuid,uuid,text,uuid)', '
 const RESTATED_BY_573 = ['private.payout_figures(uuid,text,uuid)', 'private.create_payout(jsonb)'];
 // Restated by M572 (checked in AT-25c); their M571 bodies are its source pins.
 const RESTATED_BY_572 = ['private.payout_figures(uuid,text,uuid)', 'private.stop_payout(uuid,uuid,text,numeric)', 'private.stop_payouts_for_refund(uuid)'];
+
+// M609 (Waaiio Delivery money) restates these refund bodies with the goods cap / its own refund kind. Each keeps
+// its attributes (checked below as before); its body is the one in the M609 file (checked in the M609 section).
+const RESTATED_BY_609 = ['public.finalize_refund_execution(uuid)', 'private.record_outside_refund(uuid,uuid,text,uuid,text,text,numeric)',
+  'private.claim_refund_dispatch_gated(uuid,uuid,boolean)', 'private.refund_owed_effect(uuid)', 'private.refund_done_effect(uuid)',
+  'private.fee_only_sales(uuid,text,uuid)', 'private.refund_debt_email(uuid)', 'private.refund_preview(uuid,uuid,numeric)',
+  'private.payment_has_active_refund(uuid)', 'private.report_outside_refund(text,text,uuid,numeric)',
+  'private.rematch_outside_events(uuid)', 'private.admin_finance_money(timestamptz,timestamptz,text,uuid,text)'];
+const M609 = readFileSync('supabase/migrations/609_waaiio_delivery_money.sql', 'utf8');
+/** sha256 of the body M609 writes for a function (the text between its $function$ quotes). */
+const m609Body = (sig: string) => {
+  const name = sig.slice(0, sig.indexOf('('));
+  const at = M609.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
+  if (at < 0) return undefined;
+  const start = M609.indexOf('$function$', at) + '$function$'.length;
+  return createHash('sha256').update(M609.slice(start, M609.indexOf('$function$', start)), 'utf8').digest('hex');
+};
 
 const FN = `SELECT n.nspname AS schema, p.prosecdef AS definer, p.proconfig AS config, pg_get_userbyid(p.proowner) AS owner,
   encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') AS body,
@@ -118,8 +136,10 @@ describe('AT-25a catalog for M570', () => {
   it('functions M570 must not change keep their pinned bodies and attributes (DB-001, DB-002, DB-006)', async () => {
     // claim_refund_dispatch, claim_payout_for_transfer, confirm_manual_settlement and the
     // 2-argument reject were pinned here for M570; M571 restates them (AT-25b below).
+    // M609 restates finalize_refund_execution (goods cap: the Waaiio Delivery part is never a merchant refund; its
+    // source pin, 3981a0a7…786660, is checked inside M609 before the change). Attributes are unchanged.
     const pins: [string, string, string[], boolean][] = [
-      ['public.finalize_refund_execution(uuid)', '3981a0a7fea422f9498218bcd1e7a569bcfc38d01c8512820e0d021e18786660', ['search_path=""'], true],
+      ['public.finalize_refund_execution(uuid)', 'facf839e638cce33b4ad3d49851782f22a1d186d1a4ebe971b79f9fb33da5618', ['search_path=""'], true],
     ];
     for (const [sig, body, config, service] of pins) {
       const f = await one(FN, [sig]);
@@ -246,7 +266,7 @@ describe('AT-25c catalog for M572', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      if (!RESTATED_BY_573.includes(sig)) expect(f.body).toBe(delta572Body(await identity(sig)));
+      if (!RESTATED_BY_573.includes(sig) && !RESTATED_BY_609.includes(sig)) expect(f.body).toBe(delta572Body(await identity(sig)));
     }
     for (const sig of WRAPPERS) {
       const f = await one(FN, [sig]);
@@ -267,7 +287,7 @@ describe('AT-25c catalog for M572', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema, definer: true, config, owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      if (!RESTATED_BY_573.includes(sig)) expect(f.body).toBe(delta572Body(await identity(sig)));
+      if (!RESTATED_BY_573.includes(sig) && !RESTATED_BY_609.includes(sig)) expect(f.body).toBe(delta572Body(await identity(sig)));
       expect(f.body).not.toBe(oldPin);
     }
     // DB-001: nothing M572 adds or restates calls digest() (step-up hashes use pg_catalog.sha256).
@@ -354,7 +374,7 @@ describe('AT-25d catalog for M573', () => {
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      if (!RESTATED_BY_580.includes(sig)) expect(f.body).toBe(delta573Body(await identity(sig)));
+      if (!RESTATED_BY_580.includes(sig) && !RESTATED_BY_609.includes(sig)) expect(f.body).toBe(delta573Body(await identity(sig)));
     }
     for (const sig of WRAPPERS) {
       if (REPLACED_BY_580.includes(sig)) continue;
@@ -493,7 +513,7 @@ describe('Catalog for M580 (refund fix PR 6a): refund emails, the switch-on emai
       const f = await one(FN, [sig]);
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service, anon: false, authenticated: false, public: false, body: undefined });
-      if (RESTATED_BY_581.includes(sig)) continue; // body checked in the M581 section
+      if (RESTATED_BY_581.includes(sig) || RESTATED_BY_609.includes(sig)) continue; // body checked in the M581 / M609 section
       expect(f.body).toBe(delta580Body(await identity(sig)));
     }
     for (const sig of WRAPPERS) {
@@ -576,7 +596,7 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
       expect({ sig, ...f, body: undefined }).toEqual({ sig, schema: 'private', definer: true, config: ['search_path=""'], owner: 'postgres',
         service: true, anon: false, authenticated: false, public: false, body: undefined });
       const id = await identity(sig);
-      expect(f.body).toBe(delta581Body(id));
+      expect(f.body).toBe(RESTATED_BY_609.includes(sig) ? m609Body(sig) : delta581Body(id));
       expect(f.body).not.toBe(delta580Body(id));
     }
     expect(await one(`SELECT pronargdefaults FROM pg_proc WHERE oid = 'private.claim_email_mark(text,uuid,uuid,text,uuid)'::regprocedure`)).toEqual({ pronargdefaults: 1 });
@@ -597,9 +617,10 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
         expect({ table, col, role, p, v: (await one(`SELECT has_column_privilege($1, $2, $3, $4) AS v`, [role, `public.${table}`, col, p])).v })
           .toEqual({ table, col, role, p, v: false });
     // BEFORE triggers on refunds, in firing order (name order): the late payment refund guard (M601) first,
-    // then the tax guard, then the stamp.
+    // then the tax guard, then the stamp, then the Waaiio Delivery goods cap (M609).
     expect((await all(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
-      AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname)).toEqual(['guard_late_payment_refund_601', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
+      AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname)).toEqual(['guard_late_payment_refund_601', 'guard_merchant_tax_refund_980',
+      'refund_accepted_at_581', 'refunds_waaiio_delivery_goods_cap']);
     expect(await all(`SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'
       AND column_name IN ('accepted_at', 'checked_at', 'debt_rechecked_at') AND table_name IN ('refunds', 'outside_refund_events') ORDER BY table_name, column_name`)).toEqual([
       { table_name: 'outside_refund_events', column_name: 'checked_at', data_type: 'timestamp with time zone' },
@@ -621,5 +642,16 @@ describe('Catalog for M581 (refund fix PR 7a): the hourly job, saved emails and 
       [JSON.stringify(payload)]).then(() => '', (e: Error) => e.message);
     for (const bad of [{ subject: 'S', text: 'T', to: 'owner@shop.test' }, { subject: 'S' }, { subject: 1, text: 'T' }, ['S', 'T']])
       expect({ bad, error: await tryPayload(bad) }).toEqual({ bad, error: expect.stringContaining('payout_email_marks_payload_check') });
+  });
+});
+
+describe('Catalog for M609 (Waaiio Delivery money): the restated refund bodies', () => {
+  it('each restated body is exactly M609\'s, with its attributes unchanged (DB-001, DB-002, DB-006)', async () => {
+    for (const sig of RESTATED_BY_609) {
+      const f = await one(FN, [sig]);
+      expect({ sig, definer: f.definer, config: f.config, owner: f.owner, anon: f.anon, authenticated: f.authenticated, public: f.public })
+        .toEqual({ sig, definer: true, config: ['search_path=""'], owner: 'postgres', anon: false, authenticated: false, public: false });
+      expect({ sig, body: f.body }).toEqual({ sig, body: m609Body(sig) });
+    }
   });
 });

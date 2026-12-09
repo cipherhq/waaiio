@@ -12,10 +12,10 @@ import type { CheckoutMapsProvider, LatLng } from '@/lib/maps/provider';
 import { geocodeCacheKey } from '@/lib/maps/geocode-cache';
 
 /**
- * Payment for a Waaiio Delivery order (one payment for goods and delivery, the quote bound by the payment
- * authority) arrives in PR-3. Until then an order with Waaiio Delivery is refused at confirm, never created.
+ * Payment for a Waaiio Delivery order: one payment for goods and delivery, the quote bound by the payment
+ * authority (M609, PR-3). The option itself stays off until the platform switch `waaiio_delivery_enabled` is on.
  */
-export const WAAIIO_DELIVERY_PAYMENT_READY = false;
+export const WAAIIO_DELIVERY_PAYMENT_READY = true;
 
 /** The ordering step that asks for the drop-off point; a location pin sent there reaches the flow. */
 export const WD_DROPOFF_STEP = 'wd_dropoff';
@@ -193,4 +193,27 @@ export async function checkoutQuoteState(
   if (error || !data || typeof data !== 'object') return { usable: false, reason: 'check_failed' };
   const d = data as { usable?: boolean; reason?: string };
   return d.usable === true ? { usable: true } : { usable: false, reason: d.reason ?? 'unknown' };
+}
+
+/**
+ * Tie the chosen quote to the new order (M604 private.wdq_attach_quote): the order's Waaiio Delivery record is
+ * created from the quote. A retry for the same order and quote is accepted; anything else is refused.
+ * Returns the fee the payment must carry, in kobo.
+ */
+export async function attachCheckoutQuote(
+  service: SupabaseClient, p: { quoteId: string; orderId: string; businessId: string },
+): Promise<{ ok: true; feeMinor: number } | { ok: false }> {
+  const { data, error } = await service.rpc('svc_wdq_attach_quote', {
+    p_quote_id: p.quoteId, p_order_id: p.orderId, p_business_id: p.businessId,
+  });
+  if (!error && data && typeof data === 'object') {
+    const fee = Number((data as { fee_minor?: unknown }).fee_minor);
+    return Number.isSafeInteger(fee) && fee > 0 ? { ok: true, feeMinor: fee } : { ok: false };
+  }
+  if (!error?.message?.includes('order_has_delivery') && !error?.message?.includes('quote_has_order')) return { ok: false };
+  const { data: rec, error: recErr } = await service.from('waaiio_delivery_orders')
+    .select('quote_id, business_id, fee_minor, status').eq('order_id', p.orderId).maybeSingle();
+  if (recErr || !rec || rec.quote_id !== p.quoteId || rec.business_id !== p.businessId) return { ok: false };
+  const fee = Number(rec.fee_minor);
+  return Number.isSafeInteger(fee) && fee > 0 ? { ok: true, feeMinor: fee } : { ok: false };
 }

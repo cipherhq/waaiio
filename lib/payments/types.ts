@@ -53,6 +53,8 @@ export interface InitPaymentOpts {
    * The new payment row still keeps booking_id/invoice_id linkage.
    */
   preserveEntityPaymentLink?: boolean;
+  /** M609 WD-F21: the Waaiio Delivery part of this payment, shown as its own line on the provider checkout. */
+  waaiioDeliveryAmount?: number;
 }
 
 export interface InitPaymentResult {

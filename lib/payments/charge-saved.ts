@@ -409,6 +409,24 @@ async function chargePaystackAuthorization(
     }
   }
 
+  // Waaiio Delivery (M609, WD-M1/M3, AT-13b, AT-11c): the delivery part comes from the order's record; the card
+  // is charged goods + delivery once, on Waaiio's own Paystack only, and Waaiio's fee is on the goods only.
+  let wdDeliveryAmount: number | null = null;
+  if (opts.orderId) {
+    const { loadDeliveryPin, deliveryRouteRefusal } = await import('@/lib/waaiio-delivery/payment');
+    const wd = await loadDeliveryPin(supabase, opts.orderId);
+    if (!wd.ok) return { outcome: 'declined', reference: opts.reference, message: 'Delivery record unavailable' };
+    if (wd.pin) {
+      if (opts.savedMethod.byo_business_id
+        || deliveryRouteRefusal({ pin: wd.pin, gateway: 'paystack', currency: opts.currency })) {
+        return { outcome: 'declined', reference: opts.reference, message: 'Saved card is not available for this order' };
+      }
+      wdDeliveryAmount = wd.pin.deliveryAmount;
+    }
+  }
+  const { goodsAmount } = await import('@/lib/waaiio-delivery/payment');
+  const feeBaseAmount = goodsAmount(opts.amount, wdDeliveryAmount);
+
   // Resolved after Step 0 so an earlier pending charge always reconciles first.
   // A merchant's own-account card is charged with that merchant's key and the same reversed
   // split as its normal checkout (#1065), only at the merchant that saved it, with its current key.
@@ -510,6 +528,7 @@ async function chargePaystackAuthorization(
           is_in_trial: scTrial,
           custom_fee_percentage: bizForFee.custom_fee_percentage != null ? Number(bizForFee.custom_fee_percentage) : null,
           custom_fee_flat: bizForFee.custom_fee_flat != null ? Number(bizForFee.custom_fee_flat) : null,
+          ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
         };
 
         v1Fields = {
@@ -522,7 +541,7 @@ async function chargePaystackAuthorization(
 
         // Calculate provider split from pinned snapshot (not live getPlatformFees)
         const { calculateFee } = await import('@/lib/payments/calculateFee');
-        const v1Fee = calculateFee(opts.amount, scBasis, opts.transactionCategory, snapshot as Parameters<typeof calculateFee>[3]);
+        const v1Fee = calculateFee(feeBaseAmount, scBasis, opts.transactionCategory, snapshot as Parameters<typeof calculateFee>[3]);
         if (byoRouting) {
           splitParams = byoSplit(Math.round(v1Fee.feeTotal * 100));
         } else if (splitSubaccount) {
@@ -541,7 +560,7 @@ async function chargePaystackAuthorization(
   if (v1Fields.fee_policy_version !== 1 && byoRouting) {
     splitParams = byoSplit(Math.round(byoRouting.platformFeeAmount * 100));
   } else if (v1Fields.fee_policy_version !== 1) {
-    const splitResult = await resolvePaystackSplit(supabase, opts.businessId, opts.amount);
+    const splitResult = await resolvePaystackSplit(supabase, opts.businessId, feeBaseAmount);
     if (splitResult.mode === 'split') {
       // Merchant subaccount bears Paystack's fee (Owner decision 2026-11-08).
       splitSubaccount = splitResult.subaccount;
@@ -550,6 +569,10 @@ async function chargePaystackAuthorization(
       logger.error('[SAVED-CARD] Direct split config missing, blocking charge', { businessId: opts.businessId, reason: splitResult.reason });
       return { outcome: 'declined', reference: opts.reference, message: 'Payment split configuration incomplete' };
     }
+  }
+
+  if (wdDeliveryAmount != null && splitSubaccount) {
+    return { outcome: 'declined', reference: opts.reference, message: 'Saved card is not available for this order' };
   }
 
   const paymentPayload = {
@@ -561,6 +584,7 @@ async function chargePaystackAuthorization(
     order_id: opts.orderId || null,
     user_id: opts.userId || null,
     amount: opts.amount,
+    ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
     currency: opts.currency,
     gateway: 'paystack',
     gateway_reference: opts.reference,

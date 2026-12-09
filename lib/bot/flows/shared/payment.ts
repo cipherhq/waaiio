@@ -114,6 +114,27 @@ export async function initializePayment(
       return null;
     }
 
+    // Waaiio Delivery (M609, WD-M1/M3, AT-11c): one payment for goods and delivery, on Waaiio's own Paystack in
+    // NGN only. The delivery part comes from the order's record, never from the caller; Waaiio's fee is charged
+    // on the goods only. Fail closed when the record cannot be read: the database would refuse the payment anyway.
+    let wdDeliveryAmount: number | null = null;
+    if (opts.orderId) {
+      const { loadDeliveryPin, deliveryRouteRefusal } = await import('@/lib/waaiio-delivery/payment');
+      const wd = await loadDeliveryPin(supabase, opts.orderId);
+      if (!wd.ok) return null;
+      if (wd.pin) {
+        const refusal = !opts.businessId ? 'no_business'
+          : deliveryRouteRefusal({ pin: wd.pin, gateway: gateway.name, currency: currencyCode });
+        if (refusal) {
+          logger.warn('[PAYMENT] Waaiio Delivery payment refused', { reason: refusal });
+          return null;
+        }
+        wdDeliveryAmount = wd.pin.deliveryAmount;
+      }
+    }
+    const { goodsAmount } = await import('@/lib/waaiio-delivery/payment');
+    const feeBaseAmount = goodsAmount(opts.amount, wdDeliveryAmount);
+
     // A campaign contains many donations. Bind reuse to one donor attempt, never the campaign.
     // Every campaign payment needs its donation record, so the donor phone is resolved for all of them.
     const donorPhone = opts.campaignId ? canonicalSavedCardPhone(opts.phone) : null;
@@ -298,9 +319,15 @@ export async function initializePayment(
       // ── Payment-routing authority resolution ──
       // #353: Uses shared resolvePaymentRoutingAuthority (same authority for normal Checkout and saved-card).
       const { resolvePaymentRoutingAuthority } = await import('@/lib/payments/resolve-stripe-routing');
-      const routing = await resolvePaymentRoutingAuthority(supabase, opts.businessId, gateway.name, opts.amount);
+      const routing = await resolvePaymentRoutingAuthority(supabase, opts.businessId, gateway.name, feeBaseAmount);
       if (!routing) {
         // resolvePaymentRoutingAuthority already logged the fail-closed reason
+        return null;
+      }
+      // Waaiio Delivery is custody route B1 only: no merchant split, own account or Connect (AT-11c).
+      if (wdDeliveryAmount != null && (routing.isByo || routing.subaccountCode || routing.connectAccountId
+        || routing.stripeAccountId || routing.squareMerchantId)) {
+        logger.warn('[PAYMENT] Waaiio Delivery payment refused', { reason: 'route_not_supported' });
         return null;
       }
 
@@ -414,12 +441,14 @@ export async function initializePayment(
             is_in_trial: isInTrial,
             custom_fee_percentage: bizForFee.custom_fee_percentage != null ? Number(bizForFee.custom_fee_percentage) : null,
             custom_fee_flat: bizForFee.custom_fee_flat != null ? Number(bizForFee.custom_fee_flat) : null,
+            // M609: the delivery part, pinned with the fee basis; the fee is charged on the goods only (WD-M3).
+            ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
           };
 
           // Calculate v1 fee for provider split. Same fee on every route,
           // including BYO, where the reversed split collects it (Owner decision 2026-11-08).
           const { calculateFee } = await import('@/lib/payments/calculateFee');
-          const v1Fee = calculateFee(opts.amount, feeBasis, opts.transactionCategory, snapshot as Parameters<typeof calculateFee>[3]);
+          const v1Fee = calculateFee(feeBaseAmount, feeBasis, opts.transactionCategory, snapshot as Parameters<typeof calculateFee>[3]);
           platformFeeAmount = v1Fee.feeTotal;
 
           feePolicyVersion = 1;
@@ -435,6 +464,7 @@ export async function initializePayment(
             business_id: opts.businessId,
             user_id: opts.userId,
             amount: opts.amount,
+            ...(wdDeliveryAmount != null && { waaiio_delivery_amount: wdDeliveryAmount }),
             currency: currencyCode,
             gateway: gateway.name,
             gateway_reference: referenceCode,
@@ -530,6 +560,32 @@ export async function initializePayment(
       }
     }
 
+    // Waaiio Delivery with the fee policy off: the payment row (with its pinned delivery part) is still created
+    // before the provider call, so the database checks it before any money can move.
+    if (wdDeliveryAmount != null && !v1PaymentId) {
+      const { data: wdRow, error: wdErr } = await supabase.from('payments').insert({
+        business_id: opts.businessId, user_id: opts.userId, order_id: opts.orderId,
+        amount: opts.amount, waaiio_delivery_amount: wdDeliveryAmount, currency: currencyCode, gateway: gateway.name,
+        gateway_reference: referenceCode, status: 'pending', payment_authority_version: 1, fee_policy_version: 0,
+        transaction_category: opts.transactionCategory ?? null, provider_init_state: 'pre_dispatch',
+        metadata: {
+          reference_code: referenceCode, channel: opts.confirmationOrigin || 'whatsapp',
+          ...(opts.confirmationOrigin && { _confirmation_origin: opts.confirmationOrigin }),
+          ...(opts.inboundChannelId && { _inbound_channel_id: opts.inboundChannelId }),
+          payment_origin: 'platform', order_id: opts.orderId,
+        },
+      }).select('id').single();
+      if (wdErr || !wdRow) {
+        logger.error('[PAYMENT] Waaiio Delivery pre-provider row refused — NOT calling provider', { code: wdErr?.code });
+        return null;
+      }
+      const { data: claimed, error: claimError } = await supabase.from('payments')
+        .update({ provider_init_state: 'dispatched' }).eq('id', wdRow.id)
+        .eq('provider_init_state', 'pre_dispatch').select('id');
+      if (claimError || claimed?.length !== 1) return null;
+      v1PaymentId = wdRow.id;
+    }
+
     // Fee-policy-off campaigns use the same durable attempt claim as v1.
     if (campaignAttemptId && !v1PaymentId) {
       const { data: attempt, error } = await supabase.from('payments').insert({
@@ -593,6 +649,7 @@ export async function initializePayment(
       existingPaymentId: v1PaymentId || undefined,
       taxAttemptId,
       preserveEntityPaymentLink: opts.preserveEntityPaymentLink,
+      ...(wdDeliveryAmount != null && { waaiioDeliveryAmount: wdDeliveryAmount }),
     }));
 
     // ── V1: CAS provider_confirmed + update gateway_reference ──

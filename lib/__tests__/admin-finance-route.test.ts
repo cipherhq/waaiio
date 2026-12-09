@@ -42,6 +42,8 @@ const SQL = {
   gateways: [{ gateway: 'paystack', currency: 'NGN', count: 12, amount: 10000000 }],
   categories: [{ category: 'salon', currency: 'NGN', count: 12, amount: 10000000 }],
   countries: [{ country: 'NG', currency: 'NGN', count: 12, amount: 10000000 }],
+  // M609: refunds of the Waaiio Delivery part (kobo), their own line.
+  waaiio_delivery_refunds: [{ currency: 'NGN', count: 1, amount: 230000 }],
 };
 
 beforeEach(() => {
@@ -130,7 +132,9 @@ describe('the answer', () => {
     expect(body.gateways).toEqual([{ gateway: 'paystack', currency: 'NGN', count: 12, amount: 100000 }]);
     expect(body.categories).toEqual([{ category: 'salon', currency: 'NGN', count: 12, amount: 100000 }]);
     expect(body.countries).toEqual([{ country: 'NG', currency: 'NGN', count: 12, amount: 100000 }]);
-    expect(Object.keys(body).sort()).toEqual(['categories', 'countries', 'currencies', 'gateways', 'months', 'payment_status', 'payout_status', 'payouts']);
+    expect(body.waaiio_delivery_refunds).toEqual([{ currency: 'NGN', count: 1, amount: 2300 }]);
+    expect(Object.keys(body).sort()).toEqual(['categories', 'countries', 'currencies', 'gateways', 'months', 'payment_status', 'payout_status', 'payouts',
+      'waaiio_delivery_refunds']);
   });
 
   it('reads no table and writes nothing; the source has no table read or write', async () => {

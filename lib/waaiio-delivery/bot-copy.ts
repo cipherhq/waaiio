@@ -46,4 +46,6 @@ export const WD_COPY = {
   priceCancel: 'Cancel',
   /** The approved generic error. */
   error: 'Something went wrong. Please try again.',
+  /** W-D30 (refund sent; Owner-approved wording 2026-12-08). Sent as a free reply inside the customer's window. */
+  refundSent: (amountMinor: number) => `Your ${naira(amountMinor)} Waaiio Delivery refund has been sent. It can take a few days to show.`,
 } as const;

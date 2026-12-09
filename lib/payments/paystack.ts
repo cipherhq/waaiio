@@ -127,6 +127,13 @@ export class PaystackGateway implements PaymentGateway {
               custom_fields: [
                 { display_name: 'Business', variable_name: 'business', value: opts.businessName },
                 { display_name: 'Ref', variable_name: 'ref', value: opts.referenceCode },
+                // WD-F21: the shop's items and Waaiio Delivery as separate lines (Waaiio Delivery is Waaiio's).
+                ...(opts.waaiioDeliveryAmount ? [
+                  { display_name: 'Items', variable_name: 'items_amount',
+                    value: (Math.round((opts.amount - opts.waaiioDeliveryAmount) * 100) / 100).toFixed(2) },
+                  { display_name: 'Waaiio Delivery (by Waaiio)', variable_name: 'waaiio_delivery_amount',
+                    value: opts.waaiioDeliveryAmount.toFixed(2) },
+                ] : []),
               ],
             },
           }),

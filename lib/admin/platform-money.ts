@@ -195,8 +195,11 @@ export type FinanceMoney = {
   gateways: Array<{ gateway: string | null; currency: string | null; count: number; amount: number }>;
   categories: Array<{ category: string | null; currency: string | null; count: number; amount: number }>;
   countries: Array<{ country: string | null; currency: string | null; count: number; amount: number }>;
+  /** M609: refunds of the Waaiio Delivery part (Waaiio's own money; never in refunds / refunded_on_payments), sent ones. */
+  waaiio_delivery_refunds: Array<{ currency: string; count: number; amount: number }>;
 };
-const FINANCE_KEYS = ['currencies', 'payouts', 'months', 'payment_status', 'payout_status', 'gateways', 'categories', 'countries'] as const;
+const FINANCE_KEYS = ['currencies', 'payouts', 'months', 'payment_status', 'payout_status', 'gateways', 'categories', 'countries',
+  'waaiio_delivery_refunds'] as const;
 
 export async function readFinanceMoney(db: SupabaseClient, args: FinanceMoneyArgs): Promise<FinanceMoney> {
   const { data, error } = await db.rpc('svc_admin_finance_money', {

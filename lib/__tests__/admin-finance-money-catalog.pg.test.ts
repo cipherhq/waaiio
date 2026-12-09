@@ -83,7 +83,9 @@ describe('M594 catalog (SF-1, SF-2)', () => {
     try {
       await c.query('BEGIN READ ONLY'); await c.query('SET LOCAL ROLE service_role');
       const { rows } = await c.query(`SELECT public.svc_admin_finance_money(NULL, NULL, 'UTC') AS r`);
-      expect(Object.keys(rows[0].r).sort()).toEqual(['categories', 'countries', 'currencies', 'gateways', 'months', 'payment_status', 'payout_status', 'payouts']);
+      // M609 adds waaiio_delivery_refunds (refunds of the Waaiio Delivery part, their own line).
+      expect(Object.keys(rows[0].r).sort()).toEqual(['categories', 'countries', 'currencies', 'gateways', 'months', 'payment_status', 'payout_status', 'payouts',
+        'waaiio_delivery_refunds']);
       await c.query('COMMIT');
     } finally { c.release(); }
   });
@@ -110,7 +112,16 @@ describe('M594 catalog (SF-1, SF-2)', () => {
     expect(MIGRATION.replace(/--[^\n]*/g, '')).not.toMatch(/admin_platform_money/);
     const before = await snapshot();
     expect(before).toHaveLength(4);
+    // On a full replay M609 has restated the private body since (its Waaiio Delivery refunds line), so M594 applied
+    // again puts back its own body: twice gives the same result, and the M592 functions never move.
     await pool.query(MIGRATION);
+    const once = await snapshot();
+    await pool.query(MIGRATION);
+    expect(await snapshot()).toEqual(once);
+    const m592 = (rows: Awaited<ReturnType<typeof snapshot>>) => rows.filter(r => String(r.sig).includes('platform_money'));
+    expect(m592(once)).toEqual(m592(before));
+    // Put the replay's final body back for anything that runs after (M609's, as the release applies it).
+    await pool.query(readFileSync(join(process.cwd(), 'supabase/migrations/609_waaiio_delivery_money.sql'), 'utf8'));
     expect(await snapshot()).toEqual(before);
   });
 });

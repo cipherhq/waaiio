@@ -84,6 +84,8 @@ export default function FinancialsPage() {
   const [orderRevenue, setOrderRevenue] = useState(0);
   const [invoiceRevenue, setInvoiceRevenue] = useState(0);
   const [totalRevenue, setTotalRevenue] = useState(0);
+  // WD-F23: Waaiio Delivery fees collected with this shop's orders (kobo). Waaiio's money: never in any figure above.
+  const [waaiioDeliveryMinor, setWaaiioDeliveryMinor] = useState(0);
 
   useEffect(() => {
     async function load() {
@@ -175,6 +177,13 @@ export default function FinancialsPage() {
         const order = Array.isArray(pay?.orders) ? pay?.orders[0] : pay?.orders;
         return !pay?.booking_id && refundComesOffOrderRevenue(order, pay?.order_id);
       }).reduce((s, r) => s + Number(r.amount || 0), 0));
+      // Paid Waaiio Delivery records of this shop (RLS: the owner reads its own fee and status only).
+      const { data: wdRows } = await supabase
+        .from('waaiio_delivery_orders')
+        .select('fee_minor')
+        .eq('business_id', business.id)
+        .eq('status', 'paid');
+      setWaaiioDeliveryMinor(((wdRows || []) as Array<{ fee_minor: number }>).reduce((s, r) => s + Number(r.fee_minor || 0), 0));
       setProviderFeesUnread(providerFeesRes === null);
       setProviderFees((providerFeesRes ?? []).filter(f => f.is_direct_transfer === false).reduce((s, f) => s + Number(f.gateway_fee || 0), 0));
       setLoading(false);
@@ -296,6 +305,11 @@ export default function FinancialsPage() {
         <MetricCard label={isGiving ? 'Net Received' : 'Net Earnings'} value={providerFeesUnread || refundsUnread ? '—' : formatCurrency(netEarnings, country)} color="green" />
         <MetricCard label="Waiting to be paid" value={formatCurrency(pendingPayouts, country)} color="yellow" />
       </div>
+      {waaiioDeliveryMinor > 0 && (
+        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400" data-testid="waaiio-delivery-collected">
+          Collected for Waaiio Delivery: {formatCurrency(waaiioDeliveryMinor / 100, country)} — paid to Waaiio, not part of your sales or Net Earnings.
+        </p>
+      )}
 
       {/* Monthly Revenue Chart */}
       <div className="mt-8 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5">

@@ -48,6 +48,8 @@ interface Order {
   custom_order_data: Record<string, unknown> | null;
   user: { first_name: string | null; last_name: string | null; phone: string | null } | null;
   items: OrderItem[];
+  /** Waaiio Delivery (W-D46): Waaiio's fee in kobo, once paid. Not part of the shop's sales. */
+  waaiioDeliveryFeeMinor?: number | null;
 }
 
 const ORDER_STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'ready', 'delivered', 'cancelled'] as const;
@@ -205,10 +207,24 @@ export default function OrdersPage() {
       }
     }
 
+    // Waaiio Delivery records of these orders (the shop reads its own, fee and status only).
+    const wdFeeByOrder = new Map<string, number>();
+    if (orderIds.length > 0) {
+      const { data: wdRows } = await supabase
+        .from('waaiio_delivery_orders')
+        .select('order_id, fee_minor, status')
+        .in('order_id', orderIds)
+        .eq('status', 'paid');
+      for (const r of (wdRows || []) as Array<{ order_id: string; fee_minor: number }>) {
+        wdFeeByOrder.set(r.order_id, Number(r.fee_minor));
+      }
+    }
+
     const ordersWithItems: Order[] = (data || []).map((order: Record<string, unknown>) => ({
       ...order,
       user: Array.isArray(order.user) ? (order.user as unknown[])[0] : order.user,
       items: itemsByOrder.get(order.id as string) || [],
+      waaiioDeliveryFeeMinor: wdFeeByOrder.get(order.id as string) ?? null,
     } as Order));
 
     setOrders(ordersWithItems);
@@ -376,6 +392,11 @@ export default function OrdersPage() {
                     {formatCurrency(selectedOrder.total_amount, country)}
                   </span>
                 </div>
+                {!!selectedOrder.waaiioDeliveryFeeMinor && (
+                  <p className="text-sm text-gray-500" data-testid="waaiio-delivery-line">
+                    Waaiio Delivery {formatCurrency(selectedOrder.waaiioDeliveryFeeMinor / 100, country)} — paid to Waaiio, not part of your sales.
+                  </p>
+                )}
               </div>
             </div>
 

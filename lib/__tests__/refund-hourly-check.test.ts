@@ -288,6 +288,8 @@ describe('GET /api/cron/refund-hourly', () => {
       `refunds:select("id").eq("status","pending").not("approved_at","is",null).not("dispatched_at","is",null).lt("dispatched_at","T").${rotate}.order("dispatched_at",{"ascending":true}).limit(25)`,
       `refunds:select("id").eq("status","provider_success_unfinalized").${rotate}.order("created_at",{"ascending":true}).limit(25)`,
       `refunds:select("id").in("status",["provider_pending","provider_ambiguous"]).not("provider_refund_id","is",null).${rotate}.order("created_at",{"ascending":true}).limit(25)`,
+      // M609: Waaiio Delivery refunds Paystack left pending (read only; a re-check stamps updated_at, so they rotate).
+      `waaiio_delivery_refunds:select("id").in("status",["provider_pending","provider_ambiguous"]).not("provider_refund_id","is",null).order("updated_at",{"ascending":true}).limit(25)`,
       `outside_refund_events:select("id, payment_id").eq("state","deferred").${rotate}.order("created_at",{"ascending":true}).limit(25)`,
     ]);
   });
