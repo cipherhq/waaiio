@@ -519,15 +519,16 @@ describe('shop terms and the shop switch (OL-T2)', () => {
 
 describe('on-call admin and quote blockers (OL2)', () => {
   const lagosDay = (d: Date) => new Date(d.toLocaleString('en-US', { timeZone: 'Africa/Lagos' })).toLocaleDateString('en-CA');
+  const tomorrowInLagos = () => lagosDay(new Date(Date.now() + 24 * 3600 * 1000));
   it('only a platform admin can be named; without one, and outside desk hours, quotes are blocked', async () => {
     const s = await shop();
     const x = await submit(s);
     await decide(x.id, 'approve');
     await svc('svc_wd_set_shop', [s.id, s.owner, true, 2]);
-    // 10:00 Lagos (09:00 UTC) today.
-    const now = new Date();
-    const at = new Date(`${lagosDay(now)}T09:00:00Z`);
-    const day = lagosDay(now);
+    // 10:00 Lagos (09:00 UTC) TOMORROW: always after the tariff versions earlier tests created (active_from = now()),
+    // whatever time of day the suite runs; on-call may be set up to 60 days ahead.
+    const day = tomorrowInLagos();
+    const at = new Date(`${day}T09:00:00Z`);
     expect((await context(s.id, at)).blockers).toEqual(['no_on_call_admin']);
     await expect(svc('svc_wd_set_on_call', [ADMIN, LAGOS, day, NOT_ADMIN])).rejects.toThrow(/not_an_admin/);
     expect(await svc('svc_wd_set_on_call', [ADMIN, LAGOS, day, ADMIN2])).toMatchObject({ on_call_admin_id: ADMIN2 });
@@ -553,7 +554,7 @@ describe('on-call admin and quote blockers (OL2)', () => {
     const x = await submit(s, { geo: tenKmNorth });
     await decide(x.id, 'approve');
     expect(await svc('svc_wd_set_shop', [s.id, s.owner, true, 2])).toMatchObject({ enabled: true });
-    const day = lagosDay(new Date());
+    const day = tomorrowInLagos();
     const at = new Date(`${day}T09:00:00Z`);
     await svc('svc_wd_set_on_call', [ADMIN, LAGOS, day, ADMIN2]);
     expect((await context(s.id, at)).blockers).toEqual([]);
