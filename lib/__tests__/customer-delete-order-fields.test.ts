@@ -84,6 +84,8 @@ describe('customer delete clears order contact fields (item 42)', () => {
     }
     expect(call.filters).toContainEqual(['eq', 'business_id', 'biz-1']);
     expect(call.filters).toContainEqual(['in', 'delivery_phone', ['2348031234567', '+2348031234567']]);
+    // Review B P2-1: an order that opens between the check and this update is left untouched.
+    expect(call.filters).toContainEqual(['in', 'status', ['delivered', 'cancelled']]);
     expect(call.filters.some(([, col]) => String(col).startsWith('customer_'))).toBe(false);
   });
 

@@ -86,6 +86,8 @@ export async function POST(request: NextRequest) {
       })
       .eq('business_id', businessId)
       .in('delivery_phone', orderPhones)
+      // Only final orders: one that opens after the check above is left untouched.
+      .in('status', ['delivered', 'cancelled'])
       .select('id');
     if (orderError) {
       logger.error('[CUSTOMER-DELETE] Clearing order contact fields failed:', orderError);
