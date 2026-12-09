@@ -73,20 +73,23 @@ export function replyDate(iso: string): string {
 }
 
 const count = (n: number) => new Intl.NumberFormat('en').format(n);
+/** "1 reply" / "2 replies" (Owner 2026-12-09: singular for 1, every other count plural). */
+const replies = (n: number) => `${count(n)} ${n === 1 ? 'reply' : 'replies'}`;
 
 /** The card line: "{used} of {included} free replies used on your {Plan} plan. Resets on {date}." */
 export function replyCardLine(st: ReplyStatus): string | null {
   if (!st.active || st.used == null || st.included == null || !st.resets_at) return null;
   const plan = TIER_LABELS[(st.plan ?? 'free') as keyof typeof TIER_LABELS] ?? 'Free';
   // A trial's free replies are for the whole trial and do not reset each month (Owner 2026-12-08).
-  if (st.trial) return `${count(st.used)} of ${count(st.included)} free replies used during your trial.`;
-  return `${count(st.used)} of ${count(st.included)} free replies used on your ${plan} plan. Resets on ${replyDate(st.resets_at)}.`;
+  const free = `${count(st.used)} of ${count(st.included)} free ${st.included === 1 ? 'reply' : 'replies'} used`;
+  if (st.trial) return `${free} during your trial.`;
+  return `${free} on your ${plan} plan. Resets on ${replyDate(st.resets_at)}.`;
 }
 
 /**
  * The card's other rows (R-D1, R-P7): the extra-reply price that applies to the shop (never whether it is an
  * override, never a reason), the credit balance, and the replies never counted this month (exempt_count).
- * The price row is left out when there is no price to quote. Words proposed to the Owner, pending approval.
+ * The price row is left out when there is no price to quote. Words approved by the Owner (2026-12-08).
  */
 export function replyCardRows(st: ReplyStatus): string[] {
   if (!st.active) return [];
@@ -98,7 +101,7 @@ export function replyCardRows(st: ReplyStatus): string[] {
       : `Each extra reply: ${price} from your messaging credit.`);
   }
   if (st.currency) rows.push(`Messaging credit: ${formatAlertPrice(st.credit_minor ?? 0, st.currency)}`);
-  rows.push(`Never counted ${period(st)}: ${count(st.exempt_count ?? 0)} replies`);
+  rows.push(`Never counted ${period(st)}: ${replies(st.exempt_count ?? 0)}`);
   return rows;
 }
 
@@ -129,7 +132,7 @@ export function replyWarningText(level: ReplyWarningLevel, st: ReplyStatus): str
   }
   // The database never reports no_credit in the soft month (nothing is charged then).
   if (start) return null;
-  return `Your messaging credit has run out. Your bot will still send receipts and help customers who are paying. It will finish orders already in progress for a short while (up to ${count(st.grace_left ?? 0)} more replies this month), but can't start new conversations until you top up.`;
+  return `Your messaging credit has run out. Your bot will still send receipts and help customers who are paying. It will finish orders already in progress for a short while (up to ${count(st.grace_left ?? 0)} more ${(st.grace_left ?? 0) === 1 ? 'reply' : 'replies'} this month), but can't start new conversations until you top up.`;
 }
 
 /** The banner for the shop's level now (billing card and dashboard home), or null. */
