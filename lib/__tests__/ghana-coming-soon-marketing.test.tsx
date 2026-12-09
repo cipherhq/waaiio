@@ -17,6 +17,7 @@ vi.mock('framer-motion', () => ({
 }));
 vi.mock('@/components/marketing/LiveBotDemo', () => ({ default: () => null }));
 vi.mock('@/components/marketing/HeroAutomationFlow', () => ({ default: () => null }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useDashboard: () => ({ business: { id: 'reseller-biz' }, switchBusiness: vi.fn() }) }));
 vi.mock('@/components/marketing/AnimatedSection', () => ({ default: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> }));
 
 import AboutPage from '@/app/(marketing)/about/page';
@@ -26,6 +27,7 @@ import HomePage from '@/app/(marketing)/page';
 import { BLOG_POSTS } from '@/app/(marketing)/blog/posts';
 import { welcomeEmail } from '@/lib/email/templates';
 import SetupWizard from '@/app/(marketing)/reseller-setup/SetupWizard';
+import ResellerAccountsPage from '@/app/dashboard/reseller/accounts/page';
 
 beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -103,6 +105,22 @@ describe('partner setup form does not offer Ghana', () => {
     await waitFor(() => expect((next as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(next);
     const picker = (await screen.findByLabelText('Country')) as HTMLSelectElement;
+    expect([...picker.options].map((o) => o.textContent)).toEqual(['United States', 'Canada', 'Nigeria', 'United Kingdom']);
+    expect([...picker.options].map((o) => o.value)).not.toContain('GH');
+    expect(picker.value).toBe('US');
+  });
+});
+
+// Owner decision (2026-12-08, "Yes, hide it there too (Recommended)"): the reseller dashboard's add-a-business form
+// does not offer Ghana until it launches.
+describe('reseller dashboard add-account form does not offer Ghana', () => {
+  it('the country picker lists the US, Canada, Nigeria and the UK, and not Ghana', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(
+      String(url).startsWith('/api/reseller/stats') ? { stats: { accounts: { total: 0 }, reseller: { max_sub_accounts: 50 } } } : { accounts: [] },
+    ))));
+    render(<ResellerAccountsPage />);
+    fireEvent.click((await screen.findAllByRole('button', { name: '+ Add Account' }))[0]);
+    const picker = screen.getByText('Country').parentElement!.querySelector('select') as HTMLSelectElement;
     expect([...picker.options].map((o) => o.textContent)).toEqual(['United States', 'Canada', 'Nigeria', 'United Kingdom']);
     expect([...picker.options].map((o) => o.value)).not.toContain('GH');
     expect(picker.value).toBe('US');
