@@ -32,6 +32,25 @@ import type { CustomerReplyGuard } from '@/lib/messaging/customer-message-guard'
 import { REPLY_LIMIT_NO_CREDIT, type BillingPurpose, type ReplyTurnHooks } from '@/lib/messaging/reply-fair-use';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+/**
+ * M602 (R-L1): the billing check says a fair-use warning may be due. The email is sent after the reply, never
+ * before it, and never holds it up; the modules are loaded only then, so the sender's own load is unchanged.
+ * The database decides if one is really due.
+ */
+function queueReplyWarning(businessId: string): void {
+  // Server only. Some dashboard pages import this file, and Next sets `typeof window` per bundle, so this
+  // check keeps the email modules (server-only) out of the browser bundle. A browser never sends anyway.
+  // The imports must sit inside this block: the bundler drops a constant-false block, not code after a return.
+  if (typeof window === 'undefined') {
+    const work = import('@/lib/messaging/reply-warnings')
+      .then(m => m.maybeSendReplyWarning(businessId))
+      .catch(err => logger.warn('[SENDER] Reply warning failed (non-critical):', (err as Error).message));
+    import('next/server')
+      .then(({ after }) => { try { after(work); } catch { /* outside a request (cron, tests): the work runs on its own */ } })
+      .catch(() => { /* no Next runtime: the work runs on its own */ });
+  }
+}
+
 // Suspension detection for retry logic — uses message-based matching
 // rather than instanceof to work correctly when send-guard is mocked in tests
 
@@ -420,6 +439,8 @@ export class MetaCloudSender implements MessageSender {
 
     // #261: Resolve recipient country and update attempt context
     let wasReserved = false;
+    // M602: a warning for an authorized reply is queued only once Meta has taken the reply (a failed send is given back).
+    let warnAfterSend = false;
     if (attemptId && this._supabase && !isPlatform) {
       // Keep the existing context-update path for compatibility; INSERT already
       // supplies both fields so an update failure cannot erase billing context.
@@ -466,9 +487,13 @@ export class MetaCloudSender implements MessageSender {
             } else if (result.authorized === true) {
               // Gate ON, authorized: proceed
               wasReserved = true;
+              warnAfterSend = result.warn_due === true;
             } else if (result.authorized === false) {
               // Gate ON, rejected: zero Meta emission
-              if (result.reason === REPLY_LIMIT_NO_CREDIT) this.replyTurn?.refused(this._businessId, params.recipientPhone);
+              if (result.reason === REPLY_LIMIT_NO_CREDIT) {
+                this.replyTurn?.refused(this._businessId, params.recipientPhone);
+                if (result.warn_due === true && this._businessId) queueReplyWarning(this._businessId);
+              }
               throw new Error(`Financial authorization denied: ${result.reason || 'unknown'}`);
             } else {
               // Unexpected response shape: fail closed
@@ -540,6 +565,7 @@ export class MetaCloudSender implements MessageSender {
       if (attemptId && this._supabase && result.messageId) {
         await markAccepted(this._supabase, attemptId, result.messageId);
       }
+      if (warnAfterSend && this._businessId) queueReplyWarning(this._businessId);
       return result;
     } catch (err) {
       reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });
