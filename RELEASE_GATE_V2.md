@@ -238,6 +238,17 @@ Before declaring a provider integration production-ready, prove these independen
 | Save Card authorization round-trips | `authorization_code` persisted in `saved_payment_methods` |
 | PIN session uses transport key | `whatsapp_number` = raw `from`, not canonPhone |
 
+**Waaiio Delivery rider payouts (planned, [`docs/WAAIIO_DELIVERY_PILOT.md`](./docs/WAAIIO_DELIVERY_PILOT.md)).** Prove each of these in Paystack **test mode** before go-live:
+
+| Check | Evidence |
+|-------|----------|
+| Resolve account number round-trips | The resolved account name is stored and compared with the rider's verified ID name; a mismatch goes to admin review, never straight to approval |
+| Check Balance before each send | The balance is read from Paystack before every rider transfer; a shortfall makes the payout wait, even when Waaiio's float ledger says there is enough |
+| One transfer per earning | One Paystack Transfer per cleared earning, with an idempotent reference (`rdrpay_` prefix). A retry is a new attempt with a new reference, created only after Paystack confirms the previous attempt failed. A timed-out send is verified by reference before any new attempt, so it is never paid twice |
+| Transfer webhooks are provider-confirmed | `transfer.success`, `transfer.failed` and `transfer.reversed` are HMAC-verified and idempotent. `paid` is set only on `transfer.success` |
+| Transfer webhook routes by kind | Rider transfers (`rdrpay_` prefix) go to rider payouts and merchant transfers go to `business_payouts`. Neither returns 500 for the other kind's transfers |
+| Transfer fee | The fee charged per rider transfer matches the published figure, and Waaiio's ledger records it as Waaiio's cost |
+
 ### 4.3 Meta (WhatsApp)
 
 | Check | Evidence |
@@ -245,6 +256,16 @@ Before declaring a provider integration production-ready, prove these independen
 | Webhook responds < 30s | Vercel function completes within `SIDE_EFFECT_DEADLINE_MS` |
 | Message deduplication works | `claim_webhook_event` RPC prevents double-processing |
 | Outbound message delivery confirmed | Delivery status webhook updates `message_delivery_status` |
+
+### 4.4 Google Maps Platform (Waaiio Delivery, planned)
+
+| Check | Evidence |
+|-------|----------|
+| Server key is server-only | The Geocoding/Routes key is never `NEXT_PUBLIC_` (build-time grep test) and is restricted by API |
+| Geocoding API round-trips | Server-side geocode of the shop pickup address and the customer address returns coordinates, and a check confirms the country |
+| Routes API `computeRoutes` (Essentials, distance only) round-trips | The road distance is returned; Lagos tariff v1 then gives 10 km → ₦2,300, 0.5 km → ₦1,200 and 25.1 km → no quote |
+| Failure is safe | A timeout or provider error means Waaiio Delivery is not offered, with no retry storm and no guessed price |
+| Caching follows Google's terms | The cache periods for Geocoding and Routes results are confirmed against Google's terms before the cache is built, and no customer identity is in a cache key |
 
 ---
 
