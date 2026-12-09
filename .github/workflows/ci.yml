@@ -5826,13 +5826,15 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_delivery_605_test
           npx vitest run lib/__tests__/waaiio-delivery-605.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-605.json
           node -e "const r=require('./waaiio-delivery-605.json');if(r.numTotalTests!==35||r.numPassedTests!==35||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 35 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M605: 35 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M605 and every later migration. Later ones
-          # (M606, M607, M608) touch no M605 object, so rolling back M605 alone and re-applying it reproduces the oracle.
-          # before = oracle + rollback; again = before + M605 + rollback; redo = before + M605.
+          # Rollback proof. The oracle replays this branch, so it already has M605 and every later migration. M609 restates
+          # M605's step-up action list, so M609 is rolled back first and re-applied on redo; M606, M607 and M608 touch no
+          # M605 object. before = oracle + M609 rollback + M605 rollback; again = before + M605 + M605 rollback;
+          # redo = before + M605 + M609.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M605 applies cleanly after it).
-          for db in m605_before m605_again m605_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; done
+          for db in m605_before m605_again m605_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/609-waaiio-delivery-money-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/605-waaiio-delivery-riders-rollback.sql; done
           for db in m605_again m605_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/605_waaiio_delivery_riders.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m605_again -f docs/ops/605-waaiio-delivery-riders-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d m605_redo -f supabase/migrations/609_waaiio_delivery_money.sql >/dev/null
           test "$(psql -Atd m605_before -c "SELECT to_regclass('public.rider_applications') IS NULL AND to_regclass('public.rider_earnings') IS NULL AND to_regprocedure('public.svc_wdr_start(text,text,uuid)') IS NULL")" = t
           for q in \
             "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
