@@ -5,6 +5,7 @@ import { SearchMissNotice } from '@/components/SearchMissNotice';
 import { StaffAccountPanel, type StaffAccount } from '@/components/StaffAccountPanel';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
+import { ReplyFairUsePanel } from '@/components/ReplyFairUsePanel';
 import { supabase, adminDb } from '@/lib/supabase';
 import { useAdminSession } from '@/components/AdminLayout';
 import { hasAccess } from '@/lib/permissions';
@@ -1568,6 +1569,9 @@ export default function Businesses() {
               </div>
             </div>
           </div>
+        )}
+        {selected && !staffView && (
+          <ReplyFairUsePanel key={selected.id} businessId={selected.id} businessName={selected.name} role={adminSession?.role} />
         )}
       </SidePanel>
       <StepUpDialog
