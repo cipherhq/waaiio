@@ -108,7 +108,9 @@ const rpc = async (name: string, args: Row = {}) => {
 m.service = { from, rpc };
 
 let serial = 0;
-const digits = () => `23481${String(Date.now()).slice(-6)}${String(serial++).padStart(4, '0')}`.slice(0, 13);
+// 13 digits, unique per call: a random start for this run plus a counter (a time slice let same-millisecond chats share a phone).
+const phoneBase = Math.floor(Math.random() * 1e8);
+const digits = () => `23481${String((phoneBase + serial++) % 1e8).padStart(8, '0')}`;
 const metaId = () => String(Math.floor(1e14 + Math.random() * 9e14));
 const insert = async (table: string, row: Row) =>
   (await q(`INSERT INTO ${table} (${Object.keys(row).join(',')}) VALUES (${Object.keys(row).map((_, i) => `$${i + 1}`).join(',')}) RETURNING *`, Object.values(row)))[0];
