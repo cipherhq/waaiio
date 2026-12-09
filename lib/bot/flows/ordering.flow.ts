@@ -202,7 +202,8 @@ function addMoreListRows(
 // Session keys (never coordinates, WD-S7): _wd_can (the row is offered), _wd_picked (the row was tapped), _wd_offer
 // (the quote as shown), _wd_chosen (W-D5 Continue), _wd_text (typed address, kept for the delivery notes), _wd_formatted
 // (its geocode, shown in W-D3), _wd_need_pin, _wd_from_summary (W-D5 Continue returns to the summary), _wd_off (dropped
-// for this checkout after a refusal or W-D9 Cancel), _wd_next, _wd_notice.
+// for this checkout after a refusal or W-D9 Cancel), _wd_next, _wd_notice, _wd_dropped (W-D6 / W-D7 shown at the summary:
+// every answer goes back to the delivery choice), _zone_page.
 
 /** Goods value of the cart in kobo: items and add-ons, less the promo discount. */
 function wdGoodsMinor(d: Record<string, unknown>): number {
@@ -242,7 +243,7 @@ async function wdDrop(ctx: FlowContext, off = false): Promise<void> {
   }
   if (d._wd_chosen) { delete d.delivery_address; delete d.delivery_type; delete d.address_confirmed; }
   for (const k of ['_wd_offer', '_wd_chosen', '_wd_picked', '_wd_text', '_wd_formatted', '_wd_need_pin', '_wd_from_summary',
-    '_wd_next']) delete d[k];
+    '_wd_next', '_wd_dropped', '_zone_page']) delete d[k];
 }
 
 /** Quote a drop-off point; refusals become a notice (W-D6 / W-D7) and drop the option. */
@@ -2024,7 +2025,7 @@ export const orderingFlow: FlowDefinition = {
         if (ctx.session.session_data._wd_can) {
           const wdRow = { title: WD_COPY.rowTitle, description: '', postbackText: 'wd_choose' };
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
-          const zoneRows = (zones || []).slice(0, 9).map(z => {
+          const zoneRows = (zones || []).map(z => {
             let desc = z.is_pickup ? 'Pickup' : z.price > 0 ? formatCurrency(z.price, cc) : 'FREE';
             if (z.estimated_time) desc += ` • ${z.estimated_time}`;
             if (z.is_negotiable) desc += ' (Negotiable)';
@@ -2035,12 +2036,15 @@ export const orderingFlow: FlowDefinition = {
             { title: getFlowCopy(ctx.copyLang, 'ordering.delivery'), description: '', postbackText: 'delivery' },
             { title: getFlowCopy(ctx.copyLang, 'ordering.pickup'), description: '', postbackText: 'pickup' },
           ];
+          // Every zone stays reachable: the Waaiio Delivery row opens each page, the zones page behind it.
+          const paged = pageListRows<ListRow>(otherRows, ctx.session.session_data._zone_page, { ...listPageNav(ctx.copyLang), fixed: [wdRow] });
+          ctx.session.session_data._zone_page = paged.page;
           return [{
             type: 'list',
             title: getFlowCopy(ctx.copyLang, 'ordering.delivery_zone'),
             body: getFlowCopy(ctx.copyLang, zoneRows.length > 0 ? 'ordering.select_zone' : 'ordering.delivery_or_pickup'),
             buttonLabel: getFlowCopy(ctx.copyLang, 'ordering.choose_zone'),
-            items: [wdRow, ...otherRows],
+            items: paged.rows,
           }];
         }
 
@@ -2065,8 +2069,12 @@ export const orderingFlow: FlowDefinition = {
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const offered = !!ctx.session.session_data._wd_can;
         if (offered && input === 'wd_choose') return { valid: true, data: { _wd_picked: true, _wd_need_pin: false } };
+        if (offered && isListPageNav(input)) {
+          return { valid: true, data: { _zone_page: nextListPage(ctx.session.session_data._zone_page, input), _list_page_nav: true } };
+        }
+        // Any other choice is not Waaiio Delivery, also after "back" from the drop-off step: forget the tap (Owner 2026-12-09).
         if (offered && (input === 'delivery' || input === 'pickup')) {
-          return { valid: true, data: { delivery_type: input, _wd_zone_choice: input } };
+          return { valid: true, data: { delivery_type: input, _wd_zone_choice: input, _wd_picked: false } };
         }
         const { data: zone } = await ctx.supabase
           .from('delivery_zones')
@@ -2086,14 +2094,16 @@ export const orderingFlow: FlowDefinition = {
             delivery_zone_price: zone.price,
             delivery_type: zone.is_pickup ? 'pickup' : 'delivery',
             _zone_is_negotiable: zone.is_negotiable,
+            _wd_picked: false,
           },
         };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        if (d._list_page_nav) { delete d._list_page_nav; return 'select_delivery_zone'; }
         if (d._wd_picked) return WD_DROPOFF_STEP;
-        // Another option chosen: any Waaiio Delivery quote is void (WD-F14).
-        if (d._wd_offer || d._wd_chosen) {
+        // Another option chosen: any Waaiio Delivery quote is void (WD-F14) and the tap is forgotten.
+        if (d._wd_offer || d._wd_chosen || d._wd_picked === false) {
           const chosenType = d.delivery_type; // set by this list choice; dropping Waaiio Delivery must not clear it
           await wdDrop(ctx);
           d.delivery_type = chosenType;
@@ -2557,10 +2567,13 @@ export const orderingFlow: FlowDefinition = {
 
         // ── Waaiio Delivery (WD-F11): the quote is still good, priced again after it expired (W-D9), or dropped
         // with W-D6 / W-D7 so the customer picks another option. ──
+        // The choice is not changed here: validate sends every answer back to the delivery choice, where it is dropped,
+        // so a typed "yes" can never confirm an order with no delivery choice.
         const wdDropWith = async (text: string): Promise<PromptMessage[]> => {
-          await wdDrop(ctx, true);
+          d._wd_dropped = text;
           return [{ type: 'buttons', body: text, buttons: [{ id: 'wd_choose_other', title: WD_COPY.priceContinue }] }];
         };
+        if (typeof d._wd_dropped === 'string') return wdDropWith(d._wd_dropped);
         let wdOffer = d._wd_chosen ? d._wd_offer as CheckoutQuote | undefined : undefined;
         if (d._wd_chosen) {
           if (!wdOffer || !ctx.business) return wdDropWith(WD_COPY.notNow);
@@ -2816,7 +2829,8 @@ export const orderingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
-        // Waaiio Delivery: W-D9 answers, and "choose another option" after W-D6 / W-D7.
+        // Waaiio Delivery: after W-D6 / W-D7 every answer goes back to the delivery choice; then the W-D9 answers.
+        if (typeof ctx.session.session_data._wd_dropped === 'string') return { valid: true, data: { _order_action: 'wd_drop' } };
         if (input === 'wd_price_continue') return { valid: true, data: { _order_action: 'wd_review' } };
         if (input === 'wd_price_cancel' || input === 'wd_choose_other') return { valid: true, data: { _order_action: 'wd_drop' } };
         const confirming = input === 'confirm_order' || /\b(confirm|yes|checkout|done)\b/i.test(input);

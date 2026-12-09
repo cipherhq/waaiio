@@ -75,6 +75,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Waaiio Delivery (M604): erase the drop-off text, notes and point on this
+    // customer's delivery records and quotes here first. Its address guard then
+    // lets the order update below clear delivery_address.
+    const { error: wdError } = await service.rpc('svc_wdq_erase_customer', {
+      p_business_id: businessId,
+      p_phone: barePhone,
+    });
+    if (wdError) {
+      logger.error('[CUSTOMER-DELETE] Erasing Waaiio Delivery drop-offs failed:', wdError);
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+
     const { data: orderData, error: orderError } = await service
       .from('orders')
       .update({

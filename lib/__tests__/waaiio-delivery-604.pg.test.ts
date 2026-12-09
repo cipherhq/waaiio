@@ -101,11 +101,21 @@ const check = (businessId: string, p: string | null, goods = 500_000, order: str
   svc('svc_wdq_checkout_check', [businessId, p, goods, order, new Date().toISOString()]);
 
 const DROP = { lat: north(CENTRE.lat, 3000), lng: CENTRE.lng };
+const quotePhone = new Map<string, string>();
 async function quote(businessId: string, o: { session?: string | null; phone?: string; metres?: number; goods?: number;
   lat?: number; lng?: number; source?: string; formatted?: string; notes?: string | null } = {}) {
-  return svc('svc_wdq_create_quote', [businessId, o.session === undefined ? randomUUID() : o.session, o.phone ?? phone(),
+  const p = o.phone ?? phone();
+  const r = await svc('svc_wdq_create_quote', [businessId, o.session === undefined ? randomUUID() : o.session, p,
     o.source ?? 'pin', o.lat ?? DROP.lat, o.lng ?? DROP.lng, o.formatted ?? '5 Bode Thomas Street, Surulere, Lagos, Nigeria',
     'Surulere', o.notes ?? null, o.metres ?? 4200, o.goods ?? 500_000]);
+  if (r?.quote_id) quotePhone.set(r.quote_id, p);
+  return r;
+}
+/** Attach as the payment path will: the order is the quote's customer's (orders save the phone as "+digits"). */
+async function attach(quoteId: string, orderId: string, businessId: string) {
+  const p = quotePhone.get(quoteId);
+  if (p) await q(`UPDATE public.orders SET delivery_phone = $2 WHERE id = $1 AND delivery_phone IS NULL`, [orderId, `+${p}`]);
+  return svc('svc_wdq_attach_quote', [quoteId, orderId, businessId]);
 }
 
 async function order(businessId: string, o: { total?: number; status?: string; cols?: Record<string, unknown>; raw?: boolean } = {}) {
@@ -172,8 +182,9 @@ beforeAll(async () => {
 afterAll(async () => { await pool?.end(); });
 
 const DEFINERS = ['wdq_checkout_check', 'wdq_create_quote', 'wdq_void_quotes', 'wdq_quote_state', 'wdq_requote', 'wdq_attach_quote',
-  'wdq_use_quote', 'wdq_lock_delivery_order', 'wdq_admin_correct_dropoff'];
-const HELPERS = ['wdq_quote_guard', 'wdq_correction_allowed', 'wdq_delivery_order_guard', 'wdq_orders_address_guard', 'wdq_checkout_blockers'];
+  'wdq_use_quote', 'wdq_lock_delivery_order', 'wdq_admin_correct_dropoff', 'wdq_erase_customer'];
+const HELPERS = ['wdq_quote_guard', 'wdq_correction_allowed', 'wdq_erasure_allowed', 'wdq_delivery_order_guard',
+  'wdq_orders_address_guard', 'wdq_checkout_blockers'];
 
 describe('catalog', () => {
   it('both tables have RLS; anon nothing; service_role reads only; the owner reads chosen columns of their own records', async () => {
@@ -389,8 +400,8 @@ describe('binding a quote to an order and a payment (AT-20e, AT-5)', () => {
     const a = await quote(s.id, { session, phone: p });
     const b = await quote(s.id, { session, phone: p, formatted: '9 Adeola Odeku Street, Victoria Island, Lagos, Nigeria', metres: 6100 });
     const o = await order(s.id);
-    await expect(svc('svc_wdq_attach_quote', [a.quote_id, o, s.id])).rejects.toThrow(/wd_attach_refused: quote_voided/);
-    expect(await svc('svc_wdq_attach_quote', [b.quote_id, o, s.id])).toMatchObject({ order_id: o, quote_id: b.quote_id,
+    await expect(attach(a.quote_id, o, s.id)).rejects.toThrow(/wd_attach_refused: quote_voided/);
+    expect(await attach(b.quote_id, o, s.id)).toMatchObject({ order_id: o, quote_id: b.quote_id,
       delivery_address: '9 Adeola Odeku Street, Victoria Island, Lagos, Nigeria' });
     expect(await one(`SELECT delivery_address FROM public.orders WHERE id = $1`, [o])).toEqual({
       delivery_address: '9 Adeola Odeku Street, Victoria Island, Lagos, Nigeria' });
@@ -400,23 +411,23 @@ describe('binding a quote to an order and a payment (AT-20e, AT-5)', () => {
     // The address on the order can't move away from the quote's, by anyone (bot free text, dashboard, service role).
     await expect(q(`UPDATE public.orders SET delivery_address = 'somewhere else' WHERE id = $1`, [o])).rejects.toThrow(/can't be changed/);
     // Second attach of either side refused.
-    await expect(svc('svc_wdq_attach_quote', [b.quote_id, await order(s.id), s.id])).rejects.toThrow(/quote_has_order/);
+    await expect(attach(b.quote_id, await order(s.id), s.id)).rejects.toThrow(/quote_has_order/);
     const c = await quote(s.id, { phone: p });
-    await expect(svc('svc_wdq_attach_quote', [c.quote_id, o, s.id])).rejects.toThrow(/order_has_delivery/);
+    await expect(attach(c.quote_id, o, s.id)).rejects.toThrow(/order_has_delivery/);
   });
 
   it('attach refuses another shop\'s quote or order, changed goods, an expired quote and an ineligible order', async () => {
     const s = await shop(), other = await shop();
     const p = phone();
     const r = await quote(s.id, { phone: p });
-    await expect(svc('svc_wdq_attach_quote', [r.quote_id, await order(s.id), other.id])).rejects.toThrow(/quote_not_found/);
-    await expect(svc('svc_wdq_attach_quote', [r.quote_id, await order(other.id), s.id])).rejects.toThrow(/order_not_found/);
-    await expect(svc('svc_wdq_attach_quote', [r.quote_id, await order(s.id, { total: 5001 }), s.id])).rejects.toThrow(/goods_changed/);
-    await expect(svc('svc_wdq_attach_quote', [r.quote_id, await order(s.id, { cols: { tax_snapshot: '{}' }, raw: true }), s.id]))
+    await expect(attach(r.quote_id, await order(s.id), other.id)).rejects.toThrow(/quote_not_found/);
+    await expect(attach(r.quote_id, await order(other.id), s.id)).rejects.toThrow(/order_not_found/);
+    await expect(attach(r.quote_id, await order(s.id, { total: 5001 }), s.id)).rejects.toThrow(/goods_changed/);
+    await expect(attach(r.quote_id, await order(s.id, { cols: { tax_snapshot: '{}' }, raw: true }), s.id))
       .rejects.toThrow(/taxed_order/);
     const late = await quote(s.id, { phone: p });
     await backdate(late.quote_id, 31);
-    await expect(svc('svc_wdq_attach_quote', [late.quote_id, await order(s.id), s.id])).rejects.toThrow(/quote_expired/);
+    await expect(attach(late.quote_id, await order(s.id), s.id)).rejects.toThrow(/quote_expired/);
     // Nothing was written by any refusal.
     expect((await one(`SELECT count(*)::int AS n FROM public.waaiio_delivery_orders WHERE business_id = ANY($1)`, [[s.id, other.id]])).n).toBe(0);
   });
@@ -425,7 +436,7 @@ describe('binding a quote to an order and a payment (AT-20e, AT-5)', () => {
     const s = await shop(), other = await shop();
     const r = await quote(s.id);
     const o = await order(s.id);
-    await svc('svc_wdq_attach_quote', [r.quote_id, o, s.id]);
+    await attach(r.quote_id, o, s.id);
     const pay = await payment(s.id, o);
     const use = (quoteId: string | null, biz: string, ord: string, pid: string, fee: number) =>
       svc('svc_wdq_use_quote', [quoteId, biz, ord, pid, fee]);
@@ -441,13 +452,29 @@ describe('binding a quote to an order and a payment (AT-20e, AT-5)', () => {
     // Expired and voided quotes are refused too.
     const late = await quote(s.id);
     const o2 = await order(s.id);
-    await svc('svc_wdq_attach_quote', [late.quote_id, o2, s.id]);
+    await attach(late.quote_id, o2, s.id);
     await backdate(late.quote_id, 31);
     await expect(use(late.quote_id, s.id, o2, await payment(s.id, o2), late.fee_minor)).rejects.toThrow(/expired/);
     const session = randomUUID();
     const v = await quote(s.id, { session });
     await svc('svc_wdq_void_quotes', [s.id, session]);
     await expect(use(v.quote_id, s.id, o2, await payment(s.id, o2), v.fee_minor)).rejects.toThrow(/other_order|voided/);
+  });
+
+  // PR #1319 reviews: a quote attaches only to its own customer's order (B P3-1), and a quote tied to an order is no
+  // longer reported usable (B P3-2).
+  it('attach refuses another customer\'s order; a quote tied to an order is not usable any more', async () => {
+    const s = await shop();
+    const session = randomUUID();
+    const r = await quote(s.id, { session });
+    const stranger = await order(s.id, { cols: { delivery_phone: `+${phone()}` } });
+    await expect(svc('svc_wdq_attach_quote', [r.quote_id, stranger, s.id])).rejects.toThrow(/wd_attach_refused: other_customer/);
+    const nobody = await order(s.id);
+    await expect(svc('svc_wdq_attach_quote', [r.quote_id, nobody, s.id])).rejects.toThrow(/wd_attach_refused: other_customer/);
+    expect(await svc('svc_wdq_quote_state', [r.quote_id, s.id, session])).toMatchObject({ usable: true });
+    const o = await order(s.id);
+    await attach(r.quote_id, o, s.id);
+    expect(await svc('svc_wdq_quote_state', [r.quote_id, s.id, session])).toEqual({ usable: false, reason: 'has_order' });
   });
 
   it('orders without Waaiio Delivery (catalog, bot, dashboard) change their address exactly as before', async () => {
@@ -464,7 +491,7 @@ describe('the address lock after payment (AT-6, WD-F15/F16)', () => {
     const s = await shop();
     const r = await quote(s.id, { notes: 'Blue gate' });
     const o = await order(s.id);
-    await svc('svc_wdq_attach_quote', [r.quote_id, o, s.id]);
+    await attach(r.quote_id, o, s.id);
     const pay = await payment(s.id, o);
     return { s, r, o, pay };
   }
@@ -524,6 +551,85 @@ describe('the address lock after payment (AT-6, WD-F15/F16)', () => {
   });
 });
 
+// PR #1319 review A P2-3 (Owner 2026-12-08b, "customer delete clears order contacts"): /api/customers/delete first
+// calls svc_wdq_erase_customer, then clears the order contact fields with one UPDATE. This runs those two statements
+// as the route sends them (the UPDATE is the route's own, filters included) against the real triggers.
+describe('customer delete (Owner 2026-12-08b)', () => {
+  const ROUTE_UPDATE = `UPDATE public.orders SET delivery_phone = NULL, delivery_address = NULL, pickup_address = NULL,
+      dropoff_address = NULL, notes = NULL
+    WHERE business_id = $1 AND delivery_phone = ANY($2) AND status IN ('delivered', 'cancelled') RETURNING id`;
+
+  async function lockedOrder(s: { id: string }, p: string, status: string) {
+    const r = await quote(s.id, { phone: p, notes: 'Blue gate' });
+    const o = await order(s.id);
+    await attach(r.quote_id, o, s.id);
+    const pay = await payment(s.id, o);
+    await svc('svc_wdq_use_quote', [r.quote_id, s.id, o, pay, r.fee_minor]);
+    await svc('svc_wdq_lock_delivery_order', [o, pay]);
+    await q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [o, status]);
+    return { r, o };
+  }
+
+  it('the route\'s order update is refused until the drop-offs are erased; then it clears them, keeping price and area', async () => {
+    const s = await shop(), other = await shop();
+    const p = phone();
+    const done = await lockedOrder(s, p, 'delivered');
+    const cancelled = await lockedOrder(s, p, 'cancelled');
+    const elsewhere = await lockedOrder(other, p, 'delivered');
+    const session = randomUUID();
+    const open = await quote(s.id, { phone: p, session });
+    const phones = [p, `+${p}`];
+    // Without the erase the guard refuses the whole update (the 500 the reviewers found); nothing changes.
+    await expect(q(ROUTE_UPDATE, [s.id, phones])).rejects.toThrow(/can't be changed/);
+    expect(await svc('svc_wdq_erase_customer', [s.id, `+${p}`])).toEqual({ records: 2, quotes: 3 });
+    expect((await q(ROUTE_UPDATE, [s.id, phones])).map(r => r.id).sort()).toEqual([done.o, cancelled.o].sort());
+    for (const { o } of [done, cancelled]) {
+      expect(await one(`SELECT delivery_address, delivery_phone FROM public.orders WHERE id = $1`, [o])).toEqual({ delivery_address: null, delivery_phone: null });
+      expect(await one(`SELECT dropoff_formatted, dropoff_notes, dropoff_lat::float AS lat, dropoff_lng::float AS lng, dropoff_area,
+          fee_minor, status, erased_at IS NOT NULL AS erased FROM public.waaiio_delivery_orders WHERE order_id = $1`, [o]))
+        .toEqual({ dropoff_formatted: 'Deleted', dropoff_notes: null, lat: 0, lng: 0, dropoff_area: 'Surulere',
+          fee_minor: done.r.fee_minor, status: 'paid', erased: true });
+    }
+    expect(await one(`SELECT dropoff_formatted, dropoff_notes, dropoff_lat::float AS lat, voided_at IS NOT NULL AS voided,
+        used_by_payment_id IS NOT NULL AS used FROM public.delivery_quotes WHERE id = $1`, [done.r.quote_id]))
+      .toEqual({ dropoff_formatted: 'Deleted', dropoff_notes: null, lat: 0, voided: false, used: true });
+    // A quote still open in a checkout is voided as well as erased.
+    expect(await svc('svc_wdq_quote_state', [open.quote_id, s.id, session])).toEqual({ usable: false, reason: 'voided' });
+    // Another shop's records of the same customer are untouched.
+    expect((await one(`SELECT dropoff_formatted FROM public.waaiio_delivery_orders WHERE order_id = $1`, [elsewhere.o])).dropoff_formatted)
+      .toBe(elsewhere.r.formatted);
+    // Once only, and nothing else may change through it.
+    expect(await svc('svc_wdq_erase_customer', [s.id, p])).toEqual({ records: 0, quotes: 0 });
+    await expect(q(`UPDATE public.orders SET delivery_address = 'back again' WHERE id = $1`, [done.o])).rejects.toThrow(/can't be changed/);
+  });
+
+  it('records of open orders are not erased; the erase flag can\'t be used by hand; app roles can\'t call it', async () => {
+    const s = await shop();
+    const p = phone();
+    const r = await quote(s.id, { phone: p });
+    const o = await order(s.id);
+    await attach(r.quote_id, o, s.id);
+    expect(await svc('svc_wdq_erase_customer', [s.id, p])).toEqual({ records: 0, quotes: 0 });
+    expect((await one(`SELECT dropoff_formatted FROM public.waaiio_delivery_orders WHERE order_id = $1`, [o])).dropoff_formatted).toBe(r.formatted);
+    await expect(svc('svc_wdq_erase_customer', [s.id, 'not a phone'])).rejects.toThrow(/wd_erase_refused: invalid_request/);
+    // An app role that sets the flag by hand still can't write (only the definer, as the table owner, can)…
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(`SET LOCAL role = service_role`);
+      await c.query(`SELECT set_config('waaiio.wd_customer_erasure', 'on', true)`);
+      await expect(c.query(`UPDATE public.waaiio_delivery_orders SET dropoff_formatted = 'x', erased_at = now() WHERE order_id = $1`, [o]))
+        .rejects.toThrow(/permission denied/);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+    // …and erased_at with any priced field, or a second erase, is refused to everyone.
+    await expect(q(`UPDATE public.waaiio_delivery_orders SET erased_at = now(), fee_minor = 1 WHERE order_id = $1`, [o])).rejects.toThrow(/not edited/);
+    await expect(q(`UPDATE public.delivery_quotes SET erased_at = now(), dropoff_formatted = 'x' WHERE id = $1`, [r.quote_id])).rejects.toThrow(/cannot be edited/);
+    for (const role of ['anon', 'authenticated'] as const) {
+      await expect(asRole(role, `SELECT public.svc_wdq_erase_customer($1, $2)`, [s.id, p], s.owner)).rejects.toThrow(/permission denied/);
+    }
+  });
+});
+
 describe('rollback and re-run (Release Gate V2 §2)', () => {
   it('the rollback removes exactly what M604 adds; M604 re-applies; a second run changes nothing', async () => {
     const strip = (f: string) => read(f).replace(/^(BEGIN|COMMIT);$/gm, '');
@@ -539,7 +645,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     try {
       await c.query('BEGIN');
       const [live] = (await c.query(shape)).rows;
-      expect(live).toMatchObject({ fns: 23, tables: 2, triggers: 3 });
+      expect(live).toMatchObject({ fns: 26, tables: 2, triggers: 3 });
       await c.query(strip('docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql'));
       expect((await c.query(shape)).rows[0]).toEqual({ fns: 0, tables: 0, triggers: 0, m603_fns: live.m603_fns });
       await c.query(strip('supabase/migrations/604_waaiio_delivery_checkout_quotes.sql'));

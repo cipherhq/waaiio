@@ -173,6 +173,49 @@ describe('W-D1: the delivery choice', () => {
     expect((await enter('select_delivery_zone')).step).toBe('delivery_details');
   });
 
+  // PR #1319 review A P3-4: with the Waaiio Delivery row, a shop's 10th zone is not dropped; the zones page.
+  it('a shop with 10 zones keeps every zone reachable behind the Waaiio Delivery row', async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => ({ id: `z${i + 1}`, name: `Zone ${i + 1}`, price: 1000,
+      estimated_time: null, is_pickup: false, is_negotiable: false }));
+    setup({ zones: ten });
+    const first = rows((await enter('select_delivery_zone')).prompt);
+    expect(first.length).toBeLessThanOrEqual(10);
+    expect(first[0].postbackText).toBe('wd_choose');
+    expect(first.at(-1)!.postbackText).toBe('list_page_more');
+    expect(await answer('list_page_more')).toEqual({ next: 'select_delivery_zone' });
+    const second = rows((await enter('select_delivery_zone')).prompt);
+    expect(second[0].postbackText).toBe('wd_choose');
+    const shown = [...first, ...second].map(r => r.postbackText).filter(id => /^z\d+$/.test(id));
+    expect(new Set(shown)).toEqual(new Set(ten.map(z => z.id)));
+    expect(await answer('z10')).toEqual({ next: 'collect_address' });
+    expect(d()).not.toHaveProperty('_wd_picked');
+  });
+
+  // PR #1319 review A P2-2: "back" from the drop-off step re-shows the list without any clean-up; a pickup or zone
+  // tapped there must never lead to the drop-off question (Owner 2026-12-09), and an open quote is void.
+  it.each([
+    ['Pickup at shop', 'zone-pickup', 'collect_name', 'pickup'],
+    ['a shop zone', 'zone-ikeja', 'collect_address', 'delivery'],
+  ])('"back" from W-D2, then %s: no drop-off question', async (_label, input, next, type) => {
+    await enter('select_delivery_zone');
+    await answer('wd_choose');
+    await enter(WD_DROPOFF_STEP);
+    ctx.session.current_step = 'select_delivery_zone'; // the executor's "back": re-prompt only, no next()
+    expect(await answer(input)).toEqual({ next });
+    expect(d().delivery_type).toBe(type);
+    expect(d()).not.toHaveProperty('_wd_picked');
+  });
+
+  it('"back" from W-D5, then Pickup: the quote is void and no drop-off question', async () => {
+    await toQuote();
+    ctx.session.current_step = 'select_delivery_zone';
+    expect(await answer('zone-pickup')).toEqual({ next: 'collect_name' });
+    expect(calls('svc_wdq_void_quotes')).toHaveLength(1);
+    expect(d()).not.toHaveProperty('_wd_offer');
+    expect(d()).not.toHaveProperty('_wd_picked');
+    expect(d().delivery_type).toBe('pickup');
+  });
+
   it('pickup and shop zones never ask for a location and make no quote', async () => {
     await enter('select_delivery_zone');
     expect(await answer('zone-pickup')).toEqual({ next: 'collect_name' });
@@ -329,6 +372,35 @@ describe('W-D8 / W-D9: the summary, and payment held until PR-3 (AT-9)', () => {
     expect((await enter('review_order_summary')).prompt).toEqual([{ type: 'buttons', body: WD_COPY.notNow,
       buttons: [{ id: 'wd_choose_other', title: 'Continue' }] }]);
     expect(await answer('wd_choose_other')).toEqual({ next: 'select_delivery_zone' });
+  });
+
+  // PR #1319 review A/B P2-1: after W-D6 / W-D7 at the summary, a typed "yes" (or anything) never confirms an order
+  // with no delivery choice; every answer goes back to the delivery choice.
+  it.each(['yes', 'confirm', 'done', 'confirm_order', 'add more', 'hello'])(
+    'W-D7 at the summary, then "%s": back to the delivery choice, never to payment', async input => {
+      await chosen();
+      rpc.svc_wdq_quote_state = () => ({ usable: false, reason: 'voided' });
+      await enter('review_order_summary');
+      // The choice is unchanged until the answer: nothing was dropped inside the prompt.
+      expect(d()._wd_chosen).toBe(true);
+      expect(await answer(input)).toEqual({ next: 'select_delivery_zone' });
+      expect(d()).not.toHaveProperty('_wd_chosen');
+      expect(d()).not.toHaveProperty('delivery_type');
+      expect(d()).not.toHaveProperty('delivery_address');
+      expect(d()).not.toHaveProperty('_wd_dropped');
+      expect(rows((await enter('select_delivery_zone')).prompt).map(r => r.postbackText)).toEqual(['zone-ikeja', 'zone-pickup']);
+    });
+
+  it('W-D7 after a refused re-quote at the summary, then "yes": back to the delivery choice', async () => {
+    await chosen();
+    rpc.svc_wdq_quote_state = () => ({ usable: false, reason: 'expired' });
+    rpc.svc_wdq_requote = () => ({ refused: 'quote_cap' });
+    expect((await enter('review_order_summary')).prompt).toEqual([{ type: 'buttons', body: WD_COPY.notNow,
+      buttons: [{ id: 'wd_choose_other', title: 'Continue' }] }]);
+    // Shown again (e.g. after a resend), it is the same notice.
+    expect((await enter('review_order_summary')).prompt[0]).toMatchObject({ body: WD_COPY.notNow });
+    expect(await answer('yes')).toEqual({ next: 'select_delivery_zone' });
+    expect(d()).not.toHaveProperty('delivery_type');
   });
 
   it('AT-9: payment is not started while Waaiio Delivery payment support is off', async () => {

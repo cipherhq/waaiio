@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS public.delivery_quotes (
   voided_at timestamptz,
   used_by_payment_id uuid UNIQUE REFERENCES public.payments(id),
   used_at timestamptz,
+  erased_at timestamptz,
   CONSTRAINT delivery_quotes_30_minutes CHECK (expires_at = created_at + interval '30 minutes'),
   CONSTRAINT delivery_quotes_used_stamped CHECK ((used_by_payment_id IS NULL) = (used_at IS NULL)),
   CONSTRAINT delivery_quotes_used_needs_order CHECK (used_by_payment_id IS NULL OR order_id IS NOT NULL)
@@ -80,6 +81,15 @@ BEGIN
       RAISE EXCEPTION 'delivery quotes are never deleted' USING ERRCODE = '42501';
     END IF;
     RETURN OLD;
+  END IF;
+  -- Customer erasure (wdq_erase_customer): once, and only the drop-off text, notes and point change.
+  IF NEW.erased_at IS DISTINCT FROM OLD.erased_at THEN
+    IF NOT private.wdq_erasure_allowed(TG_RELID) OR OLD.erased_at IS NOT NULL OR NEW.erased_at IS NULL
+       OR (pg_catalog.to_jsonb(NEW) - ARRAY['dropoff_formatted', 'dropoff_notes', 'dropoff_lat', 'dropoff_lng', 'erased_at'] - 'voided_at') IS DISTINCT FROM (pg_catalog.to_jsonb(OLD) - ARRAY['dropoff_formatted', 'dropoff_notes', 'dropoff_lat', 'dropoff_lng', 'erased_at'] - 'voided_at')
+       OR (OLD.voided_at IS NOT NULL AND NEW.voided_at IS DISTINCT FROM OLD.voided_at) THEN
+      RAISE EXCEPTION 'a delivery quote cannot be edited' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
   END IF;
   IF (NEW.id, NEW.business_id, NEW.session_id, NEW.customer_phone, NEW.city_id, NEW.pickup_location_id, NEW.pickup_version,
       NEW.tariff_id, NEW.tariff_version, NEW.dropoff_source, NEW.dropoff_lat, NEW.dropoff_lng, NEW.dropoff_formatted,
@@ -138,6 +148,7 @@ CREATE TABLE IF NOT EXISTS public.waaiio_delivery_orders (
   status text NOT NULL DEFAULT 'awaiting_payment' CHECK (status IN ('awaiting_payment', 'paid')),
   locked_at timestamptz,
   locked_by_payment_id uuid REFERENCES public.payments(id),
+  erased_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT waaiio_delivery_orders_lock_stamped CHECK (
     (status = 'paid') = (locked_at IS NOT NULL) AND (locked_at IS NULL) = (locked_by_payment_id IS NULL))
@@ -156,6 +167,14 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
          = (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user)
 $$;
 
+-- Customer erasure (Owner 2026-12-08b): the same owner-only, transaction-local pattern, for wdq_erase_customer.
+CREATE OR REPLACE FUNCTION private.wdq_erasure_allowed(p_relid oid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT COALESCE(pg_catalog.current_setting('waaiio.wd_customer_erasure', true), '') = 'on'
+     AND (SELECT c.relowner FROM pg_catalog.pg_class c WHERE c.oid = p_relid)
+         = (SELECT r.oid FROM pg_catalog.pg_roles r WHERE r.rolname = current_user)
+$$;
+
 CREATE OR REPLACE FUNCTION private.wdq_delivery_order_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
@@ -168,6 +187,14 @@ BEGIN
   IF (NEW.order_id, NEW.business_id, NEW.quote_id, NEW.created_at) IS DISTINCT FROM
      (OLD.order_id, OLD.business_id, OLD.quote_id, OLD.created_at) THEN
     RAISE EXCEPTION 'a Waaiio Delivery record stays with its order and quote' USING ERRCODE = '42501';
+  END IF;
+  -- Customer erasure (wdq_erase_customer): once, and only the drop-off text, notes and point change.
+  IF NEW.erased_at IS DISTINCT FROM OLD.erased_at THEN
+    IF NOT private.wdq_erasure_allowed(TG_RELID) OR OLD.erased_at IS NOT NULL OR NEW.erased_at IS NULL
+       OR (pg_catalog.to_jsonb(NEW) - ARRAY['dropoff_formatted', 'dropoff_notes', 'dropoff_lat', 'dropoff_lng', 'erased_at']) IS DISTINCT FROM (pg_catalog.to_jsonb(OLD) - ARRAY['dropoff_formatted', 'dropoff_notes', 'dropoff_lat', 'dropoff_lng', 'erased_at']) THEN
+      RAISE EXCEPTION 'a Waaiio Delivery record is made from its quote and not edited' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
   END IF;
   IF OLD.locked_at IS NOT NULL THEN
     IF (NEW.locked_at, NEW.locked_by_payment_id, NEW.status) IS DISTINCT FROM (OLD.locked_at, OLD.locked_by_payment_id, OLD.status) THEN
@@ -210,12 +237,15 @@ CREATE TRIGGER waaiio_delivery_orders_guard BEFORE UPDATE OR DELETE ON public.wa
 
 -- WD-S5: orders.delivery_address of a Waaiio Delivery order always equals the record's drop-off address. Before
 -- payment only wdq_attach_quote writes it (to the quote's text); after the lock only the admin correction does.
+-- After customer erasure (wdq_erase_customer) it may only be cleared.
 CREATE OR REPLACE FUNCTION private.wdq_orders_address_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
-DECLARE v_formatted text;
+DECLARE v_formatted text; v_erased timestamptz;
 BEGIN
-  SELECT w.dropoff_formatted INTO v_formatted FROM public.waaiio_delivery_orders w WHERE w.order_id = NEW.id;
-  IF FOUND AND NEW.delivery_address IS DISTINCT FROM v_formatted THEN
+  SELECT w.dropoff_formatted, w.erased_at INTO v_formatted, v_erased FROM public.waaiio_delivery_orders w WHERE w.order_id = NEW.id;
+  -- After the customer is erased (wdq_erase_customer), the customer delete route may clear the address.
+  IF FOUND AND NEW.delivery_address IS DISTINCT FROM v_formatted
+     AND NOT (v_erased IS NOT NULL AND NEW.delivery_address IS NULL) THEN
     RAISE EXCEPTION 'the Waaiio Delivery address of this order can''t be changed' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;
@@ -419,6 +449,7 @@ BEGIN
   END IF;
   IF q.voided_at IS NOT NULL THEN RETURN jsonb_build_object('usable', false, 'reason', 'voided'); END IF;
   IF q.used_by_payment_id IS NOT NULL THEN RETURN jsonb_build_object('usable', false, 'reason', 'used'); END IF;
+  IF q.order_id IS NOT NULL THEN RETURN jsonb_build_object('usable', false, 'reason', 'has_order'); END IF;
   IF q.expires_at <= now() THEN RETURN jsonb_build_object('usable', false, 'reason', 'expired'); END IF;
   RETURN jsonb_build_object('usable', true, 'fee_minor', q.fee_minor, 'road_tenths_km', q.road_tenths_km,
     'area', q.dropoff_area, 'formatted', q.dropoff_formatted, 'expires_at', q.expires_at);
@@ -460,6 +491,10 @@ BEGIN
   IF NOT FOUND OR o.business_id IS DISTINCT FROM p_business_id THEN RAISE EXCEPTION 'wd_attach_refused: order_not_found'; END IF;
   IF EXISTS (SELECT 1 FROM public.waaiio_delivery_orders w WHERE w.order_id = p_order_id) THEN
     RAISE EXCEPTION 'wd_attach_refused: order_has_delivery';
+  END IF;
+  -- The quote was made for this order's customer.
+  IF pg_catalog.regexp_replace(COALESCE(o.delivery_phone, ''), '[^0-9]', '', 'g') IS DISTINCT FROM q.customer_phone THEN
+    RAISE EXCEPTION 'wd_attach_refused: other_customer';
   END IF;
   -- The goods value of the order (naira, the unit of orders.total_amount) must equal what the quote was made for.
   IF pg_catalog.round(o.total_amount * 100) IS DISTINCT FROM q.goods_minor THEN
@@ -564,10 +599,41 @@ BEGIN
 END;
 $$;
 
+-- Customer delete (Owner 2026-12-08b "customer delete clears order contacts"): erase this customer's drop-off
+-- text, notes and point at this shop, on the delivery records of final orders (delivered / cancelled) and on quotes
+-- not tied to an open order; a quote still open is voided. Price, area and lock fields stay. Called by
+-- /api/customers/delete before it clears the order fields; orders.delivery_address may then be set to NULL.
+CREATE OR REPLACE FUNCTION private.wdq_erase_customer(p_business_id uuid, p_phone text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_phone text := pg_catalog.regexp_replace(COALESCE(p_phone, ''), '[^0-9]', '', 'g'); v_records integer; v_quotes integer;
+BEGIN
+  IF p_business_id IS NULL OR v_phone !~ '^[1-9][0-9]{6,14}$' THEN RAISE EXCEPTION 'wd_erase_refused: invalid_request'; END IF;
+  PERFORM pg_catalog.set_config('waaiio.wd_customer_erasure', 'on', true);
+  UPDATE public.waaiio_delivery_orders w
+     SET dropoff_formatted = 'Deleted', dropoff_notes = NULL, dropoff_lat = 0, dropoff_lng = 0, erased_at = now()
+    FROM public.orders o
+   WHERE o.id = w.order_id AND w.business_id = p_business_id AND w.erased_at IS NULL
+     AND o.status IN ('delivered', 'cancelled')
+     AND pg_catalog.regexp_replace(COALESCE(o.delivery_phone, ''), '[^0-9]', '', 'g') = v_phone;
+  GET DIAGNOSTICS v_records = ROW_COUNT;
+  UPDATE public.delivery_quotes q
+     SET dropoff_formatted = 'Deleted', dropoff_notes = NULL, dropoff_lat = 0, dropoff_lng = 0, erased_at = now(),
+         voided_at = CASE WHEN q.voided_at IS NULL AND q.used_by_payment_id IS NULL AND q.order_id IS NULL THEN now()
+                          ELSE q.voided_at END
+   WHERE q.business_id = p_business_id AND q.customer_phone = v_phone AND q.erased_at IS NULL
+     AND (q.order_id IS NULL OR EXISTS (SELECT 1 FROM public.orders o WHERE o.id = q.order_id
+                                          AND o.status IN ('delivered', 'cancelled')));
+  GET DIAGNOSTICS v_quotes = ROW_COUNT;
+  PERFORM pg_catalog.set_config('waaiio.wd_customer_erasure', '', true);
+  RETURN jsonb_build_object('records', v_records, 'quotes', v_quotes);
+END;
+$$;
+
 -- ════════════════════════════════════════════════════════════════════════════
 -- ACL for functions, and the svc_ wrappers (service_role only)
 -- ════════════════════════════════════════════════════════════════════════════
-REVOKE ALL ON FUNCTION private.wdq_quote_guard(), private.wdq_correction_allowed(oid), private.wdq_delivery_order_guard(),
+REVOKE ALL ON FUNCTION private.wdq_quote_guard(), private.wdq_correction_allowed(oid), private.wdq_erasure_allowed(oid),
+  private.wdq_delivery_order_guard(),
   private.wdq_orders_address_guard(), private.wdq_checkout_blockers(uuid, text, bigint, uuid, timestamptz)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.wdq_checkout_check(uuid, text, bigint, uuid, timestamptz),
@@ -575,14 +641,14 @@ REVOKE ALL ON FUNCTION private.wdq_checkout_check(uuid, text, bigint, uuid, time
   private.wdq_void_quotes(uuid, uuid), private.wdq_quote_state(uuid, uuid, uuid), private.wdq_requote(uuid, uuid, uuid, bigint),
   private.wdq_attach_quote(uuid, uuid, uuid),
   private.wdq_use_quote(uuid, uuid, uuid, uuid, bigint), private.wdq_lock_delivery_order(uuid, uuid),
-  private.wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text)
+  private.wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text), private.wdq_erase_customer(uuid, text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.wdq_checkout_check(uuid, text, bigint, uuid, timestamptz),
   private.wdq_create_quote(uuid, uuid, text, text, numeric, numeric, text, text, text, integer, bigint),
   private.wdq_void_quotes(uuid, uuid), private.wdq_quote_state(uuid, uuid, uuid), private.wdq_requote(uuid, uuid, uuid, bigint),
   private.wdq_attach_quote(uuid, uuid, uuid),
   private.wdq_use_quote(uuid, uuid, uuid, uuid, bigint), private.wdq_lock_delivery_order(uuid, uuid),
-  private.wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text)
+  private.wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text), private.wdq_erase_customer(uuid, text)
   TO service_role;
 
 CREATE OR REPLACE FUNCTION public.svc_wdq_checkout_check(p_business_id uuid, p_phone text, p_goods_minor bigint,
@@ -616,20 +682,23 @@ CREATE OR REPLACE FUNCTION public.svc_wdq_admin_correct_dropoff(p_admin_id uuid,
   p_notes text, p_lat numeric, p_lng numeric, p_reason text)
  RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
 AS $function$ SELECT private.wdq_admin_correct_dropoff(p_admin_id, p_order_id, p_formatted, p_notes, p_lat, p_lng, p_reason) $function$;
+CREATE OR REPLACE FUNCTION public.svc_wdq_erase_customer(p_business_id uuid, p_phone text)
+ RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path TO 'public', 'pg_temp'
+AS $function$ SELECT private.wdq_erase_customer(p_business_id, p_phone) $function$;
 
 REVOKE ALL ON FUNCTION public.svc_wdq_checkout_check(uuid, text, bigint, uuid, timestamptz),
   public.svc_wdq_create_quote(uuid, uuid, text, text, numeric, numeric, text, text, text, integer, bigint),
   public.svc_wdq_void_quotes(uuid, uuid), public.svc_wdq_quote_state(uuid, uuid, uuid), public.svc_wdq_requote(uuid, uuid, uuid, bigint),
   public.svc_wdq_attach_quote(uuid, uuid, uuid),
   public.svc_wdq_use_quote(uuid, uuid, uuid, uuid, bigint), public.svc_wdq_lock_delivery_order(uuid, uuid),
-  public.svc_wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text)
+  public.svc_wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text), public.svc_wdq_erase_customer(uuid, text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.svc_wdq_checkout_check(uuid, text, bigint, uuid, timestamptz),
   public.svc_wdq_create_quote(uuid, uuid, text, text, numeric, numeric, text, text, text, integer, bigint),
   public.svc_wdq_void_quotes(uuid, uuid), public.svc_wdq_quote_state(uuid, uuid, uuid), public.svc_wdq_requote(uuid, uuid, uuid, bigint),
   public.svc_wdq_attach_quote(uuid, uuid, uuid),
   public.svc_wdq_use_quote(uuid, uuid, uuid, uuid, bigint), public.svc_wdq_lock_delivery_order(uuid, uuid),
-  public.svc_wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text)
+  public.svc_wdq_admin_correct_dropoff(uuid, uuid, text, text, numeric, numeric, text), public.svc_wdq_erase_customer(uuid, text)
   TO service_role;
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -641,7 +710,7 @@ BEGIN
   FOR r IN SELECT p.oid::regprocedure AS sig, p.prosecdef, p.proconfig FROM pg_proc p
             WHERE p.pronamespace = 'private'::regnamespace
               AND p.proname IN ('wdq_checkout_check', 'wdq_create_quote', 'wdq_void_quotes', 'wdq_quote_state', 'wdq_requote', 'wdq_attach_quote',
-                                'wdq_use_quote', 'wdq_lock_delivery_order', 'wdq_admin_correct_dropoff') LOOP
+                                'wdq_use_quote', 'wdq_lock_delivery_order', 'wdq_admin_correct_dropoff', 'wdq_erase_customer') LOOP
     IF NOT r.prosecdef OR r.proconfig IS DISTINCT FROM ARRAY['search_path=""'] THEN
       RAISE EXCEPTION 'M604: % must be SECURITY DEFINER with search_path ''''', r.sig;
     END IF;
@@ -652,7 +721,7 @@ BEGIN
   END LOOP;
   FOR r IN SELECT p.oid::regprocedure AS sig, p.prosecdef FROM pg_proc p
             WHERE p.pronamespace = 'private'::regnamespace
-              AND p.proname IN ('wdq_quote_guard', 'wdq_correction_allowed', 'wdq_delivery_order_guard',
+              AND p.proname IN ('wdq_quote_guard', 'wdq_correction_allowed', 'wdq_erasure_allowed', 'wdq_delivery_order_guard',
                                 'wdq_orders_address_guard', 'wdq_checkout_blockers') LOOP
     IF r.prosecdef OR has_function_privilege('anon', r.sig, 'EXECUTE') OR has_function_privilege('authenticated', r.sig, 'EXECUTE')
        OR has_function_privilege('service_role', r.sig, 'EXECUTE') THEN
