@@ -366,6 +366,7 @@ describe('other dashboard lines (source)', () => {
     const s = src('app/dashboard/chat/page.tsx');
     expect(s.match(/await noteRefusal\(res, |await noteRefusal\(sendRes, /g)).toHaveLength(3);
     expect(s.match(/noteRefusal\(null, /g)).toHaveLength(3);
-    expect(s.match(/role="alert"[^>]*>\{sendError\.text\}/g)).toHaveLength(2);
+    // M602: the reason is rendered through SendFailureText (the "Top up to keep replying" link; reply-usage-card.test.tsx).
+    expect(s.match(/role="alert"[^>]*><SendFailureText text=\{sendError\.text\} \/>/g)).toHaveLength(2);
   });
 });
