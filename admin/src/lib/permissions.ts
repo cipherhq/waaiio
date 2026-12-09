@@ -76,6 +76,8 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'ai-marketplace': ['admin'],
   // Waaiio Delivery (M603): dispatch desk + tariffs; each section and the server narrow it further
   'waaiio-delivery': ['admin', 'operations', 'finance'],
+  // Waaiio Delivery riders (M605): sign-ups and rider status (desk), bank changes and earnings (finance); the server narrows each action
+  'waaiio-delivery-riders': ['admin', 'operations', 'finance'],
   // Every admin manages their own passkeys
   'passkeys': ['admin', 'support', 'finance', 'operations'],
 };

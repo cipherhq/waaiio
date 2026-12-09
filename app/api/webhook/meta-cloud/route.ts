@@ -25,6 +25,7 @@ import { getPaymentGateway, getPaymentGatewayByName } from '@/lib/payments/facto
 import { getCurrencyForCountry } from '@/lib/channels/catalog';
 import { handleCatalogOrder } from '@/lib/channels/catalog-order-handler';
 import { handleCustomFlowFile, inboundMedia } from '@/lib/bot/custom-flow/file-intake';
+import { handlePoolRiderMessage } from '@/lib/waaiio-delivery/riders/whatsapp';
 import { LOCATION_PIN_TEXT, UNSUPPORTED_MEDIA_TEXT, validLocationPin } from '@/lib/bot/handlers/directory-search';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ResolvedChannel } from '@/lib/channels/channel-resolver';
@@ -720,6 +721,28 @@ export async function POST(request: NextRequest) {
               if (msg.type === 'location' && !preResolvedBusinessId && !text) {
                 locationPin = validLocationPin((msg as Record<string, unknown>).location);
                 if (locationPin) text = LOCATION_PIN_TEXT;
+              }
+
+              // Waaiio Delivery pool riders (M605, PR-4): RIDER JOIN sign-up, its answers and photos (private bucket,
+              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached setting
+              // read, nothing else — while the platform switch waaiio_delivery_enabled is off (it ships off).
+              if (!preResolvedBusinessId && source && msg.type !== 'audio' && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000) {
+                const cloud = resolved.cloud;
+                let riderHandled = false;
+                try {
+                  riderHandled = await handlePoolRiderMessage({
+                    supabase, sender: guardedSender, from: source, text,
+                    media: inboundMedia(msg as Parameters<typeof inboundMedia>[0]),
+                    download: cloud ? (mediaId, maxBytes) => cloud.downloadMediaWithin(mediaId, maxBytes) : null,
+                  });
+                } catch (err) {
+                  msgLog.error('[META-WEBHOOK] Pool rider message failed:', err);
+                  reportFailure(err, { area: 'whatsapp_webhook', op: 'waaiio_delivery.pool_rider', requestId });
+                }
+                if (riderHandled) {
+                  await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
+                  continue;
+                }
               }
 
               // Handle audio messages: download from Meta, upload to Supabase Storage

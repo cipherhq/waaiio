@@ -19,7 +19,7 @@ const VALID_ACTIONS: StepUpAction[] = [
   'refund_debt_approve', 'payout_release_withheld', 'debt_writeoff_prepare', 'debt_writeoff_approve',
   'refund_request_decide',
   'reply_topup', 'reply_rate_set', 'reply_rate_remove',
-  'delivery_tariff_create', 'delivery_setting_change',
+  'delivery_tariff_create', 'delivery_setting_change', 'delivery_rider_bank_approve', 'delivery_rider_adjust', 'delivery_rider_approve',
 ];
 
 export async function OPTIONS(request: NextRequest) {

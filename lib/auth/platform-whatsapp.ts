@@ -55,6 +55,27 @@ export async function sendPlatformTemplate(
   return result.ok;
 }
 
+/**
+ * A plain text message from the platform number (Waaiio Delivery rider notices, M605). Meta delivers it only inside
+ * the 24-hour window after the person's last message; outside it Meta refuses and this returns false. Never throws.
+ */
+export async function sendPlatformText(phone: string, text: string, flowType: string): Promise<boolean> {
+  try {
+    const platform = await platformCloud();
+    if (!platform) return false;
+    const to = phone.replace(/\D/g, '');
+    const result = await withDirectRouteAttempt(platform.supabase, {
+      businessId: null, attemptScope: 'platform', recipientPhone: to, flowType,
+    }, async () => {
+      const sent = await platform.cloud.sendText({ to, text });
+      return new Response(JSON.stringify({ messages: [{ id: sent.messageId }] }), { status: 200 });
+    });
+    return result.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** W15: a code with WhatsApp's authentication template (Meta's fixed wording), as the sign-in code. */
 export const AUTH_CODE_TEMPLATE = 'waaiio_login_otp';
 
