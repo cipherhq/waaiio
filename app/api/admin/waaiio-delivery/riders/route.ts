@@ -90,8 +90,10 @@ export async function GET(request: NextRequest) {
     const failed = [app, docs, accounts, dups].find(r => r.error);
     if (failed) return fail(reply, 'application', failed.error);
     if (!app.data) return reply({ error: 'Not found' }, 404);
-    const { data: rider } = await service.from('riders').select('phone').eq('id', (app.data as { rider_id: string }).rider_id).maybeSingle();
-    return reply({ application: { ...app.data, phone: rider?.phone ?? null }, documents: docs.data, accounts: accounts.data, duplicates: dups.data });
+    // The column list is a joined string, so supabase-js cannot type the row: read it as a plain record.
+    const application = app.data as unknown as Record<string, unknown> & { rider_id: string };
+    const { data: rider } = await service.from('riders').select('phone').eq('id', application.rider_id).maybeSingle();
+    return reply({ application: { ...application, phone: rider?.phone ?? null }, documents: docs.data, accounts: accounts.data, duplicates: dups.data });
   }
 
   const [apps, members, changes, terms, cities] = await Promise.all([
@@ -110,7 +112,7 @@ export async function GET(request: NextRequest) {
   const memberRows = (members.data || []) as Member[];
   const riderIds = [...new Set([...memberRows.map(m => m.rider_id),
     ...((apps.data || []) as Array<{ rider_id: string }>).map(a => a.rider_id),
-    ...((changes.data || []) as Array<{ rider_id: string }>).map(c => c.rider_id)])];
+    ...((changes.data || []) as unknown as Array<{ rider_id: string }>).map(c => c.rider_id)])];
   const approvedIds = memberRows.map(m => m.approved_application_id).filter((x): x is string => !!x);
   const weekAgo = new Date(Date.now() - 7 * 86400e3).toISOString();
   const [phones, names, current, earnings] = await Promise.all([

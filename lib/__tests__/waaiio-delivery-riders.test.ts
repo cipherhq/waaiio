@@ -124,7 +124,7 @@ function fakeDb(rpcImpl: (fn: string, args: any) => any) {
       from: (bucket: string) => ({
         upload: async (path: string, buf: Buffer, o: { contentType: string }) => { uploads.push({ bucket, path, type: o.contentType }); files.set(path, buf); return { error: null }; },
         remove: async (paths: string[]) => { removed.push(...paths); return { error: null }; },
-        download: async (path: string) => (files.has(path) ? { data: new Blob([files.get(path)!]), error: null } : { data: null, error: { message: 'no' } }),
+        download: async (path: string) => (files.has(path) ? { data: new Blob([new Uint8Array(files.get(path)!)]), error: null } : { data: null, error: { message: 'no' } }),
       }),
     },
     from: (table: string) => {
