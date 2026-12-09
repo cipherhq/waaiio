@@ -29,7 +29,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_at timestamp with time zone",
-    "body_sha256": "287092e4dc006061c852ecac1dd091a12801b122d110d82bbe9eeff0631b3fcb",
+    "body_sha256": "91720aefbcbe9d96e565d7e0d7ece5439aa4dc631a139d7787a5910153924135",
     "config": [
      "search_path=\"\""
     ],
@@ -43,7 +43,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "36b27cd62df927d0329ef22beed1629065600bbed7f8a7d83793d0a1ecd74bc3",
+   "after_sha256": "87afce557d94a7faad26e8d9d2cbebd8f50299dfcd9aff23b193a059e6c18c00",
    "identity": "function:private.business_reply_status(p_business_id uuid, p_at timestamp with time zone)",
    "operation": "add"
   },
@@ -198,7 +198,7 @@
      }
     ],
     "arguments": "p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone",
-    "body_sha256": "aba7db4ba2346b518c6ea9052628e4f91c1ece3ca636e53fc4bc09208a7c4f83",
+    "body_sha256": "c5516b2231ef1f30bc8de2e8ce80fb0584f8b5c5d96d82ed36933b7080f9c8fa",
     "config": [
      "search_path=\"\""
     ],
@@ -212,7 +212,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "064e10fd65c1869ff3298e0c52e43870fc62f76ca55b73c1f00bee4db93261b7",
+   "after_sha256": "64d185e3b2c7478013181061d99cdcd6ff2ad8da577c2b66b611b7f078612e3c",
    "identity": "function:private.reply_fair_use_authorize(p_attempt_id uuid, p_config_id uuid, p_snapshot jsonb, p_decision_time timestamp with time zone)",
    "operation": "modify"
   },
@@ -614,7 +614,7 @@
   }
  ],
  "migration": "602_fair_use_warnings.sql",
- "migration_sha256": "143612479775801a9658d30e638386238b4d8d0f21ca0962febddd33871bbe84",
+ "migration_sha256": "fc1784dea1ee86e9f5e545794eabd54580988b1b0bcdfd30265ac199e2782ab6",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
