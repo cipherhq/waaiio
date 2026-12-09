@@ -4,8 +4,9 @@
  * server key never being public (AT-1d). The provider is exercised with a mocked fetch; nothing calls Google.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { LAGOS_TARIFF_V1, metresToTenthsKm, priceDelivery, tariffProblem, formatNaira, type Tariff } from '@/lib/waaiio-delivery/tariff';
 import { createGoogleMapsProvider, MAPS_TIMEOUT_MS } from '@/lib/maps/google';
 import { getMapsProvider, type MapsProvider } from '@/lib/maps/provider';
@@ -245,10 +246,12 @@ describe('step-up parameter builders match the SQL canonical text', () => {
 });
 
 describe('AT-1d: the maps server key is never public', () => {
+  // Walks the WHOLE repository (every folder, dot-folders included) except build output, dependencies, git data
+  // and local-only folders. Other test files create and delete temp folders while this runs, so an entry that
+  // disappears between listing and reading is ignored.
   const SKIP = ['node_modules', '.next', '.git', 'dist', 'coverage', '.claude', 'artifacts', 'graphify-out'];
   const wanted = (name: string) => /\.(ts|tsx|js|mjs|cjs|json|yml|yaml|md|example)$/.test(name) || name.startsWith('.env');
-  // Other test files create and delete temp folders (dot-folders under scripts/) while this runs:
-  // skip dot-folders and ignore an entry that disappears between listing and reading.
+  const PUBLIC_SERVER_KEY = /(NEXT_PUBLIC|VITE)_\w*GOOGLE_MAPS_SERVER_KEY/;
   function files(dir: string, out: string[] = []): string[] {
     let names: string[];
     try { names = readdirSync(dir); } catch { return out; }
@@ -257,31 +260,51 @@ describe('AT-1d: the maps server key is never public', () => {
       const p = join(dir, name);
       let st;
       try { st = statSync(p); } catch { continue; }
-      if (st.isDirectory()) { if (!name.startsWith('.') || name === '.github') files(p, out); }
+      if (st.isDirectory()) files(p, out);
       else if (wanted(name)) out.push(p);
     }
     return out;
   }
   const read = (p: string) => { try { return readFileSync(p, 'utf8'); } catch { return ''; } };
+  function scan(root: string, self?: string) {
+    const all = files(root);
+    return { all, offenders: all.filter(p => p !== self && PUBLIC_SERVER_KEY.test(read(p))).map(p => relative(root, p)) };
+  }
 
-  it('no file names NEXT_PUBLIC_…GOOGLE_MAPS_SERVER_KEY, and the maps code reads no NEXT_PUBLIC_ value', () => {
+  it('no file in the repository names NEXT_PUBLIC_/VITE_…GOOGLE_MAPS_SERVER_KEY, and the maps code reads no NEXT_PUBLIC_ value', () => {
     const root = process.cwd();
-    const rootFiles = readdirSync(root).filter(n => wanted(n) && statSync(join(root, n)).isFile()).map(n => join(root, n));
-    const offenders = ['app', 'lib', 'components', 'admin/src', 'supabase', 'scripts', 'docs', '.github']
-      .flatMap(d => files(join(root, d)))
-      .concat(rootFiles)
-      .filter(p => !p.endsWith('waaiio-delivery-maps.test.ts'))
-      .filter(p => /NEXT_PUBLIC_\w*GOOGLE_MAPS_SERVER_KEY|VITE_\w*GOOGLE_MAPS_SERVER_KEY/.test(read(p)));
+    const { all, offenders } = scan(root, join(root, 'lib/__tests__/waaiio-delivery-maps.test.ts'));
     expect(offenders).toEqual([]);
+    // The walk really covered the repository, including folders an allow-list would miss.
+    expect(all.length).toBeGreaterThan(3000);
+    const rel = new Set(all.map(p => relative(root, p)));
+    for (const f of ['admin/.env.example', '.env.example', 'package.json', '.github/workflows/ci.yml']) expect(rel.has(f), f).toBe(true);
+    for (const d of ['admin/', 'hooks/', 'shared/', 'supabase/', 'e2e/']) expect([...rel].some(f => f.startsWith(d)), d).toBe(true);
     for (const f of ['lib/maps/provider.ts', 'lib/maps/google.ts', 'lib/maps/geocode-cache.ts', 'lib/waaiio-delivery/quote.ts']) {
       const src = readFileSync(join(root, f), 'utf8');
       expect(src).not.toMatch(/env(\.|\[')NEXT_PUBLIC_/);
     }
     expect(readFileSync(join(root, 'lib/maps/provider.ts'), 'utf8')).toMatch(/env\.GOOGLE_MAPS_SERVER_KEY/);
     // The check targets only the server key: the existing browser key name is allowed and the server code never reads it.
-    expect(/NEXT_PUBLIC_\w*GOOGLE_MAPS_SERVER_KEY/.test('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY')).toBe(false);
+    expect(PUBLIC_SERVER_KEY.test('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY')).toBe(false);
     for (const f of ['lib/maps/provider.ts', 'lib/maps/google.ts']) expect(readFileSync(join(root, f), 'utf8')).not.toMatch(/GOOGLE_MAPS_API_KEY|GOOGLE_PLACES_API_KEY/);
-  }, 60_000); // walks the whole repository
+  }, 60_000);
+
+  it('a public server key planted in any folder (not only an allow-list) is caught', () => {
+    const root = mkdtempSync(join(tmpdir(), 'at1d-'));
+    try {
+      mkdirSync(join(root, 'admin'), { recursive: true });
+      mkdirSync(join(root, 'hooks', 'deep', '.hidden'), { recursive: true });
+      mkdirSync(join(root, 'node_modules', 'pkg'), { recursive: true });
+      writeFileSync(join(root, 'admin', '.env.example'), 'VITE_GOOGLE_MAPS_SERVER_KEY=\n');
+      writeFileSync(join(root, 'hooks', 'deep', '.hidden', 'useMap.ts'), 'export const k = process.env.NEXT_PUBLIC_GOOGLE_MAPS_SERVER_KEY;\n');
+      writeFileSync(join(root, 'hooks', 'ok.ts'), 'export const k = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;\n');
+      writeFileSync(join(root, 'node_modules', 'pkg', 'index.js'), 'NEXT_PUBLIC_GOOGLE_MAPS_SERVER_KEY');
+      expect(scan(root).offenders.sort()).toEqual(['admin/.env.example', join('hooks', 'deep', '.hidden', 'useMap.ts')].sort());
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('M603 step-up actions', () => {

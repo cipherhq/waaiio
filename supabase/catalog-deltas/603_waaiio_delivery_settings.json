@@ -29,14 +29,21 @@
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "uuid"
    },
-   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
    "identity": "column:public.business_pickup_locations.business_id",
    "operation": "add"
   },
@@ -81,27 +88,41 @@
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "text"
    },
-   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
    "identity": "column:public.business_pickup_locations.country_code",
    "operation": "add"
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": "now()",
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "timestamp with time zone"
    },
-   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "after_sha256": "2345ce303b689acc1c28739a7cd91ae21adb5e86763657909ad0b5e37edc975d",
    "identity": "column:public.business_pickup_locations.created_at",
    "operation": "add"
   },
@@ -133,14 +154,21 @@
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "text"
    },
-   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
    "identity": "column:public.business_pickup_locations.formatted_address",
    "operation": "add"
   },
@@ -159,53 +187,81 @@
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": "gen_random_uuid()",
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "uuid"
    },
-   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "after_sha256": "a339e7ae31fc4c21800b5bb6d2d9ab4ecbfbafc70b1b51c78b3d14b4b8ccb1e4",
    "identity": "column:public.business_pickup_locations.id",
    "operation": "add"
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "numeric(10,7)"
    },
-   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "after_sha256": "fb344cbc0d74231be4ea0143572cba7e71c63de5c56f32ae6a8141308c66292f",
    "identity": "column:public.business_pickup_locations.lat",
    "operation": "add"
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "numeric(10,7)"
    },
-   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "after_sha256": "fb344cbc0d74231be4ea0143572cba7e71c63de5c56f32ae6a8141308c66292f",
    "identity": "column:public.business_pickup_locations.lng",
    "operation": "add"
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": false,
     "type": "text"
    },
-   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "after_sha256": "b9dbaba164733e5c587ae3a2623838b78fd2ec4ed3259642f713a8e650cb4b68",
    "identity": "column:public.business_pickup_locations.notes",
    "operation": "add"
   },
@@ -224,27 +280,41 @@
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "text"
    },
-   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
    "identity": "column:public.business_pickup_locations.pickup_phone",
    "operation": "add"
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "text"
    },
-   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
    "identity": "column:public.business_pickup_locations.place_id",
    "operation": "add"
   },
@@ -289,27 +359,41 @@
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": "'pending'::text",
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "text"
    },
-   "after_sha256": "d34430a5b5f954d8cee5240ef573d872c3f5df0efcaa9d1b51e9543b2fdf0f55",
+   "after_sha256": "cbd392d94cb5ede263f6ddb9edf9ca4f24f9dc681e95b27eaf7fa540a5e488f3",
    "identity": "column:public.business_pickup_locations.status",
    "operation": "add"
   },
   {
    "after": {
-    "acl": [],
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
     "default": null,
     "generated": "",
     "identity": "",
     "notnull": true,
     "type": "integer"
    },
-   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "after_sha256": "a6c8d5d73a7c6283af5fcb79f2b6986ca10b0b725871d938bfca78d71b861cf8",
    "identity": "column:public.business_pickup_locations.version",
    "operation": "add"
   },
@@ -3432,12 +3516,6 @@
     "acl": [
      {
       "grantable": false,
-      "grantee": "authenticated",
-      "grantor": "postgres",
-      "privilege": "SELECT"
-     },
-     {
-      "grantable": false,
       "grantee": "postgres",
       "grantor": "postgres",
       "privilege": "DELETE"
@@ -3497,7 +3575,7 @@
     "rls": true,
     "view": null
    },
-   "after_sha256": "890b604e5ab80ec64b13a4dfa0655515f80bd8d890de1308ea4630371c5c9ec6",
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
    "identity": "table:public.business_pickup_locations",
    "operation": "add"
   },
@@ -4089,7 +4167,7 @@
   }
  ],
  "migration": "603_waaiio_delivery_settings.sql",
- "migration_sha256": "eace446f1451430f9347b08a0dfd942823a529ac42fa54a23eaa0f3e14ba1508",
+ "migration_sha256": "09473d0aff854afc87e13f868f3872a4a6324f94554d99ee1ddbe2a8471d38ba",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

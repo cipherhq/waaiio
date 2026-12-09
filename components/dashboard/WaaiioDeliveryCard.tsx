@@ -35,8 +35,12 @@ const WORDS: Record<string, string> = {
   no_terms: 'Waaiio Delivery is not available in your area yet.',
   terms_not_accepted: 'Accept the Waaiio Delivery shop terms first.',
   pickup_required: 'Set your pickup location first.',
+  invalid_location: 'Something went wrong. Please try again.',
+  not_owner: 'Something went wrong. Please try again.',
+  not_available: 'Waaiio Delivery is not available in your area yet.',
 };
-const say = (code: string | undefined, fallback: string) => (code && WORDS[code]) || fallback;
+/** A known code gets its plain words; a raw code never reaches the shop (unknown codes get the fallback). */
+const say = (code: string | undefined, fallback: string) => (code ? WORDS[code] ?? fallback : fallback);
 
 function metresBetween(aLat: number, aLng: number, bLat: number, bLng: number): number {
   const r = 6371008.8, rad = Math.PI / 180;
@@ -80,7 +84,7 @@ export function WaaiioDeliveryCard({ businessId, countryCode }: { businessId: st
     setError(''); setBusy(true);
     try {
       const r = await post({ action: 'lookup', address: typed });
-      if (!r.ok) { setError(say(r.body.code, r.body.error || 'Something went wrong.')); return; }
+      if (!r.ok) { setError(r.body.code ? say(r.body.code, 'Something went wrong. Please try again.') : (r.body.error || 'Something went wrong.')); return; }
       setCandidate(r.body.candidate as Candidate);
       setPin(null); setFarBy(null);
     } finally { setBusy(false); }
@@ -94,7 +98,7 @@ export function WaaiioDeliveryCard({ businessId, countryCode }: { businessId: st
         notes, phone, requestReview });
       if (!r.ok) {
         if (r.body.code === 'pin_too_far') setFarBy(Number(r.body.distanceM));
-        setError(say(r.body.code, r.body.error || 'Your pickup location was not saved. Please try again.'));
+        setError(r.body.code ? say(r.body.code, 'Something went wrong. Please try again.') : (r.body.error || 'Your pickup location was not saved. Please try again.'));
         return;
       }
       setCandidate(null); setPin(null); setFarBy(null);
@@ -116,7 +120,7 @@ export function WaaiioDeliveryCard({ businessId, countryCode }: { businessId: st
     setError(''); setBusy(true);
     try {
       const r = await post({ action: 'set_enabled', enabled, termsVersion: enabled ? state?.terms?.version ?? null : null });
-      if (!r.ok) { setError(say(r.body.code, r.body.error || 'Your change was not saved. Please try again.')); return; }
+      if (!r.ok) { setError(r.body.code ? say(r.body.code, 'Something went wrong. Please try again.') : (r.body.error || 'Your change was not saved. Please try again.')); return; }
       await load();
     } finally { setBusy(false); }
   }

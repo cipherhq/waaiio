@@ -9,6 +9,8 @@
 --
 -- The enum value capability_type 'delivery' stays (PostgreSQL cannot drop an enum value); the app no longer uses it.
 -- Drops only what M599 added. business_staff rows that are riders are deleted (they exist only for dispatch).
+-- Do NOT run this while M603 (Waaiio Delivery settings) is present: M603's functions call private.dispatch_plan_ok,
+-- which this file drops. Roll back M603 first (docs/ops/603-waaiio-delivery-settings-rollback.sql).
 BEGIN;
 
 DROP TRIGGER IF EXISTS orders_dispatch_watch ON public.orders;

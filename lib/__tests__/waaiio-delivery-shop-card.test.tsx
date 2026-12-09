@@ -88,6 +88,19 @@ describe('Waaiio Delivery card', () => {
     expect(((await screen.findByRole('switch', { name: 'Use Waaiio Delivery' })) as HTMLInputElement).disabled).toBe(true);
   });
 
+  it('a raw refusal code never reaches the shop: invalid_location, not_owner and unknown codes read "Something went wrong. Please try again."', async () => {
+    for (const code of ['invalid_location', 'not_owner', 'some_new_code']) {
+      render(<WaaiioDeliveryCard businessId="b1" />);
+      fireEvent.click(await screen.findByText('pick address'));
+      m.post = { status: 409, body: { error: code, code } };
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, this is right' }));
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe('Something went wrong. Please try again.');
+      expect(alert.textContent).not.toContain(code);
+      cleanup();
+    }
+  });
+
   it('confirming a pickup sends the place id and pin only; a far pin can be sent for a check', async () => {
     render(<WaaiioDeliveryCard businessId="b1" />);
     fireEvent.click(await screen.findByText('pick address'));

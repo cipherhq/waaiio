@@ -4,11 +4,14 @@
 --
 -- What it does, in one transaction:
 --   1. Drops every function M603 created (public.svc_wd_* wrappers, private.wd_* helpers and decision functions).
---   2. Drops the nine M603 tables (their triggers, policies and indexes go with them). Data in them is lost:
+--   2. Drops the nine M603 tables (their triggers, policies, indexes and grants, including the column-level
+--      SELECT grant to authenticated on business_pickup_locations, go with them). Data in them is lost:
 --      pickup locations, tariff versions, settings and their history, shop terms and acceptances, on-call days,
 --      geocode cache. Audit rows M603 wrote to admin_audit_logs stay.
 --   3. Puts the step-up action CHECK back to the M598 list (fails if a delivery_* step-up row exists: delete those
 --      first; they are short-lived grants).
+-- Order: roll back M603 before any earlier migration that restates the step-up CHECK (M598) or that M603 builds on
+-- (M599's private.dispatch_plan_ok).
 -- Proof: on a replay without M603, applying M603 and then this file leaves every function (definition, ACL,
 -- owner), column, constraint and trigger in public and private equal to before. The CI step "Waaiio Delivery
 -- PR-1 database (M603)" checks it on PostgreSQL 17, and that M603 re-applies to the same catalog.

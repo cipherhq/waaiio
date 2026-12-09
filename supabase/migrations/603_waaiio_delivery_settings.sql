@@ -21,7 +21,8 @@
 --
 -- DB-002: every function is SECURITY DEFINER with search_path '' (helpers are INVOKER with no app-role EXECUTE);
 -- svc_ wrappers are SECURITY INVOKER, EXECUTE for service_role only. DB-003: RLS on every new table; anon has nothing;
--- authenticated may only SELECT its own pickup locations and shop setting; service_role may only SELECT tables.
+-- authenticated may only SELECT its own shop setting and the card's columns of its own pickup locations;
+-- service_role may only SELECT tables.
 -- DB-001/DB-006: no extension call. Money, payments, fees, payouts, refunds, orders and bot flows are not touched.
 -- ROLLBACK: docs/ops/603-waaiio-delivery-settings-rollback.sql, as a reviewed migration. Revert the app first.
 BEGIN;
@@ -410,7 +411,11 @@ GRANT SELECT ON public.delivery_cities, public.delivery_tariffs, public.business
   public.delivery_operational_settings, public.delivery_operational_setting_changes, public.delivery_shop_terms,
   public.waaiio_delivery_shop_settings, public.delivery_on_call_admins, public.maps_geocode_cache
   TO service_role;
-GRANT SELECT ON public.business_pickup_locations, public.waaiio_delivery_shop_settings TO authenticated;
+GRANT SELECT ON public.waaiio_delivery_shop_settings TO authenticated;
+-- The shop reads only what its card shows; admin ids, decision reasons, the override reason and the server
+-- geocode evidence stay server-side (column grant; the owner policy below still limits rows to its own shops).
+GRANT SELECT (id, business_id, version, place_id, formatted_address, lat, lng, notes, pickup_phone, country_code, status, created_at)
+  ON public.business_pickup_locations TO authenticated;
 
 DROP POLICY IF EXISTS business_pickup_locations_owner_read ON public.business_pickup_locations;
 CREATE POLICY business_pickup_locations_owner_read ON public.business_pickup_locations
@@ -1048,6 +1053,15 @@ BEGIN
        OR has_table_privilege('authenticated', 'public.' || t, 'INSERT,UPDATE,DELETE,TRUNCATE')
        OR has_table_privilege('service_role', 'public.' || t, 'INSERT,UPDATE,DELETE,TRUNCATE') THEN
       RAISE EXCEPTION 'M603: an app role can write %', t;
+    END IF;
+  END LOOP;
+  IF has_table_privilege('authenticated', 'public.business_pickup_locations', 'SELECT') THEN
+    RAISE EXCEPTION 'M603: authenticated must read business_pickup_locations by column only';
+  END IF;
+  FOREACH t IN ARRAY ARRAY['approved_by', 'decided_by', 'reason', 'override_reason', 'server_geocode_lat', 'server_geocode_lng',
+                           'geocode_distance_m', 'confirmed_by', 'city_id'] LOOP
+    IF has_column_privilege('authenticated', 'public.business_pickup_locations', t, 'SELECT') THEN
+      RAISE EXCEPTION 'M603: authenticated can read business_pickup_locations.%', t;
     END IF;
   END LOOP;
   IF (SELECT value FROM public.delivery_operational_settings WHERE key = 'waaiio_delivery_enabled') IS DISTINCT FROM 'false'::jsonb

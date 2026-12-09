@@ -136,7 +136,7 @@ describe('catalog and ships switched off', () => {
     for (const t of TABLES) {
       const r = await one(`SELECT c.relrowsecurity AS rls,
           has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS anon_any,
-          has_table_privilege('authenticated', c.oid, 'SELECT') AS auth_select,
+          (has_table_privilege('authenticated', c.oid, 'SELECT') OR has_any_column_privilege('authenticated', c.oid, 'SELECT')) AS auth_select,
           has_table_privilege('authenticated', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS auth_write,
           has_table_privilege('service_role', c.oid, 'SELECT') AS svc_select,
           has_table_privilege('service_role', c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS svc_write
@@ -145,6 +145,12 @@ describe('catalog and ships switched off', () => {
         auth_select: ['business_pickup_locations', 'waaiio_delivery_shop_settings'].includes(t), auth_write: false,
         svc_select: true, svc_write: false });
     }
+    // Pickup locations: column-level read of what the card shows only; internal decision fields stay server-side.
+    expect(await one(`SELECT has_table_privilege('authenticated', 'public.business_pickup_locations', 'SELECT') AS whole`)).toEqual({ whole: false });
+    const cols = await q(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'business_pickup_locations'
+      AND has_column_privilege('authenticated', 'public.business_pickup_locations', column_name, 'SELECT') ORDER BY column_name`);
+    expect(cols.map(r => r.column_name)).toEqual(['business_id', 'country_code', 'created_at', 'formatted_address', 'id', 'lat', 'lng',
+      'notes', 'pickup_phone', 'place_id', 'status', 'version']);
     const policies = await q(`SELECT tablename, policyname, cmd, roles::text AS roles FROM pg_policies
       WHERE schemaname = 'public' AND tablename = ANY($1) ORDER BY tablename`, [TABLES]);
     expect(policies).toEqual([
@@ -442,6 +448,10 @@ describe('pickup locations (AT-4, AT-20h)', () => {
     await expect(q('UPDATE business_pickup_locations SET business_id = $2 WHERE id = $1', [x.id, other.id])).rejects.toThrow(/cannot be edited/);
     await expect(q('DELETE FROM business_pickup_locations WHERE id = $1', [x.id])).rejects.toThrow(/never deleted/);
     expect((await asRole('authenticated', 'SELECT id FROM business_pickup_locations', [], s.owner)).map(r => r.id)).toEqual([x.id]);
+    for (const col of ['approved_by', 'decided_by', 'reason', 'override_reason', 'server_geocode_lat']) {
+      await expect(asRole('authenticated', `SELECT ${col} FROM business_pickup_locations`, [], s.owner)).rejects.toThrow(/permission denied/);
+    }
+    await expect(asRole('authenticated', 'SELECT * FROM business_pickup_locations', [], s.owner)).rejects.toThrow(/permission denied/);
     expect(await asRole('authenticated', 'SELECT id FROM business_pickup_locations', [], other.owner)).toEqual([]);
     await expect(asRole('authenticated', `UPDATE business_pickup_locations SET status = 'approved' WHERE id = $1`, [x.id], s.owner)).rejects.toThrow(/permission denied/);
     await expect(asRole('authenticated', `INSERT INTO business_pickup_locations (business_id, version, place_id, formatted_address, lat, lng,
