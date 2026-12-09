@@ -64,7 +64,10 @@ const count = (n: number) => new Intl.NumberFormat('en').format(n);
 export function replyCardLine(st: ReplyStatus): string | null {
   if (!st.active || st.used == null || st.included == null || !st.resets_at) return null;
   const plan = TIER_LABELS[(st.plan ?? 'free') as keyof typeof TIER_LABELS] ?? 'Free';
-  return `${count(st.used)} of ${count(st.included)} free replies used on your ${plan} plan. Resets on ${replyDate(st.resets_at)}.`;
+  const line = `${count(st.used)} of ${count(st.included)} free replies used on your ${plan} plan.`;
+  // A trial's free replies are for the whole trial and do not reset each month, so no reset date is promised.
+  // (Trial wording beyond this is an open Owner question.)
+  return st.trial ? line : `${line} Resets on ${replyDate(st.resets_at)}.`;
 }
 
 /**

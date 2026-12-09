@@ -117,6 +117,8 @@ describe('R-D3 approved words', () => {
   it('the card line and the 80% / 100% / credit-empty words, with the plan, price, date and grace', () => {
     expect(replyCardLine(base)).toBe('80 of 100 free replies used on your Free plan. Resets on 1 February 2027.');
     expect(replyCardLine({ ...base, plan: 'growth', used: 1000, included: 1000 })).toBe('1,000 of 1,000 free replies used on your Pro plan. Resets on 1 February 2027.');
+    // Trial replies are for the whole trial: no monthly reset is promised.
+    expect(replyCardLine({ ...base, trial: true, used: 200, included: 300 })).toBe('200 of 300 free replies used on your Free plan.');
     expect(replyWarningText('80', base)).toBe(
       "You've used 80% of your free WhatsApp replies this month. After 100, each extra reply costs ₦13.00 from your messaging credit.");
     expect(replyWarningText('100', base)).toBe(
