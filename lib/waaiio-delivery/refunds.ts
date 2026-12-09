@@ -3,7 +3,9 @@
  * Paystack (route B1 only): a provider partial refund, never a merchant refund, payout line, fee return or tax.
  *
  *   requestDeliveryRefund  the desk's request (step-up bound in the database), then sent at once
- *   sendDeliveryRefund     claim once → Paystack partial refund (idempotency key = refund id) → finish from the answer
+ *   sendDeliveryRefund     claim once → Paystack partial refund → finish from the answer. Paystack's refund API has no
+ *                          idempotency key: a second send is prevented by the one-time claim (pending → dispatched),
+ *                          and an unknown answer is recorded as ambiguous, never failed, so it is never sent again.
  *   recheckDeliveryRefund  a refund the provider left pending: asked again (read only), finished if it now knows
  *   noticeDeliveryRefund   W-D30 to the customer (free reply inside their window) and a copy to Waaiio, once
  *
@@ -72,6 +74,7 @@ export async function sendDeliveryRefund(service: SupabaseClient, refundId: stri
   try {
     const res = await getPaymentGatewayByName('paystack').refundPayment({
       gatewayReference: String(c.gateway_reference), amount: Number(c.amount), currency: String(c.currency),
+      // idempotencyKey is passed for gateways that honour one; Paystack ignores it (the claim above is the guard).
       reason: 'Waaiio Delivery refund', idempotencyKey: refundId, metadata: { waaiio_delivery_refund_id: refundId },
     });
     outcome = res.outcome;

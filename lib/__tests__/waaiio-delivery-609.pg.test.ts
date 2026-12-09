@@ -515,7 +515,7 @@ describe('delivery refunds (X8 = B; WD-M5, WD-M16, NR4; AT-14)', () => {
       private.payout_figures(p.business_id, 'NGN', NULL) AS payout_figures
     FROM public.payments p WHERE p.id = $1`, [id]);
 
-  it('catalog: RLS on with no policy, service_role reads only, the step-up action, the 12 restated bodies keep DB-002', async () => {
+  it('catalog: RLS on with no policy, service_role reads only, the step-up action, the 13 restated bodies keep DB-002', async () => {
     const t = await one(`SELECT c.relrowsecurity AS rls, (SELECT count(*)::int FROM pg_policies WHERE tablename = 'waaiio_delivery_refunds') AS policies,
         has_table_privilege('anon', c.oid, 'SELECT') AS anon_r, has_table_privilege('authenticated', c.oid, 'SELECT') AS auth_r,
         has_table_privilege('service_role', c.oid, 'SELECT') AS svc_r,
@@ -530,7 +530,7 @@ describe('delivery refunds (X8 = B; WD-M5, WD-M16, NR4; AT-14)', () => {
     const restated = await q(`SELECT p.oid::regprocedure::text AS sig, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) AS owner,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_x, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_x
       FROM pg_proc p WHERE p.prosrc LIKE '%-- M609: goods cap (the Waaiio%' OR p.prosrc LIKE '%-- M609: Waaiio Delivery refunds line%'`);
-    expect(restated).toHaveLength(12);
+    expect(restated).toHaveLength(13); // + the modern refund accounting (review P2-1)
     for (const f of restated) {
       expect({ sig: f.sig, d: f.prosecdef, cfg: f.proconfig, anon: f.anon_x, auth: f.auth_x })
         .toEqual({ sig: f.sig, d: true, cfg: ['search_path=""'], anon: false, auth: false });
@@ -581,6 +581,71 @@ describe('delivery refunds (X8 = B; WD-M5, WD-M16, NR4; AT-14)', () => {
     await send(r.refund_id);
     await expect(goodsRefund(p, p.goods + 0.01)).rejects.toThrow(/goods_cap/);
     await goodsRefund(p, p.goods);
+  });
+
+  it('AT-14 (b) through the engine: a full goods refund finalized by finalize_refund_execution (modern path) is full: payment refunded, fee row refunded, line = minus the goods share of the provider fee; same whether the delivery refund comes before or after; no 0.01 residue', async () => {
+    const results: Record<string, unknown>[] = [];
+    for (const deliveryFirst of [false, true]) {
+      const p = await paidDelivery();
+      // The fee row as recordPlatformFee writes it for a delivery payment: the goods share of the provider fee.
+      const split = await one(`SELECT goods FROM private.wdm_split_gateway_fee($1, $2, 112.5) AS t(goods, delivery)`, [p.amount, p.delivery]);
+      await q(`UPDATE public.platform_fees SET gateway_fee = $2 WHERE payment_id = $1`, [p.id, split.goods]);
+      // Not enrolled in the legacy hold: the engine takes the modern accounting.
+      expect(await one(`SELECT count(*)::int AS n FROM public.legacy_refund_accounting_membership WHERE payment_id = $1`, [p.id])).toEqual({ n: 0 });
+      if (deliveryFirst) await send((await request(p.id, p.delivery)).refund_id);
+      const g = await goodsRefund(p, p.goods, 'provider_success_unfinalized');
+      expect(await one(`SELECT public.finalize_refund_execution($1) AS r`, [g])).toEqual({ r: { finalized: true, fully_refunded: true } });
+      if (!deliveryFirst) await send((await request(p.id, p.delivery)).refund_id);
+      const out = await one(`SELECT p.status::text AS status, p.refund_amount::numeric = $2::numeric AS refund_is_goods,
+          (SELECT f.fee_total FROM public.platform_fees f WHERE f.payment_id = p.id) AS fee_total,
+          (SELECT f.refunded_at IS NOT NULL FROM public.platform_fees f WHERE f.payment_id = p.id) AS fee_refunded,
+          (SELECT sum(a.amount) FROM public.payout_adjustments a WHERE a.payment_id = p.id) AS line,
+          (SELECT r.status FROM public.refunds r WHERE r.id = $3) AS goods_refund,
+          (SELECT l.status FROM public.waaiio_delivery_ledger l WHERE l.payment_id = p.id) AS ledger
+        FROM public.payments p WHERE p.id = $1`, [p.id, p.goods, g]);
+      // Exactly zero fee and exactly minus the goods' provider fee: no 0.01 left over either way.
+      expect(out).toEqual({ status: 'refunded', refund_is_goods: true, fee_total: 0, fee_refunded: true,
+        line: -Number(split.goods), goods_refund: 'success', ledger: 'refunded' });
+      results.push(out);
+    }
+    expect(results[1]).toEqual(results[0]);
+  });
+
+  it('review P3s: no quote bound and no delivery payment while the platform switch is off; a delivery payment never moves off route B1; a goods refund cannot grow or revive while a delivery refund is in flight', async () => {
+    // P3-2: the switch is read at payment creation.
+    const s0 = await shop();
+    const a0 = await deliveryOrder(s0.id);
+    // A quote made while the switch was on, for an order not yet bound.
+    const ph = phone();
+    const q1 = await svc('svc_wdq_create_quote', [s0.id, randomUUID(), ph, 'pin', DROP.lat, DROP.lng,
+      '5 Bode Thomas Street, Surulere, Lagos, Nigeria', 'Surulere', null, 4200, 5000 * 100]);
+    const o1 = await plainOrder(s0.id, 5000, `+${ph}`);
+    await q(`UPDATE public.delivery_operational_settings SET value = 'false' WHERE key = 'waaiio_delivery_enabled'`);
+    try {
+      await expect(pay({ businessId: s0.id, orderId: a0.orderId, amount: a0.goods + a0.delivery, delivery: a0.delivery }))
+        .rejects.toThrow(/wdm_payment_refused: platform_off/);
+      // ...and no quote is bound to an order (M604's attach, restated).
+      await expect(svc('svc_wdq_attach_quote', [q1.quote_id, o1, s0.id])).rejects.toThrow(/wd_attach_refused: platform_off/);
+    } finally {
+      await q(`UPDATE public.delivery_operational_settings SET value = 'true' WHERE key = 'waaiio_delivery_enabled'`);
+    }
+    // P3-5: the route keys are checked again on every update of a delivery payment.
+    const p = await paidDelivery();
+    for (const patch of [`metadata = coalesce(metadata, '{}'::jsonb) || '{"provider_split":"ACCT_x"}'`,
+      `metadata = coalesce(metadata, '{}'::jsonb) || '{"byo":"true"}'`, `metadata = coalesce(metadata, '{}'::jsonb) || '{"payment_origin":"merchant"}'`,
+      `fee_basis = fee_basis || '{"payment_routing":"merchant"}'`]) {
+      await expect(q(`UPDATE public.payments SET ${patch} WHERE id = $1`, [p.id])).rejects.toThrow(/route_not_supported/);
+    }
+    await q(`UPDATE public.payments SET metadata = coalesce(metadata, '{}'::jsonb) || '{"note":"ok"}' WHERE id = $1`, [p.id]);
+    // P3-6: while a delivery refund is in flight a goods refund cannot grow, revive or move here; its own steps still run.
+    const live = await goodsRefund(p, 10, 'pending');
+    const dead = await goodsRefund(p, 10, 'failed');
+    await q(`UPDATE public.refunds SET status = 'success' WHERE id = $1`, [live]);
+    const r = await request(p.id, p.delivery);
+    await expect(q(`UPDATE public.refunds SET amount = 20 WHERE id = $1`, [live])).rejects.toThrow(/delivery_refund_in_flight/);
+    await expect(q(`UPDATE public.refunds SET status = 'pending' WHERE id = $1`, [dead])).rejects.toThrow(/delivery_refund_in_flight/);
+    await send(r.refund_id);
+    await q(`UPDATE public.refunds SET status = 'pending' WHERE id = $1`, [dead]);
   });
 
   it('the combined cap counts provider refunds not yet recorded (outside refund events) and partial delivery refunds', async () => {
@@ -743,8 +808,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     try {
       await c.query('BEGIN');
       const [live] = (await c.query(shape)).rows;
-      // 12 restated refund/finance bodies + validate_fee_basis + the goods-cap trigger function carry the marker.
-      expect(live).toMatchObject({ fns: 16, tables: 2, triggers: 5, restated: 14, step_up: true, cols: 1, fee_key: true });
+      // 13 restated refund/finance bodies + M604's quote binding + validate_fee_basis + the goods-cap trigger function carry the marker.
+      expect(live).toMatchObject({ fns: 16, tables: 2, triggers: 5, restated: 16, step_up: true, cols: 1, fee_key: true });
       // The rollback refuses while a 'delivery_refund' step-up row exists (its header): the reviewed decision removes them first.
       await expect(c.query(`SAVEPOINT rb; ${strip('docs/ops/609-waaiio-delivery-money-rollback.sql')}`))
         .rejects.toThrow(/admin_step_up_authorizations_action_type_check/);

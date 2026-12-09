@@ -51,7 +51,7 @@ const RESTATED_BY_572 = ['private.payout_figures(uuid,text,uuid)', 'private.stop
 
 // M609 (Waaiio Delivery money) restates these refund bodies with the goods cap / its own refund kind. Each keeps
 // its attributes (checked below as before); its body is the one in the M609 file (checked in the M609 section).
-const RESTATED_BY_609 = ['public.finalize_refund_execution(uuid)', 'private.record_outside_refund(uuid,uuid,text,uuid,text,text,numeric)',
+const RESTATED_BY_609 = ['accounting_private.finalize_refund_accounting_modern(uuid)', 'public.finalize_refund_execution(uuid)', 'private.record_outside_refund(uuid,uuid,text,uuid,text,text,numeric)',
   'private.claim_refund_dispatch_gated(uuid,uuid,boolean)', 'private.refund_owed_effect(uuid)', 'private.refund_done_effect(uuid)',
   'private.fee_only_sales(uuid,text,uuid)', 'private.refund_debt_email(uuid)', 'private.refund_preview(uuid,uuid,numeric)',
   'private.payment_has_active_refund(uuid)', 'private.report_outside_refund(text,text,uuid,numeric)',
@@ -78,7 +78,9 @@ describe('AT-25a catalog for M570', () => {
     const f = await one(FN, ['accounting_private.finalize_refund_accounting_modern(uuid)']);
     expect(f).toMatchObject({ schema: 'accounting_private', definer: true, config: ['search_path=""'], owner: 'postgres',
       service: false, anon: false, authenticated: false, public: false });
-    expect(f.body).toBe(deltaBody('function:accounting_private.finalize_refund_accounting_modern(p_refund_id uuid)'));
+    // M609 restates it (a refund of all the goods is full); otherwise the M570 body.
+    expect(f.body).toBe(m609Body('accounting_private.finalize_refund_accounting_modern(uuid)'));
+    expect(f.body).not.toBe(deltaBody('function:accounting_private.finalize_refund_accounting_modern(p_refund_id uuid)'));
     expect(f.body).not.toBe('a4c36cb180d2579d4552f05283188b52d0ca97820d3d3e9ae1e721eb3a56b46f'); // the M550 pin it replaced
   });
 

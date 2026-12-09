@@ -3,7 +3,7 @@
 -- app writes payments.waaiio_delivery_amount and calls the public.svc_wdm_* functions).
 --
 -- What it does, in one transaction:
---   0. Restores the 12 refund and finance functions M609 restated (goods cap, delivery refunds) to their exact
+--   0. Restores the 13 refund and finance functions and M604's quote binding (14 in all) M609 restated (goods cap, delivery refunds) to their exact
 --      earlier bodies (pinned in M609 6.1), drops the refunds goods-cap trigger, the delivery refunds table (data in it
 --      is lost: take a copy first if any row exists) and its functions, and puts back the M605 step-up action list
 --      (refused if a 'delivery_refund' step-up row exists: delete or keep it first, by a reviewed decision).
@@ -64,6 +64,254 @@ BEGIN
  VALUES(r.initiated_by,'refund_accounting_deferred','refund',r.id,jsonb_build_object('business_id',business,'payment_id',p.id,'amount',r.amount,'currency',p.currency,'hold_epoch',h.epoch));
  RETURN jsonb_build_object('finalized',true,'fully_refunded',full_refund,'accounting_status','deferred');
 END $function$;
+
+CREATE OR REPLACE FUNCTION accounting_private.finalize_refund_accounting_modern(p_refund_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_refund RECORD; v_payment RECORD;
+  v_new_refund_amount NUMERIC; v_prior_refund_amount NUMERIC; v_is_fully_refunded BOOLEAN;
+  v_fee_entity_col TEXT; v_fee_entity_val UUID;
+  v_fee RECORD; v_fee_reduction NUMERIC;
+  v_payment_currency VARCHAR(3);
+  v_legacy_fee_id UUID;
+  v_legacy_fee_count INTEGER;
+  v_entity_payment_count INTEGER;
+  v_linked_only BOOLEAN := false;
+  v_linked_count integer;
+  v_tax_prior_net numeric; v_tax_prior_gross numeric;
+  v_tax_net numeric; v_tax_gross numeric; v_tax_basis jsonb;
+  v_tax_percentage numeric; v_tax_flat numeric;
+  v_tax_adjustment_target numeric; v_tax_adjustment_prior numeric;
+  v_line_target numeric; v_line_prior numeric;
+BEGIN
+  SELECT r.* INTO v_refund FROM public.refunds r WHERE r.id = p_refund_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('finalized', false, 'reason', 'refund_not_found'); END IF;
+  IF v_refund.status = 'success' THEN RETURN jsonb_build_object('finalized', true, 'reason', 'already_finalized'); END IF;
+  IF v_refund.status != 'provider_success_unfinalized' THEN
+    RETURN jsonb_build_object('finalized', false, 'reason', 'invalid_state', 'current_status', v_refund.status);
+  END IF;
+
+  SELECT p.* INTO v_payment FROM public.payments p WHERE p.id = v_refund.payment_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('finalized', false, 'reason', 'payment_not_found'); END IF;
+
+  IF v_payment.business_id IS DISTINCT FROM v_refund.business_id THEN
+    RAISE EXCEPTION 'refund_business_mismatch' USING ERRCODE='P0001';
+  END IF;
+  v_payment_currency := v_payment.currency;
+  IF v_payment_currency IS NULL OR v_payment_currency !~ '^[A-Z]{3}$' THEN
+    RAISE EXCEPTION 'refund_currency_unclassified' USING ERRCODE='P0001';
+  END IF;
+  -- Advisory lock: serializes against confirm_manual_settlement for this business.
+  PERFORM pg_advisory_xact_lock(hashtext('payout_settle:' || v_refund.business_id::text));
+
+  IF v_payment.tax_allocation IS NOT NULL THEN
+    IF v_refund.tax_allocation IS NULL OR v_payment.tax_fee_basis IS NULL THEN
+      RAISE EXCEPTION 'tax_refund_fee_basis_required';
+    END IF;
+    v_tax_basis:=v_payment.tax_fee_basis;
+    v_tax_net:=(v_tax_basis->>'netAmount')::numeric;
+    v_tax_gross:=(v_tax_basis->>'grossAmount')::numeric;
+    v_tax_percentage:=(v_tax_basis->>'percentageMinor')::numeric;
+    v_tax_flat:=(v_tax_basis->>'flatMinor')::numeric;
+    SELECT COALESCE(sum((tax_allocation->>'netAmount')::numeric),0),
+      COALESCE(sum((tax_allocation->>'grossAmount')::numeric),0)
+      INTO v_tax_prior_net,v_tax_prior_gross FROM public.refunds
+      WHERE payment_id=v_payment.id AND status='success';
+  END IF;
+
+  v_prior_refund_amount := COALESCE(v_payment.refund_amount, 0);
+  v_new_refund_amount := v_prior_refund_amount + v_refund.amount;
+  v_is_fully_refunded := v_new_refund_amount >= v_payment.amount;
+
+  UPDATE public.payments
+  SET refund_amount = v_new_refund_amount, refund_reason = v_refund.reason,
+      refunded_at = now(), refunded_by = v_refund.initiated_by,
+      status = CASE WHEN v_is_fully_refunded THEN 'refunded'::public.payment_status ELSE status END
+  WHERE id = v_refund.payment_id;
+
+  IF v_is_fully_refunded AND v_payment.booking_id IS NOT NULL THEN
+    UPDATE public.bookings SET deposit_status = 'refunded' WHERE id = v_payment.booking_id;
+  END IF;
+  IF v_is_fully_refunded AND v_payment.reservation_id IS NOT NULL THEN
+    UPDATE public.reservations SET deposit_status = 'refunded' WHERE id = v_payment.reservation_id;
+  END IF;
+
+  -- Scope fee reversal to the original payment. Legacy fees with a NULL
+  -- payment_id may be used only when there is exactly one fee and one payment
+  -- for the same business and whitelisted entity. Do not backfill payment_id.
+  IF v_payment.booking_id IS NOT NULL THEN
+    v_fee_entity_col := 'booking_id'; v_fee_entity_val := v_payment.booking_id;
+  ELSIF v_payment.invoice_id IS NOT NULL THEN
+    v_fee_entity_col := 'invoice_id'; v_fee_entity_val := v_payment.invoice_id;
+  ELSIF v_payment.order_id IS NOT NULL THEN
+    v_fee_entity_col := 'order_id'; v_fee_entity_val := v_payment.order_id;
+  END IF;
+
+  IF EXISTS(SELECT 1 FROM public.merchant_accounting_holds WHERE business_id=v_refund.business_id AND active)
+  AND EXISTS(SELECT 1 FROM public.platform_fees WHERE payment_id=v_payment.id AND is_direct_transfer=false) THEN
+    SELECT count(*) INTO v_linked_count FROM public.platform_fees WHERE payment_id=v_payment.id;
+    IF v_linked_count<>1 OR EXISTS(SELECT 1 FROM public.platform_fees WHERE payment_id=v_payment.id
+      AND (business_id IS DISTINCT FROM v_refund.business_id OR is_direct_transfer IS DISTINCT FROM false)) THEN
+      RAISE EXCEPTION 'refund_strict_linked_proof_required';
+    END IF;
+    IF v_fee_entity_col IS NOT NULL THEN
+      EXECUTE format('SELECT count(*) FROM public.platform_fees WHERE %I=$1 AND (business_id IS DISTINCT FROM $2 OR is_direct_transfer IS DISTINCT FROM false)',v_fee_entity_col)
+      INTO v_linked_count USING v_fee_entity_val,v_refund.business_id;
+      IF v_linked_count<>0 THEN RAISE EXCEPTION 'refund_strict_linked_proof_required'; END IF;
+    END IF;
+    v_linked_only:=true;
+  END IF;
+  IF v_fee_entity_col IS NOT NULL AND NOT v_linked_only THEN
+    EXECUTE format('SELECT COUNT(*) FROM public.payments WHERE business_id=$1 AND %I=$2',v_fee_entity_col)
+      INTO v_entity_payment_count USING v_refund.business_id,v_fee_entity_val;
+    EXECUTE format('SELECT COUNT(*),MIN(id::text)::uuid FROM public.platform_fees WHERE business_id=$1 AND %I=$2 AND payment_id IS NULL',v_fee_entity_col)
+      INTO v_legacy_fee_count,v_legacy_fee_id USING v_refund.business_id,v_fee_entity_val;
+    IF v_legacy_fee_count > 0 AND
+       (v_legacy_fee_count <> 1 OR v_entity_payment_count <> 1) THEN
+      RAISE EXCEPTION 'refund_fee_payment_provenance_required' USING ERRCODE='P0001';
+    END IF;
+  END IF;
+
+  IF v_is_fully_refunded THEN
+    UPDATE public.platform_fees SET fee_total=0,refunded_at=now()
+    WHERE business_id=v_refund.business_id
+      AND (payment_id=v_payment.id OR id=v_legacy_fee_id)
+      AND refunded_at IS NULL;
+  ELSE
+    FOR v_fee IN SELECT id,fee_total,fee_percentage,fee_flat,transaction_amount
+      FROM public.platform_fees
+      WHERE business_id=v_refund.business_id
+        AND (payment_id=v_payment.id OR id=v_legacy_fee_id)
+        AND refunded_at IS NULL
+    LOOP
+      IF v_fee.transaction_amount > 0 THEN
+        IF v_payment.tax_allocation IS NOT NULL THEN
+          -- Allocate original charged components, not a fresh rate. Percentage
+          -- follows refunded net; the existing proportional flat policy follows
+          -- gross. Cumulative rounding reconciles exactly on the final refund.
+          v_fee_reduction := (
+            CASE WHEN v_tax_net=0 THEN 0 ELSE
+              round((v_tax_prior_net+(v_refund.tax_allocation->>'netAmount')::numeric)*v_tax_percentage/v_tax_net)
+                -round(v_tax_prior_net*v_tax_percentage/v_tax_net) END
+            +round((v_tax_prior_gross+(v_refund.tax_allocation->>'grossAmount')::numeric)*v_tax_flat/v_tax_gross)
+                -round(v_tax_prior_gross*v_tax_flat/v_tax_gross)
+          )/100;
+        ELSE
+          -- M570: one refund line. The reduction is worked out from the total
+          -- refunded so far and rounded once to the cent, so several part
+          -- refunds take off exactly what one refund of their sum would.
+          -- (M550: cent rounding is kept; this marker lets M550 re-run as a no-op.)
+          v_fee_reduction := ROUND(
+              (v_fee.fee_percentage / 100.0 * v_new_refund_amount)
+              + (v_fee.fee_flat::NUMERIC * v_new_refund_amount / v_fee.transaction_amount), 2)
+            - ROUND(
+              (v_fee.fee_percentage / 100.0 * v_prior_refund_amount)
+              + (v_fee.fee_flat::NUMERIC * v_prior_refund_amount / v_fee.transaction_amount), 2);
+        END IF;
+        UPDATE public.platform_fees
+        SET fee_total=GREATEST(0,fee_total-v_fee_reduction)
+        WHERE id=v_fee.id;
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.platform_fees f WHERE
+    (f.payment_id=v_payment.id OR f.id=v_legacy_fee_id)
+    AND f.business_id=v_refund.business_id AND f.is_direct_transfer=false) THEN
+    IF v_payment.tax_allocation IS NOT NULL THEN
+      -- Partial refunds retain the fee row, so remove refunded gross once.
+      -- Full refunds exclude that row entirely; only the retained gateway cost
+      -- remains a liability. Reconcile by append-only delta, including reversals
+      -- of earlier partial-refund adjustments when the final refund completes.
+      IF v_is_fully_refunded THEN
+        SELECT -COALESCE(sum(f.gateway_fee),0) INTO v_tax_adjustment_target
+        FROM public.platform_fees f WHERE f.payment_id=v_payment.id
+          AND f.business_id=v_refund.business_id AND f.is_direct_transfer=false;
+      ELSE v_tax_adjustment_target := -v_new_refund_amount;
+      END IF;
+      SELECT COALESCE(sum(a.amount),0) INTO v_tax_adjustment_prior
+      FROM public.payout_adjustments a WHERE a.payment_id=v_payment.id
+        AND a.business_id=v_refund.business_id AND a.currency=v_payment_currency
+        AND a.tax_refund_id IS NOT NULL;
+      INSERT INTO public.payout_adjustments(business_id,payment_id,amount,reason,currency,tax_refund_id)
+      VALUES(v_refund.business_id,v_payment.id,v_tax_adjustment_target-v_tax_adjustment_prior,
+        'Tax refund settlement reconciliation',v_payment_currency,v_refund.id);
+    ELSE
+      -- Same settlement without merchant tax, whatever the payout state. A part
+      -- refund keeps the fee row (with its reduced Waaiio fee), so the sale's
+      -- lines add up to -(total refunded). A full refund excludes the fee row,
+      -- so the sale's lines add up to -(recorded provider fee). The new line is
+      -- that target minus every earlier non-tax line of the sale, including an
+      -- older period-matched line.
+      IF v_is_fully_refunded THEN
+        SELECT -COALESCE(sum(f.gateway_fee),0) INTO v_line_target
+        FROM public.platform_fees f WHERE (f.payment_id=v_payment.id OR f.id=v_legacy_fee_id)
+          AND f.business_id=v_refund.business_id AND f.is_direct_transfer=false;
+      ELSE v_line_target := -v_new_refund_amount;
+      END IF;
+      SELECT COALESCE(sum(a.amount),0) INTO v_line_prior
+      FROM public.payout_adjustments a WHERE a.payment_id=v_payment.id
+        AND a.business_id=v_refund.business_id AND a.currency=v_payment_currency
+        AND a.tax_refund_id IS NULL;
+      INSERT INTO public.payout_adjustments(business_id,payment_id,amount,reason,currency,refund_id)
+      VALUES(v_refund.business_id,v_payment.id,v_line_target-v_line_prior,
+        'Refund settlement',v_payment_currency,v_refund.id);
+    END IF;
+  END IF;
+  UPDATE public.refunds SET status = 'success', finalized_at = now() WHERE id = p_refund_id;
+  RETURN jsonb_build_object('finalized', true, 'fully_refunded', v_is_fully_refunded);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.wdq_attach_quote(p_quote_id uuid, p_order_id uuid, p_business_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE q record; l record; o record; v_blockers text[];
+BEGIN
+  SELECT * INTO q FROM public.delivery_quotes WHERE id = p_quote_id FOR UPDATE;
+  IF NOT FOUND OR q.business_id IS DISTINCT FROM p_business_id THEN RAISE EXCEPTION 'wd_attach_refused: quote_not_found'; END IF;
+  IF q.voided_at IS NOT NULL THEN RAISE EXCEPTION 'wd_attach_refused: quote_voided'; END IF;
+  IF q.used_by_payment_id IS NOT NULL THEN RAISE EXCEPTION 'wd_attach_refused: quote_used'; END IF;
+  IF q.expires_at <= now() THEN RAISE EXCEPTION 'wd_attach_refused: quote_expired'; END IF;
+  IF q.order_id IS NOT NULL THEN RAISE EXCEPTION 'wd_attach_refused: quote_has_order'; END IF;
+  SELECT od.id, od.business_id, od.total_amount, od.delivery_phone INTO o FROM public.orders od WHERE od.id = p_order_id FOR UPDATE;
+  IF NOT FOUND OR o.business_id IS DISTINCT FROM p_business_id THEN RAISE EXCEPTION 'wd_attach_refused: order_not_found'; END IF;
+  IF EXISTS (SELECT 1 FROM public.waaiio_delivery_orders w WHERE w.order_id = p_order_id) THEN
+    RAISE EXCEPTION 'wd_attach_refused: order_has_delivery';
+  END IF;
+  -- The quote was made for this order's customer.
+  IF pg_catalog.regexp_replace(COALESCE(o.delivery_phone, ''), '[^0-9]', '', 'g') IS DISTINCT FROM q.customer_phone THEN
+    RAISE EXCEPTION 'wd_attach_refused: other_customer';
+  END IF;
+  -- The goods value of the order (naira, the unit of orders.total_amount) must equal what the quote was made for.
+  IF pg_catalog.round(o.total_amount * 100) IS DISTINCT FROM q.goods_minor THEN
+    RAISE EXCEPTION 'wd_attach_refused: goods_changed';
+  END IF;
+  v_blockers := private.wdq_checkout_blockers(p_business_id, q.customer_phone, q.goods_minor, p_order_id, now());
+  IF cardinality(v_blockers) > 0 THEN
+    RAISE EXCEPTION 'wd_attach_refused: %', array_to_string(v_blockers, ',');
+  END IF;
+  SELECT * INTO l FROM public.business_pickup_locations WHERE id = q.pickup_location_id;
+  IF l.status IS DISTINCT FROM 'approved' THEN RAISE EXCEPTION 'wd_attach_refused: pickup_changed'; END IF;
+  UPDATE public.delivery_quotes SET order_id = p_order_id WHERE id = q.id;
+  INSERT INTO public.waaiio_delivery_orders (order_id, business_id, quote_id, pickup_location_id, pickup_address, pickup_lat,
+    pickup_lng, pickup_notes, pickup_phone, dropoff_formatted, dropoff_area, dropoff_lat, dropoff_lng, dropoff_notes,
+    road_tenths_km, fee_minor, rider_pay_minor, currency, tariff_id, tariff_version)
+  VALUES (p_order_id, p_business_id, q.id, l.id, l.formatted_address, l.lat, l.lng, l.notes, l.pickup_phone,
+    q.dropoff_formatted, q.dropoff_area, q.dropoff_lat, q.dropoff_lng, q.dropoff_notes, q.road_tenths_km, q.fee_minor,
+    q.rider_pay_minor, q.currency, q.tariff_id, q.tariff_version);
+  UPDATE public.orders SET delivery_address = q.dropoff_formatted WHERE id = p_order_id;
+  RETURN jsonb_build_object('order_id', p_order_id, 'quote_id', q.id, 'fee_minor', q.fee_minor,
+    'delivery_address', q.dropoff_formatted);
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION private.record_outside_refund(p_event_id uuid, p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_provider_refund_id text, p_provider_status text, p_provider_amount numeric)
  RETURNS jsonb
