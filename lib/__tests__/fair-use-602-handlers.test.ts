@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   rpc: vi.fn(),
   owner: { email: 'owner@shop.example' } as { email: string | null } | null,
   ownerReadError: null as { message: string } | null,
+  /** Each table read: [table, method, ...args] for every builder call (admin view filters). */
+  reads: [] as unknown[][],
   sendEmail: vi.fn(),
   admin: null as null | { userId: string; sessionId?: string; role: string },
   adminRoles: [] as unknown[],
@@ -35,10 +37,12 @@ vi.mock('@/lib/logger', () => {
 vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     rpc: (...a: unknown[]) => h.rpc(...a),
-    from: () => {
-      const chain = {
-        select: () => chain, eq: () => chain,
+    from: (table: string) => {
+      const log = (m: string) => (...a: unknown[]) => { h.reads.push([table, m, ...a]); return chain; };
+      const chain: Record<string, unknown> = {
+        select: log('select'), eq: log('eq'), in: log('in'), gte: log('gte'), order: log('order'), limit: log('limit'),
         maybeSingle: async () => (h.ownerReadError ? { data: null, error: h.ownerReadError } : { data: { name: 'Mama Put', profiles: h.owner }, error: null }),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], count: table === 'message_send_attempts' ? 2 : null, error: null }).then(ok),
       };
       return chain;
     },
@@ -90,6 +94,7 @@ import { sendFailureText, REPLY_LIMIT_TOP_UP } from '@/lib/own-number-words';
 const { maybeSendReplyWarning } = await vi.importActual<typeof import('@/lib/messaging/reply-warnings')>('@/lib/messaging/reply-warnings');
 
 const BIZ = 'b0000000-0000-4000-a000-000000000602';
+const CHANGE = 'c0000000-0000-4000-a000-000000000602';
 const STEP = 'c0000000-0000-4000-a000-000000000602';
 const OVERRIDE = 'd0000000-0000-4000-a000-000000000602';
 
@@ -104,6 +109,7 @@ beforeEach(() => {
   h.sendEmail.mockReset().mockResolvedValue({ success: true, id: 'em_1' });
   h.owner = { email: 'owner@shop.example' };
   h.ownerReadError = null;
+  h.reads = [];
   h.admin = { userId: 'admin-1', sessionId: 'sess-1', role: 'admin' };
   h.adminRoles = [];
   h.auth = { user: { id: 'u1' }, businessId: BIZ, service: { rpc: (...a: unknown[]) => h.rpc(...a) } };
@@ -248,7 +254,7 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
   });
 
   it('a due change is emailed with the subject and View billing button; the reason never reaches the email', async () => {
-    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z',
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', change_id: CHANGE, price_minor: 700, starts_at: '2027-01-05T09:00:00Z',
       ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300, previous_minor: 1300 }, error: null });
     expect(await notifyReplyPriceChange(BIZ)).toBe('sent');
     expect(h.rpc).toHaveBeenCalledWith('svc_claim_reply_price_change', { p_business_id: BIZ, p_seed_missing: false });
@@ -257,10 +263,10 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
     expect(REPLY_PRICE_SUBJECT).toBe('Your extra WhatsApp reply price is changing');
     expect(mail.html).toContain('This price lasts until 31 January 2027. After that, each extra reply costs ₦13.00.');
     expect(mail.html).toMatch(/href="[^"]*\/dashboard\/billing"[^>]*>View billing</);
-    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:NGN:1300:700:2027-01-31T00:00:00Z`);
-    // The same change retried after a late answer, checked at a later time (starts_at is "now" for a price in
-    // force): the key is the same, the provider says already sent, and that counts as sent.
-    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 700, starts_at: new Date().toISOString(),
+    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:${CHANGE}`);
+    // The same change retried after a late answer (the database keeps its id), checked at a later time: the key
+    // is the same, the provider says already sent, and that counts as sent.
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', change_id: CHANGE, price_minor: 700, starts_at: new Date().toISOString(),
       ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300, previous_minor: 1300 }, error: null });
     h.sendEmail.mockResolvedValueOnce({ success: true, alreadySent: true });
     expect(await notifyReplyPriceChange(BIZ, true)).toBe('sent');
@@ -274,7 +280,7 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
     expect(await notifyReplyPriceChange(BIZ, true)).toBe('seeded');
     expect(h.sendEmail).not.toHaveBeenCalled();
 
-    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 1300, starts_at: '2027-01-05T09:00:00Z', ends_at: null, previous_minor: 700 }, error: null })
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', change_id: CHANGE, price_minor: 1300, starts_at: '2027-01-05T09:00:00Z', ends_at: null, previous_minor: 700 }, error: null })
       .mockResolvedValueOnce({ data: true, error: null });
     h.sendEmail.mockResolvedValueOnce({ success: false });
     expect(await notifyReplyPriceChange(BIZ)).toBe('released');
@@ -284,7 +290,7 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
 
   it('a failed owner-email read gives the claim back, so the daily job retries', async () => {
     h.ownerReadError = { message: 'timeout' };
-    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 1300, starts_at: '2027-01-05T09:00:00Z', ends_at: null, previous_minor: 700 }, error: null })
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', change_id: CHANGE, price_minor: 1300, starts_at: '2027-01-05T09:00:00Z', ends_at: null, previous_minor: 700 }, error: null })
       .mockResolvedValueOnce({ data: true, error: null });
     expect(await notifyReplyPriceChange(BIZ)).toBe('released');
     expect(h.sendEmail).not.toHaveBeenCalled();
@@ -423,6 +429,18 @@ describe('admin routes: role checked here, step-up in the database', () => {
     h.rpc.mockReset().mockResolvedValueOnce({ data: null, error: { message: 'reply_rate_refused: already_removed' } });
     expect((await removePrice(post({ reason: 'Pilot ended early', stepUpId: STEP }), params(OVERRIDE))).status).toBe(409);
     expect(h.after).toHaveBeenCalledTimes(2);
+  });
+
+  it('the admin view counts never-counted replies by purpose, leaving out released (given back) replies', async () => {
+    h.rpc.mockResolvedValueOnce({ data: { ...base }, error: null });
+    const res = await adminView(new NextRequest('https://x.test/a'), params(BIZ));
+    expect(res.status).toBe(200);
+    const attempts = h.reads.filter(r => r[0] === 'message_send_attempts');
+    expect(attempts.some(r => r[1] === 'eq' && r[2] === 'reply_allowance' && r[3] === 'exempt')).toBe(true);
+    const disp = attempts.filter(r => r[1] === 'in' && r[2] === 'financial_disposition');
+    expect(disp.length).toBeGreaterThan(0);
+    for (const r of disp) expect(r[3]).toEqual(['reserved', 'charged']);
+    expect((await res.json()).exemptByPurpose.payment_receipt).toBe(2);
   });
 
   it('a bad id is 404 before the database', async () => {

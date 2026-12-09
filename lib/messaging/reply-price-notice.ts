@@ -27,6 +27,8 @@ export interface ReplyPriceChange {
   ends_at?: string | null;
   next_price_minor?: number | null;
   previous_minor?: number | null;
+  /** The change's identity from the database (M602), the email's idempotency key. */
+  change_id?: string;
 }
 
 /** The approved body lines (O3, 2026-12-08). */
@@ -61,7 +63,7 @@ export async function notifyReplyPriceChange(businessId: string, seedMissing = f
     }
     const c = (data ?? { due: false }) as ReplyPriceChange;
     if (c.seeded) return 'seeded';
-    if (!c.due || !c.currency || c.price_minor == null || !c.starts_at) return 'not_due';
+    if (!c.due || !c.currency || c.price_minor == null || !c.starts_at || !c.change_id) return 'not_due';
 
     const { data: biz, error: bizErr } = await service.from('businesses')
       .select('profiles:owner_id (email)').eq('id', businessId).maybeSingle();
@@ -77,10 +79,10 @@ export async function notifyReplyPriceChange(businessId: string, seedMissing = f
         to, subject: REPLY_PRICE_SUBJECT,
         html: replyPriceEmailHtml(replyPriceLines({ ...c, currency: c.currency, price_minor: c.price_minor, starts_at: c.starts_at })),
         noRetry: true,
-        // One key per price change (from the price last told to the new one): an email that was sent but answered
-        // too late (given back, then retried) is not sent twice while the provider keeps the key. Not starts_at:
-        // for a price already in force it is the time of the check, so it differs on every retry.
-        idempotencyKey: `reply-price:${businessId}:${c.currency}:${c.previous_minor ?? 'none'}:${c.price_minor}:${c.ends_at ?? ''}`,
+        // One key per price change: the database gives each change its own id and keeps it when the claim is given
+        // back, so a late-answered send is not repeated by its retry, and a later change (even back to the same
+        // price) is a new email.
+        idempotencyKey: `reply-price:${businessId}:${c.change_id}`,
       })) as { success?: boolean; id?: string; alreadySent?: boolean };
       accepted = sent.success === true && (!!sent.id || sent.alreadySent === true);
     } catch {

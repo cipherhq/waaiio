@@ -71,6 +71,16 @@ ALTER TABLE public.reply_fair_use_alerts DROP CONSTRAINT IF EXISTS reply_fair_us
 ALTER TABLE public.reply_fair_use_alerts ADD CONSTRAINT reply_fair_use_alerts_kind_check
   CHECK (kind IN ('config_missing', 'config_malformed', 'missing_service_over_limit', 'config_fault'));
 
+-- §6 (O3): each price change has its own identity (the email's idempotency key). A change given back after a
+-- failed email keeps its identity, so its retry does not repeat a late-answered send; a new change gets a new one.
+ALTER TABLE public.business_reply_price_notices
+  ADD COLUMN IF NOT EXISTS change_id uuid,
+  ADD COLUMN IF NOT EXISTS change_minor integer;
+COMMENT ON COLUMN public.business_reply_price_notices.change_id IS
+  'M602: the identity of the last price change claimed for email (kept when the claim is given back).';
+COMMENT ON COLUMN public.business_reply_price_notices.change_minor IS
+  'M602: the price that change_id was claimed for.';
+
 -- ════════════════════════════════════════════════════════════════════════════
 -- §1-§3. The fair-use block (M598 body; changes marked M602)
 -- ════════════════════════════════════════════════════════════════════════════
@@ -247,10 +257,11 @@ BEGIN
   -- settings warn: included at 80% / 100% of the allowance, past the allowance, or on grace (credit empty).
   IF s IS NOT NULL AND v_class <> 'exempt' THEN
     v_warn := CASE
-      WHEN v_class = 'grace' THEN v_wnc IS NULL OR v_w100 IS NULL
-      WHEN v_class = 'over_limit' THEN v_w100 IS NULL OR v_w80 IS NULL
-      ELSE (v_used + 1) * 5 >= v_allow * 4
-           AND (v_w80 IS NULL OR (v_used + 1 >= v_allow AND v_w100 IS NULL))
+      -- Never a lower level once a higher one was sent (its stamps can be given back on their own).
+      WHEN v_class = 'grace' THEN v_wnc IS NULL
+      WHEN v_class = 'over_limit' THEN v_w100 IS NULL AND v_wnc IS NULL
+      ELSE (v_used + 1) * 5 >= v_allow * 4 AND v_w100 IS NULL AND v_wnc IS NULL
+           AND (v_w80 IS NULL OR v_used + 1 >= v_allow)
     END;
   END IF;
 
@@ -419,12 +430,15 @@ BEGIN
        SET warned_no_credit_at = v_now, warned_100_at = COALESCE(warned_100_at, v_now),
            warned_80_at = COALESCE(warned_80_at, v_now), updated_at = now()
      WHERE business_id = p_business_id AND period_start = v_period;
-  ELSIF v_level IN ('100', 'no_credit') AND (st ->> 'warned_100_at') IS NULL THEN
+  -- Never a lower level once a higher one was sent: an earlier lower claim given back after a failed email
+  -- clears only its own stamp, so the higher stamp alone must stop it.
+  ELSIF v_level IN ('100', 'no_credit') AND (st ->> 'warned_100_at') IS NULL AND (st ->> 'warned_no_credit_at') IS NULL THEN
     v_level := '100';
     UPDATE public.business_reply_usage
        SET warned_100_at = v_now, warned_80_at = COALESCE(warned_80_at, v_now), updated_at = now()
      WHERE business_id = p_business_id AND period_start = v_period;
-  ELSIF v_level IN ('80', '100', 'no_credit') AND (st ->> 'warned_80_at') IS NULL THEN
+  ELSIF v_level IN ('80', '100', 'no_credit') AND (st ->> 'warned_80_at') IS NULL
+        AND (st ->> 'warned_100_at') IS NULL AND (st ->> 'warned_no_credit_at') IS NULL THEN
     v_level := '80';
     UPDATE public.business_reply_usage SET warned_80_at = v_now, updated_at = now()
      WHERE business_id = p_business_id AND period_start = v_period;
@@ -539,6 +553,7 @@ DECLARE
   t jsonb;
   v_prev record;
   v_price integer;
+  v_change uuid;
 BEGIN
   -- One claim per shop at a time; the row may not exist yet, so a row lock alone cannot serialise the first claim.
   PERFORM pg_advisory_xact_lock(hashtext('m602_reply_price_notice'), hashtext(p_business_id::text));
@@ -549,15 +564,24 @@ BEGIN
   SELECT * INTO v_prev FROM public.business_reply_price_notices
    WHERE business_id = p_business_id AND currency_code = t ->> 'currency' FOR UPDATE;
   IF NOT FOUND THEN
-    INSERT INTO public.business_reply_price_notices (business_id, currency_code, last_notified_minor, notified_at)
-    VALUES (p_business_id, t ->> 'currency', v_price, now());
-    IF p_seed_missing THEN RETURN jsonb_build_object('due', false, 'seeded', true); END IF;
-    RETURN t || jsonb_build_object('due', true, 'previous_minor', NULL);
+    IF p_seed_missing THEN
+      INSERT INTO public.business_reply_price_notices (business_id, currency_code, last_notified_minor, notified_at)
+      VALUES (p_business_id, t ->> 'currency', v_price, now());
+      RETURN jsonb_build_object('due', false, 'seeded', true);
+    END IF;
+    v_change := pg_catalog.gen_random_uuid();
+    INSERT INTO public.business_reply_price_notices (business_id, currency_code, last_notified_minor, notified_at, change_id, change_minor)
+    VALUES (p_business_id, t ->> 'currency', v_price, now(), v_change, v_price);
+    RETURN t || jsonb_build_object('due', true, 'previous_minor', NULL, 'change_id', v_change);
   END IF;
   IF v_prev.last_notified_minor IS NOT DISTINCT FROM v_price THEN RETURN jsonb_build_object('due', false); END IF;
-  UPDATE public.business_reply_price_notices SET last_notified_minor = v_price, notified_at = now()
+  -- The same change claimed again after its email was given back keeps its identity; any other is new.
+  v_change := CASE WHEN v_prev.change_id IS NOT NULL AND v_prev.change_minor IS NOT DISTINCT FROM v_price
+                   THEN v_prev.change_id ELSE pg_catalog.gen_random_uuid() END;
+  UPDATE public.business_reply_price_notices
+     SET last_notified_minor = v_price, notified_at = now(), change_id = v_change, change_minor = v_price
    WHERE business_id = p_business_id AND currency_code = t ->> 'currency';
-  RETURN t || jsonb_build_object('due', true, 'previous_minor', v_prev.last_notified_minor);
+  RETURN t || jsonb_build_object('due', true, 'previous_minor', v_prev.last_notified_minor, 'change_id', v_change);
 END;
 $$;
 

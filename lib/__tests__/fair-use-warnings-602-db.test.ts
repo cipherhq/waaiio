@@ -400,6 +400,24 @@ describe('warning claim (R-L1): once per level per month', () => {
     expect(await claim(biz)).toMatchObject({ claimed: true, level: '80' });
   });
 
+  it('never a lower warning after a higher one: claim 80, claim 100, the 80 email fails and is given back', async () => {
+    const biz = await shop({ credit: 1000 });
+    await fill(biz, 4);
+    const c80 = await claim(biz);
+    expect(c80).toMatchObject({ claimed: true, level: '80' });
+    await fill(biz, 1);
+    expect(await claim(biz)).toMatchObject({ claimed: true, level: '100' });
+    const [rel] = await svc<{ r: boolean }>(`SELECT public.svc_release_reply_usage_warning($1, $2::timestamptz, $3::timestamptz) AS r`,
+      [biz, c80.period_start, c80.claimed_at]);
+    expect(rel.r).toBe(true);
+    const u = await usage(biz);
+    expect(u.warned_80_at).toBeNull();
+    expect(u.warned_100_at).not.toBeNull();
+    // The next reply past the limit: no hint, and no 80% claim after "used all".
+    expect((await send(biz)).r).toMatchObject({ authorized: true, reply_allowance: 'over_limit', warn_due: false });
+    expect(await claim(biz)).toMatchObject({ claimed: false });
+  });
+
   it('two claims at once: exactly one wins', async () => {
     const biz = await shop({ credit: 1000 });
     await fill(biz, 4);
@@ -466,6 +484,30 @@ describe('O3 price-change email claim (R-P2a)', () => {
     expect(await due()).toContain(biz);
     expect(await priceClaim(biz, true)).toMatchObject({ due: true, price_minor: 7 });
     expect(c.price_minor).toBe(7);
+  });
+
+  it('each price change has its own id, kept when its email is given back and retried', async () => {
+    const biz = await shop();
+    const r1 = await setRate(biz, 7);
+    const c1 = await priceClaim(biz);
+    expect(c1.change_id).toMatch(/^[0-9a-f-]{36}$/);
+    await svc(`SELECT public.svc_release_reply_price_change($1, 'NGN', 7, NULL)`, [biz]);
+    expect((await priceClaim(biz)).change_id).toBe(c1.change_id);
+    await removeRate(String(r1.override_id));
+    const c2 = await priceClaim(biz);
+    expect(c2).toMatchObject({ due: true, price_minor: 13 });
+    // Set and removed again: the same prices as before, but new changes with new ids.
+    const r2 = await setRate(biz, 7);
+    const c3 = await priceClaim(biz);
+    await removeRate(String(r2.override_id));
+    const c4 = await priceClaim(biz);
+    expect(c4).toMatchObject({ due: true, price_minor: 13, previous_minor: 7 });
+    expect(new Set([c1.change_id, c2.change_id, c3.change_id, c4.change_id]).size).toBe(4);
+    // The daily job's silent seed has no change id.
+    const seeded = await shop();
+    expect(await priceClaim(seeded, true)).toEqual({ due: false, seeded: true });
+    const [row] = await q(`SELECT change_id FROM business_reply_price_notices WHERE business_id = $1`, [seeded]);
+    expect(row.change_id).toBeNull();
   });
 
   it('daily job: a shop never told is recorded silently; a country price change is then due once', async () => {

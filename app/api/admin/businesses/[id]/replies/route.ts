@@ -46,6 +46,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     ...BILLING_PURPOSES.map(purpose => service.from('message_send_attempts')
       .select('id', { count: 'exact', head: true })
       .eq('business_id', id).eq('reply_allowance', 'exempt').eq('billing_purpose', purpose)
+      // A released reply was given back (its exempt count too), so it is left out here as well.
+      .in('financial_disposition', ['reserved', 'charged'])
       .gte('created_at', periodStart)),
   ]);
   const failed = [status, overrides, alerts, ...purposeCounts].find(r => r.error);
