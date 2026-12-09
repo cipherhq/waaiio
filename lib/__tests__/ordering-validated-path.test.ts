@@ -862,7 +862,7 @@ describe('R31-8: Dashboard route — exact-channel only for order transfers', ()
 
   it('order-linked confirm: delegates to resumeSuccessfulPaymentFinalization (Phase 2D)', () => {
     const confirmSection = routeSource.slice(
-      routeSource.indexOf("rpc('confirm_order_transfer_atomic'"),
+      routeSource.indexOf("'confirm_order_transfer_atomic', {"),
       routeSource.indexOf('Non-order confirmation')
     );
     // Phase 2D: route delegates notification to Payment Authority Stage 3
@@ -876,7 +876,7 @@ describe('R31-8: Dashboard route — exact-channel only for order transfers', ()
 
   it('order-linked confirm: downstream failure cannot undo financial success', () => {
     const confirmSection = routeSource.slice(
-      routeSource.indexOf("rpc('confirm_order_transfer_atomic'"),
+      routeSource.indexOf("'confirm_order_transfer_atomic', {"),
       routeSource.indexOf('Non-order confirmation')
     );
     // Resume is wrapped in try/catch — failure is non-fatal
@@ -978,7 +978,7 @@ describe('R32-7: Behavioral channel A→B — route uses A, never B', () => {
     // Phase 2D: confirm delegates to resumeSuccessfulPaymentFinalization
     // which internally uses sendProactiveConfirmation → resolveByChannelIdForBusiness
     const confirmSection = routeSource.slice(
-      routeSource.indexOf("rpc('confirm_order_transfer_atomic'"),
+      routeSource.indexOf("'confirm_order_transfer_atomic', {"),
       routeSource.indexOf('Non-order confirmation')
     );
 

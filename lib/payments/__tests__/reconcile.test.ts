@@ -37,7 +37,7 @@ const PAYMENT = {
 };
 
 // eslint-disable-next-line
-function buildSupabase(paymentRow = PAYMENT): any {
+function buildSupabase(paymentRow = PAYMENT, lateRecord: Record<string, unknown> | null = null): any {
   // eslint-disable-next-line
   const c: Record<string, any> = {};
   ['select', 'eq', 'neq', 'not', 'is', 'order', 'limit', 'like', 'in', 'update'].forEach(
@@ -45,11 +45,40 @@ function buildSupabase(paymentRow = PAYMENT): any {
   );
   c.single = vi.fn().mockResolvedValue({ data: paymentRow, error: null });
   c.maybeSingle = vi.fn().mockResolvedValue({ data: paymentRow, error: null });
-  return { from: vi.fn(() => c), rpc: vi.fn().mockResolvedValue({ data: null, error: null }) };
+  // Late payment part 2 (S15d): the late record lookup; none unless a test gives one.
+  const late: Record<string, any> = {};
+  ['select', 'eq'].forEach(m => late[m] = vi.fn().mockReturnValue(late));
+  late.maybeSingle = vi.fn().mockResolvedValue({ data: lateRecord, error: null });
+  return { from: vi.fn((table: string) => (table === 'late_payments' ? late : c)), rpc: vi.fn().mockResolvedValue({ data: null, error: null }) };
 }
 
 describe('reconcilePayment', () => {
   beforeEach(() => { vi.clearAllMocks(); });
+
+  it('S15d: a payment with a late record is never reprocessed (no provider read, no authority)', async () => {
+    const { reconcilePayment } = await import('../reconcile');
+    const r = await reconcilePayment(buildSupabase(PAYMENT, { id: 'rec-1', kind: 'late', reason: 'order_closed' }), 'pay-1', 'cron');
+    expect(r).toEqual({
+      providerOutcome: 'skipped', acknowledgeSuccess: true,
+      lifecycle: { status: 'late_payment', retryable: false, reason: 'late_payment: late',
+        latePayment: { kind: 'late', recordId: 'rec-1', reason: 'order_closed' },
+        stages: { providerPaid: false, businessFinalized: false, customerConfirmed: false } },
+    });
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockAuthorize).not.toHaveBeenCalled();
+  });
+
+  it('S10: a retryable failure before the payment is recorded paid is not acknowledged; after, it is', async () => {
+    const { reconcilePayment } = await import('../reconcile');
+    const verified = { status: 'verified', result: { provider: 'paystack', waaiioReference: 'REF-1', amount: 5000, currency: 'NGN', verifiedAt: '', providerStatus: 'success' } } as const;
+    mockAuthorize.mockResolvedValueOnce({ status: 'retryable_failed', retryable: true, reason: 'late_payment_stage1_error', stages: { providerPaid: false, businessFinalized: false, customerConfirmed: false } });
+    expect((await reconcilePayment(buildSupabase(), 'pay-1', 'webhook', verified)).acknowledgeSuccess).toBe(false);
+    mockAuthorize.mockResolvedValueOnce({ status: 'retryable_failed', retryable: true, reason: 'late_payment_recording_failed', stages: { providerPaid: true, businessFinalized: false, customerConfirmed: false } });
+    expect((await reconcilePayment(buildSupabase(), 'pay-1', 'webhook', verified)).acknowledgeSuccess).toBe(false);
+    mockAuthorize.mockResolvedValueOnce({ status: 'retryable_failed', retryable: true, reason: 'critical_effects_failed', stages: { providerPaid: true, businessFinalized: false, customerConfirmed: false } });
+    expect((await reconcilePayment(buildSupabase(), 'pay-1', 'webhook', verified)).acknowledgeSuccess).toBe(true);
+    expect(mockAuthorize.mock.calls.map(c => c[4])).toEqual([{ detectedVia: 'webhook' }, { detectedVia: 'webhook' }, { detectedVia: 'webhook' }]);
+  });
 
   it('1. verified → calls authority once', async () => {
     mockAuthorize.mockResolvedValue({ status: 'completed', retryable: false, stages: { providerPaid: true, businessFinalized: true, customerConfirmed: true } });

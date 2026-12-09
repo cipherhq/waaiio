@@ -16,6 +16,9 @@ import { processSuccessfulPayment } from './process-success';
 import { sendProactiveConfirmation, type ConfirmationResult } from './send-confirmation';
 import { persistPaystackCardAuthorization } from './paystack-card-authorization';
 import { fetchHeldStripeFee } from './stripe-held-fee';
+import { latePaymentInfo, LATE_RECORDING_FAILED, type LateDetectedVia, type LateRecordContext } from './late-payment-record';
+// Kept importable from here as before; defined with the late payment helpers.
+export { ReconcileRetryableError, throwUnlessAcknowledged } from './late-payment-record';
 
 export type ReconciliationSource = 'webhook' | 'payment_success' | 'ive_paid' | 'saved_card' | 'cron';
 
@@ -28,6 +31,42 @@ export interface ReconciliationResult {
   acknowledgeSuccess: boolean;
   /** Provider-specific reason string when not verified (e.g., 'paystack_status: abandoned') */
   providerReason?: string;
+}
+
+/** Late payment part 2 (S1): where the confirmation came from, stored on the late record. */
+const DETECTED_VIA: Record<ReconciliationSource, LateDetectedVia> = {
+  webhook: 'webhook',
+  payment_success: 'return_page',
+  ive_paid: 'ive_paid',
+  saved_card: 'reconciliation',
+  cron: 'reconciliation',
+};
+
+/**
+ * Late payment part 2 (S15d): a payment that already has a late, payment-review or
+ * internal-review record is never reprocessed. Answers the lifecycle to return, or
+ * null when there is no record. A read error is retryable (never processed blind).
+ */
+async function existingLateRecord(
+  supabase: SupabaseClient,
+  paymentId: string,
+): Promise<{ lifecycle: PaymentLifecycleResult | null; error: boolean }> {
+  const { data, error } = await supabase
+    .from('late_payments')
+    .select('id, kind, reason')
+    .eq('payment_id', paymentId)
+    .maybeSingle();
+  if (error) return { lifecycle: null, error: true };
+  if (!data) return { lifecycle: null, error: false };
+  const info = latePaymentInfo({ outcome: 'already_recorded', record_id: data.id, kind: data.kind, reason: data.reason });
+  if (!info) return { lifecycle: null, error: true };
+  return {
+    error: false,
+    lifecycle: {
+      status: 'late_payment', retryable: false, reason: `late_payment: ${info.kind}`, latePayment: info,
+      stages: { providerPaid: info.kind === 'internal_review', businessFinalized: false, customerConfirmed: false },
+    },
+  };
 }
 
 /**
@@ -63,6 +102,17 @@ export async function reconcilePayment(
   if ((payment as Record<string, unknown>).confirmation_terminal_reason) {
     logger.info(`${logPrefix} Payment ${paymentId} already terminally resolved: ${(payment as Record<string, unknown>).confirmation_terminal_reason}`);
     return { providerOutcome: 'skipped', lifecycle: null, acknowledgeSuccess: true };
+  }
+
+  // Late payment part 2 (S15d): a recorded payment is never reprocessed.
+  const recorded = await existingLateRecord(supabase, paymentId);
+  if (recorded.error) {
+    logger.error(`${logPrefix} Late record lookup failed for ${paymentId}`);
+    return { providerOutcome: 'retryable_error', lifecycle: null, acknowledgeSuccess: false };
+  }
+  if (recorded.lifecycle) {
+    logger.info(`${logPrefix} Payment ${paymentId} already recorded (${recorded.lifecycle.reason})`);
+    return { providerOutcome: 'skipped', lifecycle: recorded.lifecycle, acknowledgeSuccess: true };
   }
 
   // 2. Provider verification (or use override from webhook)
@@ -116,7 +166,7 @@ export async function reconcilePayment(
 
   const processPayment = async (
     sb: SupabaseClient,
-    pay: { id: string; amount: number; booking_id: string | null; invoice_id: string | null; campaign_id: string | null; reservation_id: string | null; order_id: string | null; metadata: Record<string, unknown> | null; gateway_fee: number },
+    pay: { id: string; amount: number; booking_id: string | null; invoice_id: string | null; campaign_id: string | null; reservation_id: string | null; order_id: string | null; metadata: Record<string, unknown> | null; gateway_fee: number; claim_token?: string; late_context?: LateRecordContext },
   ): Promise<FinalizationResult> => {
     return processSuccessfulPayment(sb, pay);
   };
@@ -129,11 +179,18 @@ export async function reconcilePayment(
     return sendProactiveConfirmation(sb, pay, { logPrefix, exactEntityFamily: opts?.exactEntityFamily });
   };
 
-  const lifecycle = await authorizeAndFinalize(supabase, verified, processPayment, sendConfirm);
+  const lifecycle = await authorizeAndFinalize(supabase, verified, processPayment, sendConfirm, { detectedVia: DETECTED_VIA[source] });
+
+  // Late payment part 2 (S10): a retryable failure before the payment is recorded as
+  // paid (Stage 1 error, lock retries used up), or a Stage 2 recording failure, must be
+  // redelivered by the provider. Other failures after providerPaid keep today's answer:
+  // acknowledge, and the job finishes them.
+  const unrecorded = lifecycle.status === 'retryable_failed'
+    && (!lifecycle.stages.providerPaid || lifecycle.reason === LATE_RECORDING_FAILED);
 
   return {
     providerOutcome: 'verified',
     lifecycle,
-    acknowledgeSuccess: true, // Provider verified — always ack to prevent retry
+    acknowledgeSuccess: !unrecorded,
   };
 }

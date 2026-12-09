@@ -303,7 +303,9 @@ export async function PATCH(
       if (typeof approve_fulfillment !== 'boolean') {
         return NextResponse.json({ error: 'approve_fulfillment (boolean) is required for order transfers' }, { status: 400 });
       }
-      const { data: confirmResult, error: confirmErr } = await service.rpc('confirm_order_transfer_atomic', {
+      // Late payment part 2 (S8): an opposite lock pair with the payment path; retried on deadlock.
+      const { rpcWithLockRetry } = await import('@/lib/payments/late-payment-record');
+      const { data: confirmResult, error: confirmErr } = await rpcWithLockRetry(service, 'confirm_order_transfer_atomic', {
         p_transfer_id: transferId,
         p_order_id: transfer.order_id,
         p_business_id: business_id,
