@@ -1218,7 +1218,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
       (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('riders', 'delivery_settings', 'rider_shifts',
         'delivery_jobs', 'delivery_offers', 'delivery_job_secrets', 'delivery_message_refs', 'delivery_outbox', 'delivery_job_events',
         'order_handover_grants', 'rider_consents', 'rider_invites', 'rider_add_drafts', 'rider_web_logins', 'rider_web_sessions'))::int AS tables,
-      (SELECT count(*) FROM pg_trigger WHERE tgname ~ '(dispatch|rider|handover|append_only)' AND NOT tgisinternal)::int AS triggers,
+      (SELECT count(*) FROM pg_trigger WHERE tgname ~ '(dispatch|rider|handover|append_only)' AND tgname !~ '^late_payment_' AND NOT tgisinternal)::int AS triggers,
       (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'business_staff' AND column_name ~ '^(is_rider|rider_)')::int AS cols,
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname ~ '^dispatch_')::int AS other_public`;
     const c = await pool.connect();
