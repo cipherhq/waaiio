@@ -12,7 +12,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import React from 'react';
 import { render, act, waitFor, cleanup, fireEvent, renderHook } from '@testing-library/react';
 
-const h = vi.hoisted(() => ({ draft: null as null | Record<string, unknown>, restored: false }));
+const h = vi.hoisted(() => ({ draft: null as null | Record<string, unknown>, restored: false, signedOut: false }));
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
@@ -35,7 +35,7 @@ vi.mock('framer-motion', () => ({
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
     auth: {
-      getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u1', email: 'test@test.com' } } }),
+      getUser: vi.fn(async () => ({ data: { user: h.signedOut ? null : { id: 'u1', email: 'test@test.com' } } })),
       onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
       signOut: vi.fn().mockResolvedValue({}),
     },
@@ -129,7 +129,7 @@ async function renderWizard() {
 }
 
 beforeEach(() => {
-  calls = []; h.draft = null; h.restored = false;
+  calls = []; h.draft = null; h.restored = false; h.signedOut = false;
   (window as any).FB = undefined;
   Object.defineProperty(window, 'location', {
     value: { search: '', href: 'http://localhost/get-started', pathname: '/get-started' },
@@ -222,5 +222,13 @@ describe('#1193 draft persistence never resumes the alerts step (real hook)', ()
       expect(localStorage.getItem('waaiio-onboarding-draft')).toBeNull();
       unmount();
     } finally { vi.useRealTimers(); }
+  });
+
+  // Owner 2026-12-08 ("Say 'Coming soon'"): the Ghana launch is paused, so the sign-up panel never says 5 countries.
+  it('signed out: the sign-up side panel says 4 countries, with Ghana coming soon', async () => {
+    h.signedOut = true;
+    const container = await renderWizard();
+    await waitFor(() => expect(container.textContent).toContain('Join businesses across 4 countries, with Ghana coming soon'));
+    expect(container.textContent).not.toMatch(/5 countries/);
   });
 });

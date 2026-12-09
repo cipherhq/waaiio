@@ -97,7 +97,7 @@ const helpArticles = (open: boolean): HelpArticle[] => [
   {
     category: 'Payments & Payouts',
     question: 'What payment methods can my customers use?',
-    answer: 'In Nigeria and Ghana: bank transfer and card payments via Paystack. In the US: card, Apple Pay, Google Pay, and Cash App via Square or Stripe. In the UK and Canada: card payments via Stripe.',
+    answer: 'In Nigeria: bank transfer and card payments via Paystack (Ghana coming soon). In the US: card, Apple Pay, Google Pay, and Cash App via Square or Stripe. In the UK and Canada: card payments via Stripe.',
   },
   {
     category: 'Payments & Payouts',

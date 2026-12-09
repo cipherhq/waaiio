@@ -56,7 +56,7 @@ export default async function Image() {
             lineHeight: 1.5,
           }}
         >
-          Bookings, payments, orders, ticketing, loyalty, broadcasts &amp; more — 40+ industries, 5 countries
+          Bookings, payments, orders, ticketing, loyalty, broadcasts &amp; more — 40+ industries, 4 countries
         </div>
 
         <div
@@ -66,7 +66,7 @@ export default async function Image() {
             marginTop: '40px',
           }}
         >
-          {['Nigeria', 'US', 'UK', 'Canada', 'Ghana'].map((c) => (
+          {['Nigeria', 'US', 'UK', 'Canada', 'Ghana (coming soon)'].map((c) => (
             <div
               key={c}
               style={{
