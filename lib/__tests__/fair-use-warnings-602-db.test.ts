@@ -485,6 +485,23 @@ describe('O3 price-change email claim (R-P2a)', () => {
     expect(await priceClaim(biz)).toEqual({ due: false });
     expect(await stored(biz)).toBeUndefined();
   });
+
+  it('T-PG9d: an own-number shop whose replies also go through the shared number is counted, shown and told, per send', async () => {
+    const own = await shop();
+    const ch = randomUUID();
+    await q(`INSERT INTO whatsapp_channels (id, country_code, channel_type, business_id, provider, phone_number, phone_number_id, connection_method, meta_access_token, is_active)
+      VALUES ($1, 'NG', 'dedicated', $2, 'meta_cloud', $3, $4, 'embedded_signup', 'enc:own', true)`, [ch, own, `2345${Date.now() % 1e9}`, `own-9d-${ch.slice(0, 6)}`]);
+    // Nothing counted on a Waaiio-paid number yet: it pays Meta itself.
+    expect(await status(own)).toMatchObject({ active: false, pays_meta_itself: true });
+    expect(await due()).not.toContain(own);
+    // A reply through the shared number is charged per send (unchanged), so the card, warnings and price email apply.
+    await fill(own, 4);
+    expect(await usage(own)).toMatchObject({ included_count: 4 });
+    expect(await status(own)).toMatchObject({ active: true, pays_meta_itself: false, used: 4, included: 5, level: '80' });
+    expect(await claim(own)).toMatchObject({ claimed: true, level: '80' });
+    expect(await due()).toContain(own);
+    expect(await priceClaim(own)).toMatchObject({ due: true, currency: 'NGN', price_minor: 13 });
+  });
 });
 
 describe('schema fixes', () => {

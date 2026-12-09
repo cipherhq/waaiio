@@ -71,6 +71,25 @@ export function replyCardLine(st: ReplyStatus): string | null {
 }
 
 /**
+ * The card's other rows (R-D1, R-P7): the extra-reply price that applies to the shop (never whether it is an
+ * override, never a reason), the credit balance, and the replies never counted this month (exempt_count).
+ * The price row is left out when there is no price to quote. Words proposed to the Owner, pending approval.
+ */
+export function replyCardRows(st: ReplyStatus): string[] {
+  if (!st.active) return [];
+  const rows: string[] = [];
+  if (warnable(st)) {
+    const price = formatAlertPrice(st.price_minor!, st.currency!);
+    rows.push(st.soft && st.soft_until
+      ? `Each extra reply: free this month, then ${price} from ${replyDate(st.soft_until)}.`
+      : `Each extra reply: ${price} from your messaging credit.`);
+  }
+  if (st.currency) rows.push(`Messaging credit: ${formatAlertPrice(st.credit_minor ?? 0, st.currency)}`);
+  rows.push(`Never counted this month: ${count(st.exempt_count ?? 0)} replies`);
+  return rows;
+}
+
+/**
  * Whether the warnings apply: counting is on and an extra reply would cost something now or after the soft month.
  * With no price at all (missing currency or a 0 price outside the soft month), extra replies are not charged,
  * so there is nothing to warn about and the words, which quote a price, would be wrong.

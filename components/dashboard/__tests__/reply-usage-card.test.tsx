@@ -18,6 +18,7 @@ const usage: ReplyUsage = {
   line: '80 of 100 free replies used on your Free plan. Resets on 1 February 2027.',
   info: 'Receipts, bills, refunds, delivery updates and security codes are never counted. Messages while a customer is paying are free, up to 30 a day per customer.',
   banner: { level: '80', text: "You've used 80% of your free WhatsApp replies this month. After 100, each extra reply costs ₦13.00 from your messaging credit." },
+  rows: ['Each extra reply: ₦13.00 from your messaging credit.', 'Messaging credit: ₦2,450.00', 'Never counted this month: 37 replies'],
   used: 80, included: 100,
 };
 
@@ -30,6 +31,7 @@ describe('billing card and banner', () => {
     expect(screen.getByRole('heading', { name: 'WhatsApp replies this month' })).toBeTruthy();
     expect(screen.getByText(usage.line!)).toBeTruthy();
     expect(screen.getByText(usage.info!)).toBeTruthy();
+    for (const row of usage.rows!) expect(screen.getByText(row)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain(usage.banner!.text);
     expect(screen.getByText('Top up').getAttribute('href')).toBe('/dashboard/billing');
     expect(screen.getByText('Upgrade').getAttribute('href')).toBe('/dashboard/settings?tab=account');

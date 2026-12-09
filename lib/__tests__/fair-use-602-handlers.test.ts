@@ -76,7 +76,7 @@ vi.mock('@/lib/messaging/reply-warnings', async orig => ({
 
 import { MetaCloudSender } from '@/lib/channels/message-sender';
 import {
-  replyBanner, replyCardLine, replyWarningEmailHtml, replyWarningText, type ReplyStatus,
+  replyBanner, replyCardLine, replyCardRows, replyWarningEmailHtml, replyWarningText, type ReplyStatus,
 } from '@/lib/messaging/reply-warnings';
 import { notifyReplyPriceChange, replyPriceLines, REPLY_PRICE_SUBJECT } from '@/lib/messaging/reply-price-notice';
 import { GET as ownerStatus } from '@/app/api/messaging/reply-usage/route';
@@ -117,6 +117,13 @@ describe('R-D3 approved words', () => {
   it('the card line and the 80% / 100% / credit-empty words, with the plan, price, date and grace', () => {
     expect(replyCardLine(base)).toBe('80 of 100 free replies used on your Free plan. Resets on 1 February 2027.');
     expect(replyCardLine({ ...base, plan: 'growth', used: 1000, included: 1000 })).toBe('1,000 of 1,000 free replies used on your Pro plan. Resets on 1 February 2027.');
+    // The card rows (R-D1, R-P7): price (never the source), credit and never counted.
+    expect(replyCardRows({ ...base, exempt_count: 1234, credit_minor: 245000, price_source: 'override' })).toEqual([
+      'Each extra reply: ₦13.00 from your messaging credit.', 'Messaging credit: ₦2,450.00', 'Never counted this month: 1,234 replies']);
+    expect(replyCardRows({ ...base, soft: true, soft_until: '2027-02-01T00:00:00Z', exempt_count: 0, credit_minor: 0 })[0])
+      .toBe('Each extra reply: free this month, then ₦13.00 from 1 February 2027.');
+    expect(replyCardRows({ ...base, price_minor: 0, exempt_count: 2, credit_minor: 0 })).toEqual(['Messaging credit: ₦0.00', 'Never counted this month: 2 replies']);
+    expect(replyCardRows({ ...base, active: false })).toEqual([]);
     // Trial replies are for the whole trial: no monthly reset is promised.
     expect(replyCardLine({ ...base, trial: true, used: 200, included: 300 })).toBe('200 of 300 free replies used on your Free plan.');
     expect(replyWarningText('80', base)).toBe(
@@ -230,10 +237,11 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
     expect(REPLY_PRICE_SUBJECT).toBe('Your extra WhatsApp reply price is changing');
     expect(mail.html).toContain('This price lasts until 31 January 2027. After that, each extra reply costs ₦13.00.');
     expect(mail.html).toMatch(/href="[^"]*\/dashboard\/billing"[^>]*>View billing</);
-    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:NGN:700:2027-01-05T09:00:00Z:2027-01-31T00:00:00Z`);
-    // The same change retried after a late answer: the provider says already sent, and that counts as sent.
-    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z',
-      ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300, previous_minor: null }, error: null });
+    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:NGN:1300:700:2027-01-31T00:00:00Z`);
+    // The same change retried after a late answer, checked at a later time (starts_at is "now" for a price in
+    // force): the key is the same, the provider says already sent, and that counts as sent.
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 700, starts_at: new Date().toISOString(),
+      ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300, previous_minor: 1300 }, error: null });
     h.sendEmail.mockResolvedValueOnce({ success: true, alreadySent: true });
     expect(await notifyReplyPriceChange(BIZ, true)).toBe('sent');
     expect(h.sendEmail.mock.calls[1][0].idempotencyKey).toBe(mail.idempotencyKey);
@@ -309,7 +317,7 @@ describe('R-D1 owner status route', () => {
   });
 
   it('active: the card words and the banner for the level now', async () => {
-    h.rpc.mockResolvedValueOnce({ data: { ...base, level: '100' }, error: null });
+    h.rpc.mockResolvedValueOnce({ data: { ...base, level: '100', exempt_count: 37, credit_minor: 245000, price_source: 'override' }, error: null });
     const body = await (await ownerStatus(req())).json();
     expect(h.rpc).toHaveBeenCalledWith('svc_business_reply_status', { p_business_id: BIZ });
     expect(body).toMatchObject({
@@ -317,7 +325,9 @@ describe('R-D1 owner status route', () => {
       line: '80 of 100 free replies used on your Free plan. Resets on 1 February 2027.',
       info: 'Receipts, bills, refunds, delivery updates and security codes are never counted. Messages while a customer is paying are free, up to 30 a day per customer.',
       banner: { level: '100' },
+      rows: ['Each extra reply: ₦13.00 from your messaging credit.', 'Messaging credit: ₦2,450.00', 'Never counted this month: 37 replies'],
     });
+    expect(JSON.stringify(body)).not.toMatch(/override|price_source/);
     expect(body.banner.text).toContain("You've used all 100 free WhatsApp replies this month.");
   });
 

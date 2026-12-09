@@ -77,9 +77,10 @@ export async function notifyReplyPriceChange(businessId: string, seedMissing = f
         to, subject: REPLY_PRICE_SUBJECT,
         html: replyPriceEmailHtml(replyPriceLines({ ...c, currency: c.currency, price_minor: c.price_minor, starts_at: c.starts_at })),
         noRetry: true,
-        // One key per price change: an email that was sent but answered too late (given back, then retried)
-        // is not sent twice while the provider keeps the key.
-        idempotencyKey: `reply-price:${businessId}:${c.currency}:${c.price_minor}:${c.starts_at}:${c.ends_at ?? ''}`,
+        // One key per price change (from the price last told to the new one): an email that was sent but answered
+        // too late (given back, then retried) is not sent twice while the provider keeps the key. Not starts_at:
+        // for a price already in force it is the time of the check, so it differs on every retry.
+        idempotencyKey: `reply-price:${businessId}:${c.currency}:${c.previous_minor ?? 'none'}:${c.price_minor}:${c.ends_at ?? ''}`,
       })) as { success?: boolean; id?: string; alreadySent?: boolean };
       accepted = sent.success === true && (!!sent.id || sent.alreadySent === true);
     } catch {

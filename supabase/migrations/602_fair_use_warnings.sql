@@ -254,7 +254,9 @@ REVOKE ALL ON FUNCTION private.reply_fair_use_authorize(uuid, uuid, jsonb, times
 
 -- What the billing card, banners and emails show (R-D1, R-D2, R-L1). Read-only, no locks.
 -- active = false when fair use does not apply to the shop now: the gate is off, there are no valid settings,
--- counting has not started, or the shop pays Meta itself (own number, M564 rule).
+-- counting has not started, or the shop pays Meta itself: it has its own number (M564 rule) and no reply was
+-- counted for it on a number Waaiio pays for this month. The charge is per send (payer NULL), so a shop with its
+-- own number that also replied through a Waaiio-paid number this month sees the card for those replies (T-PG9d).
 -- level: ok | 80 | 100 | no_credit. no_credit = all free replies used, outside the soft month, with a price above 0
 -- and less credit than one extra reply.
 CREATE OR REPLACE FUNCTION private.business_reply_status(p_business_id uuid, p_at timestamptz) RETURNS jsonb
@@ -287,7 +289,11 @@ BEGIN
   v_pays_meta := EXISTS (
     SELECT 1 FROM public.whatsapp_channels c
      WHERE c.business_id = p_business_id AND c.channel_type = 'dedicated' AND c.is_active IS TRUE
-       AND c.connection_method = 'embedded_signup' AND btrim(COALESCE(c.meta_access_token, '')) <> '');
+       AND c.connection_method = 'embedded_signup' AND btrim(COALESCE(c.meta_access_token, '')) <> '')
+    AND NOT EXISTS (
+    SELECT 1 FROM public.business_reply_usage r
+     WHERE r.business_id = p_business_id AND r.period_start = v_period
+       AND r.included_count + r.exempt_count + r.over_limit_count + r.grace_count + r.topup_count > 0);
   SELECT config_snapshot INTO v_snap FROM public.platform_config_versions
    WHERE effective_from <= p_at ORDER BY effective_from DESC LIMIT 1;
   s := private.reply_fair_use_settings(v_snap -> 'reply_fair_use');
@@ -454,7 +460,8 @@ GRANT EXECUTE ON FUNCTION public.svc_business_reply_status(uuid), public.svc_cla
 -- ════════════════════════════════════════════════════════════════════════════
 -- The price to tell the shop about now: the lower of its live or upcoming override and the country price (R-P3),
 -- with the date it starts, and for an override its end and the price after it. NULL when there is nothing to tell:
--- an unknown shop, a shop that pays Meta itself (Q9), fair-use settings missing or invalid, the financial gate off,
+-- an unknown shop, a shop that pays Meta itself (Q9; the same per-send rule as business_reply_status: an own
+-- number with no reply counted on a Waaiio-paid number this month), fair-use settings missing or invalid, the financial gate off,
 -- or no currency or country price.
 CREATE OR REPLACE FUNCTION private.reply_price_notice_target(p_business_id uuid, p_at timestamptz) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -467,7 +474,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.businesses WHERE id = p_business_id) THEN RETURN NULL; END IF;
   IF EXISTS (SELECT 1 FROM public.whatsapp_channels c
               WHERE c.business_id = p_business_id AND c.channel_type = 'dedicated' AND c.is_active IS TRUE
-                AND c.connection_method = 'embedded_signup' AND btrim(COALESCE(c.meta_access_token, '')) <> '') THEN
+                AND c.connection_method = 'embedded_signup' AND btrim(COALESCE(c.meta_access_token, '')) <> '')
+     AND NOT EXISTS (SELECT 1 FROM public.business_reply_usage r
+              WHERE r.business_id = p_business_id
+                AND r.period_start = date_trunc('month', p_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+                AND r.included_count + r.exempt_count + r.over_limit_count + r.grace_count + r.topup_count > 0) THEN
     RETURN NULL;
   END IF;
   SELECT config_snapshot INTO v_snap FROM public.platform_config_versions

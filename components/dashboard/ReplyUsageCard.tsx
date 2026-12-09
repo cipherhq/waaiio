@@ -11,6 +11,8 @@ export interface ReplyUsage {
   active: boolean;
   title?: string;
   line?: string | null;
+  /** Price, credit and never-counted rows (R-D1, R-P7), worded by the route. */
+  rows?: string[];
   info?: string;
   banner?: { level: '80' | '100' | 'no_credit'; text: string } | null;
   used?: number;
@@ -68,6 +70,11 @@ export function ReplyUsageCard({ usage }: { usage: ReplyUsage | null }) {
       <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700" aria-hidden="true">
         <div className={`h-full ${pct >= 100 ? 'bg-red-500' : pct >= 80 ? 'bg-amber-500' : 'bg-brand'}`} style={{ width: `${pct}%` }} />
       </div>
+      {!!usage.rows?.length && (
+        <ul className="mt-3 space-y-1 text-sm text-gray-700 dark:text-gray-300">
+          {usage.rows.map(row => <li key={row}>{row}</li>)}
+        </ul>
+      )}
       <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{usage.info}</p>
       {usage.banner && <div className="mt-4"><ReplyUsageBanner usage={usage} /></div>}
     </section>
