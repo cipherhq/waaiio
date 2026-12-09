@@ -394,6 +394,19 @@
   {
    "after": {
     "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_applications.step_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": "'{}'::jsonb",
     "generated": "",
     "identity": "",
@@ -1305,10 +1318,10 @@
    "after": {
     "deferrable": false,
     "deferred": false,
-    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text]))",
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text, 'delivery_rider_approve'::text]))",
     "validated": true
    },
-   "after_sha256": "97bb96c90a2e2aa1c54154bbf62d7d834c9c368f59d4f827ddd75c0958afeb3d",
+   "after_sha256": "87e3c0121d1dab56d21997b6beea7a5087621af71a46a5070bb589bbb9954fa4",
    "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
    "operation": "modify"
   },
@@ -2161,7 +2174,7 @@
      }
     ],
     "arguments": "p_application_id uuid, p_phone text, p_admin_id uuid, p_kind text, p_storage_path text, p_content_type text, p_size integer, p_sha256 text",
-    "body_sha256": "52ef6eeab8a2488570b4cad4a2b62b1932067b899f736cf815795ed6749abefe",
+    "body_sha256": "0a53e0f49f2d324ebc61b07ccdac7e97277799fe0495def3006a436d4e415adb",
     "config": [
      "search_path=\"\""
     ],
@@ -2175,7 +2188,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "310d90e5933a1c0c3dfa353ad58bf03bd3ee247500f248f724510e2af5c586de",
+   "after_sha256": "47a89394dff1d78912b111e3491080272f4da08f9d32a47b93c89f2cb1595008",
    "identity": "function:private.wdr_add_document(p_application_id uuid, p_phone text, p_admin_id uuid, p_kind text, p_storage_path text, p_content_type text, p_size integer, p_sha256 text)",
    "operation": "add"
   },
@@ -2196,7 +2209,7 @@
      }
     ],
     "arguments": "p_admin_id uuid, p_session_id text, p_earning_id uuid, p_amount_minor bigint, p_reason text, p_idempotency_key text, p_step_up_id uuid",
-    "body_sha256": "bd979a5655e40999eb80c27e742cb160eaee016b26ca4548ca9a4ef076f2676b",
+    "body_sha256": "f0965d629a4a0307aecafa9c2877cc5af346495a1ffa3395f6e7b4cf0e258e90",
     "config": [
      "search_path=\"\""
     ],
@@ -2210,7 +2223,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "af8a38726d45892b345aa4246e17547d9fda14c113de45462a866715db315640",
+   "after_sha256": "fee32f81e3979ee529e2ad6d3e8517ed00f72f20b5e259f18a402f065111296d",
    "identity": "function:private.wdr_adjust_earning(p_admin_id uuid, p_session_id text, p_earning_id uuid, p_amount_minor bigint, p_reason text, p_idempotency_key text, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -2231,7 +2244,7 @@
      }
     ],
     "arguments": "p_application_id uuid, p_phone text, p_admin_id uuid, p_field text, p_value jsonb, p_step text, p_step_data jsonb",
-    "body_sha256": "a3fa731eb66d017decd3afec2af5d1ec7d9a8e9d2bbf4f6cf93320bc443628d4",
+    "body_sha256": "453babc925a5fef62fb8962a2da75bd150d457ffee3de1dd9915c000f1a9f0ed",
     "config": [
      "search_path=\"\""
     ],
@@ -2245,7 +2258,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "e3ae4e68f22d84e309ea9b770e3f4d8c28ee0a16464c76cabb73c630f9d694cb",
+   "after_sha256": "7d8de28282f1ad545985053a03e3566cf02e764af19c5f6b38ffbc73e9ca0618",
    "identity": "function:private.wdr_answer(p_application_id uuid, p_phone text, p_admin_id uuid, p_field text, p_value jsonb, p_step text, p_step_data jsonb)",
    "operation": "add"
   },
@@ -2260,7 +2273,7 @@
      }
     ],
     "arguments": "p_application_id uuid",
-    "body_sha256": "c61b4f02e59dfa741cdb8b2547b1a27101abf599fd22314c974fbdb6d3f7ca5b",
+    "body_sha256": "e532cb2e74853eec80a25eed459aedd6b855c531be20c1802629a8d7bd2351aa",
     "config": [
      "search_path=\"\""
     ],
@@ -2274,7 +2287,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "d2c43f7c86402736a4eccf5aa5058d37191f9e74d1478424b09d848817a2ccb8",
+   "after_sha256": "d5d8c26288d610aee3a2531c866068b999746be4af9eb50e5810a315f52cbb3b",
    "identity": "function:private.wdr_app_json(p_application_id uuid)",
    "operation": "add"
   },
@@ -2428,8 +2441,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_admin_id uuid, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[]",
-    "body_sha256": "5280f27949258efc497c2836f1d2f3f24905f328e4e44d7616816d48d03b13a0",
+    "arguments": "p_admin_id uuid, p_session_id text, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[], p_step_up_id uuid",
+    "body_sha256": "0aa73b83810dbaf26eb5fde7685e817becb98cd8ebd240a6d01d102e6a74c0a0",
     "config": [
      "search_path=\"\""
     ],
@@ -2443,8 +2456,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3695e83c5b3365f5c87e95c0a9a465f3ca5a22fe57e9d7fe3cdafdda6333a0bc",
-   "identity": "function:private.wdr_decide(p_admin_id uuid, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[])",
+   "after_sha256": "37b99670925d0f92995827aaa28663e9ece7de92983e5d180c1967b2ec5350f5",
+   "identity": "function:private.wdr_decide(p_admin_id uuid, p_session_id text, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[], p_step_up_id uuid)",
    "operation": "add"
   },
   {
@@ -2720,7 +2733,7 @@
      }
     ],
     "arguments": "p_application_id uuid",
-    "body_sha256": "64e52fa0932f1eb826f30d6df57bdb75e5462d9442c551420afa8d7638625d0f",
+    "body_sha256": "fb5c5ff71eabeecade42c45c133be524b5a860c3aea1575accda227c7a7dd279",
     "config": [
      "search_path=\"\""
     ],
@@ -2734,7 +2747,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "717420e7dcdabda92a867dfb8e4432d5392bf926d1e51ffc916a7e2260ce17a5",
+   "after_sha256": "f31ff6b32e87f8e9f758601cee6b6a69f6aec84ffbc70de8df530e56b0de0a3e",
    "identity": "function:private.wdr_missing(p_application_id uuid)",
    "operation": "add"
   },
@@ -3075,7 +3088,7 @@
      }
     ],
     "arguments": "p_application_id uuid, p_phone text, p_admin_id uuid, p_bank_code text, p_bank_name text, p_last4 text, p_hmac text, p_resolved_name text, p_name_match text, p_recipient_code text",
-    "body_sha256": "af63b294594128688861704fe4bd83b3c51f3a3acf9a71c092b7091ae6f38e6c",
+    "body_sha256": "e39284ce35adf6db0579785c79bc584a5984214d93d1ceafedc5e9ac0287316a",
     "config": [
      "search_path=\"\""
     ],
@@ -3089,7 +3102,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "5b0ca61fa986c4aa3fd8218b84c3f2b5f227ef4cd2180d5be48c481ebda19f31",
+   "after_sha256": "3b8993dd872f65b58bc15ec7369e0fef4d2e982eaaf9f9682b972d55f32cbad0",
    "identity": "function:private.wdr_signup_bank(p_application_id uuid, p_phone text, p_admin_id uuid, p_bank_code text, p_bank_name text, p_last4 text, p_hmac text, p_resolved_name text, p_name_match text, p_recipient_code text)",
    "operation": "add"
   },
@@ -3180,7 +3193,7 @@
      }
     ],
     "arguments": "p_phone text",
-    "body_sha256": "a45a6233f46dd4f0907c369b076b85a1322c5849c718ec5e1ef7b45c2602ed56",
+    "body_sha256": "16dc68d0aacf1322ee81476dd8f609b390d219199e166e816d38c36f4acf73d1",
     "config": [
      "search_path=\"\""
     ],
@@ -3194,7 +3207,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "0c20d8e6460f245f1e54cf52d0dda43fd8234c72dcbe7b94294e119c05f37132",
+   "after_sha256": "7272f0f7e0a97f546acc23b8690ee1022f664b5e7f224bb301f170acf9fab812",
    "identity": "function:private.wdr_whatsapp_state(p_phone text)",
    "operation": "add"
   },
@@ -3459,8 +3472,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_admin_id uuid, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[]",
-    "body_sha256": "dbb3e5768b570e9cfc7bde29347d603a2e0656be29fc68dacc0389e29b13ddea",
+    "arguments": "p_admin_id uuid, p_session_id text, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[], p_step_up_id uuid",
+    "body_sha256": "9c5912f04ee91acfcbf0c492e3d7b20973b11e7ad9aed4ffff581800f0a1ea41",
     "config": [
      "search_path=public, pg_temp"
     ],
@@ -3474,8 +3487,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "ff54fc7708221c581616d94eb6547f7cdf0d8548b6c70c96b7037f726b5836ed",
-   "identity": "function:public.svc_wdr_decide(p_admin_id uuid, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[])",
+   "after_sha256": "65f4d2e162f6d1990f7824185db3b4db18d15aef1a705b11928e594388e9b5b1",
+   "identity": "function:public.svc_wdr_decide(p_admin_id uuid, p_session_id text, p_application_id uuid, p_decision text, p_reason text, p_name_override_reason text, p_redo text[], p_step_up_id uuid)",
    "operation": "add"
   },
   {
@@ -4745,7 +4758,7 @@
   }
  ],
  "migration": "605_waaiio_delivery_riders.sql",
- "migration_sha256": "ee75879a2f1b805902491c7b2c737a2fc06b17dccd322549c5206f109889bb70",
+ "migration_sha256": "3c92ea86a8ee58ce960273dcae1503dd47a018e78c97665fb5dd266b535a9b80",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
