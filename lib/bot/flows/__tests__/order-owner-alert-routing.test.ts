@@ -148,6 +148,12 @@ vi.mock('@/lib/email/templates', () => ({
 vi.mock('@/lib/bot/flows/shared/send-tickets', () => ({
   sendTicketsAfterPurchase: vi.fn().mockResolvedValue({ success: true, tickets: [] }),
 }));
+// Owner 2026-12-09 pay-link line: the shop's country gateway (real helper, resolver faked).
+const mockResolveCountryGateway = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/payments/gateway-resolver', () => ({
+  resolveCountryGateway: (...a: unknown[]) => mockResolveCountryGateway(...a),
+  resolveBusinessGateway: vi.fn(),
+}));
 vi.mock('@/lib/payments/saved-card-offer', () => ({
   checkAndOfferSavedCard: vi.fn().mockResolvedValue(undefined),
   retryPendingSavedCardOffer: vi.fn().mockResolvedValue(undefined),
@@ -292,6 +298,7 @@ describe('Owner new-order alert — online orders alert only after payment (Owne
   beforeEach(async () => {
     vi.clearAllMocks();
     mockGetSavedMethods.mockResolvedValue([]);
+    mockResolveCountryGateway.mockResolvedValue({ gateway: 'paystack', currency: 'NGN', source: 'country_default' });
     const { orderingFlow } = await import('../ordering.flow');
     step = orderingFlow.steps.find(s => s.id === 'process_order')!;
   });
@@ -426,5 +433,60 @@ describe('Owner new-order alert — online orders alert only after payment (Owne
     await step.prompt(flowCtx(orderingSupabase({ created: false }), sd));
 
     expect(mockNotifyOwnerNewOrder).not.toHaveBeenCalled();
+  });
+});
+
+describe('Paystack pay link says transfer also works (Owner 2026-12-09, "Yes, use that line")', () => {
+  const LINE = "Pay by card or bank transfer. Either way, it's confirmed automatically.";
+  let step: FlowStepConfig;
+  const text = (msgs: unknown) => JSON.stringify(msgs);
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    mockGetSavedMethods.mockResolvedValue([]);
+    mockResolveCountryGateway.mockResolvedValue({ gateway: 'paystack', currency: 'NGN', source: 'country_default' });
+    const { orderingFlow } = await import('../ordering.flow');
+    step = orderingFlow.steps.find(s => s.id === 'process_order')!;
+  });
+
+  it('online link only: the line sits right under the link', async () => {
+    onlineOnly();
+    const msgs = await step.prompt(flowCtx(orderingSupabase(), newOrderSession()));
+    expect(text(msgs)).toContain(JSON.stringify(`https://pay.test/xyz\n${LINE}`).slice(1, -1));
+    expect(mockResolveCountryGateway).toHaveBeenCalledWith(expect.anything(), 'NG');
+  });
+
+  it('online link plus direct bank transfer: the line sits under the Option 1 link', async () => {
+    onlinePlusBank();
+    const msgs = await step.prompt(flowCtx(orderingSupabase(), newOrderSession()));
+    expect(text(msgs)).toContain(JSON.stringify(`https://pay.test/xyz\n${LINE}`).slice(1, -1));
+  });
+
+  it.each([
+    ['a Stripe country', { gateway: 'stripe', currency: 'USD', source: 'country_default' }],
+    ['an unresolved gateway', { gateway: null, currency: null, source: null, reason: 'country_not_found_or_inactive' }],
+  ])('not shown for %s', async (_name, resolved) => {
+    mockResolveCountryGateway.mockResolvedValue(resolved);
+    onlineOnly();
+    const msgs = await step.prompt(flowCtx(orderingSupabase(), newOrderSession()));
+    expect(text(msgs)).toContain('https://pay.test/xyz');
+    expect(text(msgs)).not.toContain('bank transfer. Either way');
+  });
+
+  it('a failed gateway lookup never blocks the pay link', async () => {
+    mockResolveCountryGateway.mockRejectedValue(new Error('countries unavailable'));
+    onlineOnly();
+    const msgs = await step.prompt(flowCtx(orderingSupabase(), newOrderSession()));
+    expect(text(msgs)).toContain('https://pay.test/xyz');
+    expect(text(msgs)).not.toContain('bank transfer. Either way');
+  });
+
+  it.each(['pcm', 'yo', 'ig'])('certified %s copy is left unchanged (English-only line)', async lang => {
+    onlineOnly();
+    const ctx = flowCtx(orderingSupabase(), newOrderSession());
+    (ctx as unknown as { copyLang: string }).copyLang = lang;
+    const msgs = await step.prompt(ctx);
+    expect(text(msgs)).toContain('https://pay.test/xyz');
+    expect(text(msgs)).not.toContain('bank transfer. Either way');
   });
 });

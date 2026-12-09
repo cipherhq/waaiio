@@ -165,8 +165,9 @@ export async function POST(request: NextRequest) {
 
         // ── Canonical Payment Authority ──
         const { reconcilePayment } = await import('@/lib/payments/reconcile');
+        const { throwUnlessAcknowledged } = await import('@/lib/payments/late-payment-record');
         const amountMoney = payment.amount_money as { amount?: number; currency?: string } | undefined;
-        await reconcilePayment(supabase, matchedPayment.id, 'webhook', {
+        throwUnlessAcknowledged(await reconcilePayment(supabase, matchedPayment.id, 'webhook', {
           status: 'verified',
           result: {
             provider: 'square', waaiioReference: matchedPayment.gateway_reference,
@@ -177,7 +178,7 @@ export async function POST(request: NextRequest) {
             gatewayFee: squareGatewayFee,
             providerStatus: 'COMPLETED', verifiedAt: new Date().toISOString(),
           },
-        });
+        }));
       } else if (paymentStatus === 'FAILED') {
         await supabase
           .from('payments')

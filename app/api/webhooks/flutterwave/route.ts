@@ -488,7 +488,8 @@ export async function POST(request: NextRequest) {
 
     // ── Canonical Payment Authority ──
     const { reconcilePayment } = await import('@/lib/payments/reconcile');
-    await reconcilePayment(supabase, payment.id, 'webhook', {
+    const { throwUnlessAcknowledged } = await import('@/lib/payments/late-payment-record');
+    throwUnlessAcknowledged(await reconcilePayment(supabase, payment.id, 'webhook', {
       status: 'verified',
       result: {
         provider: 'flutterwave', waaiioReference: payment.gateway_reference,
@@ -499,7 +500,7 @@ export async function POST(request: NextRequest) {
         gatewayFee: flutterwaveGatewayFee,
         providerStatus: 'successful', verifiedAt: new Date().toISOString(),
       },
-    });
+    }));
 
     // Mark event as processed AFTER all financial writes succeeded
     await supabase

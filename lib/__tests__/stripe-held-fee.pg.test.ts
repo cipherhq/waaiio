@@ -102,6 +102,8 @@ describe.skipIf(!url)('Stripe fee on payments Waaiio holds', () => {
       CREATE TABLE public.platform_fees (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), business_id uuid, payment_id uuid UNIQUE, booking_id uuid,
         invoice_id uuid, campaign_id uuid, reservation_id uuid, order_id uuid, transaction_amount numeric(20,2), fee_percentage numeric, fee_flat numeric(20,2),
         fee_total numeric(20,2), gateway_fee integer NOT NULL DEFAULT 0, tier text, reseller_id uuid, reseller_commission numeric, is_direct_transfer boolean, waived boolean DEFAULT false);
+      -- M601's table, which reconcile reads to skip a payment already recorded as late (late payment part 2, S15d).
+      CREATE TABLE public.late_payments (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), payment_id uuid UNIQUE NOT NULL, kind text NOT NULL, reason text NOT NULL);
       CREATE TABLE public.processed_webhook_events (id uuid DEFAULT gen_random_uuid(), event_id text UNIQUE, gateway text, event_type text,
         processed_at timestamptz, status text, last_error text, last_attempted_at timestamptz);`);
     await admin.query(migration('314_payment_finalization_lifecycle.sql'));

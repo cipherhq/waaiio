@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
+import { storedPaymentChannels } from '@/lib/payments/payment-channels';
 
 /** Gateways that require a valid E.164 phone to initialize payment. */
 const PHONE_REQUIRED_GATEWAYS = new Set(['paystack', 'flutterwave']);
@@ -58,7 +59,7 @@ export async function POST(request: NextRequest) {
   const { data: link } = await supabase
     .from('payment_links')
     .select(
-      'id, title, amount, currency, uses_count, expires_at, max_uses, business_id, is_active, businesses!inner(name, country_code, payment_gateway, status)',
+      'id, title, amount, currency, uses_count, expires_at, max_uses, business_id, is_active, businesses!inner(name, country_code, payment_gateway, status, payment_channels)',
     )
     .eq('token', token)
     .eq('is_active', true)
@@ -107,6 +108,7 @@ export async function POST(request: NextRequest) {
     country_code: string;
     payment_gateway: string;
     status: string;
+    payment_channels?: unknown;
   };
 
   // Business must be active to accept payments (#493 B3)
@@ -245,6 +247,8 @@ export async function POST(request: NextRequest) {
       existingPaymentId: paymentId,
       callbackUrl: `${appUrl}/payment-success?ref=${refCode}`,
       businessId: link.business_id,
+      // The shop's accepted payment methods, as on bot checkouts (Paystack keeps transfer on).
+      channels: storedPaymentChannels(biz.payment_channels),
     });
 
     if (typeof result?.url !== 'string' || !result.url.trim()

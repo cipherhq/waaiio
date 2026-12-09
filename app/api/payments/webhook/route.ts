@@ -644,7 +644,9 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const _successOutcome = await processPaystackChargeSuccess(data, reference, supabase);
+      const successOutcome = await processPaystackChargeSuccess(data, reference, supabase);
+      // Late payment part 2 (S10): not recorded → the catch marks the event failed and answers 5xx.
+      if (successOutcome === 'retryable') throw new Error('paystack charge.success not recorded; retryable');
     } else if (event === 'charge.failed') {
       await processPaystackChargeFailed(data, reference, supabase);
     }
