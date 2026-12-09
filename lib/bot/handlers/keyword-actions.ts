@@ -16,6 +16,7 @@ import { handleTransactionDocument } from './transaction-docs';
 import { handleMyBookings } from './my-bookings';
 import { handleRefundRequest } from './refund-request';
 import { isFinancialDenial } from '../financial-denial';
+import { esc } from '@/lib/email/templates';
 import type { BillingPurpose } from '@/lib/messaging/reply-fair-use';
 
 /**
@@ -408,7 +409,8 @@ export async function executeKeywordAction(
             sender: messageSender,
             businessId: campaign.business_id,
             subject: `Keyword hit: ${kw.keyword}`,
-            emailHtml: `<p>${from} texted "${kw.keyword}". You now have ${responseCount || 1} response${(responseCount || 1) === 1 ? '' : 's'}.</p><p>View results in your dashboard.</p>${getPoweredByHtml(kwTier)}`,
+            // Escaped, so the sender and keyword show as text in the email.
+            emailHtml: `<p>${esc(from)} texted "${esc(kw.keyword)}". You now have ${responseCount || 1} response${(responseCount || 1) === 1 ? '' : 's'}.</p><p>View results in your dashboard.</p>${getPoweredByHtml(kwTier)}`,
             whatsappText: `🔑 *Keyword Hit*\n\n${from} texted "${kw.keyword}".\nTotal responses: ${responseCount || 1}\n\nView results in your dashboard.${getPoweredByFooter(kwTier)}`,
           }).catch(err => logger.error('[KEYWORD-ACTIONS] Failed to notify owner of keyword hit:', err));
         }

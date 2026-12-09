@@ -81,6 +81,7 @@ import { loadBusinessOverrides, loadPlatformOverrides, runWithTranslationOverrid
 import { gateSuspendedCustomer } from '@/lib/customer-suspension';
 import { movedShopReply, takeMovedShopReply, type MovedShop } from '@/lib/channels/own-number-moved';
 import { parseRsvpPrefill } from '@/lib/whatsapp/prefill-messages';
+import { esc } from '@/lib/email/templates';
 import {
   sendDirectoryGreeting,
   sendReturningGreeting,
@@ -560,7 +561,8 @@ export class BotService {
             sender: this.messageSender,
             businessId: invite.business_id,
             subject: `RSVP: ${guestName} ${statusLabel} — ${eventName}`,
-            emailHtml: `<div style="font-family:sans-serif;max-width:500px;margin:0 auto"><h2 style="color:#6C2BD9">New RSVP Response</h2><p>${guestName} has ${statusLabel} your invitation to <strong>${eventName}</strong>.</p>${getPoweredByHtml(rsvpTier)}</div>`,
+            // The guest name is typed by the guest: escaped, so it shows as text in the email.
+            emailHtml: `<div style="font-family:sans-serif;max-width:500px;margin:0 auto"><h2 style="color:#6C2BD9">New RSVP Response</h2><p>${esc(guestName)} has ${statusLabel} your invitation to <strong>${esc(eventName)}</strong>.</p>${getPoweredByHtml(rsvpTier)}</div>`,
             whatsappText: `📋 *RSVP Update*\n\n${guestName} has ${statusLabel} your invitation to *${eventName}*.${getPoweredByFooter(rsvpTier)}`,
           }).catch(err => logger.error('[BOT] Failed to notify owner of RSVP response:', err));
         }
