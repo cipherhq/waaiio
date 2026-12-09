@@ -25,6 +25,7 @@ export default function HandoverPage() {
   const [allowed, setAllowed] = useState(true);
   const [error, setError] = useState('');
   const [wrongEmail, setWrongEmail] = useState<{ shop: string; email: string }[]>([]);
+  const [noRight, setNoRight] = useState<{ shop: string }[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -36,6 +37,7 @@ export default function HandoverPage() {
         const list: Shop[] = d.shops || [];
         setShops(list);
         setWrongEmail(Array.isArray(d.wrongEmail) ? d.wrongEmail : []);
+        setNoRight(Array.isArray(d.noRight) ? d.noRight : []);
         if (list.length === 1) setShopId(list[0].id);
       } catch {
         setError(C.failed);
@@ -75,7 +77,8 @@ export default function HandoverPage() {
         </label>
       )}
       {wrongEmail.map(w => <p key={w.shop + w.email} className="text-sm text-amber-700">{C.wrongEmail(w.shop, w.email)}</p>)}
-      {shops && shops.length === 0 && wrongEmail.length === 0 && !error && <p className="text-sm text-gray-600">{C.noJobs}</p>}
+      {noRight.map(n => <p key={n.shop} className="text-sm text-gray-700">{C.noRight(n.shop)}</p>)}
+      {shops && shops.length === 0 && wrongEmail.length === 0 && noRight.length === 0 && !error && <p className="text-sm text-gray-600">{C.noJobs}</p>}
       {shop && !allowed && <p className="text-sm text-gray-700">{C.noRight(shop.name)}</p>}
       {shop && allowed && jobs.length === 0 && !error && <p className="text-sm text-gray-600">{C.noJobs}</p>}
       {shop && allowed && jobs.map(j => (

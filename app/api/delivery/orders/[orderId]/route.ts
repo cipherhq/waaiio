@@ -89,6 +89,10 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   }
 
   const jobId = typeof body.jobId === 'string' ? body.jobId : null;
+  const version = body.version == null ? null : Number(body.version);
+  if ((jobId && version === null) || (version !== null && !Number.isInteger(version))) {
+    return NextResponse.json({ ok: false, reason: 'invalid' }, { status: 400 });
+  }
   const staffId = action === 'give_to' && typeof body.staffId === 'string' ? body.staffId : null;
   const mins = action === 'extend' ? Number(body.minutes) : null;
   if (action === 'give_to' && !staffId) return NextResponse.json({ ok: false, reason: 'invalid' }, { status: 400 });
@@ -99,6 +103,15 @@ export async function POST(request: NextRequest, ctx: Ctx) {
   if (action === 'give_to') {
     const resolved = await new ChannelResolver(service).resolveByBusinessId(id);
     channelId = resolved?.channel?.id ?? null;
+  }
+
+  // Stale panel: the job moved on (a rider accepted, a give-to, a new send) since the panel loaded it. M599's
+  // shop action takes no version, so the route compares first; the database still re-checks the job's state.
+  if (jobId) {
+    const { data: cur, error: curErr } = await service.from('delivery_jobs').select('version')
+      .eq('id', jobId).eq('business_id', id).eq('order_id', orderId).maybeSingle();
+    if (curErr) return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
+    if (!cur || Number((cur as Row).version) !== version) return NextResponse.json({ ok: false, reason: 'job_changed' }, { status: 409 });
   }
 
   const { data, error } = await service.rpc('svc_dispatch_shop_action', {

@@ -21,13 +21,24 @@ export async function GET(request: NextRequest) {
     .eq('business_id', businessId as string).is('revoked_at', null);
   if (error) return NextResponse.json({ error: 'Could not load' }, { status: 500 });
   const ids = ((grants || []) as Row[]).map(g => g.member_id as string);
-  // "Not active yet" (Team note): the member has never signed in to accept, so no account carries that email.
+  // "Not active yet" (Team note): the right is on but the database would refuse it, because the member has
+  // never signed in to accept, or the account's confirmed email is not the invited one (dispatch_handover_actor).
   let notJoined: string[] = [];
   if (ids.length > 0) {
-    const { data: members, error: mErr } = await service.from('business_members').select('id, user_id')
+    const { data: members, error: mErr } = await service.from('business_members').select('id, user_id, email')
       .eq('business_id', businessId as string).in('id', ids);
     if (mErr) return NextResponse.json({ error: 'Could not load' }, { status: 500 });
-    notJoined = ((members || []) as Row[]).filter(m => !m.user_id).map(m => m.id as string);
+    const checks = await Promise.all(((members || []) as Row[]).map(async m => {
+      if (!m.user_id || !m.email) return m.id as string;
+      const { data, error: uErr } = await service.auth.admin.getUserById(m.user_id as string);
+      if (uErr) throw uErr;
+      const u = data?.user;
+      const ok = !!u?.email && !!u.email_confirmed_at
+        && u.email.toLowerCase() === String(m.email).toLowerCase();
+      return ok ? null : (m.id as string);
+    })).catch(() => null);
+    if (!checks) return NextResponse.json({ error: 'Could not load' }, { status: 500 });
+    notJoined = checks.filter((x): x is string => !!x);
   }
   return NextResponse.json({ enabled: true, grants: ids, notJoined });
 }

@@ -112,7 +112,24 @@ describe('order delivery panel', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Give to a rider' }), { target: { value: 's2' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Give to a rider' })[1]);
     await screen.findByText("This rider can't take this order right now.");
-    expect(calls.find(c => c.method === 'POST')?.body).toEqual({ businessId: 'b1', action: 'give_to', jobId: 'j1', staffId: 's2' });
+    // The panel sends the job version it loaded, so a stale panel is refused ("This order changed").
+    expect(calls.find(c => c.method === 'POST')?.body).toEqual({ businessId: 'b1', action: 'give_to', jobId: 'j1', version: 2, staffId: 's2' });
+  });
+
+  it('on load: S-W20d for a locked pickup and S-W20c when the rider was paused, removed or left (F91)', async () => {
+    panel({ enabled: true, orderStatus: 'ready', referenceCode: 'OR-1', job: job({ pickupLocked: true, needs_attention: 'pickup_locked', pickupTriesLeft: 0 }), events: [], riders: [] });
+    const r1 = render(<OrderDeliveryPanel businessId="b1" orderId="o1" timeZone="UTC" />);
+    await screen.findByText("⚠️ 5 wrong pickup codes for order OR-1. If this isn't your rider Ade, tap *Wrong person* to send the job again, or *Give to a rider*.");
+    expect((screen.getByLabelText("Rider's pickup code") as HTMLInputElement).disabled).toBe(true);
+    r1.unmount();
+
+    for (const [attention, words] of [['rider_paused', 'was paused'], ['rider_removed', 'was removed'], ['rider_left', 'left your riders']] as const) {
+      panel({ enabled: true, orderStatus: 'ready', referenceCode: 'OR-1', job: job({ status: 'manual', needs_attention: attention }), events: [], riders: [] });
+      const r = render(<OrderDeliveryPanel businessId="b1" orderId="o1" timeZone="UTC" />);
+      await screen.findByText(`⚠️ Order OR-1 needs you: Ade ${words} while carrying it. Give it to another rider or deliver it yourself.`);
+      expect(screen.getByText('Order needs you')).toBeTruthy();
+      r.unmount();
+    }
   });
 
   it('out for delivery: the delivery code, Make a new code, the handed-by line; no rider: Send to riders again', async () => {
@@ -225,8 +242,15 @@ describe('Team switch and /handover page', () => {
 
     // S-W79b: a grant exists but the signed-in email is not the invited one.
     answers['GET /api/handover'] = () => ({ body: { enabled: true, shops: [], wrongEmail: [{ shop: 'Mama Put', email: 'a***@example.com' }] } });
-    render(<HandoverPage />);
+    const r4 = render(<HandoverPage />);
     await screen.findByText('Sign in with the email Mama Put invited (a***@example.com) to hand over orders.');
+    expect(screen.queryByText(C.noJobs)).toBeNull();
+    r4.unmount();
+
+    // S-W79 from the shop list: a team member of a shop with no hand-over right sees it, not "No orders".
+    answers['GET /api/handover'] = () => ({ body: { enabled: true, shops: [], noRight: [{ shop: 'Mama Put' }] } });
+    render(<HandoverPage />);
+    await screen.findByText("You don't have permission to hand over orders for Mama Put. Ask the owner to turn it on in Team.");
     expect(screen.queryByText(C.noJobs)).toBeNull();
   });
 

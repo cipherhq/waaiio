@@ -62,7 +62,9 @@ export function OrderDeliveryPanel({ businessId, orderId, timeZone, onChanged }:
       const res = await fetch(`/api/delivery/orders/${orderId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ businessId, action, jobId: data?.job?.id ?? null, ...extra }),
+        // The job version this panel loaded: a stale panel gets "This order changed" instead of acting on a
+        // job that moved on (e.g. a rider accepted it since).
+        body: JSON.stringify({ businessId, action, jobId: data?.job?.id ?? null, version: data?.job?.version ?? null, ...extra }),
       });
       const r = await res.json().catch(() => ({}));
       if (!r.ok) setError(shopReason(r.reason, action));
@@ -87,6 +89,10 @@ export function OrderDeliveryPanel({ businessId, orderId, timeZone, onChanged }:
   const live = !!status && LIVE.has(status);
   const orderOpen = OPEN_ORDER.has(data.orderStatus ?? '');
   const handover = (data.events ?? []).filter(e => e.kind === 'handover_ok').at(-1);
+  // S-W20c: the rider was paused, removed or left while carrying the order.
+  const needsYou = job.needs_attention === 'rider_paused' ? 'paused' as const
+    : job.needs_attention === 'rider_removed' ? 'removed' as const
+    : job.needs_attention === 'rider_left' ? 'left' as const : null;
 
   let line = '';
   if (status === 'scheduled') line = C.readyAt(t(job?.ready_at));
@@ -112,6 +118,13 @@ export function OrderDeliveryPanel({ businessId, orderId, timeZone, onChanged }:
         {job?.running_late && <p className="text-amber-700">{C.runningLate}</p>}
         {job?.wait_minutes != null && job.wait_minutes > 0 && <p>{C.riderWaited(job.wait_minutes)}</p>}
         {job?.needs_attention === 'code_locked' && <p className="text-red-600">{C.codeLocked(data.referenceCode ?? '')}</p>}
+        {/* F91: the pickup lock banner shows whenever the panel loads, not only after a wrong try in this tab. */}
+        {status === 'accepted' && (job.pickupLocked || job.needs_attention === 'pickup_locked') && (
+          <p className="text-red-600">{C.pickupLocked(data.referenceCode ?? '', job.rider_name ?? '')}</p>
+        )}
+        {needsYou && (
+          <p className="text-red-600"><strong>{C.needsYou}</strong> {C.needsYouDetail(data.referenceCode ?? '', job.rider_name ?? '', needsYou)}</p>
+        )}
         {job?.deliveryCode && <p className="font-medium">{C.deliveryCode(job.deliveryCode)}</p>}
         {handover && (
           <p className="text-gray-500">

@@ -27,24 +27,28 @@ async function shopActive(service: SupabaseClient, businessId: string): Promise<
 }
 
 /**
- * S-W79b: shops where this user's team row has a live hand-over grant, but the right is not active because the
- * signed-in email is not the invited one (or not yet confirmed). Only the shop name and a masked email are returned.
+ * Shops where this user is an active team member but cannot hand over (S-W79, S-W79b). With a live grant the
+ * right is not active because the signed-in email is not the invited one (or not confirmed): S-W79b, with the
+ * masked invited email. Without a grant: S-W79. Only active shops; only the shop name and a masked email return.
  */
-async function emailMismatches(service: SupabaseClient, userId: string, allowedIds: Set<unknown>) {
+async function memberBlocks(service: SupabaseClient, userId: string, allowedIds: Set<unknown>) {
+  const none = { wrongEmail: [] as { shop: string; email: string }[], noRight: [] as { shop: string }[] };
   const { data: rows } = await service.from('business_members').select('id, business_id, email')
     .eq('user_id', userId).eq('status', 'active');
   const members = ((rows || []) as Row[]).filter(r => !allowedIds.has(r.business_id));
-  if (members.length === 0) return [];
+  if (members.length === 0) return none;
   const { data: grants } = await service.from('order_handover_grants').select('member_id')
     .in('member_id', members.map(r => r.id as string)).is('revoked_at', null);
   const granted = new Set(((grants || []) as Row[]).map(g => g.member_id));
-  const pending = members.filter(r => granted.has(r.id));
-  if (pending.length === 0) return [];
   const { data: shops } = await service.from('businesses').select('id, name, status')
-    .in('id', pending.map(r => r.business_id as string));
+    .in('id', members.map(r => r.business_id as string));
   const byId = new Map(((shops || []) as Row[]).filter(s => s.status === 'active').map(s => [s.id, s.name as string]));
-  return pending.filter(r => byId.has(r.business_id))
-    .map(r => ({ shop: byId.get(r.business_id) as string, email: maskEmail(r.email as string) }));
+  const live = members.filter(r => byId.has(r.business_id));
+  return {
+    wrongEmail: live.filter(r => granted.has(r.id))
+      .map(r => ({ shop: byId.get(r.business_id) as string, email: maskEmail(r.email as string) })),
+    noRight: live.filter(r => !granted.has(r.id)).map(r => ({ shop: byId.get(r.business_id) as string })),
+  };
 }
 
 export async function GET(request: NextRequest) {
@@ -59,8 +63,10 @@ export async function GET(request: NextRequest) {
 
   const businessId = request.nextUrl.searchParams.get('businessId');
   if (!businessId) {
-    const wrongEmail = await emailMismatches(service, user.id, new Set(list.map(s => s.id)));
-    return NextResponse.json({ enabled: true, shops: list, ...(wrongEmail.length ? { wrongEmail } : {}) });
+    const { wrongEmail, noRight } = await memberBlocks(service, user.id, new Set(list.map(s => s.id)));
+    return NextResponse.json({
+      enabled: true, shops: list, ...(wrongEmail.length ? { wrongEmail } : {}), ...(noRight.length ? { noRight } : {}),
+    });
   }
   if (!UUID.test(businessId) || !list.some(s => s.id === businessId)) {
     return NextResponse.json({ enabled: true, shops: list, allowed: false, jobs: [] });
@@ -110,7 +116,13 @@ export async function POST(request: NextRequest) {
   const { data: shops, error: shopsErr } = await service.rpc('svc_handover_shops', { p_actor_user_id: user.id });
   if (shopsErr) return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
   if (!((shops || []) as Row[]).some(s => s.business_id === businessId)) {
-    return NextResponse.json({ ok: false, reason: 'not_allowed' }, { status: 403 });
+    // A team member of this shop without the right (or with the wrong sign-in email): let dispatch_hand_over
+    // refuse it, so the attempt is written to the audit as handover_denied (S28/F99). Anyone else is refused
+    // here and learns nothing about the shop.
+    const { data: member, error: memberErr } = await service.from('business_members').select('id')
+      .eq('business_id', businessId).eq('user_id', user.id).limit(1).maybeSingle();
+    if (memberErr) return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
+    if (!member) return NextResponse.json({ ok: false, reason: 'not_allowed' }, { status: 403 });
   }
   if (!(await shopActive(service, businessId))) return NextResponse.json({ ok: false, reason: 'not_allowed' }, { status: 403 });
 

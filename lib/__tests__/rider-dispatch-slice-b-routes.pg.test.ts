@@ -67,6 +67,12 @@ import { hashInviteCode, hashRiderPhone } from '@/lib/rider-dispatch/server';
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
 const db = createPgSupabase(pool, []) as Row;
+// Supabase Auth's admin lookup (the Team note compares the account's confirmed email with the invited one),
+// answered from the same database's auth.users.
+db.auth = { admin: { getUserById: async (id: string) => {
+  const [u] = await q('SELECT id, email, email_confirmed_at FROM auth.users WHERE id = $1', [id]);
+  return { data: { user: u ?? null }, error: null };
+} } };
 m.service = db;
 
 const BASE = 'http://localhost';
@@ -133,7 +139,8 @@ async function givenOrder(s: { id: string; owner: { id: string } }, staffId: str
   const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${orderId}`, { businessId: s.id, action: 'resend' }), ctx(orderId)));
   expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
   const jobId = resend.body.job_id as string;
-  const give = await json(await orderPost(send('POST', `/api/delivery/orders/${orderId}`, { businessId: s.id, action: 'give_to', jobId, staffId }), ctx(orderId)));
+  const [before] = await q('SELECT version FROM public.delivery_jobs WHERE id = $1', [jobId]);
+  const give = await json(await orderPost(send('POST', `/api/delivery/orders/${orderId}`, { businessId: s.id, action: 'give_to', jobId, version: before.version, staffId }), ctx(orderId)));
   expect(give.body.ok, JSON.stringify(give.body)).toBe(true);
   const [j] = await q('SELECT id, version, status FROM public.delivery_jobs WHERE id = $1', [jobId]);
   expect(j.status).toBe('accepted');
@@ -295,13 +302,27 @@ describe('order panel (F31, F43, F64)', () => {
     const other = await shop();
     const theirs = await addRider(other, 'Chidi');
     as(s.owner);
-    const refused = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'give_to', jobId: g.jobId, staffId: theirs.staffId }), ctx(g.orderId)));
+    const refused = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'give_to', jobId: g.jobId, version: g.version, staffId: theirs.staffId }), ctx(g.orderId)));
     expect(refused).toEqual({ status: 409, body: { ok: false, reason: 'rider_unavailable' } });
 
-    const stop = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'stop', jobId: g.jobId }), ctx(g.orderId)));
+    const stop = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'stop', jobId: g.jobId, version: g.version }), ctx(g.orderId)));
     expect(stop.body).toEqual(expect.objectContaining({ ok: true, reason: 'stopped' }));
     const [j] = await q('SELECT closed_at FROM public.delivery_jobs WHERE id = $1', [g.jobId]);
     expect(j.closed_at).not.toBeNull();
+  });
+
+  it('a stale panel (old job version) gets job_changed and changes nothing; a job id without a version is refused', async () => {
+    const s = await shop();
+    const rider = await addRider(s);
+    const g = await givenOrder(s, rider.staffId);
+    as(s.owner);
+    // The panel loaded the job before the rider accepted it: version - 1.
+    const stale = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'stop', jobId: g.jobId, version: g.version - 1 }), ctx(g.orderId)));
+    expect(stale).toEqual({ status: 409, body: { ok: false, reason: 'job_changed' } });
+    const noVersion = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'stop', jobId: g.jobId }), ctx(g.orderId)));
+    expect(noVersion).toEqual({ status: 400, body: { ok: false, reason: 'invalid' } });
+    const [j] = await q('SELECT status, version, closed_at FROM public.delivery_jobs WHERE id = $1', [g.jobId]);
+    expect(j).toEqual({ status: 'accepted', version: g.version, closed_at: null });
   });
 
   it('another shop\'s order is not found, an unknown action is refused, Starter cannot Give to', async () => {
@@ -378,12 +399,21 @@ describe('hand-over (F90–F98, S27, S28)', () => {
     const g = await givenOrder(s, rider.staffId);
     const mem = await member(s);
     as(mem);
-    // No grant: no shops and no S-W79b hint.
-    expect((await json(await handoverGet(get('/api/handover')))).body).toEqual({ enabled: true, shops: [] });
+    // No grant: no shops; the page is told only the shop name for S-W79.
+    const [{ name: shopName }] = await q('SELECT name FROM public.businesses WHERE id = $1', [s.id]);
+    expect((await json(await handoverGet(get('/api/handover')))).body).toEqual({ enabled: true, shops: [], noRight: [{ shop: shopName }] });
     expect((await json(await handoverGet(get(`/api/handover?businessId=${s.id}`)))).body).toEqual(expect.objectContaining({ allowed: false, jobs: [] }));
     expect((await json(await landingGet(get('/api/handover/landing')))).body).toEqual({ path: '/dashboard' });
     const body = { businessId: s.id, jobId: g.jobId, riderStaffId: rider.staffId, version: g.version, code: g.pickupCode };
     expect((await json(await handoverPost(send('POST', '/api/handover', body)))).body).toEqual({ ok: false, reason: 'not_allowed' });
+    // The refusal is audited by the database (S28/F99), with no code stored.
+    expect(await q(`SELECT kind, actor_user_id FROM public.delivery_job_events WHERE job_id = $1 AND kind = 'handover_denied'`, [g.jobId]))
+      .toEqual([{ kind: 'handover_denied', actor_user_id: mem.id }]);
+    // Someone with no team row in this shop is refused before the database: no audit row, nothing learned.
+    const stranger = await user();
+    as(stranger);
+    expect((await json(await handoverPost(send('POST', '/api/handover', body)))).body).toEqual({ ok: false, reason: 'not_allowed' });
+    expect(await q(`SELECT 1 FROM public.delivery_job_events WHERE job_id = $1 AND actor_user_id = $2`, [g.jobId, stranger.id])).toEqual([]);
 
     // Granted, but the email is not verified: still not allowed (S28).
     as(s.owner);
@@ -393,24 +423,56 @@ describe('hand-over (F90–F98, S27, S28)', () => {
     expect((await json(await handoverPost(send('POST', '/api/handover', body)))).body).toEqual({ ok: false, reason: 'not_allowed' });
     // S-W79b: the page is told which shop invited which (masked) email, and nothing else.
     const masked = `${mem.email[0]}***${mem.email.slice(mem.email.indexOf('@'))}`;
-    const [{ name: shopName }] = await q('SELECT name FROM public.businesses WHERE id = $1', [s.id]);
     expect((await json(await handoverGet(get('/api/handover')))).body).toEqual({ enabled: true, shops: [], wrongEmail: [{ shop: shopName, email: masked }] });
+    // The owner's Team page marks the switch "Not active yet" for that member.
+    as(s.owner);
+    expect((await json(await grantGet(get(`/api/team/handover-grant?businessId=${s.id}`)))).body).toEqual({ enabled: true, grants: [mem.memberId], notJoined: [mem.memberId] });
+    // Confirmed, but a different email from the invited one: still "Not active yet", still refused.
+    await q(`UPDATE auth.users SET email = 'other-' || email, email_confirmed_at = now() WHERE id = $1`, [mem.id]);
+    expect((await json(await grantGet(get(`/api/team/handover-grant?businessId=${s.id}`)))).body).toEqual({ enabled: true, grants: [mem.memberId], notJoined: [mem.memberId] });
+    as(mem);
+    expect((await json(await handoverPost(send('POST', '/api/handover', body)))).body).toEqual({ ok: false, reason: 'not_allowed' });
     const [o] = await q('SELECT status FROM public.orders WHERE id = $1', [g.orderId]);
     expect(o.status).toBe('ready');
   });
 
-  it('after a downgrade the accepted job can still be handed over (F6: live jobs finish)', async () => {
+  // Owner decision 2026-12-08 ("Yes, finish live jobs"): after a downgrade, jobs a rider already accepted can still be
+  // handed over and delivered; nothing new goes to riders (Give to, Send to riders again, Add rider) until an upgrade.
+  it('after a downgrade the accepted job still finishes, and nothing new goes to riders (F6, Owner decision)', async () => {
     const s = await shop();
     const rider = await addRider(s);
+    const spare = await addRider(s, 'Bola');
     const g = await givenOrder(s, rider.staffId);
     await q(`UPDATE public.businesses SET subscription_tier = 'free', feature_trial_ends_at = now() - interval '1 day' WHERE id = $1`, [s.id]);
     as(s.owner);
     expect((await json(await ridersGet(get(`/api/riders?businessId=${s.id}`)))).body.planOk).toBe(false);
+    // No new jobs: Give to (even on the live job), Send to riders again and Add rider are refused by the server.
+    expect(await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'give_to', jobId: g.jobId, version: g.version, staffId: spare.staffId }), ctx(g.orderId))))
+      .toEqual({ status: 403, body: { ok: false, reason: 'plan' } });
+    const o2 = await order(s);
+    expect(await json(await orderPost(send('POST', `/api/delivery/orders/${o2}`, { businessId: s.id, action: 'resend' }), ctx(o2))))
+      .toEqual({ status: 403, body: { ok: false, reason: 'plan' } });
+    expect(await json(await ridersPost(send('POST', '/api/riders', { businessId: s.id, name: 'Chidi', phone: `+${phone()}` }))))
+      .toEqual({ status: 403, body: { ok: false, reason: 'plan' } });
+    expect(await q('SELECT 1 FROM public.delivery_jobs WHERE order_id = $1', [o2])).toEqual([]);
+    const [still] = await q('SELECT status, rider_staff_id, version FROM public.delivery_jobs WHERE id = $1', [g.jobId]);
+    expect(still).toEqual({ status: 'accepted', rider_staff_id: rider.staffId, version: g.version });
+    // The live job finishes: hand-over by pickup code, then delivered on the customer's code (slice C path).
     const done = await json(await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: g.jobId, riderStaffId: rider.staffId, version: g.version, code: g.pickupCode })));
     expect(done.body).toEqual({ ok: true, reason: 'handed_over', rider_name: 'Ade' });
-    // A new dispatch is refused.
-    const o2 = await order(s);
-    expect((await json(await orderPost(send('POST', `/api/delivery/orders/${o2}`, { businessId: s.id, action: 'resend' }), ctx(o2)))).body).toEqual({ ok: false, reason: 'plan' });
+    // The rider taps Delivered (slice C's handler), then enters the customer's code.
+    const [offer] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1 AND staff_id = $2', [g.jobId, rider.staffId]);
+    const wamid = `wamid.${randomUUID()}`;
+    await db.rpc('svc_dispatch_record_send', { p_kind: 'rider_job', p_job_id: g.jobId, p_offer_id: null, p_recipient: rider.digits, p_meta_message_id: wamid, p_failed: false });
+    const { data: prompt } = await db.rpc('svc_dispatch_rider_action', {
+      p_offer_token: offer.offer_token, p_phone: rider.digits, p_channel_id: CH, p_web_session_id: null, p_action: 'delivered', p_context_message_id: wamid,
+    });
+    expect(prompt.reply, JSON.stringify(prompt)).toBe('code_prompt');
+    const [sec] = await q('SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1', [g.jobId]);
+    const { data: delivered } = await db.rpc('svc_dispatch_delivery_code', { p_phone: rider.digits, p_channel_id: CH, p_web_session_id: null, p_code: sec.delivery_code });
+    expect(delivered.ok, JSON.stringify(delivered)).toBe(true);
+    const [o] = await q('SELECT status FROM public.orders WHERE id = $1', [g.orderId]);
+    expect(o.status).toBe('delivered');
   });
 
   it('owner landing stays on the dashboard', async () => {
