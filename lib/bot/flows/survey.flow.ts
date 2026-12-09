@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { truncTitle } from '../utils/truncate';
 import { getPoweredByFooter, getPoweredByHtml } from '@/lib/whitelabel';
+import { esc } from '@/lib/email/templates';
 
 /**
  * Survey Flow
@@ -292,7 +293,8 @@ const surveyCompleteStep: FlowStepConfig = {
           sender: ctx.sender,
           businessId: ctx.business.id,
           subject: `Survey completed: ${surveyTitle}`,
-          emailHtml: `<p>${displayName} completed your survey "${surveyTitle}". View responses in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
+          // Escaped, so names and titles show as text in the email.
+          emailHtml: `<p>${esc(displayName)} completed your survey "${esc(surveyTitle)}". View responses in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
           whatsappText: `📋 *Survey Response*\n\n${displayName} completed your survey "${surveyTitle}".\n\nView responses in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier)}`,
         }).catch(err => logger.withContext({ op: 'survey.owner-notify', ...safeLogErrorContext(err) }).error('[SURVEY] Failed to notify owner of survey completion'));
       }

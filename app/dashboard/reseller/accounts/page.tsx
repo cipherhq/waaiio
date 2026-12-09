@@ -37,11 +37,12 @@ const CATEGORY_OPTIONS = [
   { group: 'Education & Training', items: ['school', 'tutor', 'driving_school', 'language_school', 'training_academy', 'daycare'] },
 ];
 
+// Ghana is hidden until it launches (Owner 2026-12-08: "Yes, hide it there too").
+// At the Ghana launch, add back { value: 'GH', label: 'Ghana' } after Nigeria.
 const COUNTRY_OPTIONS = [
   { value: 'US', label: 'United States' },
   { value: 'CA', label: 'Canada' },
   { value: 'NG', label: 'Nigeria' },
-  { value: 'GH', label: 'Ghana' },
   { value: 'GB', label: 'United Kingdom' },
 ];
 

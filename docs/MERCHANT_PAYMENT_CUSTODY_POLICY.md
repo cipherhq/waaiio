@@ -94,3 +94,27 @@ Any change touching fee calculation, splits, trials, limits or pricing copy must
 - regression evidence for both custody routes above.
 
 When this evidence is missing, stop and ask the Owner instead of claiming it.
+
+---
+
+# Waaiio Delivery (pilot) — new custody rules NR1–NR7
+
+**Status: pilot, re-confirm after legal answer.**
+- Approved by the Owner for the Lagos pilot on 2026-12-08 (Waaiio Delivery requirements r3.1, Q16 = A).
+- Until the lawyer and accountant answer, they apply to pilot shops only. Then the Owner re-confirms them, or changes them if advised (gate G-WIDE).
+- The feature is not built yet. It is described in [`WAAIIO_DELIVERY_PILOT.md`](./WAAIIO_DELIVERY_PILOT.md), and it stays behind `waaiio_delivery_enabled` (default off).
+- The rule texts below are the Owner-approved words. The IDs in brackets point to the private requirements.
+
+**What stays the same:**
+- These rules cover only the Waaiio Delivery fee, which is Waaiio's own money in a combined payment.
+- The shop's goods money keeps its custody route (A stays A, B stays B), its fee and its gateway-fee rule, all unchanged.
+- *Summary, not Owner wording (from the private plan's §5.7 and its no-rider refund rule):* NR2 and NR6 are the only cases where Waaiio bears a gateway fee on a customer payment: NR2 on its own delivery part, NR6 on the refund when Waaiio found no rider. In every other case, fee rule 4 ("Waaiio must not absorb any fee at all") stands. The Paystack transfer fee on rider pay is Waaiio's own cost of paying its riders (Owner answer Q4, 2026-12-08). It is not a fee on a merchant's payment.
+
+**Rules:**
+- **NR1** — the Waaiio Delivery fee is a Waaiio service charge, outside the product fee base (WD-M3).
+- **NR2** — Waaiio bears the gateway fee on its delivery part, computed exactly from the provider's verified fee in proportion to the amounts; the shop bears the fee on its items as today (WD-M6, Q6 = A).
+- **NR3** — riders as a new class of payee, paid by Waaiio for completed jobs, **each job paid by its own transfer from Waaiio's own float, usually within minutes**, never from money held for merchants (WD-M7, §5.6, WD-M12, Q4, Q18 (b)).
+- **NR4** — Waaiio may refund its own delivery part on Waaiio-held payments, as a separate refund kind that never touches the merchant's figures; a goods-only full refund counts as "full" for the merchant provider-fee rule; how delivery refunds work on split routes is decided only after a test-mode proof (§5.7).
+- **NR5** — on a chargeback of a combined payment, the delivery part is Waaiio's loss and the item part is the shop's, as with any other sale; the desk is alerted every time (WD-F36h, Q17).
+- **NR6** — when Waaiio found no rider, Waaiio (not the shop) pays the provider fee on the resulting refund (WD-F36j, Q17).
+- **NR7** — only the delivery fee may be refunded automatically, and only from money Waaiio holds; refunds of items always need a person (WD-F36k, Q17).

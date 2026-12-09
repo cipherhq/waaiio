@@ -491,6 +491,34 @@ describe('P0: Real PostgreSQL authorization tests', () => {
       expect(result.stderr, table).toMatch(/permission denied/);
     }
   });
+
+  // ─── M601: late payment records (full schema only) ───
+
+  it('25. late_payments, late_payment_events: no client write; RLS on; only the shop read policy', () => {
+    if (!isFullSchema) return;
+    for (const table of ['late_payments', 'late_payment_events']) {
+      for (const role of ['anon', 'authenticated', 'service_role']) for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) {
+        expect(runSQL(`SELECT has_table_privilege('${role}', 'public.${table}', '${p}');`).stdout, `${table} ${role} ${p}`).toBe('f');
+      }
+      expect(runSQL(`SELECT has_table_privilege('anon', 'public.${table}', 'SELECT');`).stdout, `${table} anon SELECT`).toBe('f');
+      expect(runSQL(`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.${table}'::regclass;`).stdout, table).toBe('t');
+    }
+    expect(runSQL(`SELECT string_agg(policyname || ':' || cmd || ':' || array_to_string(roles, ','), ' ' ORDER BY policyname)
+      FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('late_payments', 'late_payment_events');`).stdout)
+      .toBe('late_payments_owner_read_601:SELECT:authenticated');
+    for (const col of ['custody', 'custody_evidence']) {
+      expect(runSQL(`SELECT has_column_privilege('authenticated', 'public.late_payments', '${col}', 'SELECT');`).stdout, col).toBe('f');
+    }
+  });
+
+  it('26. late_payments, late_payment_events: anon cannot read rows', () => {
+    if (!isFullSchema) return;
+    for (const table of ['late_payments', 'late_payment_events']) {
+      const result = runSQL(`SELECT count(*) FROM public.${table};`, 'anon');
+      expect(result.exitCode, table).not.toBe(0);
+      expect(result.stderr, table).toMatch(/permission denied/);
+    }
+  });
 });
 
 } // end of if (dbUrl)

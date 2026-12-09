@@ -73,7 +73,7 @@ const FALLBACK_WHATSAPP_NUMBERS: Record<string, string> = {
 
 const STEP_PANELS: Record<WizardStep, { title: string; subtitle: string; bullets: string[]; visual: string }> = {
   auth: {
-    title: 'Join businesses across 5 countries',
+    title: 'Join businesses across 4 countries, with Ghana coming soon',
     subtitle: 'Create your account in seconds to get started with WhatsApp automation.',
     bullets: ['No credit card required', 'Free trial included', 'Setup in under 5 minutes'],
     visual: '\u{1F512}',

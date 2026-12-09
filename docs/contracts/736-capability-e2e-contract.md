@@ -289,6 +289,13 @@ The automatic/configurable acceptance entries below describe the online policy o
 | **crowdfunding** | Required | Customer-entered | Campaign contribution recorded | N/A |
 | **invoice** | Required | Invoice line items total | Invoice status → paid | N/A |
 | **recurring** | Subscription | Original price | Subscription created, next charge scheduled | N/A |
+| **ordering + Waaiio Delivery** (planned pilot, not built; [`WAAIIO_DELIVERY_PILOT.md`](../WAAIIO_DELIVERY_PILOT.md)) | Required, **online only**, quote-bound (no cash, no bank transfer, no pay-on-delivery) | Cart total (goods, shop's money) + the distance-priced delivery fee from the server quote (Waaiio's money), both pinned on the payment at creation, never from the client | Rider dispatch step 1 paid proof (S5) on the goods part + the quote and address lock; then the Waaiio dispatch desk (later pool offers) | Auto (stock is authority), as ordering |
+
+**Waaiio Delivery row:**
+- Entry: the delivery choice inside `ordering` and the WhatsApp catalog order. It is not a new capability, so the §1.2 count of 33 is unchanged.
+- Dependencies: rider dispatch step 1 (the dispatch core) and fair use, both to merge first.
+- It stays behind `waaiio_delivery_enabled` (default off).
+- New custody rules NR1–NR7 (pilot): [`MERCHANT_PAYMENT_CUSTODY_POLICY.md`](../MERCHANT_PAYMENT_CUSTODY_POLICY.md).
 
 ### 5.4 Offline Bank Transfer Contract
 
