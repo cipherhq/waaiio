@@ -439,6 +439,8 @@ export class MetaCloudSender implements MessageSender {
 
     // #261: Resolve recipient country and update attempt context
     let wasReserved = false;
+    // M602: a warning for an authorized reply is queued only once Meta has taken the reply (a failed send is given back).
+    let warnAfterSend = false;
     if (attemptId && this._supabase && !isPlatform) {
       // Keep the existing context-update path for compatibility; INSERT already
       // supplies both fields so an update failure cannot erase billing context.
@@ -485,7 +487,7 @@ export class MetaCloudSender implements MessageSender {
             } else if (result.authorized === true) {
               // Gate ON, authorized: proceed
               wasReserved = true;
-              if (result.warn_due === true && this._businessId) queueReplyWarning(this._businessId);
+              warnAfterSend = result.warn_due === true;
             } else if (result.authorized === false) {
               // Gate ON, rejected: zero Meta emission
               if (result.reason === REPLY_LIMIT_NO_CREDIT) {
@@ -563,6 +565,7 @@ export class MetaCloudSender implements MessageSender {
       if (attemptId && this._supabase && result.messageId) {
         await markAccepted(this._supabase, attemptId, result.messageId);
       }
+      if (warnAfterSend && this._businessId) queueReplyWarning(this._businessId);
       return result;
     } catch (err) {
       reportFailure(err, { area: 'whatsapp_send', op: 'provider_send', businessId: this._businessId });

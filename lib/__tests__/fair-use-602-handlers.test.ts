@@ -418,6 +418,16 @@ describe('the sender queues a warning only when one may be due', () => {
     expect(h.maybeWarn).toHaveBeenCalledWith(BIZ);
   });
 
+  it('authorized with warn_due but Meta refuses the reply: no warning (the reply is given back, so is the count)', async () => {
+    h.rpc.mockResolvedValue({ data: { authorized: true, warn_due: true }, error: null });
+    const { s, cloud } = sender();
+    cloud.sendText.mockRejectedValueOnce(new Error('Cloud API error: 400 (invalid recipient)'));
+    await expect(s.sendText({ to: '2348031234602', text: 'hi', messageCategory: 'service' })).rejects.toThrow('400');
+    await new Promise(r => setTimeout(r, 50));
+    expect(h.after).not.toHaveBeenCalled();
+    expect(h.maybeWarn).not.toHaveBeenCalled();
+  });
+
   it('no warn_due: nothing queued; a refused no-credit reply with warn_due queues the credit-empty email', async () => {
     h.rpc.mockResolvedValue({ data: { authorized: true, warn_due: false }, error: null });
     await sender().s.sendText({ to: '2348031234602', text: 'hi', messageCategory: 'service' });
