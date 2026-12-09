@@ -1,0 +1,2345 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.delivery_quotes.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.delivery_quotes.city_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.delivery_quotes.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_quotes.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_quotes.customer_phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_quotes.dropoff_area",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_quotes.dropoff_formatted",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(10,7)"
+   },
+   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "identity": "column:public.delivery_quotes.dropoff_lat",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(10,7)"
+   },
+   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "identity": "column:public.delivery_quotes.dropoff_lng",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.delivery_quotes.dropoff_notes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_quotes.dropoff_source",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.delivery_quotes.erased_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.delivery_quotes.expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.delivery_quotes.fee_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.delivery_quotes.goods_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.delivery_quotes.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_quotes.maps_provider",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_quotes.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.delivery_quotes.pickup_location_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.delivery_quotes.pickup_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.delivery_quotes.rider_pay_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.delivery_quotes.road_tenths_km",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_quotes.session_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.delivery_quotes.tariff_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.delivery_quotes.tariff_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.delivery_quotes.used_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_quotes.used_by_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.delivery_quotes.voided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
+   "identity": "column:public.waaiio_delivery_orders.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "2345ce303b689acc1c28739a7cd91ae21adb5e86763657909ad0b5e37edc975d",
+   "identity": "column:public.waaiio_delivery_orders.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.waaiio_delivery_orders.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.waaiio_delivery_orders.dropoff_area",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.waaiio_delivery_orders.dropoff_formatted",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(10,7)"
+   },
+   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "identity": "column:public.waaiio_delivery_orders.dropoff_lat",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(10,7)"
+   },
+   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "identity": "column:public.waaiio_delivery_orders.dropoff_lng",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "b9dbaba164733e5c587ae3a2623838b78fd2ec4ed3259642f713a8e650cb4b68",
+   "identity": "column:public.waaiio_delivery_orders.dropoff_notes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_orders.erased_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "7aaa7a841966fcdb6e9891cdb443e723d208d6eb21aaf31e44e9ee3ddf549b3d",
+   "identity": "column:public.waaiio_delivery_orders.fee_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "a800f11d7bfe11855f76987a3a2fef0cb23edda75e6cf59f607338e376dfe9a9",
+   "identity": "column:public.waaiio_delivery_orders.locked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.waaiio_delivery_orders.locked_by_payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "81117ee283bece21968ce90f6dc6989010bded43f72ae51337c4b6899dece971",
+   "identity": "column:public.waaiio_delivery_orders.order_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ce327b0327ecc4a5fd6292bba96f8d0c254b1133ab66d842b80ae5a036629818",
+   "identity": "column:public.waaiio_delivery_orders.pickup_address",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(10,7)"
+   },
+   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "identity": "column:public.waaiio_delivery_orders.pickup_lat",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(10,7)"
+   },
+   "after_sha256": "1596b1dea84a373c957c9b7271fa3ac60a61e497b4f7280573c89a03a0cabc0b",
+   "identity": "column:public.waaiio_delivery_orders.pickup_lng",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.waaiio_delivery_orders.pickup_location_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.waaiio_delivery_orders.pickup_notes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.waaiio_delivery_orders.pickup_phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.waaiio_delivery_orders.quote_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.waaiio_delivery_orders.rider_pay_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "a6c8d5d73a7c6283af5fcb79f2b6986ca10b0b725871d938bfca78d71b861cf8",
+   "identity": "column:public.waaiio_delivery_orders.road_tenths_km",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "default": "'awaiting_payment'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "0d12b848f9a960c9d3155dcca8455333d7ce190df4dfa28e7adc3b40d35daeeb",
+   "identity": "column:public.waaiio_delivery_orders.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.waaiio_delivery_orders.tariff_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.waaiio_delivery_orders.tariff_version",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (expires_at = (created_at + '00:30:00'::interval))",
+    "validated": true
+   },
+   "after_sha256": "cfa355299f7875d8a075b27b58fac1329b814ddcc067a11050457278a8ce546e",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_30_minutes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (rider_pay_minor >= 0 AND rider_pay_minor <= fee_minor)",
+    "validated": true
+   },
+   "after_sha256": "b561010b63629ea120b0f9b158af56008758d983f5d865f8f4050e05f25dff4f",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (city_id) REFERENCES delivery_cities(id)",
+    "validated": true
+   },
+   "after_sha256": "0992f079832028ff31ca9e67a72135f8c44eaf20c159da16883ce6611109df2b",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_city_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency ~ '^[A-Z]{3}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eb4d7ed77fab2a534130269f2f79fda4f995fa235ac506a7142e57fc48525f3c",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (customer_phone ~ '^[1-9][0-9]{6,14}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "d39f64f793dad0647ee3b83dbe1931d1346b8dd5abe8a95baf3831e0a29e6454",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_customer_phone_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(dropoff_area)) >= 1 AND length(btrim(dropoff_area)) <= 120)",
+    "validated": true
+   },
+   "after_sha256": "b27aa92bbe280eab60963916306268212f551ad81dc6c4ba71d702338239ce44",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_dropoff_area_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(dropoff_formatted)) >= 1 AND length(btrim(dropoff_formatted)) <= 500)",
+    "validated": true
+   },
+   "after_sha256": "09b9105d866be8a128930bb27f622dd95109f1db3c5adb92bfe868e91c40e22d",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_dropoff_formatted_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (dropoff_lat >= '-90'::integer::numeric AND dropoff_lat <= 90::numeric)",
+    "validated": true
+   },
+   "after_sha256": "5b317d2682d53c7eecb6b68cd2ff4be74bfac6957b2927fb9db39a17ce93adfa",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_dropoff_lat_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (dropoff_lng >= '-180'::integer::numeric AND dropoff_lng <= 180::numeric)",
+    "validated": true
+   },
+   "after_sha256": "4cdf3c6eed6108940aec870816d08b0afd8a4378d08c22676955a4c3ec4be879",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_dropoff_lng_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (dropoff_notes IS NULL OR length(dropoff_notes) <= 200)",
+    "validated": true
+   },
+   "after_sha256": "92b552bbd8bb556eba97d683a5d419313c93456706745d0b0b9fffa952a5cea4",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_dropoff_notes_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (dropoff_source = ANY (ARRAY['pin'::text, 'address'::text]))",
+    "validated": true
+   },
+   "after_sha256": "d72859d3d44c9d90eae94ca32fd7ed79f1ea0052457016707dc721f1a7f3e2b2",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_dropoff_source_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (fee_minor > 0)",
+    "validated": true
+   },
+   "after_sha256": "f7c20aee3d099bccdeb89f98b929dca7e98bcd588126d9079a3bf6b0efc82c52",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_fee_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (goods_minor >= 0)",
+    "validated": true
+   },
+   "after_sha256": "fa691514fc1b46d7d095dff8161b92f3cb93f8c50ba442fbd78cfa12992f00ec",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_goods_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (maps_provider = 'google'::text)",
+    "validated": true
+   },
+   "after_sha256": "1aa4d410494fe331c679dab54a6c60b9c4a0da505b806ee8253311c9b4d5f6b9",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_maps_provider_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL",
+    "validated": true
+   },
+   "after_sha256": "b34686c3b8450ee09fd7cba80f74f01e7ef64c77ca4f398024fe292b55f6641d",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (pickup_location_id) REFERENCES business_pickup_locations(id)",
+    "validated": true
+   },
+   "after_sha256": "a7cada79f122ff27fce249734601f928e38baccf828f0daaae20cc5e73643b80",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_pickup_location_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (road_tenths_km >= 0)",
+    "validated": true
+   },
+   "after_sha256": "7ba90fd1266685dc648674b4ab41ad06c7a884ec0638d07a32c558274382e53c",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_road_tenths_km_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (tariff_id) REFERENCES delivery_tariffs(id)",
+    "validated": true
+   },
+   "after_sha256": "fc1e986f5b60a218de3b0ecc3d0c7782014831dd2b932770318d7cf44f7f2c1f",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_tariff_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (used_by_payment_id) REFERENCES payments(id)",
+    "validated": true
+   },
+   "after_sha256": "a967e4f0ebedf81f63e6993c6bfd11fbedaf820be8d157e5bcaf44505da7097c",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_used_by_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (used_by_payment_id)",
+    "validated": true
+   },
+   "after_sha256": "f54144c4a2cd151f5fae3edc817d0a5ef976834c27f1e43e1a31572558aaa223",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_used_by_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (used_by_payment_id IS NULL OR order_id IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "f7e21fe7629489e72036483826f5eb426d80d93e5a95c1de88dff183abe37246",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_used_needs_order",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((used_by_payment_id IS NULL) = (used_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "a388ca50a53ab72f3aef8ea20824050fd06b38c650e79fb380c8e322b05e38c5",
+   "identity": "constraint:public.delivery_quotes.delivery_quotes_used_stamped",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (rider_pay_minor >= 0 AND rider_pay_minor <= fee_minor)",
+    "validated": true
+   },
+   "after_sha256": "b561010b63629ea120b0f9b158af56008758d983f5d865f8f4050e05f25dff4f",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (fee_minor > 0)",
+    "validated": true
+   },
+   "after_sha256": "f7c20aee3d099bccdeb89f98b929dca7e98bcd588126d9079a3bf6b0efc82c52",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_fee_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'paid'::text) = (locked_at IS NOT NULL) AND (locked_at IS NULL) = (locked_by_payment_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "0de4b91ea1a7c6c955dd56e02e77abcc6bef011c3e1819efe85a91b49e298890",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_lock_stamped",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (locked_by_payment_id) REFERENCES payments(id)",
+    "validated": true
+   },
+   "after_sha256": "6cdd3dff27f1dc95a2e0752640271c1a2147ccda7ab60f2987f01bd4c26a5321",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_locked_by_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "a29a80cf542c18bbd8af4a4fec2e75a098519278f3668350529cb3d9c8a3fae6",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_order_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (pickup_location_id) REFERENCES business_pickup_locations(id)",
+    "validated": true
+   },
+   "after_sha256": "a7cada79f122ff27fce249734601f928e38baccf828f0daaae20cc5e73643b80",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_pickup_location_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (order_id)",
+    "validated": true
+   },
+   "after_sha256": "a6dbf2b023de0c92f99522af88b1d7258608fead6cdfa7b73ea6300ab5edcf16",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (quote_id) REFERENCES delivery_quotes(id)",
+    "validated": true
+   },
+   "after_sha256": "e45c8fcfa73f165f90a8de06a48246861eaf85d3a00fd1b7c5699404c6b5eea1",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_quote_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (quote_id)",
+    "validated": true
+   },
+   "after_sha256": "c8832a893adcfeb08478dae2bcd4785bd7862cf684fbe3cfcf02b1e6caa5d90f",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_quote_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (road_tenths_km >= 0)",
+    "validated": true
+   },
+   "after_sha256": "7ba90fd1266685dc648674b4ab41ad06c7a884ec0638d07a32c558274382e53c",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_road_tenths_km_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['awaiting_payment'::text, 'paid'::text]))",
+    "validated": true
+   },
+   "after_sha256": "9b3bff89eea470abc4b9f2a6bfdf26c2b0d4ae08cadf63b41c9f848bb81c3d82",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (tariff_id) REFERENCES delivery_tariffs(id)",
+    "validated": true
+   },
+   "after_sha256": "fc1e986f5b60a218de3b0ecc3d0c7782014831dd2b932770318d7cf44f7f2c1f",
+   "identity": "constraint:public.waaiio_delivery_orders.waaiio_delivery_orders_tariff_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_order_id uuid, p_formatted text, p_notes text, p_lat numeric, p_lng numeric, p_reason text",
+    "body_sha256": "4fcd5331387ae3c0438d02345ed886db45ce1165e0286f74f11f67f008fdf1e0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "465a2c6a2642fe7bee7e4aaa73254809ba03a07f963a81ffce7d4cd4a92ae93f",
+   "identity": "function:private.wdq_admin_correct_dropoff(p_admin_id uuid, p_order_id uuid, p_formatted text, p_notes text, p_lat numeric, p_lng numeric, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_order_id uuid, p_business_id uuid",
+    "body_sha256": "43d9da7963dba73c5744eff733775df1c291be64815349c15ff7a46fa6fb7d8b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a72d0da92a8c9491f73cf624b907529b540b67b339a3e2e87a692e1565d8ac19",
+   "identity": "function:private.wdq_attach_quote(p_quote_id uuid, p_order_id uuid, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text, p_goods_minor bigint, p_order_id uuid, p_at timestamp with time zone",
+    "body_sha256": "5ea6921c7c68495abcb65c3cf709cf962ac4fb4d4014fdf4ab918d169192ce8b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text[]",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "f08119424a5a096aed3883093128083ae03f406f232c7ef1a88139adddf180d7",
+   "identity": "function:private.wdq_checkout_blockers(p_business_id uuid, p_phone text, p_goods_minor bigint, p_order_id uuid, p_at timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text, p_goods_minor bigint, p_order_id uuid, p_at timestamp with time zone",
+    "body_sha256": "ee2cc34813f4c932663a1d9c3c4912fa5344f7f71dea69ab0f5e51769209869f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "83dbdb9afd196524cc40cbab821f0a6f1ce755f92ae389019c63283cc78e92f8",
+   "identity": "function:private.wdq_checkout_check(p_business_id uuid, p_phone text, p_goods_minor bigint, p_order_id uuid, p_at timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_relid oid",
+    "body_sha256": "b7bd70f3975e101795d056cedc7c5da09d9030433f650baca2f28fce44b814ee",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "6aeb383a4f02a15bb97ef99e3bb5ae467aefd3ee305560043d7e607620c9035b",
+   "identity": "function:private.wdq_correction_allowed(p_relid oid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_session_id uuid, p_phone text, p_source text, p_lat numeric, p_lng numeric, p_formatted text, p_area text, p_notes text, p_road_metres integer, p_goods_minor bigint",
+    "body_sha256": "f44ba26033b17df0e607d2a4bc5d66e226fddb1d7fd5a448966b803809677ee3",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "717ec971687760e27c4ea85232f8422c0f21167b6adf35ff819cf76e17f90f23",
+   "identity": "function:private.wdq_create_quote(p_business_id uuid, p_session_id uuid, p_phone text, p_source text, p_lat numeric, p_lng numeric, p_formatted text, p_area text, p_notes text, p_road_metres integer, p_goods_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "cd36501f461c48108c165cf4351160d366af55d3640ffb88637262607824ce61",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c8a7d53ad5d7e0e21505e28c6c7db5b464dd1a2745d5cab29e969710ff56c958",
+   "identity": "function:private.wdq_delivery_order_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text",
+    "body_sha256": "792da7dc11c891b08c81a55927fa5db4b2cd8599a41a8ef2725d679d4ae8e79c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "58e5baf165c136d384146ad6c2eb6c3ef160c955b4c74ffd2938f1c745e3dbe8",
+   "identity": "function:private.wdq_erase_customer(p_business_id uuid, p_phone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_relid oid",
+    "body_sha256": "815bd52d2a0f4a0e52de7ab372adcc9d2689fa7b29703893094aa2cde45127a1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "db611240e5444151ac36e1081c0657703a40d444e9b61ca7cc1cf1fa9fa474b4",
+   "identity": "function:private.wdq_erasure_allowed(p_relid oid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_payment_id uuid",
+    "body_sha256": "e1dacec65d4c1b513ff019858986ea4eda29e95ea96842b3a178d0587f60d82e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "26b7dc75af776c370af3164b22d0359379973f4b0d6d50ab4221ccd0ea891597",
+   "identity": "function:private.wdq_lock_delivery_order(p_order_id uuid, p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "d05d1a83b2d77618f09ac3641c91ba3a7508c67934c38faceb60ace4e3c2fc26",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "f7fd90556fbd4cf26e5f4395985b57d22c20ead33bedd6ddb4d85c1f4b4e53f1",
+   "identity": "function:private.wdq_orders_address_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "2a4564bca2f49f7775e6593bb7ab229a4b555924936d04e594f5a766c4b7e13a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1c531707220bfe552315262777eb0b1c6c15b786863e219d095c686408ac0de7",
+   "identity": "function:private.wdq_quote_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_business_id uuid, p_session_id uuid",
+    "body_sha256": "006eb668167bdd3e8747160c609fcb9be9b2fcd1dcc68313688ca2fa6c6af744",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "2002953b240f30d69b2ed2cbdedd6db85f410dcd5fd84136e65ddadff30aa04a",
+   "identity": "function:private.wdq_quote_state(p_quote_id uuid, p_business_id uuid, p_session_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_business_id uuid, p_session_id uuid, p_goods_minor bigint",
+    "body_sha256": "94b8bc1bde82cac131349440fcca53bf2afd5e6109c4df25cd85593c0e29e75a",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d671278582ea0eddcfea0e19ebbb0e636bebd87412cdef5262f8abca75aa6c00",
+   "identity": "function:private.wdq_requote(p_quote_id uuid, p_business_id uuid, p_session_id uuid, p_goods_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_business_id uuid, p_order_id uuid, p_payment_id uuid, p_fee_minor bigint",
+    "body_sha256": "b4c180b40b8db503cf776e6a5cbef692013929dfe4742f5dd5f7aedb7c2f8aed",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3bd46c5d3a543a49bb4ead039c17f56de9750c542dedfe7c55bb8d7528b9dccd",
+   "identity": "function:private.wdq_use_quote(p_quote_id uuid, p_business_id uuid, p_order_id uuid, p_payment_id uuid, p_fee_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_session_id uuid",
+    "body_sha256": "bf9d75f0c39c4f084666ff040ce84fdb49b128ba4d27f047f40add9807586474",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3a1e24ea322e5aa24687d43407e708dc0ec8949f78f01725f833eaabd59833c3",
+   "identity": "function:private.wdq_void_quotes(p_business_id uuid, p_session_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_order_id uuid, p_formatted text, p_notes text, p_lat numeric, p_lng numeric, p_reason text",
+    "body_sha256": "4611fa11155f1c865f7f93c9d65f50e9c00efe943cdae18e06b9a94328627c06",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a00d77950a12225390d016aec5a437d594bf5abd570dc5ad85a3b8263c2f2589",
+   "identity": "function:public.svc_wdq_admin_correct_dropoff(p_admin_id uuid, p_order_id uuid, p_formatted text, p_notes text, p_lat numeric, p_lng numeric, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_order_id uuid, p_business_id uuid",
+    "body_sha256": "9b08ed9f4429f52cc88e81846163b7c8909b79e1907269cd4aac53e913e4b28b",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2c21ab8a14baf6308438adf37042fc965d0052e76604c9cbdae17ae0febacd4c",
+   "identity": "function:public.svc_wdq_attach_quote(p_quote_id uuid, p_order_id uuid, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text, p_goods_minor bigint, p_order_id uuid, p_at timestamp with time zone",
+    "body_sha256": "18915c15f7d700fe291abfd61c13914db3af9a8ce5e0ef807d696c155d7d71c2",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ae7c212bc9600d3f63caf14910ab2de052a85fab5b1e6bfff38831e9547cec5e",
+   "identity": "function:public.svc_wdq_checkout_check(p_business_id uuid, p_phone text, p_goods_minor bigint, p_order_id uuid, p_at timestamp with time zone)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_session_id uuid, p_phone text, p_source text, p_lat numeric, p_lng numeric, p_formatted text, p_area text, p_notes text, p_road_metres integer, p_goods_minor bigint",
+    "body_sha256": "c4b28a5c8de7f3ce58c1ce4c6a54adae19ea3bb9f489d72256f30c2f24110bc7",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "08654204b8b23cd92abdd0daa973e580626ecbfd3c77a5e8dd0ff7f683730912",
+   "identity": "function:public.svc_wdq_create_quote(p_business_id uuid, p_session_id uuid, p_phone text, p_source text, p_lat numeric, p_lng numeric, p_formatted text, p_area text, p_notes text, p_road_metres integer, p_goods_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text",
+    "body_sha256": "794abf1ff14c90ad9e20ff0abc969f141d12b689f8376cd351d7aa551b4b2149",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4931cf3bec1666402d3fd7c5e341230aaaa8a33bf582f26ddfb0ea07b4f731b9",
+   "identity": "function:public.svc_wdq_erase_customer(p_business_id uuid, p_phone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid, p_payment_id uuid",
+    "body_sha256": "97fd4c178556166f129effbb3bee06a987ef3cb9e8005c15c0c4730b30bc8fc0",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3767f26129a75a6c2b853534d846115bfd4b856ebe2792875cf036b32f922ba2",
+   "identity": "function:public.svc_wdq_lock_delivery_order(p_order_id uuid, p_payment_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_business_id uuid, p_session_id uuid",
+    "body_sha256": "e6cfc81d57e8e70aef11d3c62a2a5fa5304e11fd2ae833eb8e5fa8128c4b41ec",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a819b43f757c72d90d7e787b2e4a44e16d62fde099692f46ed87c4c0da63f145",
+   "identity": "function:public.svc_wdq_quote_state(p_quote_id uuid, p_business_id uuid, p_session_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_business_id uuid, p_session_id uuid, p_goods_minor bigint",
+    "body_sha256": "c46fcef45f47eda3aa0f04297526eff9534564771056014909d9b6030b70626b",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "80465ad908b2825c085aafd5c2aee25b773abb6c156da1c3ab24ffc06d8b5484",
+   "identity": "function:public.svc_wdq_requote(p_quote_id uuid, p_business_id uuid, p_session_id uuid, p_goods_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_quote_id uuid, p_business_id uuid, p_order_id uuid, p_payment_id uuid, p_fee_minor bigint",
+    "body_sha256": "3d10a8f7ed0cbc00f5d5bb6e98eaa7f31e4310b96d58f5430198891d94fced2c",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7b77b85d6b376b3fc9dadcdf00ab7e897a06d6c0d1347f5146d0ae4a1129b024",
+   "identity": "function:public.svc_wdq_use_quote(p_quote_id uuid, p_business_id uuid, p_order_id uuid, p_payment_id uuid, p_fee_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_session_id uuid",
+    "body_sha256": "c900394349027cd42080299311cb0179dea494e73278d56642d4d715004ee1af",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b50b292338f405cb76544d68f0ccf0aac498e1cf7c45457e5ade7fb60af2f1d7",
+   "identity": "function:public.svc_wdq_void_quotes(p_business_id uuid, p_session_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX delivery_quotes_order ON public.delivery_quotes USING btree (order_id) WHERE (order_id IS NOT NULL)",
+    "predicate": "(order_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "a5ab5e9dc821634f6a5c040305504d76c1424ee62c3f3edd9413985c13c898b3",
+   "identity": "index:public.delivery_quotes.delivery_quotes_order",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX delivery_quotes_phone_day ON public.delivery_quotes USING btree (customer_phone, created_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "4a6f3571ce4d0c29a768c6ee919ed9840256d9384c10383faf166cf60656cd7e",
+   "identity": "index:public.delivery_quotes.delivery_quotes_phone_day",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_quotes_pkey ON public.delivery_quotes USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "9c308b1b2ab81f76226bbed020c0194706bbef5346e27723a525d64bf8124df4",
+   "identity": "index:public.delivery_quotes.delivery_quotes_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX delivery_quotes_session ON public.delivery_quotes USING btree (session_id, created_at) WHERE (session_id IS NOT NULL)",
+    "predicate": "(session_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "64e26125b6a739bd738ed40e8320d5bf0e3d94a51a0391d24bbfa93c1a295546",
+   "identity": "index:public.delivery_quotes.delivery_quotes_session",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_quotes_used_by_payment_id_key ON public.delivery_quotes USING btree (used_by_payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "7150be383ab8c4956ba0a650b6044aadfbdaef349bdf9f8a82d76e2f971923f2",
+   "identity": "index:public.delivery_quotes.delivery_quotes_used_by_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX waaiio_delivery_orders_business ON public.waaiio_delivery_orders USING btree (business_id, created_at)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "b4ba1361d2d53e39574709942c16e41e72403e8cb517895803288f6abfbe9db5",
+   "identity": "index:public.waaiio_delivery_orders.waaiio_delivery_orders_business",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_orders_pkey ON public.waaiio_delivery_orders USING btree (order_id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "c32d239d8290b083964c7b78ad21cf9a3dac17ecfa48a43eb3f5d1ddd36049b8",
+   "identity": "index:public.waaiio_delivery_orders.waaiio_delivery_orders_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX waaiio_delivery_orders_quote_id_key ON public.waaiio_delivery_orders USING btree (quote_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "445c094ccee30937c42c67d9f15526219ed0be7b2c216d632d591c2145ac5e5d",
+   "identity": "index:public.waaiio_delivery_orders.waaiio_delivery_orders_quote_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(EXISTS ( SELECT 1\n   FROM businesses b\n  WHERE ((b.id = waaiio_delivery_orders.business_id) AND (b.owner_id = ( SELECT auth.uid() AS uid)))))",
+    "with_check": null
+   },
+   "after_sha256": "8d72c50bdbd86e34c8118f381a1c7e22d0e433565e004e3676acba6bfe9d4c78",
+   "identity": "policy:public.waaiio_delivery_orders.waaiio_delivery_orders_owner_read",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.delivery_quotes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.waaiio_delivery_orders",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER delivery_quotes_guard BEFORE DELETE OR UPDATE ON delivery_quotes FOR EACH ROW EXECUTE FUNCTION private.wdq_quote_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "4591b12f9aaa5188e3f487e84ef0c75537b73460b7a8bdb098d6b4a1870c94be",
+   "identity": "trigger:public.delivery_quotes.delivery_quotes_guard",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER orders_waaiio_delivery_address_guard BEFORE UPDATE OF delivery_address ON orders FOR EACH ROW WHEN (old.delivery_address IS DISTINCT FROM new.delivery_address) EXECUTE FUNCTION private.wdq_orders_address_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "31101ef8e22cc5e4aad7b462ec49a6e84327fcdc5d619ac3ea601d6f0f5043d1",
+   "identity": "trigger:public.orders.orders_waaiio_delivery_address_guard",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER waaiio_delivery_orders_guard BEFORE DELETE OR UPDATE ON waaiio_delivery_orders FOR EACH ROW EXECUTE FUNCTION private.wdq_delivery_order_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "2c429311d2eeac2d5ba0291e5583be75f03114c698799df8e6aca7ceab4c7833",
+   "identity": "trigger:public.waaiio_delivery_orders.waaiio_delivery_orders_guard",
+   "operation": "add"
+  }
+ ],
+ "migration": "604_waaiio_delivery_checkout_quotes.sql",
+ "migration_sha256": "a764926d74db30172acc25446c44c01965deb87749ca26599ddb74d1f5d62649",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

@@ -31,6 +31,28 @@ export interface MapsProvider {
   roadDistanceMetres(from: LatLng, to: LatLng): Promise<MapsResult<number>>;
 }
 
+/** A typed drop-off address: the top match and whether it is street-level (WD-F13). */
+export interface DropoffGeocode extends GeocodeResult {
+  /** false = ambiguous or not street-level: the customer is asked for a pin instead (W-D4). */
+  precise: boolean;
+}
+
+/** The area searched first for a typed address (the city's service area). */
+export interface SearchArea { centre: LatLng; radiusKm: number }
+
+/** Checkout calls (PR-2): typed address biased to the city, and the address of a location pin. */
+export interface CheckoutMapsProvider extends MapsProvider {
+  geocodeDropoff(text: string, countryCode: string, area: SearchArea): Promise<MapsResult<DropoffGeocode>>;
+  reverseGeocode(point: LatLng): Promise<MapsResult<GeocodeResult>>;
+}
+
+/** The configured checkout provider, or null (no key → nothing is called). */
+export function getCheckoutMapsProvider(env: NodeJS.ProcessEnv = process.env): CheckoutMapsProvider | null {
+  const key = env.GOOGLE_MAPS_SERVER_KEY?.trim();
+  if (!key) return null;
+  return createGoogleMapsProvider(key);
+}
+
 /** The configured provider, or null (no key → nothing is called). */
 export function getMapsProvider(env: NodeJS.ProcessEnv = process.env): MapsProvider | null {
   const key = env.GOOGLE_MAPS_SERVER_KEY?.trim();

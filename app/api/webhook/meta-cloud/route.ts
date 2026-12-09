@@ -714,11 +714,11 @@ export async function POST(request: NextRequest) {
                 msgType = 'button';
               }
 
-              // Location pin (#1072 step 2): on a shared number (no business bound to the
-              // channel) the bot decides — directory "nearest to me", or the usual reply.
-              // The coordinates go to this message's bot only; never logged or stored.
+              // Location pin (#1072 step 2): the bot decides — directory "nearest to me" on a shared
+              // number, the Waaiio Delivery drop-off step (PR-2, shared or business number), or the
+              // usual reply. The coordinates go to this message's bot only; never logged or stored.
               let locationPin: { latitude: number; longitude: number } | null = null;
-              if (msg.type === 'location' && !preResolvedBusinessId && !text) {
+              if (msg.type === 'location' && !text) {
                 locationPin = validLocationPin((msg as Record<string, unknown>).location);
                 if (locationPin) text = LOCATION_PIN_TEXT;
               }

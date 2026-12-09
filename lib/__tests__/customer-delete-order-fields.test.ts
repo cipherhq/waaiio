@@ -22,6 +22,10 @@ const m = vi.hoisted(() => ({
 
 function makeDb() {
   return {
+    async rpc(name: string, args: unknown) {
+      m.calls.push({ table: 'rpc', op: name, payload: args, filters: [] });
+      return m.results[`rpc.${name}`] ?? { data: { records: 0, quotes: 0 }, error: null };
+    },
     from(table: string) {
       const call: Call = { table, op: 'select', filters: [] };
       m.calls.push(call);
@@ -99,7 +103,7 @@ describe('customer delete clears order contact fields (item 42)', () => {
     const res = await post('2348031234567');
     expect(res.status).toBe(500);
     expect((await res.json()).success).toBeUndefined();
-    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'orders.update']);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update']);
     expect(m.audit).not.toHaveBeenCalled();
   });
 
@@ -123,7 +127,26 @@ describe('customer delete clears order contact fields (item 42)', () => {
     const res = await post('+2348031234567');
     expect(res.status).toBe(200);
     expect((await res.json()).anonymized.orders).toBe(1);
-    expect(m.calls.map((c) => `${c.table}.${c.op}`).slice(0, 3)).toEqual(['orders.select', 'orders.update', 'customer_profiles.update']);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`).slice(0, 4))
+      .toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update', 'customer_profiles.update']);
+  });
+
+  // PR #1319 review A P2-3: the M604 address guard lets the order address be cleared only after the Waaiio Delivery
+  // drop-offs of this customer at this shop are erased, so the route erases them first.
+  it('erases the Waaiio Delivery drop-offs of this customer here before clearing the order fields', async () => {
+    const res = await post('+2348031234567');
+    expect(res.status).toBe(200);
+    const order = m.calls.map((c) => `${c.table}.${c.op}`);
+    expect(order.indexOf('rpc.svc_wdq_erase_customer')).toBeLessThan(order.indexOf('orders.update'));
+    expect(m.calls.find((c) => c.table === 'rpc')!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
+  });
+
+  it('reports a failure, and clears no order, when the Waaiio Delivery erase errors', async () => {
+    m.results['rpc.svc_wdq_erase_customer'] = { data: null, error: { message: 'boom' } };
+    const res = await post('2348031234567');
+    expect(res.status).toBe(500);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_wdq_erase_customer']);
+    expect(m.audit).not.toHaveBeenCalled();
   });
 
   it('reports a failure, and changes nothing, when the open-order check errors', async () => {
