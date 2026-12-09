@@ -5139,7 +5139,7 @@ jobs:
           test -f lib/__tests__/refund-fix-catalog.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_catalog_test
           npx vitest run lib/__tests__/refund-fix-catalog.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-catalog.json
-          node -e "const r=require('./refund-fix-catalog.json');if(r.numTotalTests!==28||r.numPassedTests!==28||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 28 passed, 0 skipped');process.exit(1)}console.log('Refund fix catalog: 28 passed, 0 skipped')"
+          node -e "const r=require('./refund-fix-catalog.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund fix catalog: 29 passed, 0 skipped')"
       - name: "Refund migration guard and old app (M570, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
