@@ -1023,3 +1023,57 @@ describe('R32-7: Behavioral channel A→B — route uses A, never B', () => {
     expect(nonOrderSection).toContain('resolveByBusinessId');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+// Late payment part 2: "I've Paid" on a recorded late payment
+// ═══════════════════════════════════════════════════════════════
+
+describe('Late payment L2: I\'ve Paid on a late_payment result', () => {
+  const STILL_VERIFYING = "We're still verifying your previous payment. Tap *I've Paid* to check again.";
+
+  async function ivePaid(kind: 'late' | 'internal_review', providerOutcome: 'verified' | 'skipped') {
+    const { parseIvePaidInput } = await import('@/lib/bot/flows/shared/ive-paid-input');
+    vi.mocked(parseIvePaidInput).mockReturnValueOnce({ recognized: true } as never);
+    const { reconcilePayment } = await import('@/lib/payments/reconcile');
+    vi.mocked(reconcilePayment).mockResolvedValueOnce({
+      providerOutcome, acknowledgeSuccess: true,
+      lifecycle: { status: 'late_payment', retryable: false, latePayment: { kind, recordId: 'rec-1' },
+        stages: { providerPaid: false, businessFinalized: false, customerConfirmed: false } },
+    } as never);
+    const step = await getStep('await_order_payment');
+    const ctx = makeFlowContext({
+      sessionData: { order_id: 'order-1', payment_reference: 'REF-1' },
+      fromTableHandler: (table) => (table === 'payments'
+        ? { select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle: async () => ({ data: { id: 'pay-1', status: 'failed' }, error: null }) }) }) }) }) }
+        : null),
+    });
+    const result = await step.validate("I've paid", ctx);
+    return { step, ctx, result };
+  }
+
+  for (const kind of ['late', 'internal_review'] as const) {
+    for (const outcome of ['verified', 'skipped'] as const) {
+      it(`${kind} (${outcome}): the existing "still verifying" answer, never "not yet received", and no new link`, async () => {
+        const { step, ctx, result } = await ivePaid(kind, outcome);
+        expect(result).toEqual({ valid: false, persistSessionDataOnFailure: true, errorMessage: STILL_VERIFYING });
+        expect(ctx.session.session_data._payment_retry_blocked).toBe(true);
+        expect(ctx.sender.sendText).not.toHaveBeenCalled();
+        // The re-sent buttons leave out Get New Link ...
+        const [prompt] = await step.prompt(ctx);
+        const ids = (prompt as { buttons: { id: string }[] }).buttons.map(b => b.id);
+        expect(ids).not.toContain('retry_payment');
+        expect(ids).toContain('go_back');
+        // ... and a stale Get New Link tap is answered the same way, with no new payment link.
+        expect(await step.validate('retry_payment', ctx)).toEqual({ valid: false, persistSessionDataOnFailure: true, errorMessage: STILL_VERIFYING });
+      });
+    }
+  }
+
+  it('without a late record, the buttons still offer Get New Link (unchanged)', async () => {
+    const step = await getStep('await_order_payment');
+    const ctx = makeFlowContext({ sessionData: { order_id: 'order-1', payment_reference: 'REF-1' } });
+    const [prompt] = await step.prompt(ctx);
+    expect((prompt as { buttons: { id: string }[] }).buttons.map(b => b.id)).toContain('retry_payment');
+    expect(await step.validate('retry_payment', ctx)).toEqual({ valid: true, data: { _retry_payment: true } });
+  });
+});

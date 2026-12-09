@@ -67,6 +67,8 @@ export async function applyOrderStockFirst(
 
   if (reason === 'payment_conflict' || reason === 'payment_link_conflict') {
     // P7 / S2: a balance payment on an order that is not cancelled keeps today's result.
+    // Read without the order lock and not repeated in record_order_payment_stage2: a cancel
+    // landing in between is picked up on the next run (no fee and no record either way).
     const { data: order, error } = await supabase.from('orders')
       .select('status, balance_amount, balance_paid_at').eq('id', orderId).maybeSingle();
     if (error) return stop(['order_balance_read_failed']);

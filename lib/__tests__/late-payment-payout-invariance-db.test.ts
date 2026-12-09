@@ -55,6 +55,24 @@ describe('R1: late payments never enter the payout figures', () => {
     expect(await figures(s)).toEqual(before);
   });
 
+  it('S15c stage2_refused on the Waaiio-held route: the payment stays success with no fee row and is held out of the payout figures until its review (L4/L7)', async () => {
+    const owner = await user(); const s = await shop(owner);
+    await sale(s, owner);
+    const before = await figures(s);
+    // A live order and a payment with Waaiio-held routing whose stock was refused for another reason.
+    const o = await order(s, owner, 'confirmed');
+    const p = await payment(s, { status: 'success', orderId: o, amount: 4000 });
+    await q(`UPDATE public.payments SET metadata = '{"payment_origin":"platform"}' WHERE id = $1`, [p]);
+    const [{ r: claim }] = await q(`SELECT public.claim_payment_finalization($1) AS r`, [p]);
+    const out = await as('service_role', `SELECT public.svc_record_order_payment_stage2($1, $2, 'committed_no_winner', 'waaiio_held', '{}'::jsonb, NULL, NULL) AS r`, [p, claim.claim_token]);
+    expect(out).toMatchObject({ ok: true, rows: [{ r: { outcome: 'internal_review', reason: 'stage2_refused' } }] });
+    expect(await q(`SELECT status::text AS status, finalization_completed_at IS NULL AS open FROM public.payments WHERE id = $1`, [p]))
+      .toEqual([{ status: 'success', open: true }]);
+    expect(await q(`SELECT count(*)::int AS n FROM public.platform_fees WHERE payment_id = $1`, [p])).toEqual([{ n: 0 }]);
+    // Neither owed to the shop nor counted as Waaiio's fee: unchanged until the review resolves it.
+    expect(await figures(s)).toEqual(before);
+  });
+
   it('a shop with only late payments owes nothing', async () => {
     const owner = await user(); const s = await shop(owner);
     const o = await order(s, owner, 'cancelled');

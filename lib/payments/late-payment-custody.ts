@@ -9,7 +9,8 @@
  *   connection; the stored connection belongs to the same business and its key
  *   was verified.
  * - waaiio_held: only with positive proof: a Paystack or Stripe payment routed
- *   to Waaiio's own account (platform), with no split evidence.
+ *   to Waaiio's own account (platform), with no split evidence and, for Stripe,
+ *   no stored destination account or payout connection.
  * - unknown: everything else (Stripe own-account or connect, Flutterwave,
  *   Square, PayPal, legacy rows with no routing, a failed read).
  * Evidence holds ids and rule names only.
@@ -63,6 +64,14 @@ export async function decideLateCustody(
     } catch {
       return { custody: 'unknown', evidence: { rule: 'own_account_read_failed' } };
     }
+  }
+
+  // A Stripe "platform" payment can still be a destination charge (direct_split shop with a
+  // Stripe payout account): Stripe paid the shop. Its stored account or payout connection is
+  // not proof that Waaiio holds the money, so it stays unknown (S4: positive proof only).
+  if (routing === 'platform' && gateway === 'stripe'
+      && (typeof meta.provider_account_id === 'string' || typeof meta.provider_connection_id === 'string')) {
+    return { custody: 'unknown', evidence: { rule: 'stripe_destination_possible' } };
   }
 
   if (routing === 'platform' && (gateway === 'paystack' || gateway === 'stripe')) {

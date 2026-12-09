@@ -63,6 +63,13 @@ describe('decideLateCustody (S4)', () => {
     expect((await decideLateCustody(none, { gateway, metadata: {}, fee_basis: { payment_routing: 'platform' } })).custody).toBe('waaiio_held');
   });
   it.each([
+    ['a destination account', { payment_origin: 'platform', provider_account_id: 'acct_123' }],
+    ['a payout connection', { payment_origin: 'platform', provider_connection_id: 'po_1' }],
+  ])('Stripe "platform" payment with %s stored (direct_split destination charge) → unknown, never waaiio_held', async (_label, metadata) => {
+    expect(await decideLateCustody(none, { gateway: 'stripe', metadata, fee_basis: { payment_routing: 'platform' } }))
+      .toEqual({ custody: 'unknown', evidence: { rule: 'stripe_destination_possible' } });
+  });
+  it.each([
     ['stripe connect', { gateway: 'stripe', metadata: { payment_origin: 'connect' } }],
     ['stripe own account', { gateway: 'stripe', metadata: { payment_origin: 'byo' } }],
     ['flutterwave platform', { gateway: 'flutterwave', metadata: { payment_origin: 'platform' } }],

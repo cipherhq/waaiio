@@ -109,6 +109,72 @@ describe('M607 writer guards', () => {
   });
 });
 
+describe('M607 S15a: each sign of a real sale on its own makes an internal review (P3-2)', () => {
+  async function cancelledSuccess() {
+    const owner = await user(); const s = await shop(owner); const o = await order(s, owner, 'cancelled');
+    const p = await payment(s, { status: 'success', orderId: o });
+    return { s, o, p };
+  }
+  async function decide(p: string) {
+    const [{ r: claim }] = await q(`SELECT public.claim_payment_finalization($1) AS r`, [p]);
+    return as('service_role', STAGE2, [p, claim.claim_token, 'order_cancelled']);
+  }
+
+  it('a fee row alone → internal_review stage2_real_sale; the payment stays success', async () => {
+    const { s, p } = await cancelledSuccess();
+    await q(`INSERT INTO public.platform_fees (business_id, payment_id, transaction_amount) VALUES ($1, $2, 10000)`, [s, p]);
+    expect(await decide(p)).toMatchObject({ ok: true, rows: [{ r: { outcome: 'internal_review', reason: 'stage2_real_sale' } }] });
+    expect(await q(`SELECT status::text FROM public.payments WHERE id = $1`, [p])).toEqual([{ status: 'success' }]);
+  });
+
+  it('a spend row alone → internal_review stage2_real_sale; the payment stays success', async () => {
+    const { o, p } = await cancelledSuccess();
+    await q(`INSERT INTO public.order_spend_applications (order_id, payment_id) VALUES ($1, $2)`, [o, p]);
+    expect(await decide(p)).toMatchObject({ ok: true, rows: [{ r: { outcome: 'internal_review', reason: 'stage2_real_sale' } }] });
+    expect(await q(`SELECT status::text FROM public.payments WHERE id = $1`, [p])).toEqual([{ status: 'success' }]);
+  });
+
+  it('a direct bank-transfer payment at Stage 2 → not_handled, nothing written', async () => {
+    const owner = await user(); const s = await shop(owner); const o = await order(s, owner, 'cancelled');
+    const p = await payment(s, { status: 'success', orderId: o, gateway: 'direct' });
+    expect(await as('service_role', STAGE2, [p, randomUUID(), 'order_cancelled']))
+      .toMatchObject({ ok: true, rows: [{ r: { outcome: 'not_handled' } }] });
+    expect(await q(`SELECT count(*)::int AS n FROM public.late_payments WHERE payment_id = $1`, [p])).toEqual([{ n: 0 }]);
+    expect(await q(`SELECT status::text FROM public.payments WHERE id = $1`, [p])).toEqual([{ status: 'success' }]);
+  });
+});
+
+describe('S15d: the reconciliation job\'s late_payments embed (PostgREST relationship, real PostgreSQL)', () => {
+  it('payments → late_payments is one unambiguous one-to-one relationship, so late_payments!left(id) resolves', async () => {
+    // PostgREST embeds through foreign keys: exactly one from late_payments to payments, on a
+    // UNIQUE column, and no junction table pointing at both (which would make the embed ambiguous).
+    const fks = await q(`SELECT a.attname AS col FROM pg_constraint c
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+      WHERE c.contype = 'f' AND c.conrelid = 'public.late_payments'::regclass AND c.confrelid = 'public.payments'::regclass`);
+    expect(fks).toEqual([{ col: 'payment_id' }]);
+    expect(await q(`SELECT count(*)::int AS n FROM pg_constraint WHERE contype = 'u' AND conrelid = 'public.late_payments'::regclass
+      AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = 'public.late_payments'::regclass AND attname = 'payment_id')]`)).toEqual([{ n: 1 }]);
+    expect(await q(`SELECT count(*)::int AS n FROM (
+      SELECT conrelid FROM pg_constraint WHERE contype = 'f' AND confrelid = 'public.payments'::regclass
+      INTERSECT SELECT conrelid FROM pg_constraint WHERE contype = 'f' AND confrelid = 'public.late_payments'::regclass) j`)).toEqual([{ n: 0 }]);
+    // service_role, the job's role, can read the embedded column.
+    expect(await q(`SELECT has_column_privilege('service_role', 'public.late_payments', 'id', 'SELECT') AS ok`)).toEqual([{ ok: true }]);
+  });
+
+  it('the anti-join the embed asks for keeps a payment with no record and drops one with any record kind', async () => {
+    const owner = await user(); const s = await shop(owner);
+    const free = await payment(s, { status: 'pending' });
+    const o = await order(s, owner, 'cancelled');
+    const late = await payment(s, { status: 'success', orderId: o });
+    const [{ r: claim }] = await q(`SELECT public.claim_payment_finalization($1) AS r`, [late]);
+    expect(await as('service_role', STAGE2, [late, claim.claim_token, 'order_cancelled']))
+      .toMatchObject({ ok: true, rows: [{ r: { outcome: 'late' } }] });
+    const kept = await q(`SELECT p.id FROM public.payments p LEFT JOIN public.late_payments lp ON lp.payment_id = p.id
+      WHERE p.id = ANY($1::uuid[]) AND lp.id IS NULL`, [[free, late]]);
+    expect(kept).toEqual([{ id: free }]);
+  });
+});
+
 describe('M607 self-check', () => {
   it('re-running the migration is safe', async () => {
     await q(M607);

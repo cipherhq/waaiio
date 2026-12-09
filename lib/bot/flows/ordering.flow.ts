@@ -3566,7 +3566,8 @@ export const orderingFlow: FlowDefinition = {
           body: "Your confirmation will arrive automatically after payment. If it doesn't, tap below:",
           buttons: [
             { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
-            { id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') },
+            // A recorded late payment blocks a fresh link (no second charge).
+            ...(d._late_payment_recorded ? [] : [{ id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') }]),
             { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
           ],
         }];
@@ -3575,6 +3576,9 @@ export const orderingFlow: FlowDefinition = {
         const text = input.toLowerCase();
         const d = ctx.session.session_data;
 
+        if (text === 'retry_payment' && d._late_payment_recorded) {
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+        }
         if (text === 'retry_payment') {
           // #375: If session has a saved-card payment ID, use centralized recovery first
           const scPaymentId = d._saved_card_payment_id as string | undefined;
@@ -3758,6 +3762,15 @@ export const orderingFlow: FlowDefinition = {
               text: await ctx.t('✅ Payment received! Your order is being processed.\n\nYou\'ll get a confirmation shortly. If not, tap *I\'ve Paid* again.'),
             });
             return { valid: true, data: { _action: 'payment_processing' } };
+          }
+
+          if (lifecycle?.status === 'late_payment') {
+            // Late payment part 2: the provider took the money but it was recorded as a late
+            // payment or an internal review. Never say "not received" and never offer a new
+            // link (a second charge); reuse the existing neutral answer (no new words).
+            sd._payment_retry_blocked = true;
+            sd._late_payment_recorded = true;
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
           }
 
           return { valid: false, errorMessage: "Payment not yet received. The link may have expired — tap *Get New Link* for a fresh one." };
