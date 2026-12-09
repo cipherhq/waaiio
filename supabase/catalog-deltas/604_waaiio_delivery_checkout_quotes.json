@@ -150,6 +150,19 @@
     "default": null,
     "generated": "",
     "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.delivery_quotes.erased_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
     "notnull": true,
     "type": "timestamp with time zone"
    },
@@ -496,6 +509,19 @@
    },
    "after_sha256": "b9dbaba164733e5c587ae3a2623838b78fd2ec4ed3259642f713a8e650cb4b68",
    "identity": "column:public.waaiio_delivery_orders.dropoff_notes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_orders.erased_at",
    "operation": "add"
   },
   {
@@ -1207,7 +1233,7 @@
      }
     ],
     "arguments": "p_quote_id uuid, p_order_id uuid, p_business_id uuid",
-    "body_sha256": "a8c55be35747cc99b0fb615a418c81ea0aec833c52478a93d8c2304536ee094b",
+    "body_sha256": "43d9da7963dba73c5744eff733775df1c291be64815349c15ff7a46fa6fb7d8b",
     "config": [
      "search_path=\"\""
     ],
@@ -1221,7 +1247,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "047f40bc167b8a30a6de8d3bde0d4eb28cfc4f54d3c9d201bd3d0bbe2d831a69",
+   "after_sha256": "a72d0da92a8c9491f73cf624b907529b540b67b339a3e2e87a692e1565d8ac19",
    "identity": "function:private.wdq_attach_quote(p_quote_id uuid, p_order_id uuid, p_business_id uuid)",
    "operation": "add"
   },
@@ -1364,7 +1390,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "6a7307e55bc4c2c244b023004d3c28a4078ed076afaf0fcf06489b65176026c3",
+    "body_sha256": "cd36501f461c48108c165cf4351160d366af55d3640ffb88637262607824ce61",
     "config": [
      "search_path=\"\""
     ],
@@ -1378,8 +1404,72 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "ca37011a276511e67cb82c9dfd1e59c2d38debd187be5187fd77b60a9f0c83ac",
+   "after_sha256": "c8a7d53ad5d7e0e21505e28c6c7db5b464dd1a2745d5cab29e969710ff56c958",
    "identity": "function:private.wdq_delivery_order_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text",
+    "body_sha256": "792da7dc11c891b08c81a55927fa5db4b2cd8599a41a8ef2725d679d4ae8e79c",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "58e5baf165c136d384146ad6c2eb6c3ef160c955b4c74ffd2938f1c745e3dbe8",
+   "identity": "function:private.wdq_erase_customer(p_business_id uuid, p_phone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_relid oid",
+    "body_sha256": "815bd52d2a0f4a0e52de7ab372adcc9d2689fa7b29703893094aa2cde45127a1",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "db611240e5444151ac36e1081c0657703a40d444e9b61ca7cc1cf1fa9fa474b4",
+   "identity": "function:private.wdq_erasure_allowed(p_relid oid)",
    "operation": "add"
   },
   {
@@ -1428,7 +1518,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "4642845aa425e6ac2c978c5b475e7620aa7026ea49d8aef4132397a0bcb3bd91",
+    "body_sha256": "d05d1a83b2d77618f09ac3641c91ba3a7508c67934c38faceb60ace4e3c2fc26",
     "config": [
      "search_path=\"\""
     ],
@@ -1442,7 +1532,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "1ddd4beedab1cf1cd70e18b6cca9ec3dd56fbe2f7b7fb44b0e542ae7eb27c80c",
+   "after_sha256": "f7fd90556fbd4cf26e5f4395985b57d22c20ead33bedd6ddb4d85c1f4b4e53f1",
    "identity": "function:private.wdq_orders_address_guard()",
    "operation": "add"
   },
@@ -1457,7 +1547,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "07491b88fd4e04b8d07a93abf7691aef8081327bd1da22a894e4616872d6d645",
+    "body_sha256": "2a4564bca2f49f7775e6593bb7ab229a4b555924936d04e594f5a766c4b7e13a",
     "config": [
      "search_path=\"\""
     ],
@@ -1471,7 +1561,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "f0b4ed5b9af87d1a6d3d392c919e674d67e69f7435cc275bbe1a7fd5cdef5e14",
+   "after_sha256": "1c531707220bfe552315262777eb0b1c6c15b786863e219d095c686408ac0de7",
    "identity": "function:private.wdq_quote_guard()",
    "operation": "add"
   },
@@ -1492,7 +1582,7 @@
      }
     ],
     "arguments": "p_quote_id uuid, p_business_id uuid, p_session_id uuid",
-    "body_sha256": "55860c237488477d75faf45c1cb5b55546cca8b99c0beff5418439b39bd85d59",
+    "body_sha256": "006eb668167bdd3e8747160c609fcb9be9b2fcd1dcc68313688ca2fa6c6af744",
     "config": [
      "search_path=\"\""
     ],
@@ -1506,7 +1596,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "392665d1480d728cc45d9469bec4f2d0fe9be770d376474a5347a3e53deba639",
+   "after_sha256": "2002953b240f30d69b2ed2cbdedd6db85f410dcd5fd84136e65ddadff30aa04a",
    "identity": "function:private.wdq_quote_state(p_quote_id uuid, p_business_id uuid, p_session_id uuid)",
    "operation": "add"
   },
@@ -1753,6 +1843,41 @@
    },
    "after_sha256": "08654204b8b23cd92abdd0daa973e580626ecbfd3c77a5e8dd0ff7f683730912",
    "identity": "function:public.svc_wdq_create_quote(p_business_id uuid, p_session_id uuid, p_phone text, p_source text, p_lat numeric, p_lng numeric, p_formatted text, p_area text, p_notes text, p_road_metres integer, p_goods_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text",
+    "body_sha256": "794abf1ff14c90ad9e20ff0abc969f141d12b689f8376cd351d7aa551b4b2149",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4931cf3bec1666402d3fd7c5e341230aaaa8a33bf582f26ddfb0ea07b4f731b9",
+   "identity": "function:public.svc_wdq_erase_customer(p_business_id uuid, p_phone text)",
    "operation": "add"
   },
   {
@@ -2213,7 +2338,7 @@
   }
  ],
  "migration": "604_waaiio_delivery_checkout_quotes.sql",
- "migration_sha256": "98c4dd00212445bd9a254ed8f3b01c0341888f0db45096d7a123de239e34c331",
+ "migration_sha256": "a764926d74db30172acc25446c44c01965deb87749ca26599ddb74d1f5d62649",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
