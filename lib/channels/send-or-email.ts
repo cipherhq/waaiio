@@ -130,8 +130,9 @@ export async function sendOrEmail(opts: SendOrEmailOpts): Promise<SendOrEmailRes
 }
 
 /**
- * Look up a customer's email from bookings, orders, or customer_profiles.
- * Returns the first email found, or null.
+ * Look up a customer's email from customer_profiles, then bookings.
+ * Returns the first email found, or null. (Orders hold no email column, so
+ * there is nothing to look up there; small-fixes item 41.)
  */
 export async function findCustomerEmail(
   supabase: SupabaseClient,
@@ -161,19 +162,6 @@ export async function findCustomerEmail(
     .maybeSingle();
 
   if (booking?.guest_email) return booking.guest_email;
-
-  // 3. Check orders
-  const { data: order } = await supabase
-    .from('orders')
-    .select('customer_email')
-    .eq('business_id', businessId)
-    .eq('customer_phone', phone)
-    .not('customer_email', 'is', null)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (order?.customer_email) return order.customer_email;
 
   return null;
 }
