@@ -29,7 +29,9 @@ const ROLLBACK = rollbackFile('565-own-number-objects-rollback.sql');
 /** Later migrations that use these objects are rolled back first. */
 // Newest first: M595's transfer-hold functions read own_number_audit and own_number_retirements; M593's
 // private.own_number_pass and M583's private.own_number_in_use read own_number_retirements.
-const LATER_ROLLBACKS = rollbackFile('600-own-number-give-back-rollback.sql')
+// M606 (pay on delivery stage 1) restates cancel_stale_order_atomic, which M595's rollback checks, so it goes first.
+const LATER_ROLLBACKS = rollbackFile('606-pod-unpaid-order-protection-rollback.sql')
+  + rollbackFile('600-own-number-give-back-rollback.sql')
   + rollbackFile('596-own-number-leave-change-rollback.sql')
   + rollbackFile('595-own-number-transfer-hold-rollback.sql')
   + rollbackFile('593-own-number-receipt-pass-rollback.sql')
