@@ -261,7 +261,8 @@ Before declaring a provider integration production-ready, prove these independen
 
 | Check | Evidence |
 |-------|----------|
-| Server key is server-only | The Geocoding/Routes key is never `NEXT_PUBLIC_` (build-time grep test) and is restricted by API |
+| Server key is server-only | The Geocoding/Routes key is `GOOGLE_MAPS_SERVER_KEY`, a server-only name distinct from the browser key `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`. The grep test fails on any `NEXT_PUBLIC_`/`VITE_` name ending in `GOOGLE_MAPS_SERVER_KEY`, and the server code never reads the browser key. The key is restricted by API |
+| Key and billing are an Owner decision (G-PILOT) | Google Maps sits behind an interface and no key exists yet; with no key every maps call fails closed. The Owner decides on creating the key and turning on billing at G-PILOT. Cost: free for roughly the first 10,000 quotes a month, then about ₦15 (≈ $0.01) per quote |
 | Geocoding API round-trips | Server-side geocode of the shop pickup address and the customer address returns coordinates, and a check confirms the country |
 | Routes API `computeRoutes` (Essentials, distance only) round-trips | The road distance is returned; Lagos tariff v1 then gives 10 km → ₦2,300, 0.5 km → ₦1,200 and 25.1 km → no quote |
 | Failure is safe | A timeout or provider error means Waaiio Delivery is not offered, with no retry storm and no guessed price |

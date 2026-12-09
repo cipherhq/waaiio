@@ -18,6 +18,8 @@ interface AddressResult {
   latitude?: number;
   longitude?: number;
   formattedAddress?: string;
+  /** Google place id of the chosen prediction (Waaiio Delivery pickup: the server geocodes it again). */
+  placeId?: string;
 }
 
 interface AddressAutocompleteProps {
@@ -162,6 +164,7 @@ export default function AddressAutocomplete({
         latitude: result.lat,
         longitude: result.lng,
         formattedAddress: result.formattedAddress,
+        placeId: result.placeId,
       });
     } catch {
       // The selected description remains editable; no fields are fabricated.

@@ -37,6 +37,7 @@
 
 - **Lagos only** until the legal and tax answer.
 - **Before go-live (gate G-PILOT):** the prohibited-items list is written by the lawyer (OL4).
+- **Before go-live (gate G-PILOT):** Google Maps sits behind an interface and no key exists yet; with no key, no quote is offered. Creating the server-only key (`GOOGLE_MAPS_SERVER_KEY`, separate from the browser key `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`) and turning on billing are an Owner decision at G-PILOT. Cost: free for roughly the first 10,000 quotes a month, then about ₦15 (≈ $0.01) per quote.
 - **Before going wider (gate G-WIDE):** G-WIDE needs the legal and tax sign-off recorded in the private plan before the pilot widens.
 - The Owner then re-confirms NR1–NR7 and decides on other cities.
 
