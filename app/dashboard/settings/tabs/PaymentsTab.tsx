@@ -11,6 +11,7 @@ import type { SettingsTabProps } from './types';
 import { t } from '@/lib/dashboard-i18n';
 import { SETUP_AVAILABLE_GATEWAYS } from '@/lib/payments/gateway-resolver';
 import { BankChangeConfirmModal, type BankChangeConfirmation } from '@/components/dashboard/BankChangeConfirmModal';
+import { WaaiioDeliveryCard } from '@/components/dashboard/WaaiioDeliveryCard';
 
 interface DeliveryZone {
   id?: string;
@@ -1730,6 +1731,8 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
               )}
             </div>
           )}
+          {/* Waaiio Delivery (M603): renders nothing while Waaiio's platform switch is off */}
+          {capabilities.includes('ordering') && <WaaiioDeliveryCard businessId={business.id} countryCode={country} />}
         </div>
   );
 }

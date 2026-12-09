@@ -201,6 +201,7 @@ describe('#751 structured Address input (New API)', () => {
       address: '10 Main Street', city: 'Lagos', state: 'Lagos State',
       zipCode: '100001', country: 'NG',
       latitude: 6.5, longitude: 3.4, formattedAddress: placeResult.formattedAddress,
+      placeId: 'place-1', // M603: the Waaiio Delivery card sends it to the server geocode
     });
   });
 
