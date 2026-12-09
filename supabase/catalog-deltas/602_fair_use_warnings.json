@@ -8,10 +8,10 @@
     "generated": "",
     "identity": "",
     "notnull": false,
-    "type": "uuid"
+    "type": "timestamp with time zone"
    },
-   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
-   "identity": "column:public.business_reply_price_notices.change_id",
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.business_reply_price_notices.change_at",
    "operation": "add"
   },
   {
@@ -55,7 +55,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_at timestamp with time zone",
-    "body_sha256": "e3e77a904626f18981faaacb0569fb0dcadb2e9fb2661d8f6a2ee7a4a55d73a6",
+    "body_sha256": "b444c1ccd8a86bb5e8a7f561e64b866cc9488c28d23dcab5023050d11288b06b",
     "config": [
      "search_path=\"\""
     ],
@@ -69,7 +69,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "7217c2a6232116584ecc04136ba62fec78b820f841070cdffe6199d1b35b9018",
+   "after_sha256": "9aff1fd3e30929f02b891b64ac0c51d7fc243011572ed9c6110cac7f793c62b8",
    "identity": "function:private.business_reply_status(p_business_id uuid, p_at timestamp with time zone)",
    "operation": "add"
   },
@@ -90,7 +90,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_seed_missing boolean",
-    "body_sha256": "46d3d79b70daa199d71e13b1d8a7a6fe68b5681525a0efcc2cd81d25de7bc0a1",
+    "body_sha256": "f1eb5483bdc5edf1ba23a701f538293d766f97cea70410aa37954a3a3b454b86",
     "config": [
      "search_path=\"\""
     ],
@@ -104,7 +104,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "a500ea6aef296cebddcb831d0e76b8fa94d775f160c55ebe7328828f40222866",
+   "after_sha256": "124e6a75fe8f051ea5f05885aca93067eeb0c4981b319fab5c1a1bd33760672c",
    "identity": "function:private.claim_reply_price_change(p_business_id uuid, p_seed_missing boolean)",
    "operation": "add"
   },
@@ -346,7 +346,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_at timestamp with time zone",
-    "body_sha256": "754d9665211a8aab1cb80ac8278a289b2991348c47a824c636f73630f425f6fa",
+    "body_sha256": "300f9a59324c6442424019eae7ac0c5cc96c91ea1958e94aba1c7faf8168e1d7",
     "config": [
      "search_path=\"\""
     ],
@@ -360,7 +360,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "043634ba073d0c6f10a67ce4f87a243d4fe2d8542edd27d6ddc147307587c97d",
+   "after_sha256": "6475a5a6f93366a60ca703243e07d0b37dcdec499f260377a33130bebb168188",
    "identity": "function:private.reply_price_notice_target(p_business_id uuid, p_at timestamp with time zone)",
    "operation": "add"
   },
@@ -640,7 +640,7 @@
   }
  ],
  "migration": "602_fair_use_warnings.sql",
- "migration_sha256": "976b9a34e4b855c7b8c2c71248c477fe12639d2ebb1322f197aa733b073699a4",
+ "migration_sha256": "3c9d96193ff09430f5412be55188270dbdc3732f1e92840c14e45dc1a59d9d6d",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
