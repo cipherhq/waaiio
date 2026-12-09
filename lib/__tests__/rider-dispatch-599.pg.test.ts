@@ -1211,6 +1211,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const strip = (f: string) => readFileSync(join(process.cwd(), f), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
     const MIGRATION = strip('supabase/migrations/599_rider_dispatch_core.sql');
     const ROLLBACK = strip('docs/ops/599-rider-dispatch-rollback.sql');
+    // M605 (Waaiio Delivery riders) has foreign keys to riders and delivery_jobs: it is rolled back first.
+    const ROLLBACK_605 = strip('docs/ops/605-waaiio-delivery-riders-rollback.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1227,6 +1229,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
       await c.query('BEGIN');
       const [live] = (await c.query(shape)).rows;
       expect(live).toMatchObject({ tables: 15, triggers: 7, cols: 5 });
+      await c.query(ROLLBACK_605);
       await c.query(ROLLBACK);
       expect((await c.query(shape)).rows[0]).toEqual({ fns: 0, tables: 0, triggers: 0, cols: 0, other_public: live.other_public });
       await c.query(MIGRATION);
