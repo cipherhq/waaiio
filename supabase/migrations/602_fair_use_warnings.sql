@@ -100,6 +100,10 @@ DECLARE
   v_r jsonb;
   v_grace jsonb;
   v_warn boolean := false;
+  -- The warnings already sent: this month's, or for a Free shop in its trial the whole trial's (Owner 2026-12-08).
+  v_w80 timestamptz;
+  v_w100 timestamptz;
+  v_wnc timestamptz;
 BEGIN
   s := private.reply_fair_use_settings(v_raw);
   IF s IS NOT NULL AND jsonb_typeof(s -> 'counting_starts_at') = 'string'
@@ -118,6 +122,9 @@ BEGIN
   ON CONFLICT (business_id, period_start) DO NOTHING;
   SELECT * INTO u FROM public.business_reply_usage
    WHERE business_id = a.business_id AND period_start = v_period FOR UPDATE;
+  v_w80 := u.warned_80_at;
+  v_w100 := u.warned_100_at;
+  v_wnc := u.warned_no_credit_at;
 
   IF s IS NULL THEN
     -- Fail safe (T-PG3h): counted as included, never charged or refused, and the admin view flags it.
@@ -150,6 +157,10 @@ BEGIN
         INSERT INTO public.business_reply_trial_usage (business_id) VALUES (a.business_id) ON CONFLICT DO NOTHING;
         SELECT trial_replies_used INTO v_trial_used FROM public.business_reply_trial_usage
          WHERE business_id = a.business_id FOR UPDATE;
+        -- M602: each warning once per trial. The trial clock is set only at sign-up (M525), so every month row
+        -- of a shop in its trial is a trial month: a warning stamped in any of them was sent in this trial.
+        SELECT max(warned_80_at), max(warned_100_at), max(warned_no_credit_at) INTO v_w80, v_w100, v_wnc
+          FROM public.business_reply_usage WHERE business_id = a.business_id;
         -- M602: the same allowance and use the status reader shows (trial total + this month's top-up).
         v_allow := COALESCE(private.reply_jsonb_whole(s -> 'trial_free_replies'), 2147483647)::bigint + u.topup_count;
         v_used := v_trial_used::bigint + (u.included_count - u.trial_included_count);
@@ -196,7 +207,7 @@ BEGIN
         RETURN jsonb_build_object('authorized', false, 'reason', 'reply_limit_no_credit',
           'cause', v_r ->> 'reason', 'reply_allowance', NULL,
           -- M602: the credit-empty warning may be owed.
-          'warn_due', u.warned_no_credit_at IS NULL);
+          'warn_due', v_wnc IS NULL);
       END IF;
       -- M602 (review A P3-5): a config fault is not "no credit". Its own reason, and an admin alert.
       INSERT INTO public.reply_fair_use_alerts (period_start, kind, country_code)
@@ -236,10 +247,10 @@ BEGIN
   -- settings warn: included at 80% / 100% of the allowance, past the allowance, or on grace (credit empty).
   IF s IS NOT NULL AND v_class <> 'exempt' THEN
     v_warn := CASE
-      WHEN v_class = 'grace' THEN u.warned_no_credit_at IS NULL OR u.warned_100_at IS NULL
-      WHEN v_class = 'over_limit' THEN u.warned_100_at IS NULL OR u.warned_80_at IS NULL
+      WHEN v_class = 'grace' THEN v_wnc IS NULL OR v_w100 IS NULL
+      WHEN v_class = 'over_limit' THEN v_w100 IS NULL OR v_w80 IS NULL
       ELSE (v_used + 1) * 5 >= v_allow * 4
-           AND (u.warned_80_at IS NULL OR (v_used + 1 >= v_allow AND u.warned_100_at IS NULL))
+           AND (v_w80 IS NULL OR (v_used + 1 >= v_allow AND v_w100 IS NULL))
     END;
   END IF;
 
@@ -282,6 +293,10 @@ DECLARE
   v_soft boolean;
   v_grace_cap integer;
   v_level text;
+  v_w80 timestamptz;
+  v_w100 timestamptz;
+  v_wnc timestamptz;
+  v_exempt bigint;
 BEGIN
   SELECT id, subscription_tier::text AS tier, feature_trial_ends_at INTO b FROM public.businesses WHERE id = p_business_id;
   IF NOT FOUND THEN RETURN NULL; END IF;
@@ -311,7 +326,16 @@ BEGIN
   END IF;
 
   v_trial := COALESCE(b.tier = 'free' AND b.feature_trial_ends_at > p_at, false);
+  v_w80 := u.warned_80_at;
+  v_w100 := u.warned_100_at;
+  v_wnc := u.warned_no_credit_at;
+  v_exempt := u.exempt_count;
   IF v_trial THEN
+    -- Owner 2026-12-08: a trial shop is warned once per trial and sees its never-counted total for the trial.
+    -- The trial clock is set only at sign-up (M525), so every month row of a shop in its trial is a trial month.
+    SELECT max(warned_80_at), max(warned_100_at), max(warned_no_credit_at), COALESCE(sum(exempt_count), 0)
+      INTO v_w80, v_w100, v_wnc, v_exempt
+      FROM public.business_reply_usage WHERE business_id = p_business_id AND period_start <= v_period;
     SELECT COALESCE((SELECT trial_replies_used FROM public.business_reply_trial_usage WHERE business_id = p_business_id), 0)
       INTO v_trial_used;
     v_allow := COALESCE(private.reply_jsonb_whole(s -> 'trial_free_replies'), 2147483647)::bigint + u.topup_count;
@@ -356,12 +380,12 @@ BEGIN
     'period_start', v_period, 'resets_at', v_next,
     'plan', b.tier, 'trial', v_trial,
     'used', v_used, 'included', v_allow, 'topup', u.topup_count,
-    'exempt_count', u.exempt_count, 'over_limit_count', u.over_limit_count,
+    'exempt_count', v_exempt, 'over_limit_count', u.over_limit_count,
     'grace_count', u.grace_count, 'grace_cap', v_grace_cap, 'grace_left', GREATEST(v_grace_cap - u.grace_count, 0),
     'currency', v_currency, 'price_minor', v_price, 'price_source', v_source, 'credit_minor', v_credit,
     'soft', v_soft, 'soft_until', s -> 'soft_until',
     'level', v_level,
-    'warned_80_at', u.warned_80_at, 'warned_100_at', u.warned_100_at, 'warned_no_credit_at', u.warned_no_credit_at);
+    'warned_80_at', v_w80, 'warned_100_at', v_w100, 'warned_no_credit_at', v_wnc);
 END;
 $$;
 
@@ -389,17 +413,18 @@ BEGIN
   st := private.business_reply_status(p_business_id, v_now);
   v_level := st ->> 'level';
 
-  IF v_level = 'no_credit' AND u.warned_no_credit_at IS NULL THEN
+  -- The stamps already sent come from the status: this month's, or the whole trial's for a shop in its trial.
+  IF v_level = 'no_credit' AND (st ->> 'warned_no_credit_at') IS NULL THEN
     UPDATE public.business_reply_usage
        SET warned_no_credit_at = v_now, warned_100_at = COALESCE(warned_100_at, v_now),
            warned_80_at = COALESCE(warned_80_at, v_now), updated_at = now()
      WHERE business_id = p_business_id AND period_start = v_period;
-  ELSIF v_level IN ('100', 'no_credit') AND u.warned_100_at IS NULL THEN
+  ELSIF v_level IN ('100', 'no_credit') AND (st ->> 'warned_100_at') IS NULL THEN
     v_level := '100';
     UPDATE public.business_reply_usage
        SET warned_100_at = v_now, warned_80_at = COALESCE(warned_80_at, v_now), updated_at = now()
      WHERE business_id = p_business_id AND period_start = v_period;
-  ELSIF v_level IN ('80', '100', 'no_credit') AND u.warned_80_at IS NULL THEN
+  ELSIF v_level IN ('80', '100', 'no_credit') AND (st ->> 'warned_80_at') IS NULL THEN
     v_level := '80';
     UPDATE public.business_reply_usage SET warned_80_at = v_now, updated_at = now()
      WHERE business_id = p_business_id AND period_start = v_period;

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logger } from '@/lib/logger';
-import { REPLY_CARD_INFO, REPLY_CARD_TITLE, replyBanner, replyCardLine, replyCardRows, type ReplyStatus } from '@/lib/messaging/reply-warnings';
+import { REPLY_CARD_INFO, replyBanner, replyCardTitle, replyCardLine, replyCardRows, type ReplyStatus } from '@/lib/messaging/reply-warnings';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     active: true,
-    title: REPLY_CARD_TITLE,
+    title: replyCardTitle(st),
     line: replyCardLine(st),
     rows: replyCardRows(st),
     info: REPLY_CARD_INFO,

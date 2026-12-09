@@ -76,7 +76,7 @@ vi.mock('@/lib/messaging/reply-warnings', async orig => ({
 
 import { MetaCloudSender } from '@/lib/channels/message-sender';
 import {
-  replyBanner, replyCardLine, replyCardRows, replyWarningEmailHtml, replyWarningText, type ReplyStatus,
+  replyBanner, replyCardLine, replyCardRows, replyCardTitle, replyWarningEmailHtml, replyWarningText, type ReplyStatus,
 } from '@/lib/messaging/reply-warnings';
 import { notifyReplyPriceChange, replyPriceLines, REPLY_PRICE_SUBJECT } from '@/lib/messaging/reply-price-notice';
 import { GET as ownerStatus } from '@/app/api/messaging/reply-usage/route';
@@ -124,8 +124,19 @@ describe('R-D3 approved words', () => {
       .toBe('Each extra reply: free this month, then ₦13.00 from 1 February 2027.');
     expect(replyCardRows({ ...base, price_minor: 0, exempt_count: 2, credit_minor: 0 })).toEqual(['Messaging credit: ₦0.00', 'Never counted this month: 2 replies']);
     expect(replyCardRows({ ...base, active: false })).toEqual([]);
-    // Trial replies are for the whole trial: no monthly reset is promised.
-    expect(replyCardLine({ ...base, trial: true, used: 200, included: 300 })).toBe('200 of 300 free replies used on your Free plan.');
+    // A trial (Owner 2026-12-08): "during your trial", no monthly reset; grace stays per month; soft month unchanged.
+    const trial = { ...base, trial: true, used: 240, included: 300, exempt_count: 5 };
+    expect(replyCardTitle(trial)).toBe('WhatsApp replies during your trial');
+    expect(replyCardTitle(base)).toBe('WhatsApp replies this month');
+    expect(replyCardLine(trial)).toBe('240 of 300 free replies used during your trial.');
+    expect(replyCardRows(trial)[2]).toBe('Never counted during your trial: 5 replies');
+    expect(replyWarningText('80', trial)).toBe(
+      "You've used 80% of your free WhatsApp replies during your trial. After 300, each extra reply costs ₦13.00 from your messaging credit.");
+    expect(replyWarningText('100', trial)).toBe(
+      "You've used all 300 free WhatsApp replies during your trial. Extra replies now cost ₦13.00 each from your messaging credit. Top up so your bot keeps replying, or upgrade your plan for more free replies.");
+    expect(replyWarningText('no_credit', { ...trial, grace_left: 4 })).toContain('(up to 4 more replies this month)');
+    expect(replyWarningText('80', { ...trial, soft: true, soft_until: '2027-02-01T00:00:00Z' })).toBe(
+      "You've used 80% of your free WhatsApp replies during your trial. From 1 February 2027, extra replies will cost ₦13.00 each. This month they're free.");
     expect(replyWarningText('80', base)).toBe(
       "You've used 80% of your free WhatsApp replies this month. After 100, each extra reply costs ₦13.00 from your messaging credit.");
     expect(replyWarningText('100', base)).toBe(
@@ -175,6 +186,15 @@ describe('T-H4 one warning email per claim', () => {
     expect(mail).toMatchObject({ to: 'owner@shop.example', subject: 'WhatsApp replies this month',
       idempotencyKey: `reply-warning:${BIZ}:${base.period_start}:100` });
     expect(mail.html).toContain('Extra replies now cost ₦13.00 each');
+  });
+
+  it('a trial shop\'s email: the trial title as subject and heading, and the trial words', async () => {
+    h.rpc.mockResolvedValueOnce(claimed('80', { ...base, trial: true, level: '80', used: 240, included: 300 }));
+    expect(await maybeSendReplyWarning(BIZ)).toBe('sent');
+    const mail = h.sendEmail.mock.calls[0][0];
+    expect(mail.subject).toBe('WhatsApp replies during your trial');
+    expect(mail.html).toContain('WhatsApp replies during your trial');
+    expect(mail.html).toContain('free WhatsApp replies during your trial.');
   });
 
   it('no claim (already warned, or not due): no email', async () => {

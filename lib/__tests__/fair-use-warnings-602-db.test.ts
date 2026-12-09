@@ -268,6 +268,39 @@ describe('shop status (card and banner numbers)', () => {
     expect(await status(biz)).toMatchObject({ trial: true, used: 3, included: 3, level: 'no_credit' });
   });
 
+  it('a trial is warned once per trial, across a month boundary; the never-counted total is for the trial', async () => {
+    await setConfig({ fair: { ...FAIR, trial_free_replies: 5 } });
+    const prev = `date_trunc('month', (clock_timestamp() AT TIME ZONE 'UTC') - interval '1 month') AT TIME ZONE 'UTC'`;
+    // Last month (the trial's first): 3 trial replies, 2 never counted, and the 80% warning already sent.
+    async function lastMonth(biz: string, warned: boolean) {
+      await q(`INSERT INTO business_reply_usage (business_id, period_start, included_count, trial_included_count, exempt_count, warned_80_at)
+        VALUES ($1, ${prev}, 3, 3, 2, CASE WHEN $2 THEN ${prev} + interval '20 days' END)`, [biz, warned]);
+    }
+    const biz = await shop({ trialDays: 10, credit: 1000 });
+    await lastMonth(biz, true);
+    await q(`INSERT INTO business_reply_trial_usage (business_id, trial_replies_used) VALUES ($1, 3)`, [biz]);
+    expect(await status(biz)).toMatchObject({ trial: true, used: 3, included: 5, level: 'ok', exempt_count: 2 });
+    // This month, reply 4 reaches 80% of the trial total: already warned in this trial, so no hint and no claim.
+    expect((await send(biz)).r).toMatchObject({ authorized: true, reply_allowance: 'included', warn_due: false });
+    const st = await status(biz);
+    expect(st).toMatchObject({ trial: true, used: 4, level: '80', exempt_count: 2 });
+    expect(st.warned_80_at).not.toBeNull();
+    expect(await claim(biz)).toMatchObject({ claimed: false });
+    await send(biz, { purpose: 'payment_receipt' });
+    expect(await status(biz)).toMatchObject({ exempt_count: 3 });
+    // Reply 5 reaches 100%: not yet sent in this trial, so it is claimed once.
+    expect((await send(biz)).r).toMatchObject({ authorized: true, reply_allowance: 'included', warn_due: true });
+    expect(await claim(biz)).toMatchObject({ claimed: true, level: '100' });
+    expect(await claim(biz)).toMatchObject({ claimed: false });
+
+    // A shop not in trial is warned per month: last month's 80% stamp does not stop this month's.
+    const paid = await shop({ credit: 1000 });
+    await lastMonth(paid, true);
+    await fill(paid, 4);
+    expect(await status(paid)).toMatchObject({ trial: false, level: '80', exempt_count: 0, warned_80_at: null });
+    expect(await claim(paid)).toMatchObject({ claimed: true, level: '80' });
+  });
+
   it('soft month: past the limit with no credit is 100, never no_credit', async () => {
     await setConfig({ fair: { ...FAIR, soft_until: future(5) } });
     const biz = await shop();

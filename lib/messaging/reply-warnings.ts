@@ -47,6 +47,20 @@ export interface ReplyStatus {
 }
 
 export const REPLY_CARD_TITLE = 'WhatsApp replies this month';
+/** For a Free shop in its trial (Owner 2026-12-08: "during your trial"); also the warning email subject. */
+export const REPLY_CARD_TITLE_TRIAL = 'WhatsApp replies during your trial';
+
+/**
+ * A trial's free replies are for the whole trial, so its words say "during your trial" where the others say
+ * "this month" (Owner 2026-12-08). The grace in the credit-empty words stays per month (it is a monthly cap),
+ * and the soft-month "This month they're free" is about the soft month, not the allowance.
+ */
+const period = (st: Pick<ReplyStatus, 'trial'>) => (st.trial ? 'during your trial' : 'this month');
+
+/** The card title and warning email subject for this shop. */
+export function replyCardTitle(st: Pick<ReplyStatus, 'trial'>): string {
+  return st.trial ? REPLY_CARD_TITLE_TRIAL : REPLY_CARD_TITLE;
+}
 export const REPLY_CARD_INFO =
   'Receipts, bills, refunds, delivery updates and security codes are never counted. Messages while a customer is paying are free, up to 30 a day per customer.';
 export { REPLY_TOP_UP_LABEL, REPLY_UPGRADE_LABEL, REPLY_TOP_UP_PATH, REPLY_UPGRADE_PATH };
@@ -64,10 +78,9 @@ const count = (n: number) => new Intl.NumberFormat('en').format(n);
 export function replyCardLine(st: ReplyStatus): string | null {
   if (!st.active || st.used == null || st.included == null || !st.resets_at) return null;
   const plan = TIER_LABELS[(st.plan ?? 'free') as keyof typeof TIER_LABELS] ?? 'Free';
-  const line = `${count(st.used)} of ${count(st.included)} free replies used on your ${plan} plan.`;
-  // A trial's free replies are for the whole trial and do not reset each month, so no reset date is promised.
-  // (Trial wording beyond this is an open Owner question.)
-  return st.trial ? line : `${line} Resets on ${replyDate(st.resets_at)}.`;
+  // A trial's free replies are for the whole trial and do not reset each month (Owner 2026-12-08).
+  if (st.trial) return `${count(st.used)} of ${count(st.included)} free replies used during your trial.`;
+  return `${count(st.used)} of ${count(st.included)} free replies used on your ${plan} plan. Resets on ${replyDate(st.resets_at)}.`;
 }
 
 /**
@@ -85,7 +98,7 @@ export function replyCardRows(st: ReplyStatus): string[] {
       : `Each extra reply: ${price} from your messaging credit.`);
   }
   if (st.currency) rows.push(`Messaging credit: ${formatAlertPrice(st.credit_minor ?? 0, st.currency)}`);
-  rows.push(`Never counted this month: ${count(st.exempt_count ?? 0)} replies`);
+  rows.push(`Never counted ${period(st)}: ${count(st.exempt_count ?? 0)} replies`);
   return rows;
 }
 
@@ -106,13 +119,13 @@ export function replyWarningText(level: ReplyWarningLevel, st: ReplyStatus): str
   const start = st.soft && st.soft_until ? replyDate(st.soft_until) : null;
   if (level === '80') {
     return start
-      ? `You've used 80% of your free WhatsApp replies this month. From ${start}, extra replies will cost ${price} each. This month they're free.`
-      : `You've used 80% of your free WhatsApp replies this month. After ${included}, each extra reply costs ${price} from your messaging credit.`;
+      ? `You've used 80% of your free WhatsApp replies ${period(st)}. From ${start}, extra replies will cost ${price} each. This month they're free.`
+      : `You've used 80% of your free WhatsApp replies ${period(st)}. After ${included}, each extra reply costs ${price} from your messaging credit.`;
   }
   if (level === '100') {
     return start
       ? `You've used all ${included} free WhatsApp replies. This month extra replies are still free. From ${start} they will cost ${price} each from your messaging credit.`
-      : `You've used all ${included} free WhatsApp replies this month. Extra replies now cost ${price} each from your messaging credit. Top up so your bot keeps replying, or upgrade your plan for more free replies.`;
+      : `You've used all ${included} free WhatsApp replies ${period(st)}. Extra replies now cost ${price} each from your messaging credit. Top up so your bot keeps replying, or upgrade your plan for more free replies.`;
   }
   // The database never reports no_credit in the soft month (nothing is charged then).
   if (start) return null;
@@ -137,10 +150,10 @@ export async function readReplyStatus(businessId: string): Promise<ReplyStatus |
   return (data as ReplyStatus | null) ?? null;
 }
 
-export function replyWarningEmailHtml(text: string): string {
+export function replyWarningEmailHtml(text: string, title: string = REPLY_CARD_TITLE): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
   return wrap(
-    h(esc(REPLY_CARD_TITLE)) + p(esc(text))
+    h(esc(title)) + p(esc(text))
     + btn(REPLY_TOP_UP_LABEL, `${appUrl}${REPLY_TOP_UP_PATH}`)
     + btn(REPLY_UPGRADE_LABEL, `${appUrl}${REPLY_UPGRADE_PATH}`),
   );
@@ -150,7 +163,7 @@ type Claim = { claimed?: boolean; level?: ReplyWarningLevel; claimed_at?: string
 export type ReplyWarningOutcome = 'not_due' | 'sent' | 'no_owner_email' | 'released' | 'release_failed';
 
 /**
- * One email per level per month. Called after a send whose check said a warning may be due (warn_due).
+ * One email per level per month (per trial for a shop in its trial). Called after a send whose check said a warning may be due (warn_due).
  * Never throws: the caller does not wait for it and a send is never held up by it.
  */
 export async function maybeSendReplyWarning(businessId: string): Promise<ReplyWarningOutcome> {
@@ -179,7 +192,7 @@ export async function maybeSendReplyWarning(businessId: string): Promise<ReplyWa
     let accepted = false;
     if (to) try {
       const sent = await within(EMAIL_LIMIT_MS, sendEmail({
-        to, subject: REPLY_CARD_TITLE, html: replyWarningEmailHtml(text), noRetry: true,
+        to, subject: replyCardTitle(claim.status), html: replyWarningEmailHtml(text, replyCardTitle(claim.status)), noRetry: true,
         idempotencyKey: `reply-warning:${businessId}:${claim.period_start}:${claim.level}`,
       })) as { success?: boolean; id?: string; alreadySent?: boolean };
       accepted = sent.success === true && (!!sent.id || sent.alreadySent === true);
