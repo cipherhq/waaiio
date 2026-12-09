@@ -7,6 +7,7 @@ import { normalizeError, safeLogErrorContext } from '@/lib/errors';
 import { safeProviderError } from '@/lib/redact';
 import { paystackValidationDiagnostic } from './paystack-validation-diagnostic';
 import { paystackByoSplit, paystackMerchantSplit } from './paystack-split';
+import { withAlwaysOnPaystackChannels } from './payment-channels';
 import { isReservedEmailDomain } from '@/lib/bot/flows/shared/user';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
@@ -84,6 +85,9 @@ export class PaystackGateway implements PaymentGateway {
         );
       }
 
+      // Owner 2026-12-09: Pay with Transfer is always on whenever a channel list is sent.
+      const channels = withAlwaysOnPaystackChannels(opts.channels);
+
       // Build headers — add X-Connect-Account for Connect mode
       const headers: Record<string, string> = {
         Authorization: `Bearer ${secretKey}`,
@@ -109,7 +113,7 @@ export class PaystackGateway implements PaymentGateway {
             currency: opts.currency,
             reference: opts.referenceCode,
             callback_url: `${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/payment-success?ref=${opts.referenceCode}`,
-            ...(opts.channels?.length ? { channels: opts.channels } : {}),
+            ...(channels ? { channels } : {}),
             ...splitParams,
             metadata: {
               booking_id: opts.bookingId || null,

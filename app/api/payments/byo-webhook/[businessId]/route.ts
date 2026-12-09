@@ -298,8 +298,10 @@ export async function POST(
         switch (outcome) {
           case 'finalized':
           case 'already_finalized':
+          case 'late_recorded': // late payment part 2 (S10): recorded once, never redelivered
             break; // fall through to dedup write below
           case 'incomplete':
+          case 'retryable': // late payment part 2 (S10): not recorded, provider redelivers
             return NextResponse.json({ error: 'Finalization incomplete' }, { status: 503 });
           case 'amount_mismatch':
             return NextResponse.json({ received: true }); // NO dedup row

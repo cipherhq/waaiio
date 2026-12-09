@@ -296,6 +296,15 @@ async function reconcileAndMapLifecycle(
         message: result.lifecycle?.reason || 'Payment was received but could not be safely finalized. Do not pay again — we are resolving this.',
       };
     }
+    // Late payment part 2 (S9): a recorded late payment keeps today's answer for a closed
+    // payment (never 'declined', which would allow a second charge).
+    if (lifecycleStatus === 'late_payment') {
+      return {
+        outcome: 'authority_rejected',
+        paymentIntentId,
+        message: 'Payment was received but could not be safely finalized. Do not pay again — we are resolving this.',
+      };
+    }
     // Provider not verified or no lifecycle
     if (result.providerOutcome === 'not_paid') {
       return { outcome: 'indeterminate', paymentIntentId, message: 'Provider did not confirm payment' };

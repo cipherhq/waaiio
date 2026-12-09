@@ -10,6 +10,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
+import { storedPaymentChannels } from '@/lib/payments/payment-channels';
 
 export async function POST(request: NextRequest) {
   try {
@@ -39,7 +40,7 @@ export async function POST(request: NextRequest) {
     // Fetch business
     const { data: business } = await supabase
       .from('businesses')
-      .select('id, name, slug, country_code, recurring_enabled, payment_gateway')
+      .select('id, name, slug, country_code, recurring_enabled, payment_gateway, payment_channels')
       .eq('id', businessId)
       .single();
 
@@ -93,6 +94,8 @@ export async function POST(request: NextRequest) {
         businessName: business.name,
         phone: customerPhone,
         userEmail: customerEmail,
+        // The shop's accepted payment methods (Paystack keeps transfer on).
+        channels: storedPaymentChannels(business.payment_channels),
       });
 
       if (!result) {

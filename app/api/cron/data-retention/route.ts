@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/cron-auth';
+import { sweepRiderDocuments } from '@/lib/waaiio-delivery/riders/retention';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,7 @@ export const maxDuration = 60;
  * - bookings: anonymize (not delete) older than 3 years
  * - notification_logs: purge older than 1 year
  * - impersonation_logs: purge older than 1 year
+ * - Waaiio Delivery rider photos (M605, WD-F48): 30 days after a rejected/abandoned sign-up, 12 months after removal
  */
 export async function GET(request: NextRequest) {
   const authError = verifyCronAuth(request);
@@ -72,6 +74,11 @@ export async function GET(request: NextRequest) {
     .select('id');
 
   summary.purgedImpersonationLogs = purgedImpersonation?.length || 0;
+
+  // ── 5. Waaiio Delivery rider photos (private bucket) ──
+  const riderDocs = await sweepRiderDocuments(supabase);
+  summary.deletedRiderDocuments = riderDocs.deleted;
+  summary.failedRiderDocuments = riderDocs.failed;
 
   return NextResponse.json({ ok: true, ...summary });
 }

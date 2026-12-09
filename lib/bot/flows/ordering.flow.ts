@@ -6,6 +6,7 @@ import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } fro
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
+import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { truncTitle } from '../utils/truncate';
 import { getOrderConfirmationMessage } from './shared/templates';
@@ -3214,6 +3215,9 @@ export const orderingFlow: FlowDefinition = {
 
           if (paymentResult) {
             d.payment_reference = paymentResult.reference;
+            // Owner 2026-12-09: say under a Paystack link that transfer also works (English only).
+            const transferNote = await paystackPayLinkTransferNote(ctx.supabase, cc, ctx.copyLang);
+            const payLinkWithNote = transferNote ? `${paymentResult.url}\n${transferNote}` : paymentResult.url;
 
             if (bankAccount) {
               // Dual-option: online + bank transfer
@@ -3259,7 +3263,7 @@ export const orderingFlow: FlowDefinition = {
                 orderSummary,
                 '',
                 getFlowCopy(ctx.copyLang, 'ordering.pay_online_option'),
-                paymentResult.url,
+                payLinkWithNote,
                 '',
                 getFlowCopy(ctx.copyLang, 'ordering.bank_transfer_option'),
                 formatBankTransferBlock(bankAccount, formatCurrency(total, cc), d.bank_transfer_reference as string),
@@ -3299,7 +3303,7 @@ export const orderingFlow: FlowDefinition = {
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
               lang: ctx.copyLang,
-            }) + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: paymentResult.url, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
+            }) + '\n\n' + fillFlowCopy(ctx.copyLang, 'ordering.pay_here', { paymentUrl: payLinkWithNote, autoConfirm: getFlowCopy(ctx.copyLang, 'ordering.auto_confirm') });
 
             return [{
               type: 'buttons',
@@ -3566,7 +3570,8 @@ export const orderingFlow: FlowDefinition = {
           body: "Your confirmation will arrive automatically after payment. If it doesn't, tap below:",
           buttons: [
             { id: d.payment_reference ? `i_paid_ref:${d.payment_reference}` : 'i_paid', title: getFlowCopy(ctx.copyLang, 'payment.ive_paid') },
-            { id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') },
+            // A recorded late payment blocks a fresh link (no second charge).
+            ...(d._late_payment_recorded ? [] : [{ id: 'retry_payment', title: getFlowCopy(ctx.copyLang, 'payment.get_new_link') }]),
             { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
           ],
         }];
@@ -3575,6 +3580,9 @@ export const orderingFlow: FlowDefinition = {
         const text = input.toLowerCase();
         const d = ctx.session.session_data;
 
+        if (text === 'retry_payment' && d._late_payment_recorded) {
+          return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
+        }
         if (text === 'retry_payment') {
           // #375: If session has a saved-card payment ID, use centralized recovery first
           const scPaymentId = d._saved_card_payment_id as string | undefined;
@@ -3758,6 +3766,15 @@ export const orderingFlow: FlowDefinition = {
               text: await ctx.t('✅ Payment received! Your order is being processed.\n\nYou\'ll get a confirmation shortly. If not, tap *I\'ve Paid* again.'),
             });
             return { valid: true, data: { _action: 'payment_processing' } };
+          }
+
+          if (lifecycle?.status === 'late_payment') {
+            // Late payment part 2: the provider took the money but it was recorded as a late
+            // payment or an internal review. Never say "not received" and never offer a new
+            // link (a second charge); reuse the existing neutral answer (no new words).
+            sd._payment_retry_blocked = true;
+            sd._late_payment_recorded = true;
+            return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
           }
 
           return { valid: false, errorMessage: "Payment not yet received. The link may have expired — tap *Get New Link* for a fresh one." };

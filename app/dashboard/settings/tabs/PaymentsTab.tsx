@@ -453,8 +453,10 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
   const ALL_CHANNELS = ['card', 'bank_transfer', 'ussd', 'qr', 'mobile_money'] as const;
   type PaymentChannel = (typeof ALL_CHANNELS)[number];
   const rawChannels = (business as unknown as { payment_channels?: PaymentChannel[] }).payment_channels ?? null;
+  // Owner 2026-12-09: Pay with Transfer is always on and cannot be unticked.
+  const ALWAYS_ON_CHANNEL: PaymentChannel = 'bank_transfer';
   const [paymentChannels, setPaymentChannels] = useState<Set<PaymentChannel>>(
-    () => new Set(rawChannels && rawChannels.length > 0 ? rawChannels : ALL_CHANNELS)
+    () => new Set<PaymentChannel>([...(rawChannels && rawChannels.length > 0 ? rawChannels : ALL_CHANNELS), ALWAYS_ON_CHANNEL])
   );
   const [channelsSaving, setChannelsSaving] = useState(false);
 
@@ -780,7 +782,9 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
   const visibleChannels = CHANNEL_CONFIG.filter(ch => ch.countries === null || ch.countries.includes(country));
 
   async function handleToggleChannel(channelId: PaymentChannel) {
+    if (channelId === ALWAYS_ON_CHANNEL) return;
     const updated = new Set(paymentChannels);
+    updated.add(ALWAYS_ON_CHANNEL);
     if (updated.has(channelId)) {
       // Prevent disabling the last channel
       const wouldRemain = [...updated].filter(c => c !== channelId && visibleChannels.some(vc => vc.id === c));
@@ -807,7 +811,7 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
 
   return (
         <div className="mt-6 max-w-3xl space-y-4">
-          {capabilities.includes('payment') || capabilities.includes('ordering') || capabilities.includes('ticketing') || capabilities.includes('crowdfunding') && (
+          {(capabilities.includes('payment') || capabilities.includes('ordering') || capabilities.includes('ticketing') || capabilities.includes('crowdfunding')) && (
             <div>
               <button onClick={() => toggleSection('payment_methods')} className="flex w-full items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3.5 hover:bg-gray-50 transition shadow-sm cursor-pointer">
                 <h3 className="text-sm font-bold text-gray-900">Accepted Payment Methods</h3>
@@ -824,8 +828,9 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
 
                       <div className="mt-5 space-y-3">
                         {visibleChannels.map((channel) => {
-                          const isEnabled = paymentChannels.has(channel.id);
-                          const isLastEnabled = isEnabled && [...paymentChannels].filter(c => visibleChannels.some(vc => vc.id === c)).length === 1;
+                          const isAlwaysOn = channel.id === ALWAYS_ON_CHANNEL;
+                          const isEnabled = isAlwaysOn || paymentChannels.has(channel.id);
+                          const isLastEnabled = !isAlwaysOn && isEnabled && [...paymentChannels].filter(c => visibleChannels.some(vc => vc.id === c)).length === 1;
                           return (
                             <label
                               key={channel.id}
@@ -836,7 +841,7 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
                               <input
                                 type="checkbox"
                                 checked={isEnabled}
-                                disabled={isLastEnabled || channelsSaving}
+                                disabled={isAlwaysOn || isLastEnabled || channelsSaving}
                                 onChange={() => handleToggleChannel(channel.id)}
                                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand focus:ring-brand"
                               />
@@ -844,6 +849,11 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
                                 <p className="text-sm font-medium text-gray-900">{channel.label}</p>
                                 <p className="text-xs text-gray-500">{channel.description}</p>
                               </div>
+                              {isAlwaysOn && (
+                                <span className="ml-auto shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand">
+                                  Always on
+                                </span>
+                              )}
                               {isLastEnabled && (
                                 <span className="ml-auto shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
                                   Required

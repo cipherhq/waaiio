@@ -16,6 +16,7 @@ import { useCategoryConfig } from '@/hooks/useCategoryConfig';
 import type { Recommendation } from '@/lib/intelligence/recommendations';
 import { getCategoryByKey } from '@/lib/categoryConfig';
 import { PayoutBanner } from '@/components/dashboard/PayoutBanner';
+import { ReplyUsageBanner, useReplyUsage } from '@/components/dashboard/ReplyUsageCard';
 import { UpgradeBanner } from '@/components/dashboard/UpgradeBanner';
 import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist';
 import { AISetupCard } from '@/components/dashboard/AISetupCard';
@@ -64,6 +65,7 @@ interface RecentOrder {
 
 export default function DashboardOverview() {
   const business = useBusiness();
+  const replyUsage = useReplyUsage(business.id);
   // During the feature trial a Starter business uses Premium (unlimited) limits.
   const limitTier = getLimitTier(business.subscription_tier, business.feature_trial_ends_at);
   const { hasCapability } = useCapabilities();
@@ -290,6 +292,9 @@ export default function DashboardOverview() {
           </Link>
         </div>
       )}
+
+      {/* M602 fair-use replies: 80%, 100% and credit-empty banner (R-D2) */}
+      <ReplyUsageBanner usage={replyUsage} />
 
       {/* Pending payout banner */}
       {showPayoutBanner && (

@@ -7,6 +7,7 @@ import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { sendFailureText } from '@/lib/own-number-words';
+import { SendFailureText } from '@/components/dashboard/SendFailureText';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 
 interface ChatMessage {
@@ -1417,7 +1418,7 @@ export default function ChatPage() {
 
               {/* Reply input */}
               <div className="border-t border-gray-100 px-4 py-3 dark:border-gray-800">
-                {sendError && sendError.phone === selectedPhone && <p role="alert" className="mb-2 text-xs text-red-600">{sendError.text}</p>}
+                {sendError && sendError.phone === selectedPhone && <p role="alert" className="mb-2 text-xs text-red-600"><SendFailureText text={sendError.text} /></p>}
                 {isRecording ? (
                   /* Recording UI */
                   <div className="flex items-center gap-3">
@@ -1649,7 +1650,7 @@ export default function ChatPage() {
                 />
               </div>
 
-              {sendError && sendError.phone === newPhone && <p role="alert" className="mb-3 text-xs text-red-600">{sendError.text}</p>}
+              {sendError && sendError.phone === newPhone && <p role="alert" className="mb-3 text-xs text-red-600"><SendFailureText text={sendError.text} /></p>}
 
               {/* Actions */}
               <div className="flex items-center gap-2">

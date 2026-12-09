@@ -390,6 +390,8 @@ describe('M564: identical to M371 for every other attempt', () => {
     'costs', (SELECT jsonb_agg(to_jsonb(c) - 'id' - 'created_at' ORDER BY c.event_type) FROM message_cost_events c WHERE attempt_id = :'aid'),
     'remaining', (SELECT jsonb_agg(remaining_minor ORDER BY id) FROM messaging_allowances WHERE business_id IN ('${SHOP}', '${EMPTY_SHOP}')))`;
   const withoutFairUseStamp = (out: string) => out
+    // M602 adds a warning hint to the result (no money); proved in fair-use-warnings-602-db.
+    .replace(/"warn_due": (true|false), /g, '')
     .replace(/"fair_use_soft": (true|false), /g, '')
     .replace(/"reply_allowance": "[a-z_]+", "config_version_id"/g, '"config_version_id"')
     .replace(/"price_class": "included"/g, '"price_class": null')
