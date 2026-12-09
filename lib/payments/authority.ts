@@ -21,6 +21,11 @@ import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { safeLogErrorContext } from '@/lib/errors';
 import type { ConfirmationResult } from './send-confirmation';
+import { decideLateCustody } from './late-payment-custody';
+import {
+  callLateStep, lateProviderFee, latePaymentInfo, linkedOrderId, LATE_RECORDING_FAILED,
+  type LateDetectedVia, type LatePaymentInfo, type LateRecordContext,
+} from './late-payment-record';
 
 // ────────────────────────────────────────────────────────────────────────────
 // Types
@@ -69,13 +74,17 @@ export interface VerifiedPaymentResult {
 export interface FinalizationResult {
   criticalSuccess: boolean;
   errors?: string[];
+  /** Late payment part 2: Stage 2 recorded this payment instead of applying it (S15a, S15c). */
+  latePayment?: LatePaymentInfo;
 }
 
 /** Lifecycle result exposing stage completion state. */
 export interface PaymentLifecycleResult {
-  status: 'completed' | 'already_completed' | 'processing' | 'retryable_failed' | 'rejected' | 'not_deliverable';
+  status: 'completed' | 'already_completed' | 'processing' | 'retryable_failed' | 'rejected' | 'not_deliverable' | 'late_payment';
   retryable: boolean;
   reason?: string;
+  /** Set with status 'late_payment': the record that now holds this payment (late payment part 2, S9). */
+  latePayment?: LatePaymentInfo;
   stages: {
     providerPaid: boolean;
     businessFinalized: boolean;
@@ -121,6 +130,14 @@ function processing(reason: string, stages: PaymentLifecycleResult['stages']): P
   return { status: 'processing', retryable: true, reason, stages };
 }
 
+/** Late payment part 2 (S9): the payment is held by a late record; never retried (S15d). */
+function latePayment(info: LatePaymentInfo, providerPaid: boolean): PaymentLifecycleResult {
+  return {
+    status: 'late_payment', retryable: false, reason: `late_payment: ${info.kind}`, latePayment: info,
+    stages: { providerPaid, businessFinalized: false, customerConfirmed: false },
+  };
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Core Authority: authorizeAndFinalize
 // ────────────────────────────────────────────────────────────────────────────
@@ -149,6 +166,7 @@ export async function authorizeAndFinalize(
     booking_id: string | null; invoice_id: string | null; campaign_id: string | null;
     reservation_id?: string | null; order_id?: string | null;
   }, opts?: { exactEntityFamily?: boolean }) => Promise<ConfirmationResult>,
+  options: { detectedVia?: LateDetectedVia } = {},
 ): Promise<PaymentLifecycleResult> {
   const logPrefix = `[PAY-AUTHORITY ${verified.provider}]`;
 
@@ -159,7 +177,7 @@ export async function authorizeAndFinalize(
   // ── Stage 1: Load and authorize payment ──
   const { data: payment, error: paymentError } = await supabase
     .from('payments')
-    .select('id, amount, currency, gateway, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
+    .select('id, business_id, amount, currency, gateway, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
     .eq('gateway_reference', verified.waaiioReference)
     .maybeSingle();
 
@@ -203,6 +221,63 @@ export async function authorizeAndFinalize(
     return reject(`Currency mismatch: expected ${payment.currency}, got ${verified.currency}`, 'currency_mismatch');
   }
 
+  // Late payment part 2: an online order payment is checked against its order
+  // (requirements r6.1 §6.1) before it may be marked paid, and Stage 2 may record it.
+  let lateContext: LateRecordContext | undefined;
+  if (linkedOrderId(payment)) {
+    lateContext = {
+      custody: await decideLateCustody(supabase, payment),
+      providerTransactionId: verified.providerTransactionId || null,
+      providerFee: lateProviderFee(verified),
+      detectedVia: options.detectedVia || 'webhook',
+    };
+  }
+
+  if (payment.status !== 'success' && lateContext) {
+    // S1: one locked step (order, then payment) marks it paid exactly as below, or
+    // closes it and writes the record. Non-order payments keep the statement below.
+    const step = await callLateStep(supabase, 'svc_record_order_payment_stage1', {
+      p_payment_id: payment.id,
+      p_gateway_status: verified.providerStatus || 'success',
+      p_custody: lateContext.custody.custody,
+      p_custody_evidence: lateContext.custody.evidence,
+      p_provider_transaction_id: lateContext.providerTransactionId,
+      p_provider_fee: lateContext.providerFee,
+      p_waaiio_share_taken: null,
+      p_detected_via: lateContext.detectedVia,
+    });
+    if (step.error || !step.data) {
+      logger.withContext({ op: 'authority.late-stage1', ...safeLogErrorContext(step.error) })
+        .error(`${logPrefix} Stage 1 order step failed`);
+      reportFailure(new Error('late payment stage 1 failed'), {
+        area: 'payment_success', op: 'late_payment_stage1', paymentId: payment.id, gateway: payment.gateway, errorCode: step.error?.code,
+      });
+      return retryable('late_payment_stage1_error', { providerPaid: false, businessFinalized: false, customerConfirmed: false });
+    }
+    const outcome = step.data.outcome as string;
+    if (outcome === 'late' || outcome === 'payment_review' || outcome === 'already_recorded') {
+      const info = latePaymentInfo(step.data);
+      if (!info) return retryable('late_payment_stage1_unexpected', { providerPaid: false, businessFinalized: false, customerConfirmed: false });
+      logger.warn(`${logPrefix} Payment ${payment.id} recorded as ${info.kind} (${info.reason || outcome})`);
+      return latePayment(info, false);
+    }
+    if (outcome === 'closed' || outcome === 'already_resolved') {
+      // P2 on a closed payment, or P3: today's answer.
+      const status = outcome === 'closed' ? 'failed' : 'refunded';
+      logger.error(`${logPrefix} Payment ${payment.id} status is '${status}' — voided by stale-order cleanup, requires reconciliation`);
+      Sentry.captureException(
+        new Error(`Payment voided by stale cleanup: ${payment.id}, status=${status}`),
+        { tags: { component: 'payment-authority', operation: 'stale-voided' } },
+      );
+      return reject(`Payment voided by order cleanup — status: ${status}`, 'payment_voided_stale_cleanup');
+    }
+    if (outcome === 'paid' || outcome === 'already_paid') {
+      payment.status = 'success';
+    } else if (outcome !== 'not_handled') {
+      return retryable('late_payment_stage1_unexpected', { providerPaid: false, businessFinalized: false, customerConfirmed: false });
+    }
+  }
+
   // Mark provider-paid if not already.
   // Require status='pending' — stale-order cleanup voids payments to 'failed',
   // and this gate prevents a late webhook from resurrecting a voided payment.
@@ -244,7 +319,7 @@ export async function authorizeAndFinalize(
   const stagesPaid = { providerPaid: true, businessFinalized: false, customerConfirmed: false };
 
   // ── Stage 2→2.5→3: Delegate to common executor ──
-  return executeStage2Through3(supabase, payment, processPayment, sendConfirmation, logPrefix, stagesPaid, verified);
+  return executeStage2Through3(supabase, payment, processPayment, sendConfirmation, logPrefix, stagesPaid, verified, lateContext);
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -260,6 +335,8 @@ type ProcessPaymentCallback = (supabase: SupabaseClient, payment: {
   transaction_category?: string; fee_basis?: Record<string, unknown>;
   gateway?: string;
   payment_authority_version?: number | null;
+  claim_token?: string;
+  late_context?: LateRecordContext;
 }) => Promise<FinalizationResult>;
 
 type SendConfirmationCallback = (supabase: SupabaseClient, payment: {
@@ -350,6 +427,7 @@ async function executeStage2Through3(
   logPrefix: string,
   stagesPaid: PaymentLifecycleResult['stages'],
   verified?: VerifiedPaymentResult,
+  lateContext?: LateRecordContext,
 ): Promise<PaymentLifecycleResult> {
 
   // ── Stage 2: Business finalization ──
@@ -503,6 +581,8 @@ async function executeStage2Through3(
       fee_basis: payment.fee_basis as Record<string, unknown> | undefined,
       gateway: payment.gateway,
       payment_authority_version: payment.payment_authority_version,
+      claim_token: claimToken,
+      late_context: lateContext,
     });
   } catch (err) {
     logger.withContext({ op: 'authority.process-payment', ...safeLogErrorContext(err) })
@@ -512,6 +592,15 @@ async function executeStage2Through3(
     return retryable('process_payment_threw', stagesPaid);
   }
 
+  if (finalizationResult.latePayment) {
+    // S15a cleared the claim with the payment; S15c leaves both, so release the claim.
+    // Either way the payment is never retried (S15d).
+    const info = finalizationResult.latePayment;
+    logger.warn(`${logPrefix} Payment ${payment.id} recorded at Stage 2 as ${info.kind} (${info.reason || 'recorded'})`);
+    try { await supabase.rpc('release_payment_finalization', { p_payment_id: payment.id, p_claim_token: claimToken }); } catch { /* release is best-effort */ }
+    return latePayment(info, info.kind === 'internal_review');
+  }
+
   if (!finalizationResult.criticalSuccess) {
     logger.error(`${logPrefix} Critical business effects failed: ${finalizationResult.errors?.join(', ')}`);
     reportFailure(new Error('critical business effects failed'), {
@@ -519,6 +608,10 @@ async function executeStage2Through3(
       errorCode: typeof finalizationResult.errors?.[0] === 'string' ? finalizationResult.errors[0].split(':')[0] : undefined,
     });
     try { await supabase.rpc('release_payment_finalization', { p_payment_id: payment.id, p_claim_token: claimToken }); } catch { /* release is best-effort */ }
+    // Late payment part 2 (S10): a Stage 2 recording failure is answered retryable to the provider.
+    if (finalizationResult.errors?.some((e) => e.startsWith('late_payment_'))) {
+      return retryable(LATE_RECORDING_FAILED, stagesPaid);
+    }
     return retryable('critical_effects_failed', stagesPaid);
   }
 

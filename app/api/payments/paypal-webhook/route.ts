@@ -327,7 +327,8 @@ export async function POST(request: NextRequest) {
 
       // ── Canonical Payment Authority ──
       const { reconcilePayment } = await import('@/lib/payments/reconcile');
-      await reconcilePayment(supabase, payment.id, 'webhook', {
+      const { throwUnlessAcknowledged } = await import('@/lib/payments/late-payment-record');
+      throwUnlessAcknowledged(await reconcilePayment(supabase, payment.id, 'webhook', {
         status: 'verified',
         result: {
           provider: 'paypal', waaiioReference: payment.gateway_reference || orderId,
@@ -337,7 +338,7 @@ export async function POST(request: NextRequest) {
           paymentMethod: 'paypal', gatewayFee: paypalGatewayFee,
           providerStatus: 'COMPLETED', verifiedAt: new Date().toISOString(),
         },
-      });
+      }));
     }
 
     // PAYMENT.CAPTURE.DENIED — payment failed
