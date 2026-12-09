@@ -2,7 +2,7 @@
  * M606, pay on delivery stage 1: the status writers and cancel callers through the real handlers on a real
  * PostgreSQL with every migration applied (acceptance `pod-status-guard-route`, PS4 items 1 and 4).
  *
- *   update-status, bulk-update-status, request-balance, tracking: an unpaid pay-on-delivery order is refused
+ *   update-status, bulk-update-status, request-balance, tracking (PATCH /[id]/tracking and POST /tracking): an unpaid pay-on-delivery order is refused
  *     with 409 before anything is written or sent; ordinary orders work as today.
  *   expire-transfers cron, navigation clean-up (safeFlowCleanup for every navigation word): the order stays.
  *
@@ -61,6 +61,7 @@ import { POST as updateStatus } from '@/app/api/orders/update-status/route';
 import { POST as bulkUpdate } from '@/app/api/orders/bulk-update-status/route';
 import { POST as requestBalance } from '@/app/api/orders/request-balance/route';
 import { PATCH as tracking } from '@/app/api/orders/[id]/tracking/route';
+import { POST as trackingPost } from '@/app/api/orders/tracking/route';
 import { POST as expireTransfers } from '@/app/api/cron/expire-transfers/route';
 import { safeFlowCleanup } from '@/lib/bot/handlers/escape-hatches';
 import { POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
@@ -161,6 +162,41 @@ describe('M606 status writers refuse an unpaid pay-on-delivery order before writ
       { params: Promise.resolve({ id: plain }) });
     expect(ok.status).toBe(200);
     expect(await statusOf(plain)).toEqual({ s: 'shipped', t: 'T2' });
+  });
+});
+
+describe('M606 POST /api/orders/tracking (review B P2-1)', () => {
+  it('unpaid pay-on-delivery: 409, nothing written, no "shipped" message; an ordinary order is shipped and told as today', async () => {
+    const id = await order(true);
+    const r = await json(await trackingPost(send('POST', '/api/orders/tracking', { orderId: id, businessId: biz, shippingCarrier: 'GIG', trackingNumber: 'T3' })));
+    expect(r).toEqual({ status: 409, body: { error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' } });
+    expect(await statusOf(id)).toEqual({ s: 'pending', t: null });
+    expect(m.sends).toEqual([]);
+    const plain = await order(false);
+    const ok = await json(await trackingPost(send('POST', '/api/orders/tracking', { orderId: plain, businessId: biz, shippingCarrier: 'GIG', trackingNumber: 'T4' })));
+    expect(ok).toEqual({ status: 200, body: { success: true } });
+    expect(await statusOf(plain)).toEqual({ s: 'shipped', t: 'T4' });
+    expect(m.sends).toHaveLength(1);
+  });
+
+  it('a failed update sends nothing: an order read as ordinary but pay-on-delivery in the database is refused by the guard', async () => {
+    const id = await order(true);
+    // The route's read returns the order without payment_due (as if it changed after the read); the row itself is
+    // an unpaid pay-on-delivery order, so the update hits orders_pod_status_guard_606 and fails.
+    const real = m.service as Row;
+    m.service = { ...real, from: (t: string) => {
+      const b = real.from(t);
+      if (t !== 'orders') return b;
+      const single = b.single.bind(b);
+      b.single = () => single().then((r: Row) => (r.data ? { ...r, data: { ...r.data, payment_due: null } } : r));
+      return b;
+    } };
+    try {
+      const r = await json(await trackingPost(send('POST', '/api/orders/tracking', { orderId: id, businessId: biz, trackingNumber: 'T5' })));
+      expect(r).toEqual({ status: 409, body: { error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' } });
+      expect(await statusOf(id)).toEqual({ s: 'pending', t: null });
+      expect(m.sends).toEqual([]);
+    } finally { m.service = real; }
   });
 });
 

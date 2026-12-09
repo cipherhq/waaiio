@@ -2,6 +2,11 @@
 -- copy into a new, reviewed migration with its own number, catalog delta and Owner approval. Tested by
 -- lib/__tests__/pod-order-state-606.pg.test.ts and the M606 CI step (rollback exact, M606 reapplies).
 --
+-- ORDER: revert this PR's app code (PR #1322) before running this rollback. The order routes it changes
+-- (app/api/orders/update-status, bulk-update-status, request-balance, tracking and [id]/tracking) read
+-- orders.payment_due; once this file drops that column those reads fail and the routes stop working for
+-- every order. Deploy the reverted app first, then run this file.
+--
 -- READ FIRST: refuse to run while any order has payment_due set (stage 3 or later has been used): those
 -- orders would lose every protection. Revert the app release that sets payment_due first, then close or
 -- finish those orders. The four functions below are restored byte for byte as they were before M606
