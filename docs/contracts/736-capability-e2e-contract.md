@@ -295,6 +295,7 @@ The automatic/configurable acceptance entries below describe the online policy o
 - Entry: the delivery choice inside `ordering` and the WhatsApp catalog order. It is not a new capability, so the §1.2 count of 33 is unchanged.
 - Dependencies: rider dispatch step 1 (the dispatch core) and fair use, both to merge first.
 - It stays behind `waaiio_delivery_enabled` (default off).
+- PR-2 (M604, 2026-12-09): the bot ordering checkout offers it, asks for the drop-off only after it is chosen, quotes it and locks the address after payment; payment does not start until PR-3. The WhatsApp catalog order shares only the eligibility check and the order-level guards; its session step and held pay link are PR-3.
 - New custody rules NR1–NR7 (pilot): [`MERCHANT_PAYMENT_CUSTODY_POLICY.md`](../MERCHANT_PAYMENT_CUSTODY_POLICY.md).
 
 ### 5.4 Offline Bank Transfer Contract

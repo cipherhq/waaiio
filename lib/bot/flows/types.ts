@@ -126,6 +126,11 @@ export interface FlowContext {
   mediaUrl?: string;
   /** Current message media type */
   mediaType?: string;
+  /**
+   * Waaiio Delivery (PR-2): the location pin sent with this message, only when the session is at the drop-off
+   * step. Used once for the quote, never stored in session data or logged.
+   */
+  locationPin?: { lat: number; lng: number } | null;
   /** Translate text using session language. No-op if English or no language set. */
   t(text: string): Promise<string>;
   /** Deterministic copy language — resolved via canonical effective/certified/entitled

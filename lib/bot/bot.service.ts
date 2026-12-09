@@ -105,6 +105,7 @@ import {
   UNSUPPORTED_MEDIA_TEXT,
   type DirectorySessionData,
 } from './handlers/directory-search';
+import { WD_DROPOFF_STEP } from '@/lib/waaiio-delivery/checkout';
 
 /** Waaiio's own directory, business pickers, STOP menu and account rows (of any shop): never one shop's, even in a message it sent. */
 const PLATFORM_TAP = /^(dir_|biz_\d+$|stop_(merchant|platform)$|(booking|ticket|reservation|order)_[0-9a-f-]{36}$)/i;
@@ -1178,7 +1179,13 @@ export class BotService {
     // On the shared directory number, outside any business, a pin lists the
     // nearest businesses. Everywhere else it gets the reply it always had.
     // The coordinates are used once and never stored.
-    if (this.inboundLocation && text === LOCATION_PIN_TEXT && !_internalProvenance) {
+    // Waaiio Delivery (PR-2, WD-S7): a pin answering "Where should we deliver?" goes on to the ordering flow, on
+    // shared and dedicated numbers alike, as "[Location]" with the pin handed to the executor for that one step.
+    if (this.inboundLocation && text === LOCATION_PIN_TEXT && !_internalProvenance
+        && session?.business_id && session.current_step === WD_DROPOFF_STEP) {
+      this.flowExecutor.setInboundLocationPin({ lat: this.inboundLocation.latitude, lng: this.inboundLocation.longitude });
+      this.inboundLocation = null;
+    } else if (this.inboundLocation && text === LOCATION_PIN_TEXT && !_internalProvenance) {
       const pin = this.inboundLocation;
       this.inboundLocation = null;
       const inDirectory = session
