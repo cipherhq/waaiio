@@ -39,7 +39,7 @@ const faqData = (open: boolean) => [
   },
   {
     question: 'How do payments work?',
-    answer: 'When a customer needs to pay, they receive a secure payment link in the chat. We support Paystack (Nigeria, Ghana), Stripe (US, UK, Canada), Square (US), Flutterwave, and PayPal. Connected merchants receive payments through their provider with the supported fee split. Payments collected through Waaiio are settled afterward by Waaiio, with payment confirmation and an audit record.',
+    answer: 'When a customer needs to pay, they receive a secure payment link in the chat. We support Paystack (Nigeria; Ghana coming soon), Stripe (US, UK, Canada), Square (US), Flutterwave, and PayPal. Connected merchants receive payments through their provider with the supported fee split. Payments collected through Waaiio are settled afterward by Waaiio, with payment confirmation and an audit record.',
   },
   {
     question: 'Do I need a developer?',

@@ -76,7 +76,7 @@ Your congregation is already on WhatsApp. They use it to communicate, share pray
 
 1. **Member messages your church's WhatsApp number**
 2. **They type "pay tithe 5000"** (or any amount)
-3. **Bot sends a secure payment link** (Paystack for Nigeria/Ghana, Stripe for US/UK)
+3. **Bot sends a secure payment link** (Paystack for Nigeria, with Ghana coming soon; Stripe for US/UK)
 4. **Member pays and gets an instant receipt**
 5. **Church dashboard shows all contributions** with member names and amounts
 
