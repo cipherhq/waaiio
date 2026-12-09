@@ -8,6 +8,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
+import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -50,13 +51,18 @@ export async function POST(request: NextRequest) {
     // Validate order belongs to business
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, business_id, status')
+      .select('id, reference_code, delivery_phone, business_id, status, payment_due')
       .eq('id', orderId)
       .eq('business_id', businessId)
       .single();
 
     if (orderError || !order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+    }
+
+    // Pay on delivery (M606): an unpaid pay-at-the-door order moves only through its delivery actions.
+    if (isUnpaidPayOnDelivery(order) && order.status !== status) {
+      return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
     }
 
     // Don't update if same status
