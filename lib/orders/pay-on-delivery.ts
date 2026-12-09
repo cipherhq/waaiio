@@ -8,7 +8,7 @@
  * (orders_pod_status_guard_606); these route checks give the shop a clear answer
  * before anything is written.
  */
-export const POD_STATUS_REFUSED_MESSAGE = 'Use the delivery buttons in the order panel.';
+export const POD_STATUS_REFUSED_MESSAGE = 'Use the payment and delivery buttons in the order panel.';
 
 export type PayOnDeliveryFields = { status?: string | null; payment_due?: string | null };
 
