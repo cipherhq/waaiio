@@ -21,7 +21,7 @@ export const TWO_STEP_PAGE = '/login/two-step';
 export const TWO_STEP_REQUIRED_CODE = 'two_step_required';
 
 /** Page paths that redirect to the code step (signed-in pages). */
-export const TWO_STEP_GATED_PAGE_PREFIXES = ['/dashboard'] as const;
+export const TWO_STEP_GATED_PAGE_PREFIXES = ['/dashboard', '/handover'] as const;
 
 /**
  * The only /api routes a signed-in user at the code step may still call, each

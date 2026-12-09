@@ -3,7 +3,7 @@
  *
  * Drift prevention:
  * 1. Admin catalog exactly equals canonical CapabilityId set
- * 2. All 33 canonical capabilities are addressable
+ * 2. All 34 canonical capabilities are addressable
  * 3. Shared module is the single source of truth
  * 4. No duplicate IDs in canonical catalog
  *
@@ -27,9 +27,9 @@ import { NextRequest } from 'next/server';
 // ── Drift prevention tests (no mocks needed) ──
 
 describe('P0-CAP: Canonical capability catalog drift prevention', () => {
-  it('1. shared/capabilities.ts CAPABILITY_IDS has exactly 33 entries', async () => {
+  it('1. shared/capabilities.ts CAPABILITY_IDS has exactly 34 entries (delivery added by rider dispatch slice B)', async () => {
     const { CAPABILITY_IDS } = await import('@/shared/capabilities');
-    expect(CAPABILITY_IDS).toHaveLength(33);
+    expect(CAPABILITY_IDS).toHaveLength(34);
   });
 
   it('2. no duplicate IDs in canonical catalog', async () => {

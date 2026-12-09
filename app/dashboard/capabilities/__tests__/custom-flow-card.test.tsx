@@ -5,6 +5,8 @@ import { CAPABILITIES } from '@/lib/capabilities/types';
 const m = vi.hoisted(() => ({ business: { id: 'tenant-a', subscription_tier: 'business', capabilities: ['chat'], selectedCapabilities: ['chat'], capabilityOverrides: [], feature_trial_ends_at: null }, fetch: vi.fn() }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => m.business }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: vi.fn() }));
+// Rider dispatch is switched off: its capabilities have no card (decision 2026-12-08, own test in rider-dispatch-slice-b-hidden-while-off).
+vi.mock('@/lib/rider-dispatch/visibility', async (orig) => ({ ...(await orig<typeof import('@/lib/rider-dispatch/visibility')>()), useRiderDispatchOn: () => false }));
 import CapabilitiesPage from '../page';
 const definition = CAPABILITIES.find(c => c.id === 'custom_flow')!;
 function card() { return screen.getByRole('heading', { name: definition.label }).parentElement!.parentElement!.parentElement!; }
@@ -16,10 +18,11 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it('shows every catalog capability exactly once, including Custom Flows in Operations', () => {
   render(<CapabilitiesPage />);
-  for (const capability of CAPABILITIES) expect(screen.getAllByRole('heading', { name: capability.label, level: 3 })).toHaveLength(1);
+  for (const capability of CAPABILITIES.filter(c => c.id !== 'delivery')) expect(screen.getAllByRole('heading', { name: capability.label, level: 3 })).toHaveLength(1);
   expect(within(card()).getByText(definition.description)).toBeTruthy();
   const group = screen.getByRole('heading', { name: 'Operations' }).parentElement!.parentElement!;
   expect(within(group).getByRole('heading', { name: definition.label })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Delivery riders' })).toBeNull();
 });
 it('stages enable through the existing save payload and rolls back a server plan denial', async () => {
   render(<CapabilitiesPage />);

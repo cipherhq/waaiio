@@ -12,6 +12,7 @@ import { useSigninRouteMode } from '@/components/auth/useSigninRouteMode';
 import { useBotPasses } from '@/components/auth/BotPasses';
 import { NEW_PAUSE_RESET_BUTTON, NEW_PAUSE_WHATSAPP_BUTTON } from '@/lib/auth/two-step-messages';
 import { RESET_EMAIL_HANDOFF_KEY } from '@/lib/auth/reset-email-handoff';
+import { handoverLanding } from '@/lib/rider-dispatch/landing';
 
 type Step = 'phone' | 'otp';
 type AuthMode = 'phone' | 'email';
@@ -58,7 +59,7 @@ function LoginForm() {
         .select('id', { count: 'exact', head: true })
         .eq('owner_id', userId);
       if (count === 0) {
-        router.push('/get-started');
+        router.push(await handoverLanding('/get-started'));
         router.refresh();
         return;
       }
@@ -202,7 +203,7 @@ function LoginForm() {
       if (data.is_new_user) {
         router.push('/get-started');
       } else {
-        router.push(redirect);
+        router.push(redirect === '/dashboard' ? await handoverLanding('/dashboard') : redirect);
       }
 
       router.refresh();

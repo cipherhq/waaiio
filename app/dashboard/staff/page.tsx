@@ -162,6 +162,7 @@ export default function StaffPage() {
       const { data } = await supabase
         .from('business_staff')
         .select('*')
+        .eq('is_rider', false)
         .eq('business_id', business.id)
         .order('name', { ascending: true });
       setStaff((data as StaffMember[]) || []);
@@ -364,7 +365,7 @@ export default function StaffPage() {
 
   async function toggleActive(member: StaffMember) {
     const supabase = createClient();
-    await supabase.from('business_staff').update({ is_active: !member.is_active }).eq('id', member.id);
+    await supabase.from('business_staff').update({ is_active: !member.is_active }).eq('id', member.id).eq('is_rider', false);
     fetchStaff();
   }
 
