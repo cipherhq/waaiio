@@ -4856,7 +4856,7 @@ jobs:
           test -f lib/__tests__/fair-use-warnings-602-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_m602_test
           npx vitest run lib/__tests__/fair-use-warnings-602-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-warnings.json
-          node -e "const r=require('./fair-use-warnings.json');if(r.numTotalTests!==31||r.numPassedTests!==31||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 31 passed, 0 skipped');process.exit(1)}console.log('M602 fair-use warnings proof: 31 passed, 0 skipped')"
+          node -e "const r=require('./fair-use-warnings.json');if(r.numTotalTests!==32||r.numPassedTests!==32||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 32 passed, 0 skipped');process.exit(1)}console.log('M602 fair-use warnings proof: 32 passed, 0 skipped')"
           # Rollback proof. The oracle replays this branch, so it already has M602.
           # before = oracle + rollback; again = before + M602 + rollback; redo = before + M602.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M602 applies cleanly after it).

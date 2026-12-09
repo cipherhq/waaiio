@@ -276,6 +276,16 @@ describe('shop status (card and banner numbers)', () => {
     expect(await status(biz)).toMatchObject({ soft: true, level: '100', used: 5 });
   });
 
+  it('soft_until left out is no soft month: grace, then no credit, and the status says no_credit', async () => {
+    const { soft_until: _omit, ...noSoft } = FAIR as Record<string, unknown>;
+    await setConfig({ fair: noSoft });
+    const biz = await shop();
+    await fill(biz, 5);
+    expect((await send(biz, { flow: true })).r).toMatchObject({ authorized: true, reply_allowance: 'grace', fair_use_soft: false });
+    expect((await send(biz)).r).toMatchObject({ authorized: false, reason: 'reply_limit_no_credit', warn_due: true });
+    expect(await status(biz)).toMatchObject({ soft: false, level: 'no_credit' });
+  });
+
   it('inactive: gate off, no settings, counting not started, or a shop that pays Meta itself', async () => {
     const biz = await shop();
     await setConfig({ fair: FAIR, gate: false });

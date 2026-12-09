@@ -8,13 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
-const m = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), execute: vi.fn() }));
+const m = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), execute: vi.fn(), reset: vi.fn(),
+  state: { phase: 'idle', description: '', error: '', method: 'totp' } }));
 vi.mock('@/lib/adminApi', () => ({
   adminApiGet: (path: string) => m.get(path),
   adminApiFetch: (path: string, body: Row) => m.post(path, body),
 }));
 vi.mock('@/hooks/useStepUp', () => ({ useStepUp: () => ({
-  execute: m.execute, state: { phase: 'idle', description: '', error: '', method: 'totp' }, reset: vi.fn(), submitCode: vi.fn(),
+  execute: m.execute, state: m.state, reset: m.reset, submitCode: vi.fn(),
 }) }));
 
 import { ReplyFairUsePanel } from '../components/ReplyFairUsePanel';
@@ -34,6 +35,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 beforeEach(() => {
   vi.clearAllMocks();
+  Object.assign(m.state, { phase: 'idle', description: '', error: '' });
   m.get.mockImplementation(async () => json(view()));
   m.post.mockImplementation(async () => json({ success: true }));
   m.execute.mockImplementation(async ({ onAuthorized }: { onAuthorized: (id: string) => Promise<void> }) => onAuthorized('qa-step-up'));
@@ -113,5 +115,24 @@ describe('ReplyFairUsePanel', () => {
     expect(await screen.findByText('This price was already removed.')).toBeTruthy();
     expect(m.execute).toHaveBeenCalledWith(expect.objectContaining({ actionType: 'reply_rate_remove', targetId: 'o1', params: { reason: 'Pilot ended early' } }));
     expect(m.post).toHaveBeenCalledWith('/api/admin/reply-prices/o1/remove', { reason: 'Pilot ended early', stepUpId: 'qa-step-up' });
+  });
+
+  it('a step-up that ends in an error shows it, and Cancel frees the controls again', async () => {
+    m.execute.mockImplementation(async () => { Object.assign(m.state, { phase: 'awaiting-code', description: 'Top up' }); });
+    const { rerender } = render(<ReplyFairUsePanel businessId={BIZ} businessName="Mama Put" role="admin" />);
+    await screen.findByText(/Used 90/);
+    fireEvent.change(screen.getByLabelText('Free replies (1 to 600)'), { target: { value: '50' } });
+    fireEvent.change(screen.getByLabelText('Top-up reason'), { target: { value: 'Pilot shop agreed' } });
+    fireEvent.click(screen.getByText('Add free replies'));
+    await waitFor(() => expect(m.execute).toHaveBeenCalled());
+    // Verification fails (network): the hook moves to 'error' without calling onAuthorized.
+    Object.assign(m.state, { phase: 'error', error: 'Network error. Please try again.' });
+    rerender(<ReplyFairUsePanel businessId={BIZ} businessName="Mama Put" role="admin" />);
+    expect(await screen.findByText('Network error. Please try again.')).toBeTruthy();
+    expect((screen.getByLabelText('Free replies (1 to 600)').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(m.reset).toHaveBeenCalled();
+    await waitFor(() => expect((screen.getByLabelText('Free replies (1 to 600)').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(false));
+    expect(m.post).not.toHaveBeenCalled();
   });
 });

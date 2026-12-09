@@ -175,7 +175,8 @@ BEGIN
   END IF;
 
   -- R-L4a: the soft month counts and warns but never charges or refuses for fair use.
-  v_soft := s IS NOT NULL AND jsonb_typeof(s -> 'soft_until') = 'string' AND (s ->> 'soft_until')::timestamptz > p_decision_time;
+  -- M602: an omitted soft_until is no soft month (false, never NULL: NOT NULL would skip grace and the refusal reason).
+  v_soft := COALESCE(s IS NOT NULL AND jsonb_typeof(s -> 'soft_until') = 'string' AND (s ->> 'soft_until')::timestamptz > p_decision_time, false);
   v_price_class := CASE WHEN v_soft AND v_class = 'over_limit' THEN 'included' ELSE v_class END;
 
   v_r := public.authorize_message_send(p_attempt_id, p_config_id, p_decision_time, v_price_class);
@@ -336,7 +337,7 @@ BEGIN
        AND (expires_at IS NULL OR expires_at > p_at);
   END IF;
 
-  v_soft := jsonb_typeof(s -> 'soft_until') = 'string' AND (s ->> 'soft_until')::timestamptz > p_at;
+  v_soft := COALESCE(jsonb_typeof(s -> 'soft_until') = 'string' AND (s ->> 'soft_until')::timestamptz > p_at, false);
   v_grace_cap := COALESCE(private.reply_jsonb_whole(s -> 'reply_grace_per_month'), 0);
   v_level := CASE
     WHEN v_used >= v_allow AND NOT v_soft AND v_price > 0 AND v_credit < v_price THEN 'no_credit'

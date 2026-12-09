@@ -228,6 +228,13 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
     expect(REPLY_PRICE_SUBJECT).toBe('Your extra WhatsApp reply price is changing');
     expect(mail.html).toContain('This price lasts until 31 January 2027. After that, each extra reply costs ₦13.00.');
     expect(mail.html).toMatch(/href="[^"]*\/dashboard\/billing"[^>]*>View billing</);
+    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:NGN:700:2027-01-05T09:00:00Z:2027-01-31T00:00:00Z`);
+    // The same change retried after a late answer: the provider says already sent, and that counts as sent.
+    h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', price_minor: 700, starts_at: '2027-01-05T09:00:00Z',
+      ends_at: '2027-01-31T00:00:00Z', next_price_minor: 1300, previous_minor: null }, error: null });
+    h.sendEmail.mockResolvedValueOnce({ success: true, alreadySent: true });
+    expect(await notifyReplyPriceChange(BIZ, true)).toBe('sent');
+    expect(h.sendEmail.mock.calls[1][0].idempotencyKey).toBe(mail.idempotencyKey);
   });
 
   it('not due or seeded: no email; a failed email puts the previous price back', async () => {

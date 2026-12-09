@@ -205,7 +205,8 @@ export function ReplyFairUsePanel({ businessId, businessName, role }: { business
         </div>
       )}
       <StepUpDialog
-        open={!!callbackRef.current && (stepUp.state.phase === 'awaiting-code' || stepUp.state.phase === 'verifying')}
+        // 'error' stays open too: the dialog shows why and its Cancel frees the controls again.
+        open={!!callbackRef.current && (stepUp.state.phase === 'awaiting-code' || stepUp.state.phase === 'verifying' || stepUp.state.phase === 'error')}
         description={stepUp.state.description} method={stepUp.state.method}
         error={stepUp.state.error} loading={stepUp.state.phase === 'verifying'}
         onSubmit={async code => { if (callbackRef.current) await stepUp.submitCode(code, callbackRef.current); }}
