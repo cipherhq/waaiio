@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback, useEffect } from 'react';
+import { RIDER_DISPATCH_CAPABILITIES, useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -46,7 +47,7 @@ const CAPABILITY_GROUPS: CapabilityGroup[] = [
   {
     label: 'Operations',
     icon: '\u{2699}\u{FE0F}',
-    ids: ['staff', 'queue', 'waitlist', 'reminders', 'auto_reply', 'reports', 'multi_location', 'custom_flow'],
+    ids: ['staff', 'queue', 'waitlist', 'reminders', 'auto_reply', 'reports', 'multi_location', 'custom_flow', 'delivery'],
   },
   {
     label: 'Documents',
@@ -62,6 +63,7 @@ const CAP_MAP = new Map<string, CapabilityDefinition>(
 
 export default function CapabilitiesPage() {
   const business = useBusiness();
+  const riderDispatchOn = useRiderDispatchOn();
   const tier = (business.subscription_tier || 'free') as SubscriptionTier;
   const overrides = business.capabilityOverrides || [];
   // Initialize from selectedCapabilities (includes paused) not effective capabilities
@@ -236,8 +238,13 @@ export default function CapabilitiesPage() {
   const searchLower = search.toLowerCase().trim();
 
   const filteredGroups = useMemo(() => {
-    if (!searchLower) return CAPABILITY_GROUPS;
-    return CAPABILITY_GROUPS.map(group => ({
+    // Rider dispatch capabilities have no card while the platform switch is off (decision 2026-12-08).
+    const shown = CAPABILITY_GROUPS.map(group => ({
+      ...group,
+      ids: group.ids.filter(id => riderDispatchOn || !RIDER_DISPATCH_CAPABILITIES.has(id)),
+    }));
+    if (!searchLower) return shown;
+    return shown.map(group => ({
       ...group,
       ids: group.ids.filter(id => {
         const cap = CAP_MAP.get(id);
@@ -249,10 +256,11 @@ export default function CapabilitiesPage() {
         );
       }),
     })).filter(group => group.ids.length > 0);
-  }, [searchLower]);
+  }, [searchLower, riderDispatchOn]);
 
   const enabledCount = enabled.length;
-  const totalCount = CAPABILITIES.length;
+  // Rider dispatch capabilities are not counted while the platform switch is off (they have no card yet).
+  const totalCount = visibleCapabilities(CAPABILITIES, riderDispatchOn).length;
 
   // Compare against server-selected (includes paused), NOT effective
   const serverSelected = (business.selectedCapabilities || business.capabilities) as CapabilityId[];

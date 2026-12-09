@@ -253,6 +253,7 @@ export async function POST(request: NextRequest) {
       let staffQuery = supabase
         .from('business_staff')
         .select('id, name, schedule')
+        .eq('is_rider', false)
         .eq('business_id', business.id)
         .eq('is_active', true);
       if (itemStaffIds.length > 0) {

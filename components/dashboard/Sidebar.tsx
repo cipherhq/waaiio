@@ -14,6 +14,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import { useAlertUnreadCount } from '@/hooks/useAlertUnreadCount';
 import { PAGE_TOOLTIPS } from '@/lib/tooltips';
+import { useRiderDispatchOn } from '@/lib/rider-dispatch/visibility';
 
 interface NavItem {
   href: string;
@@ -26,6 +27,8 @@ interface NavItem {
   section?: 'main' | 'manage' | 'money' | 'engage' | 'reseller' | 'settings';
   /** Hide for these business categories */
   hideForCategories?: string[];
+  /** Rider dispatch: hidden while the platform switch rider_dispatch_enabled is off (coordinator decision 2026-12-08). */
+  riderDispatch?: boolean;
 }
 
 // Categories where scheduling/commerce nav items aren't relevant
@@ -158,6 +161,14 @@ const navItems: NavItem[] = [
     icon: 'M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z',
     capabilities: ['staff'],
     section: 'manage',
+  },
+  {
+    href: '/dashboard/riders',
+    label: 'Delivery riders',
+    icon: 'M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0zM13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0',
+    capabilities: ['delivery'],
+    section: 'manage',
+    riderDispatch: true,
   },
   {
     href: '/dashboard/locations',
@@ -605,6 +616,7 @@ export function Sidebar() {
   const isEventsCategory = business.category === 'events';
 
   const [showMore, setShowMore] = useState(false);
+  const riderDispatchOn = useRiderDispatchOn();
 
   // Core items that are always "essential" (no capability requirement needed)
   const CORE_HREFS = new Set([
@@ -626,6 +638,8 @@ export function Sidebar() {
   for (const item of navItems) {
     // Hide by category
     if (item.hideForCategories?.includes(business.category)) continue;
+    // Rider dispatch pages stay hidden while the platform switch is off.
+    if (item.riderDispatch && !riderDispatchOn) continue;
 
     // Reseller section: only show if user is a reseller
     if (item.section === 'reseller') {

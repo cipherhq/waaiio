@@ -17,7 +17,7 @@ export type CapabilityId =
   | 'chat' | 'waitlist' | 'referral' | 'staff' | 'invoice' | 'survey'
   | 'poll' | 'giving' | 'broadcast' | 'recurring' | 'auto_reply'
   | 'membership' | 'estimates' | 'packages' | 'class_booking'
-  | 'multi_location' | 'waiver' | 'promo_verification' | 'custom_flow';
+  | 'multi_location' | 'waiver' | 'promo_verification' | 'custom_flow' | 'delivery';
 
 export type SubscriptionTier = 'free' | 'growth' | 'business';
 
@@ -64,6 +64,7 @@ export const CAPABILITIES: CapabilityDefinition[] = [
   { id: 'loyalty', label: 'Loyalty', description: 'Points program for repeat customers. Earn points per visit, redeem for rewards or discounts.', icon: '🏆' },
   { id: 'referral', label: 'Referral', description: 'Customers share a link, new customer books, both get rewarded. Word-of-mouth on autopilot.', icon: '🤝' },
   { id: 'reminders', label: 'Reminders', description: 'Automatic booking and payment reminders sent via WhatsApp. Reduce no-shows by up to 60%.', icon: '🔔' },
+  { id: 'delivery', label: 'Delivery riders', description: 'Send paid delivery orders to your own riders on WhatsApp. They accept the job, show a pickup code, and deliver.', icon: '🛵' },
 
   // ── PREMIUM (Business) ──
   { id: 'staff', label: 'Staff', description: 'Assign team members to services, set work schedules, auto-balance bookings. Staff get WhatsApp notifications.', icon: '👥' },
@@ -109,6 +110,8 @@ export const CAPABILITY_TIER_REQUIREMENTS: Record<CapabilityId, SubscriptionTier
   loyalty: 'growth',
   referral: 'growth',
   reminders: 'growth',
+  // Q1/X3: Pro, Premium and the feature trial (M599 dispatch_plan_ok).
+  delivery: 'growth',
 
   // PREMIUM (Business)
   staff: 'business',

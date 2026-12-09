@@ -97,7 +97,46 @@ def find_sql_definitions(migrations_dir):
                         "line": lineno,
                     }
                 )
+        for func_name, lineno in find_loop_definitions(lines):
+            rpc_to_sql[func_name].append({"file": fname, "line": lineno})
     return rpc_to_sql
+
+
+# Functions created in a DO-block loop, e.g. M599's svc_ wrappers:
+#   FOR w IN SELECT * FROM (VALUES ('name', ...), ...) AS v(fname, ...) LOOP
+#     EXECUTE format('CREATE OR REPLACE FUNCTION public.%I(...) ...', 'svc_' || w.fname, ...);
+LOOP_VALUES_START_RE = re.compile(r"FOR\s+\w+\s+IN\s+SELECT\s+\*\s+FROM\s+\(\s*VALUES", re.IGNORECASE)
+LOOP_TUPLE_NAME_RE = re.compile(r"^\s*\(\s*'([a-z_]+)'\s*,")
+LOOP_END_RE = re.compile(r"\bLOOP\s*$", re.IGNORECASE)
+LOOP_CREATE_RE = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?%I.*?'([a-z_]*)'\s*\|\|\s*\w+\.fname",
+    re.IGNORECASE,
+)
+
+
+def find_loop_definitions(lines):
+    """Return (function_name, line) for functions a VALUES loop creates by format()."""
+    found = []
+    i = 0
+    while i < len(lines):
+        if not LOOP_VALUES_START_RE.search(lines[i]):
+            i += 1
+            continue
+        names = []
+        j = i + 1
+        while j < len(lines) and not LOOP_END_RE.search(lines[j]):
+            t = LOOP_TUPLE_NAME_RE.match(lines[j])
+            if t:
+                names.append((t.group(1), j + 1))
+            j += 1
+        # The CREATE statement may span a few lines after LOOP.
+        body = " ".join(lines[j + 1 : j + 6])
+        c = LOOP_CREATE_RE.search(body)
+        if c:
+            prefix = c.group(1)
+            found.extend((prefix + name, lineno) for name, lineno in names)
+        i = j + 1
+    return found
 
 
 def build_map(root="."):

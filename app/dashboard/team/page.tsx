@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/dashboard/PageHeader';
 import { ROLE_PERMISSIONS, ROLE_ORDER, type BusinessRole } from '@/lib/permissions';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { useTableSort } from '@/lib/table-sort';
+import { HandoverGrantHelp, HandoverGrantSwitch, useHandoverGrants } from '@/components/dashboard/delivery/HandoverGrants';
 
 interface Member {
   id: string;
@@ -42,6 +43,8 @@ export default function TeamPage() {
   }, [business.id]);
 
   useEffect(() => { fetchTeam(); }, [fetchTeam]);
+  // Rider dispatch hand-over right (owner only; renders nothing while rider dispatch is off).
+  const { state: handover, reload: reloadHandover } = useHandoverGrants(business.id);
 
   const handleInvite = async () => {
     if (!inviteEmail.trim()) return;
@@ -176,6 +179,10 @@ export default function TeamPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
+                    {!m.isOwner && handover.enabled && m.status === 'active' && (
+                      <HandoverGrantSwitch businessId={business.id} memberId={m.id} name={m.name || ''} email={m.email}
+                        state={handover} onChanged={reloadHandover} />
+                    )}
                     {!m.isOwner && (
                       <button onClick={() => handleRemove(m.id)} className="text-xs text-red-500 hover:text-red-700">Remove</button>
                     )}
@@ -186,6 +193,8 @@ export default function TeamPage() {
           </table>
         )}
       </div>
+
+      {handover.enabled && <HandoverGrantHelp />}
 
       {/* Role descriptions */}
       <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 p-5">
