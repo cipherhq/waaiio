@@ -151,6 +151,20 @@ describe('R-D3 approved words', () => {
       "Your messaging credit has run out. Your bot will still send receipts and help customers who are paying. It will finish orders already in progress for a short while (up to 37 more replies this month), but can't start new conversations until you top up.");
   });
 
+  it('singular for 1, plural for 2 (Owner 2026-12-09): never counted, grace left, and the card line', () => {
+    const trial = { ...base, trial: true, used: 1, included: 1 };
+    expect(replyCardRows({ ...base, exempt_count: 1 })[2]).toBe('Never counted this month: 1 reply');
+    expect(replyCardRows({ ...base, exempt_count: 2 })[2]).toBe('Never counted this month: 2 replies');
+    expect(replyCardRows({ ...trial, exempt_count: 1 })[2]).toBe('Never counted during your trial: 1 reply');
+    expect(replyCardRows({ ...trial, exempt_count: 2 })[2]).toBe('Never counted during your trial: 2 replies');
+    expect(replyWarningText('no_credit', { ...base, grace_left: 1 })).toContain('(up to 1 more reply this month)');
+    expect(replyWarningText('no_credit', { ...base, grace_left: 2 })).toContain('(up to 2 more replies this month)');
+    expect(replyCardLine(trial)).toBe('1 of 1 free reply used during your trial.');
+    expect(replyCardLine({ ...base, used: 1, included: 1 })).toBe('1 of 1 free reply used on your Free plan. Resets on 1 February 2027.');
+    expect(replyCardLine({ ...trial, used: 1, included: 2 })).toBe('1 of 2 free replies used during your trial.');
+    expect(replyCardLine({ ...base, used: 2, included: 2 })).toBe('2 of 2 free replies used on your Free plan. Resets on 1 February 2027.');
+  });
+
   it('T-H12 the soft-month words; no credit-empty words in the soft month', () => {
     const soft = { ...base, soft: true, soft_until: '2027-02-01T00:00:00+00:00' };
     expect(replyWarningText('80', soft)).toBe(
