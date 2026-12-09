@@ -94,7 +94,7 @@ import { sendFailureText, REPLY_LIMIT_TOP_UP } from '@/lib/own-number-words';
 const { maybeSendReplyWarning } = await vi.importActual<typeof import('@/lib/messaging/reply-warnings')>('@/lib/messaging/reply-warnings');
 
 const BIZ = 'b0000000-0000-4000-a000-000000000602';
-const CHANGE = 'c0000000-0000-4000-a000-000000000602';
+const CHANGE = '2027-01-05T09:00:00.123456+00:00';
 const STEP = 'c0000000-0000-4000-a000-000000000602';
 const OVERRIDE = 'd0000000-0000-4000-a000-000000000602';
 
@@ -263,7 +263,7 @@ describe('O3 price-change email (Owner-approved 2026-12-08)', () => {
     expect(REPLY_PRICE_SUBJECT).toBe('Your extra WhatsApp reply price is changing');
     expect(mail.html).toContain('This price lasts until 31 January 2027. After that, each extra reply costs ₦13.00.');
     expect(mail.html).toMatch(/href="[^"]*\/dashboard\/billing"[^>]*>View billing</);
-    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:${CHANGE}`);
+    expect(mail.idempotencyKey).toBe(`reply-price:${BIZ}:NGN:${CHANGE}`);
     // The same change retried after a late answer (the database keeps its id), checked at a later time: the key
     // is the same, the provider says already sent, and that counts as sent.
     h.rpc.mockResolvedValueOnce({ data: { due: true, currency: 'NGN', change_id: CHANGE, price_minor: 700, starts_at: new Date().toISOString(),

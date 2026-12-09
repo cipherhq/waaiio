@@ -26,7 +26,7 @@ ALTER FUNCTION private.reply_fair_use_settings(jsonb) IMMUTABLE;
 
 -- Review A P3-6: the config_fault alert rows are deleted (the M598 CHECK does not allow them).
 DELETE FROM public.reply_fair_use_alerts WHERE kind = 'config_fault';
-ALTER TABLE public.business_reply_price_notices DROP COLUMN IF EXISTS change_id, DROP COLUMN IF EXISTS change_minor;
+ALTER TABLE public.business_reply_price_notices DROP COLUMN IF EXISTS change_at, DROP COLUMN IF EXISTS change_minor;
 ALTER TABLE public.reply_fair_use_alerts DROP CONSTRAINT IF EXISTS reply_fair_use_alerts_kind_check;
 ALTER TABLE public.reply_fair_use_alerts ADD CONSTRAINT reply_fair_use_alerts_kind_check
   CHECK (kind IN ('config_missing', 'config_malformed', 'missing_service_over_limit'));

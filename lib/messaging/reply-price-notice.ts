@@ -27,7 +27,7 @@ export interface ReplyPriceChange {
   ends_at?: string | null;
   next_price_minor?: number | null;
   previous_minor?: number | null;
-  /** The change's identity from the database (M602), the email's idempotency key. */
+  /** The change's identity from the database (M602: when it was first claimed), the email's idempotency key. */
   change_id?: string;
 }
 
@@ -79,10 +79,11 @@ export async function notifyReplyPriceChange(businessId: string, seedMissing = f
         to, subject: REPLY_PRICE_SUBJECT,
         html: replyPriceEmailHtml(replyPriceLines({ ...c, currency: c.currency, price_minor: c.price_minor, starts_at: c.starts_at })),
         noRetry: true,
-        // One key per price change: the database gives each change its own id and keeps it when the claim is given
+        // One key per price change: the database gives each change its own id (when it was first claimed, per shop
+        // and currency) and keeps it when the claim is given
         // back, so a late-answered send is not repeated by its retry, and a later change (even back to the same
         // price) is a new email.
-        idempotencyKey: `reply-price:${businessId}:${c.change_id}`,
+        idempotencyKey: `reply-price:${businessId}:${c.currency}:${c.change_id}`,
       })) as { success?: boolean; id?: string; alreadySent?: boolean };
       accepted = sent.success === true && (!!sent.id || sent.alreadySent === true);
     } catch {

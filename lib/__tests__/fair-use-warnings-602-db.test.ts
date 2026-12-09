@@ -490,7 +490,7 @@ describe('O3 price-change email claim (R-P2a)', () => {
     const biz = await shop();
     const r1 = await setRate(biz, 7);
     const c1 = await priceClaim(biz);
-    expect(c1.change_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(String(c1.change_id)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     await svc(`SELECT public.svc_release_reply_price_change($1, 'NGN', 7, NULL)`, [biz]);
     expect((await priceClaim(biz)).change_id).toBe(c1.change_id);
     await removeRate(String(r1.override_id));
@@ -506,8 +506,8 @@ describe('O3 price-change email claim (R-P2a)', () => {
     // The daily job's silent seed has no change id.
     const seeded = await shop();
     expect(await priceClaim(seeded, true)).toEqual({ due: false, seeded: true });
-    const [row] = await q(`SELECT change_id FROM business_reply_price_notices WHERE business_id = $1`, [seeded]);
-    expect(row.change_id).toBeNull();
+    const [row] = await q(`SELECT change_at FROM business_reply_price_notices WHERE business_id = $1`, [seeded]);
+    expect(row.change_at).toBeNull();
   });
 
   it('daily job: a shop never told is recorded silently; a country price change is then due once', async () => {
