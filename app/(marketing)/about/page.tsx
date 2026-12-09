@@ -274,7 +274,7 @@ export default function AboutPage() {
                   </svg>
                 ),
                 title: 'Integrated payments',
-                desc: 'Paystack for Africa (Nigeria, Ghana). Square for the US. Stripe for UK and Canada. Payments happen inside the WhatsApp conversation.',
+                desc: 'Paystack for Africa (Nigeria; Ghana coming soon). Square for the US. Stripe for UK and Canada. Payments happen inside the WhatsApp conversation.',
                 color: 'border-green-200 bg-green-50/50',
                 iconBg: 'bg-green-100',
               },
@@ -346,7 +346,7 @@ export default function AboutPage() {
             <div className="text-center">
               <p className="text-xs font-bold uppercase tracking-widest text-brand">Global Reach</p>
               <h2 className="mt-3 text-3xl font-bold text-gray-900 lg:text-4xl">
-                Live in 5 countries and growing
+                Live in 4 countries, with Ghana coming soon
               </h2>
               <p className="mx-auto mt-4 max-w-2xl text-gray-600">
                 Localized payment gateways, currencies, and language support for every market we serve.
@@ -361,7 +361,7 @@ export default function AboutPage() {
               { flag: '\ud83c\uddfa\ud83c\uddf8', name: 'United States', gateway: 'Square', currency: 'USD', status: 'Live' },
               { flag: '\ud83c\uddec\ud83c\udde7', name: 'United Kingdom', gateway: 'Stripe', currency: 'GBP', status: 'Live' },
               { flag: '\ud83c\udde8\ud83c\udde6', name: 'Canada', gateway: 'Stripe', currency: 'CAD', status: 'Live' },
-              { flag: '\ud83c\uddec\ud83c\udded', name: 'Ghana', gateway: 'Paystack', currency: 'GHS', status: 'Live' },
+              { flag: '\ud83c\uddec\ud83c\udded', name: 'Ghana', gateway: 'Paystack', currency: 'GHS', status: 'Coming soon' },
             ].map((country) => (
               <div
                 key={country.name}
@@ -376,11 +376,16 @@ export default function AboutPage() {
                   <p className="text-xs text-gray-500">{country.currency}</p>
                 </div>
                 <div className="mt-3 flex items-center gap-1.5">
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-green-400" />
-                  </span>
-                  <span className="text-xs font-medium text-green-600">{country.status}</span>
+                  {/* Only a live country gets the green pulsing dot (Ghana is paused, Owner 2026-12-08). */}
+                  {country.status === 'Live' ? (
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-green-400" />
+                    </span>
+                  ) : (
+                    <span className="inline-flex h-2 w-2 rounded-full bg-amber-400" />
+                  )}
+                  <span className={`text-xs font-medium ${country.status === 'Live' ? 'text-green-600' : 'text-amber-700'}`}>{country.status}</span>
                 </div>
               </div>
             ))}
@@ -398,7 +403,7 @@ export default function AboutPage() {
               <p className="mt-1 text-sm text-gray-400">Business Categories</p>
             </div>
             <div>
-              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={5} /></p>
+              <p className="text-3xl font-extrabold text-white"><CounterAnimation target={4} /></p>
               <p className="mt-1 text-sm text-gray-400">Countries Supported</p>
             </div>
             <div>
@@ -483,7 +488,7 @@ export default function AboutPage() {
                 Ready to automate your business on WhatsApp?
               </h2>
               <p className="mx-auto mt-4 max-w-xl text-lg text-brand-200">
-                Join businesses across 5 countries already saving time and growing revenue with waaiio.
+                Join businesses across 4 countries already saving time and growing revenue with waaiio.
               </p>
               <div className="mt-8 flex flex-wrap justify-center gap-3">
                 <Link

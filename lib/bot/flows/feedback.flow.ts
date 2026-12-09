@@ -4,6 +4,7 @@ import type { CapabilityId } from '@/lib/capabilities/types';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { getPoweredByFooter, getPoweredByHtml } from '@/lib/whitelabel';
+import { esc } from '@/lib/email/templates';
 
 const feedbackRatingStep: FlowStepConfig = {
   id: 'feedback_rating',
@@ -131,7 +132,8 @@ const feedbackThanksStep: FlowStepConfig = {
           sender: ctx.sender,
           businessId: ctx.business.id,
           subject: `New ${stars} review from ${displayName}`,
-          emailHtml: `<p>${displayName} left a ${rating}-star review.${comment ? ` "${comment}"` : ''}</p><p>View feedback in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
+          // Name and comment are typed by the customer: escaped, so they show as text in the email.
+          emailHtml: `<p>${esc(displayName)} left a ${rating}-star review.${comment ? ` "${esc(comment)}"` : ''}</p><p>View feedback in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
           whatsappText: `${stars} *New Review*\n\n${displayName} left a ${rating}-star review.${comment ? `\n"${comment}"` : ''}\n\nView feedback in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier)}`,
         }).catch(err => logger.withContext({ op: 'feedback.owner-notify', ...safeLogErrorContext(err) }).error('[FEEDBACK] Failed to notify owner of new review'));
       }

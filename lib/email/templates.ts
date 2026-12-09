@@ -134,7 +134,7 @@ export function welcomeEmail(name: string) {
     html: wrap(`
       ${h(`Hi ${esc(firstName)},`)}
       ${p("My name is Babajide, founder of Waaiio. Thank you for signing up — I'm genuinely excited to have you on board!")}
-      ${p("I started Waaiio with a simple goal: <strong>help every business automate bookings, payments, and customer engagement on WhatsApp</strong> — without writing a single line of code. Today, we serve businesses across 16 industries in 5 countries, and I'm thrilled to give you the same tools.")}
+      ${p("I started Waaiio with a simple goal: <strong>help every business automate bookings, payments, and customer engagement on WhatsApp</strong> — without writing a single line of code. Today, we serve businesses across 16 industries in 4 countries, with Ghana coming soon, and I'm thrilled to give you the same tools.")}
       ${p("Your 14-day free trial is now active with <strong>all Pro and Premium features unlocked</strong>. Here's how to get started:")}
       <table width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0">
         <tr>

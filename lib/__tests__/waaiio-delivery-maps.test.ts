@@ -125,6 +125,8 @@ describe('Google maps provider (AT-2: any failure → no answer, never a guessed
     expect(getMapsProvider({} as NodeJS.ProcessEnv)).toBeNull();
     expect(getMapsProvider({ GOOGLE_MAPS_SERVER_KEY: '   ' } as unknown as NodeJS.ProcessEnv)).toBeNull();
     expect(getMapsProvider({ NEXT_PUBLIC_GOOGLE_MAPS_SERVER_KEY: 'k' } as unknown as NodeJS.ProcessEnv)).toBeNull();
+    // The browser key (NEXT_PUBLIC_GOOGLE_MAPS_API_KEY / _PLACES_) is never used as the server key.
+    expect(getMapsProvider({ NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: 'k', NEXT_PUBLIC_GOOGLE_PLACES_API_KEY: 'k' } as unknown as NodeJS.ProcessEnv)).toBeNull();
     expect(getMapsProvider({ GOOGLE_MAPS_SERVER_KEY: 'k' } as unknown as NodeJS.ProcessEnv)?.name).toBe('google');
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
@@ -276,6 +278,9 @@ describe('AT-1d: the maps server key is never public', () => {
       expect(src).not.toMatch(/env(\.|\[')NEXT_PUBLIC_/);
     }
     expect(readFileSync(join(root, 'lib/maps/provider.ts'), 'utf8')).toMatch(/env\.GOOGLE_MAPS_SERVER_KEY/);
+    // The check targets only the server key: the existing browser key name is allowed and the server code never reads it.
+    expect(/NEXT_PUBLIC_\w*GOOGLE_MAPS_SERVER_KEY/.test('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY')).toBe(false);
+    for (const f of ['lib/maps/provider.ts', 'lib/maps/google.ts']) expect(readFileSync(join(root, f), 'utf8')).not.toMatch(/GOOGLE_MAPS_API_KEY|GOOGLE_PLACES_API_KEY/);
   }, 60_000); // walks the whole repository
 });
 
