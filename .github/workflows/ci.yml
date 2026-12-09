@@ -4826,12 +4826,15 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_m598_test
           npx vitest run lib/__tests__/fair-use-replies-598-db.test.ts --reporter=verbose --reporter=json --outputFile.json=fair-use-replies.json
           node -e "const r=require('./fair-use-replies.json');if(r.numTotalTests!==64||r.numPassedTests!==64||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 64 passed, 0 skipped');process.exit(1)}console.log('M598 fair-use reply limit proof: 64 passed, 0 skipped')"
-          # Rollback proof. The oracle replays this branch, so it already has M598.
-          # before = oracle + rollback; again = before + M598 + rollback; redo = before + M598.
+          # Rollback proof. The oracle replays this branch, so it already has M598 and every later migration.
+          # Later migrations that restate the step-up action CHECK (M603) are rolled back first and reapplied last
+          # (reverse order), because the M598 rollback restores the M588 list.
+          # before = oracle + M603 rollback + M598 rollback; again = before + M598 + M598 rollback; redo = before + M598 + M603.
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M598 applies cleanly after it).
-          for db in m598_before m598_again m598_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
+          for db in m598_before m598_again m598_redo; do createdb --template=waaiio_release_oracle "$db"; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/603-waaiio-delivery-settings-rollback.sql; psql -q -v ON_ERROR_STOP=1 -d "$db" -f docs/ops/598-fair-use-replies-rollback.sql; done
           for db in m598_again m598_redo; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f supabase/migrations/598_fair_use_replies.sql >/dev/null; done
           psql -q -v ON_ERROR_STOP=1 -d m598_again -f docs/ops/598-fair-use-replies-rollback.sql
+          psql -q -v ON_ERROR_STOP=1 -d m598_redo -f supabase/migrations/603_waaiio_delivery_settings.sql >/dev/null
           test "$(psql -Atd m598_before -c "SELECT to_regclass('public.business_reply_usage') IS NULL AND to_regprocedure('public.authorize_message_send(uuid,uuid,timestamptz,text)') IS NULL")" = t
           for q in \
             "SELECT p.oid::regprocedure::text||' '||md5(pg_get_functiondef(p.oid))||' '||coalesce(p.proacl::text,'')||' '||p.proowner FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','private') AND p.prokind='f' ORDER BY 1" \
