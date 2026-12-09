@@ -528,7 +528,7 @@ ALTER TABLE public.admin_step_up_authorizations
 CREATE OR REPLACE FUNCTION private.wdm_request_delivery_refund(p_request_key uuid, p_payment_id uuid, p_amount numeric,
   p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE d record; p record; l record; v_goods numeric; v_delivery numeric; v_outside numeric; v_id uuid := gen_random_uuid();
+DECLARE d record; p record; l record; v_goods numeric; v_delivery numeric; v_outside numeric; v_id uuid;
 BEGIN
   IF p_request_key IS NULL OR p_payment_id IS NULL OR p_admin_id IS NULL OR p_step_up_id IS NULL
      OR p_amount IS NULL OR p_amount::text IN ('NaN', 'Infinity', '-Infinity') OR p_amount <= 0 OR round(p_amount, 2) <> p_amount
@@ -586,9 +586,11 @@ BEGIN
   PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_refund', p.id::text,
     '{"amount_minor":' || round(p_amount * 100)::bigint::text || ',"reason":' || to_json(btrim(p_reason, ' '))::text
     || ',"request_key":' || to_json(p_request_key::text)::text || '}');
-  INSERT INTO public.waaiio_delivery_refunds (id, request_key, payment_id, order_id, business_id, currency, gateway, amount,
+  -- The id comes from the column default (no extension call in this body).
+  INSERT INTO public.waaiio_delivery_refunds (request_key, payment_id, order_id, business_id, currency, gateway, amount,
     reason, initiated_by, step_up_id)
-  VALUES (v_id, p_request_key, p.id, l.order_id, p.business_id, 'NGN', 'paystack', p_amount, btrim(p_reason, ' '), p_admin_id, p_step_up_id);
+  VALUES (p_request_key, p.id, l.order_id, p.business_id, 'NGN', 'paystack', p_amount, btrim(p_reason, ' '), p_admin_id, p_step_up_id)
+  RETURNING id INTO v_id;
   INSERT INTO public.admin_audit_logs (actor_id, action, entity_type, entity_id, details)
   VALUES ((SELECT pr.id FROM public.profiles pr WHERE pr.id = p_admin_id), 'waaiio_delivery_refund_requested',
           'waaiio_delivery_refund', v_id,
