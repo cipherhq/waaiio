@@ -47,6 +47,54 @@ export async function POST(request: NextRequest) {
   const counts: Record<string, number> = {};
 
   try {
+    // Orders first, so a failure here leaves everything untouched and the
+    // shop can simply try again. Clear the order contact fields only; totals,
+    // status, items, custom_order_data and the package fields stay. Orders
+    // save the phone as "+digits", so match it with and without "+".
+    const barePhone = customerPhone.replace(/^\+/, '');
+    const orderPhones = [barePhone, `+${barePhone}`];
+
+    // Refuse while this customer has open orders here, before anything changes
+    // (Owner 2026-12-08: "Block until orders finish"). Final order_status
+    // values are 'delivered' and 'cancelled'; every other status is open.
+    const { data: openOrders, error: openError } = await service
+      .from('orders')
+      .select('id')
+      .eq('business_id', businessId)
+      .in('delivery_phone', orderPhones)
+      .not('status', 'in', '(delivered,cancelled)')
+      .limit(1);
+    if (openError) {
+      logger.error('[CUSTOMER-DELETE] Open-order check failed:', openError);
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+    if (openOrders && openOrders.length > 0) {
+      return NextResponse.json(
+        { error: "Finish or cancel this customer's open orders first." },
+        { status: 409 },
+      );
+    }
+
+    const { data: orderData, error: orderError } = await service
+      .from('orders')
+      .update({
+        delivery_phone: null,
+        delivery_address: null,
+        pickup_address: null,
+        dropoff_address: null,
+        notes: null,
+      })
+      .eq('business_id', businessId)
+      .in('delivery_phone', orderPhones)
+      // Only final orders: one that opens after the check above is left untouched.
+      .in('status', ['delivered', 'cancelled'])
+      .select('id');
+    if (orderError) {
+      logger.error('[CUSTOMER-DELETE] Clearing order contact fields failed:', orderError);
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+    counts.orders = orderData?.length ?? 0;
+
     // 1. Anonymize customer_profiles
     const { data: profileData } = await service
       .from('customer_profiles')
@@ -74,19 +122,6 @@ export async function POST(request: NextRequest) {
       .eq('guest_phone', customerPhone)
       .select('id');
     counts.bookings = bookingData?.length ?? 0;
-
-    // 3. Anonymize orders — keep total, status
-    const { data: orderData } = await service
-      .from('orders')
-      .update({
-        customer_name: null,
-        customer_email: null,
-        customer_phone: null,
-      })
-      .eq('business_id', businessId)
-      .eq('customer_phone', customerPhone)
-      .select('id');
-    counts.orders = orderData?.length ?? 0;
 
     // 4. Clean chat_conversations — delete messages, anonymize name
     const { data: convData } = await service
