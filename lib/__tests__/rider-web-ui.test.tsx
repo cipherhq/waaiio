@@ -178,7 +178,7 @@ describe('signed in (S-W66 – S-W75)', () => {
 
   it('S-W47: On duty answers with the WhatsApp step first (bold On duty, the shop link)', async () => {
     signedIn();
-    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.needWhatsApp('Mama Put', SHOP.link) } });
+    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.needWhatsApp('Mama Put', SHOP.link), link: SHOP.link } });
     render(<RiderWeb />);
     fireEvent.click(await screen.findByRole('button', { name: W.buttons.onDuty }));
     const alert = await screen.findByRole('alert');
@@ -294,7 +294,8 @@ describe('signed in (S-W66 – S-W75)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
     expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
     expect(screen.queryByText(/Your pickup code/)).toBeNull();
-    // Coming back to the tab reads again at once.
+    // Coming back to the tab reads again at once (once the last read is more than 2 s old).
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
     signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', area: null, items: 1, ref: 'OR-5' }] });
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(await screen.findByText(W.offerLine('Mama Put', null, 1, 'OR-5'))).toBeTruthy();
@@ -324,5 +325,124 @@ describe('signed in (S-W66 – S-W75)', () => {
     signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
     render(<RiderWeb />);
     expect(await screen.findByLabelText(W.codeLabel)).toBeTruthy();
+  });
+});
+
+describe('rider web hardening', () => {
+  it('a failed refresh says so (W1) and the note goes once a read succeeds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedIn();
+    render(<RiderWeb />);
+    expect(await screen.findByText(W.signedInAs('5678'))).toBeTruthy();
+    expect(screen.queryByText(W.refreshFailed)).toBeNull();
+    answers['GET /api/rider/session'] = () => ({ status: 429, body: { state: 'slow_down' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(screen.getByText(W.refreshFailed)).toBeTruthy();
+    expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+    signedIn();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    await waitFor(() => expect(screen.queryByText(W.refreshFailed)).toBeNull());
+  });
+
+  it('a tap refused as busy, unavailable or offline is never silent (W2)', async () => {
+    signedIn();
+    render(<RiderWeb />);
+    const onDuty = await screen.findByRole('button', { name: W.buttons.onDuty });
+    for (const status of [429, 503, 403, 404, 400]) {
+      answers['POST /api/rider/action'] = () => ({ status, body: status === 429 ? { state: 'slow_down' } : { error: 'x' } });
+      fireEvent.click(onDuty);
+      expect((await screen.findByRole('alert')).textContent).toBe(W.tapFailed);
+      signedIn();
+    }
+    expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+  });
+
+  it('only the server-built link is tappable; a URL inside other text is plain text (P3-D)', async () => {
+    signedIn();
+    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.codeLocked('Call https://phish.example now') } });
+    render(<RiderWeb />);
+    fireEvent.click(await screen.findByRole('button', { name: W.buttons.onDuty }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('https://phish.example');
+    expect(alert.querySelector('a')).toBeNull();
+  });
+
+  it('coming back to the tab fires focus and visibilitychange but reads once (P3-B)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedIn();
+    render(<RiderWeb />);
+    expect(await screen.findByText(W.signedInAs('5678'))).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    const before = calls.filter(c => c.method === 'GET').length;
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(calls.filter(c => c.method === 'GET').length).toBe(before + 1));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(calls.filter(c => c.method === 'GET').length).toBe(before + 1);
+  });
+
+  it('sign-in polling: one request at a time, and a 429 or 503 keeps waiting', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ body: { state: 'started', code: '123456', phrase: 'blue mango', expiresInMinutes: 10, whatsappUrl: null } });
+    let release: (() => void) | null = null;
+    let inFlight = 0;
+    let most = 0;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== '/api/rider/login/status') return realFetch(url, init);
+      inFlight += 1; most = Math.max(most, inFlight);
+      calls.push({ method: 'POST', path: url });
+      await new Promise<void>(r => { release = r; });
+      inFlight -= 1;
+      return { ok: false, status: 429, json: async () => ({ state: 'slow_down' }) } as Response;
+    }));
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    expect(await screen.findByText(W.yourCode('123456'))).toBeTruthy();
+    // A slow status answer: the timers run on, but no second request starts.
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+    expect(calls.filter(c => c.path === '/api/rider/login/status')).toHaveLength(1);
+    await act(async () => { release?.(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect(calls.filter(c => c.path === '/api/rider/login/status')).toHaveLength(2);
+    expect(most).toBe(1);
+    // The 429 did not end the sign-in.
+    expect(screen.getByText(W.waiting)).toBeTruthy();
+    expect(screen.queryByText(W.tooMany)).toBeNull();
+    await act(async () => { release?.(); });
+  });
+
+  it('a status answer that arrives after the page moved on is ignored', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ body: { state: 'started', code: '123456', phrase: 'blue mango', expiresInMinutes: 10, whatsappUrl: null } });
+    let release: (() => void) | null = null;
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== '/api/rider/login/status') return realFetch(url, init);
+      await new Promise<void>(r => { release = r; });
+      return { ok: true, status: 200, json: async () => ({ state: 'cancelled' }) } as Response;
+    }));
+    const view = render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    expect(await screen.findByText(W.yourCode('123456'))).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    view.unmount();
+    await act(async () => { release?.(); });
+    expect(screen.queryByText(W.cancelled)).toBeNull();
+  });
+
+  it('the per-minute limit at the start says a minute (W3), not S-W64\'s hour', async () => {
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ status: 429, body: { state: 'slow_down' } });
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    expect((await screen.findByRole('alert')).textContent).toBe(W.slowDown);
   });
 });

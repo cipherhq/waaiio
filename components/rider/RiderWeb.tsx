@@ -16,18 +16,27 @@ type View =
   | { kind: 'signed_in'; data: RiderOverview };
 
 const POLL_MS = 3_000;
+/** Coming back to the tab fires both focus and visibilitychange: one read for both (review P3-B). */
+const RETURN_GAP_MS = 2_000;
 /** A signed-in page re-reads itself, so a hand-over or a new offer shows without a reload. */
 const REFRESH_MS = 15_000;
 
-/** WhatsApp-style *bold* in approved wording, as <strong>; an https link in it (S-W47's shop link) is tappable. */
-export function Rich({ text }: { text: string }) {
-  const parts = text.split(/(\*[^*]+\*|https:\/\/[^\s]+)/g);
+const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * WhatsApp-style *bold* in approved wording, as <strong>. Only `link`, the shop link the server built
+ * (S-W47), becomes tappable: never a URL inside free text such as a shop's own name (review P3-D).
+ */
+export function Rich({ text, link }: { text: string; link?: string | null }) {
+  const safeLink = link && link.startsWith('https://') ? link : null;
+  const pattern = new RegExp(`(\\*[^*]+\\*${safeLink ? `|${escapeRe(safeLink)}` : ''})`, 'g');
+  const parts = text.split(pattern);
   return (
     <>
-      {parts.map((p, i) => (p.startsWith('*') && p.endsWith('*') && p.length > 2
-        ? <strong key={i}>{p.slice(1, -1)}</strong>
-        : p.startsWith('https://')
-          ? <a key={i} href={p} className="font-semibold underline" rel="noopener noreferrer">{p}</a>
+      {parts.map((p, i) => (safeLink && p === safeLink
+        ? <a key={i} href={safeLink} className="font-semibold underline" rel="noopener noreferrer">{p}</a>
+        : p.startsWith('*') && p.endsWith('*') && p.length > 2
+          ? <strong key={i}>{p.slice(1, -1)}</strong>
           : <Fragment key={i}>{p}</Fragment>))}
     </>
   );
@@ -47,19 +56,27 @@ const secondary = `${btn} border border-gray-300 bg-white text-gray-900 hover:bg
 
 export function RiderWeb() {
   const [view, setView] = useState<View>({ kind: 'loading' });
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; link?: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  // The last background read failed (429, 503, offline): the page says so instead of going stale silently.
+  const [stale, setStale] = useState(false);
+  const reading = useRef(false);
+  const lastRead = useRef(0);
 
   const load = useCallback(async (notice?: string) => {
+    reading.current = true;
+    lastRead.current = Date.now();
     let r: { status: number; body: Record<string, unknown> };
-    try { r = await call('/api/rider/session'); } catch { r = { status: 0, body: {} }; }
+    try { r = await call('/api/rider/session'); } catch { r = { status: 0, body: {} }; } finally { reading.current = false; }
     if (r.status === 200 && r.body.state === 'signed_in') {
+      setStale(false);
       setView({ kind: 'signed_in', data: r.body as unknown as RiderOverview });
       return;
     }
     if (r.status === 401 && r.body.state === 'ended') { setView({ kind: 'start', notice: W.sessionEnded }); return; }
-    // Only a 401 means signed out. A busy or failed read (429, 503, no network) keeps a signed-in page as it is;
-    // the next refresh tries again.
+    // Only a 401 means signed out. A busy or failed read (429, 503, no network) keeps a signed-in page as it is,
+    // marked as not refreshed; the next refresh tries again.
+    if (r.status !== 401) setStale(true);
     setView(v => (r.status !== 401 && v.kind === 'signed_in' ? v : { kind: 'start', notice }));
   }, []);
 
@@ -68,7 +85,11 @@ export function RiderWeb() {
   const signedInNow = view.kind === 'signed_in';
   useEffect(() => {
     if (!signedInNow) return;
-    const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || reading.current) return;
+      if (Date.now() - lastRead.current < RETURN_GAP_MS) return;
+      void load();
+    };
     const timer = setInterval(refresh, REFRESH_MS);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
@@ -83,9 +104,14 @@ export function RiderWeb() {
     setBusy(true);
     setMessage(null);
     try {
-      const r = await call('/api/rider/action', { method: 'POST', body: JSON.stringify(payload) });
+      let r: { status: number; body: Record<string, unknown> };
+      try { r = await call('/api/rider/action', { method: 'POST', body: JSON.stringify(payload) }); } catch { r = { status: 0, body: {} }; }
       if (r.status === 401) { setView({ kind: 'start', notice: W.sessionEnded }); return; }
-      if (typeof r.body.message === 'string') setMessage(r.body.message);
+      if (typeof r.body.message === 'string') {
+        setMessage({ text: r.body.message, link: typeof r.body.link === 'string' ? r.body.link : null });
+      } else if (r.status === 0 || r.status >= 400) {
+        setMessage({ text: W.tapFailed }); // any refused tap with no message is never silent (P2-A; A P3-2: 403/404 too)
+      }
       await load();
     } finally {
       setBusy(false);
@@ -98,7 +124,7 @@ export function RiderWeb() {
       const r = await call('/api/rider/session', { method: 'DELETE' });
       // Only a confirmed sign-out leaves the page; otherwise the rider stays signed in and can try again.
       if (r.status === 401 && r.body.state === 'signed_out') setView({ kind: 'start', notice: W.signedOut });
-      else await load();
+      else { setMessage({ text: W.tapFailed }); await load(); }
     } finally { setBusy(false); }
   }, [load]);
 
@@ -109,7 +135,7 @@ export function RiderWeb() {
         <SignIn view={view} setView={setView} onSignedIn={() => load()} />
       )}
       {view.kind === 'signed_in' && (
-        <Signed data={view.data} busy={busy} message={message} act={act} signOut={signOut} />
+        <Signed data={view.data} busy={busy} message={message} stale={stale} act={act} signOut={signOut} />
       )}
     </main>
   );
@@ -125,22 +151,32 @@ function SignIn({ view, setView, onSignedIn }: {
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // One status request at a time; an answer that comes back after the page moved on is ignored (Codex P2).
   useEffect(() => {
     if (view.kind !== 'code') return;
-    timer.current = setInterval(async () => {
-      const r = await call('/api/rider/login/status', { method: 'POST' });
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async () => {
+      let r: { status: number; body: Record<string, unknown> };
+      try { r = await call('/api/rider/login/status', { method: 'POST' }); } catch { r = { status: 0, body: {} }; }
+      if (cancelled) return;
       const state = r.body.state;
-      if (state === 'waiting' || r.status >= 500) return;
-      if (timer.current) clearInterval(timer.current);
+      // Still waiting, or busy / failed for a moment (429, 5xx, offline): keep waiting (review P2: a limit
+      // never ends a sign-in in progress).
+      if (state === 'waiting' || r.status === 0 || r.status === 429 || r.status >= 500) {
+        timer = setTimeout(poll, POLL_MS);
+        return;
+      }
+      cancelled = true;
       if (state === 'signed_in') onSignedIn();
       else if (state === 'cancelled') setView({ kind: 'stopped', message: W.cancelled });
       else if (state === 'no_links') setView({ kind: 'stopped', message: W.empty.shops });
       else if (state === 'too_many') setView({ kind: 'stopped', message: W.tooMany });
       else setView({ kind: 'stopped', message: W.expired });
-    }, POLL_MS);
-    return () => { if (timer.current) clearInterval(timer.current); };
+    };
+    timer = setTimeout(poll, POLL_MS);
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
   }, [view.kind, onSignedIn, setView]);
 
   const start = async (e: FormEvent) => {
@@ -153,6 +189,7 @@ function SignIn({ view, setView, onSignedIn }: {
         setView({ kind: 'code', code: String(r.body.code), phrase: String(r.body.phrase), minutes: Number(r.body.expiresInMinutes ?? 10),
           whatsappUrl: typeof r.body.whatsappUrl === 'string' ? r.body.whatsappUrl : null });
       } else if (r.body.state === 'too_many') setError(W.tooMany);
+      else if (r.body.state === 'slow_down') setError(W.slowDown); // the per-minute limit, not S-W64's hour
       else if (r.body.state === 'invalid_phone') setError(W.numberInvalid);
       else setError(W.expired);
     } finally { setSending(false); }
@@ -208,8 +245,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Signed({ data, busy, message, act, signOut }: {
-  data: RiderOverview; busy: boolean; message: string | null;
+function Signed({ data, busy, message, stale, act, signOut }: {
+  data: RiderOverview; busy: boolean; message: { text: string; link?: string | null } | null; stale: boolean;
   act: (p: Record<string, unknown>) => Promise<void>; signOut: () => Promise<void>;
 }) {
   const anyOnDuty = data.shops.some(s => s.status === 'on');
@@ -220,7 +257,8 @@ function Signed({ data, busy, message, act, signOut }: {
         <p className="text-sm font-medium">{W.signedInAs(data.last4)}</p>
         <button type="button" className={secondary} onClick={() => void signOut()} disabled={busy}>{W.signOut}</button>
       </header>
-      {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><Rich text={message} /></p>}
+      {stale && <p role="status" className="rounded-lg bg-gray-100 p-3 text-sm text-gray-700">{W.refreshFailed}</p>}
+      {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><Rich text={message.text} link={message.link} /></p>}
 
       {data.job && <JobCard job={data.job} busy={busy} act={act} />}
 

@@ -8,8 +8,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { RIDER_SESSION_COOKIE, cookieOptions, parseAction, readRiderSession, runAction } from '@/lib/rider-dispatch/web';
-import { riderGate, riderJson, riderNumberLimited } from '@/lib/rider-dispatch/web-http';
+import { RIDER_SESSION_COOKIE, RiderSessionUnavailable, cookieOptions, parseAction, readRiderSession, runAction, type RiderWebSession } from '@/lib/rider-dispatch/web';
+import { riderGate, riderJson, riderNumberLimited, riderUnavailable } from '@/lib/rider-dispatch/web-http';
 
 function ended() {
   const res = riderJson({ state: 'ended' }, 401);
@@ -20,7 +20,11 @@ function ended() {
 export async function POST(request: NextRequest) {
   const gate = await riderGate(request, { change: true });
   if (gate instanceof NextResponse) return gate;
-  const session = await readRiderSession(gate, request);
+  let session: RiderWebSession | null;
+  try { session = await readRiderSession(gate, request); } catch (err) {
+    if (err instanceof RiderSessionUnavailable) return riderUnavailable(); // B P2-1: keep the cookie
+    throw err;
+  }
   if (!session) return ended();
   const limited = await riderNumberLimited(session.phone);
   if (limited) return limited;
