@@ -14,7 +14,7 @@
 - **Files:**
   - `components/dashboard/delivery/RidersSection.tsx`
   - `app/dashboard/riders/page.tsx`
-  - `components/auth/PhoneInput.tsx` (optional `inputId`, additive)
+  - `components/auth/PhoneInput.tsx` (optional `inputId` and `acceptFullNumber`, both opt-in. Only the riders page uses `acceptFullNumber`: a number typed or pasted with its country code or leading 0 is kept whole, and anything still too long is refused instead of being cut into a different number.)
   - `lib/rider-dispatch/server.ts`
   - `app/api/riders/route.ts`
   - `lib/rider-dispatch/copy.ts` (`copied`, `share`)

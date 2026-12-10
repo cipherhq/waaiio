@@ -64,6 +64,22 @@ describe('rider number: the country-flag box', () => {
     expect(posts).toHaveLength(0);
   });
 
+  it('a number typed with its country code or leading 0 is kept whole, never cut to a different number', async () => {
+    render(<RidersSection businessId="b1" countryCode="NG" />);
+    await screen.findByRole('option', { name: '🇳🇬 +234' });
+    await addRider('+234 803 123 4567');
+    await waitFor(() => expect(posts[0]?.phone).toBe('+2348031234567'));
+    fireEvent.change(phoneBox(), { target: { value: '08031234567' } });
+    fireEvent.change(screen.getByLabelText(C.nameLabel), { target: { value: 'Dayo' } });
+    fireEvent.click(screen.getByRole('button', { name: C.addButton }));
+    await waitFor(() => expect(posts[1]?.phone).toBe('+2348031234567'));
+    // Too long for any reading: refused on the page, not shortened into another number.
+    await addRider('919876543210');
+    expect(await screen.findByText(C.invalidPhone)).toBeTruthy();
+    expect(posts).toHaveLength(2);
+    expect(phoneBox().value).toBe('919876543210');
+  });
+
   it('defaults to Nigeria when the shop has no country, and the flag can be changed', async () => {
     render(<RidersSection businessId="b1" countryCode={null} />);
     await screen.findByRole('option', { name: '🇳🇬 +234' });

@@ -12,9 +12,14 @@ interface PhoneInputProps {
   onCountryChange?: (cc: CountryCode) => void;
   /** Optional id for the number box, so a caller's <label htmlFor> names it. */
   inputId?: string;
+  /**
+   * Opt-in: accept a number typed or pasted with its country code (2348031234567) or its leading 0
+   * (08031234567) instead of cutting it to the first national digits. Anything still too long sends ''.
+   */
+  acceptFullNumber?: boolean;
 }
 
-export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCountryChange, inputId }: PhoneInputProps) {
+export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCountryChange, inputId, acceptFullNumber }: PhoneInputProps) {
   const [cc, setCc] = useState<CountryCode>(countryCode);
   const [countryOptions, setCountryOptions] = useState<CountryRow[]>([]);
   const country = getCountry(cc);
@@ -62,6 +67,18 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
   }
 
   function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
+    if (acceptFullNumber) {
+      const typed = e.target.value.replace(/\D/g, '').slice(0, 15);
+      const dial = dialingCode.replace(/\D/g, '');
+      let national = typed;
+      if (typed.length === dial.length + phoneDigits && typed.startsWith(dial)) national = typed.slice(dial.length);
+      else if (typed.length === phoneDigits + 1 && typed.startsWith('0')) national = typed.slice(1);
+      setRaw(typed);
+      const full = national.length === phoneDigits ? `${dialingCode}${national}` : '';
+      lastEmitted.current = full;
+      onChange(full);
+      return;
+    }
     const digits = e.target.value.replace(/\D/g, '').slice(0, phoneDigits);
     setRaw(digits);
     const next = digits.length === phoneDigits ? `${dialingCode}${digits}` : '';
@@ -91,7 +108,7 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
         onChange={handleChange}
         disabled={disabled}
         className="w-full rounded-r-lg px-3 py-3 text-sm outline-none disabled:bg-gray-100"
-        maxLength={phoneDigits}
+        maxLength={acceptFullNumber ? 15 : phoneDigits}
         autoComplete="tel-national"
       />
     </div>

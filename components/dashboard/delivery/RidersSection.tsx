@@ -189,7 +189,7 @@ export function RidersSection({ businessId, timeZone, countryCode, onUnavailable
             <div className="flex flex-1 flex-col text-xs font-medium text-gray-600">
               <label htmlFor="rider-phone">{C.phoneLabel}</label>
               <div className="mt-1 bg-white dark:bg-gray-700">
-                <PhoneInput inputId="rider-phone" value={phone} onChange={setPhone} disabled={busy}
+                <PhoneInput inputId="rider-phone" value={phone} onChange={setPhone} disabled={busy} acceptFullNumber
                   countryCode={(countryCode || 'NG') as CountryCode} />
               </div>
             </div>
