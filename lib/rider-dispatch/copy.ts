@@ -8,14 +8,14 @@ export const RIDER_COPY = {
   nameLabel: "Rider's name", // S-W2
   phoneLabel: "Rider's WhatsApp number (with country code)", // S-W2
   addButton: 'Add rider', // S-W2
-  added: (name: string, link: string) => // S-W3 (Q28 = A, so the ID sentence is included)
-    `Rider added. We've sent ${name} an invite on WhatsApp. They'll get your delivery jobs only after they accept and go on duty. You can also send them this link: ${link}. Waaiio doesn't check riders' ID, and job messages stay on the rider's phone after delivery, so add only riders you trust.`,
+  added: (name: string) => // S-W3 (Q28 = A, so the ID sentence is included); "sending now" wording, Owner option A 2026-12-10
+    `Rider added. We're sending ${name} an invite on WhatsApp now. If it doesn't arrive, use Copy link or Share below. They'll get your delivery jobs only after they accept and go on duty. Waaiio doesn't check riders' ID, and job messages stay on the rider's phone after delivery, so add only riders you trust.`,
   duplicate: 'This number is already one of your riders.', // S-W4
   invalidPhone: 'Enter a WhatsApp number with country code, for example +234 801 234 5678.', // S-W4b
   dailyLimit: "You've sent the most invites allowed today. Try again tomorrow.", // S-W4c
   undelivered: (name: string, link: string) => `We couldn't deliver the invite to ${name}. Send them this link instead: ${link}`, // S-W4d
   saidNo: (name: string, link: string) => `${name} said no to joining your riders. They can still join by sending your rider link: ${link}`, // S-W4f
-  reinvited: (name: string) => `Invite sent again to ${name}.`, // S-W4e
+  reinvited: (name: string) => `Sending the invite again to ${name}.`, // S-W4e (Owner option A 2026-12-10)
   reinviteAgain: (name: string, left: number) => `You can re-invite ${name} again ${left > 0 ? 'tomorrow' : 'no more times'}.`, // S-W4e
   // S-W5 chips and buttons
   chipInvited: (date: string) => `Invited ${date}`,
@@ -92,6 +92,8 @@ export const RIDER_COPY = {
   memberLocked: 'Too many wrong codes. Ask the owner to check this order.',
   handoverLink: 'Hand-over page: waaiio.com/handover',
   copyLink: 'Copy link',
+  copied: 'Copied', // Owner 2026-12-10 ("allow copy link for rider and share button")
+  share: 'Share',
   saved: 'Saved.',
   planNeeded: 'Upgrade your plan to add riders.',
   items: (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`,

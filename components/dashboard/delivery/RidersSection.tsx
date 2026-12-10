@@ -7,6 +7,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { RIDER_COPY as C, shopTime } from '@/lib/rider-dispatch/copy';
+import { PhoneInput } from '@/components/auth/PhoneInput';
+import type { CountryCode } from '@/lib/constants';
 
 interface Rider {
   id: string; name: string; phone: string; status: string; since: string | null; invitedAt: string | null;
@@ -26,14 +28,48 @@ function addError(reason: unknown): string {
   return C.failed;
 }
 
-export function RidersSection({ businessId, timeZone, onUnavailable }: {
-  businessId: string; timeZone?: string | null; onUnavailable?: () => void;
+/** Copy and Share for the invite link the server built (Owner 2026-12-10). Share opens the phone's share sheet,
+ *  or WhatsApp where the browser has none. */
+function LinkActions({ link, showLink }: { link: string; showLink?: boolean }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+    } catch { /* the link stays on screen to copy by hand */ }
+  }
+  async function share() {
+    if (typeof navigator.share === 'function') {
+      try { await navigator.share({ url: link }); } catch { /* closed or refused: nothing to do */ }
+      return;
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(link)}`, '_blank', 'noopener,noreferrer');
+  }
+  const btn = 'rounded border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50';
+  return (
+    <div className="mt-2 space-y-2">
+      {showLink && <p className="break-all text-xs text-gray-700 dark:text-gray-300">{link}</p>}
+      <div className="flex gap-2">
+      <button type="button" className={btn} onClick={copy}>{copied ? C.copied : C.copyLink}</button>
+      <button type="button" className={btn} onClick={share}>{C.share}</button>
+      </div>
+    </div>
+  );
+}
+
+export function RidersSection({ businessId, timeZone, countryCode, onUnavailable }: {
+  businessId: string; timeZone?: string | null; countryCode?: string | null; onUnavailable?: () => void;
 }) {
   const [data, setData] = useState<Data | null>(null);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string; link?: string; showLink?: boolean } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -56,13 +92,15 @@ export function RidersSection({ businessId, timeZone, onUnavailable }: {
   async function add(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    // The flag box gives '' until the number has its country's full length.
+    if (!phone) { setNotice({ ok: false, text: C.invalidPhone }); return; }
     // An empty name is stopped by the browser's own "required" message; a spaces-only name gets the server's refusal.
     setBusy(true);
     setNotice(null);
     try {
       const r = await send('POST', { name: name.trim(), phone });
       if (r.ok) {
-        setNotice({ ok: true, text: C.added(name.trim(), r.inviteLink) });
+        setNotice({ ok: true, text: C.added(name.trim()), link: r.inviteLink, showLink: true });
         setName('');
         setPhone('');
       } else {
@@ -89,7 +127,7 @@ export function RidersSection({ businessId, timeZone, onUnavailable }: {
       } else if (action === 'link') {
         const text = rider.status === 'declined' || rider.status === 'left'
           ? C.saidNo(rider.name, r.inviteLink) : C.undelivered(rider.name, r.inviteLink);
-        setNotice({ ok: true, text });
+        setNotice({ ok: true, text, link: r.inviteLink });
       }
       await load();
     } catch {
@@ -148,16 +186,20 @@ export function RidersSection({ businessId, timeZone, onUnavailable }: {
               {C.nameLabel}
               <input value={name} required maxLength={60} onChange={e => setName(e.target.value)} className={`mt-1 ${input}`} />
             </label>
-            <label className="flex flex-1 flex-col text-xs font-medium text-gray-600">
-              {C.phoneLabel}
-              <input type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} className={`mt-1 ${input}`} />
-            </label>
+            <div className="flex flex-1 flex-col text-xs font-medium text-gray-600">
+              <label htmlFor="rider-phone">{C.phoneLabel}</label>
+              <div className="mt-1 bg-white dark:bg-gray-700">
+                <PhoneInput inputId="rider-phone" value={phone} onChange={setPhone} disabled={busy}
+                  countryCode={(countryCode || 'NG') as CountryCode} />
+              </div>
+            </div>
             <button type="submit" disabled={busy} className="rounded-lg bg-black px-4 py-2 text-sm font-medium text-white disabled:opacity-50">
               {C.addButton}
             </button>
           </form>
         )}
         <p role="status" aria-live="polite" className={`mt-2 text-xs ${notice?.ok ? 'text-green-700' : 'text-red-600'}`}>{notice?.text ?? ''}</p>
+        {notice?.ok && notice.link && <LinkActions link={notice.link} showLink={notice.showLink} />}
 
         {riders.length > 0 && (
           <ul className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">

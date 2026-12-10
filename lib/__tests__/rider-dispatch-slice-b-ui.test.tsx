@@ -14,6 +14,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const replace = vi.fn();
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace }) }));
+// The flag box (components/auth/PhoneInput) reads countries from the database; stand in Nigeria only.
+vi.mock('@/lib/countries', () => {
+  const NG = { code: 'NG', flag: '🇳🇬', dialing_code: '+234', phone_digits: 10, phone_placeholder: '8012345678' };
+  return { loadCountries: async () => [NG], getCountry: (c: string) => (c === 'NG' ? NG : null) };
+});
 
 import { HandoverBox } from '@/components/dashboard/delivery/HandoverBox';
 import { OrderDeliveryPanel } from '@/components/dashboard/delivery/OrderDeliveryPanel';
@@ -182,12 +187,14 @@ describe('riders section', () => {
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Rider's name"), { target: { value: 'Dayo' } });
-    fireEvent.change(screen.getByLabelText("Rider's WhatsApp number (with country code)"), { target: { value: '+234 801 234 5678' } });
+    fireEvent.change(screen.getByLabelText("Rider's WhatsApp number (with country code)"), { target: { value: '8012345678' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rider' }));
-    await screen.findByText(/^Rider added\. We've sent Dayo an invite on WhatsApp\..*this link: https:\/\/waaiio\.com\/m\/b1\/rider\/abcdefghij\. Waaiio doesn't check riders' ID/);
-    expect(calls.find(c => c.method === 'POST')?.body).toEqual({ businessId: 'b1', name: 'Dayo', phone: '+234 801 234 5678' });
+    await screen.findByText(/^Rider added\. We're sending Dayo an invite on WhatsApp now\. If it doesn't arrive, use Copy link or Share below\..*Waaiio doesn't check riders' ID/);
+    expect(screen.getByText('https://waaiio.com/m/b1/rider/abcdefghij')).toBeTruthy();
+    expect(calls.find(c => c.method === 'POST')?.body).toEqual({ businessId: 'b1', name: 'Dayo', phone: '+2348012345678' });
 
     fireEvent.change(screen.getByLabelText("Rider's name"), { target: { value: 'Dayo' } });
+    fireEvent.change(screen.getByLabelText("Rider's WhatsApp number (with country code)"), { target: { value: '8012345678' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add rider' }));
     await screen.findByText('This number is already one of your riders.');
   });

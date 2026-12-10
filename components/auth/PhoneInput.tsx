@@ -10,9 +10,11 @@ interface PhoneInputProps {
   disabled?: boolean;
   countryCode?: CountryCode;
   onCountryChange?: (cc: CountryCode) => void;
+  /** Optional id for the number box, so a caller's <label htmlFor> names it. */
+  inputId?: string;
 }
 
-export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCountryChange }: PhoneInputProps) {
+export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCountryChange, inputId }: PhoneInputProps) {
   const [cc, setCc] = useState<CountryCode>(countryCode);
   const [countryOptions, setCountryOptions] = useState<CountryRow[]>([]);
   const country = getCountry(cc);
@@ -81,6 +83,7 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
         ))}
       </select>
       <input
+        id={inputId}
         type="tel"
         inputMode="numeric"
         placeholder={phonePlaceholder}

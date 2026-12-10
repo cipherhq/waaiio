@@ -1,0 +1,23 @@
+## 2026-12-10 — Riders page: country-flag number box, Copy link and Share, "sending now" wording
+
+- **What changed:**
+  - The rider's WhatsApp number on `/dashboard/riders` now uses the shared country-flag box (`components/auth/PhoneInput.tsx`). It starts on the shop's country, defaults to NG when the shop has no country, and sends the number in E.164.
+  - An incomplete number is refused on the page with the existing S-W4b words.
+  - `POST /api/riders` also refuses a number that is not a valid number for its country (`riderPhoneValid`, libphonenumber-js `isValid`), including a Nigerian number typed with its leading 0. The Owner's staging test had saved +1 with 9 digits.
+  - Under "Rider added…", and after the list's existing Copy link action, two buttons now appear:
+    - **Copy link** copies the server-built invite link and briefly says "Copied";
+    - **Share** uses the phone's share sheet, or opens WhatsApp with the link where there is none.
+- **Wording (Owner option A, 2026-12-10):** S-W3 and S-W4e no longer claim the invite was sent before the outbox has tried. On staging, an invite failed with Meta 132001 after the page had already said "sent".
+  - S-W3 now says "We're sending {name} an invite on WhatsApp now. If it doesn't arrive, use Copy link or Share below…". The link stays on screen above the buttons.
+  - S-W4e now says "Sending the invite again to {name}."
+  - There is no polling. A failed invite still shows the existing Copy link row (S-W4d) once the list loads again.
+- **Files:**
+  - `components/dashboard/delivery/RidersSection.tsx`
+  - `app/dashboard/riders/page.tsx`
+  - `components/auth/PhoneInput.tsx` (optional `inputId`, additive)
+  - `lib/rider-dispatch/server.ts`
+  - `app/api/riders/route.ts`
+  - `lib/rider-dispatch/copy.ts` (`copied`, `share`)
+  - tests: `lib/__tests__/rider-phone-input-share.test.tsx` (new) and `lib/__tests__/rider-dispatch-slice-b-ui.test.tsx`
+- **Affects:** only adding a rider from the dashboard. Rider sign-in and WhatsApp joins keep the old number check, and no stored rider changes.
+- **Could break:** a real number in a range newer than libphonenumber-js's data would be refused when adding a rider. The fix would be to update libphonenumber-js.
