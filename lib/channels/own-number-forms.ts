@@ -141,7 +141,11 @@ export async function afterOwnNumberMove(db: Db, move: Move, startedAt: number):
 interface MoveRow { audit_id: string; business_id: string; channel_id: string; from_waba_id: string; to_waba_id: string; moved_at: string }
 /** S12 limits. */
 const SETTLED_MS = 6 * MINUTE;
+/** Retries look at moves up to 24 h old (S12). */
 const LOOK_BACK_MS = 24 * 60 * MINUTE;
+/** The notice looks 2 h further back, so a move that reaches its 23 h 50 m last call still gets its notice when
+ * the next few 10-minute runs are late or fail (#1336 S12 clarification, reviewer B P2-1). */
+const NOTICE_LOOK_BACK_MS = 26 * 60 * MINUTE;
 /** svc_own_number_moves returns at most this many rows; a pass reads at most MOVE_PAGES pages. */
 const MOVES_PER_PAGE = 200;
 const MOVE_PAGES = 5;
@@ -173,7 +177,7 @@ export async function retryMovedForms(startedAt = Date.now()): Promise<{ moves: 
   try {
     // The read returns at most 200 moves, oldest first: read on from the last one seen, for a few pages.
     const seen = new Map<string, MoveRow>();
-    let since = new Date(Date.now() - LOOK_BACK_MS).toISOString();
+    let since = new Date(Date.now() - NOTICE_LOOK_BACK_MS).toISOString();
     for (let page = 0; page < MOVE_PAGES; page++) {
       const { data, error } = await db.rpc('svc_own_number_moves', { p_since: since });
       if (error) throw new Error('moves could not be read');
@@ -190,10 +194,14 @@ export async function retryMovedForms(startedAt = Date.now()): Promise<{ moves: 
   }
   out.moves = moves.length;
 
-  // One retry per form, at most 25 per run, nothing new after 200 s.
+  // While native forms are switched off nothing is retried or announced (missing forms are not usable anyway).
+  if (!nativeFormsEnabled()) return out;
+
+  // One retry per form, at most 25 per run, nothing new after 200 s; only for moves up to 24 h old.
   let budget = RETRIES_PER_RUN;
-  if (nativeFormsEnabled()) {
-    for (const businessId of new Set(moves.map(move => move.business_id))) {
+  {
+    const retryMoves = moves.filter(move => Date.now() - Date.parse(move.moved_at) < LOOK_BACK_MS);
+    for (const businessId of new Set(retryMoves.map(move => move.business_id))) {
       if (budget <= 0 || Date.now() - startedAt >= RETRY_START_BY_MS) break;
       try {
         for (const item of (await missingForms(db, businessId)).forms) {

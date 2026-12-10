@@ -186,7 +186,7 @@ describe('S12 case 1: Meta form id known', () => {
   it('finishKnownNativeForm refuses an event form whose event is not published, as a fresh publish does', async () => {
     const row = seedEventCase1('draft');
     row().status = 'draft';
-    const done = await finishKnownNativeForm(m.client as any, BIZ, row().id);
+    const done = await finishKnownNativeForm(m.client as any, BIZ, String(row().id));
     expect(done).toMatchObject({ ok: false, status: 422, reason: 'event', error: 'Choose an upcoming published event belonging to this business.' });
     expect(m.status).not.toHaveBeenCalled();
     expect(row()).toMatchObject({ status: 'needs_review' });
@@ -306,10 +306,10 @@ describe('S12 what is never touched', () => {
     expect(m.email).not.toHaveBeenCalled();
   });
 
-  it('reads moves from 24 hours back', async () => {
+  it('reads moves from 26 hours back (the notice window); retries stay within 24 hours', async () => {
     const c = seed({});
     await retryMovedForms(Date.now());
-    expect(c.rpc).toHaveBeenCalledWith('svc_own_number_moves', { p_since: new Date(NOW - 24 * 60 * MIN).toISOString() });
+    expect(c.rpc).toHaveBeenCalledWith('svc_own_number_moves', { p_since: new Date(NOW - 26 * 60 * MIN).toISOString() });
   });
 });
 
@@ -333,13 +333,16 @@ describe('S12 limits per run', () => {
     expect(out.retried).toBe(4);
   });
 
-  it('flag off → no retry, but the notice rule still runs', async () => {
+  it('flag off → no retry and no notice, even at the last call (A P3-2, B P3-5)', async () => {
     m.flag = false;
     const f = formRow('f1');
     seed({ forms: [f], native_form_publications: [pubRow(f, 'A', 'published')] });
+    m.moves = [move({ moved_at: ago((23 * 60 + 55) * MIN) })];
     const out = await retryMovedForms(Date.now());
     expect(m.create).not.toHaveBeenCalled();
-    expect(out.retried).toBe(0);
+    expect(out).toMatchObject({ retried: 0, notices: 0, failed: 0 });
+    expect(m.email).not.toHaveBeenCalled();
+    expect(hits.size).toBe(0);
   });
 });
 
@@ -473,6 +476,29 @@ describe('S12 notice: one owner email and one support alert per move', () => {
     expect(reads).toHaveLength(2);
     expect((reads[1][1] as any).p_since).toBe(m.moves[199].moved_at);
     expect(m.email).toHaveBeenCalledTimes(1);
+  });
+
+  it('a missed last-call run does not lose the notice: the next runs still claim it, up to 26 h (B P2-1)', async () => {
+    const f = formRow('f1');
+    // A case 3 form keeps a retry waiting, so the notice is held until the 23 h 50 m last call.
+    seed({ forms: [f], native_form_publications: [pubRow(f, 'A', 'published')] });
+    m.flag = true;
+    const c = m.client;
+    // The 23 h 50 m run never happened; the next run is at 24 h 05 m.
+    m.moves = [move({ moved_at: ago((24 * 60 + 5) * MIN) })];
+    const out = await retryMovedForms(Date.now());
+    expect(out).toMatchObject({ moves: 1, notices: 1, retried: 0, failed: 0 });
+    expect(c.rpc).toHaveBeenCalledWith('svc_own_number_moves', { p_since: new Date(NOW - 26 * 60 * MIN).toISOString() });
+    // Past 24 h the move gets no retry: S12's retry window is unchanged.
+    expect(m.create).not.toHaveBeenCalled();
+    expect(rowsOn('B')).toHaveLength(0);
+    expect(m.email).toHaveBeenCalledTimes(1);
+  });
+
+  it('a move older than 26 h is no longer read', async () => {
+    seedUsedRetry();
+    m.moves = [move({ moved_at: ago((26 * 60 + 1) * MIN) })];
+    expect(await retryMovedForms(Date.now())).toMatchObject({ moves: 0, notices: 0 });
   });
 
   it('unreadable moves: reported, nothing else done', async () => {

@@ -98,7 +98,8 @@ beforeEach(() => {
   // The stand-in copies seed rows: point the handles at the stored rows so a test can change them.
   c1 = row(c1.id); c2 = row(c2.id); cB = row(cB.id);
   m.create.mockResolvedValue({ flowId: '7770' }); m.upload.mockResolvedValue({ success: true }); m.publish.mockResolvedValue({ success: true });
-  m.status.mockResolvedValue({ status: 'PUBLISHED', wabaId: newA });
+  // The name the case 2 attempt for "Case two" used, as Meta reports it (S13 bind checks it).
+  m.status.mockResolvedValue({ status: 'PUBLISHED', wabaId: newA, name: `Waaiio Case two ${rev('Case two').slice(0, 12)}` });
   m.assetsFor.mockImplementation(() => ({ create: m.create, upload: m.upload, publish: m.publish, status: m.status }));
   m.resolved = {
     [bizA]: { channel: { id: chA, phone_number_id: 'pnA', waba_id: newA }, cloud: { nativeFlowAssets: m.assetsFor } },
@@ -198,7 +199,7 @@ describe('S13 every change is conditional (claim first)', () => {
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ outcome: 'claim_lost' }) }));
   });
   it('bind: a concurrent claim affects no row; nothing bound or published', async () => {
-    m.status.mockResolvedValue({ status: 'DRAFT', wabaId: newA });
+    m.status.mockResolvedValue({ status: 'DRAFT', wabaId: newA, name: `Waaiio Case two ${rev('Case two').slice(0, 12)}` });
     m.beforeWrite = () => { c2.claimed_at = new Date().toISOString(); };
     const res = await POST(post({ businessId: bizA, formId: f2, action: 'bind', metaFlowId: '8888' }));
     expect(res.status).toBe(409); expect((await res.json()).error).toBe(IN_PROGRESS);
@@ -314,6 +315,31 @@ describe('S13 case 2 restart and bind', () => {
   it('bind refuses a malformed id before any Meta call', async () => {
     expect((await POST(post({ businessId: bizA, formId: f2, action: 'bind', metaFlowId: 'abc' }))).status).toBe(400);
     expect(m.status).not.toHaveBeenCalled(); expect(m.db.writes).toHaveLength(0);
+  });
+  it('bind refuses an id another row already holds (A P3-3, B P3-1), before any Meta call', async () => {
+    cB.meta_flow_id = '8888';
+    const res = await POST(post({ businessId: bizA, formId: f2, action: 'bind', metaFlowId: '8888' }));
+    expect(res.status).toBe(409); expect((await res.json()).error).toBe('That form id is already used by another form.');
+    expect(m.status).not.toHaveBeenCalled();
+    expect(row(c2.id).meta_flow_id).toBeNull(); expect(m.db.writes).toHaveLength(0); expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ action: 'bind', outcome: 'already_bound' }) }));
+  });
+  it('bind refuses a form whose name in Meta is not the one this attempt used', async () => {
+    m.status.mockResolvedValue({ status: 'PUBLISHED', wabaId: newA, name: `Waaiio Case one ${rev('Case one').slice(0, 12)}` });
+    const res = await POST(post({ businessId: bizA, formId: f2, action: 'bind', metaFlowId: '8888' }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(`That form's name in Facebook is not "Waaiio Case two ${rev('Case two').slice(0, 12)}".`);
+    expect(row(c2.id).meta_flow_id).toBeNull(); expect(m.db.writes).toHaveLength(0); expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ details: expect.objectContaining({ action: 'bind', outcome: 'wrong_name' }) }));
+  });
+  it('two binds of one id racing on different rows: the one that sees the other after its write takes its bind back', async () => {
+    // Another bind writes the same id to shop B's row between this bind's read and its write.
+    m.beforeWrite = () => { cB.meta_flow_id = '8888'; };
+    const res = await POST(post({ businessId: bizA, formId: f2, action: 'bind', metaFlowId: '8888' }));
+    expect(res.status).toBe(409); expect((await res.json()).error).toBe('That form id is already used by another form.');
+    expect(row(c2.id)).toMatchObject({ meta_flow_id: null, status: 'needs_review' });
+    expect(rows().filter(r => r.meta_flow_id === '8888').map(r => r.id)).toEqual([cB.id]);
+    expect(m.rpc).not.toHaveBeenCalled(); expect(m.create).not.toHaveBeenCalled();
   });
   it('a good bind binds the id without create and completes', async () => {
     const res = await POST(post({ businessId: bizA, formId: f2, action: 'bind', metaFlowId: ' 8888 ' }));
