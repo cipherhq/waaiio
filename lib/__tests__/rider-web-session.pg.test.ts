@@ -551,6 +551,36 @@ describe('session end (F57)', () => {
   });
 });
 
+describe('block lists past one response page', () => {
+  it('a shop with more than 1,000 block-list rows still hides itself from a rider it blocked', async () => {
+    const s = await shop();
+    const s2 = await shop('Bukka Hut');
+    const r = await rider(s);
+    await rider(s2, true, r.digits);
+    const b = new Browser();
+    await signIn(b, r.digits);
+    // 1,200 other numbers first, then this rider's, on the shop's list.
+    await q(`INSERT INTO public.blocked_phones (business_id, phone)
+      SELECT $1, '+23470' || lpad(g::text, 8, '0') FROM generate_series(1, 1200) g`, [s2.id]);
+    await q(`INSERT INTO public.blocked_phones (business_id, phone) VALUES ($1, $2)`, [s2.id, `+${r.digits}`]);
+    // Like the hosted API: a read with no range answers at most 1,000 rows.
+    const real = m.service as Row;
+    const capped: Row = { ...real, from: (t: string) => {
+      const builder = real.from(t) as Row;
+      const then = builder.then.bind(builder);
+      builder.then = (ok: unknown, bad: unknown) => { if (!builder.max) builder.max = ' LIMIT 1000'; return then(ok, bad); };
+      return builder;
+    } };
+    m.service = capped;
+    try {
+      const page = await b.call('GET', '/api/rider/session');
+      expect(page.body.shops.map((x: Row) => x.shop)).toEqual(['Mama Put']);
+    } finally {
+      m.service = real;
+    }
+  });
+});
+
 describe('the golden journey after slice D', () => {
   it('shop adds a rider → web sign-in → invite → On duty → offer → Accept → pickup code → hand-over → delivered', async () => {
     const s = await shop();

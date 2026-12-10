@@ -16,6 +16,8 @@ type View =
   | { kind: 'signed_in'; data: RiderOverview };
 
 const POLL_MS = 3_000;
+/** A signed-in page re-reads itself, so a hand-over or a new offer shows without a reload. */
+const REFRESH_MS = 15_000;
 
 /** WhatsApp-style *bold* in approved wording, as <strong>. */
 export function Rich({ text }: { text: string }) {
@@ -45,7 +47,6 @@ export function RiderWeb() {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [askCode, setAskCode] = useState(false);
 
   const load = useCallback(async (notice?: string) => {
     const r = await call('/api/rider/session');
@@ -59,6 +60,20 @@ export function RiderWeb() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const signedInNow = view.kind === 'signed_in';
+  useEffect(() => {
+    if (!signedInNow) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+    const timer = setInterval(refresh, REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [signedInNow, load]);
+
   const act = useCallback(async (payload: Record<string, unknown>) => {
     setBusy(true);
     setMessage(null);
@@ -66,8 +81,6 @@ export function RiderWeb() {
       const r = await call('/api/rider/action', { method: 'POST', body: JSON.stringify(payload) });
       if (r.status === 401) { setView({ kind: 'start', notice: W.sessionEnded }); return; }
       if (typeof r.body.message === 'string') setMessage(r.body.message);
-      if (r.body.askCode === true) setAskCode(true);
-      if (payload.type === 'code' && r.body.ok === true) setAskCode(false);
       await load();
     } finally {
       setBusy(false);
@@ -77,10 +90,12 @@ export function RiderWeb() {
   const signOut = useCallback(async () => {
     setBusy(true);
     try {
-      await call('/api/rider/session', { method: 'DELETE' });
-      setView({ kind: 'start', notice: W.signedOut });
+      const r = await call('/api/rider/session', { method: 'DELETE' });
+      // Only a confirmed sign-out leaves the page; otherwise the rider stays signed in and can try again.
+      if (r.status === 401 && r.body.state === 'signed_out') setView({ kind: 'start', notice: W.signedOut });
+      else await load();
     } finally { setBusy(false); }
-  }, []);
+  }, [load]);
 
   return (
     <main className="mx-auto min-h-screen max-w-md bg-gray-50 px-4 py-6 text-gray-900">
@@ -89,7 +104,7 @@ export function RiderWeb() {
         <SignIn view={view} setView={setView} onSignedIn={() => load()} />
       )}
       {view.kind === 'signed_in' && (
-        <Signed data={view.data} busy={busy} message={message} askCode={askCode} act={act} signOut={signOut} />
+        <Signed data={view.data} busy={busy} message={message} act={act} signOut={signOut} />
       )}
     </main>
   );
@@ -188,8 +203,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Signed({ data, busy, message, askCode, act, signOut }: {
-  data: RiderOverview; busy: boolean; message: string | null; askCode: boolean;
+function Signed({ data, busy, message, act, signOut }: {
+  data: RiderOverview; busy: boolean; message: string | null;
   act: (p: Record<string, unknown>) => Promise<void>; signOut: () => Promise<void>;
 }) {
   const anyOnDuty = data.shops.some(s => s.status === 'on');
@@ -202,7 +217,7 @@ function Signed({ data, busy, message, askCode, act, signOut }: {
       </header>
       {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><Rich text={message} /></p>}
 
-      {data.job && <JobCard job={data.job} busy={busy} askCode={askCode} act={act} />}
+      {data.job && <JobCard job={data.job} busy={busy} act={act} />}
 
       <Section title={W.sections.offers}>
         {!anyOnDuty && !data.offers.length && <p className="text-sm text-gray-600">{W.empty.offDuty}</p>}
@@ -264,9 +279,11 @@ function Signed({ data, busy, message, askCode, act, signOut }: {
   );
 }
 
-function JobCard({ job, busy, askCode, act }: { job: WebJob; busy: boolean; askCode: boolean; act: (p: Record<string, unknown>) => Promise<void> }) {
+function JobCard({ job, busy, act }: { job: WebJob; busy: boolean; act: (p: Record<string, unknown>) => Promise<void> }) {
   const [code, setCode] = useState('');
-  const showCodeBox = job.status === 'awaiting_code' || askCode;
+  // The code box follows the job itself: Delivered moves it to awaiting_code, and a code window that runs out
+  // moves it back to picked_up, which shows Delivered again.
+  const showCodeBox = job.status === 'awaiting_code';
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     await act({ type: 'code', code });
@@ -286,7 +303,7 @@ function JobCard({ job, busy, askCode, act }: { job: WebJob; busy: boolean; askC
         {job.status === 'accepted' && job.offerToken && (
           <button type="button" className={secondary} disabled={busy} onClick={() => void act({ type: 'job', offerToken: job.offerToken, choice: 'show_pickup_code' })}>{W.buttons.showCode}</button>
         )}
-        {job.status === 'picked_up' && !askCode && job.offerToken && (
+        {job.status === 'picked_up' && job.offerToken && (
           <button type="button" className={primary} disabled={busy} onClick={() => void act({ type: 'job', offerToken: job.offerToken, choice: 'delivered' })}>{W.buttons.delivered}</button>
         )}
         {showCodeBox && (

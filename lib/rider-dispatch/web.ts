@@ -106,18 +106,36 @@ export interface RiderOverview { last4: string; invites: WebInvite[]; shops: Web
 type Row = Record<string, unknown>;
 const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
-/** Shops that block this number, or that it opted out of, are hidden at once (F57). */
+const PAGE = 1000;
+
+/** Every row of a block list for these shops, page by page: a response is capped at 1,000 rows. */
+async function allRows(db: SupabaseClient, table: 'blocked_phones' | 'messaging_opt_outs', businessIds: string[]): Promise<Row[]> {
+  const rows: Row[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let query = db.from(table).select('id, business_id, phone').in('business_id', businessIds);
+    if (table === 'messaging_opt_outs') query = query.is('resubscribed_at', null);
+    const { data, error } = await query.order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error) throw new Error('block read failed');
+    rows.push(...((data || []) as Row[]));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/**
+ * Shops that block this number, or that it opted out of, are hidden at once (F57). The same rules as M599
+ * dispatch_rider_barred (digits of the stored number equal the rider's number), read in full.
+ */
 async function barredShops(db: SupabaseClient, phone: string, businessIds: string[]): Promise<Set<string>> {
   if (!businessIds.length) return new Set();
   const [blocked, optOuts, meta] = await Promise.all([
-    db.from('blocked_phones').select('business_id, phone').in('business_id', businessIds),
-    db.from('messaging_opt_outs').select('business_id, phone').in('business_id', businessIds).is('resubscribed_at', null),
+    allRows(db, 'blocked_phones', businessIds),
+    allRows(db, 'messaging_opt_outs', businessIds),
     db.from('businesses').select('id, metadata').in('id', businessIds),
   ]);
-  if (blocked.error || optOuts.error || meta.error) throw new Error('block read failed');
+  if (meta.error) throw new Error('block read failed');
   const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
   const out = new Set<string>();
-  for (const r of [...(blocked.data || []), ...(optOuts.data || [])] as Row[]) {
+  for (const r of [...blocked, ...optOuts]) {
     if (digits(r.phone) === phone) out.add(r.business_id as string);
   }
   for (const b of (meta.data || []) as Row[]) {

@@ -11,6 +11,7 @@
  *   S-W72       offer line with Accept / Can't take it; S-W74 taken
  *   S-W73/75    job card: pickup code, Delivered → code box (numeric, 4 digits), wrong code, locked
  *   S-W47/51    On duty needs WhatsApp first; Leave asks first
+ *   S-W49b      code time up → Delivered again; a failed sign-out stays signed in; the page re-reads itself
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -230,7 +231,11 @@ describe('signed in (S-W66 – S-W75)', () => {
   it('S-W73/S-W49/S-W50: Delivered → numeric code box; a wrong code; locked', async () => {
     signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
     let reply: Answer = { body: { ok: true, message: null, askCode: true } };
-    answers['POST /api/rider/action'] = () => reply;
+    // Delivered moves the job to awaiting_code on the server; the page shows what it reads back.
+    answers['POST /api/rider/action'] = () => {
+      signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+      return reply;
+    };
     render(<RiderWeb />);
     expect(screen.queryByText(/Your pickup code/)).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: W.buttons.delivered }));
@@ -251,6 +256,46 @@ describe('signed in (S-W66 – S-W75)', () => {
     fireEvent.change(box, { target: { value: '9999' } });
     fireEvent.click(confirm);
     expect(await screen.findByText(W.codeLocked('Mama Put'))).toBeTruthy();
+  });
+
+  it('S-W49b: when the code time runs out the job is back to picked up and Delivered shows again', async () => {
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+    answers['POST /api/rider/action'] = () => {
+      signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+      return { body: { ok: false, message: W.codeTimeUp } };
+    };
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.codeLabel), { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.confirmDelivery }));
+    expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
+    expect(screen.queryByLabelText(W.codeLabel)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(W.codeTimeUp.replace(/\*/g, ''));
+  });
+
+  it('a sign-out the server did not complete keeps the rider signed in', async () => {
+    signedIn();
+    answers['DELETE /api/rider/session'] = () => ({ status: 503, body: { error: 'unavailable' } });
+    render(<RiderWeb />);
+    fireEvent.click(await screen.findByRole('button', { name: W.signOut }));
+    await waitFor(() => expect(calls.filter(c => c.method === 'GET' && c.path === '/api/rider/session')).toHaveLength(2));
+    expect(screen.queryByText(W.signedOut)).toBeNull();
+    expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+  });
+
+  it('an open page re-reads itself, so a hand-over or a new offer shows without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    render(<RiderWeb />);
+    expect(await screen.findByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    // The shop hands over: the next read has the job picked up.
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
+    expect(screen.queryByText(/Your pickup code/)).toBeNull();
+    // Coming back to the tab reads again at once.
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', area: null, items: 1, ref: 'OR-5' }] });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(await screen.findByText(W.offerLine('Mama Put', null, 1, 'OR-5'))).toBeTruthy();
   });
 
   it('a job awaiting its code opens the code box at once', async () => {
