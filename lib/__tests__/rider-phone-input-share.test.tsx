@@ -17,7 +17,7 @@ vi.mock('@/lib/countries', () => {
 });
 
 import { RidersSection } from '@/components/dashboard/delivery/RidersSection';
-import { riderPhoneValid, normaliseRiderPhone } from '@/lib/rider-dispatch/server';
+import { riderPhoneValid, normaliseRiderPhone, canonicalRiderPhone } from '@/lib/rider-dispatch/server';
 import { RIDER_COPY as C } from '@/lib/rider-dispatch/copy';
 
 const LINK = 'https://waaiio.com/m/b1/rider/abcdefghij';
@@ -147,6 +147,15 @@ describe('Re-invite wording (S-W4e)', () => {
     render(<RidersSection businessId="b1" countryCode="NG" />);
     fireEvent.click(await screen.findByRole('button', { name: C.reinvite }));
     expect(await screen.findByText(/^Sending the invite again to Ade\. /)).toBeTruthy();
+  });
+});
+
+describe('saved number is canonical E.164 (canonicalRiderPhone)', () => {
+  it('drops a typed trunk 0 (UK), keeps a clean number, refuses an invalid one', () => {
+    expect(canonicalRiderPhone(normaliseRiderPhone('+44 07911 123456')!)).toBe('447911123456');
+    expect(canonicalRiderPhone(normaliseRiderPhone('+44 7911 123456')!)).toBe('447911123456');
+    expect(canonicalRiderPhone(normaliseRiderPhone('+234 803 123 4567')!)).toBe('2348031234567');
+    expect(canonicalRiderPhone(normaliseRiderPhone('+234 0803 123 456')!)).toBeNull();
   });
 });
 

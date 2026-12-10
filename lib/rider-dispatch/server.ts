@@ -46,6 +46,15 @@ export function riderPhoneValid(digits: string): boolean {
   return parsePhoneNumberFromString(`+${digits}`)?.isValid() === true;
 }
 
+/**
+ * The number as it is saved: E.164 digits from libphonenumber, so "+44 07911 123456" is saved as 447911123456
+ * (the trunk 0 dropped) and matches the number the rider writes from. Null when it is not a valid number.
+ */
+export function canonicalRiderPhone(digits: string): string | null {
+  const n = parsePhoneNumberFromString(`+${digits}`);
+  return n?.isValid() ? n.number.replace(/\D/g, '') : null;
+}
+
 /** A new single-use invite code: 10 base32 characters from 50 random bits. */
 export function newInviteCode(): string {
   const bytes = randomBytes(10);

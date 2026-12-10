@@ -311,6 +311,13 @@ describe('invite links (Owner 2026-12-10: short /m/{BOTCODE}/r/{code}, "Deliver 
       expect(res.headers.get('location')).toBeNull();
     }
     expect(b.id).not.toBe(a.id);
+    // Reviewer P3 (b): a UK number typed with its trunk 0 is saved as canonical E.164.
+    as(b.owner);
+    const uk = `44791${String(Date.now() % 1e7).padStart(7, '0')}`;
+    const added = await json(await ridersPost(send('POST', '/api/riders', { businessId: b.id, name: 'Uk', phone: `+44 0${uk.slice(2)}` })));
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const listed = await json(await ridersGet(get(`/api/riders?businessId=${b.id}`)));
+    expect(listed.body.riders).toEqual([expect.objectContaining({ name: 'Uk', phone: `+${uk}` })]);
   });
 });
 
