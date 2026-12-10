@@ -280,6 +280,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     refund: [
       'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/handlers/refund-request.ts',
       'lib/events/event-cancellation-notifications.ts', 'lib/refund-requests/reject-customer-notice.ts',
+      'lib/waaiio-delivery/refunds.ts', // M609: W-D30 Waaiio Delivery refund notice to the customer
     ],
     security: ['app/api/contracts/otp/send/route.ts'],
     staff_chat: ['app/api/chat/send/route.ts'],

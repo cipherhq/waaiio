@@ -502,6 +502,16 @@ export async function sendProactiveConfirmation(
         if (biz?.country_code) countryCode = biz.country_code as CountryCode;
         serviceName = `Order ${referenceCode}`;
         receiptItems = toOrderLineItems(order.order_items);
+        // WD-F23: a Waaiio Delivery payment's receipt has the delivery as its own line, "Delivery service by Waaiio".
+        if (payment.order_id) {
+          const { data: wdPay } = await supabase.from('payments')
+            .select('waaiio_delivery_amount').eq('id', payment.id).maybeSingle();
+          const wdAmount = wdPay?.waaiio_delivery_amount == null ? 0 : Number(wdPay.waaiio_delivery_amount);
+          if (wdAmount > 0) {
+            receiptItems = [...receiptItems,
+              { name: 'Delivery service by Waaiio', quantity: 1, unitPrice: wdAmount, lineTotal: wdAmount }];
+          }
+        }
         const orderTotal = Number(order.total_amount || 0);
         // #889: an order deposit shows what is still owed, from payment history (#381 rule).
         // Only for payments linked by payments.order_id: a legacy metadata-only link would be

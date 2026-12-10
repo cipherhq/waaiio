@@ -296,6 +296,7 @@ The automatic/configurable acceptance entries below describe the online policy o
 - Dependencies: rider dispatch step 1 (the dispatch core) and fair use, both to merge first.
 - It stays behind `waaiio_delivery_enabled` (default off).
 - PR-2 (M604, 2026-12-09): the bot ordering checkout offers it, asks for the drop-off only after it is chosen, quotes it and locks the address after payment; payment does not start until PR-3. The WhatsApp catalog order shares only the eligibility check and the order-level guards; its session step and held pay link are PR-3.
+- PR-3 (M609, 2026-12-09): one payment carries the goods and the delivery on Waaiio's own Paystack in NGN only (route B1); the database refuses any other route, a wrong delivery part or a second payment. Waaiio's fee is charged on the goods only; the provider fee is split exactly between goods (merchant) and delivery (Waaiio's ledger). The shop sees the delivery as collected for Waaiio, never as its sales. A delivery refund is its own kind (`waaiio_delivery_refunds`, Waaiio's money, B1 only, Paystack partial refund, admin step-up); every merchant refund is capped at the goods part, and both kinds share one payment-row lock so their total never exceeds the payment.
 - New custody rules NR1–NR7 (pilot): [`MERCHANT_PAYMENT_CUSTODY_POLICY.md`](../MERCHANT_PAYMENT_CUSTODY_POLICY.md).
 
 ### 5.4 Offline Bank Transfer Contract

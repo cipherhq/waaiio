@@ -93,7 +93,8 @@ describe('M601 S15b: refund guard', () => {
   it('is the first BEFORE trigger on refunds and an invoker with an empty search_path', async () => {
     expect((await q(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.refunds'::regclass AND NOT tgisinternal
       AND (tgtype & 2) = 2 ORDER BY tgname`)).map(r => r.tgname))
-      .toEqual(['guard_late_payment_refund_601', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581']);
+      // M609's Waaiio Delivery goods cap sorts (and fires) last.
+      .toEqual(['guard_late_payment_refund_601', 'guard_merchant_tax_refund_980', 'refund_accepted_at_581', 'refunds_waaiio_delivery_goods_cap']);
     expect(await q(`SELECT prosecdef, proconfig FROM pg_proc WHERE oid = 'private.late_payment_refund_guard_601()'::regprocedure`))
       .toEqual([{ prosecdef: false, proconfig: ['search_path=""'] }]);
   });

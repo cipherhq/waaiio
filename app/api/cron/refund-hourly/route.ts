@@ -7,6 +7,7 @@ import { dispatchApprovedRefund, finishUnfinishedRefund, settleCutOffApprovedRef
 import { rebuildStoppedPayouts } from '@/lib/payouts/rebuild';
 import { ensurePayoutsOn, RECHECK_AFTER_MS, recheckUncheckedRefunds, retryUnsentMarks, sendSwitchOnEmails } from '@/lib/payouts/refund-emails';
 import { sendStuckRefundRequestAlerts } from '@/lib/payments/refund-approval-notify';
+import { recheckDeliveryRefund } from '@/lib/waaiio-delivery/refunds';
 
 /**
  * GET /api/cron/refund-hourly (refund fix PR 7a; r7 F50, F52, F68, R2)
@@ -22,6 +23,8 @@ import { sendStuckRefundRequestAlerts } from '@/lib/payments/refund-approval-not
  *     the provider is asked (read only) and the refund finished if it now knows.
  *     Nothing is ever sent to the provider again by this step (F52).
  *  b. Confirmed by the provider but not recorded: recorded.
+ *  a'. Waaiio Delivery refunds (M609) left pending by Paystack, with its refund id: asked again, read only, and
+ *     finished if it now knows (least recently changed first). Never sent again.
  *  d. Outside refund events waiting for an in-app refund: for each payment with
  *     no in-app refund still active, matched again; an event that became
  *     reported stops its payouts (the database step) and they are rebuilt.
@@ -117,6 +120,18 @@ export async function GET(request: NextRequest) {
         if (out.success) totals.finished++; else totals.not_finished++;
       } catch (err) { failed('finish', err, { refund_id: r.id }); }
       await stamp(r.id, null);
+    }
+
+    // a'. Waaiio Delivery refunds Paystack left pending (M609): asked again, read only.
+    const wdPending = inTime() ? await service.from('waaiio_delivery_refunds').select('id').in('status', ['provider_pending', 'provider_ambiguous'])
+      .not('provider_refund_id', 'is', null).order('updated_at', { ascending: true }).limit(PER_STEP) : { data: [], error: null };
+    if (wdPending.error) failed('delivery_refund_read', wdPending.error, {});
+    for (const r of (wdPending.data ?? []) as { id: string }[]) {
+      if (!inTime()) break;
+      try {
+        const out = await recheckDeliveryRefund(service, r.id);
+        if (out.status === 'success' || out.status === 'failed') totals.finished++; else totals.not_finished++;
+      } catch (err) { failed('delivery_refund', err, { refund_id: r.id }); }
     }
 
     // d. Deferred outside refund events, per payment with no in-app refund still active

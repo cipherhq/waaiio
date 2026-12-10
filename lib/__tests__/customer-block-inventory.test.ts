@@ -109,6 +109,7 @@ const NOT_CUSTOMERS = [
   'lib/payouts/refund-emails.ts', // refund fix PR 6a: W10, W13, N32, N36 to the shop owner (the weekly job's switch-on goes through it)
   'lib/messaging/reply-warnings.ts', // M602: fair-use 80% / 100% / credit-empty warnings to the shop owner
   'lib/messaging/reply-price-notice.ts', // M602 O3: extra WhatsApp reply price change, to the shop owner
+  'lib/waaiio-delivery/refunds.ts', // M609: copy of each Waaiio Delivery refund to Waaiio's own inbox (hello@), never a customer
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];

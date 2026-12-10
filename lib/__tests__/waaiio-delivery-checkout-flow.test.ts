@@ -9,6 +9,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FlowContext, PromptMessage } from '@/lib/bot/flows/types';
 
 const maps = vi.hoisted(() => ({ provider: null as any }));
+const pay = vi.hoisted(() => ({ init: null as any }));
+// The shop's live capability check reads the business row; here the shop is an active ordering shop.
+vi.mock('@/lib/bot/flows/shared/capability-guard', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/bot/flows/shared/capability-guard')>()),
+  requireCurrentCapability: async () => ({ allowed: true }),
+}));
+vi.mock('@/lib/bot/flows/shared/payment', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/bot/flows/shared/payment')>()),
+  initializePayment: (...a: unknown[]) => pay.init(...a),
+}));
 vi.mock('@/lib/maps/provider', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/maps/provider')>()),
   getCheckoutMapsProvider: () => maps.provider,
@@ -31,6 +41,7 @@ const QUOTE = { quote_id: 'q-1', fee_minor: 230000, road_tenths_km: 42, area: 'S
 
 type Rpc = Record<string, (args: any) => unknown>;
 let rpc: Rpc;
+let afterOrder = false;
 let ctx: FlowContext;
 
 function query(rows: unknown[]) {
@@ -43,6 +54,7 @@ function query(rows: unknown[]) {
 }
 
 function setup(o: { zones?: unknown[] } = {}) {
+  afterOrder = false;
   rpc = {
     svc_wdq_checkout_check: () => ELIGIBLE,
     svc_wd_geocode_cache_get: () => null,
@@ -82,6 +94,8 @@ function setup(o: { zones?: unknown[] } = {}) {
   });
   (ctx.supabase as any).rpc = vi.fn(async (name: string, args: unknown) => {
     const fn = rpc[name];
+    // After the order exists, the shop's own side effects (customer profile, stock, ...) answer empty.
+    if (!fn && afterOrder) return { data: null, error: null };
     if (!fn) throw new Error(`unexpected rpc ${name}`);
     return { data: fn(args), error: null };
   });
@@ -329,7 +343,7 @@ describe('W-D2 – W-D5: the drop-off and the quote', () => {
   });
 });
 
-describe('W-D8 / W-D9: the summary, and payment held until PR-3 (AT-9)', () => {
+describe('W-D8 / W-D9: the summary, and one payment for goods + delivery (AT-9, PR-3)', () => {
   async function chosen() {
     await toQuote();
     await answer('wd_continue');
@@ -403,13 +417,33 @@ describe('W-D8 / W-D9: the summary, and payment held until PR-3 (AT-9)', () => {
     expect(d()).not.toHaveProperty('delivery_type');
   });
 
-  it('AT-9: payment is not started while Waaiio Delivery payment support is off', async () => {
+  async function toPayment(attach: () => unknown) {
     await chosen();
     await enter('review_order_summary');
-    expect(await answer('confirm_order')).toEqual({ error: 'Something went wrong. Please try again.' });
-    ctx.session.current_step = 'process_order';
-    expect(await getStep(orderingFlow, 'process_order').validate('pay_now', ctx)).toEqual({ valid: false,
-      errorMessage: 'Something went wrong. Please try again.' });
+    expect(await answer('confirm_order')).toEqual({ next: 'process_order' });
+    rpc.create_order_atomic = (a: any) => a.p_expected_total === 5000 && a.p_shipping_cost === 0
+      ? { created: true, order_id: 'order-1', reference_code: 'ORD1' } : { error: 'unexpected' };
+    rpc.svc_wdq_attach_quote = attach;
+    afterOrder = true;
+    pay.init = vi.fn(async () => ({ success: true, paymentUrl: 'https://checkout.paystack.com/x', reference: 'r1' }));
+    return (await enter('process_order')).prompt;
+  }
+
+  it('AT-9 (PR-3): the quote is tied to the order and one payment of goods + delivery starts (₦5,000 + ₦2,300)', async () => {
+    const prompt = await toPayment(() => ({ order_id: 'order-1', quote_id: 'q-1', fee_minor: 230000 }));
+    expect(calls('svc_wdq_attach_quote')).toEqual([{ p_quote_id: 'q-1', p_order_id: 'order-1', p_business_id: ctx.business!.id }]);
+    expect(pay.init).toHaveBeenCalledTimes(1);
+    expect(pay.init.mock.calls[0][1]).toMatchObject({ amount: 7300, orderId: 'order-1' });
+    expect(d()._order_total).toBe(7300);
+    // No bank transfer, cash or pay on delivery is offered with Waaiio Delivery (WD-F20).
+    expect(JSON.stringify(prompt)).not.toMatch(/bank transfer|transfer to|pay on delivery|cash/i);
+    expect(JSON.stringify(prompt)).toContain('Waaiio Delivery (4.2 km)');
+  });
+
+  it('AT-9 (PR-3): if the quote cannot be tied to the order, no payment starts', async () => {
+    const prompt = await toPayment(() => null);
+    expect(prompt).toEqual([{ type: 'text', text: WD_COPY.error }]);
+    expect(pay.init).not.toHaveBeenCalled();
     expect(vi.mocked(ctx.supabase.from).mock.calls.map(c => c[0])).not.toContain('payments');
   });
 

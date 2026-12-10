@@ -167,7 +167,7 @@ describe('M594 totals (SF-1, SF-2)', () => {
       provider_fees: 280000,
       // success or refunded: 100,000 + 50,000 + 20,000 + 10,000 + 7,000 + 1,000,000; six payments
       gross: 118700000, payments: 6, refunded_on_payments: 1500000,
-      refunds: 500000,
+      refunds: 500000, delivery_refunds: 0,
     } satisfies FinanceTotals);
   });
 

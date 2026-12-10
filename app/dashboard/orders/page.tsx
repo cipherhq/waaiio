@@ -48,6 +48,8 @@ interface Order {
   custom_order_data: Record<string, unknown> | null;
   user: { first_name: string | null; last_name: string | null; phone: string | null } | null;
   items: OrderItem[];
+  /** Waaiio Delivery (W-D46): Waaiio's fee in kobo, once paid. Not part of the shop's sales. */
+  waaiioDeliveryFeeMinor?: number | null;
 }
 
 const ORDER_STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'ready', 'delivered', 'cancelled'] as const;
@@ -123,7 +125,7 @@ export default function OrdersPage() {
 
   // Refund state
   const [refundModalOpen, setRefundModalOpen] = useState(false);
-  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; currency: string } | null>(null);
+  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; waaiio_delivery_amount: number; currency: string } | null>(null);
   const [refundDisabledReason, setRefundDisabledReason] = useState<string | null>(null);
   const [loadingRefund, setLoadingRefund] = useState(false);
 
@@ -133,7 +135,7 @@ export default function OrdersPage() {
     const supabase = createClient();
     const { data: payment } = await supabase
       .from('payments')
-      .select('id, amount, refund_amount, currency, status')
+      .select('id, amount, refund_amount, waaiio_delivery_amount, currency, status')
       .eq('business_id', business.id)
       .eq('order_id', orderId)
       .in('status', ['success', 'refunded'])
@@ -149,7 +151,8 @@ export default function OrdersPage() {
       return;
     }
     // status='success' — check remaining refundable amount
-    const refundable = Number(payment.amount) - Number(payment.refund_amount || 0);
+    // The Waaiio Delivery part is never the shop's to refund (M609): only the goods are.
+    const refundable = Number(payment.amount) - Number(payment.waaiio_delivery_amount || 0) - Number(payment.refund_amount || 0);
     if (refundable <= 0) {
       setRefundDisabledReason('Fully refunded');
       return;
@@ -158,6 +161,7 @@ export default function OrdersPage() {
       id: payment.id,
       amount: Number(payment.amount),
       refund_amount: Number(payment.refund_amount || 0),
+      waaiio_delivery_amount: Number(payment.waaiio_delivery_amount || 0),
       currency: payment.currency || 'NGN',
     });
     setRefundModalOpen(true);
@@ -205,10 +209,24 @@ export default function OrdersPage() {
       }
     }
 
+    // Waaiio Delivery records of these orders (the shop reads its own, fee and status only).
+    const wdFeeByOrder = new Map<string, number>();
+    if (orderIds.length > 0) {
+      const { data: wdRows } = await supabase
+        .from('waaiio_delivery_orders')
+        .select('order_id, fee_minor, status')
+        .in('order_id', orderIds)
+        .eq('status', 'paid');
+      for (const r of (wdRows || []) as Array<{ order_id: string; fee_minor: number }>) {
+        wdFeeByOrder.set(r.order_id, Number(r.fee_minor));
+      }
+    }
+
     const ordersWithItems: Order[] = (data || []).map((order: Record<string, unknown>) => ({
       ...order,
       user: Array.isArray(order.user) ? (order.user as unknown[])[0] : order.user,
       items: itemsByOrder.get(order.id as string) || [],
+      waaiioDeliveryFeeMinor: wdFeeByOrder.get(order.id as string) ?? null,
     } as Order));
 
     setOrders(ordersWithItems);
@@ -272,6 +290,7 @@ export default function OrdersPage() {
             paymentId={refundPayment.id}
             paymentAmount={refundPayment.amount}
             existingRefundAmount={refundPayment.refund_amount}
+            waaiioDeliveryAmount={refundPayment.waaiio_delivery_amount}
             currency={refundPayment.currency}
             businessId={business.id}
             isDirectSplit={business.payout_mode === 'direct_split'}
@@ -376,6 +395,11 @@ export default function OrdersPage() {
                     {formatCurrency(selectedOrder.total_amount, country)}
                   </span>
                 </div>
+                {!!selectedOrder.waaiioDeliveryFeeMinor && (
+                  <p className="text-sm text-gray-500" data-testid="waaiio-delivery-line">
+                    Waaiio Delivery {formatCurrency(selectedOrder.waaiioDeliveryFeeMinor / 100, country)} — paid to Waaiio, not part of your sales.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -680,6 +704,7 @@ export default function OrdersPage() {
           paymentId={refundPayment.id}
           paymentAmount={refundPayment.amount}
           existingRefundAmount={refundPayment.refund_amount}
+          waaiioDeliveryAmount={refundPayment.waaiio_delivery_amount}
           currency={refundPayment.currency}
           businessId={business.id}
           isDirectSplit={business.payout_mode === 'direct_split'}

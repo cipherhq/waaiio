@@ -578,6 +578,13 @@ class StripeSavedPaymentAdapterImpl implements SavedPaymentAdapter {
       }
     }
 
+    // Waaiio Delivery is paid on Waaiio's own Paystack only (M609, AT-11c): never on a Stripe card.
+    if (opts.orderId) {
+      const { loadDeliveryPin } = await import('@/lib/waaiio-delivery/payment');
+      const wd = await loadDeliveryPin(supabase, opts.orderId);
+      if (!wd.ok || wd.pin) return { status: 'declined', message: 'Saved card is not available for this order', shouldDeactivate: false };
+    }
+
     // Create canonical payment row BEFORE provider dispatch
     const paymentPayload = {
       business_id: opts.businessId,

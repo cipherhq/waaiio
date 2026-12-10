@@ -12,6 +12,8 @@ interface RefundModalProps {
   paymentId: string;
   paymentAmount: number;
   existingRefundAmount: number;
+  /** M609: the Waaiio Delivery part of the payment (Waaiio refunds it, never the shop); 0 or absent for any other payment. */
+  waaiioDeliveryAmount?: number;
   currency: string;
   businessId: string;
   isDirectSplit: boolean;
@@ -25,6 +27,7 @@ export function RefundModal({
   paymentId,
   paymentAmount,
   existingRefundAmount,
+  waaiioDeliveryAmount = 0,
   currency,
   businessId,
   isDirectSplit,
@@ -32,8 +35,8 @@ export function RefundModal({
   onSuccess,
 }: RefundModalProps) {
   // F54: the remaining amount in whole minor units (never a float difference), so the
-  // default and "Full Refund" send exactly what is left.
-  const maxRefund = (Math.round(paymentAmount * 100) - Math.round(existingRefundAmount * 100)) / 100;
+  // default and "Full Refund" send exactly what is left. A full refund is of the goods only (M609).
+  const maxRefund = (Math.round(paymentAmount * 100) - Math.round(waaiioDeliveryAmount * 100) - Math.round(existingRefundAmount * 100)) / 100;
   const [amount, setAmount] = useState(String(maxRefund));
   const [reason, setReason] = useState('');
   const [loading, setLoading] = useState(false);

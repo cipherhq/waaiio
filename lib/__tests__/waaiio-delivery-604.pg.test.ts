@@ -129,9 +129,14 @@ async function order(businessId: string, o: { total?: number; status?: string; c
   [id, `M4${id.slice(0, 8)}`, businessId, o.status ?? 'pending', o.total ?? 5000, ...Object.values(cols)]);
   return id;
 }
+/**
+ * A bare payment row. Since M609 a payment of an order with a delivery record must carry its delivery part and binds
+ * the quote on insert (its own suite, waaiio-delivery-609, proves that); these tests call M604's functions directly,
+ * so the fixture is written with triggers off.
+ */
 async function payment(businessId: string, orderId: string, amount = 5000) {
   const id = randomUUID();
-  await q(`INSERT INTO public.payments (id, business_id, order_id, amount, gateway_reference) VALUES ($1, $2, $3, $4, $5)`,
+  await replica(`INSERT INTO public.payments (id, business_id, order_id, amount, gateway_reference) VALUES ($1, $2, $3, $4, $5)`,
     [id, businessId, orderId, amount, `m604-${id}`]);
   return id;
 }
@@ -646,6 +651,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
       await c.query('BEGIN');
       const [live] = (await c.query(shape)).rows;
       expect(live).toMatchObject({ fns: 26, tables: 2, triggers: 3 });
+      // M609 (Waaiio Delivery money) is built on M604's delivery records: it is rolled back first.
+      await c.query(strip('docs/ops/609-waaiio-delivery-money-rollback.sql'));
       await c.query(strip('docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql'));
       expect((await c.query(shape)).rows[0]).toEqual({ fns: 0, tables: 0, triggers: 0, m603_fns: live.m603_fns });
       await c.query(strip('supabase/migrations/604_waaiio_delivery_checkout_quotes.sql'));
