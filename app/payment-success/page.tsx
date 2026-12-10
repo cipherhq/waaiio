@@ -2,6 +2,7 @@ import { ReturnToWhatsApp } from '@/components/ReturnToWhatsApp';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 import { logger } from '@/lib/logger';
+import { leftNumberWindow } from '@/lib/channels/own-number-receipt';
 import { isWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
 import { reconcileAndConfirm, getConfirmationMessage } from '@/lib/payments/payment-success-helpers';
@@ -74,9 +75,15 @@ export default async function PaymentSuccessPage({
             .eq('id', inboundChannelId)
             .maybeSingle();
 
+          // A shop that left its own number keeps it for receipts for 30 days (M593). The button then opens the
+          // same chat the receipt arrived in (Owner 2026-12-10, S9 §28). The database decides; after the window,
+          // or for another shop's number, it is not 'open' and the page fails closed as before.
+          const inLeftNumberPass = !!originChannel && !originChannel.is_active
+            && originChannel.business_id === payment.business_id
+            && await leftNumberWindow(supabase, originChannel.id, payment.business_id) === 'open';
           if (
-            originChannel?.is_active &&
-            originChannel.phone_number &&
+            (originChannel?.is_active || inLeftNumberPass) &&
+            originChannel?.phone_number &&
             // Cross-tenant guard: channel must belong to this business or be shared
             (originChannel.business_id === payment.business_id || originChannel.channel_type === 'shared')
           ) {
