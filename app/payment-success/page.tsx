@@ -12,6 +12,19 @@ const UNAVAILABLE_HEADING = 'This payment link is no longer available';
 // Owner-approved wording (2026-11-29). A link also stops opening once it has been paid.
 const UNAVAILABLE_TEXT = "If you've already paid, please don't pay again. Check your WhatsApp chat, or ask there for help or a new link.";
 
+/**
+ * The number a shop left, while its 30-day receipt window is open (M610 svc_own_number_pass_digits, service_role
+ * only). Null when there is none or it cannot be read: the caller fails closed.
+ */
+async function leftNumberDigits(db: ReturnType<typeof createServiceClient>, channelId: string, businessId: string): Promise<string | null> {
+  const { data, error } = await db.rpc('svc_own_number_pass_digits', { p_channel_id: channelId, p_business_id: businessId });
+  if (error) {
+    logger.warn('[PAYMENT-SUCCESS] left own number could not be read', { channelId, businessId });
+    return null;
+  }
+  return typeof data === 'string' && data.trim() !== '' ? data : null;
+}
+
 /** A pay link that did not open. Anything with a reference is a payment return, never this. */
 function isUnavailableLink(params: ReturnParams): boolean {
   return !params.ref && params.error === 'link-expired';
@@ -74,13 +87,21 @@ export default async function PaymentSuccessPage({
             .eq('id', inboundChannelId)
             .maybeSingle();
 
+          // A shop that left its own number keeps it for receipts for 30 days (M593). Leaving clears the row's
+          // phone_number (M596), so the database gives the digits back only while that window is open (M610). The
+          // button then opens the same chat the receipt arrived in (Owner 2026-12-10, S9 §28). After the window, for
+          // another shop's number, or when it cannot be read, there are no digits and the page fails closed as before.
+          const leftDigits = originChannel && !originChannel.is_active && originChannel.business_id === payment.business_id
+            ? await leftNumberDigits(supabase, originChannel.id, payment.business_id)
+            : null;
+          const originPhone = originChannel?.is_active ? originChannel.phone_number : leftDigits;
           if (
-            originChannel?.is_active &&
-            originChannel.phone_number &&
+            originChannel &&
+            originPhone &&
             // Cross-tenant guard: channel must belong to this business or be shared
             (originChannel.business_id === payment.business_id || originChannel.channel_type === 'shared')
           ) {
-            businessPhone = originChannel.phone_number;
+            businessPhone = originPhone;
           } else {
             // Exact-origin channel missing, inactive, or cross-tenant mismatch.
             // Fail closed: show manual return message instead of wrong number.
