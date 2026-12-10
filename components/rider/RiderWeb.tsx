@@ -109,8 +109,8 @@ export function RiderWeb() {
       if (r.status === 401) { setView({ kind: 'start', notice: W.sessionEnded }); return; }
       if (typeof r.body.message === 'string') {
         setMessage({ text: r.body.message, link: typeof r.body.link === 'string' ? r.body.link : null });
-      } else if (r.status === 0 || r.status === 429 || r.status >= 500) {
-        setMessage({ text: W.tapFailed }); // a refused tap is never silent (review P2-A)
+      } else if (r.status === 0 || r.status >= 400) {
+        setMessage({ text: W.tapFailed }); // any refused tap with no message is never silent (P2-A; A P3-2: 403/404 too)
       }
       await load();
     } finally {

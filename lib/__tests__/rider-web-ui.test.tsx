@@ -348,8 +348,8 @@ describe('rider web hardening', () => {
     signedIn();
     render(<RiderWeb />);
     const onDuty = await screen.findByRole('button', { name: W.buttons.onDuty });
-    for (const status of [429, 503]) {
-      answers['POST /api/rider/action'] = () => ({ status, body: { state: 'slow_down' } });
+    for (const status of [429, 503, 403, 404, 400]) {
+      answers['POST /api/rider/action'] = () => ({ status, body: status === 429 ? { state: 'slow_down' } : { error: 'x' } });
       fireEvent.click(onDuty);
       expect((await screen.findByRole('alert')).textContent).toBe(W.tapFailed);
       signedIn();

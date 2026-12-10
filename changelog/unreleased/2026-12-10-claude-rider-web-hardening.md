@@ -18,6 +18,8 @@
   - `private.rider_barred_shops` and its `svc_` wrapper, service_role only;
   - `rider_web_login_start` releases an expired code before an insert;
   - `rider_web_login_prompt_sent` stores the newest prompt for a pending sign-in.
+- PG17 catalog delta: `supabase/catalog-deltas/611_rider_web_hardening.json` (5 changes).
+- A refused tap with no server message (any 4xx/5xx, or offline) shows W2.
 - F71 "Message shop" is deferred by the Owner (2026-12-10) and not built.
 
 **What it affects.** Only `/rider` and `/api/rider/*`, and RIDER LOGIN on Waaiio's shared numbers, all of which are behind `rider_dispatch_enabled` (off). The new index on `messaging_opt_outs` serves every reader of a shop's opt-outs.
