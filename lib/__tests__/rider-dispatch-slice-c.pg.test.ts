@@ -478,6 +478,9 @@ describe('shop alerts (F80/S16 fallback, Q21)', () => {
     expect(m.sent).toEqual([]);
     const left = await q(`SELECT 1 FROM public.delivery_outbox WHERE business_id = $1 AND kind LIKE 'shop\\_%' AND done_at IS NULL`, [s.id]);
     expect(left).toEqual([]);
+    // The reason is kept on the done row (app-side, no migration).
+    const notes = await q(`SELECT DISTINCT last_error FROM public.delivery_outbox WHERE business_id = $1 AND kind LIKE 'shop\\_%'`, [s.id]);
+    expect(notes).toEqual([{ last_error: 'dashboard_only' }]);
   });
 });
 
@@ -640,8 +643,63 @@ describe('the outbox sends each row once (S8)', () => {
     expect(offer).toEqual({ meta_message_id: null, status: 'offered' });
     const [row] = await q(`SELECT done_at IS NOT NULL AS done, last_error FROM public.delivery_outbox x JOIN public.delivery_jobs j ON j.id = x.job_id
       WHERE j.order_id = $1 AND x.kind = 'rider_offer'`, [o.orderId]);
-    expect(row).toEqual({ done: true, last_error: null });
+    expect(row).toEqual({ done: true, last_error: 'ref_not_stored' });
     await drain();
     expect(offers()).toHaveLength(1);
+  });
+
+  it('a run whose own time budget is spent starts no more rows: the rest go back unspent (P2-1)', async () => {
+    const s = await shop();
+    const rs = await rows(s, 3);
+    m.sent = [];
+    let first = '';
+    const realNow = Date.now.bind(Date);
+    // The lease (60 s) has plenty left; only the caller's 5 s budget runs out during the first send.
+    m.onSend = async () => {
+      m.onSend = null;
+      first = m.sent[m.sent.length - 1].msg.to;
+      vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 6_000);
+    };
+    const a = await drainDispatchOutbox(db as never, { limit: 3, budgetMs: 5_000, leaseSeconds: 60 });
+    vi.restoreAllMocks();
+    expect(a).toEqual({ claimed: 3, done: 1, retried: 0, released: 2 });
+    const mid = await state(rs);
+    for (const x of rs) {
+      if (x.to === first) expect(mid.get(x.id)).toMatchObject({ done: true, attempts: 1 });
+      else expect(mid.get(x.id)).toMatchObject({ done: false, attempts: 0, claimed_until: null });
+    }
+    await drain();
+    expect(rs.map(x => pausedTo(x.to))).toEqual([1, 1, 1]);
+  });
+
+  it('the fifth failed send closes the row even when the offer cannot be marked failed (the offer then times out)', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    expect(await inbound(r.digits, 'On duty')).toBe(true);
+    const o = await order(s);
+    await db.rpc('svc_dispatch_reconcile', { p_order_id: o.orderId });
+    // Only this offer is pending, on its last allowed attempt.
+    await q(`UPDATE public.delivery_outbox SET done_at = now() WHERE done_at IS NULL AND NOT (kind = 'rider_offer'
+      AND job_id = (SELECT id FROM public.delivery_jobs WHERE order_id = $1))`, [o.orderId]);
+    await q(`UPDATE public.delivery_outbox SET attempts = 4 WHERE kind = 'rider_offer' AND job_id = (SELECT id FROM public.delivery_jobs WHERE order_id = $1)`, [o.orderId]);
+    m.sent = [];
+    m.onSend = async () => { throw new Error('meta down'); };
+    let recordCalls = 0;
+    const failing = { ...db, rpc: async (name: string, args: Row) => {
+      if (name === 'svc_dispatch_record_send') { recordCalls += 1; return { data: null, error: { message: 'record failed' } }; }
+      return db.rpc(name, args);
+    } };
+    expect(await drainDispatchOutbox(failing as never, { limit: 10, budgetMs: 30_000 })).toEqual({ claimed: 1, done: 0, retried: 1, released: 0 });
+    m.onSend = null;
+    expect(recordCalls, 'storing the failed offer was tried twice').toBe(2);
+    const [row] = await q(`SELECT attempts, done_at IS NOT NULL AS done, last_error FROM public.delivery_outbox
+      WHERE kind = 'rider_offer' AND job_id = (SELECT id FROM public.delivery_jobs WHERE order_id = $1)`, [o.orderId]);
+    expect(row).toEqual({ attempts: 5, done: true, last_error: 'send_failed' });
+    const [offer] = await q(`SELECT o.status FROM public.delivery_offers o JOIN public.delivery_jobs j ON j.id = o.job_id WHERE j.order_id = $1`, [o.orderId]);
+    expect(offer.status, 'not marked failed: it waits for its timeout').toBe('offered');
+    // Never sent again.
+    m.sent = [];
+    await drain();
+    expect(sentTo(r.digits).filter(x => String(x.msg.body ?? '').startsWith('🛵 *New delivery job'))).toEqual([]);
   });
 });

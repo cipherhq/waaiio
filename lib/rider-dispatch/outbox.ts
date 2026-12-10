@@ -26,7 +26,8 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { maskPhone, riderDispatchOn } from '@/lib/rider-dispatch/server';
 import { RIDER_WA, DISPATCH_TEMPLATES } from '@/lib/rider-dispatch/whatsapp-copy';
-import { jobButton, inviteButton, SHIFT_IDS } from '@/lib/rider-dispatch/ids';
+import { jobButton, inviteButton, SHIFT_IDS, WEB_IDS } from '@/lib/rider-dispatch/ids';
+import { phoneCountryFromDialingCode } from '@/lib/marketplace/location-resolver';
 import { loadJobView, loadItems, loadCustomerName, loadShop, type ShopView } from '@/lib/rider-dispatch/job-view';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { sendCustomerRow, sendCheckIn } from '@/lib/rider-dispatch/customer-updates';
@@ -93,7 +94,11 @@ export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions
   const result: DrainResult = { claimed: 0, done: 0, retried: 0, released: 0 };
   try {
     if (!(await riderDispatchOn(db))) return result;
-  } catch { return result; }
+  } catch (err) {
+    // Fail closed, but visibly: a stuck outbox must show up in the logs.
+    logger.withContext({ op: 'rider_dispatch.outbox_switch_read', ...safeLogErrorContext(err) }).warn('[RIDER-DISPATCH] Switch read failed; outbox not drained');
+    return result;
+  }
   const resolver = opts.resolver ?? new ChannelResolver(db);
   const leaseMs = leaseMsOf(opts.leaseSeconds);
   const safety = Math.min(LEASE_SAFETY_MS, leaseMs / 2);
@@ -109,13 +114,15 @@ export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions
     const rows = (data || []) as OutboxRow[];
     if (rows.length === 0) break;
     result.claimed += rows.length;
-    const startBy = claimedAt + leaseMs - safety;
+    // Start a row only while both the claim and the caller's own time allow it (the caller's budget is what
+    // keeps the run inside its function's time limit: a run stopped mid-send would send the row again).
+    const startBy = Math.min(claimedAt + leaseMs - safety, started + budget);
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
       if (Date.now() > startBy) {
-        // Too little lease left to send safely: give the rest back for the next runner.
+        // Too little lease or run time left to send safely: give the rest back for the next runner.
         for (const rest of rows.slice(i)) if (await releaseRow(db, rest)) result.released += 1;
-        logger.withContext({ op: 'rider_dispatch.outbox_release', count: rows.length - i }).warn('[RIDER-DISPATCH] Outbox rows given back before their lease ran out');
+        logger.withContext({ op: 'rider_dispatch.outbox_release', count: rows.length - i }).warn('[RIDER-DISPATCH] Outbox rows given back before their lease or run time ran out');
         return result;
       }
       let outcome: RowOutcome;
@@ -137,11 +144,16 @@ const nowIso = () => new Date().toISOString();
 /**
  * Completes a row only while the claim is still this runner's: same attempts as claimed, not done. The
  * same outcome as M599 dispatch_outbox_complete (done, or retry with the error and the lease cleared; the
- * fifth failed attempt closes the row), as one conditional UPDATE. Exported for tests.
+ * fifth failed attempt closes the row), as one conditional UPDATE. A done row keeps its reason note (for
+ * example dashboard_only) in last_error. Exported for tests.
+ *
+ * (id, attempts) is a fence, not a unique claim token: releaseRow gives the attempt back, so a stale runner
+ * can match again once the row is unclaimed (then it really did process the row). Nothing may rely on it as
+ * a unique token; a real claim token needs a migration.
  */
 export async function completeRow(db: SupabaseClient, row: OutboxRow, outcome: RowOutcome): Promise<boolean> {
   const set = outcome.done
-    ? { done_at: nowIso(), last_error: null }
+    ? { done_at: nowIso(), last_error: outcome.note ? outcome.note.slice(0, 300) : null }
     : { done_at: row.attempts >= 5 ? nowIso() : null, claimed_until: null, last_error: outcome.error.slice(0, 300) };
   const { data, error } = await db.from('delivery_outbox').update(set)
     .eq('id', row.id).eq('attempts', row.attempts).is('done_at', null).select('id');
@@ -200,6 +212,7 @@ export async function processRow(db: SupabaseClient, resolver: ChannelResolver, 
   if (row.kind.startsWith('shop_')) return { done: true, note: 'dashboard_only' };
   if (row.kind === 'rider_invite') return sendInvite(db, resolver, row);
   if (row.kind === 'window_checkin') return sendCheckIn(db, resolver, row);
+  if (row.kind === 'rider_web_signed_in') return sendWebSignedIn(resolver, row);
 
   const { data: ctxData, error: ctxErr } = await db.rpc('svc_dispatch_render_context', { p_outbox_id: row.id });
   if (ctxErr) return retry('render_failed');
@@ -207,8 +220,31 @@ export async function processRow(db: SupabaseClient, resolver: ChannelResolver, 
   if (!ctx) return DONE;
   if (row.kind.startsWith('customer_')) return sendCustomerRow(db, resolver, ctx);
   if (RIDER_JOB_KINDS.has(row.kind) || RIDER_LINK_KINDS.has(row.kind)) return sendRiderRow(db, resolver, row, ctx);
-  // A kind this slice does not send (e.g. the rider web's sign-in notice, slice D): leave it for its owner.
+  // A kind nothing here sends: left pending (logged through last_error) rather than marked sent.
   return retry(`unhandled:${row.kind}`);
+}
+
+/**
+ * F53/S-W53: every new rider web session tells the number on WhatsApp, with Sign out all devices. Sent as
+ * Waaiio from the shared number of the rider's country (the number the RIDER LOGIN prompt came from), never
+ * as a shop and never counted to one.
+ */
+async function sendWebSignedIn(resolver: ChannelResolver, row: OutboxRow): Promise<RowOutcome> {
+  const phone = row.recipient_phone;
+  if (!phone) return DONE;
+  const country = phoneCountryFromDialingCode(phone);
+  const resolved = country ? await resolver.getSharedChannelForCountry(country) : null;
+  if (!resolved?.sender?.sendPlatformButtons) return row.attempts >= 5 ? { done: true, note: 'no_shared_number' } : retry('no_shared_number');
+  try {
+    resolved.sender.enterPlatformDiscovery?.();
+    const sent = await resolved.sender.sendPlatformButtons({ to: phone, body: RIDER_WA.webSignedIn,
+      buttons: [{ id: WEB_IDS.signOutAll, title: RIDER_WA.buttons.signOutAll }] });
+    return sent?.success === false ? retry('send_failed') : DONE;
+  } catch (err) {
+    logger.withContext({ op: 'rider_dispatch.web_signed_in', rider: maskPhone(phone), ...safeLogErrorContext(err) })
+      .error('[RIDER-DISPATCH] Sign-in notice failed');
+    return retry('send_failed');
+  }
 }
 
 /** S12: the shop's number right now, and whether the rider's open shift for that shop is on it. */

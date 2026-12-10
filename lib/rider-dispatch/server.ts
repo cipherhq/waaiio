@@ -8,6 +8,8 @@
 import { createHmac, randomBytes } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { canonicalPublicOrigin } from '@/lib/url';
+import { logger } from '@/lib/logger';
+import { safeLogErrorContext } from '@/lib/errors';
 
 export const RIDER_DISPATCH_SETTING_KEY = 'rider_dispatch_enabled';
 
@@ -43,6 +45,8 @@ export function newInviteCode(): string {
 
 export const hashInviteCode = (code: string) => keyed('invite', code.trim().toLowerCase());
 export const hashRiderPhone = (digits: string) => keyed('phone', digits);
+/** S23: the rider web sign-in code, browser token, network address and session token are stored only as keyed hashes. */
+export const hashRiderWeb = (label: 'login_code' | 'browser' | 'ip' | 'session', value: string) => keyed(`web_${label}`, value);
 
 /** S-W44: the free invite link. It opens the shop's WhatsApp number pre-filled "RIDER JOIN <code>". */
 export function riderInviteLink(businessId: string, code: string): string {
@@ -53,7 +57,12 @@ export function riderInviteLink(businessId: string, code: string): string {
 export async function riderDispatchOn(service: SupabaseClient): Promise<boolean> {
   const { data, error } = await service.from('platform_settings').select('value')
     .eq('key', RIDER_DISPATCH_SETTING_KEY).maybeSingle();
-  if (error || !data) return false;
+  if (error) {
+    // Fail closed, but visibly (a failed read stops every rider path, the outbox included).
+    logger.withContext({ op: 'rider_dispatch.switch_read', ...safeLogErrorContext(error) }).warn('[RIDER-DISPATCH] Switch read failed; treated as off');
+    return false;
+  }
+  if (!data) return false;
   const v = (data as { value: unknown }).value;
   return v === true || (typeof v === 'object' && v !== null && String((v as Record<string, unknown>).enabled) === 'true');
 }

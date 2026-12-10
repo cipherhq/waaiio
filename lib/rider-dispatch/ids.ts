@@ -32,6 +32,8 @@ export const leaveYes = (businessId: string) => `rdr:lvy:${businessId}`;
 export const stopShop = (businessId: string | 'all') => `rdr:st:${businessId}`;
 export const ownerPickShop = (businessId: string) => `rdr:own:${businessId}`;
 export const OWNER_IDS = { addAnother: 'rdr:own_more', done: 'rdr:own_done' } as const;
+/** Rider web sign-in (F53, S-W53/S-W54): Yes / No on the sign-in prompt, Sign out all devices. */
+export const WEB_IDS = { loginYes: 'rdr:wl:y', loginNo: 'rdr:wl:n', signOutAll: 'rdr:wso' } as const;
 
 export type ParsedTap =
   | { kind: 'job'; offerToken: string; action: JobAction }
@@ -41,6 +43,7 @@ export type ParsedTap =
   | { kind: 'leave'; businessId: string } | { kind: 'leave_yes'; businessId: string } | { kind: 'leave_no' }
   | { kind: 'stop'; businessId: string | 'all' }
   | { kind: 'owner_pick'; businessId: string } | { kind: 'owner_more' } | { kind: 'owner_done' }
+  | { kind: 'web_login'; yes: boolean } | { kind: 'web_sign_out_all' }
   | { kind: 'invalid' };
 
 /**
@@ -68,6 +71,9 @@ export function parseTap(text: string): ParsedTap | null {
   if (text === SHIFT_IDS.leaveNo) return { kind: 'leave_no' };
   if (text === OWNER_IDS.addAnother) return { kind: 'owner_more' };
   if (text === OWNER_IDS.done) return { kind: 'owner_done' };
+  if (text === WEB_IDS.loginYes) return { kind: 'web_login', yes: true };
+  if (text === WEB_IDS.loginNo) return { kind: 'web_login', yes: false };
+  if (text === WEB_IDS.signOutAll) return { kind: 'web_sign_out_all' };
   m = new RegExp(`^rdr:(swb|lv|lvy|own):(${UUID})$`, 'i').exec(text);
   if (m) {
     const businessId = m[2].toLowerCase();
@@ -89,6 +95,8 @@ export const LEAVE = /^\s*leave(?:\s+(.{1,80}))?\s*$/i;
 /** "RIDER JOIN <code>" from the free invite link (S-W44). The pool sign-up's bare "RIDER JOIN" never matches. */
 export const RIDER_JOIN_CODE = /^\s*rider\s+join\s+([a-z2-7]{10})\s*$/i;
 export const ADD_RIDER = /^\s*add\s+rider\s*$/i;
+/** F53: "RIDER LOGIN <code>" from the rider web page's button (six digits). Accepted only on Waaiio's shared numbers. */
+export const RIDER_LOGIN_CODE = /^\s*rider\s+login\s+(\d{6})\s*$/i;
 /** F44: exactly four digits, nothing else. */
 export const DELIVERY_CODE = /^\d{4}$/;
 /** F38 / F48 escape words. STOP is handled by the existing STOP flow first. */
