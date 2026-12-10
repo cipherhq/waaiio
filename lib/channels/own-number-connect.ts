@@ -8,6 +8,7 @@
  */
 import { NextResponse } from 'next/server';
 import type { createServiceClient } from '@/lib/supabase/service';
+import { REPAIR_WORDS } from '@/lib/own-number-setup-words';
 
 type Db = ReturnType<typeof createServiceClient>;
 
@@ -68,6 +69,7 @@ const REFUSALS = {
   not_connected: [409, AGAIN],
   number_mismatch: [409, 'That isn’t the number your shop uses. Choose the same number again.'],
   number_readded: [409, 'Leave this number first, then connect it again.'],
+  meta_account_not_shared: [409, REPAIR_WORDS.accountNotShared],
   key_missing: [409, AGAIN],
   key_changed: [409, AGAIN],
   // Meta

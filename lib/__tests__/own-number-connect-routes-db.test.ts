@@ -40,7 +40,7 @@ vi.mock('@/lib/email/client', () => ({ sendEmail: async (mail: { to: string; sub
 } }));
 vi.mock('@/lib/observability/server-events', () => ({ emitServerEvent: (_r: unknown, name: string, user: string, props: Record<string, unknown>) => { m.events.push({ name, user, props }); } }));
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: (e: Error, ctx: Record<string, unknown>) => { m.reports.push({ message: e.message, ctx }); } }));
-vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; const logger = { debug: log, info: log, warn: log, error: log }; return { logger: { ...logger, withContext: () => logger } }; });
+vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; const logger = { debug: log, info: log, warn: log, error: log }; return { logger: { ...logger, withContext: (ctx: unknown) => ({ debug: (...a: unknown[]) => log(...a, ctx), info: (...a: unknown[]) => log(...a, ctx), warn: (...a: unknown[]) => log(...a, ctx), error: (...a: unknown[]) => log(...a, ctx) }) } }; });
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'test' }));
 vi.mock('@/lib/channels/provision-templates', () => ({ provisionTemplates: async (...a: unknown[]) => { m.templates.push(a); } }));
 
@@ -910,7 +910,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     });
     it.each([
       ['another number', (n: Num) => ({ ...n, pid: metaId(), digits: newDigits() }), 'number_mismatch'],
-      ['another Meta account', (n: Num) => ({ ...n, waba: metaId() }), 'number_mismatch'],
+      ['another Meta account', (n: Num) => ({ ...n, waba: metaId() }), 'meta_account_not_shared'],
       ['the same phone id with other digits', (n: Num) => ({ ...n, digits: newDigits() }), 'number_mismatch'],
       ['the same digits with a new phone id', (n: Num) => ({ ...n, pid: metaId() }), 'number_readded'],
     ] as const)('%s: refused, and nothing is stored', async (_n, change, code) => {
@@ -1007,7 +1007,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     it('a second number is not offered: a connected shop can only refresh', async () => {
       const { shop } = await connected();
       stubMeta({ digits: newDigits(), pid: metaId(), waba: metaId() });
-      expect((await runDiscover(shop)).body.code).toBe('number_mismatch');
+      expect((await runDiscover(shop)).body.code).toBe('meta_account_not_shared');
     });
     it('a retired number cannot be refreshed, and a blocked mark is cleared by a refresh', async () => {
       const { shop, channel } = await connected();

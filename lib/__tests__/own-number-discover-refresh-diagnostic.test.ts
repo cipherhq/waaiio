@@ -1,7 +1,8 @@
 /**
- * J4 repair diagnostic (handler tests): a refused Reconnect (refresh) at /api/auth/facebook/discover logs which check
- * failed, as counts and yes/no only. No Meta id, phone number, key or secret is ever logged, and the answers
- * (status, code, words) are exactly what they were before the log was added.
+ * J4 repair (handler tests): a refused Reconnect (refresh) at /api/auth/facebook/discover logs which check failed, as
+ * counts and yes/no only; no Meta id, phone number, key or secret is ever logged. When Facebook's new sign-in does not
+ * hold the shop's account at all, the owner is told which account to choose (meta_account_not_shared, Owner words
+ * 2026-12-10); every other answer is unchanged, and a failing log never changes an answer.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -81,16 +82,17 @@ const discover = async () => {
   }));
   return { status: response.status, body: await response.json() };
 };
+const NOT_SHARED = { status: 409, body: { code: 'meta_account_not_shared', error: "Facebook didn't share your shop's WhatsApp account. Tap Reconnect and, in Facebook, choose the account that holds your number.", message: "Facebook didn't share your shop's WhatsApp account. Tap Reconnect and, in Facebook, choose the account that holds your number." } };
 const MISMATCH = { status: 409, body: { code: 'number_mismatch', error: 'That isn’t the number your shop uses. Choose the same number again.', message: 'That isn’t the number your shop uses. Choose the same number again.' } };
 
 describe('refused refresh: one log line with what Meta returned', () => {
   it('H1: the new key does not hold the shop’s account', async () => {
     grant = { manage: ['8001'] };
     phones = { '8001': [{ id: '5999', display_phone_number: '+44 7700 900123' }] };
-    expect(await discover()).toEqual(MISMATCH);
+    expect(await discover()).toEqual(NOT_SHARED);
     expect(state.context).toHaveBeenCalledTimes(1);
     expect(state.context).toHaveBeenCalledWith({
-      refusal: 'number_mismatch', grant_accounts: 1, grant_usable_accounts: 1, own_account_in_grant: false,
+      refusal: 'meta_account_not_shared', grant_accounts: 1, grant_usable_accounts: 1, own_account_in_grant: false,
       own_account_can_send: true, own_account_read: false, own_account_phone_count: 0, own_phone_id_listed: false,
       own_phone_digits_match: false, stored_number_present: true,
     });
@@ -118,8 +120,8 @@ describe('refused refresh: one log line with what Meta returned', () => {
   it('the shop’s account can only be read, another can send: still the same answer, logged as such', async () => {
     grant = { manage: ['8001'], send: ['8001'] };
     phones = { '8001': [] };
-    expect(await discover()).toEqual(MISMATCH);
-    expect(state.context).toHaveBeenCalledWith(expect.objectContaining({ grant_accounts: 1, grant_usable_accounts: 1, own_account_in_grant: false, own_account_can_send: false }));
+    expect(await discover()).toEqual(NOT_SHARED);
+    expect(state.context).toHaveBeenCalledWith(expect.objectContaining({ refusal: 'meta_account_not_shared', grant_accounts: 1, grant_usable_accounts: 1, own_account_in_grant: false, own_account_can_send: false }));
   });
 
   it('number added again under a new id: number_readded, logged as such', async () => {
@@ -140,8 +142,30 @@ describe('refused refresh: one log line with what Meta returned', () => {
     }
     for (const [ctx] of state.context.mock.calls) {
       for (const v of Object.values(ctx as Record<string, unknown>)) expect(['boolean', 'number', 'string'].includes(typeof v)).toBe(true);
-      expect(['number_mismatch', 'number_readded']).toContain((ctx as { refusal: string }).refusal);
+      expect(['number_mismatch', 'number_readded', 'meta_account_not_shared']).toContain((ctx as { refusal: string }).refusal);
     }
+  });
+});
+
+describe('J4 words: only when Facebook did not share the shop’s account', () => {
+  it('the account is shared but the number is not in it: still number_mismatch, not the new words', async () => {
+    phones = { '7001': [{ id: '5999', display_phone_number: '+44 7700 900123' }] };
+    expect(await discover()).toEqual(MISMATCH);
+  });
+  it('the shop’s number shows up again under a new id in another account: number_readded wins', async () => {
+    grant = { manage: ['8001'] };
+    phones = { '8001': [{ id: '5002', display_phone_number: '+234 803 123 4567' }] };
+    const res = await discover();
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('number_readded');
+  });
+  it('a first connect never gets the new words', async () => {
+    state.rpc.mockImplementation(async (name: string) => ({ data: name === 'own_number_precheck' ? { allowed: true, reason: null } : true, error: null }));
+    grant = { manage: ['8001'] };
+    phones = { '8001': [{ id: '5999', display_phone_number: '+44 7700 900123' }] };
+    const res = await discover();
+    expect(res.status).toBe(200);
+    expect(res.body.refresh).toBe(false);
   });
 });
 
@@ -149,10 +173,14 @@ describe('a failing log never changes the answer', () => {
   it.each([
     ['withContext throws', () => { state.context.mockImplementation(() => { throw new Error('log down'); }); }],
     ['warn throws', () => { state.warn.mockImplementation(() => { throw new Error('log down'); }); }],
-  ])('%s: still 409 number_mismatch, nothing stored', async (_name, breakLog) => {
+  ])('%s: still the 409 refusal, nothing stored', async (_name, breakLog) => {
     breakLog();
     grant = { manage: ['8001'] };
     phones = { '8001': [] };
+    expect(await discover()).toEqual(NOT_SHARED);
+    breakLog();
+    grant = { manage: ['7001'] };
+    phones = { '7001': [{ id: '5999', display_phone_number: '+44 7700 900123' }] };
     expect(await discover()).toEqual(MISMATCH);
     expect(state.save).not.toHaveBeenCalled();
   });

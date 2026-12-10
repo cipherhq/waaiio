@@ -126,7 +126,11 @@ export async function POST(request: NextRequest) {
         grant.accounts = shared.length;
         grant.usable = usable.length;
         grant.ownListed = !!own?.waba_id && shared.includes(own.waba_id);
-        grant.ownSends = !!own?.waba_id && canSend(own.waba_id);
+        try {
+          grant.ownSends = !!own?.waba_id && canSend(own.waba_id);
+        } catch {
+          // Logging only.
+        }
         if (shared.length && (!usable.length || (own?.waba_id && shared.includes(own.waba_id) && !canSend(own.waba_id)))) {
           return ownNumberReply('meta_no_messaging');
         }
@@ -171,12 +175,14 @@ export async function POST(request: NextRequest) {
         // The new key is dropped here. Same digits under a new Meta id: the number was deleted and added again.
         const readded = wabaPhones.some(item => item.phones.some(other =>
           other.id !== own.phone_number_id && digitsOf(other.display_phone_number) === digitsOf(own.phone_number)));
+        // J4: Facebook's new sign-in does not hold the shop's account at all, so say which account to choose.
+        const refusal = readded ? 'number_readded' : grant.ownListed ? 'number_mismatch' : 'meta_account_not_shared';
         // Never an id, number or key: only which check failed, so a staging retry shows the cause (J4 repair, S9).
         // A failing log never changes the answer.
         try {
           const sameId = account?.phones.find(item => item.id === own.phone_number_id);
           logger.withContext({
-            refusal: readded ? 'number_readded' : 'number_mismatch',
+            refusal,
             grant_accounts: grant.accounts,
             grant_usable_accounts: grant.usable,
             own_account_in_grant: grant.ownListed,
@@ -190,7 +196,7 @@ export async function POST(request: NextRequest) {
         } catch {
           // Logging only.
         }
-        return ownNumberReply(readded ? 'number_readded' : 'number_mismatch');
+        return ownNumberReply(refusal);
       }
       wabaPhones = [{ ...account, phones: [phone] }];
     }

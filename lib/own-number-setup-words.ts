@@ -176,6 +176,12 @@ export const CHANGE_WORDS = {
   button: 'Use a different number',
 } as const;
 
+/** Reconnect (repair) when Facebook's new sign-in does not hold the shop's WhatsApp account at all (J4, S9 staging
+ * 2026-12-10: after the Waaiio app was removed inside Meta). Owner decision 2026-12-10 ("Say what to pick"). */
+export const REPAIR_WORDS = {
+  accountNotShared: "Facebook didn't share your shop's WhatsApp account. Tap Reconnect and, in Facebook, choose the account that holds your number.",
+} as const;
+
 /** Connect again after leaving: the line above the emailed-code box (S7b code words) on the connect page.
  * Owner decision 2026-12-10 (option A): the owner knows why the code is asked for and what comes next. */
 export const CONNECT_AGAIN_WORDS = {
