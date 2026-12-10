@@ -120,7 +120,7 @@ import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
 import { WEB_IDS } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { RIDER_WEB } from '@/lib/rider-dispatch/web-copy';
-import { RIDER_SESSION_COOKIE, RIDER_LOGIN_COOKIE, parseAction } from '@/lib/rider-dispatch/web';
+import { RIDER_SESSION_COOKIE, RIDER_LOGIN_COOKIE, parseAction, barredShops } from '@/lib/rider-dispatch/web';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
@@ -824,6 +824,16 @@ describe('rider web hardening', () => {
     await q(`UPDATE public.businesses SET metadata = jsonb_build_object('blocked_phones', jsonb_build_array($2::text)) WHERE id = $1`, [s.id, `+${r.digits}`]);
     expect(await call([s.id, ok.id])).toEqual([s.id]);
     expect(await call([])).toEqual([]);
+    // Bad input is refused, never read as "none barred" (Codex P2): more than 200 ids, or a malformed number.
+    const many = Array.from({ length: 201 }, () => randomUUID());
+    expect((await db.rpc('svc_rider_barred_shops', { p_phone: r.digits, p_business_ids: many })).error?.code).toBe('22023');
+    expect((await db.rpc('svc_rider_barred_shops', { p_phone: '0801', p_business_ids: [s.id] })).error?.code).toBe('22023');
+    // The page sends at most 200 a call: 401 shops, the barred one last, still found.
+    const calls: number[] = [];
+    const counting = { ...db, rpc: (name: string, args: Row) => { calls.push((args.p_business_ids as string[]).length); return db.rpc(name, args); } };
+    const barred = await barredShops(counting as never, r.digits, [...many, ...many.slice(0, 199).map(() => randomUUID()), ok.id, s.id]);
+    expect([...barred]).toEqual([s.id]);
+    expect(calls).toEqual([200, 200, 2]);
     // Final-state grants and attributes (DB-002): service_role only; the wrapper is INVOKER in public, the body
     // DEFINER in private with an empty search_path; the replaced M599 functions keep theirs.
     const grants = await q(`SELECT f, has_function_privilege('anon', f, 'EXECUTE') AS anon,

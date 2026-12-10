@@ -119,11 +119,16 @@ const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? 
  * Shops that block this number, or that it opted out of, are hidden at once (F57). The database decides, with
  * the same rule dispatch uses (M599 dispatch_rider_barred via M611 svc_rider_barred_shops): no list is read here.
  */
-async function barredShops(db: SupabaseClient, phone: string, businessIds: string[]): Promise<Set<string>> {
-  if (!businessIds.length) return new Set();
-  const { data, error } = await db.rpc('svc_rider_barred_shops', { p_phone: phone, p_business_ids: businessIds });
-  if (error) throw new Error('block read failed');
-  return new Set(((data as string[] | null) ?? []).map(String));
+const BARRED_BATCH = 200;
+export async function barredShops(db: SupabaseClient, phone: string, businessIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  // The database takes at most 200 shops a call (it refuses more, never answers "none barred").
+  for (let i = 0; i < businessIds.length; i += BARRED_BATCH) {
+    const { data, error } = await db.rpc('svc_rider_barred_shops', { p_phone: phone, p_business_ids: businessIds.slice(i, i + BARRED_BATCH) });
+    if (error) throw new Error('block read failed');
+    for (const id of (data as string[] | null) ?? []) out.add(String(id));
+  }
+  return out;
 }
 
 /** The rider's own links that the page may show: Invited, Active, Paused, not barred. */

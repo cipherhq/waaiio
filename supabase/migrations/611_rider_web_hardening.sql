@@ -5,7 +5,8 @@
 -- §2. private.rider_barred_shops(phone, business ids) -> uuid[]: the given shops that bar this number, decided by
 --     M599 private.dispatch_rider_barred (called, never restated) for each id. The rider page asks this instead of
 --     reading whole block and opt-out lists every 15 s (A P2-B, B P3-3, A P3-A). STABLE, SECURITY DEFINER,
---     search_path ''; at most 200 ids; EXECUTE service_role only. public.svc_rider_barred_shops is its M599-pattern
+--     search_path ''; more than 200 ids or a malformed number is refused
+--     with an error (never an empty answer); EXECUTE service_role only. public.svc_rider_barred_shops is its M599-pattern
 --     SECURITY INVOKER wrapper, service_role only.
 -- §3. private.rider_web_login_start: the same as M599, plus one step before the insert: an unconsumed sign-in row
 --     that holds the same code and has expired is closed (consumed_at = now()), so expired codes are released and
@@ -31,17 +32,23 @@ CREATE INDEX IF NOT EXISTS messaging_opt_outs_business_live
 
 -- §2
 CREATE OR REPLACE FUNCTION private.rider_barred_shops(p_phone text, p_business_ids uuid[]) RETURNS uuid[]
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-  SELECT COALESCE(pg_catalog.array_agg(DISTINCT b.id), ARRAY[]::uuid[])
-    FROM pg_catalog.unnest(p_business_ids) AS b(id)
-   WHERE p_phone ~ '^[1-9][0-9]{6,14}$'
-     AND pg_catalog.cardinality(p_business_ids) <= 200
-     AND b.id IS NOT NULL
-     AND private.dispatch_rider_barred(b.id, p_phone);
+BEGIN
+  -- Bad input is refused, never read as "no shop bars this number" (the caller sends at most 200 ids a call).
+  IF p_phone IS NULL OR p_phone !~ '^[1-9][0-9]{6,14}$' THEN
+    RAISE EXCEPTION 'rider_barred_shops: invalid phone' USING ERRCODE = '22023';
+  END IF;
+  IF pg_catalog.cardinality(p_business_ids) > 200 THEN
+    RAISE EXCEPTION 'rider_barred_shops: at most 200 shops a call' USING ERRCODE = '22023';
+  END IF;
+  RETURN (SELECT COALESCE(pg_catalog.array_agg(DISTINCT b.id), ARRAY[]::uuid[])
+            FROM pg_catalog.unnest(p_business_ids) AS b(id)
+           WHERE b.id IS NOT NULL AND private.dispatch_rider_barred(b.id, p_phone));
+END;
 $$;
 REVOKE ALL ON FUNCTION private.rider_barred_shops(text, uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.rider_barred_shops(text, uuid[]) TO service_role;
