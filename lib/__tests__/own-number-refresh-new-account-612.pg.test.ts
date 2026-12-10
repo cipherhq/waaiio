@@ -175,7 +175,7 @@ describe('M612 final state', () => {
     ]);
     const [state] = await q(TABLE_STATE_SQL);
     expect(state.rls).toBe(true);
-    expect(state.grants).toBe('authenticated:SELECT service_role:DELETE service_role:INSERT service_role:SELECT service_role:UPDATE');
+    expect(state.grants).toBe('authenticated:SELECT service_role:DELETE service_role:INSERT service_role:REFERENCES service_role:SELECT service_role:TRIGGER service_role:TRUNCATE service_role:UPDATE');
     expect(state.policies).toContain('native_form_publications_owner_read:SELECT:authenticated:');
     expect(state.policies).toContain('native_form_publications_service:ALL:service_role:true:true');
     expect(state.policies.split(' | ')).toHaveLength(2);
@@ -270,10 +270,11 @@ describe('M612 refresh', () => {
 describe('M612 moves', () => {
   it('only account changes, only the given business, newest first, six columns', async () => {
     const shop = await connected(), other = await connected();
-    await refresh(shop);
+    // Each refresh hands its new key to the next as the old key.
+    await refresh(shop, { newKey: 'enc:k1' });
     const first = num('9'), second = num('9');
-    await refresh(shop, { waba: first });
-    await refresh({ ...shop, waba: first }, { waba: second, oldKey: (await channelRow(shop.channel)).meta_access_token });
+    await refresh(shop, { waba: first, oldKey: 'enc:k1', newKey: 'enc:k2' });
+    await refresh({ ...shop, waba: first }, { waba: second, oldKey: 'enc:k2' });
     await refresh(other, { waba: num('9') });
     const rows = await tx(async c => (await c.query(`SELECT * FROM public.svc_own_number_moves(now() - interval '1 hour', $1)`, [shop.id])).rows, 'service_role');
     expect(rows.map(r => [r.from_waba_id, r.to_waba_id])).toEqual([[first, second], [shop.waba, first]]);
