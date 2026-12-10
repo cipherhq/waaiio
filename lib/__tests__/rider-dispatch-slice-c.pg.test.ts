@@ -18,6 +18,10 @@
  *   F48       ADD RIDER from the owner's confirmed phone: name, phone, added + invite (S-W42)
  *   shop      shop_* rows complete as dashboard_only and never reach WhatsApp (Q21 fallback)
  *   timer     the cron route ticks and drains while on
+ *   S8        sent once: route and cron drains at the same time send each row once; a runner that outlived
+ *             its lease neither sends nor completes rows another runner took; completion is fenced by the
+ *             claim; the drain itself is off with the switch; a message reference that can't be stored is
+ *             logged and the message is never sent again
  * FAILS, never skips, without its disposable local database.
  */
 import { randomUUID } from 'crypto';
@@ -38,6 +42,7 @@ const m = vi.hoisted(() => ({
   service: null as unknown,
   user: null as null | { id: string; email?: string },
   sent: [] as Array<{ via: string; msg: Row; bound: string | null; id: string }>,
+  onSend: null as null | (() => Promise<void>),
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
@@ -71,7 +76,11 @@ vi.mock('@/lib/channels/channel-resolver', () => {
   let n = 0;
   const makeSender = () => {
     let bound: string | null = null;
-    const rec = (via: string) => async (msg: Row) => { n += 1; const id = `wamid.c${n}.${Date.now()}`; m.sent.push({ via, msg, bound, id }); return { success: true, messageId: id }; };
+    const rec = (via: string) => async (msg: Row) => {
+      n += 1; const id = `wamid.c${n}.${Date.now()}`; m.sent.push({ via, msg, bound, id });
+      if (m.onSend) await m.onSend();
+      return { success: true, messageId: id };
+    };
     return {
       bindBusiness: (id: string) => { bound = id; },
       enterPlatformDiscovery: () => { bound = null; },
@@ -98,7 +107,7 @@ import { POST as bulkStatus } from '@/app/api/orders/bulk-update-status/route';
 import { GET as cronGet } from '@/app/api/cron/rider-dispatch/route';
 import * as resolverModule from '@/lib/channels/channel-resolver';
 import { handleRiderDispatchInbound, riderAfterStop, clearRiderDispatchSwitchCache } from '@/lib/rider-dispatch/inbound';
-import { drainDispatchOutbox, processRow } from '@/lib/rider-dispatch/outbox';
+import { drainDispatchOutbox, processRow, completeRow } from '@/lib/rider-dispatch/outbox';
 import { jobButton, customerButton, stopShop } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, CUSTOMER_WA, OWNER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 
@@ -202,7 +211,7 @@ beforeAll(async () => {
     VALUES ($1, NULL, 'shared', '+2348098765432', false, 'active', 'NG', 'shared') ON CONFLICT (id) DO NOTHING`, [CH]);
   await setSwitch(true);
 }, 60_000);
-beforeEach(async () => { m.sent = []; as(null); await setSwitch(true); });
+beforeEach(async () => { m.sent = []; m.onSend = null; as(null); await setSwitch(true); vi.restoreAllMocks(); });
 afterAll(async () => { await setSwitch(false); await pool.end(); });
 
 describe('platform switch off', () => {
@@ -484,5 +493,155 @@ describe('the timer', () => {
     expect(res.status).toBe(200);
     expect(res.body.enabled).toBe(true);
     expect(sentTo(r.digits).some(x => String(x.msg.body ?? '').includes(o.ref))).toBe(true);
+  });
+});
+
+describe('the outbox sends each row once (S8)', () => {
+  /** n rider_link_paused rows of one shop, each to its own number (each renders to one text message). */
+  async function rows(s: { id: string }, n: number) {
+    // Each test counts exactly its own rows: whatever is still pending (the set-up's own rows, earlier tests'
+    // leftovers) is closed first (disposable database).
+    await q(`UPDATE public.delivery_outbox SET done_at = now() WHERE done_at IS NULL`);
+    const out: Array<{ id: number; to: string }> = [];
+    for (let i = 0; i < n; i++) {
+      const to = phone();
+      const [x] = await q(`INSERT INTO public.delivery_outbox (business_id, kind, recipient_phone, step) VALUES ($1, 'rider_link_paused', $2, 's8') RETURNING id`, [s.id, to]);
+      out.push({ id: Number(x.id), to });
+    }
+    return out;
+  }
+  const state = async (rs: Array<{ id: number }>) => {
+    const got = await q(`SELECT id, attempts, done_at IS NOT NULL AS done, claimed_until FROM public.delivery_outbox WHERE id = ANY($1::bigint[])`, [rs.map(x => x.id)]);
+    return new Map(got.map(x => [Number(x.id), x]));
+  };
+  const pausedTo = (to: string) => sentTo(to).filter(x => x.msg.text === RIDER_WA.paused('Mama Put')).length;
+
+  it('a route drain, a second drain and the cron at the same time: every row sent once and done', async () => {
+    const s = await shop();
+    const rs = await rows(s, 24);
+    m.sent = [];
+    const cron = cronGet(new NextRequest(`${BASE}/api/cron/rider-dispatch`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }));
+    await Promise.all([
+      drainDispatchOutbox(db as never, { limit: 5, budgetMs: 30_000 }),
+      drainDispatchOutbox(db as never, { limit: 3, budgetMs: 30_000 }),
+      cron,
+      drainDispatchOutbox(db as never, { limit: 7, budgetMs: 30_000 }),
+    ]);
+    await drain(); // anything a runner gave back
+    expect(rs.map(x => pausedTo(x.to))).toEqual(rs.map(() => 1));
+    const after = await state(rs);
+    expect(rs.every(x => after.get(x.id)!.done)).toBe(true);
+  });
+
+  it('a runner that outlived its lease sends nothing more and cannot complete rows another runner took', async () => {
+    const s = await shop();
+    const rs = await rows(s, 3);
+    m.sent = [];
+    let b: Awaited<ReturnType<typeof drainDispatchOutbox>> | null = null;
+    let first = '';
+    const realNow = Date.now.bind(Date);
+    // While runner A sends its first row: 61 s pass for A, and the leases of A's other two rows run out in
+    // the database; runner B takes and sends those two.
+    m.onSend = async () => {
+      m.onSend = null;
+      first = m.sent[m.sent.length - 1].msg.to;
+      vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 61_000);
+      await q(`UPDATE public.delivery_outbox SET claimed_until = now() - interval '1 second' WHERE id = ANY($1::bigint[])`,
+        [rs.filter(x => x.to !== first).map(x => x.id)]);
+      b = await drainDispatchOutbox(db as never, { limit: 50, budgetMs: 30_000 });
+    };
+    const a = await drainDispatchOutbox(db as never, { limit: 3, budgetMs: 30_000 });
+    vi.restoreAllMocks();
+    expect(a).toEqual({ claimed: 3, done: 1, retried: 0, released: 0 });
+    expect(b).toEqual({ claimed: 2, done: 2, retried: 0, released: 0 });
+    expect(rs.map(x => pausedTo(x.to))).toEqual([1, 1, 1]);
+    const after = await state(rs);
+    for (const x of rs) {
+      // A's own row: its claim (attempts 1) completed. The others: B's claims (attempts 2) stand; A neither
+      // released nor completed them.
+      expect(after.get(x.id)).toMatchObject({ done: true, attempts: x.to === first ? 1 : 2 });
+    }
+  });
+
+  it('a runner whose lease is nearly over gives its unstarted rows back without using an attempt', async () => {
+    const s = await shop();
+    const rs = await rows(s, 3);
+    m.sent = [];
+    let first = '';
+    const realNow = Date.now.bind(Date);
+    m.onSend = async () => {
+      m.onSend = null;
+      first = m.sent[m.sent.length - 1].msg.to;
+      vi.spyOn(Date, 'now').mockImplementation(() => realNow() + 31_000);
+    };
+    const a = await drainDispatchOutbox(db as never, { limit: 3, budgetMs: 30_000 });
+    vi.restoreAllMocks();
+    expect(a).toEqual({ claimed: 3, done: 1, retried: 0, released: 2 });
+    const mid = await state(rs);
+    for (const x of rs) {
+      if (x.to === first) expect(mid.get(x.id)).toMatchObject({ done: true, attempts: 1 });
+      else expect(mid.get(x.id)).toMatchObject({ done: false, attempts: 0, claimed_until: null });
+    }
+    await drain();
+    expect(rs.map(x => pausedTo(x.to))).toEqual([1, 1, 1]);
+  });
+
+  it('completion is fenced by the claim: a stale claim changes nothing; the current one completes', async () => {
+    const s = await shop();
+    const [{ id }] = await rows(s, 1);
+    const claim = async () => (await db.rpc('svc_dispatch_outbox_claim', { p_limit: 500, p_lease_seconds: 60 })).data as Row[];
+    const first = (await claim()).find(x => Number(x.id) === id)!;
+    expect(first.attempts).toBe(1);
+    await q(`UPDATE public.delivery_outbox SET claimed_until = now() - interval '1 second' WHERE id = $1`, [id]);
+    const second = (await claim()).find(x => Number(x.id) === id)!;
+    expect(second.attempts).toBe(2);
+    expect(await completeRow(db as never, first as never, { done: true })).toBe(false);
+    expect(await completeRow(db as never, first as never, { done: false, error: 'send_failed' })).toBe(false);
+    let row = (await state([{ id }])).get(id)!;
+    expect(row.done).toBe(false);
+    expect(row.claimed_until).not.toBeNull();
+    expect(await completeRow(db as never, second as never, { done: true })).toBe(true);
+    row = (await state([{ id }])).get(id)!;
+    expect(row.done).toBe(true);
+    // Release the rest so the other tests' drains don't see this shop's rows.
+    await q(`UPDATE public.delivery_outbox SET done_at = now() WHERE business_id = $1 AND done_at IS NULL`, [s.id]);
+  });
+
+  it('the drain itself does nothing while the switch is off, whoever calls it', async () => {
+    const s = await shop();
+    const rs = await rows(s, 2);
+    await setSwitch(false);
+    m.sent = [];
+    expect(await drainDispatchOutbox(db as never, { limit: 50 })).toEqual({ claimed: 0, done: 0, retried: 0, released: 0 });
+    expect(m.sent).toEqual([]);
+    const off = await state(rs);
+    expect(rs.map(x => [off.get(x.id)!.done, off.get(x.id)!.attempts])).toEqual([[false, 0], [false, 0]]);
+    await setSwitch(true);
+    await drain();
+    expect(rs.map(x => pausedTo(x.to))).toEqual([1, 1]);
+  });
+
+  it('an offer whose message id cannot be stored is sent once, logged, and never sent again', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    expect(await inbound(r.digits, 'On duty')).toBe(true);
+    const o = await order(s);
+    as(s.owner);
+    // Queue the offer without draining it: the route drains, so run reconcile directly instead.
+    await db.rpc('svc_dispatch_reconcile', { p_order_id: o.orderId });
+    m.sent = [];
+    const failing = { ...db, rpc: async (name: string, args: Row) => name === 'svc_dispatch_record_send'
+      ? { data: null, error: { message: 'record failed' } } : db.rpc(name, args) };
+    await drainDispatchOutbox(failing as never, { limit: 100, budgetMs: 30_000 });
+    const offers = () => sentTo(r.digits).filter(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *New delivery job'));
+    expect(offers()).toHaveLength(1);
+    const [offer] = await q(`SELECT o.meta_message_id, o.status FROM public.delivery_offers o JOIN public.delivery_jobs j ON j.id = o.job_id
+      WHERE j.order_id = $1 AND o.rider_phone = $2`, [o.orderId, r.digits]);
+    expect(offer).toEqual({ meta_message_id: null, status: 'offered' });
+    const [row] = await q(`SELECT done_at IS NOT NULL AS done, last_error FROM public.delivery_outbox x JOIN public.delivery_jobs j ON j.id = x.job_id
+      WHERE j.order_id = $1 AND x.kind = 'rider_offer'`, [o.orderId]);
+    expect(row).toEqual({ done: true, last_error: null });
+    await drain();
+    expect(offers()).toHaveLength(1);
   });
 });

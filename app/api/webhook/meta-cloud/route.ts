@@ -660,7 +660,7 @@ export async function POST(request: NextRequest) {
             const guardText = msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload ?? null);
             // Rider dispatch (S14, F19): messages the rider handler will claim are never limited.
             const riderDispatchOwned = await isRiderDispatchInbound(supabase, source, guardText,
-              msg.type === 'interactive' || msg.type === 'button' ? 'button' : 'text');
+              msg.type === 'interactive' || msg.type === 'button' ? 'button' : 'text', resolved.channel.id);
             const replyGuard = installCustomerReplyGuard(resolved.sender, supabase, source, {
               text: msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.button?.payload ?? null),
               isCatalogOrder: msg.type === 'order',
@@ -715,9 +715,11 @@ export async function POST(request: NextRequest) {
                   msgType = 'list';
                 }
               } else if (msg.type === 'button' && (isOptInPayload(msg.button?.payload) || isRsvpButtonPayload(msg.button?.payload)
-                || isDispatchTemplatePayload(msg.button?.payload))) {
+                || (isDispatchTemplatePayload(msg.button?.payload) && riderDispatchOwned))) {
                 // Template quick-reply tap. Only opt-in confirmation (#591), party invite RSVP (#1005) and
                 // rider dispatch template (rdr_inv:, rdr_cu: Track; T36) payloads are read; every other template button keeps being dropped below.
+                // Dispatch payloads only while rider_dispatch_enabled is on (riderDispatchOwned reads the switch for a
+                // template tap); while it is off they are dropped as before slice C.
                 text = msg.button!.payload!;
                 msgType = 'button';
               }

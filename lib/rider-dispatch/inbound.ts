@@ -66,10 +66,12 @@ export function clearRiderDispatchSwitchCache(): void { switchCache = null; }
 
 /**
  * S13/S14: does the rider handler own this inbound message? Decided before the reply guard is installed, so
- * the customer daily limit and the pause/repeat guard never see it (F19). Never throws.
+ * the customer daily limit and the pause/repeat guard never see it (F19). Typed rider words and digits are
+ * recognised by the same rules the handler claims them with (riderTextClaim), on this inbound number; a
+ * message the handler would leave to the bot is limited as usual. Never throws.
  */
-export async function isRiderDispatchInbound(db: SupabaseClient, from: string, text: string | null | undefined, messageType: string)
-  : Promise<boolean> {
+export async function isRiderDispatchInbound(db: SupabaseClient, from: string, text: string | null | undefined, messageType: string,
+  channelId: string | null | undefined): Promise<boolean> {
   const t = (text ?? '').trim();
   if (!t) return false;
   try {
@@ -77,9 +79,54 @@ export async function isRiderDispatchInbound(db: SupabaseClient, from: string, t
     if (!(ON_DUTY.test(t) || OFF_DUTY.test(t) || LEAVE.test(t) || RIDER_JOIN_CODE.test(t) || DELIVERY_CODE.test(t))) return false;
     if (!(await switchOn(db))) return false;
     if (RIDER_JOIN_CODE.test(t)) return true;
-    const { data, error } = await db.from('riders').select('id').eq('phone', from).maybeSingle();
-    return !error && !!data;
+    if (!channelId) return false;
+    return await riderTextClaim(db, from, channelId, t);
   } catch { return false; }
+}
+
+// ── What the handler claims (shared with the webhook pre-check, S13/S14) ─────────────────────────────────
+
+const LINK_HERE_STATUSES = ['invited', 'active', 'paused'];
+/** Links of shops whose messages go out on this number, not ended. */
+const linksHereOf = (all: RiderLink[]) => all.filter(l => l.onThisChannel && LINK_HERE_STATUSES.includes(l.riderStatus));
+
+/** F9–F13: the groups On duty answers from. Empty everywhere → not a rider here: the bot answers. */
+function onDutyGroups(all: RiderLink[]) {
+  return {
+    activeHere: all.filter(l => l.onThisChannel && l.riderStatus === 'active' && l.isActive),
+    activeElsewhere: all.filter(l => !l.onThisChannel && l.riderStatus === 'active' && l.isActive),
+    invitedHere: all.filter(l => l.onThisChannel && l.riderStatus === 'invited'),
+    leftHere: all.filter(l => l.onThisChannel && l.riderStatus === 'left'),
+  };
+}
+
+/** F58: "Leave" or "Leave {shop}" is the rider's when they have a link here and the words name no shop or exactly one. */
+function leaveClaimed(links: RiderLink[], shopName: string | null): boolean {
+  if (!links.length) return false;
+  return !shopName || links.filter(l => l.shopName.toLowerCase() === shopName.toLowerCase()).length === 1;
+}
+
+/** F44: the sender's job waiting for its delivery code, unless a card PIN step is open (the PIN wins). */
+async function awaitingCodeJob(db: SupabaseClient, from: string): Promise<{ id: string; business_id: string } | null> {
+  const { data: job } = await db.from('delivery_jobs').select('id, business_id')
+    .eq('rider_phone', from).eq('status', 'awaiting_code').limit(1).maybeSingle();
+  if (!job) return null;
+  if (await awaitingCardPin(db, from)) return null;
+  return job as { id: string; business_id: string };
+}
+
+/**
+ * Typed On duty / Off duty / Leave / four digits: true when the handler claims it on this number. The same
+ * reads and rules as onDuty, offDuty, leaveStart and deliveryCode before they act.
+ */
+async function riderTextClaim(db: SupabaseClient, from: string, channelId: string, text: string): Promise<boolean> {
+  if (DELIVERY_CODE.test(text)) return !!(await awaitingCodeJob(db, from));
+  const all = await riderLinks(db, from, channelId);
+  if (all === 'error') return false;
+  if (ON_DUTY.test(text)) return Object.values(onDutyGroups(all)).some(g => g.length > 0);
+  if (OFF_DUTY.test(text)) return linksHereOf(all).length > 0;
+  const leave = LEAVE.exec(text);
+  return !!leave && leaveClaimed(linksHereOf(all), leave[1]?.trim() ?? null);
 }
 
 /** Entry point. True when the message was handled here (the bot must not answer it). Never throws. */
@@ -237,8 +284,12 @@ async function jobTap(m: RiderInbound, offerToken: string, action: 'accept' | 'd
     case 'too_late': await shopReply(m, biz, RIDER_WA.tooLate); break;
     case 'already_accepted': await shopReply(m, biz, RIDER_WA.alreadyAccepted); break;
     case 'busy': {
-      const ref = await liveJobRef(m);
-      await shopReply(m, biz, RIDER_WA.busy(ref ?? ''), [ref ?? '']);
+      // S-W11e names the rider's live job, which may be another shop's: that reference goes out from that
+      // shop's number only, never from this shop's (F64); otherwise as Waaiio.
+      const live = await liveJob(m);
+      const body = RIDER_WA.busy(live?.ref ?? '');
+      if (!live || live.businessId === biz) await shopReply(m, biz, body, [live?.ref ?? '']);
+      else await platformReply(m, body);
       break;
     }
     case 'arrived': await shopReply(m, biz, RIDER_WA.arrived(shopName), [shopName]); break;
@@ -250,11 +301,14 @@ async function jobTap(m: RiderInbound, offerToken: string, action: 'accept' | 'd
   return true;
 }
 
-async function liveJobRef(m: RiderInbound): Promise<string | null> {
-  const { data } = await m.supabase.from('delivery_jobs').select('orders(reference_code)')
+/** The rider's live job: its order reference and its shop (a reply naming it must come from that shop). */
+async function liveJob(m: RiderInbound): Promise<{ ref: string; businessId: string } | null> {
+  const { data } = await m.supabase.from('delivery_jobs').select('business_id, orders(reference_code)')
     .eq('rider_phone', m.from).in('status', LIVE_JOB).limit(1).maybeSingle();
-  const o = (data as { orders?: { reference_code?: string } | Array<{ reference_code?: string }> } | null)?.orders;
-  return (Array.isArray(o) ? o[0]?.reference_code : o?.reference_code) ?? null;
+  const row = data as { business_id: string; orders?: { reference_code?: string } | Array<{ reference_code?: string }> } | null;
+  const o = row?.orders;
+  const ref = (Array.isArray(o) ? o[0]?.reference_code : o?.reference_code) ?? null;
+  return row && ref ? { ref, businessId: row.business_id } : null;
 }
 
 /** F49/F50: an invite answer, by template tap (invite id + context id) or by "RIDER JOIN <code>". */
@@ -302,7 +356,7 @@ async function handleTyped(m: RiderInbound, text: string): Promise<boolean> {
 
 async function linksHere(m: RiderInbound): Promise<RiderLink[] | 'error'> {
   const links = await riderLinks(m.supabase, m.from, m.channel!.id);
-  return links === 'error' ? 'error' : links.filter(l => l.onThisChannel && ['invited', 'active', 'paused'].includes(l.riderStatus));
+  return links === 'error' ? 'error' : linksHereOf(links);
 }
 
 async function linkHere(m: RiderInbound, businessId: string): Promise<RiderLink | null> {
@@ -314,10 +368,7 @@ async function linkHere(m: RiderInbound, businessId: string): Promise<RiderLink 
 async function onDuty(m: RiderInbound, fromButton: boolean): Promise<boolean> {
   const all = await riderLinks(m.supabase, m.from, m.channel!.id);
   if (all === 'error') return false;
-  const activeHere = all.filter(l => l.onThisChannel && l.riderStatus === 'active' && l.isActive);
-  const activeElsewhere = all.filter(l => !l.onThisChannel && l.riderStatus === 'active' && l.isActive);
-  const invitedHere = all.filter(l => l.onThisChannel && l.riderStatus === 'invited');
-  const leftHere = all.filter(l => l.onThisChannel && l.riderStatus === 'left');
+  const { activeHere, activeElsewhere, invitedHere, leftHere } = onDutyGroups(all);
 
   if (!activeHere.length) {
     if (invitedHere.length) return invitedOnly(m, invitedHere);
@@ -378,21 +429,26 @@ async function offDuty(m: RiderInbound, fromButton: boolean): Promise<boolean> {
   const off = new Set(((data as { off?: string[] } | null)?.off ?? []));
   const names = links.filter(l => off.has(l.businessId)).map(l => l.shopName);
   const parts = [RIDER_WA.offDuty(names.length ? names : links.filter(l => l.riderStatus === 'active').map(l => l.shopName))];
+  let shopId: string | null = links.length === 1 ? links[0].businessId : null;
   if ((data as { live_job?: string | null } | null)?.live_job) {
-    const ref = await liveJobRef(m);
-    if (ref) parts.push(RIDER_WA.keepJob(ref));
+    const live = await liveJob(m);
+    if (live) {
+      parts.push(RIDER_WA.keepJob(live.ref));
+      // S-W17b names the live job: from its own shop only, otherwise as Waaiio (F64).
+      if (shopId !== live.businessId) shopId = null;
+    }
   }
-  await replyOnChannel(m, links.length === 1 ? links[0].businessId : null, parts.join('\n\n'));
+  await replyOnChannel(m, shopId, parts.join('\n\n'));
   return true;
 }
 
 /** F58: Leave, or "Leave {shop}". */
 async function leaveStart(m: RiderInbound, shopName: string | null): Promise<boolean> {
   const links = await linksHere(m);
-  if (links === 'error' || !links.length) return false;
-  const named = shopName ? links.filter(l => l.shopName.toLowerCase() === shopName.toLowerCase()) : [];
+  if (links === 'error') return false;
   // "Leave <words>" that names no shop here is ordinary chat (e.g. "leave it at the gate"): the bot answers it.
-  if (shopName && named.length !== 1) return false;
+  if (!leaveClaimed(links, shopName)) return false;
+  const named = shopName ? links.filter(l => l.shopName.toLowerCase() === shopName.toLowerCase()) : [];
   const target = named.length === 1 ? named[0] : links.length === 1 ? links[0] : null;
   if (target) {
     await replyOnChannel(m, target.businessId, RIDER_WA.leaveAsk(target.shopName),
@@ -418,16 +474,14 @@ async function escapeWithJob(m: RiderInbound): Promise<void> {
 
 /** F44/F45: four digits from the rider of a job waiting for its code. A card PIN step always wins. */
 async function deliveryCode(m: RiderInbound, code: string): Promise<boolean> {
-  const { data: job } = await m.supabase.from('delivery_jobs').select('id, business_id')
-    .eq('rider_phone', m.from).eq('status', 'awaiting_code').limit(1).maybeSingle();
+  const job = await awaitingCodeJob(m.supabase, m.from);
   if (!job) return false;
-  if (await awaitingCardPin(m.supabase, m.from)) return false;
   const { data, error } = await m.supabase.rpc('svc_dispatch_delivery_code', { p_phone: m.from, p_channel_id: m.channel!.id,
     p_web_session_id: null, p_code: code });
   if (error) throw new Error('delivery code failed');
   const r = (data ?? {}) as { reply?: string; tries_left?: number; business_id?: string };
   if (r.reply === 'not_awaiting') return false;
-  const biz = r.business_id ?? (job as { business_id: string }).business_id;
+  const biz = r.business_id ?? job.business_id;
   const shop = await loadShop(m.supabase, biz);
   switch (r.reply) {
     case 'code_wrong': await shopReply(m, biz, RIDER_WA.codeWrong(Number(r.tries_left ?? 0))); break;
