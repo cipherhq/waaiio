@@ -175,3 +175,9 @@ export function connectHelpLink(countryCode: string | null | undefined): string 
 export const CHANGE_WORDS = {
   button: 'Use a different number',
 } as const;
+
+/** Connect again after leaving: the line above the emailed-code box (S7b code words) on the connect page.
+ * PENDING Owner wording decision (coordinator card, 2026-12-10): option A recommended. */
+export const CONNECT_AGAIN_WORDS = {
+  code: 'To connect your number again, we’ll email you a code.',
+} as const;
