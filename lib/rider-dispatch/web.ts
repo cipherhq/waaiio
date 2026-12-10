@@ -77,14 +77,23 @@ export function clientAddress(request: NextRequest): string {
 
 export interface RiderWebSession { sessionId: string; riderId: string; phone: string; expiresAt: string }
 
-/** The rider session from the `__Host-rider_session` cookie, re-checked in the database. Null when there is none. */
+/** The session read itself failed (a database error): the session may still be valid, so keep the cookie. */
+export class RiderSessionUnavailable extends Error {
+  constructor() { super('rider session read failed'); this.name = 'RiderSessionUnavailable'; }
+}
+
+/**
+ * The rider session from the `__Host-rider_session` cookie, re-checked in the database. Null only when the
+ * database says there is none (signed out, 12 h, suspended, no link left); throws RiderSessionUnavailable when
+ * the read fails, so a passing error never ends a valid session (B P2-1).
+ */
 export async function readRiderSession(db: SupabaseClient, request: NextRequest): Promise<RiderWebSession | null> {
   const token = request.cookies.get(RIDER_SESSION_COOKIE)?.value;
   if (!token || !TOKEN_RE.test(token)) return null;
   const { data, error } = await db.rpc('svc_rider_web_session_get', { p_token_hash: hashRiderWeb('session', token) });
   if (error) {
     logger.withContext({ op: 'rider_web.session_get', ...safeLogErrorContext(error) }).error('[RIDER-WEB] Session read failed');
-    return null;
+    throw new RiderSessionUnavailable();
   }
   const s = data as { session_id?: string; rider_id?: string; rider_phone?: string; expires_at?: string } | null;
   if (!s?.session_id || !s.rider_id || !s.rider_phone) return null;
@@ -106,43 +115,15 @@ export interface RiderOverview { last4: string; invites: WebInvite[]; shops: Web
 type Row = Record<string, unknown>;
 const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
-const PAGE = 1000;
-
-/** Every row of a block list for these shops, page by page: a response is capped at 1,000 rows. */
-async function allRows(db: SupabaseClient, table: 'blocked_phones' | 'messaging_opt_outs', businessIds: string[]): Promise<Row[]> {
-  const rows: Row[] = [];
-  for (let from = 0; ; from += PAGE) {
-    let query = db.from(table).select('id, business_id, phone').in('business_id', businessIds);
-    if (table === 'messaging_opt_outs') query = query.is('resubscribed_at', null);
-    const { data, error } = await query.order('id', { ascending: true }).range(from, from + PAGE - 1);
-    if (error) throw new Error('block read failed');
-    rows.push(...((data || []) as Row[]));
-    if (!data || data.length < PAGE) return rows;
-  }
-}
-
 /**
- * Shops that block this number, or that it opted out of, are hidden at once (F57). The same rules as M599
- * dispatch_rider_barred (digits of the stored number equal the rider's number), read in full.
+ * Shops that block this number, or that it opted out of, are hidden at once (F57). The database decides, with
+ * the same rule dispatch uses (M599 dispatch_rider_barred via M611 svc_rider_barred_shops): no list is read here.
  */
 async function barredShops(db: SupabaseClient, phone: string, businessIds: string[]): Promise<Set<string>> {
   if (!businessIds.length) return new Set();
-  const [blocked, optOuts, meta] = await Promise.all([
-    allRows(db, 'blocked_phones', businessIds),
-    allRows(db, 'messaging_opt_outs', businessIds),
-    db.from('businesses').select('id, metadata').in('id', businessIds),
-  ]);
-  if (meta.error) throw new Error('block read failed');
-  const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '');
-  const out = new Set<string>();
-  for (const r of [...blocked, ...optOuts]) {
-    if (digits(r.phone) === phone) out.add(r.business_id as string);
-  }
-  for (const b of (meta.data || []) as Row[]) {
-    const list = (b.metadata as Row | null)?.blocked_phones;
-    if (Array.isArray(list) && list.some(v => digits(v) === phone)) out.add(b.id as string);
-  }
-  return out;
+  const { data, error } = await db.rpc('svc_rider_barred_shops', { p_phone: phone, p_business_ids: businessIds });
+  if (error) throw new Error('block read failed');
+  return new Set(((data as string[] | null) ?? []).map(String));
 }
 
 /** The rider's own links that the page may show: Invited, Active, Paused, not barred. */
@@ -271,7 +252,8 @@ export function parseAction(body: unknown): RiderWebAction | null {
 }
 
 /** The answer the page shows: a message (wording key resolved here) and whether the session ended. */
-export interface ActionResult { ok: boolean; message: string | null; ended?: boolean; askCode?: boolean }
+/** `link` is the one server-built link in `message` that the page may make tappable (S-W47's shop link). */
+export interface ActionResult { ok: boolean; message: string | null; link?: string; ended?: boolean; askCode?: boolean }
 
 const JOB_REPLIES: Record<string, string> = {
   taken: RIDER_WEB.taken, too_late: RIDER_WEB.closed, invalid: RIDER_WEB.closed, already_accepted: RIDER_WEB.alreadyAccepted,
@@ -292,6 +274,12 @@ export async function runAction(db: SupabaseClient, s: RiderWebSession, a: Rider
 
 async function act(db: SupabaseClient, s: RiderWebSession, a: RiderWebAction): Promise<ActionResult> {
   if (a.type === 'invite') {
+    // The invite must be one the page shows: this rider's, for a shop that does not bar the number (F57).
+    const { data: inv, error: invErr } = await db.from('rider_invites').select('staff_id')
+      .eq('id', a.inviteId).eq('rider_id', s.riderId).maybeSingle();
+    if (invErr) throw new Error('invite read failed');
+    const shown = inv && (await visibleLinks(db, s)).some(l => l.linkId === (inv as Row).staff_id && l.status === 'invited');
+    if (!shown) return { ok: false, message: RIDER_WEB.inviteExpired };
     const { data, error } = await db.rpc('svc_rider_invite_respond', { p_invite_id: a.inviteId, p_code_hash: null, p_phone: null,
       p_channel_id: null, p_context_message_id: null, p_web_session_id: s.sessionId, p_action: a.choice, p_phone_hash: hashRiderPhone(s.phone) });
     if (error) throw new Error('invite answer failed');
@@ -356,7 +344,10 @@ async function act(db: SupabaseClient, s: RiderWebSession, a: RiderWebAction): P
   const resolved = await new ChannelResolver(db).resolveByBusinessId(link.businessId);
   const channelId = resolved?.channel?.id;
   const open = channelId ? windowOpen(await windowEnd(db, channelId, s.phone)) : false;
-  if (!channelId || !open) return { ok: false, message: RIDER_WEB.needWhatsApp(link.shop, shopLink(link.botCode, link.businessId)) };
+  if (!channelId || !open) {
+    const url = shopLink(link.botCode, link.businessId);
+    return { ok: false, message: RIDER_WEB.needWhatsApp(link.shop, url), link: url };
+  }
   const { data, error } = await db.rpc('svc_rider_clock_in', { p_phone: s.phone, p_channel_id: channelId, p_business_ids: [link.businessId] });
   if (error) throw new Error('clock in failed');
   const on = ((data as { on?: string[] } | null)?.on ?? []);

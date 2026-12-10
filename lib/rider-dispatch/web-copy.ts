@@ -16,7 +16,11 @@ export const RIDER_WEB = {
   waiting: 'Waiting for you to tap Yes in WhatsApp…',
   expiresIn: (m: number) => `Code expires in ${m} minutes.`,
   expired: 'This code has expired. Start again.', // S-W63
-  tooMany: 'Too many tries. Please wait an hour and try again.', // S-W64
+  tooMany: 'Too many tries. Please wait an hour and try again.', // S-W64 (the database's hourly limits)
+  // W1–W3: Owner-approved 2026-12-10 (rider web hardening), English; pcm/yo/ig come with the wording item.
+  slowDown: 'Too many tries. Please wait a minute and try again.', // W3: the route's per-minute limit
+  refreshFailed: "Couldn't refresh. We'll try again in a moment.", // W1: a background read failed
+  tapFailed: "That didn't go through. Please try again.", // W2: a tap refused (busy, unavailable, offline)
   cancelled: 'Sign-in was cancelled in WhatsApp.', // S-W65
   startAgain: 'Start again',
   signedInAs: (last4: string) => `Signed in as …${last4}`, // S-W66
