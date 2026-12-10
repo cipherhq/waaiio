@@ -12,14 +12,18 @@
 --     own_number_keys_to_erase), and (c) no open attempt (pending, validating, ready) of another business has it.
 --     A stored NULL waba_id is still a mismatch. When the account changes, the same UPDATE stores it and the audit
 --     row carries {"from_waba_id", "to_waba_id"}; when it is equal, behaviour and audit are as before (details
---     default '{}'). The owner, shop, connected, key_missing and key_changed checks are unchanged.
+--     default '{}'). The owner, shop, connected, key_missing and key_changed checks are unchanged. A move first takes
+--     a transaction advisory lock on hashtextextended('own_number_waba:' || p_waba_id, 0), so two shops moving onto
+--     the same new account at once are serialized and the second is refused by check (b). Connect and start-attempt
+--     (M565/M596) take no such lock; that residual is recorded on #1336.
 -- §2. native_form_publications (M535): auto_retried_at (nullable) and claimed_at (NOT NULL DEFAULT now()). The
 --     form retry pass and support's Finish tool use them for the single-attempt guard and the in-flight rule.
 --     Table grants, RLS and policies are unchanged.
 -- §3. private.own_number_moves(since, business): the Reconnects that changed the account, read from
---     own_number_audit, which keeps no grant for any app role. STABLE, SECURITY DEFINER, search_path ''. Returns
---     ids, the two account ids and the time only; nothing for a NULL or more-than-31-day-old p_since; at most 200
---     rows, newest first. public.svc_own_number_moves is its SECURITY INVOKER wrapper (M593/M610 svc_ pattern).
+--     own_number_audit, which keeps no grant for any app role. VOLATILE (it reads clock_timestamp()), SECURITY
+--     DEFINER, search_path ''. Returns ids, the two account ids and the time only; nothing for a NULL or
+--     more-than-31-day-old p_since; at most 200 rows, oldest first, so a backlog is worked from its oldest move
+--     (whose notice deadline comes first) and a later pass reads on from there. public.svc_own_number_moves is its SECURITY INVOKER wrapper (M593/M610 svc_ pattern).
 --     EXECUTE on both: service_role only.
 --
 -- No money, fee, payout or custody change. No extension or digest() call (DB-001, DB-006 not affected). §1 replaces
@@ -47,6 +51,11 @@ BEGIN
    WHERE id = p_channel_id AND business_id = p_business_id AND channel_type = 'dedicated'
      AND connection_method = 'embedded_signup' AND is_active
      FOR UPDATE;
+  -- Two shops moving onto the same new account at once: the second waits here, then sees the first one's row
+  -- and is refused. Only taken for a real move (stored account differs and the new id is well formed).
+  IF FOUND AND c.waba_id IS NOT NULL AND p_waba_id IS NOT NULL AND c.waba_id <> p_waba_id AND p_waba_id ~ '^[0-9]{1,64}$' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('own_number_waba:' || p_waba_id, 0));
+  END IF;
   -- A new Meta account for the same number. Only ever true for a stored, different, well-formed account that no
   -- other business uses or is connecting.
   v_new_account := FOUND AND c.waba_id IS NOT NULL AND p_waba_id IS NOT NULL AND c.waba_id <> p_waba_id
@@ -114,7 +123,7 @@ ALTER TABLE public.native_form_publications ADD COLUMN IF NOT EXISTS claimed_at 
 CREATE OR REPLACE FUNCTION private.own_number_moves(p_since timestamptz, p_business_id uuid)
 RETURNS TABLE (audit_id uuid, business_id uuid, channel_id uuid, from_waba_id text, to_waba_id text, moved_at timestamptz)
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
@@ -125,7 +134,7 @@ AS $$
      AND p_since IS NOT NULL AND p_since >= pg_catalog.clock_timestamp() - interval '31 days'
      AND a.created_at >= p_since
      AND (p_business_id IS NULL OR a.business_id = p_business_id)
-   ORDER BY a.created_at DESC, a.id
+   ORDER BY a.created_at, a.id
    LIMIT 200
 $$;
 REVOKE ALL ON FUNCTION private.own_number_moves(timestamptz, uuid) FROM PUBLIC, anon, authenticated;
@@ -134,7 +143,7 @@ GRANT EXECUTE ON FUNCTION private.own_number_moves(timestamptz, uuid) TO service
 CREATE OR REPLACE FUNCTION public.svc_own_number_moves(p_since timestamptz, p_business_id uuid DEFAULT NULL)
 RETURNS TABLE (audit_id uuid, business_id uuid, channel_id uuid, from_waba_id text, to_waba_id text, moved_at timestamptz)
 LANGUAGE sql
-STABLE
+VOLATILE
 SECURITY INVOKER
 SET search_path TO 'public', 'pg_temp'
 AS $$ SELECT * FROM private.own_number_moves(p_since, p_business_id) $$;
@@ -150,16 +159,17 @@ BEGIN
                   WHERE p.oid = 'public.own_number_refresh(uuid, uuid, uuid, text, text, text, text, text, timestamptz)'::regprocedure
                     AND p.prosecdef AND p.provolatile = 'v' AND p.proconfig = ARRAY['search_path=""']
                     AND pg_catalog.pg_get_function_result(p.oid) = 'jsonb'
-                    AND p.prosrc LIKE '%v_new_account%' AND p.prosrc LIKE '%from_waba_id%') THEN
+                    AND p.prosrc LIKE '%v_new_account%' AND p.prosrc LIKE '%from_waba_id%'
+                    AND p.prosrc LIKE '%own_number_waba:%') THEN
     RAISE EXCEPTION 'M612: public.own_number_refresh is wrong';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = 'private.own_number_moves(timestamptz, uuid)'::regprocedure
-                  AND p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=""']
+                  AND p.prosecdef AND p.provolatile = 'v' AND p.proconfig = ARRAY['search_path=""']
                   AND p.prosrc LIKE '%public.own_number_audit%' AND p.prosrc LIKE '%LIMIT 200%') THEN
     RAISE EXCEPTION 'M612: private.own_number_moves is wrong';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p WHERE p.oid = 'public.svc_own_number_moves(timestamptz, uuid)'::regprocedure
-                  AND NOT p.prosecdef AND p.provolatile = 's' AND p.proconfig = ARRAY['search_path=public, pg_temp']
+                  AND NOT p.prosecdef AND p.provolatile = 'v' AND p.proconfig = ARRAY['search_path=public, pg_temp']
                   AND p.prosrc LIKE '%private.own_number_moves(p_since, p_business_id)%') THEN
     RAISE EXCEPTION 'M612: public.svc_own_number_moves is wrong';
   END IF;

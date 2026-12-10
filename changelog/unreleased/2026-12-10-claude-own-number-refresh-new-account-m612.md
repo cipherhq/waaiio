@@ -2,9 +2,9 @@
 
 **What changed:**
 - New `supabase/migrations/612_own_number_refresh_new_account.sql` (#1336 r9, Owner-approved 2026-12-10):
-  - `public.own_number_refresh` (M565) is replaced with the same signature, attributes and grants. The phone id and digits must still match. A different `waba_id` is now accepted only when it is 1–64 digits, no other business's number uses it (active, or left and still in its window) and no other business is connecting it. The new account is stored, and the `refresh` audit row records from/to. The same-account path is unchanged.
+  - `public.own_number_refresh` (M565) is replaced with the same signature, attributes and grants. The phone id and digits must still match. A different `waba_id` is now accepted only when it is 1–64 digits, no other business's number uses it (active, or left and still in its window) and no other business is connecting it. The new account is stored, and the `refresh` audit row records from/to. The same-account path is unchanged. A move takes a transaction advisory lock on the new account id first, so two shops moving onto the same account at once cannot both succeed.
   - `native_form_publications` gets `auto_retried_at` and `claimed_at`, for the form republish retry and support's Finish tool (app PR to follow).
-  - New `private.own_number_moves` and its `public.svc_own_number_moves` wrapper: service_role only, bounded to 31 days and 200 rows. They return no tokens, digits or emails. `own_number_audit` stays closed to every app role.
+  - New `private.own_number_moves` and its `public.svc_own_number_moves` wrapper: service_role only, VOLATILE, bounded to 31 days and 200 rows, oldest first. They return no tokens, digits or emails. `own_number_audit` stays closed to every app role.
 - `supabase/catalog-deltas/612_own_number_refresh_new_account.json`: the PostgreSQL 17 catalog effect.
 - `docs/ops/612-own-number-refresh-new-account-rollback.sql`: drops the new objects and restores M565's function (revert the app first).
 - `docs/MIGRATION_REGISTRY.md`: the 612 reservation.
