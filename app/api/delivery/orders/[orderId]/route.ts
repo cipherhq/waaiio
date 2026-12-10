@@ -10,6 +10,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { logger } from '@/lib/logger';
 import { riderDispatchOn, riderPlanOk } from '@/lib/rider-dispatch/server';
+import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
 
 type Row = Record<string, unknown>;
 interface Ctx { params: Promise<{ orderId: string }> }
@@ -123,5 +124,7 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
   }
   const r = data as Row;
+  // Slice C: the rider and customer messages this action queued go out now (the per-minute timer is the backstop).
+  if (r.ok) await drainDispatchOutbox(service, { limit: 20, budgetMs: 8_000 });
   return NextResponse.json(r, { status: r.ok ? 200 : 409 });
 }

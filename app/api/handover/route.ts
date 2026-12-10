@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { riderDispatchOn } from '@/lib/rider-dispatch/server';
 import { maskEmail } from '@/lib/redact';
+import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
 
 type Row = Record<string, unknown>;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,6 +136,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
   }
   const r = data as Row;
+  // Slice C: "Picked up" to the rider and "on the way" to the customer go out now (the timer is the backstop).
+  if (r.ok) await drainDispatchOutbox(service, { limit: 20, budgetMs: 8_000 });
   const status = r.ok ? 200 : r.reason === 'not_allowed' ? 403 : r.reason === 'not_found' ? 404 : 409;
   return NextResponse.json(r, { status });
 }

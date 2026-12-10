@@ -216,6 +216,12 @@ export class BotService {
 
     if (STOP_WORDS.includes(normalizedInput)) {
       const stopHandled = await this._handleStopRequest(from, preResolvedBusinessId, destinationPhone);
+      // Rider dispatch (F17, Q20): after the existing STOP reply, a rider's links here are handled. Off while
+      // rider_dispatch_enabled is off; never changes the STOP flow above.
+      if (!_internalProvenance && this.inboundChannel) {
+        const { riderAfterStop } = await import('@/lib/rider-dispatch/inbound');
+        await riderAfterStop({ supabase: this.supabase, sender: this.messageSender, from, channel: this.inboundChannel });
+      }
       if (stopHandled) return;
     }
 
@@ -316,6 +322,17 @@ export class BotService {
     if (/^(hi|hello|menu|directory)$/i.test(text.trim())) {
       const { dismissTransactionFollowups } = await import('@/lib/bot/transaction-followups');
       await dismissTransactionFollowups(this.supabase, { from, destinationPhone });
+    }
+
+    // Rider dispatch (S13): rider words, rdr:/rdr_inv:/rdr_cu: taps, RIDER JOIN, a delivery code and the
+    // owner's ADD RIDER, claimed before the updates opt-in, the pause/repeat guard and shared routing.
+    // Anything else falls through unchanged. Off while rider_dispatch_enabled is off.
+    if (!_internalProvenance && this.inboundChannel) {
+      const { handleRiderDispatchInbound } = await import('@/lib/rider-dispatch/inbound');
+      if (await handleRiderDispatchInbound({
+        supabase: this.supabase, sender: this.messageSender, from, text, messageType,
+        channel: this.inboundChannel, tappedMessageId: this.tappedMessageId,
+      })) return;
     }
 
     // Customer updates opt-in tap (Owner decision 2026-11-06). Handled here so the

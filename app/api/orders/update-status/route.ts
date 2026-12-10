@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
+import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -83,6 +84,11 @@ export async function POST(request: NextRequest) {
       .eq('id', businessId)
       .single();
     const bizName = biz?.name || 'your store';
+
+    // Rider dispatch (F39): Ready releases the delivery job; an order with a live job gets no "ready for pickup" text.
+    if (status === 'ready' && (await dispatchAfterReady(supabase, businessId, [orderId])).has(orderId)) {
+      return NextResponse.json({ success: true, notified: false });
+    }
 
     // Send WhatsApp notification to customer
     let notified = false;
