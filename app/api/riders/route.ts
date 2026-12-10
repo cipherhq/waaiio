@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logger } from '@/lib/logger';
 import {
-  hashInviteCode, hashRiderPhone, newInviteCode, normaliseRiderPhone, riderDispatchOn, shopBotCode, riderInviteLink, riderPlanOk,
+  hashInviteCode, hashRiderPhone, newInviteCode, normaliseRiderPhone, riderDispatchOn, riderPhoneValid, shopBotCode, riderInviteLink, riderPlanOk,
 } from '@/lib/rider-dispatch/server';
 
 type Row = Record<string, unknown>;
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (name.length < 1 || name.length > 60) return NextResponse.json({ ok: false, reason: 'invalid_name' }, { status: 400 });
   const phone = normaliseRiderPhone(body.phone);
-  if (!phone) return NextResponse.json({ ok: false, reason: 'invalid_phone' }, { status: 400 });
+  if (!phone || !riderPhoneValid(phone)) return NextResponse.json({ ok: false, reason: 'invalid_phone' }, { status: 400 });
 
   const code = newInviteCode();
   const { data, error } = await service.rpc('svc_rider_link_create', {

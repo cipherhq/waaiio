@@ -7,6 +7,7 @@
  */
 import { createHmac, randomBytes } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { canonicalPublicOrigin } from '@/lib/url';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
@@ -33,6 +34,16 @@ export function normaliseRiderPhone(input: unknown): string | null {
   if (!/^\+?[0-9 ()\-.]+$/.test(trimmed)) return null;
   const digits = trimmed.replace(/\D/g, '');
   return /^[1-9][0-9]{6,14}$/.test(digits) ? digits : null;
+}
+
+/**
+ * A number the shop types when adding a rider must be a valid number for its country (Owner 2026-12-10:
+ * "+1" and 9 digits was saved). Validity, not just length: a Nigerian number typed with its leading 0
+ * (+234 0803…) has a possible length but is not a real number. Rider sign-in and WhatsApp joins keep
+ * normaliseRiderPhone alone: those numbers come from WhatsApp itself or must match a rider already added.
+ */
+export function riderPhoneValid(digits: string): boolean {
+  return parsePhoneNumberFromString(`+${digits}`)?.isValid() === true;
 }
 
 /** A new single-use invite code: 10 base32 characters from 50 random bits. */
