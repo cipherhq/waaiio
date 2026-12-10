@@ -14,7 +14,7 @@
  *   F38       an escape word while holding a job gets S-W17c, then the bot runs
  *   F64       a reply naming the rider's live job comes from that job's shop, or from Waaiio
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, any>;
 const h = vi.hoisted(() => ({
@@ -96,6 +96,7 @@ const run = (sender: Row, text: string, messageType = 'text', tappedMessageId: s
 const riderRow = (status = 'active') => ({ id: 'staff-1', business_id: BIZ, rider_status: status, is_active: true,
   businesses: { name: 'Mama Put', bot_code: 'MAMAPUT' } });
 
+afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
   h.on = true; h.rpc = []; h.rpcResult = {}; h.tables = {}; h.logs = []; h.limitCount = 0; h.channelFor = {};
   clearRiderDispatchSwitchCache();
@@ -163,7 +164,6 @@ describe('switch and claim (S13, S14, F19, F36)', () => {
       expect(c.args.p_action).toBe('accept');
       expect(JSON.stringify(c.args)).not.toContain('Other Shop');
     }
-    vi.unstubAllEnvs();
   });
   it('guard exemption: interactive ids and RIDER JOIN; rider words only as the handler claims them (r9.1 S14)', async () => {
     const guard = (text: string, type = 'text', channelId: string | null = 'ch-1') => isRiderDispatchInbound(db as never, RIDER, text, type, channelId);

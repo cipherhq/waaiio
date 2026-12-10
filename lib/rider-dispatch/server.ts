@@ -69,7 +69,7 @@ export const hashRiderPhone = (digits: string) => keyed('phone', digits);
 /** S23: the rider web sign-in code, browser token, network address and session token are stored only as keyed hashes. */
 export const hashRiderWeb = (label: 'login_code' | 'browser' | 'ip' | 'session', value: string) => keyed(`web_${label}`, value);
 
-/** S-W44: the free invite link. It opens the shop's WhatsApp number pre-filled "RIDER JOIN <code>". */
+/** S-W44: the free invite link. It opens the shop's WhatsApp number pre-filled with the join text (riderJoinText in ids.ts). */
 /**
  * The shop's rider invite link. With a bot code it is the short waaiio.com/m/{BOTCODE}/r/{code} (Owner 2026-12-10);
  * a shop without one keeps /m/{businessId}/rider/{code}, which also stays valid for links already sent.
