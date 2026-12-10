@@ -108,6 +108,7 @@ import { POST as loginPost } from '@/app/api/rider/login/route';
 import { POST as statusPost } from '@/app/api/rider/login/status/route';
 import { GET as sessionGet, DELETE as sessionDelete } from '@/app/api/rider/session/route';
 import { POST as actionPost } from '@/app/api/rider/action/route';
+import RiderPage from '@/app/rider/page';
 import { GET as platformLink } from '@/app/m/rider.login/[country]/[code]/route';
 import { GET as ridersGet, POST as ridersPost, PATCH as ridersPatch } from '@/app/api/riders/route';
 import { PUT as settingsPut } from '@/app/api/delivery/settings/route';
@@ -119,7 +120,7 @@ import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
 import { WEB_IDS } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, CUSTOMER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { RIDER_WEB } from '@/lib/rider-dispatch/web-copy';
-import { RIDER_SESSION_COOKIE, RIDER_LOGIN_COOKIE, parseAction } from '@/lib/rider-dispatch/web';
+import { RIDER_SESSION_COOKIE, RIDER_LOGIN_COOKIE, parseAction, barredShops } from '@/lib/rider-dispatch/web';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
@@ -261,6 +262,9 @@ describe('platform switch off', () => {
     expect((await b.call('POST', '/api/rider/login/status')).status).toBe(404);
     expect((await b.call('GET', '/api/rider/session')).status).toBe(404);
     expect((await b.call('POST', '/api/rider/action', { type: 'code', code: '1234' })).status).toBe(404);
+    expect((await b.call('DELETE', '/api/rider/session')).status).toBe(404);
+    // The page itself is not found (review P3-C).
+    await expect(RiderPage()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
     const link = await platformLink(new NextRequest(`${BASE}/m/rider.login/NG/123456`), { params: Promise.resolve({ country: 'NG', code: '123456' }) });
     expect(link.status).toBe(404);
     // RIDER LOGIN is not the rider handler's while off: the bot answers it.
@@ -409,19 +413,47 @@ describe('sign-in (F53, F54, S23)', () => {
     expect((await b3.call('POST', '/api/rider/login/status')).body).toEqual({ state: 'expired' });
   });
 
-  it('the same code sent again gets no second Yes/No; the first prompt still signs in', async () => {
+  it('the same code sent again gets the prompt again (M611); only the newest prompt signs in', async () => {
     const s = await shop();
     const r = await rider(s);
     const b = new Browser();
     const { start, prompt } = await startAndPrompt(b, r.digits);
     m.sent = [];
     expect(await inbound(r.digits, `RIDER LOGIN ${start.code}`)).toBe(true);
-    expect(m.sent).toEqual([]);
+    const again = sentTo(r.digits).find(x => x.via === 'platform_buttons' && x.msg.body === RIDER_WA.loginAsk(start.phrase));
+    expect(again, JSON.stringify(m.sent)).toBeTruthy();
+    expect(again!.id).not.toBe(prompt.id);
     const [row] = await q('SELECT prompt_message_id FROM public.rider_web_logins WHERE rider_phone = $1', [r.digits]);
-    expect(row.prompt_message_id).toBe(prompt.id);
+    expect(row.prompt_message_id).toBe(again!.id);
+    // The older prompt's Yes no longer confirms.
+    m.sent = [];
     expect(await inbound(r.digits, WEB_IDS.loginYes, 'button', prompt.id)).toBe(true);
+    expect(sentTo(r.digits).map(x => x.msg.text)).toEqual([RIDER_WA.loginExpired]);
+    expect((await b.call('POST', '/api/rider/login/status')).body).toEqual({ state: 'waiting' });
+    m.sent = [];
+    expect(await inbound(r.digits, WEB_IDS.loginYes, 'button', again!.id)).toBe(true);
     expect(sentTo(r.digits).map(x => x.msg.text)).toEqual([RIDER_WA.loginConfirmed]);
     expect((await b.call('POST', '/api/rider/login/status')).body).toEqual({ state: 'signed_in' });
+    // Once confirmed, a later prompt id is never stored.
+    await q(`SELECT public.svc_rider_web_login_prompt_sent($1, 'wamid.late')`, [(await q('SELECT id FROM public.rider_web_logins WHERE rider_phone = $1', [r.digits]))[0].id]);
+    expect((await q('SELECT prompt_message_id FROM public.rider_web_logins WHERE rider_phone = $1', [r.digits]))[0].prompt_message_id).toBe(again!.id);
+  });
+
+  it('an expired sign-in releases its code (M611); a live one keeps it', async () => {
+    const hash = `h-${randomUUID()}`;
+    const start = (digits: string) => db.rpc('svc_rider_web_login_start', { p_phone: digits, p_code_hash: hash, p_phrase: 'blue mango',
+      p_browser_hash: `b-${randomUUID()}`, p_ip_hash: `i-${randomUUID()}` });
+    const first = await start(phone());
+    expect(first.error).toBeNull();
+    // Live: the same code cannot be handed out twice (the route draws another).
+    const clash = await start(phone());
+    expect(clash.error?.code ?? String(clash.error?.message)).toMatch(/23505|duplicate/);
+    // Expired and never finished: released at the next start with that code.
+    await q(`UPDATE public.rider_web_logins SET expires_at = now() - interval '1 second' WHERE id = $1`, [first.data.login_id]);
+    const second = await start(phone());
+    expect(second.error).toBeNull();
+    const rows = await q('SELECT id, consumed_at IS NOT NULL AS released FROM public.rider_web_logins WHERE code_hash = $1 ORDER BY created_at', [hash]);
+    expect(rows).toEqual([{ id: first.data.login_id, released: true }, { id: second.data.login_id, released: false }]);
   });
 
   it('identical answers for a rider and a non-rider number until the Yes tap', async () => {
@@ -619,7 +651,7 @@ describe('the golden journey after slice D', () => {
 
     // F56: On duty from the web needs the rider's WhatsApp window with the shop's number (S-W47).
     res = await b.call('POST', '/api/rider/action', { type: 'on_duty', linkId: shopRow.linkId });
-    expect(res.body).toEqual({ ok: false, message: RIDER_WEB.needWhatsApp('Mama Put', shopRow.link) });
+    expect(res.body).toEqual({ ok: false, message: RIDER_WEB.needWhatsApp('Mama Put', shopRow.link), link: shopRow.link });
     await openWindow(r.digits);
     res = await b.call('POST', '/api/rider/action', { type: 'on_duty', linkId: shopRow.linkId });
     expect(res.body).toMatchObject({ ok: true });
@@ -684,5 +716,140 @@ describe('the golden journey after slice D', () => {
     res = await b.call('POST', '/api/rider/action', { type: 'leave', linkId: shopRow.linkId });
     expect(res.body).toMatchObject({ ok: true });
     expect((await b.call('GET', '/api/rider/session')).status).toBe(401);
+  });
+});
+
+describe('rider web hardening', () => {
+  it('a failed session read answers 503 and keeps the cookie; only the database\'s "no session" ends it (B P2-1)', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    const b = new Browser();
+    await signIn(b, r.digits);
+    const cookie = b.cookies[RIDER_SESSION_COOKIE];
+    expect(cookie).toBeTruthy();
+    const real = m.service as Row;
+    m.service = { ...real, rpc: (name: string, args: Row) => (name === 'svc_rider_web_session_get'
+      ? Promise.resolve({ data: null, error: { message: 'connection reset', code: '08006' } }) : real.rpc(name, args)) };
+    try {
+      for (const [method, path, body] of [['GET', '/api/rider/session'], ['POST', '/api/rider/action', { type: 'code', code: '1234' }],
+        ['DELETE', '/api/rider/session']] as const) {
+        const res = await b.call(method, path, body as Row | undefined);
+        expect(res, `${method} ${path}`).toEqual({ status: 503, body: { error: 'unavailable' } });
+        expect(b.setCookies.some(c => c.startsWith(`${RIDER_SESSION_COOKIE}=`)), `${method} ${path}`).toBe(false);
+        expect(b.cookies[RIDER_SESSION_COOKIE]).toBe(cookie);
+      }
+    } finally {
+      m.service = real;
+    }
+    // The session was never ended: the next read works.
+    expect((await b.call('GET', '/api/rider/session')).body.state).toBe('signed_in');
+    const [row] = await q('SELECT revoked_at FROM public.rider_web_sessions WHERE rider_phone = $1', [r.digits]);
+    expect(row.revoked_at).toBeNull();
+  });
+
+  it('IDOR: rider A cannot use rider B\'s offer token, invite id or shop link id', async () => {
+    // Rider B: joined at shop SB, on duty, with an offer; also invited (not joined) at shop SC.
+    const sb = await shop('B Shop');
+    const rb = await rider(sb);
+    const bb = new Browser();
+    await signIn(bb, rb.digits);
+    await openWindow(rb.digits);
+    const linkB = (await bb.call('GET', '/api/rider/session')).body.shops[0].linkId;
+    expect((await bb.call('POST', '/api/rider/action', { type: 'on_duty', linkId: linkB })).body).toMatchObject({ ok: true });
+    const o = await order(sb);
+    await openWindow(o.customer);
+    as(sb.owner);
+    expect((await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: sb.id, action: 'resend' }),
+      { params: Promise.resolve({ orderId: o.orderId }) }))).body.ok).toBe(true);
+    await drain();
+    const sc = await shop('C Shop');
+    await rider(sc, false, rb.digits);
+    const pageB = await bb.call('GET', '/api/rider/session');
+    const tokenB = pageB.body.offers[0].offerToken;
+    const inviteB = pageB.body.invites[0].inviteId;
+    expect(tokenB).toBeTruthy();
+    expect(inviteB).toBeTruthy();
+
+    // Rider A, signed in at another shop, tries each of B's ids.
+    const sa = await shop('A Shop');
+    const ra = await rider(sa);
+    const ba = new Browser();
+    await signIn(ba, ra.digits);
+    for (const choice of ['accept', 'decline'] as const) {
+      expect((await ba.call('POST', '/api/rider/action', { type: 'job', offerToken: tokenB, choice })).body.ok).toBe(false);
+    }
+    expect((await ba.call('POST', '/api/rider/action', { type: 'invite', inviteId: inviteB, choice: 'accept' })).body)
+      .toEqual({ ok: false, message: RIDER_WEB.inviteExpired });
+    for (const type of ['on_duty', 'off_duty', 'leave'] as const) {
+      expect((await ba.call('POST', '/api/rider/action', { type, linkId: linkB })).body).toEqual({ ok: false, message: RIDER_WEB.closed });
+    }
+    // B's offer, invite and link are as they were.
+    const [offer] = await q('SELECT status FROM public.delivery_offers WHERE offer_token = $1', [tokenB]);
+    expect(offer.status).toBe('offered');
+    const [invite] = await q('SELECT used_at FROM public.rider_invites WHERE id = $1', [inviteB]);
+    expect(invite.used_at).toBeNull();
+    const [link] = await q('SELECT rider_status, rider_phone FROM public.business_staff WHERE id = $1', [linkB]);
+    expect(link).toEqual({ rider_status: 'active', rider_phone: rb.digits });
+    expect((await q('SELECT 1 FROM public.rider_shifts WHERE business_id = $1 AND rider_phone = $2 AND ended_at IS NULL', [sb.id, rb.digits])).length).toBe(1);
+    expect((await q('SELECT 1 FROM public.rider_shifts WHERE rider_phone = $1', [ra.digits])).length).toBe(0);
+  });
+
+  it('an invite from a shop that blocks or lost the number is refused on the web, and hidden (F57)', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    const b = new Browser();
+    await signIn(b, r.digits);
+    for (const bar of ['blocked', 'opted_out'] as const) {
+      const s2 = await shop(`Bar ${bar}`);
+      await rider(s2, false, r.digits);
+      const page = await b.call('GET', '/api/rider/session');
+      const invite = page.body.invites.find((i: Row) => i.shop === `Bar ${bar}`);
+      expect(invite, JSON.stringify(page.body.invites)).toBeTruthy();
+      if (bar === 'blocked') await q(`INSERT INTO public.blocked_phones (business_id, phone) VALUES ($1, $2)`, [s2.id, `+${r.digits}`]);
+      else await q(`INSERT INTO public.messaging_opt_outs (business_id, phone, channel) VALUES ($1, $2, 'whatsapp')`, [s2.id, `+${r.digits}`]);
+      expect((await b.call('GET', '/api/rider/session')).body.invites.map((i: Row) => i.shop)).not.toContain(`Bar ${bar}`);
+      expect((await b.call('POST', '/api/rider/action', { type: 'invite', inviteId: invite.inviteId, choice: 'accept' })).body)
+        .toEqual({ ok: false, message: RIDER_WEB.inviteExpired });
+      const [link] = await q('SELECT rider_status FROM public.business_staff WHERE business_id = $1 AND rider_phone = $2', [s2.id, r.digits]);
+      expect(link.rider_status).toBe('invited');
+    }
+  });
+
+  it('svc_rider_barred_shops: the database decides with dispatch\'s rule; clients cannot call it', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    const ok = await shop('Fine Shop');
+    const call = async (ids: string[]) => (await db.rpc('svc_rider_barred_shops', { p_phone: r.digits, p_business_ids: ids })).data as string[];
+    expect(await call([s.id, ok.id])).toEqual([]);
+    await q(`UPDATE public.businesses SET metadata = jsonb_build_object('blocked_phones', jsonb_build_array($2::text)) WHERE id = $1`, [s.id, `+${r.digits}`]);
+    expect(await call([s.id, ok.id])).toEqual([s.id]);
+    expect(await call([])).toEqual([]);
+    // Bad input is refused, never read as "none barred" (Codex P2): more than 200 ids, or a malformed number.
+    const many = Array.from({ length: 201 }, () => randomUUID());
+    expect((await db.rpc('svc_rider_barred_shops', { p_phone: r.digits, p_business_ids: many })).error?.code).toBe('22023');
+    expect((await db.rpc('svc_rider_barred_shops', { p_phone: '0801', p_business_ids: [s.id] })).error?.code).toBe('22023');
+    // The page sends at most 200 a call: 401 shops, the barred one last, still found.
+    const calls: number[] = [];
+    const counting = { ...db, rpc: (name: string, args: Row) => { calls.push((args.p_business_ids as string[]).length); return db.rpc(name, args); } };
+    const barred = await barredShops(counting as never, r.digits, [...many, ...many.slice(0, 199).map(() => randomUUID()), ok.id, s.id]);
+    expect([...barred]).toEqual([s.id]);
+    expect(calls).toEqual([200, 200, 2]);
+    // Final-state grants and attributes (DB-002): service_role only; the wrapper is INVOKER in public, the body
+    // DEFINER in private with an empty search_path; the replaced M599 functions keep theirs.
+    const grants = await q(`SELECT f, has_function_privilege('anon', f, 'EXECUTE') AS anon,
+        has_function_privilege('authenticated', f, 'EXECUTE') AS authed, has_function_privilege('service_role', f, 'EXECUTE') AS svc,
+        p.prosecdef AS definer, p.proconfig AS config
+      FROM unnest(ARRAY['public.svc_rider_barred_shops(text, uuid[])', 'private.rider_barred_shops(text, uuid[])',
+        'private.rider_web_login_start(text, text, text, text, text)', 'private.rider_web_login_prompt_sent(uuid, text)',
+        'public.svc_rider_web_login_start(text, text, text, text, text)', 'public.svc_rider_web_login_prompt_sent(uuid, text)']) f
+      JOIN pg_proc p ON p.oid = f::regprocedure ORDER BY f`);
+    expect(grants).toEqual([
+      { f: 'private.rider_barred_shops(text, uuid[])', anon: false, authed: false, svc: true, definer: true, config: ['search_path=""'] },
+      { f: 'private.rider_web_login_prompt_sent(uuid, text)', anon: false, authed: false, svc: true, definer: true, config: ['search_path=""'] },
+      { f: 'private.rider_web_login_start(text, text, text, text, text)', anon: false, authed: false, svc: true, definer: true, config: ['search_path=""'] },
+      { f: 'public.svc_rider_barred_shops(text, uuid[])', anon: false, authed: false, svc: true, definer: false, config: ['search_path=public, pg_temp'] },
+      { f: 'public.svc_rider_web_login_prompt_sent(uuid, text)', anon: false, authed: false, svc: true, definer: false, config: ['search_path=public, pg_temp'] },
+      { f: 'public.svc_rider_web_login_start(text, text, text, text, text)', anon: false, authed: false, svc: true, definer: false, config: ['search_path=public, pg_temp'] },
+    ]);
   });
 });
