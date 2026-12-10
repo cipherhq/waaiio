@@ -209,6 +209,7 @@ const openWindow = (digits: string, channel = CH) => q(`INSERT INTO public.whats
 async function startAndPrompt(b: Browser, digits: string) {
   const start = await b.call('POST', '/api/rider/login', { phone: `+${digits}` });
   expect(start.status, JSON.stringify(start.body)).toBe(200);
+  m.sent = [];
   expect(await inbound(digits, `RIDER LOGIN ${start.body.code}`)).toBe(true);
   const prompt = sentTo(digits).find(x => x.via === 'platform_buttons' && x.msg.body === RIDER_WA.loginAsk(start.body.phrase));
   expect(prompt, JSON.stringify(sentTo(digits))).toBeTruthy();
