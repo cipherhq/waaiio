@@ -251,6 +251,8 @@ describe('connect page, the shop has its own number', () => {
     expect((await screen.findAllByRole('button')).map(b => b.textContent)).toEqual(['Reconnect', 'Back to Dashboard']);
     expect(document.querySelector('script[src*="facebook"]')).toBeNull(); // not loaded until asked
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(await screen.findByRole('button', { name: 'Connect with Facebook' })).toBeTruthy();
+    expect(screen.queryByText(/When Facebook shows Finish/)).toBeNull(); // no chooser follows a Reconnect
     await facebook();
     expect(await screen.findByText('Your number was reconnected.')).toBeTruthy();
     expect(JSON.parse(String(sent('/callback')[0][1]!.body))).toEqual({ business_id: 'biz-1', connection_id: 'h', waba_id: '7001', phone_number_id: '8001' });
