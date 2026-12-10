@@ -27,7 +27,6 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { maskPhone, riderDispatchOn } from '@/lib/rider-dispatch/server';
 import { RIDER_WA, DISPATCH_TEMPLATES } from '@/lib/rider-dispatch/whatsapp-copy';
 import { jobButton, inviteButton, SHIFT_IDS, WEB_IDS } from '@/lib/rider-dispatch/ids';
-import { phoneCountryFromDialingCode } from '@/lib/marketplace/location-resolver';
 import { loadJobView, loadItems, loadCustomerName, loadShop, type ShopView } from '@/lib/rider-dispatch/job-view';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { sendCustomerRow, sendCheckIn } from '@/lib/rider-dispatch/customer-updates';
@@ -232,6 +231,8 @@ export async function processRow(db: SupabaseClient, resolver: ChannelResolver, 
 async function sendWebSignedIn(resolver: ChannelResolver, row: OutboxRow): Promise<RowOutcome> {
   const phone = row.recipient_phone;
   if (!phone) return DONE;
+  // Loaded here, not at the top: the resolver builds its country index when it loads (cas-003 mocks constants).
+  const { phoneCountryFromDialingCode } = await import('@/lib/marketplace/location-resolver');
   const country = phoneCountryFromDialingCode(phone);
   const resolved = country ? await resolver.getSharedChannelForCountry(country) : null;
   if (!resolved?.sender?.sendPlatformButtons) return row.attempts >= 5 ? { done: true, note: 'no_shared_number' } : retry('no_shared_number');
