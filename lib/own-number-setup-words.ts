@@ -133,6 +133,8 @@ export function connectWords(open: boolean) {
       : 'Use a brand-new number that has never had WhatsApp — for example a new SIM. This is the only way we support. A number that already has WhatsApp or WhatsApp Business on it will not connect.',
     facebookTitle: open ? 'Connect with Facebook' : 'Connect via Facebook',
     facebookSubtitle: open ? "Sign in to Facebook and follow Meta's steps." : 'Connect your own number using Meta Embedded Signup.',
+    /** Owner-approved 2026-12-10 (S9): Meta's window has no "Return to Waaiio" button, so the page says what ends it. */
+    finishHint: "When Facebook shows Finish, press it. The window will close and you'll come back here to choose your number.",
     noAccount: facebookWords(open).noAccount ?? 'No WhatsApp Business Account found.',
     sdkFailed: open ? "Facebook didn't load. Check your connection and try again." : 'Meta could not load. Check your browser connection or continue with the shared number.',
     notConfigured: open ? 'Something went wrong. Please try again.' : 'Meta connection is not configured for this environment. You can still use the shared number.',

@@ -133,6 +133,16 @@ describe('connect page, open for this shop', () => {
     expect(vi.mocked(fetch).mock.calls.map(c => String(c[0])).some(u => u.includes('readiness'))).toBe(false);
   });
 
+  it('says how Meta\'s window ends (it has no Return to Waaiio button), until the number is being chosen', async () => {
+    const FINISH = "When Facebook shows Finish, press it. The window will close and you'll come back here to choose your number.";
+    render(<ConnectWhatsAppPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Connect via Facebook/ }));
+    expect(await screen.findByText(FINISH)).toBeTruthy();
+    await facebook();
+    await screen.findByLabelText('WhatsApp account');
+    expect(screen.queryByText(FINISH)).toBeNull();
+  });
+
   it('connects the chosen number and says so', async () => {
     await openFirst();
     await choose();

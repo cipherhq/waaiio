@@ -237,6 +237,7 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
           </>
         )}
       </button>
+      {!fbDiscovery && <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">{words.finishHint}</p>}
       {(!appId || !configId) && <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{words.notConfiguredNote}</p>}
       {fbDiscovery && <EmbeddedSignupSelection open={open} accounts={fbDiscovery.accounts} busy={fbConnecting} onConfirm={(accountId, phoneId) => confirmFacebookNumber(fbDiscovery, accountId, phoneId)} onCancel={() => { setFbDiscovery(null); setError(null); }} />}
       {appId && configId && !fbSdkReady && !fbConnecting && <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">{words.loadingFacebook}</p>}
