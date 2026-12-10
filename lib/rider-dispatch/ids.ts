@@ -102,8 +102,17 @@ export const RIDER_JOIN_CODE =
   /^\s*(?:rider\s+join\s+|deliver\s+for\s+.{1,100}?\s+[\u2014\u2013-]\s+press\s+send\s+to\s+accept\s+the\s+invitation\.?\s+code:\s*)([a-z2-7]{10})\s*$/i;
 /** The prefilled join message the invite link opens WhatsApp with (Owner 2026-12-10, option "Deliver for {shop}"). */
 export function riderJoinText(shopName: string | null | undefined, code: string): string {
-  const shop = (shopName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'the shop';
+  // Cut whole code points, never half an emoji (a lone surrogate makes encodeURIComponent throw).
+  const shop = Array.from((shopName ?? '').replace(/\s+/g, ' ').trim()).slice(0, 80).join('').trim() || 'the shop';
   return `Deliver for ${shop} \u2014 press send to accept the invitation. Code: ${code}`;
+}
+/** The URL-encoded prefill for wa.me. Fails safe: any name that still cannot be encoded falls back to "RIDER JOIN {code}". */
+export function riderJoinPrefill(shopName: string | null | undefined, code: string): string {
+  try {
+    return encodeURIComponent(riderJoinText(shopName, code));
+  } catch {
+    return encodeURIComponent(`RIDER JOIN ${code}`);
+  }
 }
 export const ADD_RIDER = /^\s*add\s+rider\s*$/i;
 /** F53: "RIDER LOGIN <code>" from the rider web page's button (six digits). Accepted only on Waaiio's shared numbers. */

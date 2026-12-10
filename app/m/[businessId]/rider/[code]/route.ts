@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, rejectQueryParams, resolveBusinessChannel, errorResponse, temporaryRedirect } from '../../../resolve';
 import { createServiceClient } from '@/lib/supabase/service';
 import { riderDispatchOn } from '@/lib/rider-dispatch/server';
-import { riderJoinText } from '@/lib/rider-dispatch/ids';
+import { riderJoinPrefill } from '@/lib/rider-dispatch/ids';
 
 interface RouteContext {
   params: Promise<{ businessId: string; code: string }>;
@@ -27,5 +27,5 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
 
   const result = await resolveBusinessChannel(businessId);
   if (result instanceof NextResponse) return result;
-  return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent(riderJoinText(result.business.name, code))}`);
+  return temporaryRedirect(`https://wa.me/${result.digits}?text=${riderJoinPrefill(result.business.name, code)}`);
 }

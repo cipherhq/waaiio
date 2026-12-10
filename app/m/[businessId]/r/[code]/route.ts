@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { rateLimit, rejectQueryParams, resolveBusinessChannel, errorResponse, temporaryRedirect } from '../../../resolve';
 import { createServiceClient } from '@/lib/supabase/service';
 import { hashInviteCode, riderDispatchOn } from '@/lib/rider-dispatch/server';
-import { riderJoinText } from '@/lib/rider-dispatch/ids';
+import { riderJoinPrefill } from '@/lib/rider-dispatch/ids';
 
 interface RouteContext {
   params: Promise<{ businessId: string; code: string }>;
@@ -37,5 +37,5 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
   if (error) return errorResponse(500, 'Service Error', 'Unable to open this link. Please try again later.');
   if (!invite) return invalid();
 
-  return temporaryRedirect(`https://wa.me/${result.digits}?text=${encodeURIComponent(riderJoinText(result.business.name, code))}`);
+  return temporaryRedirect(`https://wa.me/${result.digits}?text=${riderJoinPrefill(result.business.name, code)}`);
 }

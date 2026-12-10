@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/url', () => ({ canonicalPublicOrigin: () => 'https://waaiio.com' }));
 
-import { RIDER_JOIN_CODE, riderJoinText } from '@/lib/rider-dispatch/ids';
+import { RIDER_JOIN_CODE, riderJoinText, riderJoinPrefill } from '@/lib/rider-dispatch/ids';
 import { riderInviteLink } from '@/lib/rider-dispatch/server';
 
 const code = (t: string) => RIDER_JOIN_CODE.exec(t)?.[1]?.toLowerCase() ?? null;
@@ -50,10 +50,28 @@ describe('join message parser', () => {
   });
 });
 
+describe('long shop names (reviewer B P2-1)', () => {
+  it('an emoji right at the 80-character cut is kept whole, so the prefill encodes and parses', () => {
+    const name = 'a'.repeat(79) + '\u{1F355}' + 'tail';
+    const text = riderJoinText(name, 'pyfsqod7df');
+    expect(text).toContain('a'.repeat(79) + '\u{1F355} \u2014');
+    expect(() => encodeURIComponent(text)).not.toThrow();
+    expect(decodeURIComponent(riderJoinPrefill(name, 'pyfsqod7df'))).toBe(text);
+    expect(code(text)).toBe('pyfsqod7df');
+  });
+  it('a name that cannot be encoded falls back to RIDER JOIN {code}', () => {
+    expect(decodeURIComponent(riderJoinPrefill('Shop \uD83D', 'pyfsqod7df'))).toBe('RIDER JOIN pyfsqod7df');
+  });
+});
+
 describe('invite link', () => {
   it('uses the short /m/{BOTCODE}/r/{code} when the shop has a bot code, else the long form', () => {
     expect(riderInviteLink('b1', 'pyfsqod7df', 'TESTBIZ')).toBe('https://waaiio.com/m/TESTBIZ/r/pyfsqod7df');
     expect(riderInviteLink('b1', 'pyfsqod7df', null)).toBe('https://waaiio.com/m/b1/rider/pyfsqod7df');
     expect(riderInviteLink('b1', 'pyfsqod7df')).toBe('https://waaiio.com/m/b1/rider/pyfsqod7df');
+    // A bot code the /m resolver would not accept as one keeps the long link (reviewer B P3-1).
+    for (const bad of ['MAMA PUT', 'mama/put', '-', 'A'.repeat(31), '6f1c0a52-3c55-4b8e-9d55-0d3a7d1e6b01']) {
+      expect(riderInviteLink('b1', 'pyfsqod7df', bad), bad).toBe('https://waaiio.com/m/b1/rider/pyfsqod7df');
+    }
   });
 });

@@ -4,6 +4,7 @@
   - **Join text.** The invite link now opens WhatsApp prefilled "Deliver for {shop} — press send to accept the invitation. Code: {code}" instead of "RIDER JOIN {code}". The handler accepts both forms through the same `RIDER_JOIN_CODE`, which reads the code after "Code:". The shop name is display only and is never read, so the code alone decides. Refusals are unchanged: wrong number, expired, invalid.
   - **Short link.** New invite links are `waaiio.com/m/{BOTCODE}/r/{code}`, built by the server from the shop's bot code. The riders page shows this link and Copy and Share use it; the WhatsApp "add rider" reply uses it too. The new route refuses, as an invalid link, a code that is not one of that bot code's shop's invites.
   - **Saved number (reviewer P3).** Adding a rider on the dashboard now saves the number in canonical E.164 form (libphonenumber), so "+44 07911 123456" is saved as +447911123456 without the trunk 0. Numbers already saved are unchanged.
+  - **Safe links (reviewer B).** The shop name in the join text is cut at 80 whole characters, so an emoji is never split. If a name still cannot be put in the link, the link falls back to "RIDER JOIN {code}" instead of failing. A bot code that the /m links would not accept keeps the long link.
   - **Old links.** `/m/{businessId}/rider/{code}` still works and now opens with the same join text. A shop without a bot code still gets the long link.
 - **Files:**
   - `lib/rider-dispatch/ids.ts` (`RIDER_JOIN_CODE`, `riderJoinText`)

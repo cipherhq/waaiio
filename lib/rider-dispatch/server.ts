@@ -9,6 +9,7 @@ import { createHmac, randomBytes } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { canonicalPublicOrigin } from '@/lib/url';
+import { parseMerchantKey } from '@/app/m/resolve';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -74,7 +75,8 @@ export const hashRiderWeb = (label: 'login_code' | 'browser' | 'ip' | 'session',
  * a shop without one keeps /m/{businessId}/rider/{code}, which also stays valid for links already sent.
  */
 export function riderInviteLink(businessId: string, code: string, botCode?: string | null): string {
-  if (botCode) return `${canonicalPublicOrigin()}/m/${encodeURIComponent(botCode)}/r/${code}`;
+  // Only a bot code the /m resolver accepts as a bot code; anything else keeps the long link that always resolves.
+  if (botCode && parseMerchantKey(botCode)?.column === 'bot_code') return `${canonicalPublicOrigin()}/m/${encodeURIComponent(botCode)}/r/${code}`;
   return `${canonicalPublicOrigin()}/m/${businessId}/rider/${code}`;
 }
 
