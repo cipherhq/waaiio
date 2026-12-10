@@ -180,6 +180,10 @@
     {
       "path": "/api/cron/merchant-notifications",
       "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/rider-dispatch",
+      "schedule": "* * * * *"
     }
   ]
 }

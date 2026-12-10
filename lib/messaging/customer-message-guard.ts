@@ -220,6 +220,8 @@ export interface InboundMessageKind {
   text?: string | null;
   /** A native WhatsApp catalog order (its reply carries the payment link). */
   isCatalogOrder?: boolean;
+  /** Claimed by the rider dispatch handler (S14, F19): rider words, rdr ids, a delivery code. */
+  isRiderDispatch?: boolean;
 }
 
 /**
@@ -231,7 +233,7 @@ export interface InboundMessageKind {
  * handleQuoteResponse), because the button text alone proves nothing.
  */
 export function isUnlimitedInbound(kind: InboundMessageKind): boolean {
-  if (kind.isCatalogOrder) return true;
+  if (kind.isCatalogOrder || kind.isRiderDispatch) return true;
   return isConsentControlText(kind.text);
 }
 

@@ -26,6 +26,8 @@ import { getCurrencyForCountry } from '@/lib/channels/catalog';
 import { handleCatalogOrder } from '@/lib/channels/catalog-order-handler';
 import { handleCustomFlowFile, inboundMedia } from '@/lib/bot/custom-flow/file-intake';
 import { handlePoolRiderMessage } from '@/lib/waaiio-delivery/riders/whatsapp';
+import { isRiderDispatchInbound } from '@/lib/rider-dispatch/inbound';
+import { isDispatchTemplatePayload } from '@/lib/rider-dispatch/ids';
 import { LOCATION_PIN_TEXT, UNSUPPORTED_MEDIA_TEXT, validLocationPin } from '@/lib/bot/handlers/directory-search';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ResolvedChannel } from '@/lib/channels/channel-resolver';
@@ -655,9 +657,14 @@ export async function POST(request: NextRequest) {
             // limit; STOP/START commands and native catalog orders are never
             // limited (an accepted quote's payment link is exempted at its own
             // send). Cleared, and the notice sent, in finally.
+            const guardText = msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.interactive?.list_reply?.id ?? msg.button?.payload ?? null);
+            // Rider dispatch (S14, F19): messages the rider handler will claim are never limited.
+            const riderDispatchOwned = await isRiderDispatchInbound(supabase, source, guardText,
+              msg.type === 'interactive' || msg.type === 'button' ? 'button' : 'text');
             const replyGuard = installCustomerReplyGuard(resolved.sender, supabase, source, {
               text: msg.type === 'text' ? msg.text?.body : (msg.interactive?.button_reply?.id ?? msg.button?.payload ?? null),
               isCatalogOrder: msg.type === 'order',
+              isRiderDispatch: riderDispatchOwned,
             });
             // M598: paying / transaction-in-progress facts for every reply to this message, from one
             // session read per shop; a refused reply owes one free notice a day. Cleared in finally.
@@ -707,9 +714,10 @@ export async function POST(request: NextRequest) {
                   text = msg.interactive.list_reply?.id || msg.interactive.list_reply?.title || '';
                   msgType = 'list';
                 }
-              } else if (msg.type === 'button' && (isOptInPayload(msg.button?.payload) || isRsvpButtonPayload(msg.button?.payload))) {
-                // Template quick-reply tap. Only opt-in confirmation (#591) and party invite RSVP
-                // (#1005) payloads are read; every other template button keeps being dropped below.
+              } else if (msg.type === 'button' && (isOptInPayload(msg.button?.payload) || isRsvpButtonPayload(msg.button?.payload)
+                || isDispatchTemplatePayload(msg.button?.payload))) {
+                // Template quick-reply tap. Only opt-in confirmation (#591), party invite RSVP (#1005) and
+                // rider dispatch template (rdr_inv:, rdr_cu: Track; T36) payloads are read; every other template button keeps being dropped below.
                 text = msg.button!.payload!;
                 msgType = 'button';
               }

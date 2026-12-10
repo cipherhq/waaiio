@@ -91,6 +91,37 @@ export const WAAIIO_TEMPLATES: TemplateDefinition[] = [
       { type: 'BODY', text: '{{1}} would like your feedback!\n\n{{2}}\n\nTap below to respond.', example: { body_text: [['Runway Salon', 'How was your recent visit?']] } },
     ],
   },
+  // Rider dispatch (M599 slice C, F49/F73). Utility templates; quick-reply payloads are set per send
+  // (rdr_inv:<invite>:acc|dec|blk, rdr_cu:<token>:t). Sent only when rider_dispatch_enabled is on.
+  {
+    name: 'rider_invite', // S-W43
+    category: 'UTILITY',
+    language: 'en_US',
+    components: [
+      { type: 'BODY', text: "Hi {{1}}, *{{2}}* wants to send you delivery jobs on WhatsApp. You'll only get their jobs after you accept and go on duty. Tap *Accept* to join, or *No thanks*.", example: { body_text: [['Tunde', 'Mama Put Kitchen']] } },
+      { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Accept' }, { type: 'QUICK_REPLY', text: 'No thanks' }, { type: 'QUICK_REPLY', text: 'Stop all invites' }] },
+    ],
+  },
+  {
+    name: 'delivery_on_the_way', // S-W34
+    category: 'UTILITY',
+    language: 'en_US',
+    components: [
+      { type: 'BODY', text: 'Your order {{1}} from {{2}} is on the way with {{3}}. Your delivery code is {{4}}. Give it to the rider only when you have your order.', example: { body_text: [['WA-OR-5678', 'Mama Put Kitchen', 'Tunde', '4821']] } },
+      { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Track' }] },
+    ],
+  },
+  {
+    name: 'delivery_completed', // S-W35
+    category: 'UTILITY',
+    language: 'en_US',
+    components: [
+      { type: 'BODY', text: 'Your order {{1}} from {{2}} has been delivered. Thank you!', example: { body_text: [['WA-OR-5678', 'Mama Put Kitchen']] } },
+      // No Order again / Menu quick replies: template taps outside the webhook whitelist are dropped, so the
+      // menu shows on the customer's next message instead (Q13 note).
+      { type: 'FOOTER', text: 'Powered by Waaiio.com' },
+    ],
+  },
   // V1 was rejected by Meta; only provision the canonical V2 contract.
   PROMO_TEMPLATE_CONTRACTS.promo_pickup_verification_v2,
   PROMO_TEMPLATE_CONTRACTS.promo_winner_status_v1,

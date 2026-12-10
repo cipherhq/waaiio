@@ -271,6 +271,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
       'app/api/contracts/send/route.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/invoices/send/route.ts',
       'app/api/payment-request/send/route.ts', 'app/api/waivers/sign/route.ts',
     ],
+    delivery_update: ['lib/rider-dispatch/customer-updates.ts'], // rider dispatch slice C: customer delivery updates (X5)
     paid_check: ['lib/bot/bot.service.ts'],
     payment_receipt: [
       'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',

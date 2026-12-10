@@ -7,6 +7,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
+import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -86,6 +87,9 @@ export async function POST(request: NextRequest) {
     const bizName = biz?.name || 'your store';
     const messageTemplate = STATUS_MESSAGES[status];
 
+    // Rider dispatch (F39): Ready releases the delivery jobs; orders with a live job get no "ready for pickup" text.
+    const dispatched = status === 'ready' ? await dispatchAfterReady(supabase, businessId, updateIds) : new Set<string>();
+
     let notified = 0;
     if (messageTemplate) {
       const resolver = new ChannelResolver(supabase);
@@ -97,7 +101,7 @@ export async function POST(request: NextRequest) {
       const sender = resolved.sender;
 
       const notifications = toUpdate
-        .filter(o => o.delivery_phone)
+        .filter(o => o.delivery_phone && !dispatched.has(o.id))
         .map(async (order) => {
           const phone = order.delivery_phone!.startsWith('+')
             ? order.delivery_phone!.slice(1)

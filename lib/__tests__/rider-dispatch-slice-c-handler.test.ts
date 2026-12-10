@@ -1,0 +1,251 @@
+/**
+ * Rider dispatch slice C: the WhatsApp rider handler's routing and guards, through the real handler with a
+ * scripted database and sender. The database functions themselves run for real in
+ * rider-dispatch-slice-c.pg.test.ts.
+ *
+ *   ids       every button id round-trips; template whitelist; unknown rdr ids are "invalid"
+ *   F36       an id typed as text is never a tap (falls through to the bot, nothing called)
+ *   switch    off: nothing is claimed, no database function is called
+ *   S14/F19   isRiderDispatchInbound decides the guard exemption before the bot runs
+ *   S-W11c    invalid taps get at most 5 replies per number per hour
+ *   F34       a job tap passes the tapped message id to the database; replies come from the shop, counted
+ *   F44       four digits while a card PIN is expected are never a delivery code; digits never logged
+ *   F58       "Leave <words>" naming no shop is ordinary chat
+ *   F38       an escape word while holding a job gets S-W17c, then the bot runs
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+type Row = Record<string, any>;
+const h = vi.hoisted(() => ({
+  on: true,
+  rpc: [] as Array<{ fn: string; args: Row }>,
+  rpcResult: {} as Record<string, unknown>,
+  tables: {} as Record<string, Row[]>,
+  logs: [] as string[],
+  limitCount: 0,
+  channelFor: {} as Record<string, string>,
+}));
+
+vi.mock('@/lib/rider-dispatch/server', async (orig) => ({
+  ...(await orig<Row>()),
+  riderDispatchOn: async () => h.on,
+}));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimitAsync: async (_k: string, max: number) => { h.limitCount += 1; return { allowed: h.limitCount <= max, remaining: 0, resetAt: 0 }; },
+}));
+vi.mock('@/lib/channels/channel-resolver', () => ({
+  ChannelResolver: class { resolveByBusinessId = async (id: string) => ({ channel: { id: h.channelFor[id] ?? 'ch-1' } }); },
+}));
+vi.mock('@/lib/rider-dispatch/localize', () => ({ riderLocalizer: async () => async (t: string) => t, customerLocalizer: async () => async (t: string) => t }));
+vi.mock('@/lib/rider-dispatch/outbox', () => ({ drainDispatchOutbox: async () => ({ claimed: 0, done: 0, retried: 0 }) }));
+vi.mock('@/lib/rider-dispatch/customer-updates', () => ({ handleCustomerTap: async () => 'handled' }));
+vi.mock('@/lib/url', () => ({ canonicalPublicOrigin: () => 'https://waaiio.com', buildShortMerchantLink: (c: string) => `https://waaiio.com/m/${c}` }));
+vi.mock('@/lib/logger', () => {
+  const rec = (...a: unknown[]) => { h.logs.push(JSON.stringify(a)); };
+  const logger: Row = { debug: rec, info: rec, warn: rec, error: rec };
+  logger.withContext = (ctx: unknown) => { h.logs.push(JSON.stringify(ctx)); return logger; };
+  return { logger };
+});
+
+import {
+  parseTap, isDispatchTemplatePayload, jobButton, inviteButton, customerButton, SHIFT_IDS, switchOffShop, leaveShop,
+  leaveYes, stopShop, ownerPickShop, OWNER_IDS,
+} from '@/lib/rider-dispatch/ids';
+import { handleRiderDispatchInbound, isRiderDispatchInbound, clearRiderDispatchSwitchCache } from '@/lib/rider-dispatch/inbound';
+import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+
+const BIZ = '11111111-1111-4111-8111-111111111111';
+const TOKEN = '22222222-2222-4222-8222-222222222222';
+const RIDER = '2348012345678';
+
+/** A chainable read: every filter is accepted; the table's scripted rows come back. */
+function table(name: string) {
+  const rows = () => h.tables[name] ?? [];
+  const q: Row = {};
+  for (const m of ['select', 'eq', 'in', 'is', 'gt', 'order', 'limit']) q[m] = () => q;
+  q.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
+  q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(res);
+  return q;
+}
+const db: Row = {
+  from: (t: string) => table(t),
+  rpc: async (fn: string, args: Row) => { h.rpc.push({ fn, args }); return { data: h.rpcResult[fn] ?? null, error: null }; },
+};
+
+function makeSender() {
+  const sent: Array<{ via: string; msg: Row; bound: string | null }> = [];
+  let bound: string | null = null;
+  const s: Row = {
+    bindBusiness: (id: string) => { bound = id; },
+    enterPlatformDiscovery: () => { bound = null; },
+    sendText: async (msg: Row) => { sent.push({ via: 'text', msg, bound }); return { messageId: 'w1' }; },
+    sendButtons: async (msg: Row) => { sent.push({ via: 'buttons', msg, bound }); return { messageId: 'w2' }; },
+    sendPlatformText: async (msg: Row) => { sent.push({ via: 'platform_text', msg, bound }); return { messageId: 'w3' }; },
+    sendPlatformButtons: async (msg: Row) => { sent.push({ via: 'platform_buttons', msg, bound }); return { messageId: 'w4' }; },
+    sendPlatformList: async (msg: Row) => { sent.push({ via: 'platform_list', msg, bound }); return { messageId: 'w5' }; },
+  };
+  return { s, sent };
+}
+
+const CHANNEL = { id: 'ch-1', channel_type: 'dedicated', business_id: BIZ };
+const run = (sender: Row, text: string, messageType = 'text', tappedMessageId: string | null = null) =>
+  handleRiderDispatchInbound({ supabase: db as never, sender: sender as never, from: RIDER, text, messageType, channel: CHANNEL, tappedMessageId });
+
+const riderRow = (status = 'active') => ({ id: 'staff-1', business_id: BIZ, rider_status: status, is_active: true,
+  businesses: { name: 'Mama Put', bot_code: 'MAMAPUT' } });
+
+beforeEach(() => {
+  h.on = true; h.rpc = []; h.rpcResult = {}; h.tables = {}; h.logs = []; h.limitCount = 0; h.channelFor = {};
+  clearRiderDispatchSwitchCache();
+});
+
+describe('ids', () => {
+  it('every button id parses back to its action', () => {
+    expect(parseTap(jobButton(TOKEN, 'accept'))).toEqual({ kind: 'job', offerToken: TOKEN, action: 'accept' });
+    expect(parseTap(jobButton(TOKEN, 'show_pickup_code'))).toEqual({ kind: 'job', offerToken: TOKEN, action: 'show_pickup_code' });
+    expect(parseTap(inviteButton(TOKEN, 'block'))).toEqual({ kind: 'invite', inviteId: TOKEN, action: 'block' });
+    expect(parseTap(customerButton('a'.repeat(32), 'checkin_no'))).toEqual({ kind: 'customer', token: 'a'.repeat(32), action: 'checkin_no' });
+    expect(parseTap(SHIFT_IDS.off)).toEqual({ kind: 'off' });
+    expect(parseTap(SHIFT_IDS.switchOff)).toEqual({ kind: 'switch_off_list' });
+    expect(parseTap(switchOffShop(BIZ))).toEqual({ kind: 'switch_off', businessId: BIZ });
+    expect(parseTap(leaveShop(BIZ))).toEqual({ kind: 'leave', businessId: BIZ });
+    expect(parseTap(leaveYes(BIZ))).toEqual({ kind: 'leave_yes', businessId: BIZ });
+    expect(parseTap(stopShop('all'))).toEqual({ kind: 'stop', businessId: 'all' });
+    expect(parseTap(ownerPickShop(BIZ))).toEqual({ kind: 'owner_pick', businessId: BIZ });
+    expect(parseTap(OWNER_IDS.done)).toEqual({ kind: 'owner_done' });
+  });
+  it('unknown rdr ids are invalid; other text is not a dispatch id', () => {
+    expect(parseTap('rdr:nonsense')).toEqual({ kind: 'invalid' });
+    expect(parseTap(`rdr:${TOKEN}:zzz`)).toEqual({ kind: 'invalid' });
+    expect(parseTap('hello')).toBeNull();
+    expect(parseTap('txupdates_yes')).toBeNull();
+  });
+  it('the webhook template whitelist takes only invite buttons and the Track button', () => {
+    expect(isDispatchTemplatePayload(inviteButton(TOKEN, 'accept'))).toBe(true);
+    expect(isDispatchTemplatePayload(customerButton('b'.repeat(32), 'track'))).toBe(true);
+    expect(isDispatchTemplatePayload(customerButton('b'.repeat(32), 'all_good'))).toBe(false);
+    expect(isDispatchTemplatePayload(jobButton(TOKEN, 'accept'))).toBe(false);
+    expect(isDispatchTemplatePayload(null)).toBe(false);
+  });
+});
+
+describe('switch and claim (S13, S14, F19, F36)', () => {
+  it('switch off: nothing is claimed and no database function runs', async () => {
+    h.on = false;
+    h.tables.business_staff = [riderRow()];
+    const { s, sent } = makeSender();
+    expect(await run(s, 'On duty')).toBe(false);
+    expect(await run(s, jobButton(TOKEN, 'accept'), 'button', 'wamid.x')).toBe(false);
+    expect(h.rpc).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(await isRiderDispatchInbound(db as never, RIDER, 'On duty', 'text')).toBe(false);
+  });
+  it('an id typed as text is not a tap', async () => {
+    const { s, sent } = makeSender();
+    expect(await run(s, jobButton(TOKEN, 'accept'), 'text')).toBe(false);
+    expect(h.rpc).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(await isRiderDispatchInbound(db as never, RIDER, jobButton(TOKEN, 'accept'), 'text')).toBe(false);
+  });
+  it('guard exemption: interactive ids, RIDER JOIN, and rider words from a known rider only', async () => {
+    expect(await isRiderDispatchInbound(db as never, RIDER, jobButton(TOKEN, 'accept'), 'button')).toBe(true);
+    expect(await isRiderDispatchInbound(db as never, RIDER, 'RIDER JOIN abcdefghij', 'text')).toBe(true);
+    expect(await isRiderDispatchInbound(db as never, RIDER, 'On duty', 'text')).toBe(false);
+    expect(await isRiderDispatchInbound(db as never, RIDER, 'I want jollof', 'text')).toBe(false);
+    h.tables.riders = [{ id: 'r1' }];
+    expect(await isRiderDispatchInbound(db as never, RIDER, 'On duty', 'text')).toBe(true);
+    expect(await isRiderDispatchInbound(db as never, RIDER, '4821', 'text')).toBe(true);
+  });
+  it('a plain customer message is never claimed', async () => {
+    const { s, sent } = makeSender();
+    expect(await run(s, 'I want to order rice')).toBe(false);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('taps', () => {
+  it('invalid taps: at most 5 replies an hour, each from Waaiio', async () => {
+    const { s, sent } = makeSender();
+    for (let i = 0; i < 7; i += 1) expect(await run(s, 'rdr:nonsense', 'button')).toBe(true);
+    expect(sent).toHaveLength(5);
+    expect(sent.every(x => x.via === 'platform_text' && x.msg.text === RIDER_WA.invalid && x.bound === null)).toBe(true);
+  });
+  it('a job tap sends the tapped message id; the reply comes from the shop as a counted service message', async () => {
+    h.rpcResult.svc_dispatch_rider_action = { reply: 'taken', business_id: BIZ };
+    h.tables.businesses = [{ id: BIZ, name: 'Mama Put' }];
+    const { s, sent } = makeSender();
+    expect(await run(s, jobButton(TOKEN, 'accept'), 'button', 'wamid.offer')).toBe(true);
+    const call = h.rpc.find(c => c.fn === 'svc_dispatch_rider_action')!;
+    expect(call.args).toMatchObject({ p_offer_token: TOKEN, p_phone: RIDER, p_channel_id: 'ch-1', p_action: 'accept', p_context_message_id: 'wamid.offer' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ via: 'text', bound: BIZ, msg: { text: RIDER_WA.taken, messageCategory: 'service' } });
+    expect(sent[0].msg.billingPurpose).toBeUndefined();
+  });
+  it('a refused job tap ("invalid") gets the invalid-button reply', async () => {
+    h.rpcResult.svc_dispatch_rider_action = { reply: 'invalid' };
+    const { s, sent } = makeSender();
+    expect(await run(s, jobButton(TOKEN, 'delivered'), 'button', 'wamid.other')).toBe(true);
+    expect(sent.map(x => x.msg.text)).toEqual([RIDER_WA.invalid]);
+  });
+});
+
+describe('typed words', () => {
+  it('four digits while a card PIN is expected are left to the PIN step; the digits are never logged', async () => {
+    h.tables.delivery_jobs = [{ id: 'job-1', business_id: BIZ }];
+    h.tables.bot_sessions = [{ current_step: 'verify_card_pin', session_data: {} }];
+    const { s, sent } = makeSender();
+    expect(await run(s, '4821')).toBe(false);
+    expect(h.rpc.find(c => c.fn === 'svc_dispatch_delivery_code')).toBeUndefined();
+    expect(sent).toEqual([]);
+    expect(h.logs.join(' ')).not.toContain('4821');
+  });
+  it('four digits from the rider of a job waiting for its code go to the database once', async () => {
+    h.tables.delivery_jobs = [{ id: 'job-1', business_id: BIZ }];
+    h.tables.bot_sessions = [];
+    h.tables.businesses = [{ id: BIZ, name: 'Mama Put' }];
+    h.rpcResult.svc_dispatch_delivery_code = { reply: 'code_wrong', tries_left: 2, business_id: BIZ };
+    const { s, sent } = makeSender();
+    expect(await run(s, '1234')).toBe(true);
+    expect(h.rpc.filter(c => c.fn === 'svc_dispatch_delivery_code')).toHaveLength(1);
+    expect(sent[0].msg.text).toBe(RIDER_WA.codeWrong(2));
+    expect(h.logs.join(' ')).not.toContain('1234');
+  });
+  it('four digits from anyone without a job waiting for a code are not claimed', async () => {
+    h.tables.delivery_jobs = [];
+    const { s } = makeSender();
+    expect(await run(s, '1234')).toBe(false);
+    expect(h.rpc).toEqual([]);
+  });
+  it('"Leave <words>" that names no shop here is ordinary chat', async () => {
+    h.tables.business_staff = [riderRow()];
+    const { s, sent } = makeSender();
+    expect(await run(s, 'leave it at the gate')).toBe(false);
+    expect(sent).toEqual([]);
+    expect(await run(s, 'Leave')).toBe(true);
+    expect(sent[0].msg.body).toBe(RIDER_WA.leaveAsk('Mama Put'));
+  });
+  it('On duty from someone with no rider link is the normal bot (F13)', async () => {
+    h.tables.business_staff = [];
+    const { s, sent } = makeSender();
+    expect(await run(s, 'On duty')).toBe(false);
+    expect(sent).toEqual([]);
+  });
+  it('On duty for a shop on another number points there and starts no shift (S-W8)', async () => {
+    h.tables.business_staff = [riderRow()];
+    h.channelFor[BIZ] = 'ch-other';
+    const { s, sent } = makeSender();
+    expect(await run(s, 'On duty')).toBe(true);
+    expect(h.rpc.find(c => c.fn === 'svc_rider_clock_in')).toBeUndefined();
+    expect(sent[0].msg.text).toBe(RIDER_WA.ownNumber('Mama Put', 'https://waaiio.com/m/MAMAPUT'));
+  });
+  it('an escape word while holding a job gets S-W17c and the bot still runs (F38)', async () => {
+    h.tables.business_staff = [riderRow()];
+    h.tables.delivery_jobs = [{ business_id: BIZ, orders: { reference_code: 'WA-OR-1' } }];
+    h.tables.businesses = [{ id: BIZ, name: 'Mama Put' }];
+    const { s, sent } = makeSender();
+    expect(await run(s, 'cancel')).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].msg.text).toBe(RIDER_WA.giveBack('WA-OR-1', 'Mama Put'));
+    expect(h.rpc).toEqual([]);
+  });
+});
