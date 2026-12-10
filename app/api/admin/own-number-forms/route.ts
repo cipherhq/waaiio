@@ -107,7 +107,8 @@ export async function POST(request: NextRequest) {
     const { data, error } = await db.from('native_form_publications').delete()
       .eq('id', row.id).neq('status', 'published').is('meta_flow_id', null).lt('claimed_at', settled).eq('claimed_at', row.claimed_at).select('id');
     if (error || data?.length !== 1) return refuse(IN_PROGRESS, 409, 'claim_lost');
-    done = await publishNativeForm(db, businessId, item.form);
+    // The fresh row counts as the form's one automatic retry, so the retry job never tries it a second time.
+    done = await publishNativeForm(db, businessId, item.form, { autoRetry: true });
   } else {
     if (item.case !== 3) return refuse('This form already has an attempt on the shop\'s current account.', 409, 'wrong_case');
     done = await publishNativeForm(db, businessId, item.form);

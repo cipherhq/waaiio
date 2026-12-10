@@ -281,8 +281,20 @@ describe('S13 case 2 restart and bind', () => {
     expect(m.create).toHaveBeenCalledWith(`Waaiio Case two ${rev('Case two').slice(0, 12)}`);
     const fresh = rows().filter(r => r.form_id === f2 && r.waba_id === newA);
     expect(fresh).toHaveLength(1); expect(fresh[0]).toMatchObject({ status: 'published', meta_flow_id: '7770', channel_id: chA, phone_number_id: 'pnA' });
+    // P3-3: the fresh row is the form's one automatic retry.
+    expect(fresh[0].auto_retried_at).toBeTruthy();
     expect(m.audit).toHaveBeenCalledWith(expect.objectContaining({ actorId: 'admin-1', action: 'own_number_finish_form',
       details: expect.objectContaining({ business_id: bizA, form_id: f2, case: 2, action: 'restart', outcome: 'published', manual_check: true }) }));
+  });
+  it('P3-3: a restart whose fresh publish fails is marked retry-used, so the retry job never retries it', async () => {
+    m.create.mockRejectedValueOnce(new Error('meta down'));
+    await POST(post({ businessId: bizA, formId: f2, action: 'restart', checked: true }));
+    const fresh = rows().filter(r => r.form_id === f2 && r.waba_id === newA);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]).toMatchObject({ status: 'needs_review' });
+    expect(fresh[0].auto_retried_at).toBeTruthy();
+    const listed = await (await GET(get(bizA))).json();
+    expect(listed.forms.find((f: { form_id: string }) => f.form_id === f2)).toMatchObject({ retry_used: true });
   });
   it('bind reads Meta first and refuses an id that is not on the shop\'s current account', async () => {
     m.status.mockResolvedValue({ status: 'PUBLISHED', wabaId: oldA });

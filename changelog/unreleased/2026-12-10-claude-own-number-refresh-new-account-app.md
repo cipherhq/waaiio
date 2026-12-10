@@ -8,7 +8,7 @@
   - the after-move work (S10, S11);
   - the scheduled pass (S12): one automatic retry where it cannot make a duplicate, then one owner email (new notice kind `forms_missing` in `own-number-notify.ts`, Owner-approved words) and one support alert (failure area `own_number_forms`) per move.
 - New cron `app/api/cron/own-number-form-retry` (every 10 minutes, `vercel.json`).
-- New admin route `app/api/admin/own-number-forms` (S13 Finish tool: admin with aal2, audited, rate-limited per shop, claim-first), shown in the admin Channel Changes page (`admin/src/components/OwnNumberForms.tsx`). The admin menu is unchanged.
+- New admin route `app/api/admin/own-number-forms` (S13 Finish tool: admin with aal2, audited, rate-limited per shop, claim-first; a "Start again" marks its fresh row as the form's one automatic retry, so the retry job never tries it twice), shown in the admin Channel Changes page (`admin/src/components/OwnNumberForms.tsx`). The admin menu is unchanged.
 - New route `app/api/whatsapp/forms-missing` (S14) and `components/dashboard/FormsMissingBanner.tsx` on the WhatsApp connect page and the Forms page, with the Owner-approved words.
 - Two route bodies moved into shared functions, with no change in behaviour:
   - `app/api/forms/native-flow/publish/route.ts` → `lib/whatsapp-forms/publish-native-form.ts`;
