@@ -177,7 +177,7 @@ export const CHANGE_WORDS = {
 } as const;
 
 /** Connect again after leaving: the line above the emailed-code box (S7b code words) on the connect page.
- * PENDING Owner wording decision (coordinator card, 2026-12-10): option A recommended. */
+ * Owner decision 2026-12-10 (option A): the owner knows why the code is asked for and what comes next. */
 export const CONNECT_AGAIN_WORDS = {
   code: 'To connect your number again, we’ll email you a code.',
 } as const;
