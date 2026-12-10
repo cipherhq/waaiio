@@ -84,7 +84,7 @@ vi.mock('@/lib/channels/channel-resolver', () => {
     return {
       bindBusiness: (id: string) => { bound = id; },
       enterPlatformDiscovery: () => { bound = null; },
-      sendText: rec('text'), sendButtons: rec('buttons'), sendTemplate: rec('template'), sendList: rec('list'),
+      sendText: rec('text'), sendButtons: rec('buttons'), sendTemplate: rec('template'), sendList: rec('list'), sendImage: rec('image'),
       sendPlatformText: rec('platform_text'), sendPlatformButtons: rec('platform_buttons'), sendPlatformList: rec('platform_list'),
     };
   };
@@ -328,6 +328,48 @@ describe('the delivery journey', () => {
     expect(sentTo(r.digits).some(x => x.msg.body === RIDER_WA.delivered(o.ref))).toBe(true);
     expect(sentTo(o.customer).every(x => x.msg.billingPurpose === 'delivery_update')).toBe(true);
     expect(sentTo(o.customer).length).toBeGreaterThan(0);
+  });
+
+  it('offer content (Owner 2026-12-10): areas before Accept; map links, note, first name and the item photo after it', async () => {
+    const s = await shop();
+    await q(`UPDATE public.businesses SET neighborhood = 'Yaba', city = 'Lagos', address = '12 Herbert Macaulay Way, Yaba' WHERE id = $1`, [s.id]);
+    const r = await rider(s);
+    expect(await inbound(r.digits, 'On duty')).toBe(true);
+    const o = await order(s);
+    await q(`UPDATE public.profiles SET first_name = 'Ada Grace', last_name = 'Obi' WHERE id = $1`, [s.owner.id]);
+    await q(`UPDATE public.orders SET delivery_address = '5 Admiralty Way, Lekki Phase 1, Lagos', delivery_zone_name = 'Island',
+      notes = 'Gate code 1234, call on arrival' WHERE id = $1`, [o.orderId]);
+    const [rice, drink] = [randomUUID(), randomUUID()];
+    await q(`INSERT INTO public.products (id, business_id, name, price, image_url) VALUES
+      ($1, $3, 'Jollof rice', 3000, 'https://cdn.example.test/rice.jpg'), ($2, $3, 'Chapman', 500, 'https://cdn.example.test/chapman.jpg')`, [rice, drink, s.id]);
+    await q(`INSERT INTO public.order_items (order_id, product_id, quantity, unit_price) VALUES ($1, $2, 2, 3000), ($1, $3, 3, 500)`, [o.orderId, rice, drink]);
+    as(s.owner);
+    const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: s.id, action: 'resend' }), ctx(o.orderId)));
+    expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+    await drain();
+    const offer = sentTo(r.digits).find(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *New delivery job'))!;
+    const offerBody = String(offer.msg.body);
+    expect(offerBody).toContain('📍 Pick up: Yaba, Lagos\n🏠 Drop off: Admiralty Way, Lekki Phase 1 (Island)\n🛍️ Items: 5\n');
+    // Before Accept: no house number, no customer name or phone, no note.
+    for (const hidden of ['12 Herbert', '5 Admiralty', 'Gate code', o.customer, 'Ada']) expect(offerBody).not.toContain(hidden);
+
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [resend.body.job_id]);
+    m.sent = [];
+    expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', offer.id)).toBe(true);
+    await drain();
+    const mine = sentTo(r.digits);
+    const jobIdx = mine.findIndex(x => String(x.msg.body ?? '').includes('Job accepted'));
+    const body = String(mine[jobIdx].msg.body);
+    expect(body).toContain('📍 Pick up: 12 Herbert Macaulay Way, Yaba\n🗺️ https://www.google.com/maps/search/?api=1&query=12%20Herbert%20Macaulay%20Way%2C%20Yaba\n\n');
+    expect(body).toContain('🏠 Drop off: 5 Admiralty Way, Lekki Phase 1, Lagos\n🗺️ https://www.google.com/maps/search/?api=1&query=5%20Admiralty%20Way%2C%20Lekki%20Phase%201%2C%20Lagos\n\n');
+    expect(body).toContain(`👤 Ada · +${o.customer}\n`);
+    expect(body).not.toContain('Obi');
+    expect(body).toContain('📝 Note: Gate code 1234, call on arrival\n');
+    // The main item (2 × 3000 beats 3 × 500) goes as one photo right after the job message.
+    const photos = mine.filter(x => x.via === 'image');
+    expect(photos).toHaveLength(1);
+    expect(mine.indexOf(photos[0])).toBe(jobIdx + 1);
+    expect(photos[0].msg).toMatchObject({ imageUrl: 'https://cdn.example.test/rice.jpg', caption: '🖼️ 2 × Jollof rice', messageCategory: 'service' });
   });
 
   it('on the way goes as the approved template when the customer\'s window is closed', async () => {
