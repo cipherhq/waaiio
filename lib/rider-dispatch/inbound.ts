@@ -650,7 +650,7 @@ async function ownerDraftAnswer(m: RiderInbound, text: string): Promise<boolean>
     case 'added': {
       const biz = r.business_id ?? shopId;
       const shop = biz ? await loadShop(m.supabase, biz) : null;
-      const body = OWNER_WA.added(r.name ?? '', riderInviteLink(biz ?? '', code));
+      const body = OWNER_WA.added(r.name ?? '', riderInviteLink(biz ?? '', code, shop?.botCode));
       const buttons = [{ id: OWNER_IDS.addAnother, title: OWNER_WA.buttons.addAnother }, { id: OWNER_IDS.done, title: OWNER_WA.buttons.done }];
       const footer = getPoweredByInteractiveFooter(shop?.tier, shop?.isWhitelabel);
       if (m.channel!.channel_type !== 'shared' && biz) await shopReply(m, biz, body, [], buttons, footer);

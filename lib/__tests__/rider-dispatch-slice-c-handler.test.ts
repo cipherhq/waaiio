@@ -14,7 +14,7 @@
  *   F38       an escape word while holding a job gets S-W17c, then the bot runs
  *   F64       a reply naming the rider's live job comes from that job's shop, or from Waaiio
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Row = Record<string, any>;
 const h = vi.hoisted(() => ({
@@ -54,6 +54,7 @@ import {
 } from '@/lib/rider-dispatch/ids';
 import { handleRiderDispatchInbound, isRiderDispatchInbound, clearRiderDispatchSwitchCache } from '@/lib/rider-dispatch/inbound';
 import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { hashInviteCode } from '@/lib/rider-dispatch/server';
 
 const BIZ = '11111111-1111-4111-8111-111111111111';
 const TOKEN = '22222222-2222-4222-8222-222222222222';
@@ -95,6 +96,7 @@ const run = (sender: Row, text: string, messageType = 'text', tappedMessageId: s
 const riderRow = (status = 'active') => ({ id: 'staff-1', business_id: BIZ, rider_status: status, is_active: true,
   businesses: { name: 'Mama Put', bot_code: 'MAMAPUT' } });
 
+afterEach(() => { vi.unstubAllEnvs(); });
 beforeEach(() => {
   h.on = true; h.rpc = []; h.rpcResult = {}; h.tables = {}; h.logs = []; h.limitCount = 0; h.channelFor = {};
   clearRiderDispatchSwitchCache();
@@ -148,10 +150,26 @@ describe('switch and claim (S13, S14, F19, F36)', () => {
     expect(sent).toEqual([]);
     expect(await isRiderDispatchInbound(db as never, RIDER, jobButton(TOKEN, 'accept'), 'text', 'ch-1')).toBe(false);
   });
+  it('join text (Owner 2026-12-10): the code alone answers the invite; the shop name in the text is never used', async () => {
+    // A rider edits the prefilled text to name another shop: the invite is still found by its code only.
+    vi.stubEnv('TOKEN_ENCRYPTION_KEY', 'test-key-for-invite-hash');
+    const { s } = makeSender();
+    h.rpcResult.svc_rider_invite_respond = { reply: 'invalid' };
+    await run(s, 'Deliver for Some Other Shop \u2014 press send to accept the invitation. Code: ABCDEFGHIJ');
+    await run(s, 'RIDER JOIN abcdefghij');
+    const calls = h.rpc.filter(c => c.fn === 'svc_rider_invite_respond');
+    expect(calls).toHaveLength(2);
+    for (const c of calls) {
+      expect(c.args.p_code_hash).toBe(hashInviteCode('abcdefghij'));
+      expect(c.args.p_action).toBe('accept');
+      expect(JSON.stringify(c.args)).not.toContain('Other Shop');
+    }
+  });
   it('guard exemption: interactive ids and RIDER JOIN; rider words only as the handler claims them (r9.1 S14)', async () => {
     const guard = (text: string, type = 'text', channelId: string | null = 'ch-1') => isRiderDispatchInbound(db as never, RIDER, text, type, channelId);
     expect(await guard(jobButton(TOKEN, 'accept'), 'button')).toBe(true);
     expect(await guard('RIDER JOIN abcdefghij')).toBe(true);
+    expect(await guard('Deliver for TestBiz \u2014 press send to accept the invitation. Code: abcdefghij')).toBe(true);
     expect(await guard('On duty')).toBe(false);
     expect(await guard('I want jollof')).toBe(false);
     // A riders row alone (pool rider, a left, declined or removed link, another number's shop) is not enough.

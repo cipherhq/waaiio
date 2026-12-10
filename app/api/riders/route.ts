@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logger } from '@/lib/logger';
 import {
-  hashInviteCode, hashRiderPhone, newInviteCode, normaliseRiderPhone, riderDispatchOn, riderPhoneValid, riderInviteLink, riderPlanOk,
+  hashInviteCode, hashRiderPhone, newInviteCode, normaliseRiderPhone, riderDispatchOn, canonicalRiderPhone, shopBotCode, riderInviteLink, riderPlanOk,
 } from '@/lib/rider-dispatch/server';
 
 type Row = Record<string, unknown>;
@@ -96,8 +96,9 @@ export async function POST(request: NextRequest) {
 
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (name.length < 1 || name.length > 60) return NextResponse.json({ ok: false, reason: 'invalid_name' }, { status: 400 });
-  const phone = normaliseRiderPhone(body.phone);
-  if (!phone || !riderPhoneValid(phone)) return NextResponse.json({ ok: false, reason: 'invalid_phone' }, { status: 400 });
+  const typed = normaliseRiderPhone(body.phone);
+  const phone = typed ? canonicalRiderPhone(typed) : null;
+  if (!phone) return NextResponse.json({ ok: false, reason: 'invalid_phone' }, { status: 400 });
 
   const code = newInviteCode();
   const { data, error } = await service.rpc('svc_rider_link_create', {
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest) {
   const r = data as Row;
   if (!r.ok) return NextResponse.json({ ok: false, reason: r.reason }, { status: 409 });
   // The plain code leaves the server only inside the shop's own invite link (S-W3/S-W44).
-  return NextResponse.json({ ok: true, staffId: r.staff_id, inviteLink: riderInviteLink(id, code) });
+  return NextResponse.json({ ok: true, staffId: r.staff_id, inviteLink: riderInviteLink(id, code, await shopBotCode(service, id)) });
 }
 
 const ACTIONS = new Set(['pause', 'resume', 'remove', 'reinvite', 'link']);
@@ -162,7 +163,7 @@ export async function PATCH(request: NextRequest) {
   if (!r.ok) return NextResponse.json({ ok: false, reason: r.reason }, { status: 409 });
   return NextResponse.json({
     ok: true,
-    inviteLink: riderInviteLink(id, code),
+    inviteLink: riderInviteLink(id, code, await shopBotCode(service, id)),
     ...(action === 'reinvite' ? { reinvitesLeft: r.reinvites_left } : {}),
   });
 }
