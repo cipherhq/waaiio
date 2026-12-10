@@ -212,6 +212,25 @@ describe('finish a change with the emailed code', () => {
     expect(out).toMatchObject({ status: 200, body: { ok: true, number: `+${c.digits}` } });
     expect(m.mail).toHaveLength(1);
   });
+  it('the environment switch turned off while a change waits: the confirmed code cannot finish it; cancel still works (Codex P2 on #1329)', async () => {
+    const shop = await connectedShop(), c = await startChange(shop);
+    signIn(shop);
+    const stepUp = await confirmedCode(shop, c.attempt);
+    vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'false');
+    expect(await change(shop, { step: 'finish', attempt_id: c.attempt, step_up_id: stepUp }))
+      .toMatchObject({ status: 503, body: { code: 'OWN_NUMBER_CONNECT_UNAVAILABLE' } });
+    expect(await pointers(shop.id)).toEqual({ wa_method: 'transfer', assigned_channel_id: shop.channel, whatsapp_channel_id: shop.channel });
+    expect(await one<number>('SELECT count(*)::int FROM own_number_step_ups WHERE id = $1 AND consumed_at IS NULL', [stepUp])).toBe(1);
+    expect(m.mail).toEqual([]);
+    // With the switch back on, the same code still finishes it.
+    vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true');
+    expect(await change(shop, { step: 'finish', attempt_id: c.attempt, step_up_id: stepUp })).toMatchObject({ status: 200, body: { ok: true } });
+    // Cancel is allowed with the switch off.
+    const other = await connectedShop(), d = await startChange(other);
+    signIn(other);
+    vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'false');
+    expect(await change(other, { step: 'cancel', attempt_id: d.attempt })).toEqual({ status: 200, body: { cancelled: true } });
+  });
   it('a request from another site, or without a shop: refused', async () => {
     const shop = await connectedShop(), c = await startChange(shop);
     signIn(shop);
