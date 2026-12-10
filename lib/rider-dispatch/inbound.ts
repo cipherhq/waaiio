@@ -22,11 +22,11 @@ import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import {
-  riderDispatchOn, hashInviteCode, hashRiderPhone, newInviteCode, normaliseRiderPhone, riderInviteLink, maskPhone,
+  riderDispatchOn, hashInviteCode, hashRiderPhone, hashRiderWeb, newInviteCode, normaliseRiderPhone, riderInviteLink, maskPhone,
 } from '@/lib/rider-dispatch/server';
 import {
-  parseTap, isDispatchId, ON_DUTY, OFF_DUTY, LEAVE, RIDER_JOIN_CODE, ADD_RIDER, DELIVERY_CODE, ESCAPE,
-  SHIFT_IDS, switchOffShop, leaveShop, leaveYes, stopShop, ownerPickShop, OWNER_IDS, inviteButton, type ParsedTap,
+  parseTap, isDispatchId, ON_DUTY, OFF_DUTY, LEAVE, RIDER_JOIN_CODE, RIDER_LOGIN_CODE, ADD_RIDER, DELIVERY_CODE, ESCAPE,
+  SHIFT_IDS, WEB_IDS, switchOffShop, leaveShop, leaveYes, stopShop, ownerPickShop, OWNER_IDS, inviteButton, type ParsedTap,
 } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, OWNER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { riderLinks, shopLink, type RiderLink } from '@/lib/rider-dispatch/recipients';
@@ -76,15 +76,23 @@ export async function isRiderDispatchInbound(db: SupabaseClient, from: string, t
   if (!t) return false;
   try {
     if (isDispatchId(t)) return isInteractive(messageType) && await switchOn(db);
-    if (!(ON_DUTY.test(t) || OFF_DUTY.test(t) || LEAVE.test(t) || RIDER_JOIN_CODE.test(t) || DELIVERY_CODE.test(t))) return false;
+    const login = RIDER_LOGIN_CODE.test(t);
+    if (!(ON_DUTY.test(t) || OFF_DUTY.test(t) || LEAVE.test(t) || RIDER_JOIN_CODE.test(t) || DELIVERY_CODE.test(t) || login)) return false;
     if (!(await switchOn(db))) return false;
     if (RIDER_JOIN_CODE.test(t)) return true;
     if (!channelId) return false;
+    // F53: RIDER LOGIN is the handler's only on Waaiio's shared numbers (on a shop's own number the bot answers).
+    if (login) return await isSharedChannel(db, channelId);
     return await riderTextClaim(db, from, channelId, t);
   } catch { return false; }
 }
 
 // ── What the handler claims (shared with the webhook pre-check, S13/S14) ─────────────────────────────────
+
+async function isSharedChannel(db: SupabaseClient, channelId: string): Promise<boolean> {
+  const { data, error } = await db.from('whatsapp_channels').select('channel_type').eq('id', channelId).maybeSingle();
+  return !error && (data as { channel_type?: string } | null)?.channel_type === 'shared';
+}
 
 const LINK_HERE_STATUSES = ['invited', 'active', 'paused'];
 /** Links of shops whose messages go out on this number, not ended. */
@@ -265,7 +273,63 @@ async function handleTap(m: RiderInbound, tap: ParsedTap): Promise<boolean> {
     case 'owner_more':
     case 'owner_done':
       return ownerTap(m, tap);
+    case 'web_login':
+      return webLoginAnswer(m, tap.yes);
+    case 'web_sign_out_all': {
+      // S-W53: revokes every rider web session of this number (only ever this number's own).
+      const { error } = await m.supabase.rpc('svc_rider_web_sessions_revoke', { p_phone: m.from, p_session_id: null });
+      if (error) throw new Error('sign out all failed');
+      await platformReply(m, RIDER_WA.webSignedOutAll);
+      return true;
+    }
   }
+}
+
+// ── Rider web sign-in (F53, S23) ──────────────────────────────────────────────────────────────────────
+
+/**
+ * "RIDER LOGIN <code>" on a shared number only creates the S-W54 Yes/No prompt; it never signs anyone in.
+ * The reply is the same for every number (rider or not): the prompt, or "expired" when the code is not this
+ * number's pending sign-in.
+ */
+async function riderLogin(m: RiderInbound, code: string): Promise<boolean> {
+  if (m.channel!.channel_type !== 'shared') return false; // F53 (B r4 P3-9): never on a shop's own number
+  const { data, error } = await m.supabase.rpc('svc_rider_web_login_prompt', { p_phone: m.from, p_code_hash: hashRiderWeb('login_code', code) });
+  if (error) throw new Error('login prompt failed');
+  const r = (data ?? {}) as { ok?: boolean; login_id?: string; phrase?: string };
+  if (!r.ok || !r.login_id || !r.phrase) {
+    await platformReply(m, RIDER_WA.loginExpired);
+    return true;
+  }
+  // The first prompt is the one the sign-in is bound to (M599 keeps its id once). The same code sent again
+  // gets no second Yes/No: its buttons could never confirm anything; the first prompt stays valid.
+  const { data: login, error: loginErr } = await m.supabase.from('rider_web_logins').select('prompt_message_id')
+    .eq('id', r.login_id).maybeSingle();
+  if (loginErr) throw new Error('login prompt read failed');
+  if ((login as { prompt_message_id?: string | null } | null)?.prompt_message_id) return true;
+  m.sender.enterPlatformDiscovery?.();
+  const sent = await m.sender.sendPlatformButtons?.({ to: m.from, body: RIDER_WA.loginAsk(r.phrase),
+    buttons: [{ id: WEB_IDS.loginYes, title: RIDER_WA.buttons.yes }, { id: WEB_IDS.loginNo, title: RIDER_WA.buttons.no }] });
+  // Only a Yes that answers this very message (its id) confirms the sign-in.
+  if (sent?.messageId) {
+    const { error: refError } = await m.supabase.rpc('svc_rider_web_login_prompt_sent', { p_login_id: r.login_id, p_meta_message_id: sent.messageId });
+    if (refError) {
+      logger.withContext({ op: 'rider_dispatch.web_login_prompt_ref', rider: maskPhone(m.from), ...safeLogErrorContext(refError) })
+        .error('[RIDER-DISPATCH] Sign-in prompt reference not stored');
+    }
+  }
+  return true;
+}
+
+/** S-W54 Yes / No: the database checks the number and that the tap answers the prompt (context.id). */
+async function webLoginAnswer(m: RiderInbound, yes: boolean): Promise<boolean> {
+  const { data, error } = await m.supabase.rpc('svc_rider_web_login_answer', { p_phone: m.from,
+    p_context_message_id: m.tappedMessageId, p_yes: yes });
+  if (error) throw new Error('login answer failed');
+  const reply = (data as { reply?: string } | null)?.reply;
+  await platformReply(m, reply === 'login_confirmed' ? RIDER_WA.loginConfirmed
+    : reply === 'login_cancelled' ? RIDER_WA.loginCancelled : RIDER_WA.loginExpired);
+  return true;
 }
 
 /** F34: the database checks the context id, the number, the link, the offer and the job state. */
@@ -343,6 +407,8 @@ async function inviteAnswer(m: RiderInbound, inviteId: string | null, code: stri
 async function handleTyped(m: RiderInbound, text: string): Promise<boolean> {
   const join = RIDER_JOIN_CODE.exec(text);
   if (join) return inviteAnswer(m, null, join[1].toLowerCase(), 'accept');
+  const login = RIDER_LOGIN_CODE.exec(text);
+  if (login) return riderLogin(m, login[1]);
   if (ADD_RIDER.test(text)) return ownerStart(m);
   if (await ownerDraftAnswer(m, text)) return true;
   if (DELIVERY_CODE.test(text)) return deliveryCode(m, text);

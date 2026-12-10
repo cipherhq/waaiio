@@ -1,0 +1,328 @@
+// @vitest-environment jsdom
+/**
+ * Rider dispatch slice D, rendered: the rider web page (components/rider/RiderWeb.tsx) with the server's
+ * answers stood in by fetch (the routes run on real PostgreSQL in rider-web-session.pg.test.ts). Every screen
+ * S-W60 – S-W75 renders, plus S-W47, S-W49, S-W50 and S-W51 as the page shows them:
+ *   S-W60/61    sign-in form, number label; S-W61b malformed number
+ *   S-W62       code, check phrase, Open WhatsApp (the waaiio.com platform link), waiting, expiry
+ *   S-W63–65    expired, too many tries, cancelled in WhatsApp (each with Start again)
+ *   S-W66–68    signed in as …last4, sign out, session ended
+ *   S-W69–71    sections, empty states (incl. off duty), shop status
+ *   S-W72       offer line with Accept / Can't take it; S-W74 taken
+ *   S-W73/75    job card: pickup code, Delivered → code box (numeric, 4 digits), wrong code, locked
+ *   S-W47/51    On duty needs WhatsApp first; Leave asks first
+ *   S-W49b      code time up → Delivered again; a failed sign-out stays signed in; the page re-reads itself
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { RiderWeb } from '@/components/rider/RiderWeb';
+import { RIDER_WEB as W } from '@/lib/rider-dispatch/web-copy';
+import type { RiderOverview, WebJob } from '@/lib/rider-dispatch/web';
+
+type Answer = { status?: number; body: unknown };
+let answers: Record<string, (body?: Record<string, unknown>) => Answer>;
+let calls: { method: string; path: string; body?: Record<string, unknown> }[];
+
+beforeEach(() => {
+  calls = [];
+  answers = {};
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    const path = url.split('?')[0];
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, path: url, body });
+    const a = answers[`${method} ${path}`]?.(body) ?? { status: 404, body: {} };
+    return { ok: (a.status ?? 200) < 400, status: a.status ?? 200, json: async () => a.body } as Response;
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+const SHOP = { linkId: '11111111-1111-4111-8111-111111111111', shop: 'Mama Put', status: 'off' as const, link: 'https://www.waaiio.com/m/MAMA' };
+const overview = (o: Partial<RiderOverview> = {}): RiderOverview => ({ last4: '5678', invites: [], shops: [SHOP], offers: [], job: null, ...o });
+const JOB: WebJob = {
+  offerToken: '22222222-2222-4222-8222-222222222222', shop: 'Mama Put', ref: 'OR-1234', status: 'accepted',
+  pickup: '1 Test Road', dropoff: '12 Road', customer: 'Bola', customerPhone: '+2348012345678', items: '2 × Jollof',
+  ready: W.readyNow, shopPhone: '+2348011111111', pickupCode: '4821',
+};
+const signedIn = (o: Partial<RiderOverview> = {}) => { answers['GET /api/rider/session'] = () => ({ body: { state: 'signed_in', ...overview(o) } }); };
+const signedOut = () => { answers['GET /api/rider/session'] = () => ({ status: 401, body: { state: 'signed_out' } }); };
+
+describe('sign-in screens (S-W60 – S-W65)', () => {
+  it('S-W60/61/61b: the form, its label, and a malformed number', async () => {
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ status: 400, body: { state: 'invalid_phone' } });
+    render(<RiderWeb />);
+    expect(await screen.findByRole('heading', { name: W.title })).toBeTruthy();
+    const input = screen.getByLabelText(W.numberLabel) as HTMLInputElement;
+    expect(input.type).toBe('tel');
+    fireEvent.change(input, { target: { value: '0801' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    expect((await screen.findByRole('alert')).textContent).toBe(W.numberInvalid);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(calls.find(c => c.path === '/api/rider/login')?.body).toEqual({ phone: '0801' });
+  });
+
+  it('S-W62: code, check phrase, Open WhatsApp on waaiio.com, waiting; then signed in after Yes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ body: { state: 'started', code: '123456', phrase: 'blue mango', expiresInMinutes: 10,
+      whatsappUrl: 'https://waaiio.com/m/rider.login/NG/123456' } });
+    let confirmed = false;
+    answers['POST /api/rider/login/status'] = () => ({ body: { state: confirmed ? 'signed_in' : 'waiting' } });
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    expect(await screen.findByText(W.yourCode('123456'))).toBeTruthy();
+    expect(screen.getByText(W.checkPhrase('blue mango'))).toBeTruthy();
+    expect(screen.getByText(W.waiting)).toBeTruthy();
+    expect(screen.getByText(W.expiresIn(10))).toBeTruthy();
+    expect(screen.getByText('Yes').tagName).toBe('STRONG');
+    const open = screen.getByRole('link', { name: W.openWhatsApp });
+    expect(open.getAttribute('href')).toBe('https://waaiio.com/m/rider.login/NG/123456');
+    expect(open.getAttribute('href')).not.toContain('wa.me');
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect(screen.getByText(W.waiting)).toBeTruthy();
+    confirmed = true;
+    signedIn();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect(await screen.findByText(W.signedInAs('5678'))).toBeTruthy();
+  });
+
+  it.each([
+    ['expired', W.expired], ['cancelled', W.cancelled], ['too_many', W.tooMany], ['no_links', W.empty.shops],
+  ])('S-W63/64/65: a sign-in that ends as %s shows its message and Start again', async (state, text) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ body: { state: 'started', code: '123456', phrase: 'red lime', expiresInMinutes: 10, whatsappUrl: null } });
+    answers['POST /api/rider/login/status'] = () => ({ body: { state } });
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    await screen.findByText(W.yourCode('123456'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect((await screen.findByRole('alert')).textContent).toBe(text);
+    fireEvent.click(screen.getByRole('button', { name: W.startAgain }));
+    expect(screen.getByLabelText(W.numberLabel)).toBeTruthy();
+  });
+
+  it('S-W64 at the start: too many tries', async () => {
+    signedOut();
+    answers['POST /api/rider/login'] = () => ({ status: 429, body: { state: 'too_many' } });
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
+    fireEvent.click(screen.getByRole('button', { name: W.continue }));
+    expect((await screen.findByRole('alert')).textContent).toBe(W.tooMany);
+  });
+});
+
+describe('signed in (S-W66 – S-W75)', () => {
+  it('S-W66/67: signed in as …last4; sign out', async () => {
+    signedIn();
+    answers['DELETE /api/rider/session'] = () => ({ status: 401, body: { state: 'signed_out' } });
+    render(<RiderWeb />);
+    expect(await screen.findByText(W.signedInAs('5678'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: W.signOut }));
+    expect(await screen.findByText(W.signedOut)).toBeTruthy();
+    expect(calls.some(c => c.method === 'DELETE' && c.path === '/api/rider/session')).toBe(true);
+  });
+
+  it('S-W68: an ended session goes back to sign-in with its notice', async () => {
+    answers['GET /api/rider/session'] = () => ({ status: 401, body: { state: 'ended' } });
+    render(<RiderWeb />);
+    expect(await screen.findByText(W.sessionEnded)).toBeTruthy();
+    expect(screen.getByLabelText(W.numberLabel)).toBeTruthy();
+  });
+
+  it('S-W68 after an action: the session ended between page and tap', async () => {
+    signedIn();
+    answers['POST /api/rider/action'] = () => ({ status: 401, body: { state: 'ended' } });
+    render(<RiderWeb />);
+    fireEvent.click(await screen.findByRole('button', { name: W.buttons.onDuty }));
+    expect(await screen.findByText(W.sessionEnded)).toBeTruthy();
+  });
+
+  it('S-W69/70/71: sections, empty states, off duty, and every shop status', async () => {
+    signedIn({ shops: [] });
+    render(<RiderWeb />);
+    for (const h of [W.sections.offers, W.sections.invites, W.sections.shops]) expect(await screen.findByRole('heading', { name: h })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: W.sections.job })).toBeNull();
+    expect(screen.getByText(W.empty.invites)).toBeTruthy();
+    expect(screen.getByText(W.empty.shops)).toBeTruthy();
+    expect(screen.getByText(W.empty.offDuty)).toBeTruthy();
+    cleanup();
+    signedIn({ shops: [SHOP, { ...SHOP, linkId: '33333333-3333-4333-8333-333333333333', shop: 'Bukka', status: 'on' },
+      { ...SHOP, linkId: '44444444-4444-4444-8444-444444444444', shop: 'Suya Spot', status: 'paused' }] });
+    render(<RiderWeb />);
+    expect(await screen.findByText(`Mama Put · ${W.shopStatus.off}`)).toBeTruthy();
+    expect(screen.getByText(`Bukka · ${W.shopStatus.on}`)).toBeTruthy();
+    expect(screen.getByText(`Suya Spot · ${W.shopStatus.paused}`)).toBeTruthy();
+    expect(screen.getByText(W.empty.offers)).toBeTruthy();
+    expect(screen.queryByText(W.empty.offDuty)).toBeNull();
+    // Paused by the shop: neither On nor Off duty, only Leave.
+    expect(screen.getAllByRole('button', { name: W.buttons.onDuty })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: W.buttons.offDuty })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: W.buttons.leave })).toHaveLength(3);
+  });
+
+  it('invites: Accept, No thanks, Stop all invites send the invite id only', async () => {
+    signedIn({ invites: [{ inviteId: '55555555-5555-4555-8555-555555555555', shop: 'Bukka' }] });
+    answers['POST /api/rider/action'] = () => ({ body: { ok: true, message: null } });
+    render(<RiderWeb />);
+    expect(await screen.findByText('Bukka')).toBeTruthy();
+    for (const [name, choice] of [[W.buttons.noThanks, 'decline'], [W.buttons.stopInvites, 'block'], [W.buttons.accept, 'accept']] as const) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(calls.at(-1)?.path).toBe('/api/rider/session'));
+      expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body).toEqual({ type: 'invite', inviteId: '55555555-5555-4555-8555-555555555555', choice });
+    }
+  });
+
+  it('S-W47: On duty answers with the WhatsApp step first (bold On duty, the shop link)', async () => {
+    signedIn();
+    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.needWhatsApp('Mama Put', SHOP.link) } });
+    render(<RiderWeb />);
+    fireEvent.click(await screen.findByRole('button', { name: W.buttons.onDuty }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe(W.needWhatsApp('Mama Put', SHOP.link).replace(/\*/g, ''));
+    expect(alert.querySelector('strong')?.textContent).toBe('On duty');
+    // The shop link is tappable.
+    expect(screen.getByRole('link', { name: SHOP.link }).getAttribute('href')).toBe(SHOP.link);
+    expect(calls.find(c => c.path === '/api/rider/action')?.body).toEqual({ type: 'on_duty', linkId: SHOP.linkId });
+  });
+
+  it('S-W51: Leave asks first; No keeps the shop; Yes, leave sends the link id', async () => {
+    signedIn();
+    answers['POST /api/rider/action'] = () => ({ body: { ok: true, message: null } });
+    render(<RiderWeb />);
+    fireEvent.click(await screen.findByRole('button', { name: W.buttons.leave }));
+    expect(screen.getByText(W.leaveAsk('Mama Put'))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.no }));
+    expect(screen.queryByText(W.leaveAsk('Mama Put'))).toBeNull();
+    expect(calls.some(c => c.path === '/api/rider/action')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.leave }));
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.yesLeave }));
+    await waitFor(() => expect(calls.find(c => c.path === '/api/rider/action')?.body).toEqual({ type: 'leave', linkId: SHOP.linkId }));
+  });
+
+  it('S-W72/S-W74: the offer line, Accept / Can\'t take it, and a taken job', async () => {
+    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', area: 'Yaba', items: 3, ref: 'OR-9999' };
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [offer] });
+    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.taken } });
+    render(<RiderWeb />);
+    expect(await screen.findByText(W.offerLine('Mama Put', 'Yaba', 3, 'OR-9999'))).toBeTruthy();
+    expect(W.offerLine('Mama Put', 'Yaba', 3, 'OR-9999')).toBe('Mama Put · Yaba · 3 items · OR-9999');
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.accept }));
+    expect((await screen.findByRole('alert')).textContent).toBe(W.taken);
+    expect(calls.find(c => c.path === '/api/rider/action')?.body).toEqual({ type: 'job', offerToken: offer.offerToken, choice: 'accept' });
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.cantTake }));
+    await waitFor(() => expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body).toEqual({ type: 'job', offerToken: offer.offerToken, choice: 'decline' }));
+  });
+
+  it('S-W75: the accepted job card with the customer details and the pickup code', async () => {
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    render(<RiderWeb />);
+    expect(await screen.findByRole('heading', { name: W.sections.job })).toBeTruthy();
+    for (const t of ['Mama Put · OR-1234', '📍 1 Test Road', '🏠 12 Road', '👤 Bola · +2348012345678', '🛍️ 2 × Jollof', W.readyNow, '📞 +2348011111111']) {
+      expect(screen.getByText(t)).toBeTruthy();
+    }
+    expect(screen.getByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: W.buttons.showCode })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: W.buttons.delivered })).toBeNull();
+    expect(screen.queryByLabelText(W.codeLabel)).toBeNull();
+  });
+
+  it('S-W73/S-W49/S-W50: Delivered → numeric code box; a wrong code; locked', async () => {
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+    let reply: Answer = { body: { ok: true, message: null, askCode: true } };
+    // Delivered moves the job to awaiting_code on the server; the page shows what it reads back.
+    answers['POST /api/rider/action'] = () => {
+      signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+      return reply;
+    };
+    render(<RiderWeb />);
+    expect(screen.queryByText(/Your pickup code/)).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: W.buttons.delivered }));
+    const box = await screen.findByLabelText(W.codeLabel) as HTMLInputElement;
+    expect(box.getAttribute('inputmode')).toBe('numeric');
+    expect(box.maxLength).toBe(4);
+    const confirm = screen.getByRole('button', { name: W.buttons.confirmDelivery }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: '12a3456' } });
+    expect(box.value).toBe('1234');
+    expect(confirm.disabled).toBe(false);
+    reply = { body: { ok: false, message: W.codeWrong(4) } };
+    fireEvent.click(confirm);
+    expect((await screen.findByRole('alert')).textContent).toBe(W.codeWrong(4));
+    expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body).toEqual({ type: 'code', code: '1234' });
+    expect(box.value).toBe('');
+    reply = { body: { ok: false, message: W.codeLocked('Mama Put') } };
+    fireEvent.change(box, { target: { value: '9999' } });
+    fireEvent.click(confirm);
+    expect(await screen.findByText(W.codeLocked('Mama Put'))).toBeTruthy();
+  });
+
+  it('S-W49b: when the code time runs out the job is back to picked up and Delivered shows again', async () => {
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+    answers['POST /api/rider/action'] = () => {
+      signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+      return { body: { ok: false, message: W.codeTimeUp } };
+    };
+    render(<RiderWeb />);
+    fireEvent.change(await screen.findByLabelText(W.codeLabel), { target: { value: '1234' } });
+    fireEvent.click(screen.getByRole('button', { name: W.buttons.confirmDelivery }));
+    expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
+    expect(screen.queryByLabelText(W.codeLabel)).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(W.codeTimeUp.replace(/\*/g, ''));
+  });
+
+  it('a sign-out the server did not complete keeps the rider signed in', async () => {
+    signedIn();
+    answers['DELETE /api/rider/session'] = () => ({ status: 503, body: { error: 'unavailable' } });
+    render(<RiderWeb />);
+    fireEvent.click(await screen.findByRole('button', { name: W.signOut }));
+    await waitFor(() => expect(calls.filter(c => c.method === 'GET' && c.path === '/api/rider/session')).toHaveLength(2));
+    expect(screen.queryByText(W.signedOut)).toBeNull();
+    expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+  });
+
+  it('an open page re-reads itself, so a hand-over or a new offer shows without a reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    render(<RiderWeb />);
+    expect(await screen.findByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    // The shop hands over: the next read has the job picked up.
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
+    expect(screen.queryByText(/Your pickup code/)).toBeNull();
+    // Coming back to the tab reads again at once.
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', area: null, items: 1, ref: 'OR-5' }] });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(await screen.findByText(W.offerLine('Mama Put', null, 1, 'OR-5'))).toBeTruthy();
+  });
+
+  it('a busy or failed refresh keeps the signed-in page; the next refresh recovers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    render(<RiderWeb />);
+    expect(await screen.findByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    for (const status of [503, 429]) {
+      answers['GET /api/rider/session'] = () => ({ status, body: { error: 'unavailable' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+      expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+      expect(screen.getByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ state: 'signed_in',
+      ...overview({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } }) }) }) as Response));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
+  });
+
+  it('a job awaiting its code opens the code box at once', async () => {
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+    render(<RiderWeb />);
+    expect(await screen.findByLabelText(W.codeLabel)).toBeTruthy();
+  });
+});

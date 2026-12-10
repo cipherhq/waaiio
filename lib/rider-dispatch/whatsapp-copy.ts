@@ -63,10 +63,18 @@ export const RIDER_WA = {
   codeWrong: (left: number) => `That code isn't right. ${left} tries left.`, // S-W49
   codeTimeUp: 'The code time ran out. Tap *Delivered* again when you\'re with the customer.', // S-W49b
   codeLocked: (shop: string) => `Too many wrong codes. ${shop} will confirm this delivery.`, // S-W50
+  // Rider web sign-in (F53, slice D). Sent as Waaiio from a shared number, never as a shop.
+  loginAsk: (phrase: string) => `Sign in to Waaiio rider web on a new device? Check phrase: *${phrase}*. Only tap *Yes* if you are looking at waaiio.com/rider right now.`, // S-W54
+  loginConfirmed: '✅ Signed in. Go back to the page.', // S-W54 Yes
+  loginCancelled: 'OK, nothing changed.', // S-W54 No
+  loginExpired: 'This sign-in has expired. Start again on waaiio.com/rider.', // S-W54 expired/used
+  webSignedIn: '🔐 You signed in to Waaiio rider web on a new device. Not you? Tap *Sign out all devices*.', // S-W53
+  webSignedOutAll: 'Signed out everywhere.', // S-W53 tap
   buttons: {
     offDuty: 'Off duty', onDuty: 'On duty', stayOnDuty: 'Stay on duty', switchOff: 'Switch off a shop',
     accept: 'Accept', cantTake: "Can't take it", atShop: "I'm at the shop", showCode: 'Show pickup code',
     delivered: 'Delivered', noThanks: 'No thanks', yesLeave: 'Yes, leave', no: 'No', listButton: 'Choose',
+    yes: 'Yes', signOutAll: 'Sign out all devices',
   },
 } as const;
 
