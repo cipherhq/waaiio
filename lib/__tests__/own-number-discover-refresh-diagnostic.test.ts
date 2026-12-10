@@ -145,6 +145,26 @@ describe('refused refresh: one log line with what Meta returned', () => {
   });
 });
 
+describe('a failing log never changes the answer', () => {
+  it.each([
+    ['withContext throws', () => { state.context.mockImplementation(() => { throw new Error('log down'); }); }],
+    ['warn throws', () => { state.warn.mockImplementation(() => { throw new Error('log down'); }); }],
+  ])('%s: still 409 number_mismatch, nothing stored', async (_name, breakLog) => {
+    breakLog();
+    grant = { manage: ['8001'] };
+    phones = { '8001': [] };
+    expect(await discover()).toEqual(MISMATCH);
+    expect(state.save).not.toHaveBeenCalled();
+  });
+  it('warn throws on a readded number: still 409 number_readded', async () => {
+    state.warn.mockImplementation(() => { throw new Error('log down'); });
+    phones = { '7001': [{ id: '5002', display_phone_number: '+234 803 123 4567' }] };
+    const res = await discover();
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('number_readded');
+  });
+});
+
 describe('unchanged answers: nothing is logged when the check passes', () => {
   it('a matching refresh still returns the one number, and logs nothing', async () => {
     const res = await discover();

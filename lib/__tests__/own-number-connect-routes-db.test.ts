@@ -40,7 +40,7 @@ vi.mock('@/lib/email/client', () => ({ sendEmail: async (mail: { to: string; sub
 } }));
 vi.mock('@/lib/observability/server-events', () => ({ emitServerEvent: (_r: unknown, name: string, user: string, props: Record<string, unknown>) => { m.events.push({ name, user, props }); } }));
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: (e: Error, ctx: Record<string, unknown>) => { m.reports.push({ message: e.message, ctx }); } }));
-vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; return { logger: { debug: log, info: log, warn: log, error: log } }; });
+vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; const logger = { debug: log, info: log, warn: log, error: log }; return { logger: { ...logger, withContext: () => logger } }; });
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'test' }));
 vi.mock('@/lib/channels/provision-templates', () => ({ provisionTemplates: async (...a: unknown[]) => { m.templates.push(a); } }));
 

@@ -171,20 +171,25 @@ export async function POST(request: NextRequest) {
         // The new key is dropped here. Same digits under a new Meta id: the number was deleted and added again.
         const readded = wabaPhones.some(item => item.phones.some(other =>
           other.id !== own.phone_number_id && digitsOf(other.display_phone_number) === digitsOf(own.phone_number)));
-        const sameId = account?.phones.find(item => item.id === own.phone_number_id);
         // Never an id, number or key: only which check failed, so a staging retry shows the cause (J4 repair, S9).
-        logger.withContext({
-          refusal: readded ? 'number_readded' : 'number_mismatch',
-          grant_accounts: grant.accounts,
-          grant_usable_accounts: grant.usable,
-          own_account_in_grant: grant.ownListed,
-          own_account_can_send: grant.ownSends,
-          own_account_read: !!account,
-          own_account_phone_count: account?.phones.length ?? 0,
-          own_phone_id_listed: !!sameId,
-          own_phone_digits_match: !!sameId && digitsOf(sameId.display_phone_number) === digitsOf(own.phone_number),
-          stored_number_present: digitsOf(own.phone_number) !== '',
-        }).warn('[OWN-NUMBER] refresh refused at discover');
+        // A failing log never changes the answer.
+        try {
+          const sameId = account?.phones.find(item => item.id === own.phone_number_id);
+          logger.withContext({
+            refusal: readded ? 'number_readded' : 'number_mismatch',
+            grant_accounts: grant.accounts,
+            grant_usable_accounts: grant.usable,
+            own_account_in_grant: grant.ownListed,
+            own_account_can_send: grant.ownSends,
+            own_account_read: !!account,
+            own_account_phone_count: account?.phones.length ?? 0,
+            own_phone_id_listed: !!sameId,
+            own_phone_digits_match: !!sameId && digitsOf(sameId.display_phone_number) === digitsOf(own.phone_number),
+            stored_number_present: digitsOf(own.phone_number) !== '',
+          }).warn('[OWN-NUMBER] refresh refused at discover');
+        } catch {
+          // Logging only.
+        }
         return ownNumberReply(readded ? 'number_readded' : 'number_mismatch');
       }
       wabaPhones = [{ ...account, phones: [phone] }];
