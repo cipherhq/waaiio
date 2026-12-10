@@ -28,7 +28,7 @@ type Done = { channelId: string; notice: Notice };
 /** S7c: the new number is set up at Meta and waits for its proof message; nothing has changed for the shop. */
 type Started = { changeAttemptId: string };
 
-/** Eight Meta calls of up to 8 seconds each, the emails, then the templates. */
+/** Meta calls of up to 8 seconds each (register: up to 60), the emails, then the templates. */
 export const maxDuration = 300;
 
 /**
