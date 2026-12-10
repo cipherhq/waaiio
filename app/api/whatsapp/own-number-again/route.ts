@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
-import { ownNumberReply } from '@/lib/channels/own-number-connect';
+import { ownNumberOpenFor, ownNumberReply } from '@/lib/channels/own-number-connect';
 import { finishAgain } from '@/lib/channels/own-number-again';
 import { stepUpSession } from '@/lib/channels/own-number-step-up';
 import { logger } from '@/lib/logger';
@@ -12,7 +12,8 @@ import { logger } from '@/lib/logger';
  * POST { business_id, attempt_id, step_up_id } → { ok: true, channel_id, number }
  *
  * Owner only, and only the owner who started the attempt. Needs an emailed code confirmed for action
- * 'connect_again' on that ready attempt; connecting uses it up. The switch is checked by the database.
+ * 'connect_again' on that ready attempt; connecting uses it up. Both switches are checked (environment here, mode
+ * by the database too). The message templates are provisioned as after a first connect.
  * A lost answer: the page reads the connection again.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,6 +36,8 @@ export async function POST(request: NextRequest) {
     if (shop.error) throw new Error('shop could not be read');
     if (!shop.data) return ownNumberReply('not_owner');
     if (!isUuid(stepUpId)) return ownNumberReply('step_up_invalid');
+    // Both switches: the database checks its own; turning the environment switch off also stops an attempt in flight.
+    if (!await ownNumberOpenFor(db, businessId)) return ownNumberReply('mode_off');
 
     const { data: { user } } = await supabase.auth.getUser();
     const result = await finishAgain(db, { ...session, businessId }, attemptId.toLowerCase(), stepUpId.toLowerCase(),

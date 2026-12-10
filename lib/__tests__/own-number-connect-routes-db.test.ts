@@ -1583,7 +1583,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       const left = await post2(leavePost as (r: NextRequest) => Promise<Response>, '/api/whatsapp/own-number-leave', { business_id: shop.id, channel_id: channel, step_up_id: stepUp });
       expect(left.status).toBe(200);
       expect((await biz(shop)).wa_method).toBe('shared');
-      m.mail = []; m.events = []; calls = [];
+      m.mail = []; m.events = []; m.templates = []; calls = [];
       return { shop, channel, pin, leaveStepUp: stepUp };
     }
     const runAgain = (shop: Shop, body: Row) => post2(againPost, '/api/whatsapp/own-number-again', { business_id: shop.id, ...body });
@@ -1620,8 +1620,9 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(await one<Row>(`SELECT details FROM own_number_audit WHERE business_id = $1 AND action = 'connect' ORDER BY created_at DESC LIMIT 1`, [shop.id]))
         .toMatchObject({ case: 'again', attempt_id: row.id });
       expect(await one<number>(`SELECT count(*)::int FROM own_number_step_ups WHERE id = $1 AND consumed_at IS NOT NULL`, [stepUp])).toBe(1);
-      // The owner email of a connect, once.
+      // The owner email of a connect, once; the templates on the number's account, as after a first connect.
       expect(m.mail.map(mail => mail.to)).toContain(shop.email);
+      expect(m.templates).toEqual([[shop.n.waba, TOKEN]]);
       expect(JSON.stringify(m.logs)).not.toMatch(new RegExp(`${TOKEN}|${pin}|SECRET`));
       // The code was used up: a second try is refused and changes nothing.
       const again = await runAgain(shop, { attempt_id: row.id, step_up_id: stepUp });
@@ -1643,6 +1644,8 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(done.body).toMatchObject({ ok: true, number: `+${next.digits}` });
       const [live] = (await channels(shop)).filter(c => c.is_active);
       expect(live.phone_number_id).toBe(next.pid);
+      // A new account gets the templates the bot needs (Codex P2 on #1329).
+      expect(m.templates).toEqual([[next.waba, TOKEN]]);
     });
 
     it('without the code, with a wrong one, or with a code for something else: refused, nothing changes', async () => {
@@ -1661,6 +1664,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await runAgain(shop, { attempt_id: attempt, step_up_id: unconfirmed.body.step_up_id })).status).toBeGreaterThanOrEqual(400);
       expect((await biz(shop)).wa_method).toBe('shared');
       expect((await channels(shop)).filter(c => c.is_active)).toEqual([]);
+      expect(m.templates).toEqual([]);
       // Still connects once the right code is confirmed.
       const ok = await runAgain(shop, { attempt_id: attempt, step_up_id: await confirmedCode(shop, 'connect_again', attempt) });
       expect(ok.status).toBe(200);
@@ -1693,6 +1697,21 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect(calls).toEqual([]);
       expect((await getStatus(shop)).body).toMatchObject({ available: false });
       expect((await biz(shop)).wa_method).toBe('shared');
+    });
+
+    it('the environment switch turned off while an attempt waits: the confirmed code cannot connect (Codex P2 on #1329)', async () => {
+      const { shop } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'false');
+      try {
+        expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).body.code).toBe('OWN_NUMBER_CONNECT_UNAVAILABLE');
+      } finally { vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true'); }
+      expect((await biz(shop)).wa_method).toBe('shared');
+      expect(await one<number>(`SELECT count(*)::int FROM own_number_step_ups WHERE id = $1 AND consumed_at IS NULL`, [stepUp])).toBe(1);
+      // With the switch back on, the same code still connects.
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).status).toBe(200);
     });
 
     it('a shop whose last number was stolen: the database refuses before Meta registers anything (support)', async () => {
