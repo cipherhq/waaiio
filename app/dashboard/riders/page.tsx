@@ -14,7 +14,7 @@ export default function RidersPage() {
   const router = useRouter();
   return (
     <div className="space-y-6">
-      <RidersSection businessId={business.id} timeZone={business.timezone} onUnavailable={() => router.replace('/dashboard')} />
+      <RidersSection businessId={business.id} timeZone={business.timezone} countryCode={business.country_code} onUnavailable={() => router.replace('/dashboard')} />
     </div>
   );
 }
