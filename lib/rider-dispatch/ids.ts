@@ -92,8 +92,19 @@ export function parseTap(text: string): ParsedTap | null {
 export const ON_DUTY = /^\s*(on\s*duty|start\s+shift)\s*[.!]?\s*$/i;
 export const OFF_DUTY = /^\s*(off\s*duty|end\s+shift)\s*[.!]?\s*$/i;
 export const LEAVE = /^\s*leave(?:\s+(.{1,80}))?\s*$/i;
-/** "RIDER JOIN <code>" from the free invite link (S-W44). The pool sign-up's bare "RIDER JOIN" never matches. */
-export const RIDER_JOIN_CODE = /^\s*rider\s+join\s+([a-z2-7]{10})\s*$/i;
+/**
+ * The free invite link's join message (S-W44), group 1 = the code. Accepts the Owner's prefilled text (2026-12-10)
+ * "Deliver for {shop} — press send to accept the invitation. Code: {code}" and the older "RIDER JOIN <code>".
+ * The shop name is display only: it is never read, and the code alone decides which invite this answers.
+ * The pool sign-up's bare "RIDER JOIN" never matches.
+ */
+export const RIDER_JOIN_CODE =
+  /^\s*(?:rider\s+join\s+|deliver\s+for\s+.{1,100}?\s+[\u2014\u2013-]\s+press\s+send\s+to\s+accept\s+the\s+invitation\.?\s+code:\s*)([a-z2-7]{10})\s*$/i;
+/** The prefilled join message the invite link opens WhatsApp with (Owner 2026-12-10, option "Deliver for {shop}"). */
+export function riderJoinText(shopName: string | null | undefined, code: string): string {
+  const shop = (shopName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'the shop';
+  return `Deliver for ${shop} \u2014 press send to accept the invitation. Code: ${code}`;
+}
 export const ADD_RIDER = /^\s*add\s+rider\s*$/i;
 /** F53: "RIDER LOGIN <code>" from the rider web page's button (six digits). Accepted only on Waaiio's shared numbers. */
 export const RIDER_LOGIN_CODE = /^\s*rider\s+login\s+(\d{6})\s*$/i;

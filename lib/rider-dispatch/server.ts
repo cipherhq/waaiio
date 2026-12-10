@@ -49,8 +49,19 @@ export const hashRiderPhone = (digits: string) => keyed('phone', digits);
 export const hashRiderWeb = (label: 'login_code' | 'browser' | 'ip' | 'session', value: string) => keyed(`web_${label}`, value);
 
 /** S-W44: the free invite link. It opens the shop's WhatsApp number pre-filled "RIDER JOIN <code>". */
-export function riderInviteLink(businessId: string, code: string): string {
+/**
+ * The shop's rider invite link. With a bot code it is the short waaiio.com/m/{BOTCODE}/r/{code} (Owner 2026-12-10);
+ * a shop without one keeps /m/{businessId}/rider/{code}, which also stays valid for links already sent.
+ */
+export function riderInviteLink(businessId: string, code: string, botCode?: string | null): string {
+  if (botCode) return `${canonicalPublicOrigin()}/m/${encodeURIComponent(botCode)}/r/${code}`;
   return `${canonicalPublicOrigin()}/m/${businessId}/rider/${code}`;
+}
+
+/** The shop's bot code for its invite link, or null (then the long link is used). */
+export async function shopBotCode(service: SupabaseClient, businessId: string): Promise<string | null> {
+  const { data } = await service.from('businesses').select('bot_code').eq('id', businessId).maybeSingle();
+  return ((data as { bot_code?: string | null } | null)?.bot_code) || null;
 }
 
 /** The platform switch (S11). Off, or unreadable, means off. */

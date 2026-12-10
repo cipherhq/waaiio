@@ -62,6 +62,7 @@ import { GET as staffGet, PUT as staffPut, DELETE as staffDelete } from '@/app/a
 import { POST as manualBooking } from '@/app/api/bookings/create-manual/route';
 import { GET as statusGet } from '@/app/api/rider-dispatch/status/route';
 import { GET as riderLinkGet } from '@/app/m/[businessId]/rider/[code]/route';
+import { GET as riderShortLinkGet } from '@/app/m/[businessId]/r/[code]/route';
 import { hashInviteCode, hashRiderPhone } from '@/lib/rider-dispatch/server';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
@@ -270,6 +271,46 @@ describe('riders (F1–F4, F63–F68)', () => {
     const theirs = await addRider(other, 'Chidi');
     as(s.owner);
     expect((await patch('pause', theirs.staffId)).status).toBe(404);
+  });
+});
+
+describe('invite links (Owner 2026-12-10: short /m/{BOTCODE}/r/{code}, "Deliver for {shop}" text)', () => {
+  it('short link opens the shop chat with the join text; the old long link still works; another shop\'s bot code is refused', async () => {
+    // A shop with a bot code on a connected Nigerian shared number, so the public link resolves for real.
+    const chId = randomUUID();
+    await q(`INSERT INTO public.whatsapp_channels (id, channel_type, phone_number, phone_number_id, is_active, connection_status, country_code)
+      VALUES ($1, 'shared', '+2349011112222', $2, true, 'active', 'NG')`, [chId, `pnid-${chId}`]);
+    const withLink = async (botCode: string) => {
+      const s = await shop();
+      await q(`UPDATE public.businesses SET bot_code = $2, wa_method = 'shared', assigned_channel_id = $3, name = $4 WHERE id = $1`,
+        [s.id, botCode, chId, `Shop ${botCode}`]);
+      return s;
+    };
+    const tag = String(Date.now() % 1e8);
+    const a = await withLink(`RIDA${tag}`);
+    const b = await withLink(`RIDB${tag}`);
+    as(a.owner);
+    const r = await json(await ridersPost(send('POST', '/api/riders', { businessId: a.id, name: 'Ade', phone: `+${phone()}` })));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    // The server builds the short link from the shop's bot code.
+    expect(r.body.inviteLink).toMatch(new RegExp(`^https://waaiio\\.com/m/RIDA${tag}/r/[a-z2-7]{10}$`));
+    const code = String(r.body.inviteLink).split('/').pop()!;
+    const expected = `https://wa.me/2349011112222?text=${encodeURIComponent(`Deliver for Shop RIDA${tag} \u2014 press send to accept the invitation. Code: ${code}`)}`;
+    const open = (key: string, c = code) => riderShortLinkGet(get(`/m/${key}/r/${c}`), { params: Promise.resolve({ businessId: key, code: c }) });
+
+    const short = await open(`RIDA${tag}`);
+    expect(short.status).toBe(302);
+    expect(short.headers.get('location')).toBe(expected);
+    // Old links keep working, now with the same join text.
+    const old = await riderLinkGet(get(`/m/${a.id}/rider/${code}`), { params: Promise.resolve({ businessId: a.id, code }) });
+    expect(old.status).toBe(302);
+    expect(old.headers.get('location')).toBe(expected);
+    // Another shop's bot code, or a code that is no invite at all: refused as an invalid link, nothing opened.
+    for (const res of [await open(`RIDB${tag}`), await open(`RIDA${tag}`, 'abcdefghij'), await open(`RIDA${tag}`, 'BAD')]) {
+      expect(res.status).toBe(400);
+      expect(res.headers.get('location')).toBeNull();
+    }
+    expect(b.id).not.toBe(a.id);
   });
 });
 

@@ -5739,7 +5739,7 @@ jobs:
           test -f lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_slice_b_routes_test
           npx vitest run lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-slice-b-routes.json
-          node -e "const r=require('./rider-slice-b-routes.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice B routes: 17 passed, 0 skipped')"
+          node -e "const r=require('./rider-slice-b-routes.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 18 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice B routes: 18 passed, 0 skipped')"
       - name: "Rider dispatch slice C: WhatsApp handler, outbox sender, timer and customer updates (real PostgreSQL 17)"
         env:
           PGHOST: localhost
