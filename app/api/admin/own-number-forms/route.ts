@@ -16,6 +16,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const META_ID = /^[0-9]{1,64}$/;
 const IN_PROGRESS = 'in progress; try again in a few minutes';
 const CASE_2_CHECK = 'I checked Facebook: no form with this name exists on this account';
+const ALREADY_BOUND = 'That form id is already used by another form.';
 type Db = ReturnType<typeof createServiceClient>;
 
 const reply = (body: Record<string, unknown>, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
@@ -96,10 +97,22 @@ export async function POST(request: NextRequest) {
   } else if (action === 'bind') {
     if (item.case !== 2 || !row || row.meta_flow_id) return refuse('Only a form whose Meta form id is unknown can be bound.', 409, 'wrong_case');
     if (!META_ID.test(metaFlowId)) return refuse('Enter the form id from Facebook.', 400, 'invalid_id');
-    if (!await onCurrentAccount(db, businessId, row.waba_id, metaFlowId)) return refuse('That form is not on the shop\'s current WhatsApp account.', 409, 'not_on_account');
+    const bound = await boundElsewhere(db, metaFlowId, row.id);
+    if (bound !== false) return bound === null ? refuse('Forms could not be read.', 503, 'read_failed') : refuse(ALREADY_BOUND, 409, 'already_bound');
+    const found = await onCurrentAccount(db, businessId, row.waba_id, metaFlowId);
+    if (found === 'not_on_account') return refuse('That form is not on the shop\'s current WhatsApp account.', 409, 'not_on_account');
+    // Only the form this attempt created: Meta's name for it must be the one shown to support (S13).
+    if (found !== item.metaName) return refuse(`That form's name in Facebook is not "${item.metaName}".`, 409, 'wrong_name');
     const { data, error } = await db.from('native_form_publications').update({ meta_flow_id: metaFlowId, status: 'draft', claimed_at: new Date().toISOString() })
       .eq('id', row.id).is('meta_flow_id', null).neq('status', 'published').lt('claimed_at', settled).select('id');
     if (error || data?.length !== 1) return refuse(IN_PROGRESS, 409, 'claim_lost');
+    // Two binds of one id racing on different rows both pass the read above: each looks again after its own
+    // write and, if another row holds the id too, takes its bind back, so neither row keeps it.
+    if (await boundElsewhere(db, metaFlowId, row.id) !== false) {
+      await db.from('native_form_publications').update({ meta_flow_id: null, status: 'needs_review' })
+        .eq('id', row.id).eq('meta_flow_id', metaFlowId).eq('status', 'draft');
+      return refuse(ALREADY_BOUND, 409, 'already_bound');
+    }
     done = await finishKnownNativeForm(db, businessId, row.id);
   } else if (action === 'restart') {
     if (item.case !== 2 || !row || row.meta_flow_id) return refuse('Only a form whose Meta form id is unknown can be restarted.', 409, 'wrong_case');
@@ -117,14 +130,21 @@ export async function POST(request: NextRequest) {
   return done.ok ? reply({ published: true }) : reply({ error: done.error }, done.status);
 }
 
-/** S13 bind: Meta says this form is on the shop's current account (and is a draft or published). */
-async function onCurrentAccount(db: Db, businessId: string, wabaId: string, flowId: string): Promise<boolean> {
+/** S13 bind: the form's name in Meta when it is on the shop's current account (and is a draft or published). */
+async function onCurrentAccount(db: Db, businessId: string, wabaId: string, flowId: string): Promise<string | 'not_on_account'> {
   try {
     const resolved = await new ChannelResolver(db).resolveByBusinessId(businessId);
-    if (!resolved?.cloud || resolved.channel.waba_id !== wabaId) return false;
+    if (!resolved?.cloud || resolved.channel.waba_id !== wabaId) return 'not_on_account';
     const status = await resolved.cloud.nativeFlowAssets(wabaId).status(flowId);
-    return status.wabaId === wabaId && ['DRAFT', 'PUBLISHED'].includes(status.status);
+    return status.wabaId === wabaId && ['DRAFT', 'PUBLISHED'].includes(status.status) ? status.name : 'not_on_account';
   } catch {
-    return false;
+    return 'not_on_account';
   }
+}
+
+/** S13 bind: whether another publication row (of any shop) already holds this Meta form id; null when unreadable. */
+async function boundElsewhere(db: Db, flowId: string, rowId: string): Promise<boolean | null> {
+  const { data, error } = await db.from('native_form_publications').select('id').eq('meta_flow_id', flowId).neq('id', rowId).limit(1);
+  if (error) return null;
+  return (data?.length ?? 0) > 0;
 }

@@ -69,6 +69,7 @@ const setWaba = (ch: string, waba: string) => { (m.db.tables.whatsapp_channels a
 
 beforeEach(() => {
   vi.clearAllMocks(); seq = 0; m.user = 'ownerA'; m.reads = []; m.authOptions = [];
+  vi.stubEnv('WHATSAPP_NATIVE_FORMS_ENABLED', 'true');
   m.limit.mockResolvedValue(null);
   // Shop A: form published on account 1001, channel now on 1002, nothing on 1002 → missing.
   // Shop B: form published on 2001 and on its current 2002 → not missing.
@@ -116,6 +117,14 @@ describe('S14 route hygiene', () => {
     const res = await GET(req(bizA));
     expect(res.status).toBe(503); expect(res.headers.get('Cache-Control')).toBe('no-store');
     expect(await res.json()).not.toHaveProperty('missing');
+  });
+  it('while native forms are switched off: false, after the ownership check, with no form read (A P3-2, B P3-5)', async () => {
+    vi.stubEnv('WHATSAPP_NATIVE_FORMS_ENABLED', 'false');
+    m.db.failReads.add('native_form_publications');
+    expect(await missing(bizA)).toBe(false);
+    expect(m.authOptions).toHaveLength(1);
+    m.user = 'ownerB';
+    expect((await GET(req(bizA))).status).toBe(403);
   });
 });
 
