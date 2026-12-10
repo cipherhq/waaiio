@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, after, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
@@ -12,7 +12,8 @@ import {
 } from '@/lib/channels/own-number-attempt';
 import { closeNotice, keyMark, recordNoticeDue, sendNotice, type Notice } from '@/lib/channels/own-number-notify';
 import { listSignupPhones } from '@/lib/whatsapp/embedded-signup-assets';
-import { assertSignupSessionConfigured, consumeSignupSession } from '@/lib/whatsapp/embedded-signup-session';
+import { assertSignupSessionConfigured, consumeSignupSession, peekSignupSession } from '@/lib/whatsapp/embedded-signup-session';
+import { afterOwnNumberMove } from '@/lib/channels/own-number-forms';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { emitServerEvent } from '@/lib/observability/server-events';
@@ -50,6 +51,8 @@ export const maxDuration = 300;
  * emailed code connects it (/api/whatsapp/own-number-again). The database decides that too.
  */
 export async function POST(request: NextRequest) {
+  // #1336 S11: the work after a move is timed from here.
+  const startedAt = Date.now();
   const origin = request.headers.get('origin');
   if (origin && origin !== request.nextUrl.origin) {
     return NextResponse.json({ message: 'Invalid request origin' }, { status: 403 });
@@ -116,7 +119,12 @@ export async function POST(request: NextRequest) {
     // The switch may have closed since discover: refused before the one-use sign-in is used up (review B P3-3).
     if (change && !await ownNumberOpenFor(service, business_id)) return ownNumberReply('mode_off', true);
     if (change && own!.phone_number_id === phone_number_id) return ownNumberReply('number_in_use', true);
-    if (own && !change && (own.phone_number_id !== phone_number_id || own.waba_id !== waba_id)) return ownNumberReply('number_mismatch', true);
+    // #1336 S2a: another Meta account only when discover narrowed this sign-in to exactly that account and the
+    // shop's own phone (the same number under a new Messaging Account). Nothing from the browser is trusted for it.
+    if (own && !change && (own.phone_number_id !== phone_number_id
+      || (own.waba_id !== waba_id && !await narrowedTo(user.id, business_id, connection_id, waba_id, own.phone_number_id)))) {
+      return ownNumberReply('number_mismatch', true);
+    }
     if (!await ownNumberTake(service, `callback:${user.id}`, 5, '1 minute')) return ownNumberReply('too_many_tries', true);
     assertSignupSessionConfigured();
 
@@ -135,6 +143,12 @@ export async function POST(request: NextRequest) {
     if (!own) emitServerEvent(request, 'whatsapp.connect_completed', user.id, { business_id, entity_id: channelId });
 
     await sendNotice(service, notice, business.name, user.email);
+    // #1336 S11: a Reconnect that moved the number to a new Meta account sets up its forms, templates and
+    // catalog there after the reply. Never fails the reply; anything not done is found by the scheduled pass.
+    if (own && !change && own.waba_id && selected.wabaId !== own.waba_id) {
+      const move = { businessId: business.id, fromWabaId: own.waba_id, toWabaId: selected.wabaId, token: selected.token };
+      after(() => afterOwnNumberMove(service, move, startedAt));
+    }
     if (!own) await afterFirstConnect(service, business, selected, channelId).catch(() => {
       logger.error('[FB-CALLBACK] A step after connecting failed');
     });
@@ -174,6 +188,13 @@ async function finish(
     reportFailure(new Error('own number callback failed'), { area: 'dashboard_api', op: 'own_number_callback', businessId: business.id });
     return { code: 'failed' };
   }
+}
+
+/** #1336 S2a: the one-use sign-in, read without using it up, holds exactly this account and phone. */
+async function narrowedTo(userId: string, businessId: string, connectionId: string, wabaId: string, phoneId: string | null): Promise<boolean> {
+  const session = await peekSignupSession(userId, businessId, connectionId);
+  const only = session?.accounts.length === 1 ? session.accounts[0] : null;
+  return !!phoneId && only?.waba_id === wabaId && only.phones.length === 1 && only.phones[0].id === phoneId;
 }
 
 /** Uses up the one-use sign-in and asks Meta again for the selected number. */

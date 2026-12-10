@@ -145,8 +145,9 @@ describe('WhatsApp bot: primary image plus gallery', () => {
 // ── Catalog sync: primary image only (Meta API extension deferred) ──────────
 
 describe('Meta catalog sync: primary image only', () => {
-  it('catalog sync route reads image_url not gallery_urls', () => {
-    const syncSrc = readFileSync('app/api/catalog/sync/route.ts', 'utf8');
+  it('catalog sync reads image_url not gallery_urls', () => {
+    // The route's body moved to a shared function (#1336 F10).
+    const syncSrc = readFileSync('lib/channels/catalog-sync.ts', 'utf8');
     expect(syncSrc).toContain('image_url');
     expect(syncSrc).not.toContain('gallery_urls');
   });

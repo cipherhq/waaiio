@@ -25,6 +25,10 @@ const m = vi.hoisted(() => {
   logs: [] as unknown[][],
   reports: [] as { message: string; ctx: Record<string, unknown> }[],
   templates: [] as unknown[][],
+  /** #1336 S11: work the callback hands to next/server after(); run by the test. */
+  after: [] as (() => unknown)[],
+  catalogs: [] as unknown[],
+  templatesFail: false,
   /** Runs before a database call; may answer instead of it (an error or a lost answer). */
   onRpc: null as null | ((name: string, run: () => Promise<unknown>) => Promise<unknown>),
   service: null as unknown, owner: null as unknown,
@@ -42,7 +46,9 @@ vi.mock('@/lib/observability/server-events', () => ({ emitServerEvent: (_r: unkn
 vi.mock('@/lib/observability/report-failure', () => ({ reportFailure: (e: Error, ctx: Record<string, unknown>) => { m.reports.push({ message: e.message, ctx }); } }));
 vi.mock('@/lib/logger', () => { const log = (...a: unknown[]) => { m.logs.push(a); }; const logger = { debug: log, info: log, warn: log, error: log }; return { logger: { ...logger, withContext: () => logger } }; });
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'test' }));
-vi.mock('@/lib/channels/provision-templates', () => ({ provisionTemplates: async (...a: unknown[]) => { m.templates.push(a); } }));
+vi.mock('@/lib/channels/provision-templates', () => ({ provisionTemplates: async (...a: unknown[]) => { m.templates.push(a); if (m.templatesFail) throw new Error('meta down'); } }));
+vi.mock('next/server', async orig => ({ ...(await orig<typeof import('next/server')>()), after: (task: () => unknown) => { m.after.push(task); } }));
+vi.mock('@/lib/channels/catalog-sync', () => ({ syncShopCatalog: async (_db: unknown, shop: { id: string }) => { m.catalogs.push(shop.id); return { ok: true }; } }));
 
 /** Database functions that return rows rather than one value. */
 const ROW_FUNCTIONS: Record<string, true> = { svc_own_number_held_transfers: true };
@@ -251,7 +257,7 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       VALUES ('NG','shared','meta_cloud',$1,$2,'w','shared') RETURNING id`, [newDigits(), metaId()]);
   });
   beforeEach(async () => {
-    Object.assign(m, { user: null, mail: [], mailOk: () => true, events: [], logs: [], reports: [], templates: [], onRpc: null, service, owner, session: 'session' });
+    Object.assign(m, { user: null, mail: [], mailOk: () => true, events: [], logs: [], reports: [], templates: [], after: [], catalogs: [], templatesFail: false, onRpc: null, service, owner, session: 'session' });
     vi.stubEnv('ENABLE_OWN_NUMBER_CONNECT', 'true');
     vi.stubEnv('ENABLE_CHANNEL_ALLOCATION_OPERATIONS', undefined);
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -910,7 +916,6 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
     });
     it.each([
       ['another number', (n: Num) => ({ ...n, pid: metaId(), digits: newDigits() }), 'number_mismatch'],
-      ['another Meta account', (n: Num) => ({ ...n, waba: metaId() }), 'number_mismatch'],
       ['the same phone id with other digits', (n: Num) => ({ ...n, digits: newDigits() }), 'number_mismatch'],
       ['the same digits with a new phone id', (n: Num) => ({ ...n, pid: metaId() }), 'number_readded'],
     ] as const)('%s: refused, and nothing is stored', async (_n, change, code) => {
@@ -932,6 +937,80 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await runCallback(shop, connection, { waba_id: metaId() })).body).toMatchObject({ code: 'number_mismatch', keep: true });
       expect(calls).toEqual([]);
       expect((await runCallback(shop, connection)).status).toBe(200);
+    });
+    // #1336: the same phone id and digits under a new Meta Messaging Account (J4 repair).
+    it('F1-F3, S7, F8: the same number under a new Meta account is accepted, stored and audited', async () => {
+      const { shop, channel } = await connected();
+      await q(`INSERT INTO own_number_health (channel_id, business_id, status, reason_code) VALUES ($1,$2,'blocked','key_ended')`, [channel, shop.id]);
+      const old = shop.n.waba, moved = metaId();
+      refreshMeta({ ...shop.n, waba: moved });
+      const found = await runDiscover(shop);
+      expect(found.body).toMatchObject({ refresh: true, wabas: [{ waba_id: moved, phones: [{ id: shop.n.pid }] }] });
+      const out = await runCallback(shop, found.body.connection_id, { waba_id: moved });
+      expect([out.status, out.body.refreshed, out.body.channel_id]).toEqual([200, true, channel]);
+      const row = (await q('SELECT waba_id, phone_number_id, meta_access_token FROM whatsapp_channels WHERE id = $1', [channel]))[0];
+      expect([row.waba_id, row.phone_number_id, decryptToken(row.meta_access_token)]).toEqual([moved, shop.n.pid, NEW]);
+      expect(await one('SELECT status FROM own_number_health WHERE channel_id = $1', [channel])).toBe('ok');
+      expect(await one(`SELECT details FROM own_number_audit WHERE business_id = $1 AND action = 'refresh'`, [shop.id])).toEqual({ from_waba_id: old, to_waba_id: moved });
+      expect(m.mail.map(x => [x.to, x.subject])).toEqual([[shop.email, 'Your WhatsApp number was reconnected']]);
+      // S7: no Meta call names the old account.
+      expect(calls.filter(c => c.url.includes(old))).toEqual([]);
+      // S11: nothing ran before the reply; then templates on the new account with the new key (F8).
+      expect(m.templates).toEqual([]);
+      expect(m.after).toHaveLength(1);
+      await m.after[0]();
+      expect(m.templates).toEqual([[moved, NEW]]);
+      expect(m.catalogs).toEqual([]);
+    });
+    it('F6, F8: a refresh on the same account hands nothing to after()', async () => {
+      const { shop } = await connected();
+      refreshMeta(shop.n);
+      expect((await runCallback(shop, await session(shop))).status).toBe(200);
+      expect(m.after).toEqual([]);
+      expect(await one(`SELECT details FROM own_number_audit WHERE business_id = $1 AND action = 'refresh'`, [shop.id])).toEqual({});
+    });
+    it('F10: after a move, a shop that had a catalog gets one sync; a failing step never changes the 200', async () => {
+      const { shop } = await connected();
+      await q(`UPDATE businesses SET whatsapp_catalog_id = '123' WHERE id = $1`, [shop.id]);
+      const moved = metaId();
+      refreshMeta({ ...shop.n, waba: moved });
+      m.templatesFail = true;
+      const out = await runCallback(shop, await session(shop), { waba_id: moved });
+      expect(out.status).toBe(200);
+      await m.after[0]();
+      expect(m.catalogs).toEqual([shop.id]);
+    });
+    it('S2a: a confirm for the narrowed new account passes before the sign-in is used up; any other account does not, and the peek keeps the sign-in', async () => {
+      const { shop, channel } = await connected();
+      const moved = metaId();
+      refreshMeta({ ...shop.n, waba: moved });
+      const connection = await session(shop);
+      const stored = await sessions();
+      calls = [];
+      expect((await runCallback(shop, connection, { waba_id: metaId() })).body).toMatchObject({ code: 'number_mismatch', keep: true });
+      expect((await runCallback(shop, connection, { waba_id: shop.n.waba })).body).toMatchObject({ code: 'meta_number_gone' });
+      expect(await sessions()).toBe(stored - 1);
+      const again = await session(shop);
+      calls = [];
+      expect((await runCallback(shop, again, { waba_id: metaId() })).body).toMatchObject({ code: 'number_mismatch', keep: true });
+      expect(calls).toEqual([]);
+      expect(await sessions()).toBe(stored);
+      expect((await runCallback(shop, again, { waba_id: moved })).body.channel_id).toBe(channel);
+    });
+    it('S4: a new account already used by another shop is refused by the database, and nothing changes', async () => {
+      const { shop, channel } = await connected();
+      const moved = metaId();
+      const other = await makeShop();
+      signIn(shop);
+      await q(`INSERT INTO whatsapp_channels (business_id, country_code, channel_type, provider, phone_number, phone_number_id, waba_id, connection_method)
+        VALUES ($1,'NG','dedicated','meta_cloud',$2,$3,$4,'embedded_signup')`, [other.id, newDigits(), metaId(), moved]);
+      const before = await key(channel);
+      refreshMeta({ ...shop.n, waba: moved });
+      expect((await runCallback(shop, await session(shop), { waba_id: moved })).body.code).toBe('number_mismatch');
+      expect(await key(channel)).toBe(before);
+      expect(await one('SELECT waba_id FROM whatsapp_channels WHERE id = $1', [channel])).toBe(shop.n.waba);
+      expect(m.after).toEqual([]);
+      expect(m.mail).toEqual([]);
     });
     it('digits that changed at Meta since the sign-in are refused', async () => {
       const { shop, channel } = await connected();

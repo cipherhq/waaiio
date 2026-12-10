@@ -348,7 +348,8 @@ describe('other dashboard lines (source)', () => {
   });
   it('C20 tooltip, C21 broadcast and C22 form errors', () => {
     expect(src('lib/tooltips.ts')).toContain("Add your services and test your bot.'");
-    for (const p of ['app/api/broadcasts/send/route.ts', 'app/api/forms/native-flow/publish/route.ts']) {
+    // C22's words moved with the publish body (#1336 S10).
+    for (const p of ['app/api/broadcasts/send/route.ts', 'lib/whatsapp-forms/publish-native-form.ts']) {
       expect(src(p)).toContain(`"WhatsApp isn't connected for this business yet. Please contact support."`);
     }
   });

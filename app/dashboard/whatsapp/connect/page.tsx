@@ -2,6 +2,7 @@
 
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { FormsMissingBanner } from '@/components/dashboard/FormsMissingBanner';
 import { useRouter } from 'next/navigation';
 import { buildEmbeddedSignupLoginOptions, extractAuthCode, buildDiscoverRequestBody } from '@/lib/whatsapp/embedded-signup-config';
 import { NoticeEmailStep } from '@/components/whatsapp/NoticeEmailStep';
@@ -49,7 +50,12 @@ interface ExistingChannel {
 /** Switching shop starts over, so nothing of the first shop is shown under the second. */
 export default function ConnectWhatsAppPage() {
   const business = useBusiness();
-  return <ConnectWhatsApp key={business.id} business={business} />;
+  return (
+    <>
+      <FormsMissingBanner businessId={business.id} className="max-w-lg mx-auto mt-8" />
+      <ConnectWhatsApp key={business.id} business={business} />
+    </>
+  );
 }
 
 function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness> }) {

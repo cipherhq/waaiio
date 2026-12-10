@@ -130,6 +130,10 @@
       "schedule": "30 * * * *"
     },
     {
+      "path": "/api/cron/own-number-form-retry",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/cron/refresh-meta-tokens",
       "schedule": "30 3 * * *"
     },

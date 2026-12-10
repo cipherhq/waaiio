@@ -33,11 +33,13 @@ export type FailureArea =
   | 'followup'
   | 'cron'
   | 'dashboard_api'
-  | 'customer_block';
+  | 'customer_block'
+  /** #1336 S12: an own number's WhatsApp forms still missing after a Reconnect moved it to a new Meta account. */
+  | 'own_number_forms';
 
 const AREAS: ReadonlySet<string> = new Set<FailureArea>([
   'bot', 'flow', 'custom_flow', 'whatsapp_send', 'whatsapp_webhook', 'payment_webhook',
-  'payment_success', 'saved_card', 'followup', 'cron', 'dashboard_api', 'customer_block',
+  'payment_success', 'saved_card', 'followup', 'cron', 'dashboard_api', 'customer_block', 'own_number_forms',
 ]);
 
 export interface FailureContext {

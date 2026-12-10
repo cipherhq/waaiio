@@ -54,7 +54,22 @@ export async function consumeSignupSession(userId: string, businessId: string, i
     .eq('session_key', createHash('sha256').update(storageKey).digest('hex'))
     .gt('expires_at', new Date().toISOString()).select('payload').maybeSingle();
   if (error) throw new Error('Unable to consume signup session');
-  const value = data?.payload;
+  return open(key, storageKey, data?.payload);
+}
+
+/** #1336 S2a: what discover stored, read without using it up. Same key, binding and expiry checks as consume. */
+export async function peekSignupSession(userId: string, businessId: string, id: string): Promise<SignupSession | null> {
+  if (!/^[a-f\d]{64}$/i.test(id)) return null;
+  const { key, appId, db } = config();
+  const storageKey = sessionKey(appId, userId, businessId, id);
+  const { data, error } = await db.from('whatsapp_signup_sessions').select('payload')
+    .eq('session_key', createHash('sha256').update(storageKey).digest('hex'))
+    .gt('expires_at', new Date().toISOString()).maybeSingle();
+  if (error) throw new Error('Unable to read signup session');
+  return open(key, storageKey, data?.payload);
+}
+
+function open(key: Buffer, storageKey: string, value: string | null | undefined): SignupSession | null {
   if (!value) return null;
   const bytes = Buffer.from(value, 'base64');
   const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12));
