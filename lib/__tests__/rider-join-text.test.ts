@@ -59,6 +59,13 @@ describe('long shop names (reviewer B P2-1)', () => {
     expect(decodeURIComponent(riderJoinPrefill(name, 'pyfsqod7df'))).toBe(text);
     expect(code(text)).toBe('pyfsqod7df');
   });
+  it('a name of 80 characters that is longer than 100 UTF-16 units still round-trips (Codex P2)', () => {
+    for (const name of ['a'.repeat(59) + '\u{1F355}'.repeat(21), '\u{1F355}'.repeat(80), '\u{1F355}'.repeat(200)]) {
+      const text = decodeURIComponent(riderJoinPrefill(name, 'pyfsqod7df'));
+      expect(text.startsWith('Deliver for ')).toBe(true);
+      expect(code(text)).toBe('pyfsqod7df');
+    }
+  });
   it('a name that cannot be encoded falls back to RIDER JOIN {code}', () => {
     expect(decodeURIComponent(riderJoinPrefill('Shop \uD83D', 'pyfsqod7df'))).toBe('RIDER JOIN pyfsqod7df');
   });

@@ -99,7 +99,7 @@ export const LEAVE = /^\s*leave(?:\s+(.{1,80}))?\s*$/i;
  * The pool sign-up's bare "RIDER JOIN" never matches.
  */
 export const RIDER_JOIN_CODE =
-  /^\s*(?:rider\s+join\s+|deliver\s+for\s+.{1,100}?\s+[\u2014\u2013-]\s+press\s+send\s+to\s+accept\s+the\s+invitation\.?\s+code:\s*)([a-z2-7]{10})\s*$/i;
+  /^\s*(?:rider\s+join\s+|deliver\s+for\s+.{1,100}?\s+[\u2014\u2013-]\s+press\s+send\s+to\s+accept\s+the\s+invitation\.?\s+code:\s*)([a-z2-7]{10})\s*$/iu; // u: count characters (code points), as riderJoinText does
 /** The prefilled join message the invite link opens WhatsApp with (Owner 2026-12-10, option "Deliver for {shop}"). */
 export function riderJoinText(shopName: string | null | undefined, code: string): string {
   // Cut whole code points, never half an emoji (a lone surrogate makes encodeURIComponent throw).
