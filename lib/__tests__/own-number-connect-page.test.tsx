@@ -133,6 +133,16 @@ describe('connect page, open for this shop', () => {
     expect(vi.mocked(fetch).mock.calls.map(c => String(c[0])).some(u => u.includes('readiness'))).toBe(false);
   });
 
+  it('says how Meta\'s window ends (it has no Return to Waaiio button), until the number is being chosen', async () => {
+    const FINISH = "When Facebook shows Finish, press it. The window will close and you'll come back here to choose your number.";
+    render(<ConnectWhatsAppPage />);
+    fireEvent.click(await screen.findByRole('button', { name: /Connect via Facebook/ }));
+    expect(await screen.findByText(FINISH)).toBeTruthy();
+    await facebook();
+    await screen.findByLabelText('WhatsApp account');
+    expect(screen.queryByText(FINISH)).toBeNull();
+  });
+
   it('connects the chosen number and says so', async () => {
     await openFirst();
     await choose();
@@ -241,6 +251,8 @@ describe('connect page, the shop has its own number', () => {
     expect((await screen.findAllByRole('button')).map(b => b.textContent)).toEqual(['Reconnect', 'Back to Dashboard']);
     expect(document.querySelector('script[src*="facebook"]')).toBeNull(); // not loaded until asked
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(await screen.findByRole('button', { name: 'Connect with Facebook' })).toBeTruthy();
+    expect(screen.queryByText(/When Facebook shows Finish/)).toBeNull(); // no chooser follows a Reconnect
     await facebook();
     expect(await screen.findByText('Your number was reconnected.')).toBeTruthy();
     expect(JSON.parse(String(sent('/callback')[0][1]!.body))).toEqual({ business_id: 'biz-1', connection_id: 'h', waba_id: '7001', phone_number_id: '8001' });
