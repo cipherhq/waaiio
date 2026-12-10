@@ -5,10 +5,11 @@ import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { useRouter } from 'next/navigation';
 import { buildEmbeddedSignupLoginOptions, extractAuthCode, buildDiscoverRequestBody } from '@/lib/whatsapp/embedded-signup-config';
 import { NoticeEmailStep } from '@/components/whatsapp/NoticeEmailStep';
+import { OwnNumberCodeStep } from '@/components/whatsapp/OwnNumberCodeStep';
 import { EmbeddedSignupSelection } from '@/components/whatsapp/EmbeddedSignupSelection';
 import type { SignupAccount } from '@/lib/whatsapp/embedded-signup-session';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
-import { CHANGE_WORDS, connectHelpLink, connectWords, CONTACT_SUPPORT } from '@/lib/own-number-setup-words';
+import { CHANGE_WORDS, CONNECT_AGAIN_WORDS, connectHelpLink, connectWords, CONTACT_SUPPORT } from '@/lib/own-number-setup-words';
 import { buildShortMerchantLink } from '@/lib/url';
 
 declare global {
@@ -25,8 +26,14 @@ interface CandidateAttempt {
   id: string; connection_source: string; status: string;
   /** An own-number attempt: open, ended (can start again) or stuck (support). */
   own?: boolean; attempt?: 'open' | 'ended' | 'stuck' | null; retry_at?: string | null;
+  /** Connect again: the attempt waits for the emailed code once it is ready. */
+  again?: boolean;
   phone_number_display: string | null; failure_message: string | null;
 }
+
+/** Connect again: only these refusals can be fixed with another code; 'failed' may also hide a connect whose
+ * answer was lost, so the page reads the connection again. */
+const NEW_CODE = new Set(['step_up_invalid', 'session_ended', 'failed']);
 
 interface Discovery { connection_id: string; accounts: SignupAccount[]; refresh: boolean; /** S7c: a change to another number. */ change: boolean }
 
@@ -65,6 +72,9 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
   const [canChange, setCanChange] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Connect again: the ready attempt waiting for the emailed code. `tries` gives each new code step its own key.
+  const [again, setAgain] = useState<{ attemptId: string; tries: number } | null>(null);
+  const [againBusy, setAgainBusy] = useState(false);
 
   // FB SDK state
   const [fbSdkReady, setFbSdkReady] = useState(false);
@@ -113,6 +123,12 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       // An old replacement waiting for its authenticator code (D18). An own-number attempt is never finished that way.
       if (attempt?.status === 'ready' && !attempt.own) return finish('old-replacement');
       if (data.active_channel) return finish('existing');
+      // Connect again: a ready attempt that waits for its code, e.g. after the page was reloaded.
+      if (attempt?.own && attempt.again && attempt.status === 'ready' && attempt.attempt === 'open') {
+        setAgain(current => (current?.attemptId === attempt.id ? current : { attemptId: attempt.id, tries: 0 }));
+        return finish('choose');
+      }
+      setAgain(null);
       const inProgress = attempt?.connection_source === 'embedded_signup' && attempt.status !== 'failed'
         && attempt.attempt !== 'ended' && attempt.attempt !== 'stuck';
       return finish(inProgress ? 'pending-approval' : 'choose');
@@ -208,6 +224,8 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       }
       // S7c: the new number now waits for its message; "Your WhatsApp number" shows the next steps.
       if (discovery.change && data.change === true) { router.push('/dashboard/whatsapp'); return; }
+      // Connect again: the number is set up at Meta; the emailed code connects it.
+      if (data.again === true && typeof data.attempt_id === 'string') { setAgain({ attemptId: data.attempt_id, tries: 0 }); return; }
       if (data.connection_status !== 'active') { setError('Meta setup is not active yet. Refresh to check connection status.'); return; }
       if (discovery.refresh) {
         setShowAdvanced(false);
@@ -221,6 +239,39 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
       // The answer was lost, so the server's own record decides what is shown.
       if (await load() !== 'existing' || discovery.refresh) setError('Unable to confirm the connection. Refresh to check its status before reconnecting.');
     } finally { if (!keep) setFbDiscovery(null); setFbConnecting(false); }
+  }
+
+  /** Connect again: the confirmed code connects the ready attempt. The server decides everything again. */
+  async function connectAgain(attemptId: string, stepUpId: string, tries: number) {
+    setError(null);
+    setAgainBusy(true);
+    let code = 'failed';
+    try {
+      const res = await fetch('/api/whatsapp/own-number-again', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ business_id: business.id, attempt_id: attemptId, step_up_id: stepUpId }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && typeof data?.number === 'string') {
+        setAgain(null);
+        setConnectedNumber(data.number);
+        setStep('success');
+        return;
+      }
+      setError(typeof data?.error === 'string' ? data.error : 'Something went wrong. Please try again.');
+      if (typeof data?.code === 'string') code = data.code;
+    } catch {
+      setError('Something went wrong. Please try again.');
+    } finally { setAgainBusy(false); }
+    if (code === 'failed') {
+      // The answer may have been lost: the server's own record decides what is shown.
+      if (await load() === 'existing') { setError(null); return; }
+      // Still waiting for its code: the used code step is replaced by a new one.
+      setAgain(current => (current ? { attemptId: current.attemptId, tries: current.tries + 1 } : current));
+      return;
+    }
+    // A used or refused code cannot be used again: a new code step, or none when a new code cannot help.
+    setAgain(NEW_CODE.has(code) ? { attemptId, tries: tries + 1 } : null);
   }
 
   const facebookPanel = (
@@ -507,8 +558,20 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
 
       {step === 'choose' && <NoticeEmailStep onConfirmed={setEmailConfirmed} />}
 
+      {/* ── Connect again: the emailed code ── */}
+      {step === 'choose' && again && (
+        <div className="space-y-3" aria-busy={againBusy}>
+          <p className="text-sm text-gray-700 dark:text-gray-300">{CONNECT_AGAIN_WORDS.code}</p>
+          <OwnNumberCodeStep
+            key={`${again.attemptId}-${again.tries}`}
+            businessId={business.id} action="connect_again" targetId={again.attemptId}
+            onConfirmed={stepUpId => { void connectAgain(again.attemptId, stepUpId, again.tries); }}
+          />
+        </div>
+      )}
+
       {/* ── Choose method ── */}
-      {step === 'choose' && emailConfirmed && (
+      {step === 'choose' && !again && emailConfirmed && (
         <div className="space-y-3">
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200" data-testid="own-number-warning">
             {words.newNumber}

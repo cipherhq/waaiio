@@ -104,7 +104,9 @@ export function ownNumberDbCode(error: { code?: string; message?: string } | nul
   return code && isCode(code) ? code : null;
 }
 
-export type OwnNumberStep = { step: 'first' | 'refresh' } | { step: 'refused'; code: OwnNumberCode; /** Why the shop itself is refused, also while the switch is off. */ shop?: OwnNumberCode };
+/** 'again': the shop left an own number before (M565 `step_up_required`) and connects one again with the emailed code
+ * (M596 own_number_start_again / own_number_connect_again). The database checks theft and the email again. */
+export type OwnNumberStep = { step: 'first' | 'refresh' | 'again' } | { step: 'refused'; code: OwnNumberCode; /** Why the shop itself is refused, also while the switch is off. */ shop?: OwnNumberCode };
 
 /** Needs no Meta call, so it runs before the one-use Meta sign-in is consumed (C1). */
 export async function ownNumberStep(db: Db, businessId: string, ownerId: string): Promise<OwnNumberStep> {
@@ -115,7 +117,8 @@ export async function ownNumberStep(db: Db, businessId: string, ownerId: string)
   if (!known) return { step: 'refused', code: ownNumberEnvOn() ? 'failed' : 'mode_off' };
   const shop: OwnNumberCode = isCode(String(data.reason)) ? data.reason : 'failed';
   if (!await ownNumberOpenFor(db, businessId)) return { step: 'refused', code: 'mode_off', shop };
-  return data.allowed ? { step: 'first' } : { step: 'refused', code: shop, shop };
+  if (data.allowed) return { step: 'first' };
+  return shop === 'step_up_required' ? { step: 'again' } : { step: 'refused', code: shop, shop };
 }
 
 /** One limit for every server (own_number_take). Throws when it cannot be read. Keys hold no phone or email. */

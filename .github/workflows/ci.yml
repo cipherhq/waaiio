@@ -5071,7 +5071,7 @@ jobs:
           createdb --template=waaiio_release_oracle waaiio_own_connect_m430_test
           psql -q -v ON_ERROR_STOP=1 -d waaiio_own_connect_m430_test -f supabase/migrations/430_shared_number_tenant_isolation.sql
           npx vitest run lib/__tests__/own-number-connect-routes-db.test.ts --testTimeout=30000 --reporter=verbose --reporter=json --outputFile.json=own-number-connect-routes.json
-          node -e "const r=require('./own-number-connect-routes.json');if(r.numTotalTests!==306||r.numPassedTests!==306||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 306 passed, 0 skipped');process.exit(1)}console.log('Own-number connect routes proof: 306 passed, 0 skipped')"
+          node -e "const r=require('./own-number-connect-routes.json');if(r.numTotalTests!==324||r.numPassedTests!==324||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 324 passed, 0 skipped');process.exit(1)}console.log('Own-number connect routes proof: 324 passed, 0 skipped')"
       - name: "Newer transaction takes over from an unanswered follow-up (full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
