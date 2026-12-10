@@ -62,10 +62,13 @@ export async function GET(request: NextRequest) {
   let attempt: 'open' | 'ended' | 'stuck' | null = null;
   let retryAt: string | null = null;
   let own = false;
+  // Connect again: a ready attempt waits for the emailed code, so the page can show the code step again.
+  let again = false;
   if (candidate && candidate.status !== 'failed') {
-    const { data: side, error } = await service.from('own_number_attempts').select('expires_at').eq('attempt_id', candidate.id).maybeSingle();
+    const { data: side, error } = await service.from('own_number_attempts').select('expires_at, kind').eq('attempt_id', candidate.id).maybeSingle();
     if (error) return unreadable();
     own = !!side;
+    again = side?.kind === 'again';
     if (side) {
       attempt = Date.parse(side.expires_at) > Date.now() ? 'open' : 'ended';
       retryAt = side.expires_at;
@@ -77,7 +80,7 @@ export async function GET(request: NextRequest) {
   const next = await ownNumberStep(service, businessId, user.id);
   const blocked: OwnNumberCode | null = next.step === 'refused' ? next.code : null;
   if (blocked === 'failed') return unreadable();
-  const available = next.step === 'first' || (blocked !== null && blocked !== 'mode_off');
+  const available = next.step === 'first' || next.step === 'again' || (blocked !== null && blocked !== 'mode_off');
   // A connected shop that may not reconnect is told why, whatever the switch says.
   const shopStopped = activeChannel?.connection_method === 'embedded_signup' && next.step === 'refused'
     && (next.shop === 'shop_suspended' || next.shop === 'shop_not_active') ? next.shop : null;
@@ -123,6 +126,7 @@ export async function GET(request: NextRequest) {
       connection_source: candidate.connection_source,
       status: candidate.status,
       own,
+      again,
       attempt,
       retry_at: retryAt,
       phone_number_display: maskPhone(candidate.phone_number),
