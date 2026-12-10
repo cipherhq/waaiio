@@ -68,14 +68,19 @@ async function leftNumber(theft = false) {
   return { id, ch, d };
 }
 
-async function fnState(sig: string) {
-  const [fn] = await q<{ definer: boolean; config: string[] | null; volatility: string; result: string; acl: string }>(
+async function fnState(sig: string, client: { query: (sql: string, args: unknown[]) => Promise<{ rows: unknown[] }> } = pool) {
+  const [fn] = (await client.query(
     `SELECT p.prosecdef AS definer, p.proconfig AS config, p.provolatile::text AS volatility, pg_get_function_result(p.oid) AS result,
             (SELECT string_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type, ' '
                       ORDER BY CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END COLLATE "C")
                FROM aclexplode(p.proacl) a WHERE a.grantee <> p.proowner) AS acl
-       FROM pg_proc p WHERE p.oid = $1::regprocedure`, [sig]);
+       FROM pg_proc p WHERE p.oid = $1::regprocedure`, [sig])).rows as { definer: boolean; config: string[] | null; volatility: string; result: string; acl: string }[];
   return fn;
+}
+/** Settings, grants and the full definition, read on the given connection. */
+async function fullState(client: pg.PoolClient) {
+  const defs = (await client.query(`SELECT pg_get_functiondef($1::regprocedure) AS a, pg_get_functiondef($2::regprocedure) AS b`, [RULE, SVC])).rows[0];
+  return { rule: await fnState(RULE, client), svc: await fnState(SVC, client), defs };
 }
 const COUNT_SQL = `SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
   WHERE (s.nspname, p.proname) IN (('private', 'own_number_pass_digits'), ('public', 'svc_own_number_pass_digits'))`;
@@ -158,14 +163,19 @@ describe('M610 answers', () => {
 
 describe('M610 convergence and rollback', () => {
   it('applies again with the same result', async () => {
-    const before = [await fnState(RULE), await fnState(SVC)];
+    const { id, ch, d } = await leftNumber();
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      const before = await fullState(c);
       await c.query(MIGRATION_IN_TX);
+      // Compared on the same connection, inside the transaction that re-applied the file.
+      expect(await fullState(c)).toEqual(before);
       expect((await c.query(COUNT_SQL)).rows[0].n).toBe(2);
+      await c.query('SET LOCAL ROLE service_role');
+      const { rows } = await c.query('SELECT public.svc_own_number_pass_digits(p_channel_id => $1, p_business_id => $2) AS v', [ch, id]);
+      expect(rows[0].v).toBe(d);
     } finally { await c.query('ROLLBACK'); c.release(); }
-    expect([await fnState(RULE), await fnState(SVC)]).toEqual(before);
   });
 
   it('the rollback file drops both functions and keeps M593 and the retirement table', async () => {
