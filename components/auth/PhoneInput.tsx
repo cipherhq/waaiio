@@ -108,7 +108,8 @@ export function PhoneInput({ value, onChange, disabled, countryCode = 'NG', onCo
         onChange={handleChange}
         disabled={disabled}
         className="w-full rounded-r-lg px-3 py-3 text-sm outline-none disabled:bg-gray-100"
-        maxLength={acceptFullNumber ? 15 : phoneDigits}
+        // Full-number mode: no character limit, so a pasted "+234 803 123 4567" arrives whole; digits are capped in handleChange.
+        maxLength={acceptFullNumber ? undefined : phoneDigits}
         autoComplete="tel-national"
       />
     </div>

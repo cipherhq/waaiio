@@ -67,6 +67,8 @@ describe('rider number: the country-flag box', () => {
   it('a number typed with its country code or leading 0 is kept whole, never cut to a different number', async () => {
     render(<RidersSection businessId="b1" countryCode="NG" />);
     await screen.findByRole('option', { name: '🇳🇬 +234' });
+    // The browser cuts a paste at maxLength before onChange runs, so the box must have none in this mode.
+    expect(phoneBox().maxLength).toBe(-1);
     await addRider('+234 803 123 4567');
     await waitFor(() => expect(posts[0]?.phone).toBe('+2348031234567'));
     fireEvent.change(phoneBox(), { target: { value: '08031234567' } });
