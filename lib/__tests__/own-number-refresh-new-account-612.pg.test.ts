@@ -8,7 +8,7 @@
  *   refresh       same account as before (audit details '{}'); a new numeric account is stored and audited from/to;
  *                 refused when malformed, used or being connected by another business (incl. a shared row), when
  *                 the number differs, or when the key changed meanwhile; a leave code made before the move is refused
- *   moves         only account changes, only the given business, newest first, at most 200, none for a NULL or
+ *   moves         only account changes, only the given business, oldest first, at most 200, none for a NULL or
  *                 more-than-31-day-old start, six columns only
  *   guards        two concurrent case-1 claims: exactly one wins; two concurrent case-3 inserts: one row, one 23505
  *   convergence   the file applies again with the same result; the rollback file restores M565's function
@@ -145,8 +145,8 @@ describe('M612 final state', () => {
   });
 
   it("own_number_moves: SECURITY DEFINER, search_path ''; svc_own_number_moves: INVOKER wrapper; service_role only; one overload each", async () => {
-    expect(await fnState(MOVES)).toEqual({ definer: true, config: ['search_path=""'], volatility: 's', acl: 'service_role:EXECUTE' });
-    expect(await fnState(SVC)).toEqual({ definer: false, config: ['search_path=public, pg_temp'], volatility: 's', acl: 'service_role:EXECUTE' });
+    expect(await fnState(MOVES)).toEqual({ definer: true, config: ['search_path=""'], volatility: 'v', acl: 'service_role:EXECUTE' });
+    expect(await fnState(SVC)).toEqual({ definer: false, config: ['search_path=public, pg_temp'], volatility: 'v', acl: 'service_role:EXECUTE' });
     const [{ n }] = await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace s ON s.oid = p.pronamespace
       WHERE (s.nspname, p.proname) IN (('public','own_number_refresh'),('private','own_number_moves'),('public','svc_own_number_moves'))`);
     expect(n).toBe(3);
@@ -268,7 +268,7 @@ describe('M612 refresh', () => {
 });
 
 describe('M612 moves', () => {
-  it('only account changes, only the given business, newest first, six columns', async () => {
+  it('only account changes, only the given business, oldest first, six columns', async () => {
     const shop = await connected(), other = await connected();
     // Each refresh hands its new key to the next as the old key.
     await refresh(shop, { newKey: 'enc:k1' });
@@ -277,7 +277,7 @@ describe('M612 moves', () => {
     await refresh({ ...shop, waba: first }, { waba: second, oldKey: 'enc:k2' });
     await refresh(other, { waba: num('9') });
     const rows = await tx(async c => (await c.query(`SELECT * FROM public.svc_own_number_moves(now() - interval '1 hour', $1)`, [shop.id])).rows, 'service_role');
-    expect(rows.map(r => [r.from_waba_id, r.to_waba_id])).toEqual([[first, second], [shop.waba, first]]);
+    expect(rows.map(r => [r.from_waba_id, r.to_waba_id])).toEqual([[shop.waba, first], [first, second]]);
     expect(Object.keys(rows[0]).sort()).toEqual(['audit_id', 'business_id', 'channel_id', 'from_waba_id', 'moved_at', 'to_waba_id']);
     expect(rows.every(r => r.business_id === shop.id && r.channel_id === shop.channel)).toBe(true);
     const all = await tx(async c => (await c.query(`SELECT business_id FROM public.svc_own_number_moves(now() - interval '1 hour')`)).rows, 'service_role');
@@ -295,6 +295,47 @@ describe('M612 moves', () => {
     await q(`INSERT INTO own_number_audit (action, business_id, channel_id, actor, details)
       SELECT 'refresh', $1, $2, 'm612', jsonb_build_object('from_waba_id', '1', 'to_waba_id', '2') FROM generate_series(1, 205)`, [shop.id, shop.channel]);
     expect(await call(new Date(Date.now() - 864e5).toISOString())).toBe(200);
+    // Oldest first: the real move (made before the 205 rows) is in the first 200.
+    const first = await tx(async c => (await c.query(`SELECT to_waba_id FROM public.svc_own_number_moves(now() - interval '1 day', $1)`, [shop.id])).rows[0].to_waba_id, 'service_role');
+    expect(first).not.toBe('2');
+  });
+});
+
+describe('M612 two shops moving onto the same new account at once', () => {
+  it('the second waits for the first, then is refused; only the first shop holds the account', async () => {
+    const a = await connected(), b = await connected();
+    const target = num('9');
+    const args = (shop: Shop) => [shop.id, shop.owner, shop.channel, `+${shop.digits}`, shop.pid, target, 'enc:key', `enc:${shop.id}`,
+      new Date(Date.now() + 60 * 864e5)];
+    const ca = await pool.connect(), cb = await pool.connect();
+    try {
+      await ca.query('BEGIN'); await ca.query('SET LOCAL ROLE service_role');
+      await cb.query('BEGIN'); await cb.query('SET LOCAL ROLE service_role');
+      expect((await ca.query(REFRESH_SQL, args(a))).rows[0].own_number_refresh.ok).toBe(true);
+      let settled = false;
+      const second = cb.query(REFRESH_SQL, args(b)).then(() => 'accepted', (e: Error) => e.message).finally(() => { settled = true; });
+      await new Promise(r => setTimeout(r, 300));
+      expect(settled).toBe(false); // waiting on the lock A holds
+      await ca.query('COMMIT');
+      expect(await second).toBe('own_number:number_mismatch');
+      await cb.query('ROLLBACK');
+    } finally { ca.release(); cb.release(); }
+    expect((await channelRow(a.channel)).waba_id).toBe(target);
+    expect((await channelRow(b.channel)).waba_id).toBe(b.waba);
+    expect((await channelRow(b.channel)).meta_access_token).toBe('enc:key');
+    expect(await refreshAudits(b)).toEqual([]);
+  });
+
+  it('a same-account refresh takes no account lock: it does not wait for a move onto another account', async () => {
+    const a = await connected(), b = await connected();
+    const ca = await pool.connect();
+    try {
+      await ca.query('BEGIN'); await ca.query('SET LOCAL ROLE service_role');
+      await ca.query(REFRESH_SQL, [a.id, a.owner, a.channel, `+${a.digits}`, a.pid, b.waba, 'enc:key', 'enc:x', new Date(Date.now() + 864e5)])
+        .catch(() => undefined);
+      expect((await refresh(b)).ok).toBe(true);
+      await ca.query('ROLLBACK');
+    } finally { ca.release(); }
   });
 });
 
