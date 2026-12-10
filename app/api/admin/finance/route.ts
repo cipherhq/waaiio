@@ -58,9 +58,9 @@ export async function GET(request: NextRequest) {
     const m = await readFinanceMoney(createServiceClient(), { from, to, tz, country });
     return respond({
       currencies: majorUnits(m.currencies, ['fees', 'reseller_share', 'plans', 'customer_payments', 'fees_direct',
-        'fees_gateway', 'provider_fees', 'gross', 'refunded_on_payments', 'refunds']),
+        'fees_gateway', 'provider_fees', 'gross', 'refunded_on_payments', 'refunds', 'delivery_refunds']),
       payouts: majorUnits(m.payouts, ['paid_out', 'outstanding']),
-      months: majorUnits(m.months, ['gross', 'refunds', 'fees']),
+      months: majorUnits(m.months, ['gross', 'refunds', 'delivery_refunds', 'fees']),
       payment_status: majorUnits(m.payment_status, ['amount']),
       payout_status: majorUnits(m.payout_status, ['amount']),
       gateways: majorUnits(m.gateways, ['amount']),

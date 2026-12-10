@@ -28,7 +28,8 @@ type Counted = { currency: string | null; count: number; amount: number };
 interface FinanceFigures {
   currencies: Array<{ currency: string | null; fees: number; fees_direct: number; fees_gateway: number; gross: number; refunds: number }>;
   payouts: Array<{ currency: string | null; paid_out: number; outstanding: number }>;
-  months: Array<{ month: string; currency: string | null; transactions: number; gross: number; refunds: number; fees: number }>;
+  /** delivery_refunds (M609): Waaiio Delivery refunds sent in the month; gross counts the whole payment, so it comes off too. */
+  months: Array<{ month: string; currency: string | null; transactions: number; gross: number; refunds: number; delivery_refunds?: number; fees: number }>;
   payment_status: Array<Counted & { status: string }>;
   payout_status: Array<Counted & { status: string }>;
   gateways: Array<Counted & { gateway: string | null }>;
@@ -224,8 +225,10 @@ export default function Finance() {
     transactions: Number(m.transactions || 0),
     gross: Number(m.gross || 0),
     refunded: Number(m.refunds || 0),
+    deliveryRefunded: Number(m.delivery_refunds || 0),
     fees: Number(m.fees || 0),
-    net: Number(m.gross || 0) - Number(m.refunds || 0) - Number(m.fees || 0),
+    // Ties out: gross counts the whole payment (goods and the Waaiio Delivery part), so both kinds of refund come off.
+    net: Number(m.gross || 0) - Number(m.refunds || 0) - Number(m.delivery_refunds || 0) - Number(m.fees || 0),
   })), [figures]);
 
   const monthlySort = useTableSort(monthly, {
@@ -234,6 +237,7 @@ export default function Finance() {
     transactions: row => row.transactions,
     gross: row => row.gross,
     refunds: row => row.refunded,
+    deliveryRefunds: row => row.deliveryRefunded,
     fees: row => row.fees,
     net: row => row.net,
   });
@@ -643,8 +647,9 @@ export default function Finance() {
                   <SortableTh {...monthlySort.sortProps('transactions')} className="px-4 py-3 text-right font-medium text-gray-500">Transactions</SortableTh>
                   <SortableTh {...monthlySort.sortProps('gross')} className="px-4 py-3 text-right font-medium text-gray-500">Gross Volume</SortableTh>
                   <SortableTh {...monthlySort.sortProps('refunds')} className="px-4 py-3 text-right font-medium text-gray-500">Refunds</SortableTh>
+                  <SortableTh {...monthlySort.sortProps('deliveryRefunds')} className="px-4 py-3 text-right font-medium text-gray-500">Waaiio Delivery refunds</SortableTh>
                   <SortableTh {...monthlySort.sortProps('fees')} className="px-4 py-3 text-right font-medium text-gray-500">Platform Fees</SortableTh>
-                  <SortableTh {...monthlySort.sortProps('net')} className="px-4 py-3 text-right font-medium text-gray-500">Gross − refunds − fees</SortableTh>
+                  <SortableTh {...monthlySort.sortProps('net')} className="px-4 py-3 text-right font-medium text-gray-500">Gross − refunds − Waaiio Delivery refunds − fees</SortableTh>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
@@ -655,6 +660,7 @@ export default function Finance() {
                     <td className="px-4 py-3 text-right text-gray-600">{row.transactions}</td>
                     <td className="px-4 py-3 text-right text-gray-900">{formatMoney(row.gross, row.currency)}</td>
                     <td className="px-4 py-3 text-right text-red-600">{row.refunded > 0 ? formatMoney(row.refunded, row.currency) : '—'}</td>
+                    <td className="px-4 py-3 text-right text-red-600">{row.deliveryRefunded > 0 ? formatMoney(row.deliveryRefunded, row.currency) : '—'}</td>
                     <td className="px-4 py-3 text-right text-green-700">{formatMoney(row.fees, row.currency)}</td>
                     <td className="px-4 py-3 text-right font-medium text-gray-900">{formatMoney(row.net, row.currency)}</td>
                   </tr>

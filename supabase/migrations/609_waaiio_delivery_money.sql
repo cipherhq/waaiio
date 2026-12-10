@@ -31,6 +31,25 @@
 -- ROLLBACK: docs/ops/609-waaiio-delivery-money-rollback.sql, as a reviewed migration. Revert the app first.
 BEGIN;
 
+-- Drift pins (review A-P3-1) for the two objects M609 replaces outside §6.1: the fee-basis check (M376) and the
+-- step-up action list (M605). Each must be exactly the earlier text or already M609's, so a re-run changes nothing
+-- and a changed install is refused, not overwritten.
+DO $m609_pins$
+DECLARE v_src text; v_def text;
+BEGIN
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = 'public.validate_fee_basis()'::regprocedure;
+  IF v_src NOT LIKE '%M609 WD-M1%'
+     AND (encode(sha256(convert_to(v_src, 'UTF8')), 'hex') IS DISTINCT FROM 'a4731840aba780942b86c251c855c7c8f90ac6e2c483cda4ea01d131d21df753'
+          OR md5(pg_get_functiondef('public.validate_fee_basis()'::regprocedure)) IS DISTINCT FROM '971b9456236566d33e72489915170b27') THEN
+    RAISE EXCEPTION 'M609: public.validate_fee_basis() source drift';
+  END IF;
+  SELECT md5(pg_get_constraintdef(c.oid)) INTO v_def FROM pg_constraint c
+   WHERE c.conrelid = 'public.admin_step_up_authorizations'::regclass AND c.conname = 'admin_step_up_authorizations_action_type_check';
+  IF v_def IS NULL OR v_def NOT IN ('d3bdc07157068440d6d0e066b025ef59', 'f14a4d46d105c51f58c327b8cf7e3258') THEN
+    RAISE EXCEPTION 'M609: admin_step_up_authorizations_action_type_check drift (expected the M605 list or M609''s)';
+  END IF;
+END $m609_pins$;
+
 -- ════════════════════════════════════════════════════════════════════════════
 -- §1. The delivery part of a payment (X1)
 -- ════════════════════════════════════════════════════════════════════════════
@@ -489,7 +508,7 @@ GRANT SELECT ON public.waaiio_delivery_refunds TO service_role;
 CREATE OR REPLACE FUNCTION private.wdm_refund_goods_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 -- M609: goods cap on public.refunds.
-DECLARE p record; v_other numeric;
+DECLARE p record; v_other numeric; v_delivery numeric; v_outside numeric;
 BEGIN
   SELECT py.amount, py.waaiio_delivery_amount INTO p FROM public.payments py WHERE py.id = NEW.payment_id;
   IF NOT FOUND OR p.waaiio_delivery_amount IS NULL THEN RETURN NEW; END IF;
@@ -500,11 +519,24 @@ BEGIN
   IF v_other + NEW.amount > p.amount - p.waaiio_delivery_amount THEN
     RAISE EXCEPTION 'wdm_refund_refused: goods_cap' USING ERRCODE = '23514';
   END IF;
-  -- A goods refund may not start, grow, move to this payment or come back from failed/declined while a delivery
-  -- refund is in flight (its ordinary status steps are not blocked: the two never start together).
-  IF (TG_OP = 'INSERT' OR NEW.amount > OLD.amount OR NEW.payment_id IS DISTINCT FROM OLD.payment_id
-      OR OLD.status IN ('failed', 'declined'))
-     AND EXISTS (SELECT 1 FROM public.waaiio_delivery_refunds d WHERE d.payment_id = NEW.payment_id
+  -- The rest only when this row adds exposure: it starts, grows, moves to this payment or comes back from
+  -- failed/declined. Its ordinary status steps are not re-judged (a provider event already deferred for this very
+  -- refund would otherwise be counted twice).
+  IF NOT (TG_OP = 'INSERT' OR NEW.amount > OLD.amount OR NEW.payment_id IS DISTINCT FROM OLD.payment_id
+          OR OLD.status IN ('failed', 'declined')) THEN
+    RETURN NEW;
+  END IF;
+  -- Combined cap (X8 condition 1): goods + delivery refunds not failed + provider refunds seen but not yet recorded
+  -- as either kind never pass the payment.
+  SELECT COALESCE(sum(d.amount), 0) INTO v_delivery FROM public.waaiio_delivery_refunds d
+   WHERE d.payment_id = NEW.payment_id AND d.status <> 'failed';
+  SELECT COALESCE(sum(e.amount), 0) INTO v_outside FROM public.outside_refund_events e
+   WHERE e.payment_id = NEW.payment_id AND e.state IN ('deferred', 'reported');
+  IF v_other + NEW.amount + v_delivery + v_outside > p.amount THEN
+    RAISE EXCEPTION 'wdm_refund_refused: over_payment' USING ERRCODE = '23514';
+  END IF;
+  -- A goods refund may not start, grow, move or revive while a delivery refund is in flight.
+  IF EXISTS (SELECT 1 FROM public.waaiio_delivery_refunds d WHERE d.payment_id = NEW.payment_id
        AND d.status IN ('pending', 'dispatched', 'provider_pending', 'provider_ambiguous')) THEN
     RAISE EXCEPTION 'wdm_refund_refused: delivery_refund_in_flight' USING ERRCODE = '23514';
   END IF;
@@ -1226,7 +1258,7 @@ CREATE OR REPLACE FUNCTION private.admin_finance_money(p_from timestamp with tim
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
--- M609: Waaiio Delivery refunds line.
+-- M609: Waaiio Delivery refunds line, and delivery_refunds in the totals and months (gross ties out).
 -- M594: Finance and Accounts money (read only). NULL p_from / p_to = open.
 DECLARE
   v_result jsonb;
@@ -1291,6 +1323,15 @@ BEGIN
        AND (p_business_id IS NULL OR r.business_id = p_business_id) AND (p_country IS NULL OR b.country_code = p_country)
        AND (p_from IS NULL OR r.created_at >= p_from) AND (p_to IS NULL OR r.created_at < p_to)
   ),
+  -- M609: Waaiio Delivery refunds sent, by refund date (tie-out: gross counts the whole payment, delivery part too).
+  delivery_refund AS (
+    SELECT d.created_at AS at, d.currency, pg_catalog.round(d.amount * 100)::bigint AS amount
+      FROM public.waaiio_delivery_refunds d
+      LEFT JOIN public.businesses b ON b.id = d.business_id
+     WHERE d.status = 'success'
+       AND (p_business_id IS NULL OR d.business_id = p_business_id) AND (p_country IS NULL OR b.country_code = p_country)
+       AND (p_from IS NULL OR d.created_at >= p_from) AND (p_to IS NULL OR d.created_at < p_to)
+  ),
   payout AS (
     SELECT bp.business_id, bp.status,
            CASE WHEN pg_catalog.upper(pg_catalog.btrim(bp.currency)) ~ '^[A-Z]{3}$'
@@ -1310,10 +1351,11 @@ BEGIN
            CASE WHEN NOT f.waived AND f.is_direct_transfer IS TRUE THEN f.fee_total ELSE 0 END AS fees_direct,
            CASE WHEN NOT f.waived AND f.is_direct_transfer IS NOT TRUE THEN f.fee_total ELSE 0 END AS fees_gateway,
            f.gateway_fee AS provider_fees,
-           0::bigint AS gross, 0::bigint AS payments, 0::bigint AS refunded_on_payments, 0::bigint AS refunds
+           0::bigint AS gross, 0::bigint AS payments, 0::bigint AS refunded_on_payments, 0::bigint AS refunds,
+           0::bigint AS delivery_refunds
       FROM fee f
     UNION ALL
-    SELECT pl.currency, pl.at, 0, 0, pl.amount, 0, 0, 0, 0, 0, 0, 0, 0 FROM plan pl
+    SELECT pl.currency, pl.at, 0, 0, pl.amount, 0, 0, 0, 0, 0, 0, 0, 0, 0 FROM plan pl
     UNION ALL
     SELECT p.currency, p.at, 0, 0, 0,
            CASE WHEN p.status = 'success' THEN p.amount - p.refund_amount ELSE 0 END,
@@ -1321,10 +1363,12 @@ BEGIN
            CASE WHEN p.status IN ('success', 'refunded') THEN p.amount ELSE 0 END,
            CASE WHEN p.status IN ('success', 'refunded') THEN 1 ELSE 0 END,
            CASE WHEN p.status IN ('success', 'refunded') THEN p.refund_amount ELSE 0 END,
-           0
+           0, 0
       FROM pay p
     UNION ALL
-    SELECT r.currency, r.at, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, r.amount FROM refund r
+    SELECT r.currency, r.at, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, r.amount, 0 FROM refund r
+    UNION ALL
+    SELECT dr.currency, dr.at, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, dr.amount FROM delivery_refund dr
   ),
   totals AS (
     SELECT l.currency,
@@ -1333,15 +1377,15 @@ BEGIN
            sum(l.fees_direct)::bigint AS fees_direct, sum(l.fees_gateway)::bigint AS fees_gateway,
            sum(l.provider_fees)::bigint AS provider_fees, sum(l.gross)::bigint AS gross,
            sum(l.payments)::bigint AS payments, sum(l.refunded_on_payments)::bigint AS refunded_on_payments,
-           sum(l.refunds)::bigint AS refunds
+           sum(l.refunds)::bigint AS refunds, sum(l.delivery_refunds)::bigint AS delivery_refunds
       FROM lines l GROUP BY l.currency
   ),
   months AS (
     SELECT (pg_catalog.date_trunc('month', l.at AT TIME ZONE p_tz))::date AS month, l.currency,
            sum(l.payments)::bigint AS transactions, sum(l.gross)::bigint AS gross,
-           sum(l.refunds)::bigint AS refunds, sum(l.fees)::bigint AS fees
+           sum(l.refunds)::bigint AS refunds, sum(l.delivery_refunds)::bigint AS delivery_refunds, sum(l.fees)::bigint AS fees
       FROM lines l GROUP BY 1, 2
-    HAVING sum(l.payments) <> 0 OR sum(l.gross) <> 0 OR sum(l.refunds) <> 0 OR sum(l.fees) <> 0
+    HAVING sum(l.payments) <> 0 OR sum(l.gross) <> 0 OR sum(l.refunds) <> 0 OR sum(l.delivery_refunds) <> 0 OR sum(l.fees) <> 0
   )
   SELECT pg_catalog.jsonb_build_object(
     'currencies', COALESCE((SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(t) ORDER BY t.currency NULLS LAST) FROM totals t), '[]'::jsonb),

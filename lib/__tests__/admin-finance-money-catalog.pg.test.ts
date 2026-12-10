@@ -78,7 +78,7 @@ describe('M594 catalog (SF-1, SF-2)', () => {
     const src = String((await fn(BODY)).prosrc).replace(/--[^\n]*/g, '');
     expect(src).not.toMatch(/\b(INSERT|UPDATE|DELETE|TRUNCATE|EXECUTE|format\s*\()/i);
     // Every table is schema-qualified.
-    expect(src.match(/\bFROM\s+(?!public\.|pg_catalog\.|pay\b|fee\b|plan\b|refund\b|payout\b|lines\b|totals\b|months\b)\w+/gi)).toBeNull();
+    expect(src.match(/\bFROM\s+(?!public\.|pg_catalog\.|pay\b|fee\b|plan\b|refund\b|delivery_refund\b|payout\b|lines\b|totals\b|months\b)\w+/gi)).toBeNull();
     const c = await pool.connect();
     try {
       await c.query('BEGIN READ ONLY'); await c.query('SET LOCAL ROLE service_role');

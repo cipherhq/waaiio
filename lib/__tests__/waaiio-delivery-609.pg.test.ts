@@ -661,6 +661,48 @@ describe('delivery refunds (X8 = B; WD-M5, WD-M16, NR4; AT-14)', () => {
       .toEqual({ refunded_minor: p.a.feeMinor - 100, status: 'partially_refunded' });
   });
 
+  it('review A-P2-2 tie-out: admin finance gross − refunds − delivery refunds − fees reconciles (totals and months); all refunded nets to zero', async () => {
+    const p = await paidDelivery();
+    const net = (r: { gross: number; refunds: number; delivery_refunds: number; fees: number }) =>
+      Number(r.gross) - Number(r.refunds) - Number(r.delivery_refunds) - Number(r.fees);
+    const fin = async () => (await one(`SELECT private.admin_finance_money(NULL, NULL, 'UTC', $1, NULL) AS r`, [p.s.id])).r;
+    const before = await fin();
+    const t0 = before.currencies.find((c: { currency: string }) => c.currency === 'NGN');
+    expect(t0).toMatchObject({ gross: Math.round(p.amount * 100), refunds: 0, delivery_refunds: 0 });
+    // The goods refunded through the engine (fee row refunded, so its fee leaves), then the delivery part.
+    const g = await goodsRefund(p, p.goods, 'provider_success_unfinalized');
+    await q(`SELECT public.finalize_refund_execution($1)`, [g]);
+    await send((await request(p.id, p.delivery)).refund_id);
+    const after = await fin();
+    const t1 = after.currencies.find((c: { currency: string }) => c.currency === 'NGN');
+    expect(t1).toMatchObject({ gross: Math.round(p.amount * 100), refunds: Math.round(p.goods * 100),
+      delivery_refunds: p.a.feeMinor, fees: 0 });
+    // Everything given back: the net is exactly zero, kobo for kobo; without the delivery column it would be overstated.
+    expect(net(t1)).toBe(0);
+    expect(Number(t1.gross) - Number(t1.refunds) - Number(t1.fees)).toBe(p.a.feeMinor);
+    const months = after.months.filter((m: { currency: string }) => m.currency === 'NGN');
+    expect(months.reduce((s: number, m: Parameters<typeof net>[0]) => s + net(m), 0)).toBe(0);
+    expect(months.reduce((s: number, m: { delivery_refunds: number }) => s + Number(m.delivery_refunds), 0)).toBe(p.a.feeMinor);
+  });
+
+  it('review A-P2-1: after a finished delivery refund, a goods refund counts unrecorded provider refunds too: goods + delivery + outside never pass the payment', async () => {
+    const p = await paidDelivery();
+    await send((await request(p.id, p.delivery)).refund_id);
+    await q(`INSERT INTO public.outside_refund_events (gateway, provider_refund_id, payment_id, business_id, currency, amount, taxed, state)
+      VALUES ('paystack', $1, $2, $3, 'NGN', 2, false, 'reported')`, [`out-${randomUUID()}`, p.id, p.s.id]);
+    // The whole goods part fits the goods cap, but delivery (done) + outside 2 + goods = amount + 2: refused.
+    await expect(goodsRefund(p, p.goods)).rejects.toThrow(/wdm_refund_refused: over_payment/);
+    await expect(goodsRefund(p, p.goods - 1.99)).rejects.toThrow(/over_payment/);
+    // A deferred event counts the same; growing an accepted row past the payment is refused too.
+    const g = await goodsRefund(p, p.goods - 2);
+    await expect(q(`UPDATE public.refunds SET amount = amount + 0.01 WHERE id = $1`, [g])).rejects.toThrow(/over_payment/);
+    // Its ordinary status steps still run.
+    await q(`UPDATE public.refunds SET status = 'provider_pending' WHERE id = $1`, [g]);
+    expect(await one(`SELECT (SELECT sum(amount) FROM public.refunds WHERE payment_id = $1)
+      + (SELECT sum(amount) FROM public.waaiio_delivery_refunds WHERE payment_id = $1) + 2 AS total, $2::numeric AS amount`, [p.id, p.amount]))
+      .toEqual({ total: p.amount, amount: p.amount });
+  });
+
   it('AT-14 (c) race: a goods refund and a delivery refund at the same moment take one lock; the total never passes the payment', async () => {
     for (const goodsFirst of [true, false]) {
       const p = await paidDelivery();
@@ -686,7 +728,8 @@ describe('delivery refunds (X8 = B; WD-M5, WD-M16, NR4; AT-14)', () => {
         await c1.query('COMMIT');
         const msg = await late;
         await c2.query(msg === 'ok' ? 'COMMIT' : 'ROLLBACK');
-        expect(msg).toMatch(goodsFirst ? /over_payment/ : /delivery_refund_in_flight/);
+        // Goods second: refused by the combined cap (goods + delivery in flight + the outside refund pass the payment).
+        expect(msg).toMatch(/over_payment/);
       } finally { c1.release(); c2.release(); }
       const total = await one(`SELECT (SELECT COALESCE(sum(amount), 0) FROM public.refunds WHERE payment_id = $1)
           + (SELECT COALESCE(sum(amount), 0) FROM public.waaiio_delivery_refunds WHERE payment_id = $1) + 1 AS t, $2::numeric AS amount`, [p.id, p.amount]);
@@ -787,6 +830,28 @@ describe('delivery refunds (X8 = B; WD-M5, WD-M16, NR4; AT-14)', () => {
 });
 
 describe('rollback and re-run (Release Gate V2 §2)', () => {
+  it('review A-P3-1: M609 refuses a changed fee-basis check or step-up action list (neither the earlier text nor its own)', async () => {
+    const tries = [
+      `DO $d$ BEGIN EXECUTE replace(pg_get_functiondef('public.validate_fee_basis()'::regprocedure), 'M609 WD-M1', 'changed elsewhere'); END $d$`,
+      `ALTER TABLE public.admin_step_up_authorizations DROP CONSTRAINT admin_step_up_authorizations_action_type_check;
+       ALTER TABLE public.admin_step_up_authorizations ADD CONSTRAINT admin_step_up_authorizations_action_type_check
+         CHECK (action_type IN ('refund', 'delivery_refund')) NOT VALID`,
+    ];
+    for (const [i, change] of tries.entries()) {
+      const c = await pool.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query(change);
+        const err = await c.query(MIGRATION).then(() => '', (e: Error) => e.message);
+        expect(err).toContain(i === 0 ? 'M609: public.validate_fee_basis() source drift' : 'admin_step_up_authorizations_action_type_check drift');
+      } finally { await c.query('ROLLBACK').catch(() => undefined); c.release(); }
+    }
+    // Nothing was kept: both are M609's again.
+    expect(await one(`SELECT (SELECT prosrc LIKE '%M609 WD-M1%' FROM pg_proc WHERE oid = 'public.validate_fee_basis()'::regprocedure) AS fee,
+      (SELECT pg_get_constraintdef(oid) LIKE '%delivery_refund%' FROM pg_constraint WHERE conname = 'admin_step_up_authorizations_action_type_check') AS step`))
+      .toEqual({ fee: true, step: true });
+  });
+
   it('the rollback removes exactly what M609 adds; M609 re-applies; a second run changes nothing', async () => {
     const strip = (f: string) => read(f).replace(/^(BEGIN|COMMIT);$/gm, '');
     const shape = `SELECT

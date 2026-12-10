@@ -185,11 +185,13 @@ export type FinanceTotals = {
   currency: string | null; fees: number; reseller_share: number; plans: number; customer_payments: number;
   fees_direct: number; fees_gateway: number; provider_fees: number; gross: number; payments: number;
   refunded_on_payments: number; refunds: number;
+  /** M609: Waaiio Delivery refunds sent (Waaiio's own money; never in refunds / refunded_on_payments). */
+  delivery_refunds: number;
 };
 export type FinanceMoney = {
   currencies: FinanceTotals[];
   payouts: Array<{ currency: string | null; paid_out: number; outstanding: number }>;
-  months: Array<{ month: string; currency: string | null; transactions: number; gross: number; refunds: number; fees: number }>;
+  months: Array<{ month: string; currency: string | null; transactions: number; gross: number; refunds: number; delivery_refunds: number; fees: number }>;
   payment_status: Array<{ status: string; currency: string | null; count: number; amount: number }>;
   payout_status: Array<{ status: string; currency: string | null; count: number; amount: number }>;
   gateways: Array<{ gateway: string | null; currency: string | null; count: number; amount: number }>;

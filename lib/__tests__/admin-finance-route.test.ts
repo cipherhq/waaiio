@@ -31,12 +31,12 @@ const ORIGIN = 'https://admin-staging.waaiio.com';
 const SQL = {
   currencies: [
     { currency: 'NGN', fees: 150050, reseller_share: 1000, plans: 2500000, customer_payments: 9000000, fees_direct: 50, fees_gateway: 150000,
-      provider_fees: 3000, gross: 10000000, payments: 12, refunded_on_payments: 1000000, refunds: 1000000 },
+      provider_fees: 3000, gross: 10000000, payments: 12, refunded_on_payments: 1000000, refunds: 1000000, delivery_refunds: 230000 },
     { currency: null, fees: 99, reseller_share: 0, plans: 0, customer_payments: 0, fees_direct: 0, fees_gateway: 99,
-      provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0 },
+      provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0, delivery_refunds: 0 },
   ],
   payouts: [{ currency: 'GBP', paid_out: 12345, outstanding: 600 }],
-  months: [{ month: '2026-12-01', currency: 'NGN', transactions: 12, gross: 10000000, refunds: 1000000, fees: 150050 }],
+  months: [{ month: '2026-12-01', currency: 'NGN', transactions: 12, gross: 10000000, refunds: 1000000, delivery_refunds: 230000, fees: 150050 }],
   payment_status: [{ status: 'success', currency: 'NGN', count: 11, amount: 9000000 }],
   payout_status: [{ status: 'paid', currency: 'GBP', count: 2, amount: 12345 }],
   gateways: [{ gateway: 'paystack', currency: 'NGN', count: 12, amount: 10000000 }],
@@ -121,12 +121,12 @@ describe('the answer', () => {
     const body = await (await GET(req())).json();
     expect(body.currencies).toEqual([
       { currency: 'NGN', fees: 1500.5, reseller_share: 10, plans: 25000, customer_payments: 90000, fees_direct: 0.5, fees_gateway: 1500,
-        provider_fees: 30, gross: 100000, payments: 12, refunded_on_payments: 10000, refunds: 10000 },
+        provider_fees: 30, gross: 100000, payments: 12, refunded_on_payments: 10000, refunds: 10000, delivery_refunds: 2300 },
       { currency: null, fees: 0.99, reseller_share: 0, plans: 0, customer_payments: 0, fees_direct: 0, fees_gateway: 0.99,
-        provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0 },
+        provider_fees: 0, gross: 0, payments: 0, refunded_on_payments: 0, refunds: 0, delivery_refunds: 0 },
     ]);
     expect(body.payouts).toEqual([{ currency: 'GBP', paid_out: 123.45, outstanding: 6 }]);
-    expect(body.months).toEqual([{ month: '2026-12-01', currency: 'NGN', transactions: 12, gross: 100000, refunds: 10000, fees: 1500.5 }]);
+    expect(body.months).toEqual([{ month: '2026-12-01', currency: 'NGN', transactions: 12, gross: 100000, refunds: 10000, delivery_refunds: 2300, fees: 1500.5 }]);
     expect(body.payment_status).toEqual([{ status: 'success', currency: 'NGN', count: 11, amount: 90000 }]);
     expect(body.payout_status).toEqual([{ status: 'paid', currency: 'GBP', count: 2, amount: 123.45 }]);
     expect(body.gateways).toEqual([{ gateway: 'paystack', currency: 'NGN', count: 12, amount: 100000 }]);

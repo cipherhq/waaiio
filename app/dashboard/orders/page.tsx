@@ -125,7 +125,7 @@ export default function OrdersPage() {
 
   // Refund state
   const [refundModalOpen, setRefundModalOpen] = useState(false);
-  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; currency: string } | null>(null);
+  const [refundPayment, setRefundPayment] = useState<{ id: string; amount: number; refund_amount: number; waaiio_delivery_amount: number; currency: string } | null>(null);
   const [refundDisabledReason, setRefundDisabledReason] = useState<string | null>(null);
   const [loadingRefund, setLoadingRefund] = useState(false);
 
@@ -135,7 +135,7 @@ export default function OrdersPage() {
     const supabase = createClient();
     const { data: payment } = await supabase
       .from('payments')
-      .select('id, amount, refund_amount, currency, status')
+      .select('id, amount, refund_amount, waaiio_delivery_amount, currency, status')
       .eq('business_id', business.id)
       .eq('order_id', orderId)
       .in('status', ['success', 'refunded'])
@@ -151,7 +151,8 @@ export default function OrdersPage() {
       return;
     }
     // status='success' — check remaining refundable amount
-    const refundable = Number(payment.amount) - Number(payment.refund_amount || 0);
+    // The Waaiio Delivery part is never the shop's to refund (M609): only the goods are.
+    const refundable = Number(payment.amount) - Number(payment.waaiio_delivery_amount || 0) - Number(payment.refund_amount || 0);
     if (refundable <= 0) {
       setRefundDisabledReason('Fully refunded');
       return;
@@ -160,6 +161,7 @@ export default function OrdersPage() {
       id: payment.id,
       amount: Number(payment.amount),
       refund_amount: Number(payment.refund_amount || 0),
+      waaiio_delivery_amount: Number(payment.waaiio_delivery_amount || 0),
       currency: payment.currency || 'NGN',
     });
     setRefundModalOpen(true);
@@ -288,6 +290,7 @@ export default function OrdersPage() {
             paymentId={refundPayment.id}
             paymentAmount={refundPayment.amount}
             existingRefundAmount={refundPayment.refund_amount}
+            waaiioDeliveryAmount={refundPayment.waaiio_delivery_amount}
             currency={refundPayment.currency}
             businessId={business.id}
             isDirectSplit={business.payout_mode === 'direct_split'}
@@ -701,6 +704,7 @@ export default function OrdersPage() {
           paymentId={refundPayment.id}
           paymentAmount={refundPayment.amount}
           existingRefundAmount={refundPayment.refund_amount}
+          waaiioDeliveryAmount={refundPayment.waaiio_delivery_amount}
           currency={refundPayment.currency}
           businessId={business.id}
           isDirectSplit={business.payout_mode === 'direct_split'}

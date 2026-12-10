@@ -299,19 +299,31 @@ describe('Finance: honest labels (PR-1 reviewer P2s)', () => {
   it('no Waaiio Delivery refunds card when there are none (or an older server sends no line)', async () => {
     render(<Finance />);
     await screen.findByText('Provider refunds (NGN)');
-    expect(screen.queryByText(/Waaiio Delivery refunds/)).not.toBeInTheDocument();
+    // No card (the monthly table keeps its column heading, shown as '—' for months without one).
+    expect(screen.queryByText(/^Waaiio Delivery refunds \(/)).not.toBeInTheDocument();
   });
 
-  it('monthly: gross − refunds − fees, each in its own month, not recorded labelled', async () => {
+  it('monthly: gross − refunds − Waaiio Delivery refunds − fees, each in its own month, not recorded labelled', async () => {
     render(<Finance />);
     await screen.findByText('Monthly Rollup');
-    expect(screen.getByText('Gross − refunds − fees')).toBeInTheDocument();
+    expect(screen.getByText('Gross − refunds − Waaiio Delivery refunds − fees')).toBeInTheDocument();
     expect(screen.queryByText('Net')).not.toBeInTheDocument();
     expect(screen.getByText(/sales by payment date, refunds by refund date, fees by fee date/)).toBeInTheDocument();
-    expect(monthCells('Sep 2026')).toEqual(['Sep 2026', 'NGN', '1', '₦100', '—', '₦3', '₦97']);
-    expect(monthCells('Oct 2026')).toEqual(['Oct 2026', 'NGN', '0', '₦0', '₦25', '₦0', '-₦25']);
+    expect(monthCells('Sep 2026')).toEqual(['Sep 2026', 'NGN', '1', '₦100', '—', '—', '₦3', '₦97']);
+    expect(monthCells('Oct 2026')).toEqual(['Oct 2026', 'NGN', '0', '₦0', '₦25', '—', '₦0', '-₦25']);
     expect(monthCells('Sep 2026', 'Currency not recorded')).toEqual(['Sep 2026', 'Currency not recorded', '1',
-      '7 (Currency not recorded)', '—', '0 (Currency not recorded)', '7 (Currency not recorded)']);
+      '7 (Currency not recorded)', '—', '—', '0 (Currency not recorded)', '7 (Currency not recorded)']);
+  });
+
+  it('review A-P2-2 tie-out: a Waaiio Delivery refund comes off the monthly net (gross counts the whole payment)', async () => {
+    // One ₦1,250 payment (₦1,000 goods + ₦250 delivery), fee ₦15: the goods refunded (₦1,000) and the delivery refunded (₦250).
+    money.body = { ...FIGURES, months: [{ month: '2026-11-01', currency: 'NGN', transactions: 1, gross: 1250, refunds: 1000, delivery_refunds: 250, fees: 15 }],
+      waaiio_delivery_refunds: [{ currency: 'NGN', count: 1, amount: 250 }] };
+    try {
+      render(<Finance />);
+      await screen.findByText('Monthly Rollup');
+      expect(monthCells('Nov 2026')).toEqual(['Nov 2026', 'NGN', '1', '₦1,250', '₦1,000', '₦250', '₦15', '-₦15']);
+    } finally { money.body = FIGURES; }
   });
 });
 
