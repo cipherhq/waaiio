@@ -26,6 +26,7 @@ vi.mock('@/lib/observability/report-failure', async orig => ({ ...(await orig<ob
 vi.mock('@/lib/channels/own-number-notice', async orig => ({ ...(await orig<object>()), noticeEmailAccepted: (...a: unknown[]) => m.email(...a) }));
 
 import { IN_FLIGHT_MS, retryMovedForms } from '@/lib/channels/own-number-forms';
+import { finishKnownNativeForm } from '@/lib/whatsapp-forms/publish-native-form';
 import { GET } from '@/app/api/cron/own-number-form-retry/route';
 
 const BIZ = '11111111-1111-4111-8111-111111111111';
@@ -46,7 +47,7 @@ function pubRow(form: Record<string, any>, waba: string, status: string, extra: 
   return {
     id: `seed-${++pubSeq}`, form_id: form.id, business_id: BIZ, channel_id: CH, phone_number_id: PNID, waba_id: waba,
     revision: revisionOf(form), status, meta_flow_id: status === 'published' ? `old-flow-${pubSeq}` : null, auto_retried_at: null,
-    claimed_at: ago(60 * MIN), flow_json: compilePublication(form as any).flowJson, ...extra,
+    claimed_at: ago(60 * MIN), flow_json: compilePublication(form as any).flowJson, config: compilePublication(form as any).config, ...extra,
   };
 }
 function move(extra: Record<string, unknown> = {}) {
@@ -55,10 +56,27 @@ function move(extra: Record<string, unknown> = {}) {
 
 let db: MemoryDb;
 let takes: Map<string, number>;
+let hits: Map<string, string[]>;
 function client() {
   return {
     rpc: vi.fn(async (name: string, args: any) => {
-      if (name === 'svc_own_number_moves') return { data: m.moves, error: null };
+      if (name === 'svc_own_number_moves') {
+        // Like M612: at most 200, oldest first, from p_since on.
+        const rows = [...m.moves].filter((r: any) => r.moved_at >= args.p_since).sort((a: any, b: any) => a.moved_at.localeCompare(b.moved_at));
+        return { data: rows.slice(0, 200), error: null };
+      }
+      if (name === 'own_number_take_hit') {
+        const used = hits.get(args.p_key) ?? [];
+        if (used.length >= args.p_limit) return { data: null, error: null };
+        const hit = new Date(Date.now() + used.length).toISOString();
+        hits.set(args.p_key, [...used, hit]);
+        return { data: hit, error: null };
+      }
+      if (name === 'own_number_give_back') {
+        const used = hits.get(args.p_key) ?? [];
+        hits.set(args.p_key, used.filter(hit => hit !== args.p_hit));
+        return { data: used.includes(args.p_hit), error: null };
+      }
       if (name === 'own_number_take') {
         const used = takes.get(args.p_key) ?? 0;
         if (used >= args.p_limit) return { data: false, error: null };
@@ -105,7 +123,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
-  pubSeq = 0; flowSeq = 0; m.flag = true; m.moves = [move()]; m.beforeInsert = null; takes = new Map();
+  pubSeq = 0; flowSeq = 0; m.flag = true; m.moves = [move()]; m.beforeInsert = null; takes = new Map(); hits = new Map();
   m.resolved = { channel: { id: CH, phone_number_id: PNID, waba_id: 'B' },
     cloud: { nativeFlowAssets: () => ({ create: m.create, upload: m.upload, publish: m.publish, status: m.status }) } };
   m.create.mockImplementation(async () => ({ flowId: `new-flow-${++flowSeq}` }));
@@ -144,6 +162,34 @@ describe('S12 case 1: Meta form id known', () => {
     expect(m.upload).toHaveBeenCalledWith('flow-b', expect.any(Object));
     expect(m.publish).toHaveBeenCalledWith('flow-b');
     expect(row()).toMatchObject({ status: 'published' });
+  });
+
+  const EV = 'aaaaaaaa-0000-4000-8000-000000000002';
+  function seedEventCase1(eventStatus: string) {
+    const f = formRow('f1', { settings: { registration_event_id: EV } });
+    seed({ forms: [f], events: [{ id: EV, business_id: BIZ, status: eventStatus, date: '2026-12-20' }],
+      native_form_publications: [pubRow(f, 'A', 'published'), pubRow(f, 'B', 'needs_review', { meta_flow_id: 'flow-b', claimed_at: ago(10 * MIN) })] });
+    return () => rowsOn('B')[0];
+  }
+
+  it('an event form whose event is not published: the retry is kept, no Meta call, nothing finished; it runs once the event is published', async () => {
+    const row = seedEventCase1('draft');
+    const out = await retryMovedForms(Date.now());
+    expect(out).toMatchObject({ retried: 0, failed: 0 });
+    expect(m.status).not.toHaveBeenCalled();
+    expect(row()).toMatchObject({ status: 'needs_review', auto_retried_at: null });
+    db.tables.events[0].status = 'published';
+    expect((await retryMovedForms(Date.now())).retried).toBe(1);
+    expect(row()).toMatchObject({ status: 'published' });
+  });
+
+  it('finishKnownNativeForm refuses an event form whose event is not published, as a fresh publish does', async () => {
+    const row = seedEventCase1('draft');
+    row().status = 'draft';
+    const done = await finishKnownNativeForm(m.client as any, BIZ, row().id);
+    expect(done).toMatchObject({ ok: false, status: 422, reason: 'event', error: 'Choose an upcoming published event belonging to this business.' });
+    expect(m.status).not.toHaveBeenCalled();
+    expect(row()).toMatchObject({ status: 'needs_review' });
   });
 
   it.each([
@@ -312,7 +358,7 @@ describe('S12 notice: one owner email and one support alert per move', () => {
     expect(m.email).toHaveBeenCalledWith('owner@example.test', 'Your WhatsApp number was reconnected', F9_HTML);
     expect(m.email.mock.calls[0][2]).toBe(F9_HTML);
     expect(m.report).toHaveBeenCalledWith(expect.any(Error), { area: 'own_number_forms', op: 'forms_missing', businessId: BIZ });
-    expect(c.rpc).toHaveBeenCalledWith('own_number_take', { p_key: 'own_number:forms_notice:audit-1', p_limit: 1, p_window: '31 days' });
+    expect(c.rpc).toHaveBeenCalledWith('own_number_take_hit', { p_key: 'own_number:forms_notice:audit-1', p_limit: 1, p_window: '31 days' });
     expect(auditActions()).toEqual(['own_number_notice_due', 'own_number_notice_accepted', 'own_number_notice_closed']);
     expect(db.tables.admin_audit_logs[0].details).toMatchObject({ kind: 'forms_missing', audit_id: 'audit-1', business_id: BIZ, last4: '5678' });
     // No other failure report (only the support alert).
@@ -394,6 +440,39 @@ describe('S12 notice: one owner email and one support alert per move', () => {
     expect(out.failed).toBe(1);
     expect(m.email).not.toHaveBeenCalled();
     expect(m.report).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ area: 'cron', op: 'own_number_form_retry' }));
+  });
+
+  it('a failure before the notice is recorded gives the claim back, so the next pass sends it', async () => {
+    seedUsedRetry();
+    db.failReads.add('businesses');
+    expect((await retryMovedForms(Date.now())).failed).toBe(1);
+    expect(hits.get('own_number:forms_notice:audit-1')).toEqual([]);
+    expect(db.tables.admin_audit_logs).toHaveLength(0);
+    db.failReads.delete('businesses');
+    expect(await retryMovedForms(Date.now())).toMatchObject({ notices: 1, failed: 0 });
+    expect(m.email).toHaveBeenCalledTimes(1);
+  });
+
+  it('once the notice is recorded, a failed email is left to the daily job: the claim is kept and no pass sends it again', async () => {
+    seedUsedRetry();
+    m.email.mockResolvedValueOnce(false);
+    expect((await retryMovedForms(Date.now())).notices).toBe(1);
+    expect(auditActions()).toEqual(['own_number_notice_due']);
+    expect(await retryMovedForms(Date.now())).toMatchObject({ notices: 0, failed: 0 });
+    expect(m.email).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads past the first 200 moves: a later move still gets its notice', async () => {
+    const c = seedUsedRetry();
+    // 205 moves of other shops (nothing missing there), all older than this shop's move.
+    m.moves = [...Array.from({ length: 205 }, (_, i) => move({ audit_id: `other-${i}`, business_id: `bbbbbbbb-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      moved_at: ago((23 * 60 - i) * MIN) })), move({ moved_at: ago(30 * MIN) })];
+    const out = await retryMovedForms(Date.now());
+    expect(out).toMatchObject({ moves: 206, notices: 1, failed: 0 });
+    const reads = c.rpc.mock.calls.filter((call: unknown[]) => call[0] === 'svc_own_number_moves');
+    expect(reads).toHaveLength(2);
+    expect((reads[1][1] as any).p_since).toBe(m.moves[199].moved_at);
+    expect(m.email).toHaveBeenCalledTimes(1);
   });
 
   it('unreadable moves: reported, nothing else done', async () => {

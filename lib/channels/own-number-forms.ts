@@ -14,7 +14,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { compilePublication } from '@/lib/whatsapp-forms/publication';
 import { nativeFormsEnabled } from '@/lib/whatsapp-forms/release-gate';
 import { finishKnownNativeForm, formEventState, publishNativeForm, type PublishableForm } from '@/lib/whatsapp-forms/publish-native-form';
-import { ownChannel, ownNumberTake } from '@/lib/channels/own-number-connect';
+import { ownChannel } from '@/lib/channels/own-number-connect';
 import { digitsOf } from '@/lib/channels/own-number-attempt';
 import { recordNoticeDue, sendNotice } from '@/lib/channels/own-number-notify';
 import { syncShopCatalog } from '@/lib/channels/catalog-sync';
@@ -44,6 +44,8 @@ export interface MissingForm {
   case: 1 | 2 | 3;
   retryUsed: boolean;
   inFlight: boolean;
+  /** No event, or its event is upcoming and published: a publish can be finished now. */
+  eventReady: boolean;
 }
 export interface MissingForms { channel: { id: string; waba_id: string; phone_number_id: string; phone_number: string | null } | null; forms: MissingForm[] }
 
@@ -74,11 +76,13 @@ export async function missingForms(db: Db, businessId: string): Promise<MissingF
     const publishedOn = [...new Set(same.filter(row => row.status === 'published' && row.waba_id !== channel.waba_id).map(row => row.waba_id))];
     if (!publishedOn.length || here?.status === 'published') continue;
     // A past event can never be used again (S10): not missing. An upcoming unpublished one may be published again.
-    if (await formEventState(db, businessId, eventId) === 'passed') continue;
+    const event = await formEventState(db, businessId, eventId);
+    if (event === 'passed') continue;
     const kind = !here ? 3 : here.meta_flow_id && ['needs_review', 'draft'].includes(here.status) ? 1 : 2;
     forms.push({
       form, revision, metaName: `Waaiio ${form.title} ${revision.slice(0, 12)}`, publishedOn, current: here, case: kind,
       retryUsed: !!here?.auto_retried_at, inFlight: !!here && Date.now() - Date.parse(here.claimed_at) < IN_FLIGHT_MS,
+      eventReady: event === 'none' || event === 'upcoming',
     });
   }
   return { channel, forms };
@@ -138,6 +142,9 @@ interface MoveRow { audit_id: string; business_id: string; channel_id: string; f
 /** S12 limits. */
 const SETTLED_MS = 6 * MINUTE;
 const LOOK_BACK_MS = 24 * 60 * MINUTE;
+/** svc_own_number_moves returns at most this many rows; a pass reads at most MOVE_PAGES pages. */
+const MOVES_PER_PAGE = 200;
+const MOVE_PAGES = 5;
 const LAST_CALL_MS = (23 * 60 + 50) * MINUTE;
 const RETRY_START_BY_MS = 200_000;
 const RETRIES_PER_RUN = 25;
@@ -164,10 +171,19 @@ export async function retryMovedForms(startedAt = Date.now()): Promise<{ moves: 
   const db = createServiceClient();
   let moves: MoveRow[];
   try {
-    const { data, error } = await db.rpc('svc_own_number_moves', { p_since: new Date(Date.now() - LOOK_BACK_MS).toISOString() });
-    if (error) throw new Error('moves could not be read');
+    // The read returns at most 200 moves, oldest first: read on from the last one seen, for a few pages.
+    const seen = new Map<string, MoveRow>();
+    let since = new Date(Date.now() - LOOK_BACK_MS).toISOString();
+    for (let page = 0; page < MOVE_PAGES; page++) {
+      const { data, error } = await db.rpc('svc_own_number_moves', { p_since: since });
+      if (error) throw new Error('moves could not be read');
+      const rows = (data ?? []) as MoveRow[];
+      for (const row of rows) seen.set(row.audit_id, row);
+      if (rows.length < MOVES_PER_PAGE || rows[rows.length - 1].moved_at === since) break;
+      since = rows[rows.length - 1].moved_at;
+    }
     // Moves younger than 6 minutes belong to their own after() run.
-    moves = ((data ?? []) as MoveRow[]).filter(move => Date.now() - Date.parse(move.moved_at) >= SETTLED_MS);
+    moves = [...seen.values()].filter(move => Date.now() - Date.parse(move.moved_at) >= SETTLED_MS);
   } catch (err) {
     reportFailure(err, { area: 'cron', op: 'own_number_form_retry', job: 'own-number-form-retry' });
     return { ...out, failed: 1 };
@@ -182,6 +198,8 @@ export async function retryMovedForms(startedAt = Date.now()): Promise<{ moves: 
       try {
         for (const item of (await missingForms(db, businessId)).forms) {
           if (budget <= 0 || Date.now() - startedAt >= RETRY_START_BY_MS) break;
+          // An event form waits for its event to be published; its retry is kept for then.
+          if (!item.eventReady) continue;
           if (item.case === 1 && !item.retryUsed && !item.inFlight) {
             if (!await claimRetry(db, item.current!)) continue;
             budget--;
@@ -208,8 +226,9 @@ export async function retryMovedForms(startedAt = Date.now()): Promise<{ moves: 
       missing.set(move.business_id, found);
       if (!found.forms.length) continue;
       if (found.forms.some(retryWaiting) && Date.now() - Date.parse(move.moved_at) < LAST_CALL_MS) continue;
-      if (!await ownNumberTake(db, `forms_notice:${move.audit_id}`, 1, '31 days')) continue;
-      await notifyMissing(db, move, found);
+      const claim = await takeNoticeClaim(db, move.audit_id);
+      if (!claim) continue;
+      await notifyMissing(db, move, found, claim);
       out.notices++;
     } catch {
       out.failed++;
@@ -219,14 +238,37 @@ export async function retryMovedForms(startedAt = Date.now()): Promise<{ moves: 
   return out;
 }
 
-/** The owner email (F9 words) and the support alert. Claimed once per move by the caller. */
-async function notifyMissing(db: Db, move: MoveRow, found: MissingForms): Promise<void> {
-  reportFailure(new Error('own number forms are missing after a Reconnect'), { area: 'own_number_forms', op: 'forms_missing', businessId: move.business_id });
-  const { data: shop, error } = await db.from('businesses').select('owner_id,name').eq('id', move.business_id).maybeSingle();
-  if (error || !shop) throw new Error('shop could not be read');
-  const notice = await recordNoticeDue({ ownerId: shop.owner_id, businessId: move.business_id, digits: digitsOf(found.channel?.phone_number ?? '') },
-    { kind: 'forms_missing', audit_id: move.audit_id });
-  if (!notice) throw new Error('notice could not be recorded');
-  const owner = await db.auth.admin.getUserById(shop.owner_id);
-  await sendNotice(db, notice, shop.name, owner.data.user?.email);
+const NOTICE_WINDOW = '31 days';
+type NoticeClaim = { key: string; hit: string };
+/** One claim per move (M600 take-hit), so two passes never both send; null when already claimed. */
+async function takeNoticeClaim(db: Db, auditId: string): Promise<NoticeClaim | null> {
+  const key = `own_number:forms_notice:${auditId}`;
+  const { data, error } = await db.rpc('own_number_take_hit', { p_key: key, p_limit: 1, p_window: NOTICE_WINDOW });
+  if (error) throw new Error('own number limit could not be read');
+  return typeof data === 'string' ? { key, hit: data } : null;
+}
+
+/**
+ * The owner email (F9 words) and the support alert, under the caller's claim. Until the notice is recorded as
+ * due, a failure gives the claim back so a later pass tries again; once it is recorded, the daily notice job
+ * owns any retry.
+ */
+async function notifyMissing(db: Db, move: MoveRow, found: MissingForms, claim: NoticeClaim): Promise<void> {
+  let notice;
+  try {
+    const { data: shop, error } = await db.from('businesses').select('owner_id,name').eq('id', move.business_id).maybeSingle();
+    if (error || !shop) throw new Error('shop could not be read');
+    notice = await recordNoticeDue({ ownerId: shop.owner_id, businessId: move.business_id, digits: digitsOf(found.channel?.phone_number ?? '') },
+      { kind: 'forms_missing', audit_id: move.audit_id });
+    if (!notice) throw new Error('notice could not be recorded');
+    reportFailure(new Error('own number forms are missing after a Reconnect'), { area: 'own_number_forms', op: 'forms_missing', businessId: move.business_id });
+    const owner = await db.auth.admin.getUserById(shop.owner_id);
+    await sendNotice(db, notice, shop.name, owner.data.user?.email);
+  } catch (err) {
+    if (!notice) {
+      const { error } = await db.rpc('own_number_give_back', { p_key: claim.key, p_hit: claim.hit, p_window: NOTICE_WINDOW });
+      if (error) reportFailure(new Error('own number forms notice claim could not be given back'), { area: 'own_number_forms', op: 'forms_missing', businessId: move.business_id });
+    }
+    throw err;
+  }
 }

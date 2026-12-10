@@ -100,9 +100,15 @@ async function sameConnection(db: Db, businessId: string, channel: Connection) {
  */
 export async function finishKnownNativeForm(db: Db, businessId: string, publicationId: string): Promise<PublishOutcome> {
   try {
-    const { data: row, error } = await db.from('native_form_publications').select('id,channel_id,phone_number_id,waba_id,meta_flow_id,flow_json,status')
+    const { data: row, error } = await db.from('native_form_publications').select('id,channel_id,phone_number_id,waba_id,meta_flow_id,flow_json,config,status')
       .eq('id', publicationId).eq('business_id', businessId).maybeSingle();
     if (error || !row?.meta_flow_id || row.status !== 'draft') throw new Error('Publication is not ready to finish.');
+    // As for a fresh publish: an event form is finished only while its event is upcoming and published.
+    const eventId = (row.config as { settings?: { registration_event_id?: unknown } } | null)?.settings?.registration_event_id;
+    if (eventId && await formEventState(db, businessId, eventId) !== 'upcoming') {
+      await db.from('native_form_publications').update({ status: 'needs_review' }).eq('id', publicationId).neq('status', 'published');
+      return { ok: false, status: 422, error: 'Choose an upcoming published event belonging to this business.', reason: 'event' };
+    }
     const resolved = await new ChannelResolver(db).resolveByBusinessId(businessId);
     const channel: Connection = { id: row.channel_id, phone_number_id: row.phone_number_id, waba_id: row.waba_id };
     if (!resolved?.cloud || resolved.channel.id !== channel.id || resolved.channel.phone_number_id !== channel.phone_number_id
