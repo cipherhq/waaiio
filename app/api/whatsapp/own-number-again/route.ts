@@ -13,7 +13,7 @@ import { logger } from '@/lib/logger';
  *
  * Owner only, and only the owner who started the attempt. Needs an emailed code confirmed for action
  * 'connect_again' on that ready attempt; connecting uses it up. Both switches are checked (environment here, mode
- * by the database too). The message templates are provisioned as after a first connect.
+ * by the database too). Afterwards the same steps as a first connect run (lib/channels/after-connect.ts).
  * A lost answer: the page reads the connection again.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

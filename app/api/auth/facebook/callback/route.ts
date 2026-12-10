@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
+import { readyConnectedNumber } from '@/lib/channels/after-connect';
 import { encryptToken } from '@/lib/encryption';
 import {
   ownChannel, ownNumberDbCode, ownNumberOpenFor, ownNumberReply, ownNumberStep, ownNumberTake, type OwnChannel, type OwnNumberCode,
@@ -360,36 +361,9 @@ async function refreshNumber(db: Db, ownerId: string, businessId: string, own: O
 
 /** First connect only (C12). Each step may fail without undoing the connect. */
 async function afterFirstConnect(service: Db, business: Business, selected: Selected, channelId: string) {
-  const { wabaId: waba_id, token: longLivedToken, cloud: cloudService } = selected;
   const business_id = business.id;
-  // 5. Reconcile paid allowance (non-fatal)
-  try {
-    await service.rpc('reconcile_paid_allowance', { p_business_id: business_id });
-  } catch (reconcileErr) {
-    logger.warn('[FB-CALLBACK] Paid allowance reconciliation (non-fatal):', reconcileErr);
-  }
-
-  // 6. Auto-set WhatsApp Business Profile (non-fatal)
-  try {
-    await cloudService.setBusinessProfile({
-      about: `${business.name} — powered by Waaiio`,
-      description: `Book appointments, make payments, and more — all on WhatsApp.`,
-      address: business.address || undefined,
-      websites: [process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'],
-    });
-    logger.debug('[FB-CALLBACK] Business profile set');
-  } catch {
-    logger.error('[FB-CALLBACK] Business profile warning');
-  }
-
-  // 7. Auto-provision templates (non-fatal)
-  try {
-    const { provisionTemplates } = await import('@/lib/channels/provision-templates');
-    await provisionTemplates(waba_id, longLivedToken);
-    logger.debug('[FB-CALLBACK] Templates provisioned');
-  } catch {
-    logger.error('[FB-CALLBACK] Template provisioning warning');
-  }
+  // Allowance, profile and templates: shared with connect again (lib/channels/after-connect.ts).
+  await readyConnectedNumber(service, business, { wabaId: selected.wabaId, phoneId: selected.phoneId, token: selected.token });
 
   // Finish an assisted onboarding only after both canonical business activation
   // and the customer's successful Meta authorization are proven.

@@ -1699,6 +1699,41 @@ describe.each(['production', 'staging'] as const)('own-number routes on a %s-lik
       expect((await biz(shop)).wa_method).toBe('shared');
     });
 
+    it('after connecting again, the same steps as a first connect run: allowance, profile, templates (on the new account)', async () => {
+      const { shop } = await leftShop();
+      const next: Num = { digits: newDigits(), pid: metaId(), waba: metaId() };
+      stubMeta(next);
+      const out = await runCallback({ ...shop, n: next }, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      // Nothing yet: the steps run only once the code has connected the number.
+      expect(did('profile')).toEqual([]);
+      expect(m.templates).toEqual([]);
+      const names: string[] = [];
+      m.onRpc = async (name, run) => { names.push(name); return run(); };
+      expect((await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp })).status).toBe(200);
+      expect(names.filter(n => n === 'reconcile_paid_allowance')).toHaveLength(1);
+      expect(did('profile').map(c => c.url)).toEqual([expect.stringContaining(`/${next.pid}/whatsapp_business_profile`)]);
+      expect(m.templates).toEqual([[next.waba, TOKEN]]);
+    });
+
+    it('a failure in any step after connecting again does not undo it or change the answer', async () => {
+      const { shop } = await leftShop();
+      stubMeta(shop.n);
+      const out = await runCallback(shop, (await runDiscover(shop)).body.connection_id);
+      const stepUp = await confirmedCode(shop, 'connect_again', out.body.attempt_id);
+      meta.profile = () => { throw new Error('SECRET PROVIDER TEXT'); };
+      m.onRpc = async (name, run) => { if (name === 'reconcile_paid_allowance') throw new Error('down'); return run(); };
+      const templates = await import('@/lib/channels/provision-templates');
+      const spy = vi.spyOn(templates, 'provisionTemplates').mockRejectedValueOnce(new Error('SECRET template failure'));
+      try {
+        const done = await runAgain(shop, { attempt_id: out.body.attempt_id, step_up_id: stepUp });
+        expect(done.body).toMatchObject({ ok: true, number: `+${shop.n.digits}` });
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally { spy.mockRestore(); }
+      expect((await biz(shop)).wa_method).toBe('transfer');
+      expect(JSON.stringify(m.logs)).not.toContain('SECRET');
+    });
+
     it('the environment switch turned off while an attempt waits: the confirmed code cannot connect (Codex P2 on #1329)', async () => {
       const { shop } = await leftShop();
       stubMeta(shop.n);

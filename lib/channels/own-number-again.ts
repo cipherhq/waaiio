@@ -11,6 +11,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { ownChannel, ownNumberDbCode, type OwnNumberCode } from '@/lib/channels/own-number-connect';
 import { closeNotice, recordNoticeDue, sendNotice } from '@/lib/channels/own-number-notify';
 import { decryptToken } from '@/lib/encryption';
+import { readyConnectedNumber } from '@/lib/channels/after-connect';
 import { logger } from '@/lib/logger';
 
 type Db = ReturnType<typeof createServiceClient>;
@@ -53,19 +54,23 @@ export async function finishAgain(
     channelId = live.id;
   }
   await sendNotice(db, notice, shopName, accountEmail);
-  await provisionFor(db, channelId);
+  await afterAgain(db, who.businessId, channelId);
   return { ok: true, channel_id: channelId, number: `+${digits}` };
 }
 
-/** As after a first connect: the message templates the bot needs exist on the number's account, which may be a
- * new one (e.g. order_status_update has no fallback). Never throws: the number is connected whatever happens here. */
-async function provisionFor(db: Db, channelId: string) {
+/** As after a first connect (allowance, profile, templates): the shop ends in the same state. A new account gets the
+ * templates the bot needs (e.g. order_status_update has no fallback). Never throws: the number is connected whatever
+ * happens here. */
+async function afterAgain(db: Db, businessId: string, channelId: string) {
   try {
-    const { data, error } = await db.from('whatsapp_channels').select('waba_id, meta_access_token').eq('id', channelId).maybeSingle();
-    if (error || !data?.waba_id || !data.meta_access_token) throw new Error('channel could not be read');
-    const { provisionTemplates } = await import('@/lib/channels/provision-templates');
-    await provisionTemplates(data.waba_id, decryptToken(data.meta_access_token));
+    const [channel, shop] = await Promise.all([
+      db.from('whatsapp_channels').select('waba_id, phone_number_id, meta_access_token').eq('id', channelId).maybeSingle(),
+      db.from('businesses').select('id, name, address').eq('id', businessId).maybeSingle(),
+    ]);
+    const c = channel.data, b = shop.data;
+    if (channel.error || shop.error || !c?.waba_id || !c.phone_number_id || !c.meta_access_token || !b) throw new Error('channel could not be read');
+    await readyConnectedNumber(db, b, { wabaId: c.waba_id, phoneId: c.phone_number_id, token: decryptToken(c.meta_access_token) });
   } catch {
-    logger.error('[OWN-NUMBER] connect again: template provisioning warning');
+    logger.error('[OWN-NUMBER] connect again: the steps after connecting could not start');
   }
 }
