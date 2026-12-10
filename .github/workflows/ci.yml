@@ -5752,7 +5752,7 @@ jobs:
           test -f lib/__tests__/rider-web-session.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_slice_d_test
           npx vitest run lib/__tests__/rider-web-session.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-slice-d.json
-          node -e "const r=require('./rider-slice-d.json');if(r.numTotalTests!==16||r.numPassedTests!==16||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 16 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice D rider web: 16 passed, 0 skipped')"
+          node -e "const r=require('./rider-slice-d.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 17 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice D rider web: 17 passed, 0 skipped')"
       - name: "Waaiio Delivery PR-1 database (M603, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

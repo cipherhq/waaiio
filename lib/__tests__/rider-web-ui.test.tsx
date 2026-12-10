@@ -184,6 +184,8 @@ describe('signed in (S-W66 – S-W75)', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(W.needWhatsApp('Mama Put', SHOP.link).replace(/\*/g, ''));
     expect(alert.querySelector('strong')?.textContent).toBe('On duty');
+    // The shop link is tappable.
+    expect(screen.getByRole('link', { name: SHOP.link }).getAttribute('href')).toBe(SHOP.link);
     expect(calls.find(c => c.path === '/api/rider/action')?.body).toEqual({ type: 'on_duty', linkId: SHOP.linkId });
   });
 
@@ -296,6 +298,26 @@ describe('signed in (S-W66 – S-W75)', () => {
     signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', area: null, items: 1, ref: 'OR-5' }] });
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(await screen.findByText(W.offerLine('Mama Put', null, 1, 'OR-5'))).toBeTruthy();
+  });
+
+  it('a busy or failed refresh keeps the signed-in page; the next refresh recovers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    render(<RiderWeb />);
+    expect(await screen.findByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    for (const status of [503, 429]) {
+      answers['GET /api/rider/session'] = () => ({ status, body: { error: 'unavailable' } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+      expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+      expect(screen.getByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ state: 'signed_in',
+      ...overview({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } }) }) }) as Response));
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
+    expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
   });
 
   it('a job awaiting its code opens the code box at once', async () => {

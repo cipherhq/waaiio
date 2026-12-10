@@ -17,7 +17,7 @@
   - `lib/rider-dispatch/inbound.ts`, `ids.ts` and `whatsapp-copy.ts`: `RIDER LOGIN <code>` on a shared number, the Yes/No prompt (S-W54) and Sign out all devices.
   - `outbox.ts`: sends the `rider_web_signed_in` outbox kind (S-W53).
 - CI (`.github/workflows/ci.yml`):
-  - New pinned step for `rider-web-session.pg.test.ts` (16 passed, 0 skipped), excluded from the generic runs.
+  - New pinned step for `rider-web-session.pg.test.ts` (17 passed, 0 skipped), excluded from the generic runs.
   - The slice C pin goes from 19 to 21.
 - Tests:
   - `rider-web-session.pg.test.ts` (real PostgreSQL) and `rider-web-ui.test.tsx` (rendered) are new.

@@ -19,14 +19,16 @@ const POLL_MS = 3_000;
 /** A signed-in page re-reads itself, so a hand-over or a new offer shows without a reload. */
 const REFRESH_MS = 15_000;
 
-/** WhatsApp-style *bold* in approved wording, as <strong>. */
+/** WhatsApp-style *bold* in approved wording, as <strong>; an https link in it (S-W47's shop link) is tappable. */
 export function Rich({ text }: { text: string }) {
-  const parts = text.split(/(\*[^*]+\*)/g);
+  const parts = text.split(/(\*[^*]+\*|https:\/\/[^\s]+)/g);
   return (
     <>
       {parts.map((p, i) => (p.startsWith('*') && p.endsWith('*') && p.length > 2
         ? <strong key={i}>{p.slice(1, -1)}</strong>
-        : <Fragment key={i}>{p}</Fragment>))}
+        : p.startsWith('https://')
+          ? <a key={i} href={p} className="font-semibold underline" rel="noopener noreferrer">{p}</a>
+          : <Fragment key={i}>{p}</Fragment>))}
     </>
   );
 }
@@ -49,13 +51,16 @@ export function RiderWeb() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (notice?: string) => {
-    const r = await call('/api/rider/session');
+    let r: { status: number; body: Record<string, unknown> };
+    try { r = await call('/api/rider/session'); } catch { r = { status: 0, body: {} }; }
     if (r.status === 200 && r.body.state === 'signed_in') {
       setView({ kind: 'signed_in', data: r.body as unknown as RiderOverview });
       return;
     }
     if (r.status === 401 && r.body.state === 'ended') { setView({ kind: 'start', notice: W.sessionEnded }); return; }
-    setView({ kind: 'start', notice });
+    // Only a 401 means signed out. A busy or failed read (429, 503, no network) keeps a signed-in page as it is;
+    // the next refresh tries again.
+    setView(v => (r.status !== 401 && v.kind === 'signed_in' ? v : { kind: 'start', notice }));
   }, []);
 
   useEffect(() => { void load(); }, [load]);

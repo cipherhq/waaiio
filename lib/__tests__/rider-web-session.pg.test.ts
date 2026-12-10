@@ -10,6 +10,7 @@
  *   switch     off: every rider route and the platform link answer 404; nothing is written
  *   sign-in    start → RIDER LOGIN on the shared number → S-W54 prompt (phrase) → Yes on that prompt →
  *              12-hour `__Host-` cookie, S-W53 with Sign out all devices; no Supabase user is created
+ *   repeat     the same RIDER LOGIN again sends no second prompt; the first still works
  *   phishing   a login started in browser X: the victim's pre-filled RIDER LOGIN alone creates no session; a
  *              Yes answering another message, or from another number, does nothing; another browser cannot
  *              finish it; single use; expiry
@@ -405,6 +406,21 @@ describe('sign-in (F53, F54, S23)', () => {
     expect(await inbound(r.digits, WEB_IDS.loginYes, 'button', p3.prompt.id)).toBe(true);
     expect(sentTo(r.digits).map(x => x.msg.text)).toEqual([RIDER_WA.loginExpired]);
     expect((await b3.call('POST', '/api/rider/login/status')).body).toEqual({ state: 'expired' });
+  });
+
+  it('the same code sent again gets no second Yes/No; the first prompt still signs in', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    const b = new Browser();
+    const { start, prompt } = await startAndPrompt(b, r.digits);
+    m.sent = [];
+    expect(await inbound(r.digits, `RIDER LOGIN ${start.code}`)).toBe(true);
+    expect(m.sent).toEqual([]);
+    const [row] = await q('SELECT prompt_message_id FROM public.rider_web_logins WHERE rider_phone = $1', [r.digits]);
+    expect(row.prompt_message_id).toBe(prompt.id);
+    expect(await inbound(r.digits, WEB_IDS.loginYes, 'button', prompt.id)).toBe(true);
+    expect(sentTo(r.digits).map(x => x.msg.text)).toEqual([RIDER_WA.loginConfirmed]);
+    expect((await b.call('POST', '/api/rider/login/status')).body).toEqual({ state: 'signed_in' });
   });
 
   it('identical answers for a rider and a non-rider number until the Yes tap', async () => {

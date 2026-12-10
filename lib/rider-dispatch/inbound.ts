@@ -301,6 +301,12 @@ async function riderLogin(m: RiderInbound, code: string): Promise<boolean> {
     await platformReply(m, RIDER_WA.loginExpired);
     return true;
   }
+  // The first prompt is the one the sign-in is bound to (M599 keeps its id once). The same code sent again
+  // gets no second Yes/No: its buttons could never confirm anything; the first prompt stays valid.
+  const { data: login, error: loginErr } = await m.supabase.from('rider_web_logins').select('prompt_message_id')
+    .eq('id', r.login_id).maybeSingle();
+  if (loginErr) throw new Error('login prompt read failed');
+  if ((login as { prompt_message_id?: string | null } | null)?.prompt_message_id) return true;
   m.sender.enterPlatformDiscovery?.();
   const sent = await m.sender.sendPlatformButtons?.({ to: m.from, body: RIDER_WA.loginAsk(r.phrase),
     buttons: [{ id: WEB_IDS.loginYes, title: RIDER_WA.buttons.yes }, { id: WEB_IDS.loginNo, title: RIDER_WA.buttons.no }] });
