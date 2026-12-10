@@ -92,7 +92,7 @@ describe('refused refresh: one log line with what Meta returned', () => {
     expect(state.context).toHaveBeenCalledWith({
       refusal: 'number_mismatch', grant_accounts: 1, grant_usable_accounts: 1, own_account_in_grant: false,
       own_account_can_send: true, own_account_read: false, own_account_phone_count: 0, own_phone_id_listed: false,
-      own_phone_digits_match: false, stored_number_present: true,
+      own_phone_digits_match: false, stored_number_present: true, own_phone_in_new_account: false,
     });
     expect(state.warn).toHaveBeenCalledWith('[OWN-NUMBER] refresh refused at discover');
     expect(state.save).not.toHaveBeenCalled();
@@ -105,7 +105,7 @@ describe('refused refresh: one log line with what Meta returned', () => {
     expect(state.context).toHaveBeenCalledWith({
       refusal: 'number_mismatch', grant_accounts: 2, grant_usable_accounts: 2, own_account_in_grant: true,
       own_account_can_send: true, own_account_read: true, own_account_phone_count: 1, own_phone_id_listed: false,
-      own_phone_digits_match: false, stored_number_present: true,
+      own_phone_digits_match: false, stored_number_present: true, own_phone_in_new_account: false,
     });
   });
 
@@ -188,5 +188,65 @@ describe('unchanged answers: nothing is logged when the check passes', () => {
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('meta_no_messaging');
     expect(state.context).not.toHaveBeenCalled();
+  });
+});
+
+/** #1336 S2: the same number under a new Messaging Account (J4 repair). */
+describe('the shop’s own phone under a new Meta account', () => {
+  const own = { id: '5001', display_phone_number: '+234 803 123 4567' };
+  const narrowedTo = (waba: string) => ({ status: 200, body: { connection_id: 'handle', refresh: true,
+    wabas: [{ waba_id: waba, waba_name: 'Account', phones: [own] }] } });
+
+  it('F1: the stored account is gone and a new one holds the same phone id and digits: narrowed to it, nothing logged', async () => {
+    grant = { manage: ['8001'] };
+    phones = { '8001': [{ id: '5999', display_phone_number: '+44 7700 900123' }, own] };
+    expect(await discover()).toEqual(narrowedTo('8001'));
+    expect(state.save).toHaveBeenCalledWith('owner', 'b', expect.objectContaining({ accounts: [{ waba_id: '8001', waba_name: 'Account', phones: [own] }] }));
+    expect(state.context).not.toHaveBeenCalled();
+  });
+
+  it('F7: two new accounts hold it: the first in Meta’s order', async () => {
+    grant = { manage: ['8002', '8001'] };
+    phones = { '8001': [own], '8002': [own] };
+    expect(await discover()).toEqual(narrowedTo('8002'));
+  });
+
+  it('F6: the stored account can still send: it is kept, even when a new one also holds the number', async () => {
+    grant = { manage: ['8001', '7001'] };
+    phones = { '7001': [own], '8001': [own] };
+    expect(await discover()).toEqual(narrowedTo('7001'));
+  });
+
+  it('F4 (iii): the new account holding the phone cannot send, another can: number_mismatch, and that account is never read', async () => {
+    grant = { manage: ['8001', '8002'], send: ['8002'] };
+    phones = { '8001': [own], '8002': [] };
+    expect(await discover()).toEqual(MISMATCH);
+    expect(state.fetch.mock.calls.some(([url]) => String(url).includes('/8001/phone_numbers'))).toBe(false);
+    expect(state.context).toHaveBeenCalledWith(expect.objectContaining({ own_phone_in_new_account: false }));
+    expect(state.save).not.toHaveBeenCalled();
+  });
+
+  it('F4 (i): no account can send: meta_no_messaging', async () => {
+    grant = { manage: ['8001'], send: ['9999'] };
+    phones = { '8001': [own] };
+    const res = await discover();
+    expect([res.status, res.body.code]).toEqual([422, 'meta_no_messaging']);
+    expect(state.save).not.toHaveBeenCalled();
+  });
+
+  it('F5: other digits or a re-added id under a new account are refused as before', async () => {
+    grant = { manage: ['8001'] };
+    phones = { '8001': [{ id: '5001', display_phone_number: '+44 7700 900123' }] };
+    expect(await discover()).toEqual(MISMATCH);
+    phones = { '8001': [{ id: '5002', display_phone_number: '+234 803 123 4567' }] };
+    expect((await discover()).body.code).toBe('number_readded');
+    expect(state.save).not.toHaveBeenCalled();
+  });
+
+  it('B3: the stored account is read but lacks the phone while a new one holds it: refused as before, logged true', async () => {
+    grant = { manage: ['7001', '8001'] };
+    phones = { '7001': [], '8001': [own] };
+    expect(await discover()).toEqual(MISMATCH);
+    expect(state.context).toHaveBeenCalledWith(expect.objectContaining({ own_account_read: true, own_phone_in_new_account: true }));
   });
 });

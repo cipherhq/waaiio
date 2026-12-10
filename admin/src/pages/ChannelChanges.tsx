@@ -3,6 +3,7 @@ import { adminApiFetch, adminApiGet } from '@/lib/adminApi';
 import { useAdminSession } from '@/components/AdminLayout';
 import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
+import OwnNumberForms from '@/components/OwnNumberForms';
 
 type Action = 'create' | 'approve' | 'refresh' | 'execute';
 type Evidence = { type: string; document_id?: string; request_id?: string; snapshot?: { status?: string; reviewed_at?: string; completed_at?: string } };
@@ -205,6 +206,8 @@ export default function ChannelChanges() {
         </div>
       </article>;
     })}
+    {/* #1336 S13: own-number repair, beside the other channel changes (admin only, like this page). */}
+    <OwnNumberForms />
     <StepUpDialog open={['awaiting-code', 'verifying', 'executing'].includes(stepUp.state.phase)}
       description={stepUp.state.description} method={stepUp.state.method} error={stepUp.state.error}
       loading={stepUp.state.phase === 'verifying' || stepUp.state.phase === 'executing'} onSubmit={async code => { if (pending) await stepUp.submitCode(code, pending); }}

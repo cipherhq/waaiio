@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { FormsMissingBanner } from '@/components/dashboard/FormsMissingBanner';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { FormSendPanel } from '@/components/dashboard/forms/FormSendPanel';
@@ -593,6 +594,7 @@ export default function FormsPage() {
         </button>
       </div>
 
+      <FormsMissingBanner businessId={business.id} className="mt-4" />
       {nativePreviewError && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{nativePreviewError}</p>}
       {nativePreview && nativePreview.businessId === business.id && (
         <section className="mt-5 rounded-xl border border-gray-200 p-4" aria-label="Native WhatsApp Flow JSON preview">

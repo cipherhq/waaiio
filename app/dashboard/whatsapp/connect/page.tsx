@@ -2,6 +2,7 @@
 
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { FormsMissingBanner, refreshFormsMissing } from '@/components/dashboard/FormsMissingBanner';
 import { useRouter } from 'next/navigation';
 import { buildEmbeddedSignupLoginOptions, extractAuthCode, buildDiscoverRequestBody } from '@/lib/whatsapp/embedded-signup-config';
 import { NoticeEmailStep } from '@/components/whatsapp/NoticeEmailStep';
@@ -49,7 +50,12 @@ interface ExistingChannel {
 /** Switching shop starts over, so nothing of the first shop is shown under the second. */
 export default function ConnectWhatsAppPage() {
   const business = useBusiness();
-  return <ConnectWhatsApp key={business.id} business={business} />;
+  return (
+    <>
+      <FormsMissingBanner businessId={business.id} className="max-w-lg mx-auto mt-8" />
+      <ConnectWhatsApp key={business.id} business={business} />
+    </>
+  );
 }
 
 function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness> }) {
@@ -231,6 +237,8 @@ function ConnectWhatsApp({ business }: { business: ReturnType<typeof useBusiness
         setShowAdvanced(false);
         setNotice('Your number was reconnected.');
         await load();
+        // The move's forms are set up in the background: the banner checks again now and for the next 30 minutes.
+        refreshFormsMissing();
         return;
       }
       setConnectedNumber(data.phone_number || phone.display_phone_number);

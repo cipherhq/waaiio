@@ -19,7 +19,9 @@ import { reportFailure } from '@/lib/observability/report-failure';
 
 type Db = ReturnType<typeof createServiceClient>;
 /** What the daily job needs to see whether it took effect. Keys only as a hash of their encrypted form. */
-type Effect = { kind: 'connect'; attempt_id: string; phone_number_id: string } | { kind: 'refresh'; channel_id: string; old_key: string; new_key: string };
+type Effect = { kind: 'connect'; attempt_id: string; phone_number_id: string } | { kind: 'refresh'; channel_id: string; old_key: string; new_key: string }
+  /** #1336 S12: forms still missing after a Reconnect moved the number; recorded only after the move happened. */
+  | { kind: 'forms_missing'; audit_id: string };
 export type Notice = { notice_id: string; owner_id: string; business_id: string; last4: string } & Effect;
 
 const DUE = 'own_number_notice_due';
@@ -32,8 +34,11 @@ const PAGE = 500;
 const SUBJECT = {
   connect: 'Your shop now uses its own WhatsApp number',
   refresh: 'Your WhatsApp number was reconnected',
+  forms_missing: 'Your WhatsApp number was reconnected',
 };
 function html(kind: Notice['kind'], shop: string, last4: string) {
+  // #1336 F9: the Owner-approved words (Q5), and nothing else.
+  if (kind === 'forms_missing') return "<p>Your number was reconnected. Some of your WhatsApp forms couldn't be set up again. Our team has been told and will finish them.</p>";
   const what = kind === 'connect'
     ? `${shop} now uses its own WhatsApp number, ending in ${last4}.`
     : `The WhatsApp number of ${shop}, ending in ${last4}, was reconnected to Waaiio.`;
@@ -143,6 +148,8 @@ async function openNotices(db: Db): Promise<Notice[]> {
 }
 
 async function tookEffect(db: Db, notice: Notice): Promise<'yes' | 'no' | 'running' | 'unclear'> {
+  // Recorded only once the move is in the database and the forms are found missing: always owed.
+  if (notice.kind === 'forms_missing') return 'yes';
   if (notice.kind === 'connect') {
     // Promote deletes the attempt in the same transaction that creates the number.
     const attempt = await db.from('whatsapp_channel_candidates').select('status').eq('id', notice.attempt_id).maybeSingle();
