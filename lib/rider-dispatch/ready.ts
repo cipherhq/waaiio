@@ -27,11 +27,18 @@ export async function dispatchAfterReady(db: SupabaseClient, businessId: string,
     const { data, error } = await db.from('delivery_jobs').select('order_id')
       .eq('business_id', businessId).in('order_id', orderIds).in('status', DISPATCHED);
     if (error) {
-      // Unknown: dispatch may be under way, so the old text is not sent (the dispatch updates cover it).
-      orderIds.forEach(id => skip.add(id));
-      return skip;
+      // The batch read failed: each order is asked on its own, so one bad read never holds back every
+      // order's "ready for pickup" text. An order whose own read fails too is treated as dispatched (the
+      // dispatch updates cover it).
+      logger.withContext({ op: 'rider_dispatch.ready_jobs_read', ...safeLogErrorContext(error) }).warn('[RIDER-DISPATCH] Ready jobs read failed; reading per order');
+      for (const id of orderIds) {
+        const one = await db.from('delivery_jobs').select('order_id')
+          .eq('business_id', businessId).eq('order_id', id).in('status', DISPATCHED).limit(1);
+        if (one.error || (one.data || []).length) skip.add(id);
+      }
+    } else {
+      for (const r of (data || []) as Array<{ order_id: string }>) skip.add(r.order_id);
     }
-    for (const r of (data || []) as Array<{ order_id: string }>) skip.add(r.order_id);
     if (skip.size) await drainDispatchOutbox(db, { limit: 50, budgetMs: 8_000 });
   } catch (err) {
     logger.withContext({ op: 'rider_dispatch.ready', ...safeLogErrorContext(err) }).error('[RIDER-DISPATCH] Ready step failed');

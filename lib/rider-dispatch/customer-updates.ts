@@ -25,6 +25,7 @@ import { customerMayGetUpdates, windowEnd, windowOpen } from '@/lib/rider-dispat
 import { clockOrRelative, minutesSince } from '@/lib/rider-dispatch/time';
 import { customerLocalizer } from '@/lib/rider-dispatch/localize';
 import type { OutboxRow, RenderContext, RowOutcome } from '@/lib/rider-dispatch/outbox';
+import { recordSend } from '@/lib/rider-dispatch/outbox';
 
 const PURPOSE = 'delivery_update' as const;
 const LIVE = ['accepted', 'picked_up', 'awaiting_code'];
@@ -38,10 +39,10 @@ function updateButtons(token: string) {
   ];
 }
 
+/** The update is out and is never sent again; if its id can't be stored, recordSend logs it and a tap on it is refused. */
 async function recordRef(db: SupabaseClient, kind: string, jobId: string, phone: string, messageId: string | undefined) {
   if (!messageId) return;
-  await db.rpc('svc_dispatch_record_send', { p_kind: kind, p_job_id: jobId, p_offer_id: null, p_recipient: phone,
-    p_meta_message_id: messageId, p_failed: false });
+  await recordSend(db, { kind, jobId, offerId: null, recipient: phone, messageId, failed: false });
 }
 
 /** One customer_* outbox row, rendered by svc_dispatch_render_context. */
@@ -132,32 +133,52 @@ async function sendButtons(sender: MessageSender, t: (s: string, p?: string[]) =
   return sender.sendButtons({ to, body: await t(body, protect), buttons: localized, footer, messageCategory: 'service', billingPurpose: PURPOSE });
 }
 
+/** Live jobs read per page by queueCheckIns. */
+export const CHECKIN_PAGE = 200;
+
 /**
  * F74 / S26: queue one check-in per delivery per window when the customer's window closes in 15–20 minutes.
- * The outbox key (job, window start) keeps it to one. Returns rows queued.
+ * The outbox key (job, window start) keeps it to one. Pages through every live job (oldest first) until
+ * done or `budgetMs` is spent; what is left is looked at on the next run, which is soon enough because the
+ * check-in time is a five-minute band. Returns rows queued.
  */
-export async function queueCheckIns(db: SupabaseClient, resolver: ChannelResolver, now = Date.now()): Promise<number> {
-  const { data, error } = await db.from('delivery_jobs').select('id').in('status', LIVE)
-    .is('customer_no_thanks_at', null).order('created_at').limit(200);
-  if (error) return 0;
+export async function queueCheckIns(db: SupabaseClient, resolver: ChannelResolver, now = Date.now(),
+  budgetMs = 15_000): Promise<number> {
+  const started = Date.now();
   let queued = 0;
-  for (const { id } of (data || []) as Array<{ id: string }>) {
-    const view = await loadJobView(db, id);
-    const phone = view?.order.customerPhone;
-    if (!view || !phone) continue;
-    const resolved = await resolver.resolveByBusinessId(view.job.businessId);
-    if (!resolved?.channel?.id) continue;
-    const end = await windowEnd(db, resolved.channel.id, phone, now);
-    if (!(end instanceof Date)) continue;
-    const left = end.getTime() - now;
-    if (left < 15 * 60_000 || left > 20 * 60_000) continue;
-    const start = new Date(end.getTime() - 24 * 60 * 60_000).toISOString();
-    const { error: insErr } = await db.from('delivery_outbox').insert({ business_id: view.job.businessId, order_id: view.job.orderId,
-      job_id: id, kind: 'window_checkin', recipient_phone: phone, step: start });
-    if (!insErr) queued += 1;
-    else if (insErr.code !== '23505') logger.withContext({ op: 'rider_dispatch.checkin_queue', ...safeLogErrorContext(insErr) }).warn('[RIDER-DISPATCH] Check-in not queued');
+  for (let from = 0; Date.now() - started < budgetMs; from += CHECKIN_PAGE) {
+    const { data, error } = await db.from('delivery_jobs').select('id').in('status', LIVE)
+      .is('customer_no_thanks_at', null).order('created_at').order('id').range(from, from + CHECKIN_PAGE - 1);
+    if (error) {
+      logger.withContext({ op: 'rider_dispatch.checkin_read', ...safeLogErrorContext(error) }).warn('[RIDER-DISPATCH] Check-in jobs not read');
+      break;
+    }
+    const page = (data || []) as Array<{ id: string }>;
+    for (const { id } of page) {
+      if (Date.now() - started >= budgetMs) return queued;
+      if (await queueCheckIn(db, resolver, id, now)) queued += 1;
+    }
+    if (page.length < CHECKIN_PAGE) break;
   }
   return queued;
+}
+
+async function queueCheckIn(db: SupabaseClient, resolver: ChannelResolver, id: string, now: number): Promise<boolean> {
+  const view = await loadJobView(db, id);
+  const phone = view?.order.customerPhone;
+  if (!view || !phone) return false;
+  const resolved = await resolver.resolveByBusinessId(view.job.businessId);
+  if (!resolved?.channel?.id) return false;
+  const end = await windowEnd(db, resolved.channel.id, phone, now);
+  if (!(end instanceof Date)) return false;
+  const left = end.getTime() - now;
+  if (left < 15 * 60_000 || left > 20 * 60_000) return false;
+  const start = new Date(end.getTime() - 24 * 60 * 60_000).toISOString();
+  const { error: insErr } = await db.from('delivery_outbox').insert({ business_id: view.job.businessId, order_id: view.job.orderId,
+    job_id: id, kind: 'window_checkin', recipient_phone: phone, step: start });
+  if (!insErr) return true;
+  if (insErr.code !== '23505') logger.withContext({ op: 'rider_dispatch.checkin_queue', ...safeLogErrorContext(insErr) }).warn('[RIDER-DISPATCH] Check-in not queued');
+  return false;
 }
 
 /** S-W33, re-checked just before sending (F74). */

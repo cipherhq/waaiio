@@ -31,16 +31,23 @@ export async function GET(request: NextRequest) {
     const { data: due, error: dueErr } = await db.rpc('svc_dispatch_due_jobs', { p_limit: 200 });
     if (dueErr) throw dueErr;
     let ticked = 0;
+    let tickErrors = 0;
     for (const jobId of (due || []) as string[]) {
       if (Date.now() - started > BUDGET_MS / 3) break;
       const { error } = await db.rpc('svc_dispatch_tick_job', { p_job_id: jobId });
       if (!error) ticked += 1;
+      else {
+        tickErrors += 1;
+        logger.withContext({ op: 'rider_dispatch.tick_job', ...safeLogErrorContext(error) }).error('[RIDER-DISPATCH] Job tick failed');
+      }
     }
-    const { data: shifts } = await db.rpc('svc_dispatch_tick_shifts');
+    const { data: shifts, error: shiftsErr } = await db.rpc('svc_dispatch_tick_shifts');
+    if (shiftsErr) logger.withContext({ op: 'rider_dispatch.tick_shifts', ...safeLogErrorContext(shiftsErr) }).error('[RIDER-DISPATCH] Shift tick failed');
     const resolver = new ChannelResolver(db);
-    const checkIns = await queueCheckIns(db, resolver);
+    // Check-ins get at most a third of the run, so the drain always has time left.
+    const checkIns = await queueCheckIns(db, resolver, Date.now(), BUDGET_MS / 3);
     const sent = await drainDispatchOutbox(db, { limit: 100, budgetMs: Math.max(5_000, BUDGET_MS - (Date.now() - started)), resolver });
-    return NextResponse.json({ enabled: true, ticked, shiftsEnded: shifts ?? 0, checkIns, ...sent });
+    return NextResponse.json({ enabled: true, ticked, tickErrors, shiftsEnded: shifts ?? 0, checkIns, ...sent });
   } catch (err) {
     logger.withContext({ op: 'rider_dispatch.cron', ...safeLogErrorContext(err) }).error('[RIDER-DISPATCH] Timer run failed');
     return NextResponse.json({ error: 'Rider dispatch run could not complete' }, { status: 503 });

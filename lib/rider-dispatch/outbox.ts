@@ -12,6 +12,11 @@
  * Rider messages are ordinary counted service replies of the shop (fair use, no billing purpose). A rider
  * offer refused for the shop's reply limit (reply_limit_no_credit) is marked send_failed and never retried;
  * when every offer failed the job goes to No rider, which the shop sees in its dashboard (S14).
+ *
+ * Sent once (S8): a claim gives a row to one runner until its lease runs out, and each claim adds one to the
+ * row's attempts, so (id, attempts) names this runner's claim. A runner starts a row only while its lease
+ * has at least LEASE_SAFETY_MS left, gives back the rows it will not start, and completes a row only if the
+ * claim is still its own. A runner that outlived its lease therefore never sends a row another runner took.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver, type ResolvedChannel } from '@/lib/channels/channel-resolver';
@@ -19,7 +24,7 @@ import { isReplyLimitRefusal } from '@/lib/messaging/reply-fair-use';
 import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { maskPhone } from '@/lib/rider-dispatch/server';
+import { maskPhone, riderDispatchOn } from '@/lib/rider-dispatch/server';
 import { RIDER_WA, DISPATCH_TEMPLATES } from '@/lib/rider-dispatch/whatsapp-copy';
 import { jobButton, inviteButton, SHIFT_IDS } from '@/lib/rider-dispatch/ids';
 import { loadJobView, loadItems, loadCustomerName, loadShop, type ShopView } from '@/lib/rider-dispatch/job-view';
@@ -63,26 +68,40 @@ const RIDER_LINK_KINDS = new Set(['rider_still_on_duty', 'rider_link_resumed', '
 
 export interface DrainOptions {
   limit?: number;
-  /** Stop claiming new rows after this many milliseconds (rows already claimed are finished). */
+  /** Stop claiming new rows after this many milliseconds (rows already claimed are finished while the lease allows). */
   budgetMs?: number;
   leaseSeconds?: number;
   resolver?: ChannelResolver;
 }
 
-export interface DrainResult { claimed: number; done: number; retried: number }
+export interface DrainResult { claimed: number; done: number; retried: number; released: number }
+
+/** A row is started only while its claim has at least this long left (or half the lease, if shorter). */
+export const LEASE_SAFETY_MS = 30_000;
+
+/** The lease the database gives (M599 dispatch_outbox_claim clamps it to 10–600 seconds). */
+const leaseMsOf = (seconds: number | undefined) => Math.max(10, Math.min(seconds ?? 60, 600)) * 1000;
 
 /**
  * Send what is due. Safe to run from several places at once (cron, after a tap, after a shop action):
- * the claim's lease gives each row to one runner. Never throws.
+ * the claim's lease gives each row to one runner (S8). Off while rider_dispatch_enabled is off, whoever
+ * calls it. Never throws.
  */
 export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions = {}): Promise<DrainResult> {
   const started = Date.now();
   const budget = opts.budgetMs ?? 20_000;
+  const result: DrainResult = { claimed: 0, done: 0, retried: 0, released: 0 };
+  try {
+    if (!(await riderDispatchOn(db))) return result;
+  } catch { return result; }
   const resolver = opts.resolver ?? new ChannelResolver(db);
-  const result: DrainResult = { claimed: 0, done: 0, retried: 0 };
+  const leaseMs = leaseMsOf(opts.leaseSeconds);
+  const safety = Math.min(LEASE_SAFETY_MS, leaseMs / 2);
   // A few rounds, so a step that queues the next one (reconcile → offers) goes out in the same run.
   for (let round = 0; round < 3 && Date.now() - started < budget; round++) {
-    const { data, error } = await db.rpc('svc_dispatch_outbox_claim', { p_limit: opts.limit ?? 50, p_lease_seconds: opts.leaseSeconds ?? 60 });
+    // Taken before the claim, so the database's lease ends no earlier than claimedAt + leaseMs.
+    const claimedAt = Date.now();
+    const { data, error } = await db.rpc('svc_dispatch_outbox_claim', { p_limit: opts.limit ?? 50, p_lease_seconds: leaseMs / 1000 });
     if (error) {
       logger.withContext({ op: 'rider_dispatch.outbox_claim', ...safeLogErrorContext(error) }).error('[RIDER-DISPATCH] Outbox claim failed');
       return result;
@@ -90,7 +109,15 @@ export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions
     const rows = (data || []) as OutboxRow[];
     if (rows.length === 0) break;
     result.claimed += rows.length;
-    for (const row of rows) {
+    const startBy = claimedAt + leaseMs - safety;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (Date.now() > startBy) {
+        // Too little lease left to send safely: give the rest back for the next runner.
+        for (const rest of rows.slice(i)) if (await releaseRow(db, rest)) result.released += 1;
+        logger.withContext({ op: 'rider_dispatch.outbox_release', count: rows.length - i }).warn('[RIDER-DISPATCH] Outbox rows given back before their lease ran out');
+        return result;
+      }
       let outcome: RowOutcome;
       try {
         outcome = await processRow(db, resolver, row);
@@ -98,14 +125,61 @@ export async function drainDispatchOutbox(db: SupabaseClient, opts: DrainOptions
         logger.withContext({ op: 'rider_dispatch.outbox_row', kind: row.kind, ...safeLogErrorContext(err) }).error('[RIDER-DISPATCH] Outbox row failed');
         outcome = retry('exception');
       }
-      const { error: completeErr } = await db.rpc('svc_dispatch_outbox_complete', { p_id: row.id, p_error: outcome.done ? null : outcome.error });
-      if (completeErr) {
-        logger.withContext({ op: 'rider_dispatch.outbox_complete', ...safeLogErrorContext(completeErr) }).error('[RIDER-DISPATCH] Outbox complete failed');
-      }
+      await completeRow(db, row, outcome);
       if (outcome.done) result.done += 1; else result.retried += 1;
     }
   }
   return result;
+}
+
+const nowIso = () => new Date().toISOString();
+
+/**
+ * Completes a row only while the claim is still this runner's: same attempts as claimed, not done. The
+ * same outcome as M599 dispatch_outbox_complete (done, or retry with the error and the lease cleared; the
+ * fifth failed attempt closes the row), as one conditional UPDATE. Exported for tests.
+ */
+export async function completeRow(db: SupabaseClient, row: OutboxRow, outcome: RowOutcome): Promise<boolean> {
+  const set = outcome.done
+    ? { done_at: nowIso(), last_error: null }
+    : { done_at: row.attempts >= 5 ? nowIso() : null, claimed_until: null, last_error: outcome.error.slice(0, 300) };
+  const { data, error } = await db.from('delivery_outbox').update(set)
+    .eq('id', row.id).eq('attempts', row.attempts).is('done_at', null).select('id');
+  if (error) {
+    logger.withContext({ op: 'rider_dispatch.outbox_complete', kind: row.kind, ...safeLogErrorContext(error) }).error('[RIDER-DISPATCH] Outbox complete failed');
+    return false;
+  }
+  if (!(data || []).length) {
+    logger.withContext({ op: 'rider_dispatch.outbox_lease_lost', kind: row.kind }).warn('[RIDER-DISPATCH] Outbox row no longer this runner\'s claim; left as it is');
+    return false;
+  }
+  return true;
+}
+
+/** Gives an unstarted row back (lease cleared, its attempt returned), only while the claim is still ours. */
+async function releaseRow(db: SupabaseClient, row: OutboxRow): Promise<boolean> {
+  const { data, error } = await db.from('delivery_outbox').update({ claimed_until: null, attempts: Math.max(0, row.attempts - 1) })
+    .eq('id', row.id).eq('attempts', row.attempts).is('done_at', null).select('id');
+  return !error && (data || []).length === 1;
+}
+
+/**
+ * Stores the WhatsApp message id (or marks an offer failed) through svc_dispatch_record_send. Tried twice;
+ * false (logged) when it could not be stored.
+ */
+export async function recordSend(db: SupabaseClient, args: { kind: string; jobId: string; offerId: string | null; recipient: string;
+  messageId: string | null; failed: boolean }): Promise<boolean> {
+  const params = { p_kind: args.kind, p_job_id: args.jobId, p_offer_id: args.offerId, p_recipient: args.recipient,
+    p_meta_message_id: args.messageId, p_failed: args.failed };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error } = await db.rpc('svc_dispatch_record_send', params);
+    if (!error) return true;
+    if (attempt === 1) {
+      logger.withContext({ op: 'rider_dispatch.record_send', kind: args.kind, failed: args.failed, ...safeLogErrorContext(error) })
+        .error('[RIDER-DISPATCH] Message reference not stored');
+    }
+  }
+  return false;
 }
 
 /** One outbox row. Exported for tests. */
@@ -160,16 +234,17 @@ async function sendRiderRow(db: SupabaseClient, resolver: ChannelResolver, row: 
   if (!phone || !businessId) return DONE;
   if (!ctx.still_current) return { done: true, note: 'not_current' };
   const isOffer = row.kind === 'rider_offer';
-  const failOffer = async () => {
-    if (isOffer && ctx.job_id && ctx.offer_id) {
-      await db.rpc('svc_dispatch_record_send', { p_kind: row.kind, p_job_id: ctx.job_id, p_offer_id: ctx.offer_id,
-        p_recipient: phone, p_meta_message_id: null, p_failed: true });
-    }
+  /** Marks the offer failed (S14). False when that could not be stored: the row is then tried again. */
+  const failOffer = async (): Promise<boolean> => {
+    if (!(isOffer && ctx.job_id && ctx.offer_id)) return true;
+    return recordSend(db, { kind: row.kind, jobId: ctx.job_id, offerId: ctx.offer_id, recipient: phone, messageId: null, failed: true });
   };
+  /** A finished row whose offer must be marked failed: done once stored, otherwise tried again. */
+  const doneAfterFail = async (note: string): Promise<RowOutcome> => (await failOffer() ? { done: true, note } : retry('record_failed'));
 
   const channel = await riderChannel(db, resolver, businessId, phone);
   if (!channel) { if (row.attempts >= 5) await failOffer(); return retry('no_channel'); }
-  if ('retired' in channel) { await failOffer(); return { done: true, note: 'channel_changed' }; }
+  if ('retired' in channel) return doneAfterFail('channel_changed');
   const { sender } = channel.resolved;
 
   const message = await renderRider(db, row, ctx);
@@ -189,8 +264,7 @@ async function sendRiderRow(db: SupabaseClient, resolver: ChannelResolver, row: 
   } catch (err) {
     if (isReplyLimitRefusal(err)) {
       // S14: the shop's reply limit refused it. The offer fails at once (dispatch carries on with the others).
-      await failOffer();
-      return { done: true, note: 'reply_limit_no_credit' };
+      return doneAfterFail('reply_limit_no_credit');
     }
     logger.withContext({ op: 'rider_dispatch.rider_send', kind: row.kind, rider: maskPhone(phone), ...safeLogErrorContext(err) })
       .error('[RIDER-DISPATCH] Rider send failed');
@@ -199,8 +273,10 @@ async function sendRiderRow(db: SupabaseClient, resolver: ChannelResolver, row: 
   }
   if (sent?.success === false) { if (row.attempts >= 5) await failOffer(); return retry('send_failed'); }
   if (ctx.job_id && (JOB_MESSAGE_KINDS.has(row.kind) || sent?.messageId)) {
-    await db.rpc('svc_dispatch_record_send', { p_kind: row.kind, p_job_id: ctx.job_id, p_offer_id: ctx.offer_id ?? null,
-      p_recipient: phone, p_meta_message_id: sent?.messageId ?? null, p_failed: false });
+    // The message is out: never sent again. If its id can't be stored, a tap on it is refused (logged).
+    const stored = await recordSend(db, { kind: row.kind, jobId: ctx.job_id, offerId: ctx.offer_id ?? null, recipient: phone,
+      messageId: sent?.messageId ?? null, failed: false });
+    if (!stored) return { done: true, note: 'ref_not_stored' };
   }
   return DONE;
 }
