@@ -14,14 +14,8 @@ import { PLATFORM_EMAIL_MARKER } from './sender-marker';
 
 // ─── HTML escape ──────────────────────────────────────────────────
 
-export function esc(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { esc } from './escape';
+export { esc };
 
 // ─── Branded wrapper ──────────────────────────────────────────────
 
@@ -30,6 +24,8 @@ interface WrapOptions {
   logoUrl?: string;
   whitelabel?: boolean;
   wrapperLabels?: EmailWrapperLabels;
+  /** A shop's email even when its name is unknown: shop look (no Waaiio logo), no support@ Reply-To. */
+  shopEmail?: boolean;
 }
 
 // Brand (Owner-approved design, 2026-12-10): purple for actions, orange accent rule, WhatsApp green.
@@ -43,14 +39,18 @@ export const SUPPORT_EMAIL = 'support@waaiio.com';
  * - platform (no businessName): Waaiio logo header;
  * - shop-branded (businessName): the shop's name (and logo) with "via Waaiio";
  * - white-label (whitelabel: true): the shop's name only, no Waaiio branding anywhere.
+ * A shop email with no name (shopEmail: true) gets a plain header, never the platform look.
  * Tables and inline styles only, single 600px column, so Gmail, Outlook and phones agree.
  */
 export function wrap(body: string, opts?: WrapOptions): string {
   const biz = opts?.businessName ? esc(opts.businessName) : '';
   const logo = opts?.logoUrl || '';
   const wl = opts?.whitelabel === true;
+  const shop = !!biz || opts?.shopEmail === true;
 
-  const headerContent = biz
+  const headerContent = !biz && shop
+    ? ''
+    : biz
     ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         ${logo ? `<td style="width:40px;padding-right:12px"><img src="${logo}" width="36" height="36" style="border-radius:8px;display:block" alt="${biz}" /></td>` : ''}
         <td style="font-size:17px;font-weight:700;color:${BRAND.ink}">${biz}</td>
@@ -66,8 +66,8 @@ export function wrap(body: string, opts?: WrapOptions): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-${biz ? '' : PLATFORM_EMAIL_MARKER}
-<title>${biz || 'Waaiio'}</title>
+${shop ? '' : PLATFORM_EMAIL_MARKER}
+<title>${biz || (shop ? '' : 'Waaiio')}</title>
 </head>
 <body style="margin:0;padding:0;background:${BRAND.page};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BRAND.page};padding:24px 12px">
@@ -94,7 +94,7 @@ ${biz ? '' : PLATFORM_EMAIL_MARKER}
       <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         ${esc(WL.tagline)}
       </p>
-      ${biz ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
+      ${shop ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         Waaiio &middot; waaiio.com &middot; ${SUPPORT_EMAIL}
       </p>`}
     </td>

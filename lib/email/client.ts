@@ -84,6 +84,17 @@ export function safeReplyTo(value: unknown): string | undefined {
 }
 
 /**
+ * True only for wrap()'s own document: it starts with the doctype and the marker sits in its
+ * <head>. The marker anywhere else (text a shop typed into a raw-HTML email) does not count.
+ */
+function isPlatformLayout(html: string): boolean {
+  if (!html.startsWith('<!DOCTYPE html>')) return false;
+  const at = html.indexOf(PLATFORM_EMAIL_MARKER);
+  const headEnd = html.indexOf('</head>');
+  return at !== -1 && headEnd !== -1 && at < headEnd;
+}
+
+/**
  * Reply-To, Owner decision 2026-12-10: a caller's address when it is a plain valid one (a bad
  * visitor address is dropped, so the email still goes); else support@ only for Waaiio's own
  * platform emails (wrap() with no business name marks them, default sender); else none, so a
@@ -91,7 +102,7 @@ export function safeReplyTo(value: unknown): string | undefined {
  */
 function replyToFor(from: string | undefined, replyTo: string | undefined, html: string): string | undefined {
   if (replyTo !== undefined) return safeReplyTo(replyTo);
-  return !from && html.includes(PLATFORM_EMAIL_MARKER) ? DEFAULT_REPLY_TO : undefined;
+  return !from && isPlatformLayout(html) ? DEFAULT_REPLY_TO : undefined;
 }
 
 export async function sendEmail({ to, subject, html, from, replyTo, text, headers, noRetry = false, idempotencyKey }: SendEmailOptions) {
