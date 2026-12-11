@@ -14,8 +14,11 @@ export const RIDER_WA = {
   otherNumber: (shop: string, link: string) => `To get jobs from ${shop}, send *On duty* here: ${link}`, // S-W9d
   switchOffList: 'Stop jobs from which shop for now?', // S-W9e
   switchedOff: (shop: string) => `OK, no more jobs from ${shop} until you send *On duty* again.`, // S-W9e
-  offer: (shop: string, area: string | null, items: number, ref: string, ready: string) => // S-W10 + S-W12c
-    `🛵 *New delivery job — ${shop}*\n${area ? `Area: ${area}\n` : ''}Items: ${items}\nOrder: ${ref}\n${ready}\n\nFirst rider to accept gets it.`,
+  // S-W10 + S-W12c; pickup and drop-off areas (Owner 2026-12-10, approved wording). A missing line is left out.
+  offer: (o: { shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; ref: string; ready: string }) =>
+    `🛵 *New delivery job — ${o.shop}*\n\n`
+    + (o.pickupArea ? `📍 Pick up: ${o.pickupArea}\n` : '') + (o.dropoffArea ? `🏠 Drop off: ${o.dropoffArea}\n` : '')
+    + `🛍️ Items: ${o.items}\n${o.ready}\nOrder: ${o.ref}\n\nFirst rider to accept gets it.`,
   readyAt: (time: string) => `⏰ Ready at ${time}`, // S-W12c
   readyNow: '⏰ Ready now', // S-W12c
   busy: (ref: string) => `You already have job ${ref}. Finish it first.`, // S-W11e
@@ -25,17 +28,24 @@ export const RIDER_WA = {
   alreadyAccepted: 'You already accepted this job.', // S-W11d
   alreadyGiven: "You've already been handed this order.", // S-W11d (grammar fixed, flagged in the PR)
   alreadyDelivered: 'You already marked it delivered.', // S-W11d
-  job: (o: { given: boolean; shop: string; ref: string; pickup: string; dropoff: string; customer: string; phone: string;
-    items: string; ready: string; shopPhone: string | null; code: string | null }) => // S-W12 / S-W12b (+ S-W12c, Q35)
+  // S-W12 / S-W12b (+ S-W12c, Q35); map links, order note, first name only (Owner 2026-12-10, approved wording).
+  job: (o: { given: boolean; shop: string; ref: string; pickup: string; pickupMap: string | null; dropoff: string; dropoffMap: string | null;
+    customer: string; phone: string; items: string; note: string | null; ready: string; shopPhone: string | null; code: string | null }) =>
     `${o.given ? `📦 *${o.shop}* gave you job ${o.ref}` : `✅ Job accepted — *${o.shop}* · ${o.ref}`}\n\n`
-    + `📍 Pick up: ${o.pickup}\n🏠 Drop off: ${o.dropoff}\n👤 ${o.customer} · ${o.phone}\n🛍️ ${o.items}\n${o.ready}`
+    + `📍 Pick up: ${o.pickup}` + (o.pickupMap ? `\n🗺️ ${o.pickupMap}` : '') + '\n\n'
+    + `🏠 Drop off: ${o.dropoff}` + (o.dropoffMap ? `\n🗺️ ${o.dropoffMap}` : '') + '\n\n'
+    + `👤 ${o.customer} · ${o.phone}\n🛍️ ${o.items}` + (o.note ? `\n📝 Note: ${o.note}` : '') + `\n${o.ready}`
     + (o.shopPhone ? `\n📞 Shop: ${o.shopPhone}` : '')
     + (o.code ? `\n\n🔑 Your pickup code: *${o.code}*. Show it to the shop. They enter it to hand you the order.` : ''),
+  photoCaption: (quantity: number, item: string) => `🖼️ ${quantity} × ${item}`, // item photo after Accept (Owner 2026-12-10, approved wording)
   pickupCode: (ref: string, code: string) => `🔑 Your pickup code for order ${ref} is *${code}*.`, // S-W12d
   takenBack: (shop: string, ref: string) => `${shop} has taken job ${ref} back. You don't need to collect it.`, // S-W12e
   pickupLocked: (ref: string, shop: string) => `Too many wrong pickup codes for order ${ref}. Please speak to ${shop}.`, // S-W50b
   arrived: (shop: string) => `👍 ${shop} knows you're here.`, // S-W12c
   pickedUp: '👍 Picked up. The customer knows you\'re on the way.', // S-W13
+  // S-W13 with the drop-off repeated (Owner 2026-12-10, option D). Without an address, the plain S-W13 line is sent.
+  pickedUpTo: (dropoff: string, map: string | null) =>
+    `👍 Picked up. The customer knows you're on the way.\n\n🏠 ${dropoff}` + (map ? `\n🗺️ ${map}` : ''),
   delivered: (ref: string) => `🎉 Delivered — thank you! ${ref} is complete. You're still on duty.`, // S-W15
   cancelled: (ref: string, shop: string) => `❌ Order ${ref} from ${shop} was cancelled. Do not deliver it.`, // S-W16
   closed: (shop: string, ref: string) => `${shop} has closed job ${ref}. No action needed.`, // S-W16b
@@ -126,4 +136,54 @@ export const DISPATCH_TEMPLATES = {
 export function riderFirstName(name: string | null | undefined): string {
   const first = (name ?? '').trim().split(/\s+/)[0] ?? '';
   return first && !/\d/.test(first) ? first : 'Your rider';
+}
+
+/**
+ * WhatsApp cuts a button message body at 1,024 characters, which would drop the ready time, the shop phone and the
+ * pickup code at the end of the job message. The English text is kept within JOB_BUDGET (leaving room for the
+ * translated sentences). Order of giving up: the end of the note; then the pickup map link, then the drop-off map
+ * link (it comes again with Picked up), each time keeping as much of the note as then fits; then the note, the end
+ * of the item list and of each address.
+ */
+export const JOB_BUDGET = 880;
+type JobArgs = Parameters<typeof RIDER_WA.job>[0];
+const cut = (text: string, max: number) =>
+  (Array.from(text).length <= max ? text : `${Array.from(text).slice(0, Math.max(0, max - 1)).join('').trimEnd()}…`);
+const MIN_NOTE = 40;
+
+/** The note cut to the room left (null when under MIN_NOTE characters would remain). */
+function withNote(a: JobArgs, note: string | null, budget: number): JobArgs {
+  const bare = { ...a, note: null };
+  if (!note) return bare;
+  let room = budget - RIDER_WA.job({ ...bare, note: '' }).length;
+  while (room >= MIN_NOTE) {
+    const next = { ...a, note: cut(note, room) };
+    if (RIDER_WA.job(next).length <= budget) return next;
+    room -= 10; // a cut by characters can still be long in UTF-16 (emoji); step down until it fits
+  }
+  return bare;
+}
+
+export function fitJob(input: JobArgs, budget = JOB_BUDGET): JobArgs {
+  // Fixed caps first, so the budget always holds: first name 40, shop phone 20 (reviewers, #1344 P3-1).
+  const args = { ...input, customer: cut(input.customer, 40), shopPhone: input.shopPhone ? cut(input.shopPhone, 20) : input.shopPhone };
+  const fits = (a: JobArgs) => RIDER_WA.job(a).length <= budget;
+  if (fits(args)) return args;
+  for (const step of [args, { ...args, pickupMap: null }, { ...args, pickupMap: null, dropoffMap: null }]) {
+    const a = withNote(step, args.note, budget);
+    if (fits(a)) return a;
+  }
+  let a: JobArgs = { ...args, pickupMap: null, dropoffMap: null, note: null };
+  const over = () => RIDER_WA.job(a).length - budget;
+  if (over() > 0) a = { ...a, items: cut(a.items, Math.max(60, a.items.length - over())) };
+  if (over() > 0) a = { ...a, pickup: cut(a.pickup, 150), dropoff: cut(a.dropoff, 150) };
+  if (over() > 0) a = { ...a, items: cut(a.items, 60), shop: cut(a.shop, 60) };
+  return a;
+}
+
+/** Picked up with the drop-off: the map link is left out when it would make the message too long. */
+export function fitPickedUp(dropoff: string, map: string | null, budget = JOB_BUDGET): { dropoff: string; map: string | null } {
+  if (RIDER_WA.pickedUpTo(dropoff, map).length <= budget) return { dropoff, map };
+  const d = cut(dropoff, 300);
+  return RIDER_WA.pickedUpTo(d, map).length <= budget ? { dropoff: d, map } : { dropoff: d, map: null };
 }

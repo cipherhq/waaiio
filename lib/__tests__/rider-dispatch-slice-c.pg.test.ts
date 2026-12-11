@@ -43,6 +43,8 @@ const m = vi.hoisted(() => ({
   user: null as null | { id: string; email?: string },
   sent: [] as Array<{ via: string; msg: Row; bound: string | null; id: string }>,
   onSend: null as null | (() => Promise<void>),
+  /** A rider translation that is longer than WhatsApp's 1,024-character button body (#1344). */
+  longTranslation: false,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
@@ -69,7 +71,7 @@ vi.mock('@/lib/logger', () => {
   return { logger };
 });
 vi.mock('@/lib/rider-dispatch/localize', () => ({
-  riderLocalizer: async () => async (t: string) => t,
+  riderLocalizer: async () => async (t: string) => (m.longTranslation ? `${t}\n${'ọ'.repeat(1100)}` : t),
   customerLocalizer: async () => async (t: string) => t,
 }));
 vi.mock('@/lib/channels/channel-resolver', () => {
@@ -84,7 +86,7 @@ vi.mock('@/lib/channels/channel-resolver', () => {
     return {
       bindBusiness: (id: string) => { bound = id; },
       enterPlatformDiscovery: () => { bound = null; },
-      sendText: rec('text'), sendButtons: rec('buttons'), sendTemplate: rec('template'), sendList: rec('list'),
+      sendText: rec('text'), sendButtons: rec('buttons'), sendTemplate: rec('template'), sendList: rec('list'), sendImage: rec('image'),
       sendPlatformText: rec('platform_text'), sendPlatformButtons: rec('platform_buttons'), sendPlatformList: rec('platform_list'),
     };
   };
@@ -110,6 +112,7 @@ import { handleRiderDispatchInbound, riderAfterStop, clearRiderDispatchSwitchCac
 import { drainDispatchOutbox, processRow, completeRow } from '@/lib/rider-dispatch/outbox';
 import { jobButton, customerButton, stopShop } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, CUSTOMER_WA, OWNER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { mapLink } from '@/lib/rider-dispatch/places';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
@@ -179,6 +182,8 @@ async function order(s: { id: string; owner: { id: string } }, status = 'ready')
   await q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [id, status]);
   return { orderId: id, ref: `OR-${id.slice(0, 8)}`, customer };
 }
+/** S-W13 with the drop-off repeated (Owner 2026-12-10, D): every order() here is delivered to "12 Road". */
+const PICKED_UP_12_ROAD = RIDER_WA.pickedUpTo('12 Road', mapLink('12 Road'));
 const openWindow = (customer: string) => q(`INSERT INTO public.whatsapp_inbound_receipts (channel_id, message_id, sender_phone, provider_timestamp)
   VALUES ($1, $2, $3, now() - interval '1 minute')`, [CH, `wamid.in.${randomUUID()}`, customer]);
 const drain = () => drainDispatchOutbox(db as never, { limit: 100, budgetMs: 30_000 });
@@ -307,7 +312,7 @@ describe('the delivery journey', () => {
     const j1 = await job(o.orderId);
     const ho = await json(await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: o.jobId, riderStaffId: r.staffId, version: j1.version, code: sec.pickup_code })));
     expect(ho.body.ok, JSON.stringify(ho.body)).toBe(true);
-    expect(sentTo(r.digits).some(x => (x.msg.text ?? x.msg.body) === RIDER_WA.pickedUp)).toBe(true);
+    expect(sentTo(r.digits).some(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)).toBe(true);
     const [sec2] = await q('SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1', [o.jobId]);
     const onTheWay = sentTo(o.customer).find(x => String(x.msg.body ?? x.msg.text ?? '').includes(sec2.delivery_code));
     expect(onTheWay?.msg.billingPurpose).toBe('delivery_update');
@@ -316,7 +321,7 @@ describe('the delivery journey', () => {
       { id: customerButton(tok, 'all_good'), title: CUSTOMER_WA.buttons.allGood }]);
 
     // Delivered tap on the picked-up message → code prompt; the customer's code → delivered.
-    const pickedMsg = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === RIDER_WA.pickedUp)!;
+    const pickedMsg = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)!;
     m.sent = [];
     expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'delivered'), 'button', pickedMsg.id)).toBe(true);
     expect(sentTo(r.digits).map(x => x.msg.text)).toContain(RIDER_WA.askCode);
@@ -328,6 +333,67 @@ describe('the delivery journey', () => {
     expect(sentTo(r.digits).some(x => x.msg.body === RIDER_WA.delivered(o.ref))).toBe(true);
     expect(sentTo(o.customer).every(x => x.msg.billingPurpose === 'delivery_update')).toBe(true);
     expect(sentTo(o.customer).length).toBeGreaterThan(0);
+  });
+
+  it('offer content (Owner 2026-12-10): areas before Accept; map links, note, first name and the item photo after it', async () => {
+    const s = await shop();
+    await q(`UPDATE public.businesses SET neighborhood = 'Yaba', city = 'Lagos', address = '12 Herbert Macaulay Way, Yaba' WHERE id = $1`, [s.id]);
+    const r = await rider(s);
+    expect(await inbound(r.digits, 'On duty')).toBe(true);
+    const o = await order(s);
+    await q(`UPDATE public.profiles SET first_name = 'Ada Grace', last_name = 'Obi' WHERE id = $1`, [s.owner.id]);
+    await q(`UPDATE public.orders SET delivery_address = '5 Admiralty Way, Lekki Phase 1, Lagos', delivery_zone_name = 'Island',
+      notes = 'Gate code 1234, call on arrival' WHERE id = $1`, [o.orderId]);
+    const [rice, drink] = [randomUUID(), randomUUID()];
+    await q(`INSERT INTO public.products (id, business_id, name, price, image_url) VALUES
+      ($1, $3, 'Jollof rice', 3000, 'https://cdn.example.test/rice.jpg'), ($2, $3, 'Chapman', 500, 'https://cdn.example.test/chapman.jpg')`, [rice, drink, s.id]);
+    await q(`INSERT INTO public.order_items (order_id, product_id, quantity, unit_price) VALUES ($1, $2, 2, 3000), ($1, $3, 3, 500)`, [o.orderId, rice, drink]);
+    as(s.owner);
+    const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: s.id, action: 'resend' }), ctx(o.orderId)));
+    expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+    await drain();
+    const offer = sentTo(r.digits).find(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *New delivery job'))!;
+    const offerBody = String(offer.msg.body);
+    expect(offerBody).toContain('📍 Pick up: Yaba, Lagos\n🏠 Drop off: Lagos (Island)\n🛍️ Items: 5\n');
+    // Before Accept: no house number, no customer name or phone, no note.
+    for (const hidden of ['12 Herbert', 'Admiralty', 'Gate code', o.customer, 'Ada']) expect(offerBody).not.toContain(hidden);
+
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [resend.body.job_id]);
+    m.sent = [];
+    expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', offer.id)).toBe(true);
+    await drain();
+    const mine = sentTo(r.digits);
+    const jobIdx = mine.findIndex(x => String(x.msg.body ?? '').includes('Job accepted'));
+    const body = String(mine[jobIdx].msg.body);
+    expect(body).toContain('📍 Pick up: 12 Herbert Macaulay Way, Yaba\n🗺️ https://www.google.com/maps/search/?api=1&query=12%20Herbert%20Macaulay%20Way%2C%20Yaba\n\n');
+    expect(body).toContain('🏠 Drop off: 5 Admiralty Way, Lekki Phase 1, Lagos\n🗺️ https://www.google.com/maps/search/?api=1&query=5%20Admiralty%20Way%2C%20Lekki%20Phase%201%2C%20Lagos\n\n');
+    expect(body).toContain(`👤 Ada · +${o.customer}\n`);
+    expect(body).not.toContain('Obi');
+    expect(body).toContain('📝 Note: Gate code 1234, call on arrival\n');
+    // The main item (2 × 3000 beats 3 × 500) goes as one photo right after the job message.
+    const photos = mine.filter(x => x.via === 'image');
+    expect(photos).toHaveLength(1);
+    expect(mine.indexOf(photos[0])).toBe(jobIdx + 1);
+    expect(photos[0].msg).toMatchObject({ imageUrl: 'https://cdn.example.test/rice.jpg', caption: '🖼️ 2 × Jollof rice', messageCategory: 'service' });
+  });
+
+  it('a translation longer than the 1,024-character button body sends the English job text, pickup code included', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    const o = await offered(s, r);
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [o.jobId]);
+    m.longTranslation = true;
+    try {
+      m.sent = [];
+      expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', o.offer.id)).toBe(true);
+      await drain();
+    } finally { m.longTranslation = false; }
+    const [sec] = await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1', [o.jobId]);
+    const job = sentTo(r.digits).find(x => String(x.msg.body ?? '').includes('Job accepted'))!;
+    const body = String(job.msg.body);
+    expect(body.length).toBeLessThanOrEqual(1024);
+    expect(body).not.toContain('ọọọ');
+    expect(body).toContain(`🔑 Your pickup code: *${sec.pickup_code}*`);
   });
 
   it('on the way goes as the approved template when the customer\'s window is closed', async () => {
@@ -361,7 +427,7 @@ describe('the delivery journey', () => {
     as(s.owner);
     const j1 = await job(o.orderId);
     await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: o.jobId, riderStaffId: r.staffId, version: j1.version, code: sec.pickup_code }));
-    const picked = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === RIDER_WA.pickedUp)!;
+    const picked = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)!;
     await inbound(r.digits, jobButton(offerRow.offer_token, 'delivered'), 'button', picked.id);
     expect((await job(o.orderId)).status).toBe('awaiting_code');
     await q(`INSERT INTO public.bot_sessions (whatsapp_number, business_id, current_step, session_data, is_active)

@@ -85,6 +85,11 @@ function validatePlaceholderIntegrity(template: string, expectedCount: number): 
   return true;
 }
 
+/** Puts the protected values back in one pass, so a value that itself looks like "__V2__" is never re-replaced. */
+function restorePlaceholders(template: string, replacements: string[]): string {
+  return template.replace(/__V(\d+)__/g, (m, n: string) => replacements[Number(n) - 1] ?? m);
+}
+
 /**
  * Translate a bot response to the user's detected language.
  * Returns the original text if language is English or unsupported.
@@ -119,13 +124,12 @@ export async function translateBotResponse(
   const replacements: string[] = [];
   let workingText = text;
   if (opts?.protectedValues?.length) {
-    const sorted = [...opts.protectedValues].filter(v => v && workingText.includes(v)).sort((a, b) => b.length - a.length);
-    for (const pv of sorted) {
-      // Replace all occurrences of each protected value
-      while (workingText.includes(pv)) {
-        replacements.push(pv);
-        workingText = workingText.replace(pv, `__V${replacements.length}__`);
-      }
+    const sorted = [...new Set(opts.protectedValues)].filter(v => v && workingText.includes(v)).sort((a, b) => b.length - a.length);
+    if (sorted.length) {
+      // One pass over the original text (longest value first at each position), so a value such as "V", "_" or "1"
+      // can never match inside a placeholder that was just inserted (that looped forever).
+      const pattern = new RegExp(sorted.map(v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+      workingText = workingText.replace(pattern, (m) => { replacements.push(m); return `__V${replacements.length}__`; });
     }
   }
 
@@ -156,7 +160,7 @@ export async function translateBotResponse(
     }
     // Re-insert original values
     let result = cached.text;
-    replacements.forEach((val, i) => { result = result.replace(`__V${i + 1}__`, val); });
+    result = restorePlaceholders(result, replacements);
     return result;
   }
 
@@ -207,7 +211,7 @@ export async function translateBotResponse(
 
     // Re-insert original values into translated text
     let translated = translatedTemplate;
-    replacements.forEach((val, i) => { translated = translated.replace(`__V${i + 1}__`, val); });
+    translated = restorePlaceholders(translated, replacements);
 
     // Prune cache
     if (cache.size > 300) {
