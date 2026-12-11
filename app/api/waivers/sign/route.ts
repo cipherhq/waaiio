@@ -4,6 +4,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { logger } from '@/lib/logger';
 import { webCheckoutBlocked, customerBlockedResponse, businessCountryForBlock } from '@/lib/customer-block';
+import { isWhiteLabel } from '@/lib/whitelabel';
 
 /** Escape user-supplied strings for safe HTML interpolation */
 function esc(s: string): string {
@@ -122,7 +123,7 @@ export async function POST(request: NextRequest) {
     // Get business info for notifications
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name, country_code, phone')
+      .select('name, country_code, phone, subscription_tier')
       .eq('id', template.business_id)
       .single();
 
@@ -168,12 +169,13 @@ export async function POST(request: NextRequest) {
       try {
         const { sendEmail } = await import('@/lib/email/client');
         const { businessFrom } = await import('@/lib/email/templates');
+        const { wrap } = await import('@/lib/email/layout');
 
         const emailResult = await sendEmail({
           to: customer_email,
           from: businessFrom(biz?.name || 'Business'),
           subject: `Waiver Signed - ${template.title}`,
-          html: `<p>Hi ${esc(first_name || customerName)},</p><p>You have signed the <strong>"${esc(template.title)}"</strong> waiver for <strong>${esc(biz?.name || 'the business')}</strong>.</p><p><strong>Reference:</strong> WAI-${signed.id.slice(0, 6).toUpperCase()}</p><p><strong>Signed:</strong> ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p><p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/w/view/${signed.id}?token=${signed.access_token}" style="display:inline-block;background:#6C2BD9;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:8px">View Signed Copy</a></p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+          html: wrap(`<p>Hi ${esc(first_name || customerName)},</p><p>You have signed the <strong>"${esc(template.title)}"</strong> waiver for <strong>${esc(biz?.name || 'the business')}</strong>.</p><p><strong>Reference:</strong> WAI-${signed.id.slice(0, 6).toUpperCase()}</p><p><strong>Signed:</strong> ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</p><p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/w/view/${signed.id}?token=${signed.access_token}" style="display:inline-block;background:#6C2BD9;color:#fff;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:600;margin-top:8px">View Signed Copy</a></p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
         });
         customerEmailStatus = emailResult.success ? 'accepted' : 'failed';
         if (!emailResult.success) {

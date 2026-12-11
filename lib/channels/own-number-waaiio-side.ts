@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { logAdminAudit } from '@/lib/admin-audit';
 import { noticeEmailAccepted } from '@/lib/channels/own-number-notice';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { wrap } from '@/lib/email/layout';
 
 export const WAAIIO_ALERT_EMAIL = 'support@waaiio.com';
 
@@ -63,12 +64,13 @@ export async function alertWaaiio(db: SupabaseClient, kind: 'daily_check' | 'liv
   const reasons = found.map(f => f.reason);
   const counts = [...new Set(reasons)].sort().map(code => `${code}: ${reasons.filter(r => r === code).length}`).join(', ');
   const rows = await alertRows(db, found);
-  const accepted = await noticeEmailAccepted(WAAIIO_ALERT_EMAIL, 'Several shops’ own WhatsApp numbers are failing',
+  // Waaiio's own inbox: the shared layout with no "why you got this" line.
+  const accepted = await noticeEmailAccepted(WAAIIO_ALERT_EMAIL, 'Several shops’ own WhatsApp numbers are failing', wrap(
     `<p>This may be on Waaiio’s side, so ${kind === 'live_sends'
       ? 'shops marked for failing sends in the last 24 hours were unmarked. An owner may already have been emailed.'
       : 'the shops below were not marked and their owners were not emailed about it.'} Check our Meta app and encryption key.</p><p>${
       kind === 'live_sends' ? 'Found while sending' : `Checked today: ${checked}`}. ${counts}.</p><p>${
-      rows.map(alertRow).join('<br>')}${found.length > rows.length ? `<br>And ${found.length - rows.length} more.` : ''}</p>`);
+      rows.map(alertRow).join('<br>')}${found.length > rows.length ? `<br>And ${found.length - rows.length} more.` : ''}</p>`, { whyLine: 'none' }));
   if (!accepted) throw new Error('own number alert not sent');
   await logAdminAudit({ actorId: null, action: ALERTED, entityType: kind, details: {} });
 }

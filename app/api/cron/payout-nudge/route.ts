@@ -10,6 +10,8 @@ import { loadCountries } from '@/lib/countries';
 import { figuresRefused, heldSaleCurrencies, payoutFigures } from '@/lib/payouts/one-sum';
 import { assertMessagingAllowed, MessagingSuspendedError } from '@/lib/channels/send-guard';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 /**
  * GET /api/cron/payout-nudge
@@ -148,12 +150,12 @@ export async function GET(request: NextRequest) {
         await sendEmail({
           to: profile.email,
           subject,
-          html: `<div style="font-family:system-ui,sans-serif;max-width:500px;margin:0 auto">
-            <h2 style="color:#6C2BD9">${subject}</h2>
-            <p style="color:#374151;line-height:1.6">${message.replace(/\n/g, '<br>')}</p>
+          html: wrap(`<div style="font-family:system-ui,sans-serif;max-width:500px;margin:0 auto">
+            <h2 style="color:#6C2BD9">${escText(subject)}</h2>
+            <p style="color:#374151;line-height:1.6">${escText(message).replace(/\n/g, '<br>')}</p>
             <a href="${appUrl}/dashboard/payouts" style="display:inline-block;background:#6C2BD9;color:white;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:16px">Set Up Payouts →</a>
             <p style="color:#9CA3AF;font-size:12px;margin-top:24px">You're receiving this because you have unclaimed payments on Waaiio.</p>
-          </div>`,
+          </div>`),
         });
       } catch (err) {
         logger.error(`[PAYOUT-NUDGE] Email failed for ${biz.name}:`, err);

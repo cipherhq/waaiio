@@ -13,6 +13,8 @@ import { confirmTaxPaymentFailure } from '@/lib/payments/tax-authority';
 import { notifyCustomerChargeFailed } from '@/lib/payments/notify-charge-failed';
 import { classifyInvoiceSubscription, extractInvoicePaymentIdentity, extractSubscriptionLinePeriod } from '@/lib/payments/stripe-invoice-extractors';
 import { finalizeStripeRenewal } from '@/lib/payments/stripe-renewal-finalization';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 
@@ -773,7 +775,7 @@ export async function POST(request: NextRequest) {
               await sendEmail({
                 to: profile.email,
                 subject: 'Waaiio Subscription Payment Failed',
-                html: `<p>Hi,</p><p>We were unable to process the payment for your <strong>${platformSub.plan}</strong> plan for <strong>${business.name}</strong>.</p><p>Please update your payment method to avoid service interruption.</p><p>— The Waaiio Team</p>`,
+                html: wrap(`<p>Hi,</p><p>We were unable to process the payment for your <strong>${escText(platformSub.plan)}</strong> plan for <strong>${escText(business.name)}</strong>.</p><p>Please update your payment method to avoid service interruption.</p><p>— The Waaiio Team</p>`),
               });
             }
           }
@@ -829,7 +831,7 @@ export async function POST(request: NextRequest) {
               await sendEmail({
                 to: profile.email,
                 subject: 'Waaiio Subscription Cancelled',
-                html: `<p>Hi,</p><p>Your <strong>${platformSub.plan}</strong> plan for <strong>${business.name}</strong> has been cancelled.</p><p>Your account has been downgraded to the free tier. You can resubscribe at any time from your dashboard.</p><p>— The Waaiio Team</p>`,
+                html: wrap(`<p>Hi,</p><p>Your <strong>${escText(platformSub.plan)}</strong> plan for <strong>${escText(business.name)}</strong> has been cancelled.</p><p>Your account has been downgraded to the free tier. You can resubscribe at any time from your dashboard.</p><p>— The Waaiio Team</p>`),
               });
             }
           }

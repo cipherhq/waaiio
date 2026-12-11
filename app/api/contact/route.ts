@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { sendEmail } from '@/lib/email/client';
+import { escText } from '@/lib/email/escape';
 import { logger } from '@/lib/logger';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
+import { wrap } from '@/lib/email/layout';
 
 export async function POST(request: NextRequest) {
   try {
@@ -55,14 +57,16 @@ export async function POST(request: NextRequest) {
     await sendEmail({
       to: 'hello@waaiio.com',
       subject: subjectLine,
-      html: `
+      // E3: full escaping of the visitor's values (it was '<' only); Waaiio's own inbox, shared
+      // layout with no "why you got this" line; same words.
+      html: wrap(`
         <h3>New Contact Form Submission</h3>
-        <p><strong>Name:</strong> ${name.replace(/</g, '&lt;')}</p>
-        <p><strong>Email:</strong> ${email.replace(/</g, '&lt;')}</p>
-        ${subject ? `<p><strong>Subject:</strong> ${subject.replace(/</g, '&lt;')}</p>` : ''}
+        <p><strong>Name:</strong> ${escText(name)}</p>
+        <p><strong>Email:</strong> ${escText(email)}</p>
+        ${subject ? `<p><strong>Subject:</strong> ${escText(subject)}</p>` : ''}
         <hr />
-        <p>${message.replace(/</g, '&lt;').replace(/\n/g, '<br />')}</p>
-      `,
+        <p>${escText(message).replace(/\n/g, '<br />')}</p>
+      `, { whyLine: 'none' }),
       replyTo: email,
     });
 

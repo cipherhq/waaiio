@@ -8,6 +8,8 @@ import { logger } from '@/lib/logger';
 import { toInviteGuestPhone, inviteGuestPhoneVariants, adoptExistingInvite } from '@/lib/parties/invite-phone';
 import { webCheckoutBlocked, customerBlockedResponse, businessCountryForBlock } from '@/lib/customer-block';
 import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
+import { isWhiteLabel } from '@/lib/whitelabel';
 
 /** Invite messages to one recipient for one event/party per day. Sends are billed to the business. */
 const INVITE_SENDS_PER_RECIPIENT = 3;
@@ -276,7 +278,8 @@ export async function POST(request: NextRequest) {
         await sendEmail({
           to: guestEmail.trim(),
           subject: `${hostName || 'You\'re'} invited: ${target.name}`,
-          html: `
+          // E3: the shop's layout; same words.
+          html: wrap(`
             <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
               <h2 style="color: #6C2BD9;">You're Invited! 🎉</h2>
               ${hostName ? `<p style="color: #555;"><strong>${escText(hostName)}</strong> invites you to:</p>` : ''}
@@ -290,7 +293,7 @@ export async function POST(request: NextRequest) {
               </div>
               ${biz?.subscription_tier !== 'business' ? '<p style="color: #999; font-size: 12px;">Powered by Waaiio</p>' : ''}
             </div>
-          `,
+          `, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
         });
         emailSent = true;
       } catch (emailErr) {

@@ -139,7 +139,7 @@ export async function noticeDeliveryRefund(service: SupabaseClient, refundId: st
   const result = await sendEmail({
     to: WAAIIO_INBOX,
     subject: `Waaiio Delivery refund sent: order ${n.reference_code ?? ''}`.slice(0, 200),
-    html: wrap([p(esc(text)), p(esc(`Order ${n.reference_code ?? ''}. Reason: ${n.reason ?? ''}.`)), p(esc(outcome))].join('')),
+    html: wrap([p(esc(text)), p(esc(`Order ${n.reference_code ?? ''}. Reason: ${n.reason ?? ''}.`)), p(esc(outcome))].join(''), { whyLine: 'none' }), // Waaiio's own inbox
     noRetry: true,
     idempotencyKey: `waaiio-delivery-refund/${refundId}`,
   });

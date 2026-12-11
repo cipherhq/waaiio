@@ -173,7 +173,7 @@ export function customerLinkEmail(target: CustomerLinkTarget): { subject: string
   ].join('\n');
   return {
     subject: `Your ${labels.noun} from ${target.businessName}`,
-    html: wrap(body, { businessName: target.businessName, whitelabel: isWhiteLabel(target.subscriptionTier) }),
+    html: wrap(body, { businessName: target.businessName, whitelabel: isWhiteLabel(target.subscriptionTier), shopEmail: true }),
   };
 }
 

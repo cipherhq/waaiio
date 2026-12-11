@@ -45,6 +45,7 @@ export async function within<T>(ms: number, work: PromiseLike<T>): Promise<T> {
 export async function noticeEmailAccepted(to: string, subject: string, html: string): Promise<boolean> {
   try {
     // E2: every own-number notice gets the shared layout; the Owner-approved words are unchanged.
+    // A caller may pass html already wrapped (it starts with the doctype); wrap everything else once.
     const sent = await within(SEND_LIMIT_MS, sendEmail({ to, subject, html: html.startsWith('<!DOCTYPE html>') ? html : wrap(html) }));
     return sent.success === true && 'id' in sent && !!sent.id;
   } catch {

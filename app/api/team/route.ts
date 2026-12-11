@@ -156,6 +156,7 @@ export async function POST(request: NextRequest) {
         p(`<strong>${esc(biz.name)}</strong> has invited you to join their team on Waaiio as <strong>${esc(String(role))}</strong>.`) +
         btn('Accept Invitation', inviteUrl) +
         p('This invitation expires in 7 days.'),
+        { whyLine: 'invited' },
       ),
     });
   } catch (emailErr) {

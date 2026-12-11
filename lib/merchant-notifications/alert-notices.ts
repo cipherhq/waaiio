@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { formatAlertPrice } from './types';
+import { wrap } from '@/lib/email/layout';
 
 /**
  * #1193 one-time merchant notices about paid WhatsApp alerts (dashboard alert + email to the owner).
@@ -89,7 +90,7 @@ export async function raiseMerchantAlertNotice(db: SupabaseClient, businessId: s
       const button = kind === 'existing_confirm' ? 'Confirm WhatsApp alerts' : kind === 'price_rise' ? 'Confirm new price'
         : kind === 'paused_balance' ? 'Top up' : 'Open alert settings';
       const href = kind === 'paused_balance' ? `${appUrl()}/dashboard/billing` : `${appUrl()}/dashboard/settings`;
-      await sendEmail({ to, subject: text.subject, html: `<p>${esc(text.body)}</p><p><a href="${href}">${button}</a></p>`, noRetry: true })
+      await sendEmail({ to, subject: text.subject, html: wrap(`<p>${esc(text.body)}</p><p><a href="${href}">${button}</a></p>`), noRetry: true })
         .catch(err => logger.warn('[MERCHANT-ALERT-NOTICE] email failed:', (err as Error).message));
     }
     return true;

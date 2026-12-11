@@ -5,6 +5,8 @@ import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { getPoweredByHtml } from '@/lib/whitelabel';
+import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 interface ChatSession {
   id: string;
@@ -134,10 +136,10 @@ export async function handleChatHandoff(
         sendEmail({
           to: ownerEmail,
           subject: `New chat message from ${displayName} — ${biz.name}`,
-          html: `<p><strong>${displayName}</strong> sent you a message:</p>
+          html: wrap(`<p><strong>${escText(displayName)}</strong> sent you a message:</p>
                  <blockquote style="border-left: 3px solid #6C2BD9; padding-left: 12px; color: #333;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</blockquote>
                  <p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/chat" style="color: #6C2BD9; font-weight: bold;">Reply in your dashboard</a></p>
-                 ${getPoweredByHtml(biz.subscription_tier)}`,
+                 ${getPoweredByHtml(biz.subscription_tier)}`),
         }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
         session.session_data._last_chat_email_at = now;
         await supabase.from('bot_sessions').update({
@@ -294,10 +296,10 @@ export async function handleChatStart(
           sendEmail({
             to: ownerEmailAddr,
             subject: `New chat message from ${displayName} — ${bizForEmail.name}`,
-            html: `<p><strong>${displayName}</strong> sent you a message:</p>
+            html: wrap(`<p><strong>${escText(displayName)}</strong> sent you a message:</p>
                    <blockquote style="border-left: 3px solid #6C2BD9; padding-left: 12px; color: #333;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</blockquote>
                    <p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/chat" style="color: #6C2BD9; font-weight: bold;">Reply in your dashboard</a></p>
-                   ${getPoweredByHtml(bizForEmail.subscription_tier)}`,
+                   ${getPoweredByHtml(bizForEmail.subscription_tier)}`),
           }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
           session.session_data._last_chat_email_at = nowMs;
           await supabase.from('bot_sessions').update({

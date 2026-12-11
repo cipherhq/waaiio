@@ -96,7 +96,8 @@ export async function POST(request: NextRequest) {
     await sendEmail({
       to: 'hello@waaiio.com',
       subject: `[White Label Demo] ${esc(business_name)} — ${esc(industry)}`,
-      html: `
+      // Waaiio's own inbox: the shared layout with no "why you got this" line.
+      html: wrap(`
         <h3>New White-Label Demo Request</h3>
         <table style="border-collapse:collapse;width:100%">
           <tr><td style="padding:6px 12px;font-weight:bold;color:#555">Business</td><td style="padding:6px 12px">${esc(business_name)}</td></tr>
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
           <tr style="background:#f9fafb"><td style="padding:6px 12px;font-weight:bold;color:#555">Use Case</td><td style="padding:6px 12px">${use_case === 'reselling' ? 'Reselling to clients' : 'Own business'}</td></tr>
           ${notes ? `<tr><td style="padding:6px 12px;font-weight:bold;color:#555">Notes</td><td style="padding:6px 12px">${esc(notes).replace(/\n/g, '<br/>')}</td></tr>` : ''}
         </table>
-      `,
+      `, { whyLine: 'none' }),
       replyTo: work_email.trim(),
     }).catch((err) => {
       // Don't fail the request if email fails — lead is already saved
@@ -129,7 +130,7 @@ export async function POST(request: NextRequest) {
         ${p('If you have any questions before then, just reply to this email.')}
         <p style="margin:24px 0 4px;font-size:14px;color:#3f3f46">Looking forward to speaking with you,</p>
         <p style="margin:0;font-size:14px;font-weight:600;color:#3f3f46">The Waaiio Team</p>
-      `),
+      `, { whyLine: 'invited' }),
       replyTo: 'hello@waaiio.com',
     })
       .then(() => {

@@ -91,7 +91,7 @@ export async function sendRefundWaitingAlert(service: SupabaseClient, refundId: 
     // Saved on the mark (never the address) so the one retry resends this email (refund fix PR 7a, R6).
     const { error: saveErr } = await service.rpc('svc_set_email_mark_payload', { p_mark_id: claimed.mark_id, p_subject: email.subject, p_text: email.text });
     if (saveErr) Sentry.captureException(new Error(`email_payload_save_failed: ${saveErr.message}`), { tags: { op: 'email_mark.payload' }, extra: { mark_id: claimed.mark_id } });
-    const result = await sendEmail({ to: ADMIN_ALERT_ADDRESS, subject: email.subject, html: wrap(p(esc(email.text))), noRetry: true,
+    const result = await sendEmail({ to: ADMIN_ALERT_ADDRESS, subject: email.subject, html: wrap(p(esc(email.text)), { whyLine: 'none' }), noRetry: true,
       idempotencyKey: `payout-email-mark/${claimed.mark_id}/1` });
     if (!result.success) return 'failed'; // the mark stays claimed and is resent once after an hour (F63, the hourly job)
     const { error: stampErr } = await service.rpc('svc_stamp_email_mark', { p_mark_id: claimed.mark_id });
@@ -232,7 +232,7 @@ export async function sendStuckRefundRequestAlerts(
         if (!name) throw new Error('stuck_request_shop_missing');
         const email = stuckRequestAlert(name, r.amount, currency.get(r.payment_id));
         const result = await sendEmail({
-          to: ADMIN_ALERT_ADDRESS, subject: email.subject, html: wrap(p(esc(email.text))), noRetry: true,
+          to: ADMIN_ALERT_ADDRESS, subject: email.subject, html: wrap(p(esc(email.text)), { whyLine: 'none' }), noRetry: true,
           idempotencyKey: `refund-request-stuck/${r.id}/${r.claim_token ?? 'none'}`,
         });
         if (!result.success) throw new Error('stuck_request_email_not_sent');

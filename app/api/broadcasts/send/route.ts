@@ -17,6 +17,7 @@ import { resolveTemplateCategory } from '@/lib/bot/automation/sealed-rule-action
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { customerEmailSendBlocked } from '@/lib/customer-block';
 import { estimateSmsCampaign, sendSmsCampaign } from '@/lib/sms/campaign';
+import { isWhiteLabel } from '@/lib/whitelabel';
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
@@ -144,7 +145,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (emailMode) {
-      const result = await dispatchNativeFormEmails({ db: service, businessId: business_id, businessName: business.name,
+      const result = await dispatchNativeFormEmails({ db: service, businessId: business_id, businessName: business.name, whitelabel: isWhiteLabel(business.subscription_tier),
         responseIds, requestId: body.request_id, message });
       return NextResponse.json({ ...result, channel: 'email', success: result.accepted === result.total });
     }

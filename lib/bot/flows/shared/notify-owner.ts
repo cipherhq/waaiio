@@ -5,11 +5,13 @@ import { isMerchantNotificationsEnabled } from '@/lib/merchant-notifications/typ
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
 import { sendEmail } from '@/lib/email/client';
+import { esc, escText } from '@/lib/email/escape';
 import { newOrderEmail, newBookingOwnerEmail } from '@/lib/email/templates';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { shouldNotify, type NotificationType } from './notifications';
 import type { PreBookingAnswerLine } from '@/lib/bookings/pre-booking-answers';
+import { wrap } from '@/lib/email/layout';
 
 interface OwnerInfo {
   ownerEmail: string | null;
@@ -187,35 +189,35 @@ export async function notifyOwnerNewQuoteRequest(opts: NotifyQuoteOpts): Promise
     let customHtml = '';
     if (customOrderData) {
       customHtml += '<h3>Custom Order Details</h3>';
-      if (customOrderData.style_photo_url) {
-        customHtml += `<p><strong>Style Photo:</strong> <a href="${customOrderData.style_photo_url}">View Photo</a></p>`;
+      if (customOrderData.style_photo_url && /^https:\/\//i.test(String(customOrderData.style_photo_url))) {
+        customHtml += `<p><strong>Style Photo:</strong> <a href="${esc(String(customOrderData.style_photo_url))}">View Photo</a></p>`;
       }
       if (customOrderData.measurements && Object.keys(customOrderData.measurements).length > 0) {
         customHtml += '<p><strong>Measurements:</strong></p><ul>';
         for (const [field, value] of Object.entries(customOrderData.measurements)) {
-          customHtml += `<li>${field}: ${value}</li>`;
+          customHtml += `<li>${escText(field)}: ${escText(value)}</li>`;
         }
         customHtml += '</ul>';
       }
       if (customOrderData.design_notes) {
-        customHtml += `<p><strong>Design Notes:</strong> ${customOrderData.design_notes}</p>`;
+        customHtml += `<p><strong>Design Notes:</strong> ${escText(customOrderData.design_notes)}</p>`;
       }
       if (customOrderData.deadline) {
-        customHtml += `<p><strong>Deadline:</strong> ${customOrderData.deadline}</p>`;
+        customHtml += `<p><strong>Deadline:</strong> ${escText(customOrderData.deadline)}</p>`;
       }
     }
     sendEmail({
       to: ownerEmail,
       subject: `New ${customOrderData ? 'Custom Order' : 'Price'} Request from ${customerName} - ${businessName}`,
-      html: `
+      html: wrap(`
         <h2>New ${customOrderData ? 'Custom Order' : 'Price'} Request</h2>
-        <p><strong>Customer:</strong> ${customerName}</p>
-        <p><strong>Items:</strong> ${itemLines}</p>
+        <p><strong>Customer:</strong> ${escText(customerName)}</p>
+        <p><strong>Items:</strong> ${escText(itemLines)}</p>
         <p><strong>Estimated Subtotal:</strong> ${formattedTotal}</p>
-        ${deliveryZoneName ? `<p><strong>Delivery Zone:</strong> ${deliveryZoneName}</p>` : ''}
+        ${deliveryZoneName ? `<p><strong>Delivery Zone:</strong> ${escText(deliveryZoneName)}</p>` : ''}
         ${customHtml}
         <p><a href="${dashboardUrl}">Respond to this quote in your dashboard</a></p>
-      `,
+      `),
     }).catch(err => logger.error('[NOTIFY-OWNER] Quote email error:', err));
   }
 
@@ -315,15 +317,15 @@ export async function notifyOwnerNewTicketSale(opts: NotifyTicketSaleOpts): Prom
     sendEmail({
       to: ownerEmail,
       subject: `New Ticket Sale - ${eventName} - ${businessName}`,
-      html: `
+      html: wrap(`
         <h2>New Ticket Sale!</h2>
-        <p><strong>Event:</strong> ${eventName}</p>
-        <p><strong>Customer:</strong> ${customerName}</p>
-        <p><strong>Tickets:</strong> ${ticketLabel}</p>
+        <p><strong>Event:</strong> ${escText(eventName)}</p>
+        <p><strong>Customer:</strong> ${escText(customerName)}</p>
+        <p><strong>Tickets:</strong> ${escText(ticketLabel)}</p>
         <p><strong>Total:</strong> ${formattedTotal}</p>
-        <p><strong>Reference:</strong> ${referenceCode}</p>
+        <p><strong>Reference:</strong> ${escText(referenceCode)}</p>
         <p><a href="${dashboardUrl}">View ticket sales in your dashboard</a></p>
-      `,
+      `),
     }).catch(err => logger.error('[NOTIFY-OWNER] Ticket sale email error:', err));
   }
 
@@ -363,14 +365,14 @@ export async function notifyOwnerNewDonation(opts: NotifyDonationOpts): Promise<
     sendEmail({
       to: ownerEmail,
       subject: `New Donation from ${displayName} - ${businessName}`,
-      html: `
+      html: wrap(`
         <h2>New Donation!</h2>
-        <p><strong>Donor:</strong> ${displayName}</p>
+        <p><strong>Donor:</strong> ${escText(displayName)}</p>
         <p><strong>Amount:</strong> ${formattedAmount}</p>
-        ${campaignTitle ? `<p><strong>Campaign:</strong> ${campaignTitle}</p>` : ''}
-        <p><strong>Reference:</strong> ${referenceCode}</p>
+        ${campaignTitle ? `<p><strong>Campaign:</strong> ${escText(campaignTitle)}</p>` : ''}
+        <p><strong>Reference:</strong> ${escText(referenceCode)}</p>
         <p><a href="${dashboardUrl}">View donations in your dashboard</a></p>
-      `,
+      `),
     }).catch(err => logger.error('[NOTIFY-OWNER] Donation email error:', err));
   }
 
@@ -410,14 +412,14 @@ export async function notifyOwnerNewPayment(opts: NotifyPaymentOpts): Promise<vo
     sendEmail({
       to: ownerEmail,
       subject: `New Payment from ${customerName} - ${businessName}`,
-      html: `
+      html: wrap(`
         <h2>New Payment!</h2>
-        <p><strong>Customer:</strong> ${customerName}</p>
+        <p><strong>Customer:</strong> ${escText(customerName)}</p>
         <p><strong>Amount:</strong> ${formattedAmount}</p>
-        <p><strong>Category:</strong> ${categoryName}</p>
-        <p><strong>Reference:</strong> ${referenceCode}</p>
+        <p><strong>Category:</strong> ${escText(categoryName)}</p>
+        <p><strong>Reference:</strong> ${escText(referenceCode)}</p>
         <p><a href="${dashboardUrl}">View payments in your dashboard</a></p>
-      `,
+      `),
     }).catch(err => logger.error('[NOTIFY-OWNER] Payment email error:', err));
   }
 
@@ -456,14 +458,14 @@ export async function notifyOwnerNewInvoicePayment(opts: NotifyInvoicePaymentOpt
     sendEmail({
       to: ownerEmail,
       subject: `Invoice ${invoiceNumber} Paid - ${businessName}`,
-      html: `
+      html: wrap(`
         <h2>Invoice Paid!</h2>
-        <p><strong>Customer:</strong> ${customerName}</p>
+        <p><strong>Customer:</strong> ${escText(customerName)}</p>
         <p><strong>Amount:</strong> ${formattedAmount}</p>
-        <p><strong>Invoice:</strong> ${invoiceNumber}</p>
-        <p><strong>Reference:</strong> ${referenceCode}</p>
+        <p><strong>Invoice:</strong> ${escText(invoiceNumber)}</p>
+        <p><strong>Reference:</strong> ${escText(referenceCode)}</p>
         <p><a href="${dashboardUrl}">View invoices in your dashboard</a></p>
-      `,
+      `),
     }).catch(err => logger.error('[NOTIFY-OWNER] Invoice payment email error:', err));
   }
 
@@ -498,12 +500,12 @@ export async function notifyOwnerNewQueueCheckin(opts: NotifyQueueCheckinOpts): 
     sendEmail({
       to: ownerEmail,
       subject: `New Queue Check-in #${queueNumber} - ${businessName}`,
-      html: `
+      html: wrap(`
         <h2>New Queue Check-in!</h2>
-        <p><strong>Customer:</strong> ${customerName}</p>
+        <p><strong>Customer:</strong> ${escText(customerName)}</p>
         <p><strong>Queue Number:</strong> #${queueNumber}</p>
         <p><a href="${dashboardUrl}">Manage queue in your dashboard</a></p>
-      `,
+      `),
     }).catch(err => logger.error('[NOTIFY-OWNER] Queue checkin email error:', err));
   }
 
@@ -539,7 +541,7 @@ export async function notifyOwnerGeneric(opts: {
 
     // Email
     if (info.notifyEmail && info.ownerEmail) {
-      sendEmail({ to: info.ownerEmail, subject: opts.subject, html: opts.emailHtml }).catch(err =>
+      sendEmail({ to: info.ownerEmail, subject: opts.subject, html: wrap(opts.emailHtml) }).catch(err =>
         logger.error('[NOTIFY-OWNER] Generic email error:', err),
       );
     }
