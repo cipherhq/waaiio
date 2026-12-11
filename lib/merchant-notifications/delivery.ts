@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver, type ResolvedChannel } from '@/lib/channels/channel-resolver';
 import { sendEmail } from '@/lib/email/client';
 import { raiseMerchantAlertNotice } from './alert-notices';
+import { loadOrderAlertParams, ORDER_ALERT_TEMPLATE, ORDER_ALERT_TEMPLATE_LANGUAGE } from './order-alert';
 import { isMerchantNotificationsEnabled, MERCHANT_NOTIFICATION_TEMPLATE, MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE, type MerchantNotificationDelivery } from './types';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -16,6 +17,10 @@ export function merchantNotificationEmail(business: string, payload: MerchantNot
 export function templateParam(value: string): string {
   const clean = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim().slice(0, 300);
   return clean || '-';
+}
+/** v1 body has "Details: {{4}}." — a detail that already ends in a full stop would show "..". */
+export function v1TemplateParams(businessName: string, payload: MerchantNotificationDelivery['payload']): string[] {
+  return [businessName, payload.title, payload.reference, String(payload.detail ?? '').replace(/\s*\.+\s*$/, '')].map(templateParam);
 }
 /** The sender's financial refusal (thrown before any provider call) as a stored reason. */
 export function billingRefusalReason(error: unknown): string | null {
@@ -57,8 +62,10 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
   };
   let resolved: ResolvedChannel|null = null;
   let businessName: string;
+  // Set only when the rich order template is approved and the order was read (before the fence).
+  let orderParams: string[] | null = null;
   try {
-    const business = await db.from('businesses').select('name').eq('id',d.business_id).single();
+    const business = await db.from('businesses').select('name,country_code').eq('id',d.business_id).single();
     if (business.error || !business.data) return finish('pending','business_unavailable');
     businessName = business.data.name;
     if (d.channel === 'email') {
@@ -68,18 +75,25 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
       resolved = await new ChannelResolver(db).resolveByChannelIdForBusiness(d.whatsapp_channel_id,d.business_id);
       if (!resolved?.cloud || !resolved.sender.sendTemplate) return finish('pending','channel_unavailable');
       let approved = false;
+      let orderApproved = false;
       let after: string | undefined;
       const seen = new Set<string>();
       do {
         const templates = await resolved.cloud.getTemplates(after ? {after} : undefined);
-        approved = templates.data.some(t => t.name===MERCHANT_NOTIFICATION_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE);
-        if (approved || !templates.paging?.next) break;
+        approved ||= templates.data.some(t => t.name===MERCHANT_NOTIFICATION_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE);
+        orderApproved ||= templates.data.some(t => t.name===ORDER_ALERT_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===ORDER_ALERT_TEMPLATE_LANGUAGE);
+        if ((approved && orderApproved) || !templates.paging?.next) break;
         const next = templates.paging.cursors?.after;
         if (!next || seen.has(next)) throw new Error('Invalid template pagination');
         seen.add(next);
         after = next;
       } while (after);
-      if (!approved) return finish('pending','template_unavailable');
+      // New orders (trigger 'sale' rows and inline new_order) get the rich template when it is
+      // approved and the order reads cleanly; otherwise the v1 alert goes out as before.
+      if (orderApproved && d.event === 'sale' && d.source_table === 'orders') {
+        orderParams = await loadOrderAlertParams(db, d.business_id, d.source_id, businessName, business.data.country_code ?? null);
+      }
+      if (!approved && !orderParams) return finish('pending','template_unavailable');
     }
   } catch {
     return finish('pending','preflight_unavailable');
@@ -105,7 +119,11 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
     } else {
       // The pin is the price the fence checked: if the config, rate, currency or business
       // country changes before authorization, billing refuses the send uncharged (S12).
-      const result = await resolved!.sender.sendTemplate!({to:d.address,templateName:MERCHANT_NOTIFICATION_TEMPLATE,languageCode:MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE,templateParams:[businessName!,d.payload.title,d.payload.reference,d.payload.detail].map(templateParam),messageCategory:'utility',noRetry:true,reportSafePreEmissionFailure:true,...pin});
+      // After the fence there is one send: a refusal of the order template is recorded, never resent as v1.
+      const template = orderParams
+        ? {templateName:ORDER_ALERT_TEMPLATE,languageCode:ORDER_ALERT_TEMPLATE_LANGUAGE,templateParams:orderParams.map(templateParam)}
+        : {templateName:MERCHANT_NOTIFICATION_TEMPLATE,languageCode:MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE,templateParams:v1TemplateParams(businessName!,d.payload)};
+      const result = await resolved!.sender.sendTemplate!({to:d.address,...template,messageCategory:'utility',noRetry:true,reportSafePreEmissionFailure:true,...pin});
       if (result.success === true && result.messageId) providerId=result.messageId;
     }
   } catch (error) {

@@ -1,3 +1,11 @@
+## 2026-12-10 — New-order WhatsApp alerts show the order; no more ".." in alerts
+
+- **What changed (Owner-approved wording and data, 2026-12-10):** when the new Meta template `waaiio_order_alert_v1` is approved on the shared sending number, a new-order alert shows the customer's first name, each item with its quantity, the total, the payment state and delivery area or pickup, with a "View orders" button. Until then, or if the order cannot be read, the old alert goes out. The old alert's detail no longer ends in a second full stop.
+- **Files:** `lib/merchant-notifications/order-alert.ts` (new: definition, values, Meta rule check), `lib/merchant-notifications/delivery.ts` (template choice before the fence, v1 full-stop fix), `lib/merchant-notifications/types.ts` (`MERCHANT_ALERT_TEMPLATE_NAMES`), `app/api/settings/whatsapp-alerts/route.ts` (monthly charged count includes both templates), `docs/contracts/811-merchant-notifications.md` (Owner amendment).
+- **Unchanged:** price per alert, who receives alerts, consent, STOP, the dispatch fence, billing, payment/booking/appointment alerts (still v1), email alerts. No migration. The template is not created anywhere by this change.
+- **Tests:** `lib/__tests__/merchant-order-alert.test.ts` (new), `app/api/settings/__tests__/alert-number-validation.test.ts`.
+- **Could break:** the template list is now read to the last page when only one of the two templates is on an early page (one extra Meta call at most per page). If Meta rejects the order template's wording, alerts simply stay on v1.
+
 ## 2026-12-01 — Welcome-back order message is spaced out, with emojis
 
 - **What changed (Owner-approved text, 2026-12-01):** the message a returning customer gets about their last order is now spaced over several lines, with the shop name in bold and one "•" line per item (up to two, "×qty" when more than one, then "• + N more"), instead of one block of text. With no date it says "🛍️ Last time:". When no item names can be read, the order-reference wording is kept, spaced the same way.
