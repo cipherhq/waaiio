@@ -1,0 +1,58 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.products.package_size",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "integer"
+   },
+   "after_sha256": "a09b5329cddcbfcdc9114baaafe3af969fe9dd2a5c6c95037a26837a0d29795a",
+   "identity": "column:public.products.weight_grams",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (package_size IS NULL OR (package_size = ANY (ARRAY['small'::text, 'medium'::text, 'large'::text])))",
+    "validated": true
+   },
+   "after_sha256": "7b4cf1238cfa6baac9c7a2c00749219ea0700c2dbf8636de7a3bcc5133abd69c",
+   "identity": "constraint:public.products.products_package_size_valid",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (weight_grams IS NULL OR weight_grams >= 100 AND weight_grams <= 1000000)",
+    "validated": true
+   },
+   "after_sha256": "d9b8b7563393b3620e2e7ac91c95639614687231ed143f0c2a463dc5eedab36d",
+   "identity": "constraint:public.products.products_weight_grams_range",
+   "operation": "add"
+  }
+ ],
+ "migration": "614_product_package_size_weight.sql",
+ "migration_sha256": "89935b1b3bf8ebf18343c9089c1c5ef2cc3363e15f94613ebe822b0526452931",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

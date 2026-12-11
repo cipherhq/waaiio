@@ -50,9 +50,10 @@ export const RIDER_WEB = {
   },
   leaveAsk: (shop: string) => `Stop being a rider for ${shop}? You won't get their jobs any more.`, // S-W51
   // S-W72 with pickup → drop-off areas (Owner 2026-12-10, web mirrors WhatsApp). A missing area is left out.
-  offerLine: (shop: string, pickupArea: string | null, dropoffArea: string | null, items: number, ref: string) =>
+  // M614 (W9, Owner-approved 2026-12-11): size and weight after the item count, each left out when unknown.
+  offerLine: (shop: string, pickupArea: string | null, dropoffArea: string | null, items: number, ref: string, pkg: string | null = null) =>
     [shop, pickupArea && dropoffArea ? `${pickupArea} → ${dropoffArea}` : dropoffArea ? `→ ${dropoffArea}` : pickupArea,
-      `${items} items`, ref].filter(Boolean).join(' · '),
+      `${items} items`, pkg, ref].filter(Boolean).join(' · '),
   openMap: 'Open map', // map link text (Owner 2026-12-10)
   note: (note: string) => `📝 Note: ${note}`, // same as the WhatsApp job line (Owner 2026-12-10)
   pickupCode: (code: string) => `Your pickup code: ${code}. Show it to the shop.`, // S-W75
