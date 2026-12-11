@@ -216,7 +216,7 @@
     "measured_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
     "migration": "599_rider_dispatch_core",
     "predicted_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
-    "reason": "M599 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M547): only postgres holds rights on it, with no grants for anon, authenticated or service_role. Production matches the prediction. Staging-only gap recorded for a separate fix: a direct server-role insert into delivery_outbox needs USAGE. Measured read-only 2026-12-11 after M598-M614."
+    "reason": "M599 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M547): only postgres holds rights on it, with no grants for anon, authenticated or service_role. It backs the IDENTITY column delivery_outbox.id, whose inserts need no sequence rights, so behaviour is unchanged. Production matches the prediction. Measured read-only 2026-12-11 after M598-M614."
    },
    {
     "identity": "table:public.delivery_settings",

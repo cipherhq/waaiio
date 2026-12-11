@@ -4,4 +4,3 @@
 - **Why:** Release V3 prepare run 48816767287 stopped on production's catalog. The PG17 replay does not model Supabase default privileges or environment formatting differences. Every difference was measured read-only (Owner-approved) and none changes behaviour in production.
 - **Affects:** only the Release V3 gate's expected catalog. Nothing is deployed and no database changes.
 - **Could break:** prepare fails closed if a correction's prediction or migration no longer matches. A later lock re-bootstrap drops these entries.
-- **Follow-up (separate):** on staging, `delivery_outbox_id_seq` has no USAGE for service_role, so a direct server-role insert into `delivery_outbox` (`lib/rider-dispatch/customer-updates.ts`) would be refused there. Production has the grant.
