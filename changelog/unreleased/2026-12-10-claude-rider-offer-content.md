@@ -17,4 +17,9 @@
     - `rider-web-session.pg.test.ts`
     - `rider-web-ui.test.tsx`
 - **Affects:** what riders see on WhatsApp and the rider web page. No other message changes (a test proves this).
-- **Could break:** an address written without commas gives a shorter area, or none (then only the zone shows). The photo adds 1 message per accepted job, counted toward the fair-use limit.
+- **Privacy rule for areas (Codex P1):** a leading house number is removed, and any address part that still has a digit, a house word (flat, block, house, plot, apt, room, floor, no…) or a lone house letter is dropped whole.
+- **Length (Codex P1):** WhatsApp cuts a button body at 1,024 characters. The job message is kept within 880 English characters, so the ready time, shop phone and pickup code are never cut. To fit, it gives up, in order: the end of the note, the pickup map link, the drop-off map link, then the end of the items and addresses. Picked up drops its map link if it would be too long.
+- **Could break:**
+  - Areas are conservative: "Lekki Phase 1" or "3rd Avenue" are left out because they contain a digit, and an address with no clean part shows only the zone.
+  - A very long job loses its pickup map link or the end of the note.
+  - The photo adds 1 message per accepted job, counted toward the fair-use limit.

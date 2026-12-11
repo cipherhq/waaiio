@@ -352,7 +352,7 @@ describe('the delivery journey', () => {
     await drain();
     const offer = sentTo(r.digits).find(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *New delivery job'))!;
     const offerBody = String(offer.msg.body);
-    expect(offerBody).toContain('📍 Pick up: Yaba, Lagos\n🏠 Drop off: Admiralty Way, Lekki Phase 1 (Island)\n🛍️ Items: 5\n');
+    expect(offerBody).toContain('📍 Pick up: Yaba, Lagos\n🏠 Drop off: Admiralty Way, Lagos (Island)\n🛍️ Items: 5\n');
     // Before Accept: no house number, no customer name or phone, no note.
     for (const hidden of ['12 Herbert', '5 Admiralty', 'Gate code', o.customer, 'Ada']) expect(offerBody).not.toContain(hidden);
 

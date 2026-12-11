@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { areaFromAddress, dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import * as COPY from '@/lib/rider-dispatch/whatsapp-copy';
-import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { RIDER_WA, fitJob, fitPickedUp, JOB_BUDGET } from '@/lib/rider-dispatch/whatsapp-copy';
 import { loadCustomerFirstName, loadMainItemPhoto, orderNote } from '@/lib/rider-dispatch/job-view';
 import { renderCopy } from './helpers/render-copy';
 import MAIN_COPY from './fixtures/rider-whatsapp-copy-main-81cc2bac9.json';
@@ -13,7 +13,7 @@ import * as WEB from '@/lib/rider-dispatch/web-copy';
 
 describe('areas (no house number)', () => {
   it('drops the house part and keeps street + area', () => {
-    expect(areaFromAddress('12 Admiralty Way, Lekki Phase 1, Lagos')).toBe('Admiralty Way, Lekki Phase 1');
+    expect(areaFromAddress('12 Admiralty Way, Lekki Phase 1, Lagos')).toBe('Admiralty Way, Lagos');
     expect(areaFromAddress('No. 5B Allen Avenue, Ikeja')).toBe('Allen Avenue, Ikeja');
     expect(areaFromAddress('Plot 3, Block 7, Admiralty Way, Lekki')).toBe('Admiralty Way, Lekki');
     expect(areaFromAddress('Flat 2 Block 4 Jakande Estate, Lekki')).toBe('Jakande Estate, Lekki');
@@ -23,8 +23,31 @@ describe('areas (no house number)', () => {
   it('nothing usable gives null', () => {
     for (const a of [null, '', '  ', '12', '12, 14', '#3']) expect(areaFromAddress(a)).toBeNull();
   });
+  it('never keeps a house detail: compound, punctuated, lettered or trailing house numbers drop the whole part (Codex P1)', () => {
+    const cases: Array<[string, string | null]> = [
+      ['Flat B, 7 Admiralty Way, Lekki', 'Admiralty Way, Lekki'],
+      ['5-B Admiralty Way, Lekki', 'Lekki'],
+      ['No.5 Allen Avenue, Ikeja', 'Allen Avenue, Ikeja'],
+      ['House No 5, Allen Avenue, Ikeja', 'Allen Avenue, Ikeja'],
+      ['Admiralty Way No. 5, Lekki', 'Lekki'],
+      ['Admiralty Way 5, Lekki', 'Lekki'],
+      ['Block C Flat 4, Jakande Estate, Lekki', 'Jakande Estate, Lekki'],
+      ['Apt. 12B; Admiralty Way; Lekki', 'Admiralty Way, Lekki'],
+      ['Plot B5 Admiralty Way, Lekki', 'Lekki'],
+      ['Room 3 Duplex, Lekki', 'Lekki'],
+      ['5th floor, Eko Tower, Victoria Island', 'Eko Tower, Victoria Island'],
+      ['Twelve Admiralty Way', 'Twelve Admiralty Way'],
+      ['Flat B', null],
+      ['A', null],
+    ];
+    for (const [address, area] of cases) {
+      const got = areaFromAddress(address);
+      expect(got, address).toBe(area);
+      if (got) { expect(got).not.toMatch(/\p{N}/u); expect(got).not.toMatch(/\b(flat|block|house|plot|apt|room|no)\b/i); }
+    }
+  });
   it('drop-off adds the zone in brackets; either alone when the other is missing', () => {
-    expect(dropoffArea('5 Admiralty Way, Lekki Phase 1, Lagos', 'Island')).toBe('Admiralty Way, Lekki Phase 1 (Island)');
+    expect(dropoffArea('5 Admiralty Way, Lekki Phase 1, Lagos', 'Island')).toBe('Admiralty Way, Lagos (Island)');
     expect(dropoffArea('5 Admiralty Way', null)).toBe('Admiralty Way');
     expect(dropoffArea('12', 'Island')).toBe('Island');
     expect(dropoffArea(null, null)).toBeNull();
@@ -138,5 +161,53 @@ describe('messages leave out a line whose data is missing', () => {
     const body = RIDER_WA.job({ given: false, shop: 'S', ref: 'OR-1', pickup: 'S', pickupMap: null, dropoff: '—', dropoffMap: null,
       customer: 'Customer', phone: '—', items: '1 × A', note: null, ready: '⏰ Ready now', shopPhone: null, code: null });
     expect(body).toBe('✅ Job accepted — *S* · OR-1\n\n📍 Pick up: S\n\n🏠 Drop off: —\n\n👤 Customer · —\n🛍️ 1 × A\n⏰ Ready now');
+  });
+});
+
+describe('job message length (Codex P1: WhatsApp cuts a button body at 1,024)', () => {
+  const base = { given: false, shop: 'Mama Put', ref: 'OR-12345678', customer: 'Ada', phone: '+2348012345678', ready: '⏰ Ready at 2:15 pm',
+    shopPhone: '+2348011111111', code: '4821' };
+  const pickup = 'Shop 14, Tejuosho Market Complex, Ojuelegba Road, Yaba, Lagos Mainland, Lagos State, Nigeria (blue gate)';
+  const dropoff = 'Flat 3, Block 12, Lekki Gardens Estate Phase 2, off Ajah-Lekki Expressway, Ajah, Lagos State, Nigeria';
+  const full = { ...base, pickup, pickupMap: mapLink(pickup), dropoff, dropoffMap: mapLink(dropoff),
+    items: '2 × Jollof rice with chicken\n3 × Chapman\n1 × Small chops platter', note: 'n'.repeat(256) };
+  it('a short job is unchanged', () => {
+    const short = { ...base, pickup: '1 A St', pickupMap: 'M1', dropoff: '2 B St', dropoffMap: 'M2', items: '1 × A', note: 'Gate' };
+    expect(fitJob(short)).toEqual(short);
+  });
+  it('a long one fits the budget and still ends with the ready time, shop phone and pickup code', () => {
+    expect(RIDER_WA.job(full).length).toBeGreaterThan(1024);
+    const fitted = fitJob(full);
+    const body = RIDER_WA.job(fitted);
+    expect(body.length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(body).toContain('🔑 Your pickup code: *4821*');
+    expect(body).toContain('📞 Shop: +2348011111111');
+    expect(body).toContain('⏰ Ready at 2:15 pm');
+    expect(body).toContain(pickup);
+    expect(body).toContain(dropoff);
+  });
+  it('keeps both map links and cuts the note when that is enough; keeps as much note as fits after dropping a link', () => {
+    const roomy = fitJob({ ...full, pickup: '1 A St', pickupMap: mapLink('1 A St'), dropoff: '2 B St', dropoffMap: mapLink('2 B St'), note: 'x'.repeat(900) });
+    expect(roomy.pickupMap).not.toBeNull();
+    expect(roomy.dropoffMap).not.toBeNull();
+    expect(roomy.note!.length).toBeGreaterThan(400);
+    expect(roomy.note!.endsWith('…')).toBe(true);
+    const fitted = fitJob(full); // Codex's case: 104/101-character addresses and a 256-character note
+    expect(fitted.dropoffMap).not.toBeNull();
+    expect(fitted.note === null || fitted.note.length >= 40).toBe(true);
+    expect(RIDER_WA.job(fitted).length).toBeLessThanOrEqual(JOB_BUDGET);
+  });
+  it('even absurd input fits', () => {
+    const huge = { ...full, pickup: 'p'.repeat(2000), dropoff: 'd'.repeat(2000), pickupMap: mapLink('🍕'.repeat(300)), dropoffMap: mapLink('🍕'.repeat(300)),
+      items: 'i'.repeat(3000), shop: 's'.repeat(300) };
+    const body = RIDER_WA.job(fitJob(huge));
+    expect(body.length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(body).toContain('*4821*');
+  });
+  it('picked up keeps the link when it fits and drops it when it does not', () => {
+    expect(fitPickedUp('2 B St', 'M2')).toEqual({ dropoff: '2 B St', map: 'M2' });
+    const long = fitPickedUp('🍕'.repeat(300), mapLink('🍕'.repeat(300)));
+    expect(long.map).toBeNull();
+    expect(RIDER_WA.pickedUpTo(long.dropoff, long.map).length).toBeLessThanOrEqual(JOB_BUDGET);
   });
 });

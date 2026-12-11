@@ -137,3 +137,51 @@ export function riderFirstName(name: string | null | undefined): string {
   const first = (name ?? '').trim().split(/\s+/)[0] ?? '';
   return first && !/\d/.test(first) ? first : 'Your rider';
 }
+
+/**
+ * WhatsApp cuts a button message body at 1,024 characters, which would drop the ready time, the shop phone and the
+ * pickup code at the end of the job message. The English text is kept within JOB_BUDGET (leaving room for the
+ * translated sentences). Order of giving up: the end of the note; then the pickup map link, then the drop-off map
+ * link (it comes again with Picked up), each time keeping as much of the note as then fits; then the note, the end
+ * of the item list and of each address.
+ */
+export const JOB_BUDGET = 880;
+type JobArgs = Parameters<typeof RIDER_WA.job>[0];
+const cut = (text: string, max: number) =>
+  (Array.from(text).length <= max ? text : `${Array.from(text).slice(0, Math.max(0, max - 1)).join('').trimEnd()}…`);
+const MIN_NOTE = 40;
+
+/** The note cut to the room left (null when under MIN_NOTE characters would remain). */
+function withNote(a: JobArgs, note: string | null, budget: number): JobArgs {
+  const bare = { ...a, note: null };
+  if (!note) return bare;
+  let room = budget - RIDER_WA.job({ ...bare, note: '' }).length;
+  while (room >= MIN_NOTE) {
+    const next = { ...a, note: cut(note, room) };
+    if (RIDER_WA.job(next).length <= budget) return next;
+    room -= 10; // a cut by characters can still be long in UTF-16 (emoji); step down until it fits
+  }
+  return bare;
+}
+
+export function fitJob(args: JobArgs, budget = JOB_BUDGET): JobArgs {
+  const fits = (a: JobArgs) => RIDER_WA.job(a).length <= budget;
+  if (fits(args)) return args;
+  for (const step of [args, { ...args, pickupMap: null }, { ...args, pickupMap: null, dropoffMap: null }]) {
+    const a = withNote(step, args.note, budget);
+    if (fits(a)) return a;
+  }
+  let a: JobArgs = { ...args, pickupMap: null, dropoffMap: null, note: null };
+  const over = () => RIDER_WA.job(a).length - budget;
+  if (over() > 0) a = { ...a, items: cut(a.items, Math.max(60, a.items.length - over())) };
+  if (over() > 0) a = { ...a, pickup: cut(a.pickup, 150), dropoff: cut(a.dropoff, 150) };
+  if (over() > 0) a = { ...a, items: cut(a.items, 60), shop: cut(a.shop, 60) };
+  return a;
+}
+
+/** Picked up with the drop-off: the map link is left out when it would make the message too long. */
+export function fitPickedUp(dropoff: string, map: string | null, budget = JOB_BUDGET): { dropoff: string; map: string | null } {
+  if (RIDER_WA.pickedUpTo(dropoff, map).length <= budget) return { dropoff, map };
+  const d = cut(dropoff, 300);
+  return RIDER_WA.pickedUpTo(d, map).length <= budget ? { dropoff: d, map } : { dropoff: d, map: null };
+}
