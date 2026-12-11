@@ -120,6 +120,20 @@ describe('POST /api/events/invite: email fallback (F15, F16, F22)', () => {
   });
 });
 
+// Visible-text checks on the guest invite (E3 review): the HTML and the plain-text part the email
+// client builds from it. Link addresses are dropped first: they point at waaiio.com by design.
+async function visible(html: string) {
+  const { htmlToText } = await vi.importActual<typeof import('@/lib/email/client')>('@/lib/email/client');
+  const noUrls = (s: string) => s.replace(/https?:\/\/[^\s"'<>)]+/g, '');
+  return { html: noUrls(html), text: noUrls(htmlToText(html)) };
+}
+function expectNoCommentText(v: { html: string; text: string }) {
+  for (const part of [v.html, v.text]) {
+    expect(part).not.toContain('Same rule');
+    expect(part).not.toContain('//');
+  }
+}
+
 // E3 (#1350): the guest invite email moved onto the shared layout. A business-tier shop's guests
 // saw no Waaiio branding on main (the body hides "Powered by Waaiio"), so the layout hides it too.
 describe('POST /api/events/invite: guest invite email branding (E3)', () => {
@@ -130,11 +144,11 @@ describe('POST /api/events/invite: guest invite email branding (E3)', () => {
     const html = m.htmls[m.emails.indexOf('clear@example.com')];
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
     expect(html).toContain('RSVP Now');
-    // Links point at waaiio.com; no Waaiio header, footer or "Powered by" line.
-    expect(html).not.toContain('via <span');
-    expect(html).not.toContain('&copy;');
-    expect(html).not.toContain('Powered by Waaiio');
-    expect(html).not.toMatch(/>\s*Waaiio\s*</);
+    // No Waaiio header, footer or "Powered by" line: no "Waaiio" in any visible text.
+    const v = await visible(html);
+    expectNoCommentText(v);
+    expect(v.text).not.toMatch(/waaiio/i);
+    expect(v.html.replace(/<[^>]+>/g, ' ')).not.toMatch(/waaiio/i);
   });
   it('other tiers keep the "via Waaiio" header and Powered by line, as before', async () => {
     setupInvite('growth');
@@ -142,6 +156,9 @@ describe('POST /api/events/invite: guest invite email branding (E3)', () => {
     const html = m.htmls[m.emails.indexOf('clear@example.com')];
     expect(html).toContain('via <span');
     expect(html).toContain('Powered by Waaiio');
+    const v = await visible(html);
+    expectNoCommentText(v);
+    expect(v.text).toContain('Powered by Waaiio');
   });
 });
 

@@ -338,7 +338,8 @@ export async function POST(request: NextRequest) {
             await sendEmail({
               to: guestEmail,
               subject: `${hostName || business?.name || 'You\'re'} invited: ${inviteTarget.name}`,
-              // E3: the shop's layout; same words.
+              // E3: the shop's layout; same words. Same white-label rule as the body's "Powered by" line
+              // (main): a business-tier shop's guests see no Waaiio branding.
               html: wrap(`
                 <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
                   <h2 style="color: #6C2BD9;">You're Invited! 🎉</h2>
@@ -358,7 +359,6 @@ export async function POST(request: NextRequest) {
                   </div>
                   <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')}${business?.subscription_tier !== 'business' ? ' · Powered by Waaiio' : ''}</p>
                 </div>
-              // Same rule as the body's "Powered by" line above (main): a business-tier shop's guests see no Waaiio branding.
               `, { businessName: business?.name || undefined, whitelabel: business?.subscription_tier === 'business', shopEmail: true }),
             });
             results.push({ phone, status: 'email_sent', note: 'Guest not on WhatsApp — invite sent via email with opt-in link' });

@@ -277,7 +277,8 @@ export async function POST(request: NextRequest) {
         await sendEmail({
           to: guestEmail.trim(),
           subject: `${hostName || 'You\'re'} invited: ${target.name}`,
-          // E3: the shop's layout; same words.
+          // E3: the shop's layout; same words. Same white-label rule as the body's "Powered by" line
+          // (main): a business-tier shop's guests see no Waaiio branding.
           html: wrap(`
             <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
               <h2 style="color: #6C2BD9;">You're Invited! 🎉</h2>
@@ -292,7 +293,6 @@ export async function POST(request: NextRequest) {
               </div>
               ${biz?.subscription_tier !== 'business' ? '<p style="color: #999; font-size: 12px;">Powered by Waaiio</p>' : ''}
             </div>
-          // Same rule as the body's "Powered by" line above (main): a business-tier shop's guests see no Waaiio branding.
           `, { businessName: biz?.name || undefined, whitelabel: biz?.subscription_tier === 'business', shopEmail: true }),
         });
         emailSent = true;
