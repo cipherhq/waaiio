@@ -17,9 +17,20 @@
     - `rider-web-session.pg.test.ts`
     - `rider-web-ui.test.tsx`
 - **Affects:** what riders see on WhatsApp and the rider web page. No other message changes (a test proves this).
-- **Privacy rule for areas (Codex P1):** a leading house number is removed, and any address part that still has a digit, a house word (flat, block, house, plot, apt, room, floor, no…) or a lone house letter is dropped whole.
+- **Privacy rule for areas (Codex P1, then reviewers A and B):** the first comma part of the address (house, name, street) is never shown, and only the last two of the other parts (area, city) are considered. A part is also dropped when, after a leading house number is removed, it still contains:
+  - a digit;
+  - a house word (flat, block, house, plot, apt, room, floor, no…);
+  - a lone house letter;
+  - a title (Mr, Mrs, Chief, Dr…);
+  - a contact word (call, gate, code, residence, compound…);
+  - a spelled-out number;
+  - "@" or "/".
+  When nothing safe is left, the zone shows alone. Right-to-left and zero-width characters are removed from areas, notes and first names.
+- **Translation hang (reviewer A):** `lib/bot/translate.ts` swaps protected values for placeholders in one pass and restores them in one pass. A protected "V", "_" or "1" used to loop forever on the `__V1__` placeholder. This affects every translated bot message, but only when a protected value collides with the placeholder text.
+- **Length after translation (reviewers):** if a translated button message is over 1,024 characters, the English text is sent instead (it fits within 880). The first name is capped at 40 characters and the shop phone at 20.
+- **Map links:** `* _ ~ ( ) ! '` are percent-encoded too.
 - **Length (Codex P1):** WhatsApp cuts a button body at 1,024 characters. The job message is kept within 880 English characters, so the ready time, shop phone and pickup code are never cut. To fit, it gives up, in order: the end of the note, the pickup map link, the drop-off map link, then the end of the items and addresses. Picked up drops its map link if it would be too long.
 - **Could break:**
-  - Areas are conservative: "Lekki Phase 1" or "3rd Avenue" are left out because they contain a digit, and an address with no clean part shows only the zone.
+  - Areas are conservative. A single-part address, or one whose later parts all have numbers or personal words, shows only the zone. So "5 Admiralty Way, Lekki Phase 1, Lagos" shows "Lagos (Island)".
   - A very long job loses its pickup map link or the end of the note.
   - The photo adds 1 message per accepted job, counted toward the fair-use limit.

@@ -12,22 +12,52 @@ import MAIN_WEB from './fixtures/rider-web-copy-main-81cc2bac9.json';
 import * as WEB from '@/lib/rider-dispatch/web-copy';
 
 describe('areas (no house number)', () => {
-  it('drops the house part and keeps street + area', () => {
-    expect(areaFromAddress('12 Admiralty Way, Lekki Phase 1, Lagos')).toBe('Admiralty Way, Lagos');
-    expect(areaFromAddress('No. 5B Allen Avenue, Ikeja')).toBe('Allen Avenue, Ikeja');
+  it('never the first comma part; at most the last two of the rest (area, city)', () => {
+    expect(areaFromAddress('12 Admiralty Way, Lekki Phase 1, Lagos')).toBe('Lagos');
+    expect(areaFromAddress('12 Admiralty Way, Lekki, Lagos')).toBe('Lekki, Lagos');
+    expect(areaFromAddress('No. 5B Allen Avenue, Ikeja')).toBe('Ikeja');
     expect(areaFromAddress('Plot 3, Block 7, Admiralty Way, Lekki')).toBe('Admiralty Way, Lekki');
-    expect(areaFromAddress('Flat 2 Block 4 Jakande Estate, Lekki')).toBe('Jakande Estate, Lekki');
-    expect(areaFromAddress('14/16 Broad Street, Lagos Island')).toBe('Broad Street, Lagos Island');
-    expect(areaFromAddress('Opposite the filling station, Yaba')).toBe('Opposite the filling station, Yaba');
+    expect(areaFromAddress('Flat 2 Block 4 Jakande Estate, Lekki')).toBe('Lekki');
+    expect(areaFromAddress('14/16 Broad Street, Lagos Island')).toBe('Lagos Island');
+    expect(areaFromAddress('Opposite the filling station, Yaba')).toBe('Yaba');
+    expect(areaFromAddress('Admiralty Way Lekki')).toBeNull(); // one part only: it is the first part
   });
   it('nothing usable gives null', () => {
     for (const a of [null, '', '  ', '12', '12, 14', '#3']) expect(areaFromAddress(a)).toBeNull();
+  });
+  it('free text that names or reaches the customer never shows (reviewers A and B, #1344)', () => {
+    const cases: Array<[string, string | null]> = [
+      ['Ada Okafor, Admiralty Way', 'Admiralty Way'],
+      ['Mrs Bisi Ade, Lekki', 'Lekki'],
+      ['Gate code ABCD, Lekki', 'Lekki'],
+      ['ada@example.com, Lekki', 'Lekki'],
+      ['Call Ada on arrival', null],
+      ['Chief Obi compound', null],
+      ['Bisi Adeyemi residence', null],
+      ['Twelve B, Allen Avenue', 'Allen Avenue'],
+      // the same words in a later part are dropped too
+      ['Admiralty Way, Mrs Bisi Ade, Lekki', 'Lekki'],
+      ['Admiralty Way, call Ada on arrival', null],
+      ['Admiralty Way, ada@example.com', null],
+      ['Admiralty Way, Chief Obi compound, Lekki', 'Lekki'],
+      ['Admiralty Way, Dr Obi, Lekki', 'Lekki'],
+      ['Admiralty Way, estate gate ABCD, Lekki', 'Lekki'],
+      ['Admiralty Way, Twelve Lane, Lekki', 'Lekki'],
+      ['Admiralty Way, c/o Ada, Lekki', 'Lekki'],
+      ['Admiralty Way, 08012345678, Lekki', 'Lekki'],
+    ];
+    for (const [address, area] of cases) expect(areaFromAddress(address), address).toBe(area);
+  });
+  it('right-to-left and zero-width characters are removed', () => {
+    expect(areaFromAddress('5 Road, Lek\u202Eki, La\u200Bgos')).toBe('Lek ki, La gos');
+    expect(pickupArea('Ya\u202Eba', 'Lagos')).toBe('Ya ba, Lagos');
+    expect(orderNote('Gate\u202E code\u200B')).toBe('Gate code');
   });
   it('never keeps a house detail: compound, punctuated, lettered or trailing house numbers drop the whole part (Codex P1)', () => {
     const cases: Array<[string, string | null]> = [
       ['Flat B, 7 Admiralty Way, Lekki', 'Admiralty Way, Lekki'],
       ['5-B Admiralty Way, Lekki', 'Lekki'],
-      ['No.5 Allen Avenue, Ikeja', 'Allen Avenue, Ikeja'],
+      ['No.5 Allen Avenue, Ikeja', 'Ikeja'],
       ['House No 5, Allen Avenue, Ikeja', 'Allen Avenue, Ikeja'],
       ['Admiralty Way No. 5, Lekki', 'Lekki'],
       ['Admiralty Way 5, Lekki', 'Lekki'],
@@ -36,7 +66,10 @@ describe('areas (no house number)', () => {
       ['Plot B5 Admiralty Way, Lekki', 'Lekki'],
       ['Room 3 Duplex, Lekki', 'Lekki'],
       ['5th floor, Eko Tower, Victoria Island', 'Eko Tower, Victoria Island'],
-      ['Twelve Admiralty Way', 'Twelve Admiralty Way'],
+      ['Admiralty Way, Flat 2, 5-B Lane', null],
+      ['Admiralty Way, Block 4 Flat B', null],
+      ['Admiralty Way, Room 3', null],
+      ['Twelve Admiralty Way', null],
       ['Flat B', null],
       ['A', null],
     ];
@@ -47,8 +80,9 @@ describe('areas (no house number)', () => {
     }
   });
   it('drop-off adds the zone in brackets; either alone when the other is missing', () => {
-    expect(dropoffArea('5 Admiralty Way, Lekki Phase 1, Lagos', 'Island')).toBe('Admiralty Way, Lagos (Island)');
-    expect(dropoffArea('5 Admiralty Way', null)).toBe('Admiralty Way');
+    expect(dropoffArea('5 Admiralty Way, Lekki Phase 1, Lagos', 'Island')).toBe('Lagos (Island)');
+    expect(dropoffArea('5 Admiralty Way, Lekki', null)).toBe('Lekki');
+    expect(dropoffArea('5 Admiralty Way', 'Island')).toBe('Island');
     expect(dropoffArea('12', 'Island')).toBe('Island');
     expect(dropoffArea(null, null)).toBeNull();
   });
@@ -73,6 +107,11 @@ describe('map links', () => {
     expect(query).not.toMatch(/[&#?/" \n]/);
     expect(decodeURIComponent(query)).toBe('Flat 2 & 3, #7 Road?x=1/2 "Ẹ̀kọ́" 🍕 Lagos');
     expect(new URL(link).hostname).toBe('www.google.com');
+  });
+  it('WhatsApp formatting characters are encoded too, so the link is never cut or restyled', () => {
+    const link = mapLink("Ada's *Shop* _2_ ~x~ (gate)!")!;
+    expect(link.split('query=')[1]).not.toMatch(/[*_~()!']/);
+    expect(decodeURIComponent(link.split('query=')[1])).toBe("Ada's *Shop* _2_ ~x~ (gate)!");
   });
   it('a very long address is cut to 300 whole characters', () => {
     const q = decodeURIComponent(mapLink('🍕'.repeat(400))!.split('query=')[1]);
@@ -196,6 +235,13 @@ describe('job message length (Codex P1: WhatsApp cuts a button body at 1,024)', 
     expect(fitted.dropoffMap).not.toBeNull();
     expect(fitted.note === null || fitted.note.length >= 40).toBe(true);
     expect(RIDER_WA.job(fitted).length).toBeLessThanOrEqual(JOB_BUDGET);
+  });
+  it('first name capped at 40 and shop phone at 20, so the budget always holds (P3-1)', () => {
+    const fitted = fitJob({ ...full, customer: 'A'.repeat(500), shopPhone: '+'.padEnd(200, '9') });
+    expect(Array.from(fitted.customer).length).toBeLessThanOrEqual(40);
+    expect(Array.from(fitted.shopPhone!).length).toBeLessThanOrEqual(20);
+    expect(RIDER_WA.job(fitted).length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(RIDER_WA.job(fitted)).toContain('*4821*');
   });
   it('even absurd input fits', () => {
     const huge = { ...full, pickup: 'p'.repeat(2000), dropoff: 'd'.repeat(2000), pickupMap: mapLink('🍕'.repeat(300)), dropoffMap: mapLink('🍕'.repeat(300)),

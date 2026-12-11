@@ -3,6 +3,7 @@
  * Never holds a code (codes come only from svc_dispatch_render_context, for the one person who may see them).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { stripInvisible } from '@/lib/rider-dispatch/places';
 
 export interface ShopView {
   id: string;
@@ -92,7 +93,7 @@ export async function loadItems(db: SupabaseClient, orderId: string): Promise<{ 
  * "Pickup order" is the bot's own marker, not a customer note.
  */
 export function orderNote(notes: unknown): string | null {
-  const n = typeof notes === 'string' ? notes.replace(/\s+/g, ' ').trim() : '';
+  const n = typeof notes === 'string' ? stripInvisible(notes).replace(/\s+/g, ' ').trim() : '';
   if (!n || n === 'Pickup order') return null;
   return Array.from(n).slice(0, 300).join('');
 }
@@ -119,14 +120,6 @@ export async function loadMainItemPhoto(db: SupabaseClient, orderId: string): Pr
 export async function loadCustomerFirstName(db: SupabaseClient, userId: string | null): Promise<string> {
   if (!userId) return 'Customer';
   const { data } = await db.from('profiles').select('first_name').eq('id', userId).maybeSingle();
-  const first = ((data ?? {}) as { first_name?: string }).first_name?.trim().split(/\s+/)[0];
-  return first || 'Customer';
-}
-
-/** The customer's name from their profile; "Customer" when there is none (F27). */
-export async function loadCustomerName(db: SupabaseClient, userId: string | null): Promise<string> {
-  if (!userId) return 'Customer';
-  const { data } = await db.from('profiles').select('first_name, last_name').eq('id', userId).maybeSingle();
-  const p = (data ?? {}) as { first_name?: string; last_name?: string };
-  return `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Customer';
+  const first = stripInvisible(((data ?? {}) as { first_name?: string }).first_name ?? '').trim().split(/\s+/)[0];
+  return first ? Array.from(first).slice(0, 40).join('') : 'Customer'; // capped so the job message budget holds
 }

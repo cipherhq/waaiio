@@ -33,6 +33,9 @@ import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { sendCustomerRow, sendCheckIn } from '@/lib/rider-dispatch/customer-updates';
 import { riderLocalizer } from '@/lib/rider-dispatch/localize';
 
+/** WhatsApp's limit for an interactive (button) message body. */
+const BUTTON_BODY_MAX = 1024;
+
 export interface OutboxRow {
   id: number;
   business_id: string | null;
@@ -290,7 +293,11 @@ async function sendRiderRow(db: SupabaseClient, resolver: ChannelResolver, row: 
   if (message === 'skip') return { done: true, note: 'nothing_to_send' };
 
   const t = await riderLocalizer(db, phone, businessId);
-  const body = await t(message.body, message.protect);
+  // WhatsApp cuts a button body at 1,024 characters: when the translation is longer, the English text (kept
+  // within 880 by fitJob / fitPickedUp) is sent instead, so the pickup code at the end is never cut (#1344).
+  const translated = await t(message.body, message.protect);
+  const body = message.buttons?.length && translated.length > BUTTON_BODY_MAX && message.body.length <= BUTTON_BODY_MAX
+    ? message.body : translated;
   let sent: { success?: boolean; messageId?: string };
   try {
     if (message.buttons?.length) {

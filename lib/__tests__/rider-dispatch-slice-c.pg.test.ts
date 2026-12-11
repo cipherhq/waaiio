@@ -43,6 +43,8 @@ const m = vi.hoisted(() => ({
   user: null as null | { id: string; email?: string },
   sent: [] as Array<{ via: string; msg: Row; bound: string | null; id: string }>,
   onSend: null as null | (() => Promise<void>),
+  /** A rider translation that is longer than WhatsApp's 1,024-character button body (#1344). */
+  longTranslation: false,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
@@ -69,7 +71,7 @@ vi.mock('@/lib/logger', () => {
   return { logger };
 });
 vi.mock('@/lib/rider-dispatch/localize', () => ({
-  riderLocalizer: async () => async (t: string) => t,
+  riderLocalizer: async () => async (t: string) => (m.longTranslation ? `${t}\n${'ọ'.repeat(1100)}` : t),
   customerLocalizer: async () => async (t: string) => t,
 }));
 vi.mock('@/lib/channels/channel-resolver', () => {
@@ -352,9 +354,9 @@ describe('the delivery journey', () => {
     await drain();
     const offer = sentTo(r.digits).find(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *New delivery job'))!;
     const offerBody = String(offer.msg.body);
-    expect(offerBody).toContain('📍 Pick up: Yaba, Lagos\n🏠 Drop off: Admiralty Way, Lagos (Island)\n🛍️ Items: 5\n');
+    expect(offerBody).toContain('📍 Pick up: Yaba, Lagos\n🏠 Drop off: Lagos (Island)\n🛍️ Items: 5\n');
     // Before Accept: no house number, no customer name or phone, no note.
-    for (const hidden of ['12 Herbert', '5 Admiralty', 'Gate code', o.customer, 'Ada']) expect(offerBody).not.toContain(hidden);
+    for (const hidden of ['12 Herbert', 'Admiralty', 'Gate code', o.customer, 'Ada']) expect(offerBody).not.toContain(hidden);
 
     const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [resend.body.job_id]);
     m.sent = [];
@@ -373,6 +375,25 @@ describe('the delivery journey', () => {
     expect(photos).toHaveLength(1);
     expect(mine.indexOf(photos[0])).toBe(jobIdx + 1);
     expect(photos[0].msg).toMatchObject({ imageUrl: 'https://cdn.example.test/rice.jpg', caption: '🖼️ 2 × Jollof rice', messageCategory: 'service' });
+  });
+
+  it('a translation longer than the 1,024-character button body sends the English job text, pickup code included', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    const o = await offered(s, r);
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [o.jobId]);
+    m.longTranslation = true;
+    try {
+      m.sent = [];
+      expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', o.offer.id)).toBe(true);
+      await drain();
+    } finally { m.longTranslation = false; }
+    const [sec] = await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1', [o.jobId]);
+    const job = sentTo(r.digits).find(x => String(x.msg.body ?? '').includes('Job accepted'))!;
+    const body = String(job.msg.body);
+    expect(body.length).toBeLessThanOrEqual(1024);
+    expect(body).not.toContain('ọọọ');
+    expect(body).toContain(`🔑 Your pickup code: *${sec.pickup_code}*`);
   });
 
   it('on the way goes as the approved template when the customer\'s window is closed', async () => {

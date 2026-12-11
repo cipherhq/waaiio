@@ -14,7 +14,7 @@ export const RIDER_WA = {
   otherNumber: (shop: string, link: string) => `To get jobs from ${shop}, send *On duty* here: ${link}`, // S-W9d
   switchOffList: 'Stop jobs from which shop for now?', // S-W9e
   switchedOff: (shop: string) => `OK, no more jobs from ${shop} until you send *On duty* again.`, // S-W9e
-  // S-W10 + S-W12c; pickup and drop-off areas (Owner 2026-12-10, wording pending Owner approval). A missing line is left out.
+  // S-W10 + S-W12c; pickup and drop-off areas (Owner 2026-12-10, approved wording). A missing line is left out.
   offer: (o: { shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; ref: string; ready: string }) =>
     `🛵 *New delivery job — ${o.shop}*\n\n`
     + (o.pickupArea ? `📍 Pick up: ${o.pickupArea}\n` : '') + (o.dropoffArea ? `🏠 Drop off: ${o.dropoffArea}\n` : '')
@@ -28,7 +28,7 @@ export const RIDER_WA = {
   alreadyAccepted: 'You already accepted this job.', // S-W11d
   alreadyGiven: "You've already been handed this order.", // S-W11d (grammar fixed, flagged in the PR)
   alreadyDelivered: 'You already marked it delivered.', // S-W11d
-  // S-W12 / S-W12b (+ S-W12c, Q35); map links, order note, first name only (Owner 2026-12-10, wording pending Owner approval).
+  // S-W12 / S-W12b (+ S-W12c, Q35); map links, order note, first name only (Owner 2026-12-10, approved wording).
   job: (o: { given: boolean; shop: string; ref: string; pickup: string; pickupMap: string | null; dropoff: string; dropoffMap: string | null;
     customer: string; phone: string; items: string; note: string | null; ready: string; shopPhone: string | null; code: string | null }) =>
     `${o.given ? `📦 *${o.shop}* gave you job ${o.ref}` : `✅ Job accepted — *${o.shop}* · ${o.ref}`}\n\n`
@@ -37,7 +37,7 @@ export const RIDER_WA = {
     + `👤 ${o.customer} · ${o.phone}\n🛍️ ${o.items}` + (o.note ? `\n📝 Note: ${o.note}` : '') + `\n${o.ready}`
     + (o.shopPhone ? `\n📞 Shop: ${o.shopPhone}` : '')
     + (o.code ? `\n\n🔑 Your pickup code: *${o.code}*. Show it to the shop. They enter it to hand you the order.` : ''),
-  photoCaption: (quantity: number, item: string) => `🖼️ ${quantity} × ${item}`, // item photo after Accept (Owner 2026-12-10, pending approval)
+  photoCaption: (quantity: number, item: string) => `🖼️ ${quantity} × ${item}`, // item photo after Accept (Owner 2026-12-10, approved wording)
   pickupCode: (ref: string, code: string) => `🔑 Your pickup code for order ${ref} is *${code}*.`, // S-W12d
   takenBack: (shop: string, ref: string) => `${shop} has taken job ${ref} back. You don't need to collect it.`, // S-W12e
   pickupLocked: (ref: string, shop: string) => `Too many wrong pickup codes for order ${ref}. Please speak to ${shop}.`, // S-W50b
@@ -164,7 +164,9 @@ function withNote(a: JobArgs, note: string | null, budget: number): JobArgs {
   return bare;
 }
 
-export function fitJob(args: JobArgs, budget = JOB_BUDGET): JobArgs {
+export function fitJob(input: JobArgs, budget = JOB_BUDGET): JobArgs {
+  // Fixed caps first, so the budget always holds: first name 40, shop phone 20 (reviewers, #1344 P3-1).
+  const args = { ...input, customer: cut(input.customer, 40), shopPhone: input.shopPhone ? cut(input.shopPhone, 20) : input.shopPhone };
   const fits = (a: JobArgs) => RIDER_WA.job(a).length <= budget;
   if (fits(args)) return args;
   for (const step of [args, { ...args, pickupMap: null }, { ...args, pickupMap: null, dropoffMap: null }]) {

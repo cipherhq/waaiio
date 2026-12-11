@@ -667,8 +667,9 @@ describe('the golden journey after slice D', () => {
     expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
     await drain();
     page = await b.call('GET', '/api/rider/session');
-    // Pickup is the shop's neighbourhood/city ('T' here); drop-off is "12 Road" without its house number (Owner 2026-12-10).
-    expect(page.body.offers).toEqual([{ offerToken: expect.any(String), shop: 'Mama Put', pickupArea: 'T', dropoffArea: 'Road', items: 0, ref: o.ref }]);
+    // Pickup is the shop's neighbourhood/city ('T' here). "12 Road" is one address part, which is never shown before
+    // Accept, and this order has no zone, so there is no drop-off area (Owner 2026-12-10; reviewers A and B, #1344).
+    expect(page.body.offers).toEqual([{ offerToken: expect.any(String), shop: 'Mama Put', pickupArea: 'T', dropoffArea: null, items: 0, ref: o.ref }]);
     expect(page.body.job).toBeNull();
 
     // Accept on the web: the job card with the pickup code (S-W75) and the customer's details.
