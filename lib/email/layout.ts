@@ -27,6 +27,12 @@ export interface WrapOptions {
   wrapperLabels?: EmailWrapperLabels;
   /** A shop's email even when its name is unknown: shop look (no Waaiio logo), no support@ Reply-To. */
   shopEmail?: boolean;
+  /**
+   * Platform emails only: which reason line ends the footer. 'account' (default) for account
+   * holders; 'invited' for people who may have no account (demo replies, team and reseller
+   * invites); 'none' for Waaiio's own internal inbox. Shop emails never carry a reason line.
+   */
+  whyLine?: 'account' | 'invited' | 'none';
 }
 
 // Brand (Owner-approved design, 2026-12-10): purple for actions, orange accent rule, WhatsApp green.
@@ -36,6 +42,8 @@ export const EMAIL_LOGO_URL = `${appUrl}/email/waaiio-logo.png`;
 export const SUPPORT_EMAIL = 'support@waaiio.com';
 /** Owner-approved 2026-12-10: footer reason line on platform (Waaiio → account holder) emails only. */
 export const WHY_YOU_GOT_THIS = "You get this email because you have a Waaiio account. Security emails can't be turned off.";
+/** Owner-approved 2026-12-11 ("Separate line"): platform emails to people who may have no account. */
+export const WHY_YOU_GOT_THIS_INVITED = 'You get this email because you asked us to contact you or were invited to Waaiio.';
 
 /**
  * One layout for every email, in three looks:
@@ -47,9 +55,12 @@ export const WHY_YOU_GOT_THIS = "You get this email because you have a Waaiio ac
  */
 export function wrap(body: string, opts?: WrapOptions): string {
   const biz = opts?.businessName ? esc(opts.businessName) : '';
-  const logo = opts?.logoUrl || '';
+  // A shop's logo: only an https URL, escaped for the attribute.
+  const logo = opts?.logoUrl && /^https:\/\//i.test(opts.logoUrl) ? esc(opts.logoUrl) : '';
   const wl = opts?.whitelabel === true;
   const shop = !!biz || opts?.shopEmail === true;
+  const whyLine = opts?.whyLine ?? 'account';
+  const why = whyLine === 'none' ? '' : whyLine === 'invited' ? WHY_YOU_GOT_THIS_INVITED : WHY_YOU_GOT_THIS;
 
   const headerContent = !biz && shop
     ? ''
@@ -97,9 +108,9 @@ ${shop ? '' : PLATFORM_EMAIL_MARKER}
       <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         ${esc(WL.tagline)}
       </p>
-      ${shop ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
-        ${esc(WHY_YOU_GOT_THIS)}
-      </p>
+      ${shop ? '' : `${why ? `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
+        ${esc(why)}
+      </p>` : ''}
       <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         Waaiio &middot; waaiio.com &middot; ${SUPPORT_EMAIL}
       </p>`}

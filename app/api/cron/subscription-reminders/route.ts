@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
   try {
     const { data: pendingSubs, error } = await supabase
       .from('customer_subscriptions')
-      .select('id, business_id, customer_phone, customer_name, customer_email, created_at, businesses!inner(name)')
+      .select('id, business_id, customer_phone, customer_name, customer_email, created_at, businesses!inner(name, subscription_tier)')
       .eq('status', 'pending')
       .eq('gateway', 'stripe')
       .lt('created_at', h24Ago.toISOString());
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
     for (const sub of pendingSubs) {
       try {
         const createdAt = new Date(sub.created_at);
-        const business = sub.businesses as unknown as { name: string };
+        const business = sub.businesses as unknown as { name: string; subscription_tier?: string | null };
         const phone = sub.customer_phone;
 
         if (!phone) continue;
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
               sender: resolved.sender,
               to: phone,
               text: `Hi ${sub.customer_name || 'there'}, your recurring payment setup with ${business.name} has expired. Please contact them if you still wish to subscribe.`,
-              email: email ? { address: email, subject: 'Subscription Setup Expired', html: `<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> has expired. Please contact them for a new link if you'd like to subscribe.</p>` } : null,
+              email: email ? { address: email, subject: 'Subscription Setup Expired', html: wrap(`<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> has expired. Please contact them for a new link if you'd like to subscribe.</p>`, { businessName: business.name || undefined, whitelabel: business.subscription_tier === 'business', shopEmail: true }) } : null,
               businessName: business.name,
               smsFallback: { businessId: sub.business_id, idempotencyKey: `sub-setup-expired:${sub.id}` },
               emailBlock: { send: 'subscription_setup_reminder', businessId: sub.business_id },
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
           sender: resolved.sender,
           to: phone,
           text: `Hi ${sub.customer_name || 'there'}, your recurring payment setup with ${business.name} is pending. Please complete your payment to activate automatic charges. Contact ${business.name} for a new link if needed.`,
-          email: email ? { address: email, subject: 'Complete Your Subscription Setup', html: `<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> is still pending. Please complete your payment to activate automatic charges. Contact them for a new link if needed.</p>` } : null,
+          email: email ? { address: email, subject: 'Complete Your Subscription Setup', html: wrap(`<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> is still pending. Please complete your payment to activate automatic charges. Contact them for a new link if needed.</p>`, { businessName: business.name || undefined, whitelabel: business.subscription_tier === 'business', shopEmail: true }) } : null,
           businessName: business.name,
           smsFallback: { businessId: sub.business_id, idempotencyKey: `sub-setup-pending:${sub.id}:${new Date().toISOString().slice(0, 10)}` },
           emailBlock: { send: 'subscription_setup_reminder', businessId: sub.business_id },

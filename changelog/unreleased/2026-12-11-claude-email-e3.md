@@ -1,0 +1,37 @@
+## 2026-12-11 — Emails (E3): the remaining emails on the shared layout, and a second "why" line
+
+- **Second why line (Owner decision 2026-12-11, "Separate line"):**
+  - Platform emails to people who may have no account now end with "You get this email because you asked us to contact you or were invited to Waaiio." (`WHY_YOU_GOT_THIS_INVITED`, `wrap({ whyLine: 'invited' })`).
+  - These are the demo-request auto-reply (the white-label one), the team invite, the reseller invite and the business-notification confirmation invite.
+  - Account holders keep "You get this email because you have a Waaiio account. Security emails can't be turned off."
+  - Waaiio's own inbox (contact form, demo request, refund approvals, Waaiio Delivery refunds, own-number alerts, own-number receipt-not-sent and number-not-working alerts) gets the layout with no reason line (`whyLine: 'none'`).
+  - Shop emails never get either line.
+- **Hardening:**
+  - More shop- and customer-typed values in owner, customer and staff emails are HTML-escaped. The contact form now escapes fully, where before it escaped only `<`.
+  - A shop logo is shown only when it is an https URL, and it is escaped.
+  - A photo link in an owner email is kept only when it is https.
+- **Shop look:**
+  - The booking, booking-reminder, invoice, ticket, donation and business-notification templates pass `shopEmail: true`, as do the intake form, customer links, signed-contract copy, signed-waiver copy, recurring-charge failure, subscription-setup and invoice-overdue reminders, event invites and the form email broadcast.
+  - With an empty shop name, these never get the Waaiio logo, why line or support@ Reply-To.
+  - The customer checkout code email (email-otp) moves to the nameless shop look.
+  - Party invite emails (the guest invite in `events/invite` and `invite-optin`) keep main's rule: a business-tier shop's guests see no Waaiio header, footer or "Powered by" line (`whitelabel: tier === 'business'`, the same check the body already used). Other tiers keep "via Waaiio" and "Powered by Waaiio", as before.
+  - The overdue-invoice reminder, the subscription-setup reminders and the form email broadcast had no Waaiio branding on main. They use the same rule (`whitelabel: tier === 'business'`): a business-tier shop's customers see no Waaiio header or footer; other tiers get the shop layout with "via Waaiio".
+  - Recurring-charge failure, signed-contract and signed-waiver copies and the listed-email party invite pass `whitelabel: isWhiteLabel(tier)`. No pricing tier is white-label today, so they show "via Waaiio" and the Waaiio footer, like their bodies, which already said Waaiio.
+  - For this, `subscription_tier` is now read with the shop in the reminders and subscription-reminders crons, recurring-charge failure, and the signed-contract and signed-waiver routes; the form email broadcast takes the tier from `app/api/broadcasts/send`.
+  - A missing shop name no longer shows a placeholder ("Business", "the business") in the layout header.
+- **Layout only, words unchanged:**
+  - Owner new-order, quote, booking, ticket, donation, payment, invoice-payment, queue and generic alerts.
+  - Chat hand-off, messaging spend-cap, merchant alert notices and the WhatsApp onboarding "you're live" email.
+  - Stripe subscription failed and cancelled, low stock, platform-fee invoice and payout nudge.
+- **Not changed:** the welcome email's wording, all subjects and senders, and who gets which email.
+- **Files:**
+  - `lib/email/{layout,templates}.ts`, `lib/bot/flows/shared/notify-owner.ts`, `lib/bot/handlers/chat-handoff.ts`, `lib/channels/{own-number-waaiio-side,own-number-receipt,own-number-health-check,own-number-notice}.ts`, `lib/customer-links.ts`, `lib/intake/send.ts`.
+  - `lib/merchant-notifications/{alert-notices,enrollment}.ts`, `lib/messaging/spend-cap-alerts.ts`, `lib/payments/{notify-charge-failed,refund-approval-notify}.ts`, `lib/waaiio-delivery/refunds.ts`, `lib/whatsapp-forms/email-broadcast.ts`.
+  - `app/api/broadcasts/send/route.ts`, `app/api/{auth/email-otp,contact,contracts/submit,demo-request,events/invite,invite-optin,payments/stripe-webhook,reseller/invite,team,waivers/sign}/route.ts`, `app/api/cron/{low-stock-alerts,payout-nudge,platform-fee-invoices,reminders,subscription-reminders}/route.ts`, `app/api/whatsapp/flow-callback/onboarding.ts`.
+- **Tests:** business-tier vs growth-tier branding on the rendered HTML and plain text: party invites (`invite-optin-rsvp-lookup`, `customer-email-block-invites`), overdue-invoice and subscription-setup reminders (`customer-email-block-sends`), and the form email broadcast through the real route (`native-form-http-591`). New `lib/__tests__/email-e3-layout.test.ts` covers both why lines, the no-line inbox, the logo, shop looks with an empty name, the checkout code email, and escaping in the contact and owner quote emails.
+- **Could break:**
+  - Merchant chat hand-off and owner alert emails are now platform emails, so a merchant who presses Reply reaches support@waaiio.com, not the customer. Before, they had no Reply-To.
+  - Admin onboarding invites keep the account line on purpose: the account exists before that email is sent.
+  - The payout nudge keeps its own "You're receiving this because…" sentence, so it now shows that sentence and the account why line.
+  - An email client that blocks images shows "Waaiio" instead of the logo in these platform emails.
+  - Replies to the newly wrapped platform emails now reach support@waaiio.com.

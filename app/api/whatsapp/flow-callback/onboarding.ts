@@ -311,18 +311,21 @@ export async function handleOnboardingComplete(
     if (allocationSucceeded) {
       try {
         const { sendEmail } = await import('@/lib/email/client');
+        const { escText } = await import('@/lib/email/escape');
+        const { wrap } = await import('@/lib/email/layout');
+        // E3: values typed in the WhatsApp form are escaped; the shared layout; same words.
         await sendEmail({
           to: email,
           subject: `Welcome to Waaiio — ${businessName} is live!`,
-          html: [
-            `<p>Hi ${firstName},</p>`,
-            `<p>Your business <strong>${businessName}</strong> is now set up on Waaiio!</p>`,
+          html: wrap([
+            `<p>Hi ${escText(firstName)},</p>`,
+            `<p>Your business <strong>${escText(businessName)}</strong> is now set up on Waaiio!</p>`,
             `<p><strong>Dashboard:</strong> <a href="https://www.waaiio.com/dashboard">waaiio.com/dashboard</a></p>`,
-            `<p><strong>Bot Code:</strong> ${biz.bot_code}</p>`,
-            `<p><strong>Login:</strong> ${email}</p>`,
+            `<p><strong>Bot Code:</strong> ${escText(biz.bot_code)}</p>`,
+            `<p><strong>Login:</strong> ${escText(email)}</p>`,
             `<p>Your 14-day free trial of Pro and Premium features is active — explore them all!</p>`,
             `<p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
-          ].join(''),
+          ].join('')),
         });
       } catch {
         // Email failure is non-critical

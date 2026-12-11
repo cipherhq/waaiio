@@ -18,6 +18,7 @@ import { WAAIIO_ALERT_EMAIL } from '@/lib/channels/own-number-waaiio-side';
 import { esc } from '@/lib/email/templates';
 import { logger } from '@/lib/logger';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { wrap } from '@/lib/email/layout';
 
 export type LeftNumberWindow = 'none' | 'open' | 'closed';
 
@@ -124,7 +125,8 @@ export async function tellReceiptNotSent(db: SupabaseClient, r: ReceiptNotSent):
     const results = await Promise.all(pending.map(async n => {
       const mail = n.notice === 'waaiio'
         ? { subject: 'A receipt could not be sent on a left WhatsApp number',
-            html: `<p>${esc(shop.data!.name)}: ${text}</p><p>Shop ${r.businessId}, payment ${r.paymentId}.</p>` }
+            // Waaiio's own inbox: the shared layout with no "why you got this" line.
+            html: wrap(`<p>${esc(shop.data!.name)}: ${text}</p><p>Shop ${r.businessId}, payment ${r.paymentId}.</p>`, { whyLine: 'none' }) }
         : { subject: 'A customer did not get their receipt on WhatsApp', html: `<p>${text}</p>` };
       // No address in the audit.
       return await noticeEmailAccepted(n.address, mail.subject, mail.html)

@@ -18,7 +18,7 @@ export { esc };
 
 // ─── Branded wrapper ──────────────────────────────────────────────
 // The layout lives in ./layout (no server-only imports, so browser bundles that reach it still build).
-export { BRAND, EMAIL_LOGO_URL, SUPPORT_EMAIL, WHY_YOU_GOT_THIS, wrap } from './layout';
+export { BRAND, EMAIL_LOGO_URL, SUPPORT_EMAIL, WHY_YOU_GOT_THIS, WHY_YOU_GOT_THIS_INVITED, wrap } from './layout';
 import { BRAND, wrap } from './layout';
 
 // Security emails (E2). Box wording and button label are from the Owner-approved mock-up (2026-12-10).
@@ -359,7 +359,7 @@ export function bookingConfirmationEmail(details: {
       )}
       ${calendarBtn}
       ${p(esc(L.reminderNote))}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -390,7 +390,7 @@ export function bookingReminderEmail(
         kv(esc(L.lblReference), `<code style="background:#f4f4f5;padding:2px 6px;border-radius:4px;font-family:monospace">${esc(referenceCode)}</code>`)
       )}
       ${p(esc(L.seeYou))}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel, wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -714,7 +714,7 @@ export function invoiceEmail(details: {
       ${btn(esc(L.viewPay), invoiceUrl)}
       ${p(esc(L.copyLink))}
       ${p(`<a href="${invoiceUrl}" style="color:#6C2BD9;word-break:break-all">${invoiceUrl}</a>`)}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -760,7 +760,7 @@ export function ticketConfirmationEmail(details: {
       ${ticketList ? `${p(`<strong>${esc(L.lblTicketCodes)}</strong>`)}${table(ticketList)}` : ''}
       ${p(esc(L.showQr))}
       ${p(esc(L.enjoyEvent))}
-    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -793,7 +793,7 @@ export function donationReceiptEmail(details: {
         kv(esc(L.lblReference), `<code style="background:#f4f4f5;padding:2px 6px;border-radius:4px;font-family:monospace">${esc(referenceCode)}</code>`)
       )}
       ${p(esc(L.support))}
-    `, { businessName, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
+    `, { businessName, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels, shopEmail: true }),
   };
 }
 
@@ -899,6 +899,6 @@ export function businessNotificationEmail(opts: {
       ${p(esc(opts.message))}
       ${detailRows ? table(detailRows) : ''}
       ${opts.ctaLabel && opts.ctaUrl ? btn(opts.ctaLabel, opts.ctaUrl) : ''}
-    `, { businessName: opts.businessName, logoUrl: opts.businessLogoUrl, whitelabel: opts.whitelabel }),
+    `, { businessName: opts.businessName, logoUrl: opts.businessLogoUrl, whitelabel: opts.whitelabel, shopEmail: true }),
   };
 }

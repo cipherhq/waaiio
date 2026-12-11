@@ -6,6 +6,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { esc } from '@/lib/email/templates';
+import { isWhiteLabel } from '@/lib/whitelabel';
 
 function generateSigRef(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -173,7 +174,7 @@ export async function POST(request: NextRequest) {
     // Get business info
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name, country_code, phone, owner_id, logo_url')
+      .select('name, country_code, phone, owner_id, logo_url, subscription_tier')
       .eq('id', activeContract.business_id)
       .single();
 
@@ -420,7 +421,7 @@ export async function POST(request: NextRequest) {
       if (signerEmail && allSigned) {
         try {
           const { sendEmail } = await import('@/lib/email/client');
-          const { businessFrom } = await import('@/lib/email/templates');
+          const { businessFrom, wrap } = await import('@/lib/email/templates');
           const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
           const permanentUrl = `${appUrl}/contracts/${activeContract.id}?token=${signerToken}`;
 
@@ -428,7 +429,8 @@ export async function POST(request: NextRequest) {
             to: signerEmail,
             from: businessFrom(businessName),
             subject: `Your signed copy \u2014 ${activeContract.title}`,
-            html: `<p>Hi ${signerName},</p><p>Your signed copy of "${activeContract.title}" from ${businessName} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+            // E3: escaped values in the shop's layout; same words.
+            html: wrap(`<p>Hi ${esc(signerName)},</p><p>Your signed copy of "${esc(activeContract.title)}" from ${esc(businessName)} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
           });
         } catch (emailErr) {
           logger.warn('Failed to email signed copy:', emailErr);
@@ -556,7 +558,7 @@ export async function POST(request: NextRequest) {
     if (signerEmail && pdfPath) {
       try {
         const { sendEmail } = await import('@/lib/email/client');
-        const { businessFrom } = await import('@/lib/email/templates');
+        const { businessFrom, wrap } = await import('@/lib/email/templates');
         const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
         const permanentUrl = `${appUrl}/contracts/${activeContract.id}?token=${signerToken}`;
 
@@ -564,7 +566,8 @@ export async function POST(request: NextRequest) {
           to: signerEmail,
           from: businessFrom(businessName),
           subject: `Your signed copy \u2014 ${activeContract.title}`,
-          html: `<p>Hi ${signerName},</p><p>Your signed copy of "${activeContract.title}" from ${businessName} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+          // E3: escaped values in the shop's layout; same words.
+            html: wrap(`<p>Hi ${esc(signerName)},</p><p>Your signed copy of "${esc(activeContract.title)}" from ${esc(businessName)} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
         });
       } catch (emailErr) {
         logger.warn('Failed to email signed copy:', emailErr);

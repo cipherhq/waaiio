@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { customerEmailSendBlocked } from '@/lib/customer-block';
 import { escText } from '@/lib/email/escape';
+import { wrap } from '@/lib/email/layout';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -308,7 +309,7 @@ export async function GET(request: NextRequest) {
   // ── Overdue invoice reminders ──
   const { data: overdueInvoices } = await supabase
     .from('invoices')
-    .select('id, customer_email, customer_phone, customer_name, total_amount, due_date, business_id, businesses!inner(name, country_code)')
+    .select('id, customer_email, customer_phone, customer_name, total_amount, due_date, business_id, businesses!inner(name, country_code, subscription_tier)')
     .eq('status', 'overdue');
 
   for (const inv of overdueInvoices || []) {
@@ -323,7 +324,7 @@ export async function GET(request: NextRequest) {
       await sendEmail({
         to: inv.customer_email,
         subject: `Reminder: Invoice overdue — ${bizName}`,
-        html: `<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`,
+        html: wrap(`<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`, { businessName: (inv as any).businesses?.name || undefined, whitelabel: (inv as { businesses?: { subscription_tier?: string | null } }).businesses?.subscription_tier === 'business', shopEmail: true }),
       }).catch(() => {});
       remindersSent++;
     }
