@@ -263,6 +263,54 @@ describe('balance-reminder and subscription-reminders crons', () => {
   });
 });
 
+// E3 (#1350): these customer emails had no Waaiio branding on main. On the shared layout a
+// business-tier shop's customers still see none; other tiers get the shop layout ("via Waaiio").
+async function visibleText(html: string) {
+  const { htmlToText } = await vi.importActual<typeof import('@/lib/email/client')>('@/lib/email/client');
+  return htmlToText(html).replace(/https?:\/\/[^\s"'<>)]+/g, '');
+}
+
+describe('customer reminder emails keep main\'s branding by tier (E3)', () => {
+  it.each([['business', false], ['growth', true]])('overdue-invoice reminder, %s tier: Waaiio branding shown = %s', async (tier, branded) => {
+    blocks({
+      businesses: [{ id: BIZ, metadata: { reminder_hours: [24] }, subscription_tier: tier }],
+      bookings: [], reservations: [], events: [], event_tickets: [], parties: [], customer_profiles: [], orders: [], profiles: [],
+      invoices: [{ id: 'inv-1', business_id: BIZ, status: 'overdue', customer_email: CLEAR_EMAIL, customer_name: 'Bo', total_amount: 100, due_date: day(-3),
+        businesses: { name: 'Lagos Barbers', country_code: 'NG', subscription_tier: tier } }],
+    });
+    vi.resetModules();
+    const { GET } = await import('@/app/api/cron/reminders/route');
+    await GET(new Request('http://localhost/api/cron') as never);
+    const mail = h.emails.find(e => e.to === CLEAR_EMAIL) as unknown as { html: string };
+    expect(mail.html.startsWith('<!DOCTYPE html>')).toBe(true);
+    const text = await visibleText(mail.html);
+    expect(text).toContain('Lagos Barbers');
+    expect(/waaiio/i.test(text)).toBe(branded);
+  });
+
+  it.each([['business', false], ['growth', true]])('subscription setup reminder and expiry notice, %s tier: Waaiio branding shown = %s', async (tier, branded) => {
+    h.waFails = true; // the email goes as the fallback here
+    blocks({
+      customer_subscriptions: [
+        { id: 'remind-1', business_id: BIZ, customer_phone: CLEAR_PHONE, customer_name: 'Ada', customer_email: CLEAR_EMAIL, status: 'pending', gateway: 'stripe',
+          created_at: new Date(NOW.getTime() - 30 * 3_600_000).toISOString(), businesses: { name: 'Lagos Gym', subscription_tier: tier } },
+        { id: 'expire-1', business_id: BIZ, customer_phone: CLEAR_PHONE, customer_name: 'Ada', customer_email: CLEAR_EMAIL, status: 'pending', gateway: 'stripe',
+          created_at: new Date(NOW.getTime() - 80 * 3_600_000).toISOString(), businesses: { name: 'Lagos Gym', subscription_tier: tier } }],
+      customer_profiles: [], bookings: [], orders: [],
+    });
+    vi.resetModules();
+    const { GET } = await import('@/app/api/cron/subscription-reminders/route');
+    await GET(new Request('http://localhost/api/cron') as never);
+    const mails = h.emails.filter(e => e.to === CLEAR_EMAIL) as unknown as Array<{ html: string }>;
+    expect(mails).toHaveLength(2);
+    for (const mail of mails) {
+      const text = await visibleText(mail.html);
+      expect(text).toContain('Lagos Gym');
+      expect(/waaiio/i.test(text)).toBe(branded);
+    }
+  });
+});
+
 describe('native-form email broadcast (F22: counted as skipped, like no permission)', () => {
   it('a blocked email or phone is skipped; the clear one is sent', async () => {
     process.env.RESEND_API_KEY = 'test';

@@ -14,7 +14,6 @@ import { blocksReminder } from '@/lib/customer-suspension';
 import { customerEmailSendBlocked } from '@/lib/customer-block';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
-import { isWhiteLabel } from '@/lib/whitelabel';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -325,7 +324,7 @@ export async function GET(request: NextRequest) {
       await sendEmail({
         to: inv.customer_email,
         subject: `Reminder: Invoice overdue — ${bizName}`,
-        html: wrap(`<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`, { businessName: (inv as any).businesses?.name || undefined, whitelabel: isWhiteLabel((inv as { businesses?: { subscription_tier?: string | null } }).businesses?.subscription_tier), shopEmail: true }),
+        html: wrap(`<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`, { businessName: (inv as any).businesses?.name || undefined, whitelabel: (inv as { businesses?: { subscription_tier?: string | null } }).businesses?.subscription_tier === 'business', shopEmail: true }),
       }).catch(() => {});
       remindersSent++;
     }

@@ -167,6 +167,19 @@ describe('#591 actual email broadcast branch', () => {
     expect(m.email).toHaveBeenCalledTimes(1);
     expect(m.rpc.mock.calls.filter(call=>call[0]==='increment_broadcast_usage')).toHaveLength(1);
   });
+  // E3 (#1350): the form email had no Waaiio branding on main. On the shared layout a business-tier
+  // shop's customers still see none; other tiers get the shop layout ("via Waaiio").
+  it.each([['business', false], ['growth', true]])('form email broadcast, %s tier: Waaiio branding shown = %s', async (tier, branded) => {
+    const body = setupEmail();
+    m.db.tables.businesses[0].subscription_tier = tier;
+    expect((await broadcast(req('/api/broadcasts/send', body))).status).toBe(200);
+    const html = m.email.mock.calls[0][0].html as string;
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    const { htmlToText } = await vi.importActual<typeof import('@/lib/email/client')>('@/lib/email/client');
+    const text = htmlToText(html).replace(/https?:\/\/[^\s"'<>)]+/g, '');
+    expect(text).toContain('Programme update');
+    expect(/waaiio/i.test(text)).toBe(branded);
+  });
   it('does not send an unsubscribed address, and rejects another business response selection', async () => {
     const body = setupEmail(); m.db.tables.native_form_email_unsubscribes = [{business_id:biz,email_address:'ada@example.test'}];
     const result = await broadcast(req('/api/broadcasts/send',body)); expect(await result.json()).toMatchObject({accepted:0,skipped:1});

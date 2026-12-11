@@ -9,7 +9,6 @@ import { reportFailure } from '@/lib/observability/report-failure';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
-import { isWhiteLabel } from '@/lib/whitelabel';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -81,7 +80,7 @@ export async function GET(request: NextRequest) {
               sender: resolved.sender,
               to: phone,
               text: `Hi ${sub.customer_name || 'there'}, your recurring payment setup with ${business.name} has expired. Please contact them if you still wish to subscribe.`,
-              email: email ? { address: email, subject: 'Subscription Setup Expired', html: wrap(`<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> has expired. Please contact them for a new link if you'd like to subscribe.</p>`, { businessName: business.name || undefined, whitelabel: isWhiteLabel(business.subscription_tier), shopEmail: true }) } : null,
+              email: email ? { address: email, subject: 'Subscription Setup Expired', html: wrap(`<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> has expired. Please contact them for a new link if you'd like to subscribe.</p>`, { businessName: business.name || undefined, whitelabel: business.subscription_tier === 'business', shopEmail: true }) } : null,
               businessName: business.name,
               smsFallback: { businessId: sub.business_id, idempotencyKey: `sub-setup-expired:${sub.id}` },
               emailBlock: { send: 'subscription_setup_reminder', businessId: sub.business_id },
@@ -104,7 +103,7 @@ export async function GET(request: NextRequest) {
           sender: resolved.sender,
           to: phone,
           text: `Hi ${sub.customer_name || 'there'}, your recurring payment setup with ${business.name} is pending. Please complete your payment to activate automatic charges. Contact ${business.name} for a new link if needed.`,
-          email: email ? { address: email, subject: 'Complete Your Subscription Setup', html: wrap(`<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> is still pending. Please complete your payment to activate automatic charges. Contact them for a new link if needed.</p>`, { businessName: business.name || undefined, whitelabel: isWhiteLabel(business.subscription_tier), shopEmail: true }) } : null,
+          email: email ? { address: email, subject: 'Complete Your Subscription Setup', html: wrap(`<p>Your recurring payment setup with <strong>${escText(business.name)}</strong> is still pending. Please complete your payment to activate automatic charges. Contact them for a new link if needed.</p>`, { businessName: business.name || undefined, whitelabel: business.subscription_tier === 'business', shopEmail: true }) } : null,
           businessName: business.name,
           smsFallback: { businessId: sub.business_id, idempotencyKey: `sub-setup-pending:${sub.id}:${new Date().toISOString().slice(0, 10)}` },
           emailBlock: { send: 'subscription_setup_reminder', businessId: sub.business_id },
