@@ -9,6 +9,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { EMAIL_LOGO_URL } from '@/lib/email/templates';
 
 type Row = Record<string, any>;
 const st = vi.hoisted(() => ({
@@ -207,7 +208,9 @@ describe('N24: admins are told once when a refund starts waiting', () => {
     expect(m.to).toBe('hello@waaiio.com');
     expect(m.subject).toBe('Refund waiting for approval: Mama Put');
     expect(m.html).toContain('Mama Put asked to refund NGN 100,000. It would leave the shop owing NGN 97,000. Approve or decline it in Admin, Payments.');
-    expect(m.html).not.toMatch(/href=|token|https?:\/\/(?!www\.w3)/i);
+    // The layout's logo image (an <img src>, not a link) is the only address allowed.
+    expect(m.html).toContain(`src="${EMAIL_LOGO_URL}"`);
+    expect(m.html.split(EMAIL_LOGO_URL).join('')).not.toMatch(/href=|token|https?:\/\/(?!www\.w3)/i);
     expect(m.noRetry).toBe(true);
   });
 

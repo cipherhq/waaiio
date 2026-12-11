@@ -1,0 +1,109 @@
+/**
+ * E1 (Owner approved 2026-12-10): one branded layout, a plain-text part on every email, and
+ * Reply-To support@waaiio.com on Waaiio's own emails. The Resend SDK is a double that records
+ * the exact object handed to it (the SDK reads camelCase `replyTo`; `reply_to` was dropped).
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const r = vi.hoisted(() => {
+  process.env.RESEND_API_KEY = ['not', 'a', 'real', 'key'].join('-');
+  return { sent: [] as Record<string, unknown>[], batches: [] as Record<string, unknown>[][] };
+});
+vi.mock('resend', () => ({
+  Resend: class {
+    emails = { send: async (payload: Record<string, unknown>) => { r.sent.push(payload); return { data: { id: 'e1' }, error: null }; } };
+    batch = { send: async (payloads: Record<string, unknown>[]) => { r.batches.push(payloads); return { data: { data: payloads.map((_, i) => ({ id: `b${i}` })) }, error: null }; } };
+  },
+}));
+
+import { DEFAULT_REPLY_TO, htmlToText, sendEmail, sendEmailToEach } from '@/lib/email/client';
+import {
+  BRAND, EMAIL_LOGO_URL, businessFrom, btn, h, newDeviceSignInEmail, newOrderEmail, p, payoutApprovedEmail, wrap,
+} from '@/lib/email/templates';
+
+beforeEach(() => { r.sent.length = 0; r.batches.length = 0; });
+
+describe('sendEmail headers', () => {
+  it('Waaiio emails: plain-text part and Reply-To support@, never a reply_to key', async () => {
+    await sendEmail({ to: 'owner@example.com', subject: 'S', html: wrap(p('Hello') + btn('View order', 'https://www.waaiio.com/dashboard/orders')) });
+    const sent = r.sent[0];
+    expect(sent.replyTo).toBe('support@waaiio.com');
+    expect(DEFAULT_REPLY_TO).toBe('support@waaiio.com');
+    expect(sent).not.toHaveProperty('reply_to');
+    expect(sent.text).toContain('Hello');
+    expect(sent.text).toContain('View order (https://www.waaiio.com/dashboard/orders)');
+    expect(sent).not.toHaveProperty('headers');
+  });
+  it("a shop's email (its own From) gets no Reply-To: never the owner's address", async () => {
+    await sendEmail({ to: 'customer@example.com', subject: 'S', html: '<p>x</p>', from: businessFrom('Mama Put') });
+    expect(r.sent[0].from).toBe('Mama Put via Waaiio <noreply@waaiio.com>');
+    expect(r.sent[0]).not.toHaveProperty('replyTo');
+  });
+  it("a caller's Reply-To (contact form: the visitor) wins and now really reaches Resend", async () => {
+    await sendEmail({ to: 'hello@waaiio.com', subject: 'S', html: '<p>x</p>', replyTo: 'visitor@example.com' });
+    expect(r.sent[0].replyTo).toBe('visitor@example.com');
+  });
+  it('an explicit text part and extra headers are passed through', async () => {
+    await sendEmail({ to: 'a@example.com', subject: 'S', html: '<p>x</p>', text: 'plain', headers: { 'List-Unsubscribe': '<https://www.waaiio.com/u/x>' } });
+    expect(r.sent[0]).toMatchObject({ text: 'plain', headers: { 'List-Unsubscribe': '<https://www.waaiio.com/u/x>' } });
+  });
+  it('batch sends carry the same text part and Reply-To rules', async () => {
+    await sendEmailToEach({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: '<p>Hi &amp; bye</p>' });
+    for (const mail of r.batches[0]) {
+      expect(mail).toMatchObject({ text: 'Hi & bye', replyTo: 'support@waaiio.com' });
+      expect(mail).not.toHaveProperty('reply_to');
+    }
+    await sendEmailToEach({ to: ['a@example.com'], subject: 'S', html: '<p>x</p>', from: businessFrom('Shop') });
+    expect(r.batches[1][0]).not.toHaveProperty('replyTo');
+  });
+});
+
+describe('htmlToText', () => {
+  it('keeps words, link addresses and line structure; drops head, styles and tags', () => {
+    const text = htmlToText('<html><head><title>T</title><style>p{color:red}</style></head><body><h2>New order</h2><p>Tom &amp; Jerry&#39;s <b>cafe</b></p><table><tr><td>Total</td><td>₦12,500</td></tr></table><a href="mailto:support@waaiio.com">support@waaiio.com</a><br><img src="x.png" alt="Waaiio"></body></html>');
+    expect(text).toBe("New order\nTom & Jerry's cafe\nTotal ₦12,500\n\nsupport@waaiio.com\nWaaiio");
+  });
+  it('a real template: subject words, values and the button address are in the text part', () => {
+    const { html } = newOrderEmail({ businessName: 'Mama Put', referenceCode: 'WA-OR-1', customerName: 'Ada', items: [{ name: 'Jollof', quantity: 2, price: 3500 }] as never, totalAmount: '₦7,000', dashboardUrl: 'https://www.waaiio.com/dashboard/orders' });
+    const text = htmlToText(html);
+    expect(text).toContain('WA-OR-1');
+    expect(text).toContain('₦7,000');
+    expect(text).toMatch(/\(https:\/\/www\.waaiio\.com\/dashboard\/orders\)/);
+    expect(text).not.toMatch(/<|style=/);
+  });
+});
+
+describe('layout looks', () => {
+  it('platform: Waaiio logo, orange rule, brand purple button, support address in the footer', () => {
+    const html = wrap(h('Hi') + btn('Go', 'https://www.waaiio.com/dashboard'));
+    expect(html).toContain(`<img src="${EMAIL_LOGO_URL}"`);
+    expect(html).toContain('alt="Waaiio"');
+    expect(html).toContain(`border-bottom:3px solid ${BRAND.orange}`);
+    expect(html).toContain(`background:${BRAND.purple}`);
+    expect(html).toContain('support@waaiio.com');
+    expect(html).toContain('All rights reserved.');
+    expect(html).not.toMatch(/#7c3aed/i);
+  });
+  it('shop-branded: the shop name (escaped) with "via Waaiio", no Waaiio logo image', () => {
+    const html = wrap(p('x'), { businessName: '<Mama & Put>' });
+    expect(html).toContain('&lt;Mama &amp; Put&gt;');
+    expect(html).toContain('via <span');
+    expect(html).not.toContain(EMAIL_LOGO_URL);
+  });
+  it('white-label: no Waaiio branding anywhere', () => {
+    const html = wrap(p('x'), { businessName: 'Mama Put', whitelabel: true });
+    expect(html).not.toMatch(/waaiio/i);
+  });
+  it('localised footer labels and html lang are kept', () => {
+    const html = wrap(p('x'), { wrapperLabels: { footer: 'Waaiio power am.', tagline: 'Tagline', htmlLang: 'pcm' } });
+    expect(html).toContain('<html lang="pcm">');
+    expect(html).toContain('Waaiio power am.');
+  });
+  it('existing templates pick up the new look without caller changes', () => {
+    for (const { html } of [payoutApprovedEmail('Mama Put', '₦10,000', 'Bank'), newDeviceSignInEmail({ name: 'Ada', time: 'now', ip: '192.0.2.1', device: 'Chrome', location: 'Lagos', resetUrl: 'https://www.waaiio.com/forgot-password' })]) {
+      expect(html).toContain(EMAIL_LOGO_URL);
+      expect(html).toContain(`background:${BRAND.purple}`);
+      expect(html).not.toMatch(/#7c3aed/i);
+    }
+  });
+});
