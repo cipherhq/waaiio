@@ -1,0 +1,6 @@
+## 2026-12-11 — Release lock: measured corrections after M598–M614 (seventh case)
+
+- **What changed:** `scripts/release-v3/lock.json` gets measured corrections: 2 for production (`guard_commercial_settings()`, `validate_fee_basis()`: Supabase default EXECUTE grants on trigger functions) and 15 for staging (`guard_commercial_settings()` formatting; 13 M599 tables whose server-role grants come from staging's default privileges; the `delivery_outbox_id_seq` sequence). It also gets the observation `measured_corrections_2026_12_11`, with production at 9119 objects and staging at 9140, through M614. `docs/RELEASE_V3_GATE.md` adds "Seventh case", and `scripts/__tests__/release-v3-admission.test.ts` lists the new entries and checks the new observation.
+- **Why:** Release V3 prepare run 48816767287 stopped on production's catalog. The PG17 replay does not model Supabase default privileges or environment formatting differences. Every difference was measured read-only (Owner-approved) and none changes behaviour in production.
+- **Affects:** only the Release V3 gate's expected catalog. Nothing is deployed and no database changes.
+- **Could break:** prepare fails closed if a correction's prediction or migration no longer matches. A later lock re-bootstrap drops these entries.

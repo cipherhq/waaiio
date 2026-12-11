@@ -195,6 +195,12 @@ To re-bootstrap the lock later (a reviewed gate change), dispatch prepare with `
 
 **Sixth case (2026-12-07):** after M583 and M588–M592 in both environments, `table:public.refund_requests` (M590) differed in both, for the same reason as M549, M558 and M566: M590 takes away browser writes, and the server role's grants come from Supabase's default privileges, which the replay does not model. In both, `authenticated` can only read it, under RLS; the server role keeps SELECT, INSERT, UPDATE and DELETE (production: every right). With that correction production read 7659 objects, `93078d02…`, and staging 7680 objects, `156aa7cd…` (`lock.observed.measured_corrections_2026_12_07`). Every other object equalled the lock + deltas through M592; M583, M588, M589, M591 and M592 need no correction. Found by prepare run 47937508354.
 
+**Seventh case (2026-12-11):** after M598–M614 in both environments, prepare run 48816767287 stopped on two functions in production. Read-only full catalog-v3.sql readings found these, and only these, differences:
+- **Production, 2 functions.** `function:public.guard_commercial_settings()` (M598 edits its text in place) and `function:public.validate_fee_basis()` (M609, `CREATE OR REPLACE`, which keeps the live ACL). Each body equals the prediction. Each ACL also grants EXECUTE to anon, authenticated and service_role through Supabase's default function privileges, which the replay does not model. That adds nothing: PUBLIC already has EXECUTE, and a trigger function cannot be called directly.
+- **Staging, 15 objects.** `function:public.guard_commercial_settings()`: staging's text was formatted differently from production's before M598 (the lock already records different digests), so M598's in-place edit gives the same logic with different line breaks and one fewer comment. 13 M599 tables: the server role lacks MAINTAIN, REFERENCES, TRIGGER and TRUNCATE under staging's default privileges, the same cause as M547. `table:public.delivery_outbox_id_seq` (M599): no grants beyond postgres. It backs the IDENTITY column `delivery_outbox.id`, and identity inserts need no sequence rights, so behaviour is unchanged.
+
+With those corrections, production read 9119 objects (`76100f67…`) and staging 9140 objects (`b0847150…`) (`lock.observed.measured_corrections_2026_12_11`). Every other object equalled the lock + deltas through M614.
+
 **Removal:** a later lock re-bootstrap past M549 drops the entries; a correction naming a migration that is no longer admitted fails closed.
 
 ## Migrations (authors)
