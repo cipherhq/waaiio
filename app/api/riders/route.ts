@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
       .select('id, name, rider_phone, rider_status, rider_status_at, created_at')
       .eq('business_id', id).eq('is_rider', true).neq('rider_status', 'removed').order('created_at'),
     service.from('rider_shifts').select('staff_id, started_at').eq('business_id', id).is('ended_at', null),
-    service.from('delivery_jobs').select('rider_staff_id, order_id, status').eq('business_id', id).in('status', LIVE_JOB),
+    service.from('delivery_jobs').select('rider_staff_id, order_id, status').eq('business_id', id).in('status', LIVE_JOB).order('accepted_at'),
     service.from('rider_invites').select('staff_id, created_at, expires_at, used_at, delivery_failed_at')
       .eq('business_id', id).order('created_at', { ascending: false }),
     service.from('delivery_settings').select('dispatch_enabled, prep_minutes, lead_minutes').eq('business_id', id).maybeSingle(),
@@ -52,7 +52,14 @@ export async function GET(request: NextRequest) {
     for (const o of (orders || []) as Row[]) refs.set(o.id as string, o.reference_code as string);
   }
   const shiftBy = new Map(((shifts.data || []) as Row[]).map(s => [s.staff_id as string, s.started_at as string]));
-  const jobBy = new Map(jobRows.map(j => [j.rider_staff_id as string, refs.get(j.order_id as string) ?? null]));
+  // F26: every live job of this shop's rider for this shop (never another shop's: every read is scoped by id).
+  const jobBy = new Map<string, string[]>();
+  for (const j of jobRows) {
+    const ref = refs.get(j.order_id as string);
+    if (!ref) continue;
+    const staff = j.rider_staff_id as string;
+    jobBy.set(staff, [...(jobBy.get(staff) ?? []), ref]);
+  }
   const inviteBy = new Map<string, Row>();
   for (const i of (invites.data || []) as Row[]) if (!inviteBy.has(i.staff_id as string)) inviteBy.set(i.staff_id as string, i);
 
@@ -71,7 +78,8 @@ export async function GET(request: NextRequest) {
       inviteExpired: status === 'invited' && (!invite || new Date(invite.expires_at as string).getTime() <= now),
       inviteFailed: status === 'invited' && !!invite?.delivery_failed_at,
       onDutySince: status === 'active' ? shiftBy.get(staffId) ?? null : null,
-      jobRef: jobBy.get(staffId) ?? null,
+      jobRef: jobBy.get(staffId)?.[0] ?? null,
+      jobRefs: jobBy.get(staffId) ?? [],
     };
   });
 

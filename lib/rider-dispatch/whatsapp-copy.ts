@@ -11,6 +11,8 @@ export const RIDER_WA = {
   ownNumber: (shop: string, link: string) => `${shop} uses its own WhatsApp number. Send *On duty* there: ${link}`, // S-W8
   onDutyOne: (shop: string) => `✅ You're on duty for *${shop}*. New delivery jobs will come here. Send *Off duty* when you finish.`, // S-W9
   onDutyMany: (shops: string[]) => `✅ You're on duty for: ${shops.join(', ')}. Each job says which shop it's from. Send *Off duty* when you finish.`, // S-W9c
+  // On duty hint (Q8 = A, Owner-approved 2026-12-10): added to S-W9/S-W9c on Waaiio's shared number only (F32).
+  maxJobsHint: 'Send *Max jobs* to carry more than one job.',
   otherNumber: (shop: string, link: string) => `To get jobs from ${shop}, send *On duty* here: ${link}`, // S-W9d
   switchOffList: 'Stop jobs from which shop for now?', // S-W9e
   switchedOff: (shop: string) => `OK, no more jobs from ${shop} until you send *On duty* again.`, // S-W9e
@@ -21,7 +23,10 @@ export const RIDER_WA = {
     + `🛍️ Items: ${o.items}\n${o.ready}\nOrder: ${o.ref}\n\nFirst rider to accept gets it.`,
   readyAt: (time: string) => `⏰ Ready at ${time}`, // S-W12c
   readyNow: '⏰ Ready now', // S-W12c
-  busy: (ref: string) => `You already have job ${ref}. Finish it first.`, // S-W11e
+  // S-MJ3 (replaces S-W11e): shared number and web. "1 job" for one (plural agreement, flagged in the PR).
+  full: (held: number, max: number) =>
+    `You have ${held} ${held === 1 ? 'job' : 'jobs'} and your limit is ${max}. Finish one first, or send *Max jobs* to change it.`,
+  fullOwnNumber: "You can't take this job right now.", // S-MJ3o: a shop's own number, no reason and no count (F31)
   taken: 'This order has already been taken.', // S-W11a
   tooLate: 'Too late — this job is closed.', // S-W11b
   invalid: 'This button is no longer valid.', // S-W11c
@@ -42,16 +47,17 @@ export const RIDER_WA = {
   takenBack: (shop: string, ref: string) => `${shop} has taken job ${ref} back. You don't need to collect it.`, // S-W12e
   pickupLocked: (ref: string, shop: string) => `Too many wrong pickup codes for order ${ref}. Please speak to ${shop}.`, // S-W50b
   arrived: (shop: string) => `👍 ${shop} knows you're here.`, // S-W12c
-  pickedUp: '👍 Picked up. The customer knows you\'re on the way.', // S-W13
+  pickedUp: (ref: string) => `👍 Picked up ${ref}. The customer knows you're on the way.`, // S-W13 (F17: names the order)
   // S-W13 with the drop-off repeated (Owner 2026-12-10, option D). Without an address, the plain S-W13 line is sent.
-  pickedUpTo: (dropoff: string, map: string | null) =>
-    `👍 Picked up. The customer knows you're on the way.\n\n🏠 ${dropoff}` + (map ? `\n🗺️ ${map}` : ''),
+  pickedUpTo: (ref: string, dropoff: string, map: string | null) =>
+    `👍 Picked up ${ref}. The customer knows you're on the way.\n\n🏠 ${dropoff}` + (map ? `\n🗺️ ${map}` : ''),
   delivered: (ref: string) => `🎉 Delivered — thank you! ${ref} is complete. You're still on duty.`, // S-W15
   cancelled: (ref: string, shop: string) => `❌ Order ${ref} from ${shop} was cancelled. Do not deliver it.`, // S-W16
   closed: (shop: string, ref: string) => `${shop} has closed job ${ref}. No action needed.`, // S-W16b
   moreTime: (shop: string, ref: string, time: string) => `⏱️ ${shop} needs more time: order ${ref} will be ready at ${time}.`, // S-W24
   offDuty: (shops: string[]) => `👋 You're off duty for ${shops.join(', ')}. Send *On duty* when you start again.`, // S-W17
   keepJob: (ref: string) => `You still have job ${ref}. Please finish it.`, // S-W17b
+  keepJobs: (refs: string[]) => `You still have jobs ${refs.join(', ')}. Please finish them.`, // S-W17b, several jobs (F18)
   giveBack: (ref: string, shop: string) => `To give job ${ref} back, ask ${shop} to give it to another rider.`, // S-W17c
   stillOnDuty: (shop: string) => `Still working? Tap *Stay on duty* to keep getting jobs from ${shop}.`, // S-W18
   removed: (shop: string) => `You've been removed from ${shop}'s riders.`, // S-W19
@@ -69,10 +75,24 @@ export const RIDER_WA = {
   leftShop: (shop: string, link: string) => `You left *${shop}*. To rejoin, send their rider link: ${link}`, // S-W45c
   invitedOnly: (shop: string) => `*${shop}* has invited you to be their delivery rider. Accept first to get their jobs.`, // S-W45b
   inviteExpired: 'This invite is for a different number or has expired. Ask the shop to invite you again.', // S-W46
-  askCode: 'Ask the customer for their 4-digit delivery code and type it here.', // S-W48
-  codeWrong: (left: number) => `That code isn't right. ${left} tries left.`, // S-W49
-  codeTimeUp: 'The code time ran out. Tap *Delivered* again when you\'re with the customer.', // S-W49b
-  codeLocked: (shop: string) => `Too many wrong codes. ${shop} will confirm this delivery.`, // S-W50
+  // F17: every message about one job names its order (Owner-approved wording 2026-12-10).
+  askCode: (ref: string) => `Ask the customer for their 4-digit delivery code for order ${ref} and type it here.`, // S-W48
+  codeWrong: (ref: string, left: number) => `That code isn't right for order ${ref}. ${left} tries left.`, // S-W49
+  codeTimeUp: (ref: string) => `The code time for order ${ref} ran out. Tap *Delivered* again when you're with the customer.`, // S-W49b
+  codeLocked: (ref: string, shop: string) => `Too many wrong codes for order ${ref}. ${shop} will confirm this delivery.`, // S-W50
+  tapDelivered: "Tap *Delivered* on the order you're at, then type its code.", // S-MJ7: names no order, gives no count
+  // Max jobs and My jobs (F2, F19; Owner-approved wording 2026-12-10).
+  maxJobsAsk: '🛵 How many jobs can you carry at once?', // S-MJ1
+  maxJobsRow: (n: number, now: boolean) => `${n} ${n === 1 ? 'job' : 'jobs'}${now ? ' (now)' : ''}`, // S-MJ1 rows
+  maxJobsSaved: (n: number) => (n === 1 ? "✅ Saved. You'll get one job at a time." : `✅ Saved. You can hold up to ${n} jobs at once.`), // S-MJ2
+  myJobsTitle: '📋 *Your jobs*', // S-MJ4
+  myJobsToPickUp: '*To pick up*',
+  myJobsPickedUp: '*Picked up*',
+  myJobsDelivered: '*Delivered today*',
+  myJobsMore: (n: number) => `+${n} more`, // F23
+  myJobsNone: 'You have no jobs right now.', // S-MJ5
+  myJobsOnWaaiio: 'To see all your jobs, send *My jobs* to Waaiio or open waaiio.com/rider.', // S-MJ6
+  maxJobsOnWaaiio: 'To change how many jobs you carry, send *Max jobs* to Waaiio or open waaiio.com/rider.', // S-MJ6b
   // Rider web sign-in (F53, slice D). Sent as Waaiio from a shared number, never as a shop.
   loginAsk: (phrase: string) => `Sign in to Waaiio rider web on a new device? Check phrase: *${phrase}*. Only tap *Yes* if you are looking at waaiio.com/rider right now.`, // S-W54
   loginConfirmed: '✅ Signed in. Go back to the page.', // S-W54 Yes
@@ -165,8 +185,10 @@ function withNote(a: JobArgs, note: string | null, budget: number): JobArgs {
 }
 
 export function fitJob(input: JobArgs, budget = JOB_BUDGET): JobArgs {
-  // Fixed caps first, so the budget always holds: first name 40, shop phone 20 (reviewers, #1344 P3-1).
-  const args = { ...input, customer: cut(input.customer, 40), shopPhone: input.shopPhone ? cut(input.shopPhone, 20) : input.shopPhone };
+  // Fixed caps first, so the budget always holds: first name 40, shop phone 20 (reviewers, #1344 P3-1), customer
+  // phone 20 and order reference 40 (#1344 P3s, carried into M613).
+  const args = { ...input, customer: cut(input.customer, 40), phone: cut(input.phone, 20), ref: cut(input.ref, 40),
+    shopPhone: input.shopPhone ? cut(input.shopPhone, 20) : input.shopPhone };
   const fits = (a: JobArgs) => RIDER_WA.job(a).length <= budget;
   if (fits(args)) return args;
   for (const step of [args, { ...args, pickupMap: null }, { ...args, pickupMap: null, dropoffMap: null }]) {
@@ -182,8 +204,27 @@ export function fitJob(input: JobArgs, budget = JOB_BUDGET): JobArgs {
 }
 
 /** Picked up with the drop-off: the map link is left out when it would make the message too long. */
-export function fitPickedUp(dropoff: string, map: string | null, budget = JOB_BUDGET): { dropoff: string; map: string | null } {
-  if (RIDER_WA.pickedUpTo(dropoff, map).length <= budget) return { dropoff, map };
+export function fitPickedUp(ref: string, dropoff: string, map: string | null, budget = JOB_BUDGET): { dropoff: string; map: string | null } {
+  if (RIDER_WA.pickedUpTo(ref, dropoff, map).length <= budget) return { dropoff, map };
   const d = cut(dropoff, 300);
-  return RIDER_WA.pickedUpTo(d, map).length <= budget ? { dropoff: d, map } : { dropoff: d, map: null };
+  return RIDER_WA.pickedUpTo(ref, d, map).length <= budget ? { dropoff: d, map } : { dropoff: d, map: null };
+}
+
+/**
+ * S-MJ4 (F19-F23): the rider's jobs in three groups, each left out when empty; S-MJ5 when all are. Plain text,
+ * below WhatsApp's 4,096 characters: at most 10 live jobs (riders_max_jobs_range, checked on Accept and Give) and
+ * DELIVERED_CAP delivered lines, each field cut to 40 characters (S6).
+ */
+export function myJobsText(g: { toPickUp: Array<{ shop: string; ref: string; area: string | null }>;
+  pickedUp: Array<{ shop: string; ref: string }>; delivered: Array<{ shop: string; ref: string }>; moreDelivered: number }): string {
+  const W = RIDER_WA;
+  const line = (parts: Array<string | null>) => `• ${parts.filter(Boolean).join(' · ')}`;
+  const groups: string[] = [];
+  if (g.toPickUp.length) groups.push([W.myJobsToPickUp, ...g.toPickUp.map(j => line([cut(j.shop, 40), cut(j.ref, 40), j.area ? cut(j.area, 40) : null]))].join('\n'));
+  if (g.pickedUp.length) groups.push([W.myJobsPickedUp, ...g.pickedUp.map(j => line([cut(j.shop, 40), cut(j.ref, 40)]))].join('\n'));
+  if (g.delivered.length) {
+    groups.push([W.myJobsDelivered, ...g.delivered.map(j => line([cut(j.shop, 40), cut(j.ref, 40)])),
+      ...(g.moreDelivered > 0 ? [W.myJobsMore(g.moreDelivered)] : [])].join('\n'));
+  }
+  return groups.length ? [W.myJobsTitle, ...groups].join('\n\n') : W.myJobsNone;
 }

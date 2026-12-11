@@ -261,7 +261,7 @@ describe('platform switch off', () => {
     expect((await b.call('POST', '/api/rider/login', { phone: `+${phone()}` })).status).toBe(404);
     expect((await b.call('POST', '/api/rider/login/status')).status).toBe(404);
     expect((await b.call('GET', '/api/rider/session')).status).toBe(404);
-    expect((await b.call('POST', '/api/rider/action', { type: 'code', code: '1234' })).status).toBe(404);
+    expect((await b.call('POST', '/api/rider/action', { type: 'code', code: '1234', jobId: '99999999-9999-4999-8999-999999999999' })).status).toBe(404);
     expect((await b.call('DELETE', '/api/rider/session')).status).toBe(404);
     // The page itself is not found (review P3-C).
     await expect(RiderPage()).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
@@ -344,7 +344,7 @@ describe('sign-in (F53, F54, S23)', () => {
     // The page.
     const page = await b.call('GET', '/api/rider/session');
     expect(page.status).toBe(200);
-    expect(page.body).toMatchObject({ state: 'signed_in', last4: r.digits.slice(-4), invites: [], offers: [], job: null });
+    expect(page.body).toMatchObject({ state: 'signed_in', last4: r.digits.slice(-4), invites: [], offers: [], jobs: [], delivered: [], moreDelivered: 0, maxJobs: 1 });
     expect(page.body.shops).toEqual([expect.objectContaining({ shop: 'Mama Put', status: 'off' })]);
     // No Supabase account was created.
     const [{ n: usersAfter }] = await q('SELECT count(*)::int AS n FROM auth.users');
@@ -529,7 +529,7 @@ describe('CSRF and cookie separation (S23)', () => {
     as(s.owner);
     const fresh = new Browser();
     expect(await fresh.call('GET', '/api/rider/session')).toEqual({ status: 401, body: { state: 'signed_out' } });
-    expect((await fresh.call('POST', '/api/rider/action', { type: 'code', code: '1234' })).status).toBe(401);
+    expect((await fresh.call('POST', '/api/rider/action', { type: 'code', code: '1234', jobId: '99999999-9999-4999-8999-999999999999' })).status).toBe(401);
   });
 
   it('a business id from the page is refused', async () => {
@@ -596,7 +596,7 @@ describe('session end (F57)', () => {
     await signIn(d, r3.digits);
     await q(`INSERT INTO public.customer_suspensions (phone, reason, suspended_by) VALUES ($1, 'test', $2)`, [r3.digits, s3.owner.id]);
     expect((await d.call('GET', '/api/rider/session')).status).toBe(401);
-    expect((await d.call('POST', '/api/rider/action', { type: 'code', code: '1234' })).status).toBe(401);
+    expect((await d.call('POST', '/api/rider/action', { type: 'code', code: '1234', jobId: '99999999-9999-4999-8999-999999999999' })).status).toBe(401);
   });
 });
 
@@ -670,7 +670,8 @@ describe('the golden journey after slice D', () => {
     // Pickup is the shop's neighbourhood/city ('T' here). "12 Road" is one address part, which is never shown before
     // Accept, and this order has no zone, so there is no drop-off area (Owner 2026-12-10; reviewers A and B, #1344).
     expect(page.body.offers).toEqual([{ offerToken: expect.any(String), shop: 'Mama Put', pickupArea: 'T', dropoffArea: null, items: 0, ref: o.ref }]);
-    expect(page.body.job).toBeNull();
+    expect(page.body.jobs).toEqual([]);
+    expect(page.body.maxJobs).toBe(1);
 
     // Accept on the web: the job card with the pickup code (S-W75) and the customer's details.
     const token = page.body.offers[0].offerToken;
@@ -681,7 +682,8 @@ describe('the golden journey after slice D', () => {
     const [sec] = await q('SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1', [jobRow.id]);
     page = await b.call('GET', '/api/rider/session');
     expect(page.body.offers).toEqual([]);
-    expect(page.body.job).toMatchObject({ shop: 'Mama Put', ref: o.ref, status: 'accepted', pickupCode: sec.pickup_code,
+    expect(page.body.jobs).toHaveLength(1);
+    expect(page.body.jobs[0]).toMatchObject({ jobId: jobRow.id, shop: 'Mama Put', ref: o.ref, status: 'accepted', pickupCode: sec.pickup_code,
       customerPhone: `+${o.customer}`, dropoff: '12 Road', offerToken: token,
       dropoffMap: 'https://www.google.com/maps/search/?api=1&query=12%20Road', note: null, photo: null });
     // The same offer accepted again (a WhatsApp tap racing the web would get the same): one winner.
@@ -694,17 +696,20 @@ describe('the golden journey after slice D', () => {
       version: jobRow.version, code: sec.pickup_code })));
     expect(ho.body.ok, JSON.stringify(ho.body)).toBe(true);
     page = await b.call('GET', '/api/rider/session');
-    expect(page.body.job).toMatchObject({ status: 'picked_up', pickupCode: null });
+    expect(page.body.jobs[0]).toMatchObject({ status: 'picked_up', pickupCode: null });
 
     // Delivered → the code box; a wrong code (S-W49); the customer's code → delivered.
     res = await b.call('POST', '/api/rider/action', { type: 'job', offerToken: token, choice: 'delivered' });
     expect(res.body).toEqual({ ok: true, message: null, askCode: true });
     const [sec2] = await q('SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1', [jobRow.id]);
     const wrong = sec2.delivery_code === '0000' ? '1111' : '0000';
-    res = await b.call('POST', '/api/rider/action', { type: 'code', code: wrong });
-    expect(res.body).toEqual({ ok: false, message: RIDER_WEB.codeWrong(4) });
+    // F16: the new page always names the job; a code without one is refused by the route (nothing counted).
+    expect((await b.call('POST', '/api/rider/action', { type: 'code', code: wrong })).status).toBe(400);
+    expect((await q('SELECT code_attempts FROM public.delivery_job_secrets WHERE job_id = $1', [jobRow.id]))[0].code_attempts).toBe(0);
+    res = await b.call('POST', '/api/rider/action', { type: 'code', code: wrong, jobId: jobRow.id });
+    expect(res.body).toEqual({ ok: false, message: RIDER_WEB.codeWrong(o.ref, 4) });
     m.sent = [];
-    res = await b.call('POST', '/api/rider/action', { type: 'code', code: sec2.delivery_code });
+    res = await b.call('POST', '/api/rider/action', { type: 'code', code: sec2.delivery_code, jobId: jobRow.id });
     expect(res.body).toMatchObject({ ok: true });
     const [done] = await q('SELECT j.status, o.status AS order_status FROM public.delivery_jobs j JOIN public.orders o ON o.id = j.order_id WHERE j.id = $1', [jobRow.id]);
     expect(done).toEqual({ status: 'delivered', order_status: 'delivered' });
@@ -712,8 +717,18 @@ describe('the golden journey after slice D', () => {
     expect(sentTo(r.digits).some(x => x.msg.body === RIDER_WA.delivered(o.ref))).toBe(true);
     // F33: the customer's details are gone from the page once the job is closed.
     page = await b.call('GET', '/api/rider/session');
-    expect(page.body.job).toBeNull();
+    expect(page.body.jobs).toEqual([]);
     expect(JSON.stringify(page.body)).not.toContain(o.customer);
+    // Delivered today (F23): shop and order only.
+    expect(page.body.delivered).toEqual([{ shop: 'Mama Put', ref: o.ref }]);
+    expect(page.body.moreDelivered).toBe(0);
+    // Jobs at once (F3): saved through the same function as WhatsApp, the last save wins.
+    res = await b.call('POST', '/api/rider/action', { type: 'max_jobs', n: 4 });
+    expect(res.body).toEqual({ ok: true, message: RIDER_WEB.maxJobsSaved(4) });
+    res = await b.call('POST', '/api/rider/action', { type: 'max_jobs', n: 2 });
+    expect(res.body).toEqual({ ok: true, message: RIDER_WEB.maxJobsSaved(2) });
+    expect((await b.call('GET', '/api/rider/session')).body.maxJobs).toBe(2);
+    for (const n of [0, 11, 2.5, '3']) expect((await b.call('POST', '/api/rider/action', { type: 'max_jobs', n })).status).toBe(400);
 
     // Leave from the web: the last link → the session ends.
     res = await b.call('POST', '/api/rider/action', { type: 'leave', linkId: shopRow.linkId });
@@ -734,7 +749,7 @@ describe('rider web hardening', () => {
     m.service = { ...real, rpc: (name: string, args: Row) => (name === 'svc_rider_web_session_get'
       ? Promise.resolve({ data: null, error: { message: 'connection reset', code: '08006' } }) : real.rpc(name, args)) };
     try {
-      for (const [method, path, body] of [['GET', '/api/rider/session'], ['POST', '/api/rider/action', { type: 'code', code: '1234' }],
+      for (const [method, path, body] of [['GET', '/api/rider/session'], ['POST', '/api/rider/action', { type: 'code', code: '1234', jobId: '99999999-9999-4999-8999-999999999999' }],
         ['DELETE', '/api/rider/session']] as const) {
         const res = await b.call(method, path, body as Row | undefined);
         expect(res, `${method} ${path}`).toEqual({ status: 503, body: { error: 'unavailable' } });

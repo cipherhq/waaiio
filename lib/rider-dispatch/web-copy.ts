@@ -27,7 +27,15 @@ export const RIDER_WEB = {
   signOut: 'Sign out',
   signedOut: "You've been signed out.", // S-W67
   sessionEnded: 'Your session has ended. Sign in again.', // S-W68
-  sections: { invites: 'Invites', shops: 'My shops', offers: 'New jobs', job: 'My job' }, // S-W69
+  sections: { invites: 'Invites', shops: 'My shops', offers: 'New jobs', jobs: 'My jobs' }, // S-W69; "My jobs" (F22, M613)
+  // Rider multi-job (F3, F22, F23; Owner-approved wording 2026-12-10).
+  jobsAtOnce: 'Jobs at once',
+  jobsAtOnceRow: (n: number) => `${n} ${n === 1 ? 'job' : 'jobs'}`,
+  maxJobsSaved: (n: number) => (n === 1 ? "✅ Saved. You'll get one job at a time." : `✅ Saved. You can hold up to ${n} jobs at once.`), // S-MJ2
+  maxJobsHint: 'Send *Max jobs* to carry more than one job.', // Q8 hint
+  groups: { toPickUp: 'To pick up', pickedUp: 'Picked up', deliveredToday: 'Delivered today' },
+  more: (n: number) => `+${n} more`,
+  noJobs: 'You have no jobs right now.', // S-MJ5
   empty: { // S-W70
     invites: 'No invites right now.',
     shops: "You're not a rider for any shop yet. Ask a shop to invite you.",
@@ -51,14 +59,18 @@ export const RIDER_WEB = {
   readyNow: '⏰ Ready now',
   readyAt: (time: string) => `⏰ Ready at ${time}`,
   codeLabel: "Enter the customer's 4-digit delivery code", // S-W73
-  codeWrong: (left: number) => `That code isn't right. ${left} tries left.`, // S-W49
-  codeLocked: (shop: string) => `Too many wrong codes. ${shop} will confirm this delivery.`, // S-W50
-  codeTimeUp: "The code time ran out. Tap *Delivered* again when you're with the customer.", // S-W49b
+  // F17: every message about one job names its order.
+  codeWrong: (ref: string, left: number) => `That code isn't right for order ${ref}. ${left} tries left.`, // S-W49
+  codeLocked: (ref: string, shop: string) => `Too many wrong codes for order ${ref}. ${shop} will confirm this delivery.`, // S-W50
+  codeTimeUp: (ref: string) => `The code time for order ${ref} ran out. Tap *Delivered* again when you're with the customer.`, // S-W49b
   taken: 'This order has already been taken.', // S-W74 / S-W11a
   closed: 'This job is closed.', // S-W74 / S-W11b
-  busy: (ref: string) => `You already have job ${ref}. Finish it first.`, // S-W74 / S-W11e
+  // S-MJ3 (replaces S-W11e on the web too).
+  full: (held: number, max: number) =>
+    `You have ${held} ${held === 1 ? 'job' : 'jobs'} and your limit is ${max}. Finish one first, or send *Max jobs* to change it.`,
   alreadyAccepted: 'You already accepted this job.', // S-W11d
   keepJob: (ref: string) => `You still have job ${ref}. Please finish it.`, // S-W17b
+  keepJobs: (refs: string[]) => `You still have jobs ${refs.join(', ')}. Please finish them.`, // S-W17b, several (F18)
   inviteExpired: 'This invite is for a different number or has expired. Ask the shop to invite you again.', // S-W46
   needWhatsApp: (shop: string, link: string) => `To get jobs from ${shop}, send *On duty* on WhatsApp first: ${link}`, // S-W47
 } as const;

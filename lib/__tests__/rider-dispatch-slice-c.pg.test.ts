@@ -45,6 +45,8 @@ const m = vi.hoisted(() => ({
   onSend: null as null | (() => Promise<void>),
   /** A rider translation that is longer than WhatsApp's 1,024-character button body (#1344). */
   longTranslation: false,
+  /** M613 own-number test: a shop whose messages go out on another number. */
+  channelFor: {} as Record<string, string>,
 }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
 vi.mock('@supabase/ssr', () => ({
@@ -94,7 +96,7 @@ vi.mock('@/lib/channels/channel-resolver', () => {
     ChannelResolver: class {
       resolveByBusinessId = async (businessId: string) => {
         const s = makeSender(); s.bindBusiness(businessId);
-        return { channel: { id: '7a2d1b63-4d66-4c9f-8e66-1e4b8e2f7c02', channel_type: 'dedicated' }, sender: s };
+        return { channel: { id: m.channelFor[businessId] ?? '7a2d1b63-4d66-4c9f-8e66-1e4b8e2f7c02', channel_type: 'dedicated' }, sender: s };
       };
     },
     __makeSender: makeSender,
@@ -183,7 +185,7 @@ async function order(s: { id: string; owner: { id: string } }, status = 'ready')
   return { orderId: id, ref: `OR-${id.slice(0, 8)}`, customer };
 }
 /** S-W13 with the drop-off repeated (Owner 2026-12-10, D): every order() here is delivered to "12 Road". */
-const PICKED_UP_12_ROAD = RIDER_WA.pickedUpTo('12 Road', mapLink('12 Road'));
+const pickedUp12Road = (ref: string) => RIDER_WA.pickedUpTo(ref, '12 Road', mapLink('12 Road'));
 const openWindow = (customer: string) => q(`INSERT INTO public.whatsapp_inbound_receipts (channel_id, message_id, sender_phone, provider_timestamp)
   VALUES ($1, $2, $3, now() - interval '1 minute')`, [CH, `wamid.in.${randomUUID()}`, customer]);
 const drain = () => drainDispatchOutbox(db as never, { limit: 100, budgetMs: 30_000 });
@@ -216,7 +218,7 @@ beforeAll(async () => {
     VALUES ($1, NULL, 'shared', '+2348098765432', false, 'active', 'NG', 'shared') ON CONFLICT (id) DO NOTHING`, [CH]);
   await setSwitch(true);
 }, 60_000);
-beforeEach(async () => { m.sent = []; m.onSend = null; as(null); await setSwitch(true); vi.restoreAllMocks(); });
+beforeEach(async () => { m.sent = []; m.onSend = null; m.channelFor = {}; as(null); await setSwitch(true); vi.restoreAllMocks(); });
 afterAll(async () => { await setSwitch(false); await pool.end(); });
 
 describe('platform switch off', () => {
@@ -312,7 +314,7 @@ describe('the delivery journey', () => {
     const j1 = await job(o.orderId);
     const ho = await json(await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: o.jobId, riderStaffId: r.staffId, version: j1.version, code: sec.pickup_code })));
     expect(ho.body.ok, JSON.stringify(ho.body)).toBe(true);
-    expect(sentTo(r.digits).some(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)).toBe(true);
+    expect(sentTo(r.digits).some(x => (x.msg.text ?? x.msg.body) === pickedUp12Road(o.ref))).toBe(true);
     const [sec2] = await q('SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1', [o.jobId]);
     const onTheWay = sentTo(o.customer).find(x => String(x.msg.body ?? x.msg.text ?? '').includes(sec2.delivery_code));
     expect(onTheWay?.msg.billingPurpose).toBe('delivery_update');
@@ -321,10 +323,10 @@ describe('the delivery journey', () => {
       { id: customerButton(tok, 'all_good'), title: CUSTOMER_WA.buttons.allGood }]);
 
     // Delivered tap on the picked-up message → code prompt; the customer's code → delivered.
-    const pickedMsg = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)!;
+    const pickedMsg = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === pickedUp12Road(o.ref))!;
     m.sent = [];
     expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'delivered'), 'button', pickedMsg.id)).toBe(true);
-    expect(sentTo(r.digits).map(x => x.msg.text)).toContain(RIDER_WA.askCode);
+    expect(sentTo(r.digits).map(x => x.msg.text)).toContain(RIDER_WA.askCode(o.ref));
     expect(await inbound(r.digits, sec2.delivery_code)).toBe(true);
     await drain();
     expect((await job(o.orderId)).status).toBe('delivered');
@@ -427,7 +429,7 @@ describe('the delivery journey', () => {
     as(s.owner);
     const j1 = await job(o.orderId);
     await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: o.jobId, riderStaffId: r.staffId, version: j1.version, code: sec.pickup_code }));
-    const picked = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)!;
+    const picked = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === pickedUp12Road(o.ref))!;
     await inbound(r.digits, jobButton(offerRow.offer_token, 'delivered'), 'button', picked.id);
     expect((await job(o.orderId)).status).toBe('awaiting_code');
     await q(`INSERT INTO public.bot_sessions (whatsapp_number, business_id, current_step, session_data, is_active)
@@ -767,5 +769,62 @@ describe('the outbox sends each row once (S8)', () => {
     m.sent = [];
     await drain();
     expect(sentTo(r.digits).filter(x => String(x.msg.body ?? '').startsWith('🛵 *New delivery job'))).toEqual([]);
+  });
+});
+
+describe('rider multi-job on two shops\' own numbers (M613 §2.8: F28-F32, B5)', () => {
+  it('on shop A\'s number nothing names shop B, its job, the rider\'s max or a count', async () => {
+    const CH_B = randomUUID();
+    const a = await shop();
+    const b = await shop();
+    await q(`UPDATE public.businesses SET name = 'Bola Kitchen' WHERE id = $1`, [b.id]);
+    await q(`INSERT INTO public.whatsapp_channels (id, business_id, channel_type, phone_number, is_active, connection_status, country_code, connection_method)
+      VALUES ($1, $2, 'dedicated', '+2348098765499', false, 'active', 'NG', 'embedded_signup')`, [CH_B, b.id]);
+    m.channelFor[b.id] = CH_B;
+    const A_CH = CHANNEL, B_CH = { id: CH_B, channel_type: 'dedicated', business_id: b.id };
+    // One rider (one number) for both shops, each joined on its shop's number.
+    const ra = await rider(a);
+    as(b.owner);
+    const add = await json(await ridersPost(send('POST', '/api/riders', { businessId: b.id, name: 'Tunde Bello', phone: `+${ra.digits}` })));
+    expect(add.status, JSON.stringify(add.body)).toBe(200);
+    expect(await inbound(ra.digits, `RIDER JOIN ${String(add.body.inviteLink).split('/').pop()}`, 'text', null, B_CH)).toBe(true);
+    const rbStaff = add.body.staffId as string;
+    await q(`UPDATE public.riders SET max_jobs = 3 WHERE phone = $1`, [ra.digits]);
+    // A job from each shop, given to the rider.
+    const giveJob = async (s: { id: string; owner: { id: string } }, staffId: string) => {
+      const o = await order(s);
+      as(s.owner);
+      const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: s.id, action: 'resend' }), ctx(o.orderId)));
+      expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+      const j = await job(o.orderId);
+      const give = await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: s.id, action: 'give_to', jobId: j.id, version: j.version, staffId }), ctx(o.orderId)));
+      expect(give.body.ok, JSON.stringify(give.body)).toBe(true);
+      return o;
+    };
+    const oa = await giveJob(a, ra.staffId);
+    const ob = await giveJob(b, rbStaff);
+    const leaks = () => sentTo(ra.digits).map(x => String(x.msg.text ?? x.msg.body ?? ''))
+      .filter(x => x.includes(ob.ref) || x.includes('Bola Kitchen') || /\b[23] jobs\b|limit is/.test(x));
+
+    m.sent = [];
+    expect(await inbound(ra.digits, 'My jobs', 'text', null, A_CH)).toBe(true);
+    const mine = String(sentTo(ra.digits)[0].msg.text);
+    expect(mine).toContain(`• Mama Put · ${oa.ref}`);
+    expect(mine.endsWith(RIDER_WA.myJobsOnWaaiio)).toBe(true);
+    expect(await inbound(ra.digits, 'Max jobs', 'text', null, A_CH)).toBe(true);
+    expect(sentTo(ra.digits)[1].msg.text).toBe(RIDER_WA.maxJobsOnWaaiio);
+    expect(await inbound(ra.digits, 'cancel', 'text', null, A_CH)).toBe(false);
+    expect(sentTo(ra.digits)[2].msg.text).toBe(RIDER_WA.giveBack(oa.ref, 'Mama Put'));
+    expect(await inbound(ra.digits, 'Off duty', 'text', null, A_CH)).toBe(true);
+    expect(sentTo(ra.digits)[3].msg.text).toContain(RIDER_WA.keepJob(oa.ref));
+    expect(leaks()).toEqual([]);
+    expect((await q('SELECT max_jobs FROM public.riders WHERE phone = $1', [ra.digits]))[0].max_jobs).toBe(3); // no save on an own number
+
+    // On shop B's number the same words name only B's job.
+    m.sent = [];
+    expect(await inbound(ra.digits, 'My jobs', 'text', null, B_CH)).toBe(true);
+    const theirs = String(sentTo(ra.digits)[0].msg.text);
+    expect(theirs).toContain(`• Bola Kitchen · ${ob.ref}`);
+    expect(theirs).not.toContain(oa.ref);
   });
 });
