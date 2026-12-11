@@ -400,6 +400,15 @@ describe('Give to a full rider (F24, Q2 = A)', () => {
     await setMax(r, 2);
     expect((await svc('svc_dispatch_shop_action', [j2.id, null, s.id, s.owner, 'give_to', r.staffId, null, CH])).reason).toBe('given');
     expect(await live(r)).toBe(2);
+    // The rider lowers their max below what they hold: re-giving a job they already hold adds no job, so it is
+    // still given (F24); a new job is refused.
+    await setMax(r, 1);
+    expect((await svc('svc_dispatch_shop_action', [j2.id, null, s.id, s.owner, 'give_to', r.staffId, null, CH])).reason).toBe('given');
+    expect((await svc('svc_dispatch_shop_action', [held.jobId, null, s.id, s.owner, 'give_to', r.staffId, null, CH])).reason).toBe('given');
+    const o3 = await order(s); await reconcile(o3); const j3 = await jobOf(o3);
+    expect(await svc('svc_dispatch_shop_action', [j3.id, null, s.id, s.owner, 'give_to', r.staffId, null, CH]))
+      .toEqual({ ok: false, reason: 'rider_busy' });
+    expect(await live(r)).toBe(2);
   });
 });
 

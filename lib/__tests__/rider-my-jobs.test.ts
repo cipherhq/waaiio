@@ -17,6 +17,19 @@ describe('today (Q5 = A)', () => {
     expect(new Date(startOfToday('UTC', now)).toISOString()).toBe('2026-12-10T00:00:00.000Z');
     expect(new Date(startOfToday('America/New_York', now)).toISOString()).toBe('2026-12-10T05:00:00.000Z');
   });
+  it('a clock change earlier in the day does not move midnight (spring and autumn)', () => {
+    const at = (iso: string, z: string) => new Date(startOfToday(z, Date.parse(iso))).toISOString();
+    // New York: 2026-03-08 jumps 02:00 EST → 03:00 EDT; midnight was 05:00Z (EST).
+    expect(at('2026-03-08T16:00:00Z', 'America/New_York')).toBe('2026-03-08T05:00:00.000Z');
+    // 2026-11-01 falls back 02:00 EDT → 01:00 EST; midnight was 04:00Z (EDT).
+    expect(at('2026-11-01T16:00:00Z', 'America/New_York')).toBe('2026-11-01T04:00:00.000Z');
+    // London: 2026-03-29 and 2026-10-25.
+    expect(at('2026-03-29T12:00:00Z', 'Europe/London')).toBe('2026-03-29T00:00:00.000Z');
+    expect(at('2026-10-25T12:00:00Z', 'Europe/London')).toBe('2026-10-24T23:00:00.000Z');
+    // Just after midnight and just before the next one.
+    expect(at('2026-03-08T05:00:00Z', 'America/New_York')).toBe('2026-03-08T05:00:00.000Z');
+    expect(at('2026-03-09T03:59:59Z', 'America/New_York')).toBe('2026-03-08T05:00:00.000Z');
+  });
   it('the last 24 hours when the shop has no valid time zone', () => {
     const now = Date.UTC(2026, 11, 10, 10, 30);
     for (const z of [null, undefined, '', 'Not/AZone']) expect(startOfToday(z, now)).toBe(now - 24 * 60 * 60_000);

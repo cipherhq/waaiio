@@ -540,7 +540,12 @@ BEGIN
   SELECT r.max_jobs INTO v_max FROM public.riders r WHERE r.id = v_link.rider_id FOR NO KEY UPDATE;
   SELECT pg_catalog.count(*) INTO v_held FROM public.delivery_jobs h
    WHERE h.rider_id = v_link.rider_id AND h.id <> j.id AND h.status IN ('accepted','picked_up','awaiting_code');
-  IF v_max IS NULL OR v_held >= v_max THEN RETURN '{"ok":false,"reason":"rider_busy"}'::jsonb; END IF;
+  -- A re-give to the rider who already holds this job adds no job, so it is not refused even when they have
+  -- since lowered their max below what they hold.
+  IF NOT (j.status = 'accepted' AND j.rider_id IS NOT DISTINCT FROM v_link.rider_id)
+     AND (v_max IS NULL OR v_held >= v_max) THEN
+    RETURN '{"ok":false,"reason":"rider_busy"}'::jsonb;
+  END IF;
   v_old_phone := CASE WHEN j.status = 'accepted' AND j.rider_staff_id IS DISTINCT FROM v_link.id THEN j.rider_phone END;
   UPDATE public.delivery_jobs
        SET status = 'accepted', rider_staff_id = v_link.id, rider_id = v_link.rider_id, rider_name = v_link.name,

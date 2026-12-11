@@ -32,10 +32,25 @@ const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? 
 export function startOfToday(zone: string | null | undefined, now = Date.now()): number {
   const tz = validZone(zone);
   if (!tz) return now - 24 * 60 * 60_000;
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23',
-    hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(now).map(p => [p.type, p.value]));
-  const since = (Number(parts.hour) * 60 + Number(parts.minute)) * 60 + Number(parts.second);
-  return now - since * 1000 - (now % 1000);
+  // The shop's calendar date now, then the instant its 00:00 happened, using the UTC offset in force at that
+  // midnight (not now's), so a clock change earlier in the day does not move it.
+  const today = wallClock(tz, now);
+  const midnightAsUtc = Date.UTC(today.y, today.m - 1, today.d);
+  let guess = midnightAsUtc - offsetAt(tz, midnightAsUtc);
+  guess = midnightAsUtc - offsetAt(tz, guess);
+  return guess;
+}
+
+function wallClock(tz: string, t: number) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric',
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(t).map(x => [x.type, x.value]));
+  return { y: Number(p.year), m: Number(p.month), d: Number(p.day), h: Number(p.hour), min: Number(p.minute), s: Number(p.second) };
+}
+
+/** The zone's offset from UTC at instant `t`, in milliseconds (local wall clock minus UTC). */
+function offsetAt(tz: string, t: number): number {
+  const w = wallClock(tz, t);
+  return Date.UTC(w.y, w.m - 1, w.d, w.h, w.min, w.s) - (t - (((t % 1000) + 1000) % 1000));
 }
 
 const SELECT = 'id, business_id, status, accepted_at, delivered_at, businesses(name, timezone), '
