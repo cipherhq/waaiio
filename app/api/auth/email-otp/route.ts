@@ -7,7 +7,6 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { generateOtpChallenge, verifyOtpChallenge } from '@/lib/otp-challenge';
 import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
 import { createServiceClient } from '@/lib/supabase/service';
-import { h, p, wrap } from '@/lib/email/templates';
 
 export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -52,15 +51,17 @@ async function handleSend(request: NextRequest) {
     await sendEmail({
       to: emailLower,
       subject: `${code} is your Waaiio verification code`,
-      // E2: the shared layout; the words are unchanged ("Powered by Waaiio" is now the layout's footer).
-      html: wrap(`
-          ${h('Verify your email')}
-          ${p('Enter this code to continue your purchase:')}
+      html: `
+        <div style="font-family: sans-serif; max-width: 400px; margin: 0 auto; padding: 24px;">
+          <h2 style="color: #6C2BD9; margin-bottom: 8px;">Verify your email</h2>
+          <p style="color: #555; font-size: 14px;">Enter this code to continue your purchase:</p>
           <div style="background: #f5f0ff; border-radius: 12px; padding: 20px; text-align: center; margin: 16px 0;">
             <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #6C2BD9;">${code}</span>
           </div>
-          <p style="color: #7a7386; font-size: 13px;">This code expires in 5 minutes. If you didn't request this, ignore this email.</p>
-      `),
+          <p style="color: #999; font-size: 12px;">This code expires in 5 minutes. If you didn't request this, ignore this email.</p>
+          <p style="color: #ccc; font-size: 11px; margin-top: 24px;">Powered by Waaiio</p>
+        </div>
+      `,
     });
 
     return NextResponse.json({ success: true, challengeId });

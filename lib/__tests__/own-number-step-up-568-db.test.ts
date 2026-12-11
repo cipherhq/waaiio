@@ -9,6 +9,7 @@ import { readFileSync, readdirSync } from 'fs';
 import pg from 'pg';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { wrap } from '@/lib/email/templates';
 
 const URL = process.env.TEST_DATABASE_URL;
 if (!URL) throw new Error('TEST_DATABASE_URL is required for the M568 tests');
@@ -289,9 +290,10 @@ describe('sending the code', () => {
     expect(m.mail.map(x => x.to)).toEqual([shop.email]);
     expect(m.mail[0].subject).toBe('Your Waaiio code');
     const does = { leave: 'stop using your own WhatsApp number', change: 'change your own WhatsApp number', connect_again: 'connect your own WhatsApp number again' }[action];
-    expect(m.mail[0].html).toBe(`<p>Enter this code in Waaiio to ${does} for Ada &lt;b&gt;Shop&lt;/b&gt;:</p>`
+    // E2: the shared layout around the same approved words.
+    expect(m.mail[0].html).toBe(wrap(`<p>Enter this code in Waaiio to ${does} for Ada &lt;b&gt;Shop&lt;/b&gt;:</p>`
       + `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${s.code}</p>`
-      + '<p>It works for 5 minutes. Waaiio will never ask you for it. If you did not ask for it, do not share it and change your Waaiio password.</p>');
+      + '<p>It works for 5 minutes. Waaiio will never ask you for it. If you did not ask for it, do not share it and change your Waaiio password.</p>'));
     const row = await rowOf(s.id);
     expect(row).toMatchObject({ owner_id: shop.owner, session_id: shop.session, business_id: shop.id, action, target_id: target, tries: 0, verified_at: null, consumed_at: null });
     expect(row.expires_at - row.created_at).toBeLessThanOrEqual(301_000);

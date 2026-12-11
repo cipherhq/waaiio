@@ -4,6 +4,7 @@
  * uses the mock-up's approved wording; the payout emails gain a "Review payout settings" button.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 const r = vi.hoisted(() => ({ sent: [] as Array<Record<string, unknown>> }));
 vi.mock('@/lib/email/client', () => ({
@@ -63,5 +64,24 @@ describe('own-number notice emails', () => {
     const already = wrap('<p>x</p>');
     await noticeEmailAccepted('o@example.com', 'S', already);
     expect(r.sent[1].html).toBe(already);
+  });
+});
+
+describe('payout routes use the shared payout email', () => {
+  it.each([
+    ['app/api/payouts/setup/route.ts', "payoutAccountNoticeEmail('updated'"],
+    ['app/api/payouts/disconnect/route.ts', "payoutAccountNoticeEmail('disconnected'"],
+    ['app/api/payouts/stripe-callback/route.ts', "payoutAccountNoticeEmail('stripe_connected'"],
+    ['app/api/payouts/square-callback/route.ts', "payoutAccountNoticeEmail('square_connected'"],
+  ])('%s', (file, call) => {
+    const src = readFileSync(file, 'utf-8');
+    expect(src).toContain(call);
+    expect(src).not.toContain('contact support immediately');
+  });
+});
+
+describe('layout and emailed codes', () => {
+  it('the layout has no six-digit number, so a code in a wrapped email is the only one', () => {
+    expect(wrap('<p>x</p>').match(/\b\d{6}\b/g)).toBeNull();
   });
 });
