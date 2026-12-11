@@ -91,7 +91,7 @@ export async function loadItems(db: SupabaseClient, orderId: string): Promise<{ 
  * The order note a rider may see (Owner 2026-12-10): the customer's note, cut to 300 characters.
  * "Pickup order" is the bot's own marker, not a customer note.
  */
-function orderNote(notes: unknown): string | null {
+export function orderNote(notes: unknown): string | null {
   const n = typeof notes === 'string' ? notes.replace(/\s+/g, ' ').trim() : '';
   if (!n || n === 'Pickup order') return null;
   return Array.from(n).slice(0, 300).join('');

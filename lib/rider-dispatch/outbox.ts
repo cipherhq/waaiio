@@ -389,8 +389,14 @@ async function renderRider(db: SupabaseClient, row: OutboxRow, ctx: RenderContex
       if (!ctx.pickup_code) return 'skip';
       return { body: RIDER_WA.pickupCode(ref, ctx.pickup_code), protect: [ref, ctx.pickup_code] };
     case 'rider_picked_up':
-      if (!token) return { body: RIDER_WA.pickedUp, protect: [] };
-      return { body: RIDER_WA.pickedUp, protect: [], buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
+    {
+      const to = order.dropoff ? mapLink(order.dropoff) : null;
+      const picked = order.dropoff
+        ? { body: RIDER_WA.pickedUpTo(order.dropoff, to), protect: [order.dropoff, to ?? ''] }
+        : { body: RIDER_WA.pickedUp, protect: [] };
+      if (!token) return picked;
+      return { ...picked, buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
+    }
     case 'rider_code_time_up':
       if (!token) return { body: RIDER_WA.codeTimeUp, protect: [] };
       return { body: RIDER_WA.codeTimeUp, protect: [], buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };

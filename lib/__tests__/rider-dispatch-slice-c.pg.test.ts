@@ -110,6 +110,7 @@ import { handleRiderDispatchInbound, riderAfterStop, clearRiderDispatchSwitchCac
 import { drainDispatchOutbox, processRow, completeRow } from '@/lib/rider-dispatch/outbox';
 import { jobButton, customerButton, stopShop } from '@/lib/rider-dispatch/ids';
 import { RIDER_WA, CUSTOMER_WA, OWNER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { mapLink } from '@/lib/rider-dispatch/places';
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 10, options: '-c timezone=UTC' });
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
@@ -179,6 +180,8 @@ async function order(s: { id: string; owner: { id: string } }, status = 'ready')
   await q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [id, status]);
   return { orderId: id, ref: `OR-${id.slice(0, 8)}`, customer };
 }
+/** S-W13 with the drop-off repeated (Owner 2026-12-10, D): every order() here is delivered to "12 Road". */
+const PICKED_UP_12_ROAD = RIDER_WA.pickedUpTo('12 Road', mapLink('12 Road'));
 const openWindow = (customer: string) => q(`INSERT INTO public.whatsapp_inbound_receipts (channel_id, message_id, sender_phone, provider_timestamp)
   VALUES ($1, $2, $3, now() - interval '1 minute')`, [CH, `wamid.in.${randomUUID()}`, customer]);
 const drain = () => drainDispatchOutbox(db as never, { limit: 100, budgetMs: 30_000 });
@@ -307,7 +310,7 @@ describe('the delivery journey', () => {
     const j1 = await job(o.orderId);
     const ho = await json(await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: o.jobId, riderStaffId: r.staffId, version: j1.version, code: sec.pickup_code })));
     expect(ho.body.ok, JSON.stringify(ho.body)).toBe(true);
-    expect(sentTo(r.digits).some(x => (x.msg.text ?? x.msg.body) === RIDER_WA.pickedUp)).toBe(true);
+    expect(sentTo(r.digits).some(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)).toBe(true);
     const [sec2] = await q('SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1', [o.jobId]);
     const onTheWay = sentTo(o.customer).find(x => String(x.msg.body ?? x.msg.text ?? '').includes(sec2.delivery_code));
     expect(onTheWay?.msg.billingPurpose).toBe('delivery_update');
@@ -316,7 +319,7 @@ describe('the delivery journey', () => {
       { id: customerButton(tok, 'all_good'), title: CUSTOMER_WA.buttons.allGood }]);
 
     // Delivered tap on the picked-up message → code prompt; the customer's code → delivered.
-    const pickedMsg = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === RIDER_WA.pickedUp)!;
+    const pickedMsg = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)!;
     m.sent = [];
     expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'delivered'), 'button', pickedMsg.id)).toBe(true);
     expect(sentTo(r.digits).map(x => x.msg.text)).toContain(RIDER_WA.askCode);
@@ -403,7 +406,7 @@ describe('the delivery journey', () => {
     as(s.owner);
     const j1 = await job(o.orderId);
     await handoverPost(send('POST', '/api/handover', { businessId: s.id, jobId: o.jobId, riderStaffId: r.staffId, version: j1.version, code: sec.pickup_code }));
-    const picked = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === RIDER_WA.pickedUp)!;
+    const picked = sentTo(r.digits).find(x => (x.msg.text ?? x.msg.body) === PICKED_UP_12_ROAD)!;
     await inbound(r.digits, jobButton(offerRow.offer_token, 'delivered'), 'button', picked.id);
     expect((await job(o.orderId)).status).toBe('awaiting_code');
     await q(`INSERT INTO public.bot_sessions (whatsapp_number, business_id, current_step, session_data, is_active)

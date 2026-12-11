@@ -3,7 +3,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { areaFromAddress, dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
+import * as COPY from '@/lib/rider-dispatch/whatsapp-copy';
 import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { loadCustomerFirstName, loadMainItemPhoto, orderNote } from '@/lib/rider-dispatch/job-view';
+import { renderCopy } from './helpers/render-copy';
+import MAIN_COPY from './fixtures/rider-whatsapp-copy-main-81cc2bac9.json';
+import MAIN_WEB from './fixtures/rider-web-copy-main-81cc2bac9.json';
+import * as WEB from '@/lib/rider-dispatch/web-copy';
 
 describe('areas (no house number)', () => {
   it('drops the house part and keeps street + area', () => {
@@ -35,6 +41,80 @@ describe('map links', () => {
   it('is a Google Maps search for the full address; none for an empty one', () => {
     expect(mapLink('5 Admiralty Way, Lekki')).toBe('https://www.google.com/maps/search/?api=1&query=5%20Admiralty%20Way%2C%20Lekki');
     expect(mapLink('  ')).toBeNull();
+    expect(mapLink(null)).toBeNull();
+  });
+  it('encodes every character that could change the URL, and always stays on google.com', () => {
+    const link = mapLink('Flat 2 & 3, #7 Road?x=1/2 "Ẹ̀kọ́" 🍕\nLagos')!;
+    expect(link.startsWith('https://www.google.com/maps/search/?api=1&query=')).toBe(true);
+    const query = link.slice('https://www.google.com/maps/search/?api=1&query='.length);
+    expect(query).not.toMatch(/[&#?/" \n]/);
+    expect(decodeURIComponent(query)).toBe('Flat 2 & 3, #7 Road?x=1/2 "Ẹ̀kọ́" 🍕 Lagos');
+    expect(new URL(link).hostname).toBe('www.google.com');
+  });
+  it('a very long address is cut to 300 whole characters', () => {
+    const q = decodeURIComponent(mapLink('🍕'.repeat(400))!.split('query=')[1]);
+    expect(Array.from(q)).toHaveLength(300);
+  });
+});
+
+describe('order note', () => {
+  it('missing, blank or the bot\'s own "Pickup order" marker: no note', () => {
+    for (const n of [null, undefined, '', '   ', 'Pickup order', 42]) expect(orderNote(n)).toBeNull();
+  });
+  it('kept as one line and cut to 300 whole characters', () => {
+    expect(orderNote('  Gate code\n 1234  ')).toBe('Gate code 1234');
+    const long = orderNote('🍕'.repeat(301) + 'tail')!;
+    expect(Array.from(long)).toHaveLength(300);
+    expect(() => encodeURIComponent(long)).not.toThrow();
+  });
+});
+
+/** A minimal Supabase stand-in for the two loaders below: one table answer per call chain. */
+const fakeDb = (rows: unknown) => {
+  const chain: Record<string, unknown> = {};
+  for (const m of ['from', 'select', 'eq', 'limit']) chain[m] = () => chain;
+  chain.maybeSingle = async () => ({ data: rows, error: null });
+  chain.then = (res: (v: unknown) => unknown) => res({ data: rows, error: null });
+  return chain as never;
+};
+
+describe('customer first name only', () => {
+  it('the first word of the first name; "Customer" when there is none', async () => {
+    expect(await loadCustomerFirstName(fakeDb({ first_name: '  Ada Grace ' }), 'u1')).toBe('Ada');
+    expect(await loadCustomerFirstName(fakeDb({ first_name: '' }), 'u1')).toBe('Customer');
+    expect(await loadCustomerFirstName(fakeDb(null), 'u1')).toBe('Customer');
+    expect(await loadCustomerFirstName(fakeDb({ first_name: 'Ada' }), null)).toBe('Customer');
+  });
+});
+
+describe('main item photo', () => {
+  const line = (quantity: number, unit_price: number, name: string, image_url: string | null) => ({ quantity, unit_price, products: { name, image_url } });
+  it('the line with the highest quantity × price', async () => {
+    expect(await loadMainItemPhoto(fakeDb([line(3, 500, 'Chapman', 'https://x.test/c.jpg'), line(2, 3000, 'Jollof', 'https://x.test/j.jpg')]), 'o1'))
+      .toEqual({ url: 'https://x.test/j.jpg', quantity: 2, name: 'Jollof' });
+  });
+  it('no photo when the main item has none, even if another item has one', async () => {
+    expect(await loadMainItemPhoto(fakeDb([line(1, 9000, 'Cake', null), line(1, 100, 'Candle', 'https://x.test/k.jpg')]), 'o1')).toBeNull();
+  });
+  it('no photo for a non-https URL, or an order without lines', async () => {
+    expect(await loadMainItemPhoto(fakeDb([line(1, 100, 'A', 'http://x.test/a.jpg')]), 'o1')).toBeNull();
+    expect(await loadMainItemPhoto(fakeDb([line(1, 100, 'A', 'javascript:alert(1)')]), 'o1')).toBeNull();
+    expect(await loadMainItemPhoto(fakeDb([]), 'o1')).toBeNull();
+  });
+});
+
+describe('no other message changed', () => {
+  it('every rider, customer and owner message except the offer, job, picked-up and photo lines is as on main 81cc2bac9', () => {
+    const now = renderCopy(COPY as never);
+    for (const [key, text] of Object.entries(MAIN_COPY as Record<string, string>)) expect(now[key], key).toBe(text);
+    const added = Object.keys(now).filter(k => !(k in (MAIN_COPY as Record<string, string>)));
+    expect(added.sort()).toEqual(['RIDER_WA.job', 'RIDER_WA.offer', 'RIDER_WA.photoCaption', 'RIDER_WA.pickedUpTo']);
+  });
+  it('every rider web page text except the offer line, Open map and the note line is as on main 81cc2bac9', () => {
+    const now = renderCopy(WEB as never);
+    for (const [key, text] of Object.entries(MAIN_WEB as Record<string, string>)) expect(now[key], key).toBe(text);
+    const added = Object.keys(now).filter(k => !(k in (MAIN_WEB as Record<string, string>)));
+    expect(added.sort()).toEqual(['RIDER_WEB.note', 'RIDER_WEB.offerLine', 'RIDER_WEB.openMap']);
   });
 });
 
@@ -42,6 +122,17 @@ describe('messages leave out a line whose data is missing', () => {
   it('offer without areas', () => {
     expect(RIDER_WA.offer({ shop: 'S', pickupArea: null, dropoffArea: null, items: 2, ref: 'OR-1', ready: '⏰ Ready now' }))
       .toBe('🛵 *New delivery job — S*\n\n🛍️ Items: 2\n⏰ Ready now\nOrder: OR-1\n\nFirst rider to accept gets it.');
+  });
+  it('offer and job exactly as the Owner approved (A, B), and picked up with the drop-off (D)', () => {
+    expect(RIDER_WA.offer({ shop: 'S', pickupArea: 'Yaba, Lagos', dropoffArea: 'Admiralty Way, Lekki (Island)', items: 3, ref: 'OR-1', ready: '⏰ Ready at 2:15 pm' }))
+      .toBe('🛵 *New delivery job — S*\n\n📍 Pick up: Yaba, Lagos\n🏠 Drop off: Admiralty Way, Lekki (Island)\n🛍️ Items: 3\n⏰ Ready at 2:15 pm\nOrder: OR-1\n\nFirst rider to accept gets it.');
+    expect(RIDER_WA.job({ given: false, shop: 'S', ref: 'OR-1', pickup: '1 A St', pickupMap: 'M1', dropoff: '2 B St', dropoffMap: 'M2',
+      customer: 'Ada', phone: '+234', items: '1 × A', note: 'N', ready: '⏰ Ready now', shopPhone: '+235', code: '1234' }))
+      .toBe('✅ Job accepted — *S* · OR-1\n\n📍 Pick up: 1 A St\n🗺️ M1\n\n🏠 Drop off: 2 B St\n🗺️ M2\n\n👤 Ada · +234\n🛍️ 1 × A\n📝 Note: N\n⏰ Ready now\n📞 Shop: +235'
+        + '\n\n🔑 Your pickup code: *1234*. Show it to the shop. They enter it to hand you the order.');
+    expect(RIDER_WA.photoCaption(2, 'Jollof rice')).toBe('🖼️ 2 × Jollof rice');
+    expect(RIDER_WA.pickedUpTo('2 B St', 'M2')).toBe("👍 Picked up. The customer knows you're on the way.\n\n🏠 2 B St\n🗺️ M2");
+    expect(RIDER_WA.pickedUpTo('2 B St', null)).toBe("👍 Picked up. The customer knows you're on the way.\n\n🏠 2 B St");
   });
   it('job without map links or note', () => {
     const body = RIDER_WA.job({ given: false, shop: 'S', ref: 'OR-1', pickup: 'S', pickupMap: null, dropoff: '—', dropoffMap: null,

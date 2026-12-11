@@ -43,6 +43,9 @@ export const RIDER_WA = {
   pickupLocked: (ref: string, shop: string) => `Too many wrong pickup codes for order ${ref}. Please speak to ${shop}.`, // S-W50b
   arrived: (shop: string) => `👍 ${shop} knows you're here.`, // S-W12c
   pickedUp: '👍 Picked up. The customer knows you\'re on the way.', // S-W13
+  // S-W13 with the drop-off repeated (Owner 2026-12-10, option D). Without an address, the plain S-W13 line is sent.
+  pickedUpTo: (dropoff: string, map: string | null) =>
+    `👍 Picked up. The customer knows you're on the way.\n\n🏠 ${dropoff}` + (map ? `\n🗺️ ${map}` : ''),
   delivered: (ref: string) => `🎉 Delivered — thank you! ${ref} is complete. You're still on duty.`, // S-W15
   cancelled: (ref: string, shop: string) => `❌ Order ${ref} from ${shop} was cancelled. Do not deliver it.`, // S-W16
   closed: (shop: string, ref: string) => `${shop} has closed job ${ref}. No action needed.`, // S-W16b
