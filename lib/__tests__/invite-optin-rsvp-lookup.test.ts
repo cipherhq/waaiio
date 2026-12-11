@@ -39,7 +39,7 @@ function table(result: { single?: unknown; rows?: unknown[] }, onInsert?: (p: un
   return q;
 }
 
-function setup(existing: { status: string } | null) {
+function setup(existing: { status: string } | null, tier = 'free') {
   const inserted: unknown[] = [];
   const tables: Record<string, ReturnType<typeof table>> = {
     parties: table({ single: party }),
@@ -47,7 +47,7 @@ function setup(existing: { status: string } | null) {
       rows: existing ? [{ id: 'inv-old', invite_token: TOKEN, status: existing.status, guest_phone: '2348031234567' }] : [],
       single: { id: 'inv-new', invite_token: 'n'.repeat(24) },
     }, p => inserted.push(p)),
-    businesses: table({ single: { name: 'Test Bees', owner_id: null, subscription_tier: 'free', country_code: 'NG' } }),
+    businesses: table({ single: { name: 'Test Bees', owner_id: null, subscription_tier: tier, country_code: 'NG' } }),
   };
   mocks.from.mockImplementation((t: string) => tables[t] ?? table({}));
   return { inserted };
@@ -138,5 +138,29 @@ describe('POST /api/invite-optin — message caps', () => {
     const res = await post({ partyId: 'p1', phone: '08031234567' });
     expect(res.status).toBe(429);
     expect(mocks.sendButtons).not.toHaveBeenCalled();
+  });
+});
+
+// E3 (#1350): the invite email moved onto the shared layout. A business-tier shop's guests saw no
+// Waaiio branding on main (the body hides "Powered by Waaiio"), so the layout hides it too.
+describe('POST /api/invite-optin — invite email branding (E3)', () => {
+  it('a business-tier shop invite shows no Waaiio header or footer', async () => {
+    setup(null, 'business');
+    await post({ partyId: 'p1', email: 'guest@example.com' });
+    const html = mocks.email.mock.calls[0][0].html as string;
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('Test Bees');
+    // Links point at waaiio.com; no Waaiio header, footer or "Powered by" line.
+    expect(html).not.toContain('via <span');
+    expect(html).not.toContain('&copy;');
+    expect(html).not.toContain('Powered by Waaiio');
+    expect(html).not.toMatch(/>\s*Waaiio\s*</);
+  });
+  it('other tiers keep the "via Waaiio" header and Powered by line, as before', async () => {
+    setup(null, 'growth');
+    await post({ partyId: 'p1', email: 'guest@example.com' });
+    const html = mocks.email.mock.calls[0][0].html as string;
+    expect(html).toContain('via <span');
+    expect(html).toContain('Powered by Waaiio');
   });
 });

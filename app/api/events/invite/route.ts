@@ -358,7 +358,8 @@ export async function POST(request: NextRequest) {
                   </div>
                   <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')}${business?.subscription_tier !== 'business' ? ' · Powered by Waaiio' : ''}</p>
                 </div>
-              `, { businessName: business?.name || undefined, whitelabel: isWhiteLabel(business?.subscription_tier), shopEmail: true }),
+              // Same rule as the body's "Powered by" line above (main): a business-tier shop's guests see no Waaiio branding.
+              `, { businessName: business?.name || undefined, whitelabel: business?.subscription_tier === 'business', shopEmail: true }),
             });
             results.push({ phone, status: 'email_sent', note: 'Guest not on WhatsApp — invite sent via email with opt-in link' });
           } catch (emailErr) {

@@ -14,7 +14,7 @@ import { NextRequest } from 'next/server';
 import { createMemoryDb } from './helpers/memory-db';
 
 const m = vi.hoisted(() => ({
-  from: vi.fn(), resolve: vi.fn(), optIn: vi.fn(), sms: vi.fn(), emails: [] as string[],
+  from: vi.fn(), resolve: vi.fn(), optIn: vi.fn(), sms: vi.fn(), emails: [] as string[], htmls: [] as string[],
   blocks: null as any,
   delivered: [] as Array<{ to: string; email: unknown }>,
   bdb: null as any,
@@ -27,7 +27,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: (
 vi.mock('@/lib/capabilities/api-guard', () => ({ requireCapability: async () => ({ allowed: true }) }));
 vi.mock('@/lib/security/check-optin', () => ({ checkOptInBatch: (...a: unknown[]) => m.optIn(...a) }));
 vi.mock('@/lib/sms/send', () => ({ sendBusinessSms: (...a: unknown[]) => m.sms(...a) }));
-vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn(async (x: { to: string }) => { m.emails.push(x.to); return { success: true }; }) }));
+vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn(async (x: { to: string; html?: string }) => { m.emails.push(x.to); m.htmls.push(x.html ?? ''); return { success: true }; }) }));
 vi.mock('@/lib/channels/channel-resolver', () => ({
   ChannelResolver: class {
     resolveByBusinessId = (...a: unknown[]) => m.resolve(...a);
@@ -66,7 +66,7 @@ function table(result: { single?: unknown; count?: number | null }) {
   return q;
 }
 
-function setupInvite() {
+function setupInvite(tier = 'free') {
   m.blocks = createMemoryDb({
     customer_suspensions: [{ id: 's1', phone: BLOCKED_PHONE, reason: 'abuse', last_notified_at: null }],
     customer_email_blocks: [{ id: 'e1', email: BLOCKED_EMAIL, reason: 'abuse' }],
@@ -74,7 +74,7 @@ function setupInvite() {
   const tables: Record<string, unknown> = {
     parties: table({ single: { id: 'p1', name: "Ada's party", date: '2026-12-05', time: '18:00', venue: 'The Citadel', invite_message: null, max_guests: null } }),
     event_invites: table({ single: { id: 'inv-1', invite_token: 'c'.repeat(24), status: 'pending' } }),
-    businesses: table({ single: { name: 'Test Bees', country_code: 'NG', subscription_tier: 'free' } }),
+    businesses: table({ single: { name: 'Test Bees', country_code: 'NG', subscription_tier: tier } }),
     messaging_opt_outs: table({ count: 0 }),
     customer_consents: table({}),
   };
@@ -87,7 +87,7 @@ const invite = (phones: string[], emails: string[]) => hostInvite(new Request('h
   method: 'POST', body: JSON.stringify({ partyId: 'p1', businessId: 'biz-1', phones, emails }),
 }) as never).then(r => r.json());
 
-beforeEach(() => { vi.clearAllMocks(); m.emails.length = 0; m.delivered.length = 0; });
+beforeEach(() => { vi.clearAllMocks(); m.emails.length = 0; m.htmls.length = 0; m.delivered.length = 0; });
 
 describe('POST /api/events/invite: email fallback (F15, F16, F22)', () => {
   it('a clear guest gets the email invite', async () => {
@@ -117,6 +117,31 @@ describe('POST /api/events/invite: email fallback (F15, F16, F22)', () => {
     await invite([CLEAR_PHONE, '2348035555555'], [BLOCKED_EMAIL, 'other@example.com']);
     expect(m.emails).not.toContain(BLOCKED_EMAIL);
     expect(m.emails).toContain('other@example.com');
+  });
+});
+
+// E3 (#1350): the guest invite email moved onto the shared layout. A business-tier shop's guests
+// saw no Waaiio branding on main (the body hides "Powered by Waaiio"), so the layout hides it too.
+describe('POST /api/events/invite: guest invite email branding (E3)', () => {
+  it('a business-tier shop invite shows no Waaiio header or footer', async () => {
+    setupInvite('business');
+    const body = await invite([CLEAR_PHONE], ['clear@example.com']);
+    expect(body.results[0].status).toBe('email_sent');
+    const html = m.htmls[m.emails.indexOf('clear@example.com')];
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(html).toContain('RSVP Now');
+    // Links point at waaiio.com; no Waaiio header, footer or "Powered by" line.
+    expect(html).not.toContain('via <span');
+    expect(html).not.toContain('&copy;');
+    expect(html).not.toContain('Powered by Waaiio');
+    expect(html).not.toMatch(/>\s*Waaiio\s*</);
+  });
+  it('other tiers keep the "via Waaiio" header and Powered by line, as before', async () => {
+    setupInvite('growth');
+    await invite([CLEAR_PHONE], ['clear@example.com']);
+    const html = m.htmls[m.emails.indexOf('clear@example.com')];
+    expect(html).toContain('via <span');
+    expect(html).toContain('Powered by Waaiio');
   });
 });
 

@@ -9,7 +9,6 @@ import { toInviteGuestPhone, inviteGuestPhoneVariants, adoptExistingInvite } fro
 import { webCheckoutBlocked, customerBlockedResponse, businessCountryForBlock } from '@/lib/customer-block';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
-import { isWhiteLabel } from '@/lib/whitelabel';
 
 /** Invite messages to one recipient for one event/party per day. Sends are billed to the business. */
 const INVITE_SENDS_PER_RECIPIENT = 3;
@@ -293,7 +292,8 @@ export async function POST(request: NextRequest) {
               </div>
               ${biz?.subscription_tier !== 'business' ? '<p style="color: #999; font-size: 12px;">Powered by Waaiio</p>' : ''}
             </div>
-          `, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
+          // Same rule as the body's "Powered by" line above (main): a business-tier shop's guests see no Waaiio branding.
+          `, { businessName: biz?.name || undefined, whitelabel: biz?.subscription_tier === 'business', shopEmail: true }),
         });
         emailSent = true;
       } catch (emailErr) {
