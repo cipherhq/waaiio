@@ -84,6 +84,16 @@ describe('sendEmail headers', () => {
     await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x')) });
     expect(r.sent[3].replyTo).toBe('support@waaiio.com');
   });
+  it('E2 why line: only platform emails carry it, as sent (HTML and text part)', async () => {
+    const why = 'You get this email because you have a Waaiio account.';
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: '<p>Your order is ready.</p>' }); // raw shop HTML
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x'), { businessName: 'Shop' }) });
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x'), { shopEmail: true }) });
+    for (const mail of r.sent) { expect(mail.html).not.toContain(why); expect(mail.text).not.toContain(why); }
+    await sendEmail({ to: 'o@example.com', subject: 'S', html: wrap(p('x')) });
+    expect(r.sent[3].html).toContain(why);
+    expect(r.sent[3].text).toContain(why);
+  });
   it('a shop email with no shop name: shop look, no Waaiio logo or support line, no Reply-To', async () => {
     const html = wrap(p('x'), { shopEmail: true });
     expect(html).not.toContain(EMAIL_LOGO_URL);

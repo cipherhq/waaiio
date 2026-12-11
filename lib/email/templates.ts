@@ -33,6 +33,8 @@ export const BRAND = { purple: '#6C2BD9', orange: '#F59E0B', green: '#25D366', i
 /** 280×62 PNG on white (readable in dark-mode clients), shown at 140 px. */
 export const EMAIL_LOGO_URL = `${appUrl}/email/waaiio-logo.png`;
 export const SUPPORT_EMAIL = 'support@waaiio.com';
+/** Owner-approved 2026-12-10: footer reason line on platform (Waaiio → account holder) emails only. */
+export const WHY_YOU_GOT_THIS = "You get this email because you have a Waaiio account. Security emails can't be turned off.";
 
 /**
  * One layout for every email, in three looks:
@@ -95,6 +97,9 @@ ${shop ? '' : PLATFORM_EMAIL_MARKER}
         ${esc(WL.tagline)}
       </p>
       ${shop ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
+        ${esc(WHY_YOU_GOT_THIS)}
+      </p>
+      <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         Waaiio &middot; waaiio.com &middot; ${SUPPORT_EMAIL}
       </p>`}
     </td>

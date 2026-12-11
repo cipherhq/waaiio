@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }));
 
 import {
   DIDNT_DO_THIS_TEXT, EMAIL_LOGO_URL, REVIEW_PAYOUT_SETTINGS, SECURE_MY_ACCOUNT, SECURE_MY_ACCOUNT_URL,
-  didntDoThis, payoutAccountNoticeEmail, wrap,
+  WHY_YOU_GOT_THIS, didntDoThis, payoutAccountNoticeEmail, wrap,
 } from '@/lib/email/templates';
 import { noticeEmailAccepted } from '@/lib/channels/own-number-notice';
 
@@ -83,5 +83,18 @@ describe('payout routes use the shared payout email', () => {
 describe('layout and emailed codes', () => {
   it('the layout has no six-digit number, so a code in a wrapped email is the only one', () => {
     expect(wrap('<p>x</p>').match(/\b\d{6}\b/g)).toBeNull();
+  });
+});
+
+describe('"why you got this" line (Owner-approved 2026-12-10)', () => {
+  const line = 'You get this email because you have a Waaiio account. Security emails can&#39;t be turned off.';
+  it('the platform layout has it', () => {
+    expect(WHY_YOU_GOT_THIS).toBe("You get this email because you have a Waaiio account. Security emails can't be turned off.");
+    expect(wrap('<p>x</p>')).toContain(line);
+  });
+  it('shop-branded, white-label and nameless shop emails do not', () => {
+    expect(wrap('<p>x</p>', { businessName: 'Mama Put' })).not.toContain(line);
+    expect(wrap('<p>x</p>', { businessName: 'Mama Put', whitelabel: true })).not.toContain(line);
+    expect(wrap('<p>x</p>', { shopEmail: true })).not.toContain(line);
   });
 });
