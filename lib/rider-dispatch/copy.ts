@@ -26,6 +26,7 @@ export const RIDER_COPY = {
   chipOffDuty: 'Off duty',
   chipPaused: 'Paused',
   chipOnJob: (ref: string) => `On a job: ${ref}`,
+  chipOnJobs: (refs: string[]) => `On jobs: ${refs.join(', ')}`, // F26 (Owner-approved 2026-12-10)
   reinvite: 'Re-invite',
   pause: 'Pause',
   resume: 'Resume',

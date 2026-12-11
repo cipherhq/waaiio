@@ -398,16 +398,16 @@ async function renderRider(db: SupabaseClient, row: OutboxRow, ctx: RenderContex
       return { body: RIDER_WA.pickupCode(ref, ctx.pickup_code), protect: [ref, ctx.pickup_code] };
     case 'rider_picked_up':
     {
-      const fit = order.dropoff ? fitPickedUp(order.dropoff, mapLink(order.dropoff)) : null;
+      const fit = order.dropoff ? fitPickedUp(ref, order.dropoff, mapLink(order.dropoff)) : null;
       const picked = fit
-        ? { body: RIDER_WA.pickedUpTo(fit.dropoff, fit.map), protect: [fit.dropoff, fit.map ?? ''].filter(Boolean) }
-        : { body: RIDER_WA.pickedUp, protect: [] };
+        ? { body: RIDER_WA.pickedUpTo(ref, fit.dropoff, fit.map), protect: [ref, fit.dropoff, fit.map ?? ''].filter(Boolean) }
+        : { body: RIDER_WA.pickedUp(ref), protect: [ref] };
       if (!token) return picked;
       return { ...picked, buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
     }
     case 'rider_code_time_up':
-      if (!token) return { body: RIDER_WA.codeTimeUp, protect: [] };
-      return { body: RIDER_WA.codeTimeUp, protect: [], buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
+      if (!token) return { body: RIDER_WA.codeTimeUp(ref), protect: [ref] };
+      return { body: RIDER_WA.codeTimeUp(ref), protect: [ref], buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
     case 'rider_delivered':
       // Q16: rider menu after delivery, with the footer.
       return { body: RIDER_WA.delivered(ref), protect: [ref], footer: getPoweredByInteractiveFooter(shop.tier, shop.isWhitelabel),

@@ -260,7 +260,7 @@ function Signed({ data, busy, message, stale, act, signOut }: {
       {stale && <p role="status" className="rounded-lg bg-gray-100 p-3 text-sm text-gray-700">{W.refreshFailed}</p>}
       {message && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><Rich text={message.text} link={message.link} /></p>}
 
-      {data.job && <JobCard job={data.job} busy={busy} act={act} />}
+      <MyJobs data={data} busy={busy} act={act} />
 
       <Section title={W.sections.offers}>
         {!anyOnDuty && !data.offers.length && <p className="text-sm text-gray-600">{W.empty.offDuty}</p>}
@@ -322,18 +322,61 @@ function Signed({ data, busy, message, stale, act, signOut }: {
   );
 }
 
+/** F3, F22, F23: "Jobs at once", every live job in its group, then Delivered today. */
+function MyJobs({ data, busy, act }: { data: RiderOverview; busy: boolean; act: (p: Record<string, unknown>) => Promise<void> }) {
+  const toPickUp = data.jobs.filter(j => j.status === 'accepted');
+  const pickedUp = data.jobs.filter(j => j.status !== 'accepted');
+  const nothing = !data.jobs.length && !data.delivered.length;
+  return (
+    <Section title={W.sections.jobs}>
+      <div className="flex items-center gap-2 text-sm">
+        <label htmlFor="rider-max-jobs" className="font-medium">{W.jobsAtOnce}</label>
+        <select id="rider-max-jobs" value={data.maxJobs} disabled={busy}
+          onChange={e => void act({ type: 'max_jobs', n: Number(e.target.value) })}
+          className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3">
+          {Array.from({ length: 10 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{W.jobsAtOnceRow(n)}</option>)}
+        </select>
+      </div>
+      {data.maxJobs === 1 && <p className="text-sm text-gray-600"><Rich text={W.maxJobsHint} /></p>}
+      {nothing && <p className="text-sm text-gray-600">{W.noJobs}</p>}
+      {toPickUp.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">{W.groups.toPickUp}</h3>
+          {toPickUp.map(j => <JobCard key={j.jobId} job={j} busy={busy} act={act} />)}
+        </div>
+      )}
+      {pickedUp.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">{W.groups.pickedUp}</h3>
+          {pickedUp.map(j => <JobCard key={j.jobId} job={j} busy={busy} act={act} />)}
+        </div>
+      )}
+      {data.delivered.length > 0 && (
+        <div className="space-y-1">
+          <h3 className="text-sm font-semibold">{W.groups.deliveredToday}</h3>
+          <ul className="space-y-1 text-sm">
+            {data.delivered.map((d, i) => <li key={`${d.ref}-${i}`}>{d.shop} · {d.ref}</li>)}
+          </ul>
+          {data.moreDelivered > 0 && <p className="text-sm text-gray-600">{W.more(data.moreDelivered)}</p>}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function JobCard({ job, busy, act }: { job: WebJob; busy: boolean; act: (p: Record<string, unknown>) => Promise<void> }) {
   const [code, setCode] = useState('');
   // The code box follows the job itself: Delivered moves it to awaiting_code, and a code window that runs out
-  // moves it back to picked_up, which shows Delivered again.
+  // moves it back to picked_up, which shows Delivered again. The code is checked against this job only (F16).
   const showCodeBox = job.status === 'awaiting_code';
+  const inputId = `rider-delivery-code-${job.jobId}`;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    await act({ type: 'code', code });
+    await act({ type: 'code', code, jobId: job.jobId });
     setCode('');
   };
   return (
-    <Section title={W.sections.job}>
+    <div>
       <div className="space-y-2 rounded-lg bg-white p-3 text-sm">
         <p className="font-semibold">{job.shop} · {job.ref}</p>
         <p>📍 {job.pickup}{job.pickupMap && <> · <a className="underline" href={job.pickupMap} target="_blank" rel="noopener noreferrer">{W.openMap}</a></>}</p>
@@ -356,14 +399,14 @@ function JobCard({ job, busy, act }: { job: WebJob; busy: boolean; act: (p: Reco
         )}
         {showCodeBox && (
           <form onSubmit={submit} className="space-y-2" noValidate>
-            <label htmlFor="rider-delivery-code" className="block font-medium">{W.codeLabel}</label>
-            <input id="rider-delivery-code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="one-time-code"
+            <label htmlFor={inputId} className="block font-medium">{W.codeLabel}</label>
+            <input id={inputId} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="one-time-code"
               value={code} onChange={e => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
               className="w-32 rounded-lg border border-gray-300 px-3 py-3 text-lg tracking-widest" />
             <button type="submit" className={`${primary} block`} disabled={busy || code.length !== 4}>{W.buttons.confirmDelivery}</button>
           </form>
         )}
       </div>
-    </Section>
+    </div>
   );
 }

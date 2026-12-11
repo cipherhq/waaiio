@@ -34,6 +34,8 @@ export const ownerPickShop = (businessId: string) => `rdr:own:${businessId}`;
 export const OWNER_IDS = { addAnother: 'rdr:own_more', done: 'rdr:own_done' } as const;
 /** Rider web sign-in (F53, S-W53/S-W54): Yes / No on the sign-in prompt, Sign out all devices. */
 export const WEB_IDS = { loginYes: 'rdr:wl:y', loginNo: 'rdr:wl:n', signOutAll: 'rdr:wso' } as const;
+/** S-MJ1 rows: "rdr:mx:{n}", n = 1..10 (M613). */
+export const maxJobsRow = (n: number) => `rdr:mx:${n}`;
 
 export type ParsedTap =
   | { kind: 'job'; offerToken: string; action: JobAction }
@@ -44,6 +46,7 @@ export type ParsedTap =
   | { kind: 'stop'; businessId: string | 'all' }
   | { kind: 'owner_pick'; businessId: string } | { kind: 'owner_more' } | { kind: 'owner_done' }
   | { kind: 'web_login'; yes: boolean } | { kind: 'web_sign_out_all' }
+  | { kind: 'max_jobs'; n: number }
   | { kind: 'invalid' };
 
 /**
@@ -83,6 +86,8 @@ export function parseTap(text: string): ParsedTap | null {
     if (kind === 'lvy') return { kind: 'leave_yes', businessId };
     return { kind: 'owner_pick', businessId };
   }
+  m = /^rdr:mx:(10|[1-9])$/.exec(text);
+  if (m) return { kind: 'max_jobs', n: Number(m[1]) };
   m = new RegExp(`^rdr:st:(${UUID}|all)$`, 'i').exec(text);
   if (m) return { kind: 'stop', businessId: m[1].toLowerCase() as string };
   return { kind: 'invalid' };
@@ -91,6 +96,9 @@ export function parseTap(text: string): ParsedTap | null {
 /** Rider words (F9, F14, F58). English only until the Owner approves words in other languages (Q11). */
 export const ON_DUTY = /^\s*(on\s*duty|start\s+shift)\s*[.!]?\s*$/i;
 export const OFF_DUTY = /^\s*(off\s*duty|end\s+shift)\s*[.!]?\s*$/i;
+/** Rider multi-job words (F2, F19; M613). */
+export const MAX_JOBS = /^\s*max(?:imum)?\s*jobs\s*[.!?]?\s*$/i;
+export const MY_JOBS = /^\s*my\s*jobs\s*[.!?]?\s*$/i;
 export const LEAVE = /^\s*leave(?:\s+(.{1,80}))?\s*$/i;
 /**
  * The free invite link's join message (S-W44), group 1 = the code. Accepts the Owner's prefilled text (2026-12-10)

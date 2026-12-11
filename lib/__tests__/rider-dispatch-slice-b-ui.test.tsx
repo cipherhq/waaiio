@@ -105,7 +105,7 @@ describe('order delivery panel', () => {
 
   it('accepted: S-W6 line, the hand-over box, Give to, Mark delivered, Stop; a Give to refusal reads one message', async () => {
     panel({ enabled: true, orderStatus: 'ready', referenceCode: 'OR-1', job: job({}), events: [], riders: [{ id: 's1', name: 'Ade' }, { id: 's2', name: 'Bola' }] });
-    answers['POST /api/delivery/orders/o1'] = () => ({ status: 409, body: { ok: false, reason: 'rider_busy' } });
+    answers['POST /api/delivery/orders/o1'] = () => ({ status: 409, body: { ok: false, reason: 'give_refused' } }); // F25
     render(<OrderDeliveryPanel businessId="b1" orderId="o1" timeZone="UTC" />);
     await screen.findByText('Ade accepted at ' + new Date('2026-12-08T10:05:00Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }));
     expect(screen.getByLabelText("Rider's pickup code")).toBeTruthy();
@@ -172,7 +172,8 @@ describe('riders section', () => {
   it('adds a rider (S-W3 with the link), refuses a duplicate (S-W4), shows the chips', async () => {
     answers['GET /api/riders'] = () => ({ body: list([
       { id: 's1', name: 'Ade', phone: '+2348011111111', status: 'invited', since: null, invitedAt: '2026-12-08T09:00:00Z', inviteExpired: true, inviteFailed: false, onDutySince: null, jobRef: null },
-      { id: 's2', name: 'Bola', phone: '+2348022222222', status: 'active', since: null, invitedAt: null, inviteExpired: false, inviteFailed: false, onDutySince: null, jobRef: 'OR-9' },
+      { id: 's2', name: 'Bola', phone: '+2348022222222', status: 'active', since: null, invitedAt: null, inviteExpired: false, inviteFailed: false, onDutySince: null, jobRef: 'OR-9', jobRefs: ['OR-9'] },
+      { id: 's5', name: 'Efe', phone: '+2348055555555', status: 'active', since: null, invitedAt: null, inviteExpired: false, inviteFailed: false, onDutySince: null, jobRef: 'OR-10', jobRefs: ['OR-10', 'OR-11'] },
       { id: 's3', name: 'Chidi', phone: '+2348033333333', status: 'paused', since: null, invitedAt: null, inviteExpired: false, inviteFailed: false, onDutySince: null, jobRef: null },
     ]) });
     let n = 0;
@@ -182,6 +183,7 @@ describe('riders section', () => {
     render(<RidersSection businessId="b1" timeZone="UTC" />);
     expect(await screen.findByText('Invite expired')).toBeTruthy();
     expect(screen.getByText('On a job: OR-9')).toBeTruthy();
+    expect(screen.getByText('On jobs: OR-10, OR-11')).toBeTruthy(); // F26
     expect(screen.getByText('Paused')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Re-invite' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();

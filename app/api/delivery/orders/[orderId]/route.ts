@@ -18,6 +18,9 @@ interface Ctx { params: Promise<{ orderId: string }> }
 const JOB_COLS = 'id, status, rider_staff_id, rider_name, ready_at, release_at, released_at, accepted_at, arrived_at, '
   + 'picked_up_at, delivered_at, wait_minutes, needs_attention, running_late, extensions, version, closed_at, close_reason, created_at';
 
+/** Give refusals that say something about the rider (F25): sent to the browser as 'give_refused'. */
+const GIVE_REFUSALS = new Set(['rider_busy', 'rider_unavailable', 'no_channel', 'not_eligible']);
+
 export async function GET(request: NextRequest, ctx: Ctx) {
   const auth = await authenticateRequest(request, { requireBusinessOwnership: true });
   if (auth instanceof NextResponse) return auth;
@@ -124,6 +127,11 @@ export async function POST(request: NextRequest, ctx: Ctx) {
     return NextResponse.json({ ok: false, reason: 'error' }, { status: 500 });
   }
   const r = data as Row;
+  // F25: every Give refusal reaches the browser as one generic reason. Why a rider can't take a job (at their max
+  // across shops, unavailable, no number) is never told to the shop (F64, B5). On-screen text is unchanged.
+  if (action === 'give_to' && !r.ok && GIVE_REFUSALS.has(String(r.reason))) {
+    return NextResponse.json({ ok: false, reason: 'give_refused' }, { status: 409 });
+  }
   // Slice C: the rider and customer messages this action queued go out now (the per-minute timer is the backstop).
   if (r.ok) await drainDispatchOutbox(service, { limit: 20, budgetMs: 8_000 });
   return NextResponse.json(r, { status: r.ok ? 200 : 409 });
