@@ -16,7 +16,8 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { hashRiderPhone, hashRiderWeb, maskPhone } from '@/lib/rider-dispatch/server';
 import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
-import { loadItems, loadJobView, loadCustomerName } from '@/lib/rider-dispatch/job-view';
+import { loadItems, loadJobView, loadCustomerFirstName, loadMainItemPhoto } from '@/lib/rider-dispatch/job-view';
+import { dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import { windowEnd, windowOpen, shopLink } from '@/lib/rider-dispatch/recipients';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { RIDER_WEB } from '@/lib/rider-dispatch/web-copy';
@@ -104,11 +105,12 @@ export async function readRiderSession(db: SupabaseClient, request: NextRequest)
 
 export interface WebInvite { inviteId: string; shop: string }
 export interface WebShop { linkId: string; shop: string; status: 'on' | 'off' | 'paused'; link: string }
-export interface WebOffer { offerToken: string; shop: string; area: string | null; items: number; ref: string }
+export interface WebOffer { offerToken: string; shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; ref: string }
 export interface WebJob {
   offerToken: string | null; shop: string; ref: string; status: 'accepted' | 'picked_up' | 'awaiting_code';
-  pickup: string; dropoff: string; customer: string; customerPhone: string; items: string; ready: string;
-  shopPhone: string | null; pickupCode: string | null;
+  pickup: string; pickupMap: string | null; dropoff: string; dropoffMap: string | null; customer: string; customerPhone: string;
+  items: string; note: string | null; ready: string; shopPhone: string | null; pickupCode: string | null;
+  photo: { url: string; caption: string } | null;
 }
 export interface RiderOverview { last4: string; invites: WebInvite[]; shops: WebShop[]; offers: WebOffer[]; job: WebJob | null }
 
@@ -134,13 +136,14 @@ export async function barredShops(db: SupabaseClient, phone: string, businessIds
 /** The rider's own links that the page may show: Invited, Active, Paused, not barred. */
 async function visibleLinks(db: SupabaseClient, s: RiderWebSession) {
   const { data, error } = await db.from('business_staff')
-    .select('id, business_id, rider_status, is_active, businesses(name, bot_code)')
+    .select('id, business_id, rider_status, is_active, businesses(name, bot_code, neighborhood, city)')
     .eq('rider_id', s.riderId).eq('is_rider', true).eq('rider_phone', s.phone).in('rider_status', ['invited', 'active', 'paused']);
   if (error) throw new Error('links read failed');
   const links = ((data || []) as Row[]).map(r => {
     const b = one(r.businesses as Row | Row[] | null);
     return { linkId: r.id as string, businessId: r.business_id as string, status: r.rider_status as string,
-      isActive: r.is_active !== false, shop: (b?.name as string) || 'Shop', botCode: (b?.bot_code as string) ?? null };
+      isActive: r.is_active !== false, shop: (b?.name as string) || 'Shop', botCode: (b?.bot_code as string) ?? null,
+      pickupArea: pickupArea(b?.neighborhood as string | null, b?.city as string | null) };
   });
   const barred = await barredShops(db, s.phone, links.map(l => l.businessId));
   return links.filter(l => !barred.has(l.businessId));
@@ -150,12 +153,13 @@ export async function loadRiderOverview(db: SupabaseClient, s: RiderWebSession):
   const links = await visibleLinks(db, s);
   const shownShops = new Set(links.map(l => l.businessId));
   const shopName = new Map(links.map(l => [l.businessId, l.shop]));
+  const shopArea = new Map(links.map(l => [l.businessId, l.pickupArea]));
 
   const [invitesRes, shiftsRes, offersRes, jobRes] = await Promise.all([
     db.from('rider_invites').select('id, business_id, staff_id, expires_at')
       .eq('rider_id', s.riderId).is('used_at', null).gt('expires_at', new Date().toISOString()),
     db.from('rider_shifts').select('business_id').eq('rider_phone', s.phone).is('ended_at', null),
-    db.from('delivery_offers').select('offer_token, job_id, business_id, expires_at, delivery_jobs(status, order_id, orders(reference_code, delivery_zone_name))')
+    db.from('delivery_offers').select('offer_token, job_id, business_id, expires_at, delivery_jobs(status, order_id, orders(reference_code, delivery_zone_name, delivery_address, dropoff_address))')
       .eq('rider_phone', s.phone).eq('status', 'offered').gt('expires_at', new Date().toISOString()).limit(20),
     db.from('delivery_jobs').select('id, business_id, status').eq('rider_phone', s.phone)
       .in('status', ['accepted', 'picked_up', 'awaiting_code']).limit(1).maybeSingle(),
@@ -180,7 +184,9 @@ export async function loadRiderOverview(db: SupabaseClient, s: RiderWebSession):
     const order = one(job.orders as Row | Row[] | null);
     const items = await loadItems(db, job.order_id as string);
     offers.push({ offerToken: o.offer_token as string, shop: shopName.get(o.business_id as string) ?? 'Shop',
-      area: (order?.delivery_zone_name as string) || null, items: items?.count ?? 0, ref: (order?.reference_code as string) || '' });
+      pickupArea: shopArea.get(o.business_id as string) ?? null,
+      dropoffArea: dropoffArea((order?.dropoff_address as string) || (order?.delivery_address as string) || null, (order?.delivery_zone_name as string) || null),
+      items: items?.count ?? 0, ref: (order?.reference_code as string) || '' });
   }
 
   const live = jobRes.data as Row | null;
@@ -194,9 +200,10 @@ async function liveJobView(db: SupabaseClient, s: RiderWebSession, jobId: string
   if (!view || view.job.riderPhone !== s.phone) return null;
   const status = view.job.status as WebJob['status'];
   if (!['accepted', 'picked_up', 'awaiting_code'].includes(status)) return null;
-  const [items, customer, offerRes, codeRes] = await Promise.all([
+  const [items, customer, photo, offerRes, codeRes] = await Promise.all([
     loadItems(db, view.job.orderId),
-    loadCustomerName(db, view.order.userId),
+    loadCustomerFirstName(db, view.order.userId),
+    loadMainItemPhoto(db, view.job.orderId),
     db.from('delivery_offers').select('offer_token').eq('job_id', jobId).eq('rider_phone', s.phone).eq('status', 'accepted').limit(1).maybeSingle(),
     status === 'accepted' ? pickupCodeFor(db, s, jobId) : Promise.resolve(null),
   ]);
@@ -207,9 +214,11 @@ async function liveJobView(db: SupabaseClient, s: RiderWebSession, jobId: string
   return {
     offerToken: ((offerRes.data as Row | null)?.offer_token as string) ?? null,
     shop: shop.name, ref: order.ref, status,
-    pickup: order.pickup || shop.address || shop.name, dropoff: order.dropoff || '—', customer,
-    customerPhone: order.customerPhone ? `+${order.customerPhone}` : '—', items: items?.lines ?? '—', ready,
+    pickup: order.pickup || shop.address || shop.name, pickupMap: mapLink(order.pickup || shop.address),
+    dropoff: order.dropoff || '—', dropoffMap: mapLink(order.dropoff), customer,
+    customerPhone: order.customerPhone ? `+${order.customerPhone}` : '—', items: items?.lines ?? '—', note: order.note, ready,
     shopPhone: shop.phone, pickupCode,
+    photo: photo ? { url: photo.url, caption: `${photo.quantity} × ${photo.name}` } : null,
   };
 }
 

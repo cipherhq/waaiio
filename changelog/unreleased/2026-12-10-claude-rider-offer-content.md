@@ -1,0 +1,36 @@
+## 2026-12-10 — Rider job messages: pickup and drop-off areas, map links, order note, first name, item photo
+
+- **What changed (Owner decisions and approved wording 2026-12-10, PR 1 of 4, no migration):**
+  - **Offer** (S-W10, before Accept): "📍 Pick up: {shop neighbourhood, city}" and "🏠 Drop off: {street, area} ({zone})", never a house number. It replaces the "Area: {zone}" line, and a line with no data is left out.
+  - **Job accepted** (S-W12): a 🗺️ Google Maps search link under each address, "📝 Note: …" when the order has a customer note (cut to 300 characters; the bot's "Pickup order" marker is not a note), and the customer's first name only (the phone stays).
+  - **Item photo:** one WhatsApp image of the main item (highest quantity × price) right after the job message, only when that product has an https photo. It is best effort: a failed photo never resends the job.
+  - **Picked up** (S-W13): the drop-off address and its map link are repeated.
+  - **Rider web page:** the offer line shows "pickup area → drop-off area"; the job card gets "Open map" links, the note, the first name and the photo.
+  - Translations (pcm, yo, ig) keep addresses, links, names and notes protected.
+- **Files:**
+  - `lib/rider-dispatch/places.ts` (new)
+  - `job-view.ts`, `whatsapp-copy.ts`, `outbox.ts`, `web.ts`, `web-copy.ts`
+  - `components/rider/RiderWeb.tsx`
+  - tests:
+    - `lib/__tests__/rider-offer-content.test.ts` (new), with fixtures freezing every other message as on main 81cc2bac9 and helper `lib/__tests__/helpers/render-copy.ts`
+    - `rider-dispatch-slice-c.pg.test.ts` (+1, CI pin 21 → 22)
+    - `rider-web-session.pg.test.ts`
+    - `rider-web-ui.test.tsx`
+- **Affects:** what riders see on WhatsApp and the rider web page. No other message changes (a test proves this).
+- **Privacy rule for areas (Codex P1, then reviewers A and B):** the first comma part of the address (house, name, street) is never shown, and only the last two of the other parts (area, city) are considered. A part is also dropped when, after a leading house number is removed, it still contains:
+  - a digit;
+  - a house word (flat, block, house, plot, apt, room, floor, no…);
+  - a lone house letter;
+  - a title (Mr, Mrs, Chief, Dr…);
+  - a contact word (call, gate, code, residence, compound…);
+  - a spelled-out number;
+  - "@" or "/".
+  When nothing safe is left, the zone shows alone. Right-to-left and zero-width characters are removed from areas, notes and first names.
+- **Translation hang (reviewer A):** `lib/bot/translate.ts` swaps protected values for placeholders in one pass and restores them in one pass. A protected "V", "_" or "1" used to loop forever on the `__V1__` placeholder. This affects every translated bot message, but only when a protected value collides with the placeholder text.
+- **Length after translation (reviewers):** if a translated button message is over 1,024 characters, the English text is sent instead (it fits within 880). The first name is capped at 40 characters and the shop phone at 20.
+- **Map links:** `* _ ~ ( ) ! '` are percent-encoded too.
+- **Length (Codex P1):** WhatsApp cuts a button body at 1,024 characters. The job message is kept within 880 English characters, so the ready time, shop phone and pickup code are never cut. To fit, it gives up, in order: the end of the note, the pickup map link, the drop-off map link, then the end of the items and addresses. Picked up drops its map link if it would be too long.
+- **Could break:**
+  - Areas are conservative. A single-part address, or one whose later parts all have numbers or personal words, shows only the zone. So "5 Admiralty Way, Lekki Phase 1, Lagos" shows "Lagos (Island)".
+  - A very long job loses its pickup map link or the end of the note.
+  - The photo adds 1 message per accepted job, counted toward the fair-use limit.
