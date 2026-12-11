@@ -10,6 +10,7 @@ import {
   type BookingEmailLabels, type TicketEmailLabels, type DonationEmailLabels, type InvoiceEmailLabels,
   type BookingReminderEmailLabels, type PaymentReceivedEmailLabels, type EmailWrapperLabels,
 } from './localize-email';
+import { PLATFORM_EMAIL_MARKER } from './sender-marker';
 
 // ─── HTML escape ──────────────────────────────────────────────────
 
@@ -31,21 +32,31 @@ interface WrapOptions {
   wrapperLabels?: EmailWrapperLabels;
 }
 
+// Brand (Owner-approved design, 2026-12-10): purple for actions, orange accent rule, WhatsApp green.
+export const BRAND = { purple: '#6C2BD9', orange: '#F59E0B', green: '#25D366', ink: '#1b1724', text: '#3d3747', muted: '#7a7386', line: '#eeeaf3', page: '#f4f2f8' } as const;
+/** 280×62 PNG on white (readable in dark-mode clients), shown at 140 px. */
+export const EMAIL_LOGO_URL = `${appUrl}/email/waaiio-logo.png`;
+export const SUPPORT_EMAIL = 'support@waaiio.com';
+
+/**
+ * One layout for every email, in three looks:
+ * - platform (no businessName): Waaiio logo header;
+ * - shop-branded (businessName): the shop's name (and logo) with "via Waaiio";
+ * - white-label (whitelabel: true): the shop's name only, no Waaiio branding anywhere.
+ * Tables and inline styles only, single 600px column, so Gmail, Outlook and phones agree.
+ */
 export function wrap(body: string, opts?: WrapOptions): string {
   const biz = opts?.businessName ? esc(opts.businessName) : '';
   const logo = opts?.logoUrl || '';
-
   const wl = opts?.whitelabel === true;
 
   const headerContent = biz
-    ? `<table cellpadding="0" cellspacing="0" width="100%"><tr>
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
         ${logo ? `<td style="width:40px;padding-right:12px"><img src="${logo}" width="36" height="36" style="border-radius:8px;display:block" alt="${biz}" /></td>` : ''}
-        <td style="font-size:16px;font-weight:700;color:#ffffff">${biz}</td>
-        ${wl ? '' : `<td style="text-align:right;font-size:11px;color:#B5A3E0">via <span style="color:#25D366">wa</span><span style="color:#E5993E">ai</span><span style="color:#B5A3E0">io</span></td>`}
+        <td style="font-size:17px;font-weight:700;color:${BRAND.ink}">${biz}</td>
+        ${wl ? '' : `<td style="text-align:right;font-size:12px;color:${BRAND.muted};white-space:nowrap">via <span style="color:${BRAND.purple};font-weight:700">Waaiio</span></td>`}
       </tr></table>`
-    : `<table cellpadding="0" cellspacing="0"><tr>
-        <td style="font-size:18px;font-weight:700"><span style="color:#25D366">wa</span><span style="color:#E5993E">ai</span><span style="color:#B5A3E0">io</span></td>
-      </tr></table>`;
+    : `<img src="${EMAIL_LOGO_URL}" width="140" height="31" alt="Waaiio" style="display:block;border:0;outline:none;text-decoration:none;height:31px;width:140px" />`;
 
   const WL = opts?.wrapperLabels || DEFAULT_WRAPPER_LABELS;
   return `<!DOCTYPE html>
@@ -53,33 +64,39 @@ export function wrap(body: string, opts?: WrapOptions): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+${biz ? '' : PLATFORM_EMAIL_MARKER}
 <title>${biz || 'Waaiio'}</title>
 </head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px">
+<body style="margin:0;padding:0;background:${BRAND.page};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BRAND.page};padding:24px 12px">
 <tr><td align="center">
-<table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">
   <!-- Header -->
   <tr>
-    <td style="background:#7c3aed;padding:24px 32px">
+    <td style="background:#ffffff;padding:22px 28px 16px;border-bottom:3px solid ${BRAND.orange}">
       ${headerContent}
     </td>
   </tr>
   <!-- Body -->
   <tr>
-    <td style="padding:32px">
+    <td style="padding:28px 28px 20px">
       ${body}
     </td>
   </tr>
   <!-- Footer -->
   ${wl ? '' : `<tr>
-    <td style="padding:24px 32px;border-top:1px solid #e4e4e7;text-align:center">
-      <p style="margin:0;font-size:12px;color:#a1a1aa">
+    <td style="padding:18px 28px 24px;border-top:1px solid ${BRAND.line};text-align:center">
+      <p style="margin:0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         &copy; ${new Date().getFullYear()} Waaiio. ${esc(WL.footer)}
       </p>
-      <p style="margin:4px 0 0;font-size:12px;color:#a1a1aa">
+      <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         ${esc(WL.tagline)}
       </p>
+      ${biz ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
+        Waaiio &middot; waaiio.com &middot; ${SUPPORT_EMAIL}
+      </p>`}
     </td>
   </tr>`}
 </table>
@@ -89,20 +106,21 @@ export function wrap(body: string, opts?: WrapOptions): string {
 </html>`;
 }
 
+/** Bulletproof brand button: the whole cell is the link, at least 44px tall. */
 export function btn(text: string, url: string): string {
-  return `<table cellpadding="0" cellspacing="0" style="margin:24px 0"><tr>
-    <td style="background:#7c3aed;border-radius:8px;padding:12px 24px">
-      <a href="${url}" style="color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">${text}</a>
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0"><tr>
+    <td bgcolor="${BRAND.purple}" style="background:${BRAND.purple};border-radius:8px;padding:14px 28px">
+      <a href="${url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;line-height:1.2;border-radius:8px">${text}</a>
     </td>
   </tr></table>`;
 }
 
 export function h(text: string): string {
-  return `<h2 style="margin:0 0 16px;font-size:20px;font-weight:700;color:#18181b">${text}</h2>`;
+  return `<h2 style="margin:0 0 14px;font-size:22px;line-height:1.3;font-weight:700;color:${BRAND.ink}">${text}</h2>`;
 }
 
 export function p(text: string): string {
-  return `<p style="margin:0 0 12px;font-size:14px;line-height:1.6;color:#3f3f46">${text}</p>`;
+  return `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:${BRAND.text}">${text}</p>`;
 }
 
 function kv(label: string, value: string): string {
@@ -138,7 +156,7 @@ export function welcomeEmail(name: string) {
       ${p("Your 14-day free trial is now active with <strong>all Pro and Premium features unlocked</strong>. Here's how to get started:")}
       <table width="100%" cellpadding="0" cellspacing="0" style="margin:16px 0">
         <tr>
-          <td style="padding:12px 16px;background:#f5f0ff;border-radius:8px;border-left:4px solid #7c3aed">
+          <td style="padding:12px 16px;background:#f5f0ff;border-radius:8px;border-left:4px solid #6C2BD9">
             <p style="margin:0 0 6px;font-size:14px;font-weight:600;color:#3f3f46">Step 1: Add your services or products</p>
             <p style="margin:0;font-size:13px;color:#71717a">Tell customers what you offer — the bot uses this to handle bookings and orders.</p>
           </td>
@@ -736,7 +754,7 @@ export function invoiceEmail(details: {
       ` : ''}
       ${btn(esc(L.viewPay), invoiceUrl)}
       ${p(esc(L.copyLink))}
-      ${p(`<a href="${invoiceUrl}" style="color:#7c3aed;word-break:break-all">${invoiceUrl}</a>`)}
+      ${p(`<a href="${invoiceUrl}" style="color:#6C2BD9;word-break:break-all">${invoiceUrl}</a>`)}
     `, { businessName, logoUrl: businessLogoUrl, whitelabel: details.whitelabel, wrapperLabels: details.wrapperLabels }),
   };
 }
@@ -890,7 +908,7 @@ export function dataBreachNotificationEmail(
       </ul>
       ${btn('Change Password', `${appUrl}/forgot-password`)}
       ${p('We take the security of your data extremely seriously and sincerely apologize for any inconvenience this may cause.')}
-      ${p('If you have any questions or concerns, please contact our Data Protection Officer at <a href="mailto:dpo@waaiio.com" style="color:#7c3aed">dpo@waaiio.com</a>.')}
+      ${p('If you have any questions or concerns, please contact our Data Protection Officer at <a href="mailto:dpo@waaiio.com" style="color:#6C2BD9">dpo@waaiio.com</a>.')}
     `),
   };
 }
