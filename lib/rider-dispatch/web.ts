@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { hashRiderPhone, hashRiderWeb, maskPhone } from '@/lib/rider-dispatch/server';
 import { drainDispatchOutbox } from '@/lib/rider-dispatch/outbox';
+import { packageText } from '@/lib/products/package';
 import { loadItems, loadJobView, loadCustomerFirstName, loadMainItemPhoto } from '@/lib/rider-dispatch/job-view';
 import { dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import { windowEnd, windowOpen, shopLink } from '@/lib/rider-dispatch/recipients';
@@ -106,11 +107,11 @@ export async function readRiderSession(db: SupabaseClient, request: NextRequest)
 
 export interface WebInvite { inviteId: string; shop: string }
 export interface WebShop { linkId: string; shop: string; status: 'on' | 'off' | 'paused'; link: string }
-export interface WebOffer { offerToken: string; shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; ref: string }
+export interface WebOffer { offerToken: string; shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; pkg: string | null; ref: string }
 export interface WebJob {
   jobId: string; offerToken: string | null; shop: string; ref: string; status: 'accepted' | 'picked_up' | 'awaiting_code';
   pickup: string; pickupMap: string | null; dropoff: string; dropoffMap: string | null; customer: string; customerPhone: string;
-  items: string; note: string | null; ready: string; shopPhone: string | null; pickupCode: string | null;
+  items: string; pkg: string | null; note: string | null; ready: string; shopPhone: string | null; pickupCode: string | null;
   photo: { url: string; caption: string } | null;
 }
 export interface WebDelivered { shop: string; ref: string }
@@ -196,7 +197,7 @@ export async function loadRiderOverview(db: SupabaseClient, s: RiderWebSession):
     offers.push({ offerToken: o.offer_token as string, shop: shopName.get(o.business_id as string) ?? 'Shop',
       pickupArea: shopArea.get(o.business_id as string) ?? null,
       dropoffArea: dropoffArea((order?.dropoff_address as string) || (order?.delivery_address as string) || null, (order?.delivery_zone_name as string) || null),
-      items: items?.count ?? 0, ref: (order?.reference_code as string) || '' });
+      items: items?.count ?? 0, pkg: packageText(items?.pkg), ref: (order?.reference_code as string) || '' });
   }
 
   // The web shows every shop the rider may see (F55), never a barred one (F57).
@@ -232,7 +233,7 @@ async function liveJobView(db: SupabaseClient, s: RiderWebSession, jobId: string
     shop: shop.name, ref: order.ref, status,
     pickup: order.pickup || shop.address || shop.name, pickupMap: mapLink(order.pickup || shop.address),
     dropoff: order.dropoff || '—', dropoffMap: mapLink(order.dropoff), customer,
-    customerPhone: order.customerPhone ? `+${order.customerPhone}` : '—', items: items?.lines ?? '—', note: order.note, ready,
+    customerPhone: order.customerPhone ? `+${order.customerPhone}` : '—', items: items?.lines ?? '—', pkg: packageText(items?.pkg), note: order.note, ready,
     shopPhone: shop.phone, pickupCode,
     photo: photo ? { url: photo.url, caption: `${photo.quantity} × ${photo.name}` } : null,
   };

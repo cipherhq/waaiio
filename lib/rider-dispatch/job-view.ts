@@ -2,6 +2,7 @@
  * Rider dispatch slice C: what a rider or customer message may show about a job, read at send time.
  * Never holds a code (codes come only from svc_dispatch_render_context, for the one person who may see them).
  */
+import { summarisePackage, type PackageSummary } from '@/lib/products/package';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { stripInvisible } from '@/lib/rider-dispatch/places';
 
@@ -75,17 +76,27 @@ export async function loadJobView(db: SupabaseClient, jobId: string): Promise<Jo
   };
 }
 
-/** Item lines for the accepted job (S-W12) and the count for the offer (S-W10). */
-export async function loadItems(db: SupabaseClient, orderId: string): Promise<{ count: number; lines: string } | null> {
-  const { data, error } = await db.from('order_items').select('quantity, products(name)').eq('order_id', orderId).limit(30);
+/**
+ * Item lines for the accepted job (S-W12), the count for the offer (S-W10), and the order's package size and
+ * weight (M614, F8-F9). The item text and count use the first 30 lines as before; the package summary uses EVERY
+ * line, so an order with more than 30 lines is never shown lighter or smaller than it is.
+ */
+export async function loadItems(db: SupabaseClient, orderId: string): Promise<{ count: number; lines: string; pkg: PackageSummary } | null> {
+  const { data, error } = await db.from('order_items').select('quantity, products(name, package_size, weight_grams)').eq('order_id', orderId);
   if (error) return null;
-  const rows = (data || []) as unknown as Array<{ quantity: number; products: { name: string } | Array<{ name: string }> | null }>;
+  type Product = { name: string; package_size: string | null; weight_grams: number | null };
+  const all = (data || []) as unknown as Array<{ quantity: number; products: Product | Array<Product> | null }>;
+  const pkg = summarisePackage(all.map(r => {
+    const p = Array.isArray(r.products) ? r.products[0] : r.products;
+    return { quantity: Number(r.quantity || 0), package_size: p?.package_size ?? null, weight_grams: p?.weight_grams ?? null };
+  }));
+  const rows = all.slice(0, 30);
   const count = rows.reduce((n, r) => n + Number(r.quantity || 0), 0);
   const lines = rows.slice(0, 10).map(r => {
     const p = Array.isArray(r.products) ? r.products[0] : r.products;
     return `${r.quantity} × ${p?.name ?? 'item'}`;
   }).join(', ') + (rows.length > 10 ? ' …' : '');
-  return { count, lines: lines || '—' };
+  return { count, lines: lines || '—', pkg };
 }
 
 /**

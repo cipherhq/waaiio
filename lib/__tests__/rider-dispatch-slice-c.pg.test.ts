@@ -379,6 +379,31 @@ describe('the delivery journey', () => {
     expect(photos[0].msg).toMatchObject({ imageUrl: 'https://cdn.example.test/rice.jpg', caption: '🖼️ 2 × Jollof rice', messageCategory: 'service' });
   });
 
+  it('M614 (Owner 2026-12-11): the offer and the job carry the package line from the products\' current size and weight', async () => {
+    const s = await shop();
+    const r = await rider(s);
+    expect(await inbound(r.digits, 'On duty')).toBe(true);
+    const o = await order(s);
+    const [rice, drink] = [randomUUID(), randomUUID()];
+    await q(`INSERT INTO public.products (id, business_id, name, price, package_size, weight_grams) VALUES
+      ($1, $3, 'Rice tray', 3000, 'medium', 1500), ($2, $3, 'Chapman', 500, 'small', 500)`, [rice, drink, s.id]);
+    await q(`INSERT INTO public.order_items (order_id, product_id, quantity, unit_price) VALUES ($1, $2, 2, 3000), ($1, $3, 3, 500)`, [o.orderId, rice, drink]);
+    as(s.owner);
+    const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: s.id, action: 'resend' }), ctx(o.orderId)));
+    expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+    await drain();
+    const offer = sentTo(r.digits).find(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *New delivery job'))!;
+    expect(String(offer.msg.body)).toContain('🛍️ Items: 5\n📦 Medium · 4.5 kg\n⏰');
+    // F10: a product changed after the order shows on the next message for that order.
+    await q(`UPDATE public.products SET package_size = 'large' WHERE id = $1`, [drink]);
+    const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [resend.body.job_id]);
+    m.sent = [];
+    expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', offer.id)).toBe(true);
+    await drain();
+    const job = sentTo(r.digits).find(x => String(x.msg.body ?? '').includes('Job accepted'))!;
+    expect(String(job.msg.body)).toMatch(/🛍️ [^\n]+\n📦 Large · 4\.5 kg\n/);
+  });
+
   it('a translation longer than the 1,024-character button body sends the English job text, pickup code included', async () => {
     const s = await shop();
     const r = await rider(s);
