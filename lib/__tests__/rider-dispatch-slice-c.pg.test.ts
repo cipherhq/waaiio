@@ -45,6 +45,8 @@ const m = vi.hoisted(() => ({
   onSend: null as null | (() => Promise<void>),
   /** A rider translation that is longer than WhatsApp's 1,024-character button body (#1344). */
   longTranslation: false,
+  /** M614 F16: a stand-in rider translator (own number); protected values must come through unchanged. */
+  translate: null as null | ((text: string, protect: string[]) => string),
   /** M613 own-number test: a shop whose messages go out on another number. */
   channelFor: {} as Record<string, string>,
 }));
@@ -73,7 +75,8 @@ vi.mock('@/lib/logger', () => {
   return { logger };
 });
 vi.mock('@/lib/rider-dispatch/localize', () => ({
-  riderLocalizer: async () => async (t: string) => (m.longTranslation ? `${t}\n${'ọ'.repeat(1100)}` : t),
+  riderLocalizer: async () => async (t: string, protect: string[] = []) =>
+    (m.translate ? m.translate(t, protect) : m.longTranslation ? `${t}\n${'ọ'.repeat(1100)}` : t),
   customerLocalizer: async () => async (t: string) => t,
 }));
 vi.mock('@/lib/channels/channel-resolver', () => {
@@ -402,6 +405,37 @@ describe('the delivery journey', () => {
     await drain();
     const job = sentTo(r.digits).find(x => String(x.msg.body ?? '').includes('Job accepted'))!;
     expect(String(job.msg.body)).toMatch(/🛍️ [^\n]+\n📦 Large · 4\.5 kg\n/);
+  });
+
+  it('M614 F16: translated for the rider, the size word changes and the kg figure (number and unit) is kept as is', async () => {
+    // Stand-in translator: like the real one, protected values are masked first; everything else is "translated" (upper case).
+    m.translate = (text, protect) => {
+      const kept: string[] = [];
+      let masked = text;
+      for (const p of protect) masked = masked.split(p).join(`\u0000${kept.push(p) - 1}\u0000`);
+      return masked.toUpperCase().replace(/\u0000(\d+)\u0000/g, (_, i) => kept[Number(i)]);
+    };
+    try {
+      const s = await shop();
+      const r = await rider(s);
+      expect(await inbound(r.digits, 'On duty')).toBe(true);
+      const o = await order(s);
+      const rice = randomUUID();
+      await q(`INSERT INTO public.products (id, business_id, name, price, package_size, weight_grams) VALUES ($1, $2, 'Rice tray', 3000, 'medium', 4500)`, [rice, s.id]);
+      await q(`INSERT INTO public.order_items (order_id, product_id, quantity, unit_price) VALUES ($1, $2, 1, 3000)`, [o.orderId, rice]);
+      as(s.owner);
+      const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o.orderId}`, { businessId: s.id, action: 'resend' }), ctx(o.orderId)));
+      expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+      await drain();
+      const offer = sentTo(r.digits).find(x => x.via === 'buttons' && String(x.msg.body).startsWith('🛵 *NEW DELIVERY JOB'))!;
+      expect(String(offer.msg.body)).toContain('\n📦 MEDIUM · 4.5 kg\n');
+      const [offerRow] = await q('SELECT offer_token FROM public.delivery_offers WHERE job_id = $1', [resend.body.job_id]);
+      m.sent = [];
+      expect(await inbound(r.digits, jobButton(offerRow.offer_token, 'accept'), 'button', offer.id)).toBe(true);
+      await drain();
+      const job = sentTo(r.digits).find(x => String(x.msg.body ?? '').includes('JOB ACCEPTED'))!;
+      expect(String(job.msg.body)).toContain('\n📦 MEDIUM · 4.5 kg');
+    } finally { m.translate = null; }
   });
 
   it('a translation longer than the 1,024-character button body sends the English job text, pickup code included', async () => {

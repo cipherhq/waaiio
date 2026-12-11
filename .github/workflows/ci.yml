@@ -5752,7 +5752,7 @@ jobs:
           test -f lib/__tests__/rider-dispatch-slice-c.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_slice_c_test
           npx vitest run lib/__tests__/rider-dispatch-slice-c.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-slice-c.json
-          node -e "const r=require('./rider-slice-c.json');if(r.numTotalTests!==25||r.numPassedTests!==25||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 25 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice C: 25 passed, 0 skipped')"
+          node -e "const r=require('./rider-slice-c.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 26 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice C: 26 passed, 0 skipped')"
       - name: "Rider dispatch slice D rider web (routes + platform link, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5797,7 +5797,7 @@ jobs:
           set -euo pipefail
           for f in product-size-weight-form.test.tsx products-bulk-size-weight.test.tsx rider-package-summary.test.ts rider-offer-content.test.ts rider-web-ui.test.tsx; do test -f "lib/__tests__/$f"; done
           npx vitest run lib/__tests__/product-size-weight-form.test.tsx lib/__tests__/products-bulk-size-weight.test.tsx lib/__tests__/rider-package-summary.test.ts lib/__tests__/rider-offer-content.test.ts lib/__tests__/rider-web-ui.test.tsx --reporter=verbose --reporter=json --outputFile.json=product-size-weight-ui.json
-          node -e "const r=require('./product-size-weight-ui.json');const want={'product-size-weight-form.test.tsx':6,'products-bulk-size-weight.test.tsx':10,'rider-package-summary.test.ts':10,'rider-offer-content.test.ts':36,'rider-web-ui.test.tsx':36};let bad=r.numPendingTests||r.numTodoTests||r.numFailedTests;for(const f of r.testResults){const n=f.name.split('/').pop();const p=f.assertionResults.filter(a=>a.status==='passed').length;if(want[n]!==p||p!==f.assertionResults.length){console.error(n+': '+p+' passed of '+f.assertionResults.length+', expected '+want[n]);bad=1}delete want[n]}if(Object.keys(want).length){console.error('Missing: '+Object.keys(want).join(', '));bad=1}if(bad)process.exit(1);console.log('Package size and weight M614 UI: 98 passed, 0 skipped')"
+          node -e "const r=require('./product-size-weight-ui.json');const want={'product-size-weight-form.test.tsx':7,'products-bulk-size-weight.test.tsx':12,'rider-package-summary.test.ts':10,'rider-offer-content.test.ts':36,'rider-web-ui.test.tsx':36};let bad=r.numPendingTests||r.numTodoTests||r.numFailedTests;for(const f of r.testResults){const n=f.name.split('/').pop();const p=f.assertionResults.filter(a=>a.status==='passed').length;if(want[n]!==p||p!==f.assertionResults.length){console.error(n+': '+p+' passed of '+f.assertionResults.length+', expected '+want[n]);bad=1}delete want[n]}if(Object.keys(want).length){console.error('Missing: '+Object.keys(want).join(', '));bad=1}if(bad)process.exit(1);console.log('Package size and weight M614 UI: 101 passed, 0 skipped')"
       - name: "Waaiio Delivery PR-1 database (M603, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost

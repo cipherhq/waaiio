@@ -2,8 +2,10 @@
 /**
  * M614 CSV upload (Owner 2026-12-10; requirements r3 Q6, F7, W10-W14; r3 build notes 1-2).
  *
- *   reader   size / weight_kg columns; W11, W12; a row with MORE fields than the header is refused (W14) and never
- *            read shifted; fewer fields is not a shift; files without the new columns read exactly as before
+ *   reader   size / weight_kg columns; W11, W12; in a file with either column, a row with a different number of
+ *            fields from the header, or with a double quote, is refused (W14) and never read shifted (reviews A
+ *            P2-1, B P3-1); a "Weight (kg)" heading reads as weight_kg; files without the new columns read exactly
+ *            as before
  *   preview  the two columns (W13); refused rows listed with their reason and not imported; W10 help
  *   route    each row checked before insert (one bad value never fails a batch); the new fields only when given
  */
@@ -55,10 +57,21 @@ describe('CSV reader (parseCSV + mapCSVRow)', () => {
     expect(rows.every(r => r.weight_grams === undefined && r.package_size === undefined)).toBe(true);
     expect(importableRows(rows)).toEqual([]);
   });
-  it('FEWER fields (optional trailing columns left off) is not a shift and reads as today', () => {
-    expect(read('name,price,size,weight_kg\nRice,500')).toEqual([
-      { name: 'Rice', price: 500, description: undefined, category: undefined, stock_quantity: undefined },
-    ]);
+  it('a comma inside a value with trailing columns left off keeps the count equal or lower: refused with W14', () => {
+    const rows = [
+      ...read('name,price,description,size,weight_kg\nBox,500,"Pack of 2, large"'),
+      ...read('name,price,description,weight_kg\nRice,500,"Pack, 5"'),
+    ];
+    expect(rows.map(r => r.error)).toEqual([W14, W14]);
+    expect(rows.every(r => r.weight_grams === undefined && r.package_size === undefined)).toBe(true);
+    expect(importableRows(rows)).toEqual([]);
+  });
+  it('in a file with the new columns, FEWER fields or any double quote is refused with W14', () => {
+    const rows = read('name,price,size,weight_kg\nRice,500\n"Rice tray",1000,medium,1.5\nDrink,300,,');
+    expect(rows.map(r => r.error ?? null)).toEqual([W14, W14, null]);
+  });
+  it('a "Weight (kg)" heading, as in the preview, is read as weight_kg', () => {
+    expect(read('name,price,Size,Weight (kg)\nRice,500,small,4.5')[0]).toMatchObject({ package_size: 'small', weight_grams: 4500 });
   });
   it('a file without the new columns reads exactly as before, extra fields included', () => {
     expect(read('name,price,category\nJollof Rice, 2500, Food\n"Rice, big",100,Food')).toEqual([

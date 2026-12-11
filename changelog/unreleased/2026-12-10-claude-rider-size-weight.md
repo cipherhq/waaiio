@@ -16,10 +16,11 @@
 - CSV upload (`components/types.ts` `parseCSV`/`mapCSVRow`/`importableRows`, `BulkUpload.tsx`, `app/api/products/bulk/route.ts`):
   - optional `size` and `weight_kg` columns, for new products only;
   - a bad value refuses that row (W11, W12);
-  - when the file has the new columns, a row with more fields than the header is refused (W14) and never read shifted;
+  - when the file has a `size` or `weight_kg` column, a row is refused (W14) unless it has exactly the header's number of fields and no double quote; a "Weight (kg)" heading reads as `weight_kg`;
+  - known limit: an unquoted comma in one value plus exactly one trailing column left off keeps the count equal and is read as written (the preview shows Size and Weight before import);
   - refused rows show in the preview and are never sent;
   - the route checks each row before inserting;
-  - files without the new columns behave as before.
+  - files without the new columns behave as before; an older file whose `size` column means something else ("XL") now has those rows refused (W11).
 - Riders (`lib/rider-dispatch/job-view.ts` `loadItems`, `whatsapp-copy.ts`, `outbox.ts`, `web.ts`, `web-copy.ts`, `components/rider/RiderWeb.tsx`):
   - a `📦 Medium · 4.5 kg` line after the items in the WhatsApp offer and job and on the web job card;
   - size and weight in the web offer line;
@@ -28,11 +29,12 @@
 - Tests:
   - new `product-size-weight-614.pg.test.ts` (8, own CI step);
   - new `product-size-weight-form.test.tsx`, `products-bulk-size-weight.test.tsx` and `rider-package-summary.test.ts`;
-  - updated `rider-offer-content.test.ts`, `rider-web-ui.test.tsx`, slice C PG (24→25) and slice D PG;
+  - updated `rider-offer-content.test.ts`, `rider-web-ui.test.tsx`, slice C PG (24→26, incl. the kg figure kept through translation) and slice D PG;
   - a zero-skip pinned CI step for the UI and unit files.
 
 **Affects.** Product add/edit form, CSV bulk upload, rider offer and job messages, rider web page. Nothing for customers, and no prices or fees.
 
 **What could break.**
+- **Apply M614 in a quiet window**: each CHECK takes ACCESS EXCLUSIVE on `products` and scans it (quick, the columns are NULL, but it queues behind a long transaction).
 - **M614 must be applied before this app is deployed.** PostgREST refuses unknown columns, so without the migration every product save fails, the product list fails to load, and every rider offer and job fails after retries.
 - A product's size or weight changed after an order shows on later rider messages for that order (read live, like item names and photos).

@@ -186,23 +186,26 @@ export function labelFromOptions(options: Record<string, string>): string {
 }
 
 // ── CSV helpers ──
-/** Set on a parsed row (a key no header can have) when the row has more fields than the header (M614, W14). */
+/** Set on a parsed row (a key no header can have) when its fields may not line up with the header (M614, W14). */
 export const CSV_EXTRA_FIELDS = '#extra_fields';
 
 export function parseCSV(text: string): Record<string, string>[] {
   const lines = text.trim().split('\n').filter(l => l.trim());
   if (lines.length < 2) return [];
-  const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z_]/g, ''));
+  // M614: a "Weight (kg)" heading (as in the preview) cleans to "weightkg" and is read as weight_kg.
+  const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z_]/g, '')).map(h => (h === 'weightkg' ? 'weight_kg' : h));
   // M614: this reader splits on every comma, even inside quotes, so a comma inside a value shifts the columns.
-  // When the file has the size or weight_kg column, a row with MORE fields than the header is flagged so a
-  // shifted value can never be saved as a size or weight. Fewer fields (optional trailing columns left off) is
-  // not a shift and reads as today. Files without the new columns are read exactly as before.
+  // When the file has the size or weight_kg column, a row is flagged (W14) unless it has exactly the header's
+  // number of fields and no double quote. A comma inside a value either adds a field or, when trailing columns
+  // are left off, keeps the count equal; quotes are the only way to mean a comma inside a value and this reader
+  // cannot honour them. So in such a file a row is read only when every column lines up, and a shifted value is
+  // never saved as a size or weight. Files without the new columns are read exactly as before.
   const hasPackageColumns = headers.includes('size') || headers.includes('weight_kg');
   return lines.slice(1).map(line => {
     const values = line.split(',').map(v => v.trim().replace(/^"|"$/g, ''));
     const row: Record<string, string> = {};
     headers.forEach((h, i) => { row[h] = values[i] || ''; });
-    if (hasPackageColumns && values.length > headers.length) row[CSV_EXTRA_FIELDS] = '1';
+    if (hasPackageColumns && (values.length !== headers.length || line.includes('"'))) row[CSV_EXTRA_FIELDS] = '1';
     return row;
   });
 }

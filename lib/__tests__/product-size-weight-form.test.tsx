@@ -6,11 +6,41 @@
  */
 import React, { useState } from 'react';
 import { readFileSync } from 'node:fs';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import PackageFields from '@/app/dashboard/products/components/PackageFields';
 import { EMPTY_PRODUCT } from '@/app/dashboard/products/components/types';
 import { packageFieldsForSave, type PackageSize } from '@/lib/products/package';
+import ProductsPage from '@/app/dashboard/products/page';
+
+// F3a rendered page: the products read returns one saved product; every update payload is recorded.
+const db = vi.hoisted(() => ({ updates: [] as Array<{ table: string; payload: Record<string, unknown> }> }));
+vi.mock('@/components/dashboard/DashboardProvider', () => ({ useBusiness: () => ({ id: 'biz-614', country_code: 'NG', category: 'retail' }), useCapabilities: () => ({ capabilities: [] }) }));
+vi.mock('@/hooks/useCategoryConfig', () => ({ useCategoryConfig: () => ({ labels: { personLabelPlural: 'Customers' } }) }));
+vi.mock('@/lib/observability/product-events', () => ({ captureProductEvent: vi.fn() }));
+vi.mock('next/image', () => ({ default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img {...props} /> }));
+vi.mock('@/app/dashboard/products/components/ProductList', () => ({
+  default: ({ products, openEdit }: { products: Array<{ id: string; name: string }>; openEdit: (p: unknown) => void }) =>
+    <>{products.map(p => <button key={p.id} onClick={() => openEdit(p)}>Edit {p.name}</button>)}</>,
+}));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({
+  from: (table: string) => {
+    const rows = table === 'products'
+      ? [{ id: 'p1', name: 'Rice tray', description: null, price: 3000, image_url: null, gallery_urls: [], category: null, stock_quantity: null,
+        is_active: true, sort_order: 0, has_variants: false, package_size: 'medium', weight_grams: 1500 }]
+      : [];
+    const result = { data: rows, error: null, count: rows.length };
+    const chain: Record<string, unknown> = {
+      then: (resolve: (v: typeof result) => unknown) => Promise.resolve(result).then(resolve),
+      update: (payload: Record<string, unknown>) => { db.updates.push({ table, payload }); return chain; },
+      single: async () => ({ data: null, error: null }), maybeSingle: async () => ({ data: null, error: null }),
+    };
+    for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit', 'not', 'gte', 'lte', 'delete', 'insert', 'upsert']) chain[m] = () => chain;
+    return chain;
+  },
+  storage: { from: () => ({ upload: async () => ({ error: null }), getPublicUrl: () => ({ data: { publicUrl: '' } }) }) },
+  functions: { invoke: async () => ({ data: null, error: null }) },
+}) }));
 
 type Form = { package_size?: PackageSize | null; weight_grams?: number | null; weight_input?: string };
 let latest: Form;
@@ -80,6 +110,23 @@ describe('edit keeps size and weight (F3a)', () => {
     const row = { ...EMPTY_PRODUCT, id: 'p1', name: 'Rice tray', package_size: 'medium' as const, weight_grams: 1500 };
     const form = { ...row, weight_input: undefined, name: 'Rice tray (large)' };
     expect(packageFieldsForSave(form)).toEqual({ ok: true, fields: { package_size: 'medium', weight_grams: 1500 } });
+  });
+  it('rendered page: load a Medium 1.5 kg product, change only its name, save: the update keeps medium and 1500', async () => {
+    db.updates.length = 0;
+    vi.spyOn(window, 'alert').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    try {
+      render(<ProductsPage />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit Rice tray' }));
+      expect((await screen.findByLabelText('Package size (for delivery riders)') as HTMLSelectElement).value).toBe('medium');
+      expect((screen.getByLabelText('Weight per item (kg), optional') as HTMLInputElement).value).toBe('1.5');
+      fireEvent.change(screen.getByDisplayValue('Rice tray'), { target: { value: 'Rice tray (family)' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+      await waitFor(() => expect(db.updates.some(u => u.table === 'products')).toBe(true));
+      const saved = db.updates.find(u => u.table === 'products')!.payload;
+      expect(saved).toMatchObject({ name: 'Rice tray (family)', package_size: 'medium', weight_grams: 1500 });
+      expect(saved).not.toHaveProperty('weight_input');
+    } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); }
   });
   it('the page loads both columns, opens a product with an untouched weight box, and saves through packageFieldsForSave', () => {
     const page = readFileSync('app/dashboard/products/page.tsx', 'utf8');
