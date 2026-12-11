@@ -1,13 +1,13 @@
 import { Resend } from 'resend';
 import { logger } from '@/lib/logger';
-import { SHOP_EMAIL_MARKER } from './sender-marker';
+import { PLATFORM_EMAIL_MARKER } from './sender-marker';
 
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;
 
 const DEFAULT_FROM = process.env.EMAIL_FROM || 'Waaiio <noreply@waaiio.com>';
-/** Owner decision 2026-12-10: replies to Waaiio's own emails go to support. Shop emails (own `from`, or the shop-branded layout) get none. */
+/** Owner decision 2026-12-10: replies to Waaiio's own emails go to support. Only platform emails get it (see replyToFor). */
 export const DEFAULT_REPLY_TO = 'support@waaiio.com';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ', copy: '©', middot: '·', mdash: '—', ndash: '–', hellip: '…' };
@@ -19,6 +19,9 @@ function decodeNumericEntity(name: string): string | null {
   return code <= 0x10ffff ? String.fromCodePoint(code) : null;
 }
 
+/** Our largest template is far below this; a bigger input is cut so the text part stays cheap. */
+const HTML_TO_TEXT_MAX = 200_000;
+
 /**
  * Plain-text copy of an email's HTML, sent with every email (spam filters trust mail that has
  * one). Links keep their address: "View order (https://…)". Not a general HTML parser: it only
@@ -26,11 +29,13 @@ function decodeNumericEntity(name: string): string | null {
  */
 export function htmlToText(html: string): string {
   return html
+    .slice(0, HTML_TO_TEXT_MAX)
     .replace(/<(head|style|script|title)[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     // Attributes are captured once and searched separately: no nested open-ended scans (slow input).
     .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_m, attrs: string, label: string) => {
-      const href = /\bhref=["']([^"']+)["']/i.exec(attrs)?.[1];
+      const quoted = /\bhref=(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+      const href = quoted?.[1] || quoted?.[2];
       const text = label.replace(/<[^>]+>/g, '').trim();
       if (!href) return text;
       const url = href.replace(/^mailto:/i, '');
@@ -72,16 +77,21 @@ interface SendEmailOptions {
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 500;
 
+/** A plain address only (no name, quotes, angle brackets, commas or spaces), ≤254 characters. */
+const PLAIN_ADDRESS = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}$/;
+export function safeReplyTo(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 254 && PLAIN_ADDRESS.test(value) ? value : undefined;
+}
+
 /**
- * Reply-To: the caller's value, else support@ for Waaiio's own emails (default sender), else none
- * (a shop's email — `businessFrom` — never gets the owner's address, Owner 2026-12-10).
+ * Reply-To, Owner decision 2026-12-10: a caller's address when it is a plain valid one (a bad
+ * visitor address is dropped, so the email still goes); else support@ only for Waaiio's own
+ * platform emails (wrap() with no business name marks them, default sender); else none, so a
+ * shop's email (branded layout, raw HTML or `businessFrom`) never sends replies to Waaiio support.
  */
 function replyToFor(from: string | undefined, replyTo: string | undefined, html: string): string | undefined {
-  if (replyTo) return replyTo;
-  // A shop's email sent from the default sender (wrap() with a businessName marks it) is not a
-  // Waaiio email: a customer's reply must not land in Waaiio support, so it keeps no Reply-To.
-  if (from || html.includes(SHOP_EMAIL_MARKER)) return undefined;
-  return DEFAULT_REPLY_TO;
+  if (replyTo !== undefined) return safeReplyTo(replyTo);
+  return !from && html.includes(PLATFORM_EMAIL_MARKER) ? DEFAULT_REPLY_TO : undefined;
 }
 
 export async function sendEmail({ to, subject, html, from, replyTo, text, headers, noRetry = false, idempotencyKey }: SendEmailOptions) {

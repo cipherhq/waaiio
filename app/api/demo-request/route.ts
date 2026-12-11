@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Email validation
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(work_email)) {
+    if (typeof work_email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(work_email)) {
       return NextResponse.json({ error: 'Invalid email address' }, { status: 400 });
     }
 

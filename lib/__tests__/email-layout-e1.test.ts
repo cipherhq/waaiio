@@ -1,6 +1,6 @@
 /**
  * E1 (Owner approved 2026-12-10): one branded layout, a plain-text part on every email, and
- * Reply-To support@waaiio.com on Waaiio's own emails. The Resend SDK is a double that records
+ * Reply-To support@waaiio.com on Waaiio's own platform emails only (opt-in by the platform layout). The Resend SDK is a double that records
  * the exact object handed to it (the SDK reads camelCase `replyTo`; `reply_to` was dropped).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ vi.mock('resend', () => ({
   },
 }));
 
-import { DEFAULT_REPLY_TO, htmlToText, sendEmail, sendEmailToEach } from '@/lib/email/client';
+import { DEFAULT_REPLY_TO, htmlToText, safeReplyTo, sendEmail, sendEmailToEach } from '@/lib/email/client';
 import {
   BRAND, EMAIL_LOGO_URL, businessFrom, businessNotificationEmail, btn, h, newDeviceSignInEmail, newOrderEmail, p, payoutApprovedEmail, wrap,
 } from '@/lib/email/templates';
@@ -56,14 +56,36 @@ describe('sendEmail headers', () => {
     await sendEmailToEach({ to: ['a@example.com'], subject, html });
     expect(r.batches[0][0]).not.toHaveProperty('replyTo');
   });
+  it('raw HTML from the default sender (shop broadcasts, invites, invoice reminders) gets no Reply-To (#1346 P1)', async () => {
+    // The shapes the listed call sites send: email-broadcast.ts, events/invite, invite-optin,
+    // cron/reminders (invoice overdue), cron/subscription-reminders via sendOrEmail.
+    const shopRawHtml = [
+      '<h1>Mama Put</h1><p>New menu today</p><p><a href="https://www.waaiio.com/forms/email-unsubscribe?token=t">Unsubscribe from these emails</a></p>',
+      '<div style="font-family:sans-serif"><h2>You are invited</h2><p>Ada invited you to Party</p></div>',
+      '<p>Your invoice INV-1 from Mama Put is overdue.</p>',
+    ];
+    for (const html of shopRawHtml) await sendEmail({ to: 'customer@example.com', subject: 'S', html });
+    for (const mail of r.sent) expect(mail).not.toHaveProperty('replyTo');
+  });
+  it('a visitor Reply-To must be one plain address; anything else is dropped and the email still goes', async () => {
+    for (const bad of ['"x" <a@b.co>', 'a@b.co, c@d.co', 'a@b.co>', 'a@b.co\r\nBcc: c@d.co', 'a b@c.co', `${'a'.repeat(250)}@b.co`, ['a@b.co'] as never, 'a@b.co.']) {
+      await sendEmail({ to: 'hello@waaiio.com', subject: 'S', html: '<p>x</p>', replyTo: bad });
+    }
+    expect(r.sent).toHaveLength(8);
+    for (const mail of r.sent) expect(mail).not.toHaveProperty('replyTo');
+    expect(safeReplyTo('ada.o+web@example.co.uk')).toBe('ada.o+web@example.co.uk');
+  });
   it('batch sends carry the same text part and Reply-To rules', async () => {
     await sendEmailToEach({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: '<p>Hi &amp; bye</p>' });
     for (const mail of r.batches[0]) {
-      expect(mail).toMatchObject({ text: 'Hi & bye', replyTo: 'support@waaiio.com' });
+      expect(mail).toMatchObject({ text: 'Hi & bye' });
+      expect(mail).not.toHaveProperty('replyTo');
       expect(mail).not.toHaveProperty('reply_to');
     }
     await sendEmailToEach({ to: ['a@example.com'], subject: 'S', html: '<p>x</p>', from: businessFrom('Shop') });
     expect(r.batches[1][0]).not.toHaveProperty('replyTo');
+    await sendEmailToEach({ to: ['a@example.com'], subject: 'S', html: wrap(p('x')) });
+    expect(r.batches[2][0].replyTo).toBe('support@waaiio.com');
   });
 });
 
@@ -80,6 +102,11 @@ describe('htmlToText', () => {
     const t0 = Date.now();
     htmlToText('<img alt="'.repeat(4000) + '<a href="x'.repeat(4000) + '<a href="x">'.repeat(4000));
     expect(Date.now() - t0).toBeLessThan(1000);
+  });
+  it("a link address with an apostrophe is kept whole; huge input is cut, not slow", () => {
+    expect(htmlToText(`<a href="https://x.test/?q=it's">Go</a>`)).toBe("Go (https://x.test/?q=it's)");
+    expect(htmlToText(`<a href='https://x.test/a'>Go</a>`)).toBe('Go (https://x.test/a)');
+    expect(htmlToText('<p>a</p>'.repeat(60_000)).length).toBeLessThan(60_000);
   });
   it('a real template: subject words, values and the button address are in the text part', () => {
     const { html } = newOrderEmail({ businessName: 'Mama Put', referenceCode: 'WA-OR-1', customerName: 'Ada', items: [{ name: 'Jollof', quantity: 2, price: 3500 }] as never, totalAmount: '₦7,000', dashboardUrl: 'https://www.waaiio.com/dashboard/orders' });
@@ -104,6 +131,8 @@ describe('layout looks', () => {
   });
   it('shop-branded: the shop name (escaped) with "via Waaiio", no Waaiio logo image', () => {
     const html = wrap(p('x'), { businessName: '<Mama & Put>' });
+    expect(html).not.toContain('support@waaiio.com');
+    expect(html).toContain('All rights reserved.');
     expect(html).toContain('&lt;Mama &amp; Put&gt;');
     expect(html).toContain('via <span');
     expect(html).not.toContain(EMAIL_LOGO_URL);

@@ -10,7 +10,7 @@ import {
   type BookingEmailLabels, type TicketEmailLabels, type DonationEmailLabels, type InvoiceEmailLabels,
   type BookingReminderEmailLabels, type PaymentReceivedEmailLabels, type EmailWrapperLabels,
 } from './localize-email';
-import { SHOP_EMAIL_MARKER } from './sender-marker';
+import { PLATFORM_EMAIL_MARKER } from './sender-marker';
 
 // ─── HTML escape ──────────────────────────────────────────────────
 
@@ -66,7 +66,7 @@ export function wrap(body: string, opts?: WrapOptions): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
-${biz ? SHOP_EMAIL_MARKER : ''}
+${biz ? '' : PLATFORM_EMAIL_MARKER}
 <title>${biz || 'Waaiio'}</title>
 </head>
 <body style="margin:0;padding:0;background:${BRAND.page};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%">
@@ -94,9 +94,9 @@ ${biz ? SHOP_EMAIL_MARKER : ''}
       <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         ${esc(WL.tagline)}
       </p>
-      <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
+      ${biz ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         Waaiio &middot; waaiio.com &middot; ${SUPPORT_EMAIL}
-      </p>
+      </p>`}
     </td>
   </tr>`}
 </table>
