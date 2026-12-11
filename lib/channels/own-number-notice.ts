@@ -9,6 +9,7 @@ import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { ownNumberEnvOn } from '@/lib/channels/own-number-connect';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { wrap } from '@/lib/email/templates';
 
 export const NOTICE_CODE_SUBJECT = 'Your Waaiio code';
 export const noticeCodeHtml = (code: string) =>
@@ -43,7 +44,8 @@ export async function within<T>(ms: number, work: PromiseLike<T>): Promise<T> {
 /** Sends one email. True only when the provider gave it an id in time; a local run that sends nothing is false. */
 export async function noticeEmailAccepted(to: string, subject: string, html: string): Promise<boolean> {
   try {
-    const sent = await within(SEND_LIMIT_MS, sendEmail({ to, subject, html }));
+    // E2: every own-number notice gets the shared layout; the Owner-approved words are unchanged.
+    const sent = await within(SEND_LIMIT_MS, sendEmail({ to, subject, html: html.startsWith('<!DOCTYPE html>') ? html : wrap(html) }));
     return sent.success === true && 'id' in sent && !!sent.id;
   } catch {
     return false;

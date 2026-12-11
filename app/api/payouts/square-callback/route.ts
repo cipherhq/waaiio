@@ -7,6 +7,7 @@ import { safeProviderError } from '@/lib/redact';
 import { consumeState } from '@/lib/oauth-connect-state';
 import { encryptToken } from '@/lib/encryption';
 import { sendEmail } from '@/lib/email/client';
+import { payoutAccountNoticeEmail } from '@/lib/email/templates';
 
 const squareAppId = process.env.SQUARE_OAUTH_APP_ID || process.env.SQUARE_APPLICATION_ID || '';
 const squareAppSecret = process.env.SQUARE_OAUTH_APP_SECRET || process.env.SQUARE_APPLICATION_SECRET || '';
@@ -142,11 +143,7 @@ export async function GET(request: NextRequest) {
     try {
       const { data: ownerProfile } = await serviceClient.from('profiles').select('email').eq('id', biz.owner_id).single();
       if (ownerProfile?.email) {
-        await sendEmail({
-          to: ownerProfile.email,
-          subject: `Square payout account connected — ${biz.name}`,
-          html: `<p>A Square payout account has been connected to <strong>${biz.name}</strong>.</p><p>If you did not do this, please contact support immediately.</p>`,
-        });
+        await sendEmail({ to: ownerProfile.email, ...payoutAccountNoticeEmail('square_connected', biz.name) });
       }
     } catch (emailErr) {
       logger.warn('[SQUARE-CALLBACK] Owner notification email failed (non-blocking):', emailErr);

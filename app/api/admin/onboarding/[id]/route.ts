@@ -16,6 +16,7 @@ import type { SubscriptionTier } from '@/shared/capabilities';
 import { authUserExists } from '@/lib/onboarding/auth-user';
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { logAdminAudit } from '@/lib/admin-audit';
+import { btn, h, wrap } from '@/lib/email/templates';
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requirePlatformAdmin(request, { requiredRole: 'admin' });
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const sent = await sendEmail({
       to: onboarding.target_email,
       subject: 'Your Waaiio activation link',
-      html: `<h1>Activate your Waaiio account</h1><p>This one-time link lets you set your password and finish activation.</p><p><a href="${linkData.properties.action_link}">Activate my account</a></p>`,
+      html: wrap(`${h('Activate your Waaiio account')}<p>This one-time link lets you set your password and finish activation.</p>${btn('Activate my account', linkData.properties.action_link)}`),
     });
     if (!sent.success) return NextResponse.json({ error: 'Activation email delivery failed' }, { status: 502 });
     await service.from('admin_onboarding_invites').update({ invite_sent_at: new Date().toISOString(), last_error: null }).eq('id', onboarding.id);
@@ -354,10 +355,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const sent = await sendEmail({
       to: onboarding.target_email,
       subject: 'Connect your own WhatsApp number',
-      html: `<h1>Connect your own WhatsApp number</h1>
+      html: wrap(`${h('Connect your own WhatsApp number')}
 <p>Sign in to your Waaiio account first (and finish activation if you haven't). You need an email you confirm with a code from us, a new SIM with a number that has never had WhatsApp, a Facebook business account, and a card on your Meta account. Meta bills you for WhatsApp messages. Waaiio adds no WhatsApp message fee. Plan and transaction fees still apply. Never share a code or password with anyone, including Waaiio.</p>
-<p><a href="${destination.toString()}">Open my number page</a></p>
-${sharedChannel ? "<p>Happy on Waaiio's shared number? You don't need to do anything.</p>" : ''}`,
+${btn('Open my number page', destination.toString())}
+${sharedChannel ? "<p>Happy on Waaiio's shared number? You don't need to do anything.</p>" : ''}`),
     });
     if (!sent.success) return NextResponse.json({ error: 'WhatsApp setup instructions could not be delivered' }, { status: 502 });
     const { error: auditError } = await logAdminAudit({
@@ -452,7 +453,7 @@ ${sharedChannel ? "<p>Happy on Waaiio's shared number? You don't need to do anyt
       userId = linkData.user.id;
       const business = await provisionAdminBusiness(service, input, userId, onboarding.id);
       businessId = business.id;
-      const sent = await sendEmail({ to: input.owner_email, subject: `Activate your Waaiio account for ${input.business_name}`, html: `<h1>Your business is ready to activate</h1><p>Set your password and complete customer-owned authorization.</p><p><a href="${linkData.properties.action_link}">Activate my account</a></p>` });
+      const sent = await sendEmail({ to: input.owner_email, subject: `Activate your Waaiio account for ${input.business_name}`, html: wrap(`${h('Your business is ready to activate')}<p>Set your password and complete customer-owned authorization.</p>${btn('Activate my account', linkData.properties.action_link)}`) });
       if (!sent.success) throw new Error('Activation email delivery failed');
       await service.from('admin_onboarding_invites').update({ target_user_id: userId, business_id: businessId, status: 'customer_action_required', invite_sent_at: new Date().toISOString(), last_error: null }).eq('id', onboarding.id).eq('status', 'provisioning');
       const { error: auditError } = await logAdminAudit({ actorId: admin.userId, action: 'admin_onboarding_retry', entityType: 'admin_onboarding', entityId: onboarding.id, details: { target_email: input.owner_email, target_user_id: userId, business_id: businessId } });

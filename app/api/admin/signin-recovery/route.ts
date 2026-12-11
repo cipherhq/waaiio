@@ -17,6 +17,7 @@ import {
 } from '@/lib/auth/two-step-recovery';
 import { NEW_W13_SUBJECT, NEW_W14_SUBJECT, w13Removed, w14PauseCleared } from '@/lib/auth/recovery-messages';
 import { logger } from '@/lib/logger';
+import { wrap } from '@/lib/email/templates';
 
 /**
  * Admin sign-in recovery (#1175 F16, F17, S18). Admin role only, aal2
@@ -119,7 +120,7 @@ export async function POST(request: NextRequest) {
       const notice = w14PauseCleared(new Date());
       const to = realEmail(target.email);
       let notified = false;
-      if (to) notified = await tryNotice(async () => (await sendEmail({ to, subject: NEW_W14_SUBJECT, html: `<p>${notice}</p>` })).success);
+      if (to) notified = await tryNotice(async () => (await sendEmail({ to, subject: NEW_W14_SUBJECT, html: wrap(`<p>${notice}</p>`) })).success);
       else if (target.phone_confirmed_at && target.phone) {
         const phone = target.phone;
         notified = await tryNotice(() => sendPlatformTemplate(phone, PAUSE_CLEARED_TEMPLATE, [dateParam(new Date())], 'signin-pause-cleared'));
@@ -176,7 +177,7 @@ export async function POST(request: NextRequest) {
       // The owner is told by every route we have; the admin sees if none got through.
       const notice = w13Removed(new Date());
       const email = rec.email;
-      const byEmail = email ? await tryNotice(async () => (await sendEmail({ to: email, subject: NEW_W13_SUBJECT, html: `<p>${notice}</p>` })).success) : false;
+      const byEmail = email ? await tryNotice(async () => (await sendEmail({ to: email, subject: NEW_W13_SUBJECT, html: wrap(`<p>${notice}</p>`) })).success) : false;
       const byWhatsApp = await tryNotice(() => sendPlatformTemplate(rec.phone, FACTOR_REMOVED_TEMPLATE, [dateParam(new Date())], 'two-step-removed'));
       return NextResponse.json({ removed: true, notified: byEmail || byWhatsApp }, { headers: cors });
     }

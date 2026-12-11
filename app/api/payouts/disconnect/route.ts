@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { recheckPassword } from '@/lib/auth/password-recheck';
+import { payoutAccountNoticeEmail } from '@/lib/email/templates';
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -85,11 +86,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Send notification email
-    sendEmail({
-      to: user.email!,
-      subject: `Payout account disconnected — ${biz.name}`,
-      html: `<p>The payout account for <strong>${biz.name}</strong> has been disconnected.</p><p>Payments will be held until a new account is connected.</p><p>If this wasn't you, contact support immediately.</p>`,
-    }).catch(e => logger.error('Failed to send disconnect notification:', e));
+    sendEmail({ to: user.email!, ...payoutAccountNoticeEmail('disconnected', biz.name) }).catch(e => logger.error('Failed to send disconnect notification:', e));
 
     return NextResponse.json({ success: true });
   } catch (error) {

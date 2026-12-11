@@ -12,6 +12,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { wrap } from '@/lib/email/templates';
 
 type Row = Record<string, any>;
 const m = vi.hoisted(() => ({
@@ -119,7 +120,7 @@ describe('rollout job (S21, W12)', () => {
     expect(result).toEqual({ startDate: '2026-12-05T12:00:00.000Z', notified: 2, alreadyNotified: 0, failed: 0, unrecorded: 0, unreadable: 0 });
     const w12 = "From 5 December 2026, Waaiio will ask for the code from your authenticator app when you sign in. Keep your authenticator phone handy. Lost it? Tap 'Lost your phone?' on the sign-in page.";
     expect(m.sendEmail).toHaveBeenCalledTimes(1);
-    expect(m.sendEmail).toHaveBeenCalledWith({ to: 'm1@example.com', subject: 'Two-step sign-in is coming to your Waaiio account', html: `<p>${w12}</p>` });
+    expect(m.sendEmail).toHaveBeenCalledWith({ to: 'm1@example.com', subject: 'Two-step sign-in is coming to your Waaiio account', html: wrap(`<p>${w12}</p>`) }); // E2: the shared layout, same approved words
     // m1: earliest business phone; m2: its own confirmed phone, no email (placeholder).
     expect(m.sendTemplate.mock.calls).toEqual([
       ['+2348011110001', 'waaiio_two_step_notice', ['5 December 2026'], 'two-step-rollout'],

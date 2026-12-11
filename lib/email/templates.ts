@@ -106,6 +106,26 @@ ${shop ? '' : PLATFORM_EMAIL_MARKER}
 </html>`;
 }
 
+// Security emails (E2). Box wording and button label are from the Owner-approved mock-up (2026-12-10).
+export const DIDNT_DO_THIS_TITLE = "Didn't do this?";
+export const DIDNT_DO_THIS_TEXT = "Change your password now, or reply to this email and we'll help.";
+export const SECURE_MY_ACCOUNT = 'Secure my account';
+export const SECURE_MY_ACCOUNT_URL = `${appUrl}/forgot-password`;
+
+/** Pale red "Didn't do this?" box with a "Secure my account" button, for security emails only. */
+export function didntDoThis(url: string = SECURE_MY_ACCOUNT_URL): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:20px 0 8px"><tr>
+    <td style="background:#fdf1f1;border:1px solid #f6caca;border-radius:8px;padding:14px 16px;font-size:15px;line-height:1.5;color:#6b1f24">
+      <strong>${DIDNT_DO_THIS_TITLE}</strong> ${esc(DIDNT_DO_THIS_TEXT)}
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:10px"><tr>
+        <td bgcolor="#b42330" style="background:#b42330;border-radius:7px;padding:10px 16px">
+          <a href="${url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700">${SECURE_MY_ACCOUNT}</a>
+        </td>
+      </tr></table>
+    </td>
+  </tr></table>`;
+}
+
 /** Bulletproof brand button: the whole cell is the link, at least 44px tall. */
 export function btn(text: string, url: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0"><tr>
@@ -282,6 +302,30 @@ export function bankTransferAccountChangedEmail(
     `),
   };
 }
+
+/**
+ * Payout account changed (E2): the subjects and first sentences are unchanged; the old line
+ * "If this wasn't you, contact support…" becomes the approved "Didn't do this?" box, and the
+ * email gets a "Review payout settings" button.
+ */
+export function payoutAccountNoticeEmail(kind: 'updated' | 'disconnected' | 'stripe_connected' | 'square_connected', businessName: string) {
+  const biz = `<strong>${esc(businessName)}</strong>`;
+  const subject = {
+    updated: `Payout account updated — ${businessName}`,
+    disconnected: `Payout account disconnected — ${businessName}`,
+    stripe_connected: `Stripe payout account connected — ${businessName}`,
+    square_connected: `Square payout account connected — ${businessName}`,
+  }[kind];
+  const body = {
+    updated: p(`The payout account for ${biz} has been updated.`),
+    disconnected: p(`The payout account for ${biz} has been disconnected.`) + p('Payments will be held until a new account is connected.'),
+    stripe_connected: p(`A Stripe payout account has been connected to ${biz}.`),
+    square_connected: p(`A Square payout account has been connected to ${biz}.`),
+  }[kind];
+  return { subject, html: wrap(body + btn(REVIEW_PAYOUT_SETTINGS, `${appUrl}/dashboard/payouts`) + didntDoThis()) };
+}
+/** New button label (E2), listed for the Owner's wording pass. */
+export const REVIEW_PAYOUT_SETTINGS = 'Review payout settings';
 
 export function newDeviceSignInEmail(details: {
   name: string;
