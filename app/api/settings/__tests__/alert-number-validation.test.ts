@@ -26,9 +26,11 @@ const req = (body: unknown, method = 'POST', path = 'whatsapp-alerts') => new Ne
 const on = (over: Record<string, unknown> = {}) => ({ business_id: biz, action: 'on', number: '+2348012345678', agreed: true, price_minor: 1300, currency: 'NGN', ...over });
 const rpcNames = () => mocks.rpc.mock.calls.map(c => c[0]);
 let updates: Array<[string, unknown]> = [];
+let inFilters: Array<[string, string, string[]]> = [];
+let chargedRows: Array<{ estimated_cost_minor: number }> = [];
 
 beforeEach(() => {
-  vi.clearAllMocks(); updates = [];
+  vi.clearAllMocks(); updates = []; inFilters = []; chargedRows = [];
   process.env.MERCHANT_NOTIFICATIONS_ENABLED = 'true'; mocks.own = true;
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'owner-1' } } });
   mocks.shared.mockResolvedValue({ id: 'shared-1', phone_number: '+2340000000000', phone_number_id: 'pn' });
@@ -43,7 +45,8 @@ beforeEach(() => {
   mocks.from.mockImplementation((table: string) => {
     const q: any = {};
     for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
-    q.range = async () => ({ data: [], error: null });
+    q.in = (column: string, values: string[]) => { inFilters.push([table, column, values]); return q; };
+    q.range = async (from: number) => ({ data: table === 'message_send_attempts' && from === 0 ? chargedRows : [], error: null });
     q.update = (v: unknown) => { updates.push([table, v]); return q; };
     q.maybeSingle = async () => ({ data: table === 'businesses' ? (mocks.own ? { id: biz } : null)
       : table === 'merchant_notification_recipients' ? { id: rid, channel: 'whatsapp', address: '+2348099999999' } : null, error: null });
@@ -116,6 +119,13 @@ describe('#1193 paid WhatsApp alert agreement routes', () => {
     expect(await res.json()).toMatchObject({ enabled: true, available: true, price: { cost_minor: 1300, currency: 'NGN', gate_on: true } });
   });
 
+  it('F13: alerts charged this month count both the v1 alert and the rich order alert', async () => {
+    chargedRows = [{ estimated_cost_minor: 1300 }, { estimated_cost_minor: 1300 }];
+    const body = await (await GET(new NextRequest(`https://www.waaiio.com/api/settings/whatsapp-alerts?business_id=${biz}`))).json();
+    expect(inFilters).toContainEqual(['message_send_attempts', 'template_name', ['name_waaiio_merchant_alert_v1', 'waaiio_order_alert_v1']]);
+    expect(body.stats).toMatchObject({ sent_this_month: 2, charged_minor: 2600 });
+  });
+
   it('F8/W2b: a staff WhatsApp number needs the tick, and the agreement is recorded before the recipient', async () => {
     const body = { business_id: biz, label: 'Staff', channel: 'whatsapp', address: '+2348099999999', events: ['sale'] };
     expect((await addRecipient(req(body, 'POST', 'merchant-notifications'))).status).toBe(400);
@@ -144,7 +154,7 @@ describe('#1193 paid WhatsApp alert agreement routes', () => {
     let attemptsPage = 0;
     mocks.from.mockImplementation((table: string) => {
       const q: any = {};
-      for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
+      for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit', 'in']) q[m] = () => q;
       q.range = () => { const rows = pageRows(attemptsPage++ === 0 ? 1000 : 1); return Promise.resolve({ data: rows, error: null }); };
       q.maybeSingle = async () => ({ data: table === 'businesses' ? { id: biz } : null, error: null });
       q.then = (r: (v: unknown) => unknown) => r({ data: [], error: null, count: 0 });
@@ -167,7 +177,7 @@ describe('#1193 paid WhatsApp alert agreement routes', () => {
     let page = 0;
     mocks.from.mockImplementation((table: string) => {
       const q: any = {};
-      for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit']) q[m] = () => q;
+      for (const m of ['select', 'eq', 'is', 'order', 'gte', 'limit', 'in']) q[m] = () => q;
       q.range = async () => ({ data: page++ === 0 ? [{ estimated_cost_minor: 1300 }, { estimated_cost_minor: 1300 }] : [], error: null });
       const rows: Record<string, unknown> = {
         businesses: { id: biz }, merchant_alert_settings: { paused_at: '2026-11-29T00:00:00Z' },

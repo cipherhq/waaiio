@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/api-auth';
 import type { createServiceClient } from '@/lib/supabase/service';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 import { EnrollmentError, failure, issueInvitation, mutationBody, normalizeAddress, requireEnabled, sharedChannel, uuid } from '@/lib/merchant-notifications/enrollment';
-import { isMerchantNotificationsEnabled, MERCHANT_ALERT_NOTICE_VERSION, MERCHANT_NOTIFICATION_TEMPLATE } from '@/lib/merchant-notifications/types';
+import { isMerchantNotificationsEnabled, MERCHANT_ALERT_NOTICE_VERSION, MERCHANT_ALERT_TEMPLATE_NAMES } from '@/lib/merchant-notifications/types';
 import { ownerPhoneProven, readAlertPrice, recordAlertAgreement } from '@/lib/merchant-notifications/agreements';
 
 /**
@@ -114,7 +114,7 @@ async function sumChargedAlerts(db: ReturnType<typeof createServiceClient>, busi
   let count = 0;
   for (let from = 0; ; from += page) {
     const { data, error } = await db.from('message_send_attempts').select('estimated_cost_minor')
-      .eq('business_id', businessId).eq('template_name', MERCHANT_NOTIFICATION_TEMPLATE).eq('financial_disposition', 'charged')
+      .eq('business_id', businessId).in('template_name', [...MERCHANT_ALERT_TEMPLATE_NAMES]).eq('financial_disposition', 'charged')
       .gte('created_at', since).order('id').range(from, from + page - 1);
     if (error) throw error;
     const rows = (data || []) as Array<{ estimated_cost_minor: number | null }>;
