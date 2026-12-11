@@ -378,6 +378,49 @@ describe('two claims at once (F10, S2)', () => {
     }
   });
 
+  /**
+   * Forced overlap (reviewer A P2-2): a second connection holds the rider row, both calls start and are seen
+   * waiting on it, then it is released. Without the rider lock in Accept/Give the two calls never wait here, so
+   * the wait check fails; and if they did run together each would count zero held and both would win.
+   */
+  async function overlapOnRider(riderId: string, calls: () => Array<Promise<any>>) {
+    const holder = await pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM public.riders WHERE id = $1 FOR NO KEY UPDATE', [riderId]);
+      const running = calls();
+      let waiting = 0;
+      for (let i = 0; i < 250 && waiting < 2; i++) {
+        const [w] = await q(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'
+          AND (query LIKE 'SELECT public.svc_dispatch_rider_action(%' OR query LIKE 'SELECT public.svc_dispatch_shop_action(%')`);
+        waiting = w.n;
+        if (waiting < 2) await new Promise((res) => setTimeout(res, 20));
+      }
+      expect(waiting, 'both calls wait on the rider row').toBe(2);
+      await holder.query('COMMIT');
+      return await Promise.all(running);
+    } finally { holder.release(); }
+  }
+
+  it('forced overlap, Accept vs Accept at max 1: both wait on the rider row, one wins', async () => {
+    const s = await shop(); const r = await addRider(s); await onDuty(r, [s.id]);
+    const x = await offered(s, r), y = await offered(s, r);
+    const res = await overlapOnRider(r.riderId, () => [act(x.mine!.token, r.phone, 'accept', x.mine!.ctx),
+      act(y.mine!.token, r.phone, 'accept', y.mine!.ctx)]);
+    expect(res.map((v) => v.reply).sort()).toEqual(['accepted', 'busy']);
+    expect(await live(r)).toBe(1);
+  });
+
+  it('forced overlap, Accept vs Give to at max 1: both wait on the rider row, one wins', async () => {
+    const s = await shop(); const r = await addRider(s); await onDuty(r, [s.id]);
+    const x = await offered(s, r);
+    const o2 = await order(s); await reconcile(o2); const j2 = await jobOf(o2);
+    const [acc, give] = await overlapOnRider(r.riderId, () => [act(x.mine!.token, r.phone, 'accept', x.mine!.ctx),
+      svc('svc_dispatch_shop_action', [j2.id, null, s.id, s.owner, 'give_to', r.staffId, null, CH])]);
+    expect([acc.reply === 'accepted', give.reason === 'given'].filter(Boolean)).toHaveLength(1);
+    expect(await live(r)).toBe(1);
+  });
+
   it('WhatsApp and web Accept at once: one wins', async () => {
     const s = await shop(); const r = await addRider(s); await onDuty(r, [s.id]);
     const web = await webSession(r);

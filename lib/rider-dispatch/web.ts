@@ -352,7 +352,7 @@ async function act(db: SupabaseClient, s: RiderWebSession, a: RiderWebAction): P
     if (error) throw new Error('max jobs save failed');
     const r = (data ?? {}) as { reply?: string; max_jobs?: number };
     if (r.reply === 'session_ended') return { ok: false, message: null, ended: true };
-    if (r.reply !== 'saved') return { ok: false, message: RIDER_WEB.closed };
+    if (r.reply !== 'saved') return { ok: false, message: RIDER_WEB.tapFailed }; // not a job: the generic "didn't go through" (B P3-8)
     return { ok: true, message: RIDER_WEB.maxJobsSaved(Number(r.max_jobs ?? a.n)) };
   }
   if (a.type === 'code') {

@@ -743,7 +743,7 @@ BEGIN
   IF v_order.status <> 'shipped' THEN
     PERFORM private.dispatch_close_job(j.id, CASE WHEN v_order.status = 'cancelled' THEN 'cancelled' ELSE 'manual' END,
       CASE WHEN v_order.status = 'cancelled' THEN 'order_cancelled' ELSE 'order_status' END);
-    RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'too_late', 'job_id', j.id);
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'too_late', 'job_id', j.id, 'business_id', j.business_id);
   END IF;
   IF v_sec.delivery_code IS NULL OR v_sec.delivery_code <> p_code THEN
     UPDATE public.delivery_job_secrets SET code_attempts = code_attempts + 1, updated_at = pg_catalog.now() WHERE job_id = j.id;
