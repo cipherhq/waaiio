@@ -335,6 +335,32 @@ describe('delivery settings (F7)', () => {
   });
 });
 
+describe('rider multi-job, shop side (M613: F24, F25, F26)', () => {
+  it('Give to a rider at their max is refused with the generic reason; under it, given; the Riders page lists every ref', async () => {
+    const s = await shop();
+    const rider = await addRider(s);
+    const g1 = await givenOrder(s, rider.staffId);
+    const o2 = await order(s);
+    const resend = await json(await orderPost(send('POST', `/api/delivery/orders/${o2}`, { businessId: s.id, action: 'resend' }), ctx(o2)));
+    expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
+    const job2 = resend.body.job_id as string;
+    const give = async () => {
+      const [cur] = await q('SELECT version FROM public.delivery_jobs WHERE id = $1', [job2]);
+      return json(await orderPost(send('POST', `/api/delivery/orders/${o2}`, { businessId: s.id, action: 'give_to', jobId: job2, version: cur.version, staffId: rider.staffId }), ctx(o2)));
+    };
+    // At max 1 (the default) with one job: refused, and the browser never learns why (F25, B5).
+    expect(await give()).toEqual({ status: 409, body: { ok: false, reason: 'give_refused' } });
+    // The rider raises their max (their own setting, never the shop's): the same Give now works.
+    await q(`UPDATE public.riders SET max_jobs = 2 WHERE id = (SELECT rider_id FROM public.business_staff WHERE id = $1)`, [rider.staffId]);
+    expect((await give()).body).toMatchObject({ ok: true, reason: 'given' });
+    const list = await json(await ridersGet(get(`/api/riders?businessId=${s.id}`)));
+    const row = (list.body.riders as Array<Record<string, unknown>>).find(r => r.id === rider.staffId)!;
+    const refs = await q('SELECT reference_code FROM public.orders WHERE id = ANY($1::uuid[])', [[g1.orderId, o2]]);
+    expect([...(row.jobRefs as string[])].sort()).toEqual(refs.map(r => r.reference_code).sort());
+    expect(JSON.stringify(list.body)).not.toMatch(/max_jobs|maxJobs/);
+  });
+});
+
 describe('order panel (F31, F43, F64)', () => {
   it('shows the latest job, never the pickup code; Give to own rider works, another shop\'s rider is refused; Stop closes', async () => {
     const s = await shop();
@@ -351,7 +377,7 @@ describe('order panel (F31, F43, F64)', () => {
     const theirs = await addRider(other, 'Chidi');
     as(s.owner);
     const refused = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'give_to', jobId: g.jobId, version: g.version, staffId: theirs.staffId }), ctx(g.orderId)));
-    expect(refused).toEqual({ status: 409, body: { ok: false, reason: 'rider_unavailable' } });
+    expect(refused).toEqual({ status: 409, body: { ok: false, reason: 'give_refused' } }); // F25: one generic reason
 
     const stop = await json(await orderPost(send('POST', `/api/delivery/orders/${g.orderId}`, { businessId: s.id, action: 'stop', jobId: g.jobId, version: g.version }), ctx(g.orderId)));
     expect(stop.body).toEqual(expect.objectContaining({ ok: true, reason: 'stopped' }));

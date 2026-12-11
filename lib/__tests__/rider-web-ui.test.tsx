@@ -38,9 +38,9 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const SHOP = { linkId: '11111111-1111-4111-8111-111111111111', shop: 'Mama Put', status: 'off' as const, link: 'https://www.waaiio.com/m/MAMA' };
-const overview = (o: Partial<RiderOverview> = {}): RiderOverview => ({ last4: '5678', invites: [], shops: [SHOP], offers: [], job: null, ...o });
+const overview = (o: Partial<RiderOverview> = {}): RiderOverview => ({ last4: '5678', invites: [], shops: [SHOP], offers: [], jobs: [], delivered: [], moreDelivered: 0, maxJobs: 1, ...o });
 const JOB: WebJob = {
-  offerToken: '22222222-2222-4222-8222-222222222222', shop: 'Mama Put', ref: 'OR-1234', status: 'accepted',
+  jobId: '99999999-9999-4999-8999-999999999999', offerToken: '22222222-2222-4222-8222-222222222222', shop: 'Mama Put', ref: 'OR-1234', status: 'accepted',
   pickup: '1 Test Road', pickupMap: null, dropoff: '12 Road', dropoffMap: null, customer: 'Bola', customerPhone: '+2348012345678',
   items: '2 × Jollof', note: null, ready: W.readyNow, shopPhone: '+2348011111111', pickupCode: '4821', photo: null,
 };
@@ -145,7 +145,8 @@ describe('signed in (S-W66 – S-W75)', () => {
     signedIn({ shops: [] });
     render(<RiderWeb />);
     for (const h of [W.sections.offers, W.sections.invites, W.sections.shops]) expect(await screen.findByRole('heading', { name: h })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: W.sections.job })).toBeNull();
+    expect(screen.getByRole('heading', { name: W.sections.jobs })).toBeTruthy(); // F22: always there, with Jobs at once
+    expect(screen.getByText(W.noJobs)).toBeTruthy();
     expect(screen.getByText(W.empty.invites)).toBeTruthy();
     expect(screen.getByText(W.empty.shops)).toBeTruthy();
     expect(screen.getByText(W.empty.offDuty)).toBeTruthy();
@@ -222,9 +223,9 @@ describe('signed in (S-W66 – S-W75)', () => {
   });
 
   it('S-W75: the accepted job card with the customer details and the pickup code', async () => {
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [JOB] });
     render(<RiderWeb />);
-    expect(await screen.findByRole('heading', { name: W.sections.job })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: W.sections.jobs })).toBeTruthy();
     for (const t of ['Mama Put · OR-1234', '📍 1 Test Road', '🏠 12 Road', '👤 Bola · +2348012345678', '🛍️ 2 × Jollof', W.readyNow, '📞 +2348011111111']) {
       expect(screen.getByText(t)).toBeTruthy();
     }
@@ -235,11 +236,11 @@ describe('signed in (S-W66 – S-W75)', () => {
   });
 
   it('S-W73/S-W49/S-W50: Delivered → numeric code box; a wrong code; locked', async () => {
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'picked_up', pickupCode: null }] });
     let reply: Answer = { body: { ok: true, message: null, askCode: true } };
     // Delivered moves the job to awaiting_code on the server; the page shows what it reads back.
     answers['POST /api/rider/action'] = () => {
-      signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+      signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'awaiting_code', pickupCode: null }] });
       return reply;
     };
     render(<RiderWeb />);
@@ -253,29 +254,29 @@ describe('signed in (S-W66 – S-W75)', () => {
     fireEvent.change(box, { target: { value: '12a3456' } });
     expect(box.value).toBe('1234');
     expect(confirm.disabled).toBe(false);
-    reply = { body: { ok: false, message: W.codeWrong(4) } };
+    reply = { body: { ok: false, message: W.codeWrong('OR-1234', 4) } };
     fireEvent.click(confirm);
-    expect((await screen.findByRole('alert')).textContent).toBe(W.codeWrong(4));
-    expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body).toEqual({ type: 'code', code: '1234' });
+    expect((await screen.findByRole('alert')).textContent).toBe(W.codeWrong('OR-1234', 4));
+    expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body).toEqual({ type: 'code', code: '1234', jobId: JOB.jobId });
     expect(box.value).toBe('');
-    reply = { body: { ok: false, message: W.codeLocked('Mama Put') } };
+    reply = { body: { ok: false, message: W.codeLocked('OR-1234', 'Mama Put') } };
     fireEvent.change(box, { target: { value: '9999' } });
     fireEvent.click(confirm);
-    expect(await screen.findByText(W.codeLocked('Mama Put'))).toBeTruthy();
+    expect(await screen.findByText(W.codeLocked('OR-1234', 'Mama Put'))).toBeTruthy();
   });
 
   it('S-W49b: when the code time runs out the job is back to picked up and Delivered shows again', async () => {
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'awaiting_code', pickupCode: null }] });
     answers['POST /api/rider/action'] = () => {
-      signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
-      return { body: { ok: false, message: W.codeTimeUp } };
+      signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'picked_up', pickupCode: null }] });
+      return { body: { ok: false, message: W.codeTimeUp('OR-1234') } };
     };
     render(<RiderWeb />);
     fireEvent.change(await screen.findByLabelText(W.codeLabel), { target: { value: '1234' } });
     fireEvent.click(screen.getByRole('button', { name: W.buttons.confirmDelivery }));
     expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
     expect(screen.queryByLabelText(W.codeLabel)).toBeNull();
-    expect(screen.getByRole('alert').textContent).toBe(W.codeTimeUp.replace(/\*/g, ''));
+    expect(screen.getByRole('alert').textContent).toBe(W.codeTimeUp('OR-1234').replace(/\*/g, ''));
   });
 
   it('a sign-out the server did not complete keeps the rider signed in', async () => {
@@ -290,11 +291,11 @@ describe('signed in (S-W66 – S-W75)', () => {
 
   it('an open page re-reads itself, so a hand-over or a new offer shows without a reload', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [JOB] });
     render(<RiderWeb />);
     expect(await screen.findByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
     // The shop hands over: the next read has the job picked up.
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'picked_up', pickupCode: null }] });
     await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
     expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
     expect(screen.queryByText(/Your pickup code/)).toBeNull();
@@ -307,7 +308,7 @@ describe('signed in (S-W66 – S-W75)', () => {
 
   it('a busy or failed refresh keeps the signed-in page; the next refresh recovers', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [JOB] });
     render(<RiderWeb />);
     expect(await screen.findByText(`🔑 ${W.pickupCode('4821')}`)).toBeTruthy();
     for (const status of [503, 429]) {
@@ -320,13 +321,13 @@ describe('signed in (S-W66 – S-W75)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
     expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ state: 'signed_in',
-      ...overview({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'picked_up', pickupCode: null } }) }) }) as Response));
+      ...overview({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'picked_up', pickupCode: null }] }) }) }) as Response));
     await act(async () => { await vi.advanceTimersByTimeAsync(15_100); });
     expect(await screen.findByRole('button', { name: W.buttons.delivered })).toBeTruthy();
   });
 
   it('a job awaiting its code opens the code box at once', async () => {
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, status: 'awaiting_code', pickupCode: null } });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, status: 'awaiting_code', pickupCode: null }] });
     render(<RiderWeb />);
     expect(await screen.findByLabelText(W.codeLabel)).toBeTruthy();
   });
@@ -364,8 +365,8 @@ describe('rider web hardening', () => {
   it('job card (Owner 2026-12-10): Open map links, the note and the item photo; none of them when missing', async () => {
     const pickupMap = 'https://www.google.com/maps/search/?api=1&query=1%20Test%20Road';
     const dropoffMap = 'https://www.google.com/maps/search/?api=1&query=12%20Road';
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, pickupMap, dropoffMap, note: 'Gate code 1234',
-      photo: { url: 'https://cdn.example.test/rice.jpg', caption: '2 × Jollof' } } });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [{ ...JOB, pickupMap, dropoffMap, note: 'Gate code 1234',
+      photo: { url: 'https://cdn.example.test/rice.jpg', caption: '2 × Jollof' } }] });
     render(<RiderWeb />);
     const links = await screen.findAllByRole('link', { name: W.openMap });
     expect(links.map(a => a.getAttribute('href'))).toEqual([pickupMap, dropoffMap]);
@@ -373,7 +374,7 @@ describe('rider web hardening', () => {
     expect(screen.getByText(W.note('Gate code 1234'))).toBeTruthy();
     expect(screen.getByRole('img', { name: '2 × Jollof' }).getAttribute('src')).toBe('https://cdn.example.test/rice.jpg');
     cleanup();
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], jobs: [JOB] });
     render(<RiderWeb />);
     expect(await screen.findByText('📍 1 Test Road')).toBeTruthy();
     expect(screen.queryByRole('link', { name: W.openMap })).toBeNull();
@@ -383,7 +384,7 @@ describe('rider web hardening', () => {
 
   it('only the server-built link is tappable; a URL inside other text is plain text (P3-D)', async () => {
     signedIn();
-    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.codeLocked('Call https://phish.example now') } });
+    answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.codeLocked('OR-1', 'Call https://phish.example now') } });
     render(<RiderWeb />);
     fireEvent.click(await screen.findByRole('button', { name: W.buttons.onDuty }));
     const alert = await screen.findByRole('alert');
@@ -468,5 +469,55 @@ describe('rider web hardening', () => {
     fireEvent.change(await screen.findByLabelText(W.numberLabel), { target: { value: '+2348012345678' } });
     fireEvent.click(screen.getByRole('button', { name: W.continue }));
     expect((await screen.findByRole('alert')).textContent).toBe(W.slowDown);
+  });
+});
+
+describe('rider multi-job on the web (M613: F3, F16, F22, F23, Q8)', () => {
+  const JOB2: WebJob = { ...JOB, jobId: '88888888-8888-4888-8888-888888888888', offerToken: '66666666-6666-4666-8666-666666666666',
+    shop: "Bola's Kitchen", ref: 'OR-5678', status: 'awaiting_code', pickupCode: null };
+  it('every live job has its own card in its group; each code box sends its own job id', async () => {
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], maxJobs: 3,
+      jobs: [JOB, { ...JOB, jobId: '77777777-7777-4777-8777-777777777777', ref: 'OR-2222', status: 'awaiting_code', pickupCode: null }, JOB2] });
+    answers['POST /api/rider/action'] = () => ({ body: { ok: true, message: null } });
+    render(<RiderWeb />);
+    expect(await screen.findByRole('heading', { name: W.sections.jobs })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: W.groups.toPickUp })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: W.groups.pickedUp })).toBeTruthy();
+    expect(screen.getByText('Mama Put · OR-1234')).toBeTruthy();
+    expect(screen.getByText("Bola's Kitchen · OR-5678")).toBeTruthy();
+    const boxes = screen.getAllByLabelText(W.codeLabel) as HTMLInputElement[];
+    expect(boxes).toHaveLength(2);
+    expect(new Set(boxes.map(b => b.id)).size).toBe(2);
+    fireEvent.change(boxes[1], { target: { value: '4321' } });
+    fireEvent.click(screen.getAllByRole('button', { name: W.buttons.confirmDelivery })[1]);
+    await waitFor(() => expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body)
+      .toEqual({ type: 'code', code: '4321', jobId: JOB2.jobId }));
+    expect(screen.queryByText(W.noJobs)).toBeNull();
+  });
+  it('Jobs at once: ten choices, the current one selected; a change saves through the server (F3)', async () => {
+    signedIn({ maxJobs: 2 });
+    answers['POST /api/rider/action'] = () => ({ body: { ok: true, message: W.maxJobsSaved(5) } });
+    render(<RiderWeb />);
+    const picker = await screen.findByLabelText(W.jobsAtOnce) as HTMLSelectElement;
+    expect(picker.value).toBe('2');
+    expect(Array.from(picker.options).map(o => o.textContent)).toEqual(['1 job', '2 jobs', '3 jobs', '4 jobs', '5 jobs', '6 jobs', '7 jobs', '8 jobs', '9 jobs', '10 jobs']);
+    expect(screen.queryByText(/carry more than one job/)).toBeNull();
+    fireEvent.change(picker, { target: { value: '5' } });
+    await waitFor(() => expect(calls.filter(c => c.path === '/api/rider/action').at(-1)?.body).toEqual({ type: 'max_jobs', n: 5 }));
+    expect((await screen.findByRole('alert')).textContent).toBe('✅ Saved. You can hold up to 5 jobs at once.');
+  });
+  it('at one job at a time the hint shows (Q8)', async () => {
+    signedIn({ maxJobs: 1 });
+    render(<RiderWeb />);
+    expect((await screen.findByText(/carry more than one job/)).textContent).toBe('Send Max jobs to carry more than one job.');
+  });
+  it('Delivered today: shop and order only, at most what the server sends, then "+n more" (F23)', async () => {
+    signedIn({ delivered: [{ shop: 'Mama Put', ref: 'OR-1100' }, { shop: "Bola's Kitchen", ref: 'OR-1101' }], moreDelivered: 3 });
+    render(<RiderWeb />);
+    expect(await screen.findByRole('heading', { name: W.groups.deliveredToday })).toBeTruthy();
+    expect(screen.getByText('Mama Put · OR-1100')).toBeTruthy();
+    expect(screen.getByText("Bola's Kitchen · OR-1101")).toBeTruthy();
+    expect(screen.getByText('+3 more')).toBeTruthy();
+    expect(screen.queryByText(W.noJobs)).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import type { CountryCode } from '@/lib/constants';
 
 interface Rider {
   id: string; name: string; phone: string; status: string; since: string | null; invitedAt: string | null;
-  inviteExpired: boolean; inviteFailed: boolean; onDutySince: string | null; jobRef: string | null;
+  inviteExpired: boolean; inviteFailed: boolean; onDutySince: string | null; jobRef: string | null; jobRefs?: string[];
 }
 interface Settings { dispatch_enabled: boolean; prep_minutes: number | null; lead_minutes: number }
 interface Data { enabled: boolean; planOk?: boolean; settings?: Settings; riders?: Rider[] }
@@ -166,6 +166,7 @@ export function RidersSection({ businessId, timeZone, countryCode, onUnavailable
   const input = 'rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100';
 
   function chip(r: Rider): string {
+    if (r.jobRefs && r.jobRefs.length > 1) return C.chipOnJobs(r.jobRefs);
     if (r.jobRef) return C.chipOnJob(r.jobRef);
     if (r.status === 'invited') return r.inviteExpired ? C.chipExpired : C.chipInvited(date(r.invitedAt));
     if (r.status === 'declined') return C.chipDeclined;

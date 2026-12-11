@@ -5,7 +5,8 @@
  * launch opt-in and txupdates_, and before the updates opt-in, the pause/repeat guard and shared routing
  * (S13). It claims only:
  *   - interactive replies whose id starts rdr:, rdr_inv: or rdr_cu: (typed ids fall through, F36);
- *   - rider words (On duty, Off duty, Leave) from a number with a rider link on this number's shops;
+ *   - rider words (On duty, Off duty, Leave, Max jobs, My jobs) from a number with a rider link on this number's shops
+ *     (Max jobs / My jobs also, on Waaiio's shared number, from any number with an active link anywhere: F5);
  *   - "RIDER JOIN <code>" (the free invite link);
  *   - exactly 4 digits from the rider of a job waiting for its delivery code, unless a card PIN is expected (F44);
  *   - ADD RIDER and the answers of a live ADD RIDER draft, from the shop owner's confirmed phone (F48).
@@ -27,8 +28,10 @@ import {
 import {
   parseTap, isDispatchId, ON_DUTY, OFF_DUTY, LEAVE, RIDER_JOIN_CODE, RIDER_LOGIN_CODE, ADD_RIDER, DELIVERY_CODE, ESCAPE,
   SHIFT_IDS, WEB_IDS, switchOffShop, leaveShop, leaveYes, stopShop, ownerPickShop, OWNER_IDS, inviteButton, type ParsedTap,
+  MAX_JOBS, MY_JOBS, maxJobsRow,
 } from '@/lib/rider-dispatch/ids';
-import { RIDER_WA, OWNER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
+import { RIDER_WA, OWNER_WA, myJobsText } from '@/lib/rider-dispatch/whatsapp-copy';
+import { loadRiderJobs, jobGroups, protectedWords, LIVE_JOB_STATUSES } from '@/lib/rider-dispatch/my-jobs';
 import { riderLinks, shopLink, type RiderLink } from '@/lib/rider-dispatch/recipients';
 import { loadShop } from '@/lib/rider-dispatch/job-view';
 import { riderLocalizer } from '@/lib/rider-dispatch/localize';
@@ -47,7 +50,9 @@ export interface RiderInbound {
   tappedMessageId: string | null;
 }
 
-const LIVE_JOB = ['accepted', 'picked_up', 'awaiting_code'];
+const LIVE_JOB = [...LIVE_JOB_STATUSES];
+/** S-MJ1: one row per allowed max (riders_max_jobs_range, M613). */
+const MAX_JOBS_ROWS = 10;
 /** S14: replies to invalid taps are Waaiio's and capped per number per hour. */
 const INVALID_REPLIES_PER_HOUR = 5;
 
@@ -77,7 +82,8 @@ export async function isRiderDispatchInbound(db: SupabaseClient, from: string, t
   try {
     if (isDispatchId(t)) return isInteractive(messageType) && await switchOn(db);
     const login = RIDER_LOGIN_CODE.test(t);
-    if (!(ON_DUTY.test(t) || OFF_DUTY.test(t) || LEAVE.test(t) || RIDER_JOIN_CODE.test(t) || DELIVERY_CODE.test(t) || login)) return false;
+    if (!(ON_DUTY.test(t) || OFF_DUTY.test(t) || LEAVE.test(t) || MAX_JOBS.test(t) || MY_JOBS.test(t) || RIDER_JOIN_CODE.test(t)
+      || DELIVERY_CODE.test(t) || login)) return false;
     if (!(await switchOn(db))) return false;
     if (RIDER_JOIN_CODE.test(t)) return true;
     if (!channelId) return false;
@@ -114,6 +120,14 @@ function leaveClaimed(links: RiderLink[], shopName: string | null): boolean {
   return !shopName || links.filter(l => l.shopName.toLowerCase() === shopName.toLowerCase()).length === 1;
 }
 
+/**
+ * F5: Max jobs / My jobs are claimed by the On duty rule; on Waaiio's shared number also from any number with an
+ * active link on any channel (a rider whose shops all use their own numbers would otherwise be sent in a loop).
+ */
+function hasActiveLink(all: RiderLink[]): boolean {
+  return all.some(l => l.riderStatus === 'active' && l.isActive);
+}
+
 /** F44: the sender's job waiting for its delivery code, unless a card PIN step is open (the PIN wins). */
 async function awaitingCodeJob(db: SupabaseClient, from: string): Promise<{ id: string; business_id: string } | null> {
   const { data: job } = await db.from('delivery_jobs').select('id, business_id')
@@ -132,6 +146,10 @@ async function riderTextClaim(db: SupabaseClient, from: string, channelId: strin
   const all = await riderLinks(db, from, channelId);
   if (all === 'error') return false;
   if (ON_DUTY.test(text)) return Object.values(onDutyGroups(all)).some(g => g.length > 0);
+  if (MAX_JOBS.test(text) || MY_JOBS.test(text)) {
+    if (Object.values(onDutyGroups(all)).some(g => g.length > 0)) return true;
+    return hasActiveLink(all) && await isSharedChannel(db, channelId);
+  }
   if (OFF_DUTY.test(text)) return linksHereOf(all).length > 0;
   const leave = LEAVE.exec(text);
   return !!leave && leaveClaimed(linksHereOf(all), leave[1]?.trim() ?? null);
@@ -275,6 +293,8 @@ async function handleTap(m: RiderInbound, tap: ParsedTap): Promise<boolean> {
       return ownerTap(m, tap);
     case 'web_login':
       return webLoginAnswer(m, tap.yes);
+    case 'max_jobs':
+      return maxJobsSave(m, tap.n);
     case 'web_sign_out_all': {
       // S-W53: revokes every rider web session of this number (only ever this number's own).
       const { error } = await m.supabase.rpc('svc_rider_web_sessions_revoke', { p_phone: m.from, p_session_id: null });
@@ -334,7 +354,7 @@ async function jobTap(m: RiderInbound, offerToken: string, action: 'accept' | 'd
   const { data, error } = await m.supabase.rpc('svc_dispatch_rider_action', { p_offer_token: offerToken, p_phone: m.from,
     p_channel_id: m.channel!.id, p_web_session_id: null, p_action: action, p_context_message_id: m.tappedMessageId });
   if (error) throw new Error('rider action failed');
-  const r = (data ?? {}) as { reply?: string; business_id?: string; job_id?: string };
+  const r = (data ?? {}) as { reply?: string; business_id?: string; job_id?: string; held?: number; max_jobs?: number };
   const biz = r.business_id ?? null;
   if (!biz || r.reply === 'invalid' || r.reply === 'session_ended') return invalidTap(m);
   const shop = await loadShop(m.supabase, biz);
@@ -343,32 +363,50 @@ async function jobTap(m: RiderInbound, offerToken: string, action: 'accept' | 'd
     case 'taken': await shopReply(m, biz, RIDER_WA.taken); break;
     case 'too_late': await shopReply(m, biz, RIDER_WA.tooLate); break;
     case 'already_accepted': await shopReply(m, biz, RIDER_WA.alreadyAccepted); break;
-    case 'busy': {
-      // S-W11e names the rider's live job, which may be another shop's: that reference goes out from that
-      // shop's number only, never from this shop's (F64); otherwise as Waaiio.
-      const live = await liveJob(m);
-      const body = RIDER_WA.busy(live?.ref ?? '');
-      if (!live || live.businessId === biz) await shopReply(m, biz, body, [live?.ref ?? '']);
-      else await platformReply(m, body);
+    case 'busy':
+      // S-MJ3 gives counts, never another shop's job. On a shop's own number S-MJ3o: no reason, no count (F31).
+      await shopReply(m, biz, m.channel!.channel_type === 'shared'
+        ? RIDER_WA.full(Number(r.held ?? 0), Number(r.max_jobs ?? 1)) : RIDER_WA.fullOwnNumber);
+      break;
+    case 'arrived': await shopReply(m, biz, RIDER_WA.arrived(shopName), [shopName]); break;
+    case 'code_prompt': {
+      const ref = await jobRef(m.supabase, r.job_id);
+      await shopReply(m, biz, RIDER_WA.askCode(ref), [ref]);
       break;
     }
-    case 'arrived': await shopReply(m, biz, RIDER_WA.arrived(shopName), [shopName]); break;
-    case 'code_prompt': await shopReply(m, biz, RIDER_WA.askCode); break;
-    case 'code_locked': await shopReply(m, biz, RIDER_WA.codeLocked(shopName), [shopName]); break;
+    case 'code_locked': {
+      const ref = await jobRef(m.supabase, r.job_id);
+      await shopReply(m, biz, RIDER_WA.codeLocked(ref, shopName), [ref, shopName]);
+      break;
+    }
     default: break; // accepted, declined, arrived_again, pickup_code_sent, code_limit, delivered: the outbox or nothing
   }
   await drainSoon(m);
   return true;
 }
 
-/** The rider's live job: its order reference and its shop (a reply naming it must come from that shop). */
-async function liveJob(m: RiderInbound): Promise<{ ref: string; businessId: string } | null> {
-  const { data } = await m.supabase.from('delivery_jobs').select('business_id, orders(reference_code)')
-    .eq('rider_phone', m.from).in('status', LIVE_JOB).limit(1).maybeSingle();
-  const row = data as { business_id: string; orders?: { reference_code?: string } | Array<{ reference_code?: string }> } | null;
-  const o = row?.orders;
-  const ref = (Array.isArray(o) ? o[0]?.reference_code : o?.reference_code) ?? null;
-  return row && ref ? { ref, businessId: row.business_id } : null;
+/** A job's order reference (F17: every message about one job names its order). */
+async function jobRef(db: SupabaseClient, jobId: string | null | undefined): Promise<string> {
+  if (!jobId) return '';
+  const { data } = await db.from('delivery_jobs').select('orders(reference_code)').eq('id', jobId).maybeSingle();
+  const o = (data as { orders?: { reference_code?: string } | Array<{ reference_code?: string }> } | null)?.orders;
+  return (Array.isArray(o) ? o[0]?.reference_code : o?.reference_code) ?? '';
+}
+
+/**
+ * The rider's live jobs (oldest first), limited to `businessIds` when given. A reply naming them goes out from
+ * their shop's number only (F64); on a shop's own number only that shop's jobs are ever read (F28, F32).
+ */
+async function liveJobs(m: RiderInbound, businessIds: string[] | null): Promise<Array<{ ref: string; businessId: string }>> {
+  if (businessIds && !businessIds.length) return [];
+  let q = m.supabase.from('delivery_jobs').select('business_id, orders(reference_code)')
+    .eq('rider_phone', m.from).in('status', LIVE_JOB).order('accepted_at', { ascending: true }).limit(50);
+  if (businessIds) q = q.in('business_id', businessIds);
+  const { data } = await q;
+  return ((data || []) as Array<{ business_id: string; orders?: { reference_code?: string } | Array<{ reference_code?: string }> }>)
+    .map(row => ({ businessId: row.business_id,
+      ref: (Array.isArray(row.orders) ? row.orders[0]?.reference_code : row.orders?.reference_code) ?? '' }))
+    .filter(j => j.ref);
 }
 
 /** F49/F50: an invite answer, by template tap (invite id + context id) or by "RIDER JOIN <code>". */
@@ -409,6 +447,8 @@ async function handleTyped(m: RiderInbound, text: string): Promise<boolean> {
   if (await ownerDraftAnswer(m, text)) return true;
   if (DELIVERY_CODE.test(text)) return deliveryCode(m, text);
   if (ON_DUTY.test(text)) return onDuty(m, false);
+  if (MAX_JOBS.test(text)) return riderJobsWord(m, 'max');
+  if (MY_JOBS.test(text)) return riderJobsWord(m, 'mine');
   if (OFF_DUTY.test(text)) return offDuty(m, false);
   const leave = LEAVE.exec(text);
   if (leave) return leaveStart(m, leave[1]?.trim() ?? null);
@@ -456,7 +496,9 @@ async function onDuty(m: RiderInbound, fromButton: boolean): Promise<boolean> {
     const s = onShops[0];
     await shopReply(m, s.businessId, RIDER_WA.onDutyOne(s.shopName), [s.shopName], [{ id: SHIFT_IDS.off, title: RIDER_WA.buttons.offDuty }]);
   } else {
-    const body = [RIDER_WA.onDutyMany(onShops.map(s => s.shopName)), ...extra].join('\n\n');
+    // F6/Q8: the Max jobs hint, on Waaiio's shared number only (F32).
+    const hint = m.channel!.channel_type === 'shared' ? [RIDER_WA.maxJobsHint] : [];
+    const body = [RIDER_WA.onDutyMany(onShops.map(s => s.shopName)), ...hint, ...extra].join('\n\n');
     await platformReply(m, body, [{ id: SHIFT_IDS.off, title: RIDER_WA.buttons.offDuty }, { id: SHIFT_IDS.switchOff, title: RIDER_WA.buttons.switchOff }]);
   }
   await drainSoon(m);
@@ -492,12 +534,14 @@ async function offDuty(m: RiderInbound, fromButton: boolean): Promise<boolean> {
   const names = links.filter(l => off.has(l.businessId)).map(l => l.shopName);
   const parts = [RIDER_WA.offDuty(names.length ? names : links.filter(l => l.riderStatus === 'active').map(l => l.shopName))];
   let shopId: string | null = links.length === 1 ? links[0].businessId : null;
-  if ((data as { live_job?: string | null } | null)?.live_job) {
-    const live = await liveJob(m);
-    if (live) {
-      parts.push(RIDER_WA.keepJob(live.ref));
-      // S-W17b names the live job: from its own shop only, otherwise as Waaiio (F64).
-      if (shopId !== live.businessId) shopId = null;
+  if (((data as { live_jobs?: string[] | null } | null)?.live_jobs ?? []).length) {
+    // F18: every live job. On a shop's own number only that shop's (F32); with none, S-W17 alone.
+    const own = m.channel!.channel_type !== 'shared';
+    const live = await liveJobs(m, own ? links.map(l => l.businessId) : null);
+    if (live.length) {
+      parts.push(live.length === 1 ? RIDER_WA.keepJob(live[0].ref) : RIDER_WA.keepJobs(live.map(j => j.ref)));
+      // S-W17b names the live jobs: from their own shop only, otherwise as Waaiio (F64).
+      if (live.some(j => j.businessId !== shopId)) shopId = null;
     }
   }
   await replyOnChannel(m, shopId, parts.join('\n\n'));
@@ -523,32 +567,88 @@ async function leaveStart(m: RiderInbound, shopName: string | null): Promise<boo
 
 /** F38: an escape word never changes a job; the rider holding one is told how to give it back, then the bot runs. */
 async function escapeWithJob(m: RiderInbound): Promise<void> {
-  const { data } = await m.supabase.from('delivery_jobs').select('business_id, orders(reference_code)')
-    .eq('rider_phone', m.from).in('status', LIVE_JOB).limit(1).maybeSingle();
-  const row = data as { business_id: string; orders: { reference_code: string } | Array<{ reference_code: string }> } | null;
-  if (!row) return;
+  // F18: one S-W17c line per live job of the shops on this number (on an own number, that shop only: F32).
   const links = await linksHere(m);
-  if (links === 'error' || !links.some(l => l.businessId === row.business_id)) return;
-  const ref = (Array.isArray(row.orders) ? row.orders[0]?.reference_code : row.orders?.reference_code) ?? '';
-  const shop = await loadShop(m.supabase, row.business_id);
-  await shopReply(m, row.business_id, RIDER_WA.giveBack(ref, shop?.name ?? 'the shop'), [ref, shop?.name ?? '']);
+  if (links === 'error' || !links.length) return;
+  const jobs = await liveJobs(m, links.map(l => l.businessId));
+  if (!jobs.length) return;
+  const names = new Map(links.map(l => [l.businessId, l.shopName]));
+  const lines = jobs.map(j => RIDER_WA.giveBack(j.ref, names.get(j.businessId) ?? 'the shop'));
+  const protect = jobs.flatMap(j => [j.ref, names.get(j.businessId) ?? '']).filter(Boolean);
+  // From the jobs' own shop when they are all one shop's; otherwise as Waaiio (F64).
+  if (new Set(jobs.map(j => j.businessId)).size === 1) await shopReply(m, jobs[0].businessId, lines.join('\n'), protect);
+  else await platformReply(m, lines.join('\n'));
+}
+
+// ── Max jobs / My jobs (F2, F5, F19-F23, §2.8; M613) ──────────────────────────────────────────────────
+
+/**
+ * Typed "Max jobs" or "My jobs". Claimed as On duty is (F5); a number with no active link here gets the reply
+ * On duty gives it. On Waaiio's shared number any number with an active link anywhere is answered in full. On a
+ * shop's own number: Max jobs → S-MJ6b only; My jobs → that shop's jobs, then S-MJ6 (F29, F30).
+ */
+async function riderJobsWord(m: RiderInbound, word: 'max' | 'mine'): Promise<boolean> {
+  const all = await riderLinks(m.supabase, m.from, m.channel!.id);
+  if (all === 'error') return false;
+  const shared = m.channel!.channel_type === 'shared';
+  const { activeHere } = onDutyGroups(all);
+  if (shared ? !hasActiveLink(all) : !activeHere.length) return onDuty(m, false);
+  if (!shared) {
+    const shopId = activeHere.length === 1 ? activeHere[0].businessId : null;
+    if (word === 'max') {
+      await replyOnChannel(m, shopId, RIDER_WA.maxJobsOnWaaiio);
+      return true;
+    }
+    const jobs = await loadRiderJobs(m.supabase, m.from, activeHere.map(l => l.businessId));
+    const any = jobs.live.length + jobs.deliveredToday.length > 0;
+    const body = any ? `${myJobsText(jobGroups(jobs))}\n\n${RIDER_WA.myJobsOnWaaiio}` : RIDER_WA.myJobsOnWaaiio;
+    if (shopId) await shopReply(m, shopId, body, protectedWords(jobs));
+    else await platformReply(m, body);
+    return true;
+  }
+  if (word === 'mine') {
+    await platformReply(m, myJobsText(jobGroups(await loadRiderJobs(m.supabase, m.from))));
+    return true;
+  }
+  const { data, error } = await m.supabase.from('riders').select('max_jobs').eq('phone', m.from).maybeSingle();
+  if (error) throw new Error('max jobs read failed');
+  const now = Number((data as { max_jobs?: number } | null)?.max_jobs ?? 1);
+  await platformList(m, RIDER_WA.maxJobsAsk, Array.from({ length: MAX_JOBS_ROWS }, (_, i) => i + 1)
+    .map(n => ({ title: RIDER_WA.maxJobsRow(n, n === now), postbackText: maxJobsRow(n) })));
+  return true;
+}
+
+/** An S-MJ1 row tapped: saved only on Waaiio's shared number with an active link (the database checks both). */
+async function maxJobsSave(m: RiderInbound, n: number): Promise<boolean> {
+  const { data, error } = await m.supabase.rpc('svc_rider_set_max_jobs', { p_phone: m.from, p_channel_id: m.channel!.id,
+    p_web_session_id: null, p_max: n });
+  if (error) throw new Error('max jobs save failed');
+  const r = (data ?? {}) as { reply?: string; max_jobs?: number };
+  if (r.reply !== 'saved') return invalidTap(m);
+  await platformReply(m, RIDER_WA.maxJobsSaved(Number(r.max_jobs ?? n)));
+  return true;
 }
 
 /** F44/F45: four digits from the rider of a job waiting for its code. A card PIN step always wins. */
 async function deliveryCode(m: RiderInbound, code: string): Promise<boolean> {
   const job = await awaitingCodeJob(m.supabase, m.from);
   if (!job) return false;
+  // F15: no job id from WhatsApp: the database checks the code only against the job last tapped Delivered on, on
+  // this number; otherwise tap_delivered (S-MJ7) or not_awaiting. The code is never guessed (S4).
   const { data, error } = await m.supabase.rpc('svc_dispatch_delivery_code', { p_phone: m.from, p_channel_id: m.channel!.id,
-    p_web_session_id: null, p_code: code });
+    p_web_session_id: null, p_code: code, p_job_id: null });
   if (error) throw new Error('delivery code failed');
-  const r = (data ?? {}) as { reply?: string; tries_left?: number; business_id?: string };
+  const r = (data ?? {}) as { reply?: string; tries_left?: number; business_id?: string; job_id?: string };
   if (r.reply === 'not_awaiting') return false;
+  // Every reply is about a job on this number, sent from that job's shop (F33).
   const biz = r.business_id ?? job.business_id;
   const shop = await loadShop(m.supabase, biz);
+  const ref = r.reply === 'tap_delivered' ? '' : await jobRef(m.supabase, r.job_id);
   switch (r.reply) {
-    case 'code_wrong': await shopReply(m, biz, RIDER_WA.codeWrong(Number(r.tries_left ?? 0))); break;
-    case 'code_locked': await shopReply(m, biz, RIDER_WA.codeLocked(shop?.name ?? 'the shop'), [shop?.name ?? '']); break;
-    case 'code_time_up': await shopReply(m, biz, RIDER_WA.codeTimeUp); break;
+    case 'tap_delivered': await shopReply(m, biz, RIDER_WA.tapDelivered); break;
+    case 'code_wrong': await shopReply(m, biz, RIDER_WA.codeWrong(ref, Number(r.tries_left ?? 0)), [ref]); break;
+    case 'code_locked': await shopReply(m, biz, RIDER_WA.codeLocked(ref, shop?.name ?? 'the shop'), [ref, shop?.name ?? '']); break;
+    case 'code_time_up': await shopReply(m, biz, RIDER_WA.codeTimeUp(ref), [ref]); break;
     case 'too_late': await shopReply(m, biz, RIDER_WA.tooLate); break;
     case 'invalid': return invalidTap(m);
     default: break; // delivered: S-W15 comes from the outbox

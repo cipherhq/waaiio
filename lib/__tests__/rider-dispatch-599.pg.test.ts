@@ -1216,6 +1216,10 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     // M611 (rider web hardening) adds rider_ functions over M599's: rolled back first, re-applied after M599.
     const ROLLBACK_611 = strip('docs/ops/611-rider-web-hardening-rollback.sql');
     const M611 = strip('supabase/migrations/611_rider_web_hardening.sql');
+    // M613 (rider multi-job) replaces M599 functions and points riders at delivery_jobs: rolled back first of all,
+    // re-applied last.
+    const ROLLBACK_613 = strip('docs/ops/613-rider-multi-job-rollback.sql');
+    const M613 = strip('supabase/migrations/613_rider_multi_job.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1232,15 +1236,23 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
       await c.query('BEGIN');
       const [live] = (await c.query(shape)).rows;
       expect(live).toMatchObject({ tables: 15, triggers: 7, cols: 5 });
+      await c.query(ROLLBACK_613);
       await c.query(ROLLBACK_611);
       await c.query(ROLLBACK_605);
       await c.query(ROLLBACK);
       expect((await c.query(shape)).rows[0]).toEqual({ fns: 0, tables: 0, triggers: 0, cols: 0, other_public: live.other_public });
       await c.query(MIGRATION);
       await c.query(M611);
+      await c.query(M613);
       expect((await c.query(shape)).rows[0]).toEqual(live);
+      // M599 re-runs under M613's rollback only: re-run over M613 it would add back the 4-argument delivery-code
+      // function beside M613's 5-argument one.
+      await c.query(ROLLBACK_613);
       await c.query(MIGRATION);
       await c.query(M611);
+      await c.query(M613);
+      expect((await c.query(shape)).rows[0]).toEqual(live);
+      await c.query(M613);
       expect((await c.query(shape)).rows[0]).toEqual(live);
     } finally { await c.query('ROLLBACK'); c.release(); }
   });

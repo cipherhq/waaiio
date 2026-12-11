@@ -165,18 +165,55 @@ describe('main item photo', () => {
   });
 });
 
+/**
+ * Rider multi-job (M613, Owner-approved wording 2026-12-10): the messages it names its order in (F17), replaces
+ * (S-W11e → S-MJ3) or adds. Their exact text is checked in rider-dispatch-slice-c-handler.test.ts and below.
+ */
+const M613_CHANGED_WA = ['RIDER_WA.askCode', 'RIDER_WA.codeLocked', 'RIDER_WA.codeTimeUp', 'RIDER_WA.codeWrong', 'RIDER_WA.pickedUp'];
+const M613_REMOVED_WA = ['RIDER_WA.busy'];
+const M613_ADDED_WA = ['RIDER_WA.full', 'RIDER_WA.fullOwnNumber', 'RIDER_WA.keepJobs', 'RIDER_WA.maxJobsAsk', 'RIDER_WA.maxJobsHint',
+  'RIDER_WA.maxJobsOnWaaiio', 'RIDER_WA.maxJobsRow', 'RIDER_WA.maxJobsSaved', 'RIDER_WA.myJobsDelivered', 'RIDER_WA.myJobsMore',
+  'RIDER_WA.myJobsNone', 'RIDER_WA.myJobsOnWaaiio', 'RIDER_WA.myJobsPickedUp', 'RIDER_WA.myJobsTitle', 'RIDER_WA.myJobsToPickUp',
+  'RIDER_WA.tapDelivered'];
+const M613_CHANGED_WEB = ['RIDER_WEB.codeLocked', 'RIDER_WEB.codeTimeUp', 'RIDER_WEB.codeWrong'];
+const M613_REMOVED_WEB = ['RIDER_WEB.busy', 'RIDER_WEB.sections.job'];
+const M613_ADDED_WEB = ['RIDER_WEB.full', 'RIDER_WEB.groups.deliveredToday', 'RIDER_WEB.groups.pickedUp', 'RIDER_WEB.groups.toPickUp',
+  'RIDER_WEB.jobsAtOnce', 'RIDER_WEB.jobsAtOnceRow', 'RIDER_WEB.keepJobs', 'RIDER_WEB.maxJobsHint', 'RIDER_WEB.maxJobsSaved',
+  'RIDER_WEB.more', 'RIDER_WEB.noJobs', 'RIDER_WEB.sections.jobs'];
+
 describe('no other message changed', () => {
-  it('every rider, customer and owner message except the offer, job, picked-up and photo lines is as on main 81cc2bac9', () => {
+  it('every rider, customer and owner message except the offer, job, picked-up and photo lines and M613\'s is as on main 81cc2bac9', () => {
     const now = renderCopy(COPY as never);
-    for (const [key, text] of Object.entries(MAIN_COPY as Record<string, string>)) expect(now[key], key).toBe(text);
+    const skip = new Set([...M613_CHANGED_WA, ...M613_REMOVED_WA]);
+    for (const [key, text] of Object.entries(MAIN_COPY as Record<string, string>)) if (!skip.has(key)) expect(now[key], key).toBe(text);
+    for (const key of M613_CHANGED_WA) expect(now[key], key).not.toBe((MAIN_COPY as Record<string, string>)[key]);
+    for (const key of M613_REMOVED_WA) expect(now[key], key).toBeUndefined();
     const added = Object.keys(now).filter(k => !(k in (MAIN_COPY as Record<string, string>)));
-    expect(added.sort()).toEqual(['RIDER_WA.job', 'RIDER_WA.offer', 'RIDER_WA.photoCaption', 'RIDER_WA.pickedUpTo']);
+    expect(added.sort()).toEqual(['RIDER_WA.job', 'RIDER_WA.offer', 'RIDER_WA.photoCaption', 'RIDER_WA.pickedUpTo', ...M613_ADDED_WA].sort());
   });
-  it('every rider web page text except the offer line, Open map and the note line is as on main 81cc2bac9', () => {
+  it('every rider web page text except the offer line, Open map, the note line and M613\'s is as on main 81cc2bac9', () => {
     const now = renderCopy(WEB as never);
-    for (const [key, text] of Object.entries(MAIN_WEB as Record<string, string>)) expect(now[key], key).toBe(text);
+    const skip = new Set([...M613_CHANGED_WEB, ...M613_REMOVED_WEB]);
+    for (const [key, text] of Object.entries(MAIN_WEB as Record<string, string>)) if (!skip.has(key)) expect(now[key], key).toBe(text);
+    for (const key of M613_CHANGED_WEB) expect(now[key], key).not.toBe((MAIN_WEB as Record<string, string>)[key]);
+    for (const key of M613_REMOVED_WEB) expect(now[key], key).toBeUndefined();
     const added = Object.keys(now).filter(k => !(k in (MAIN_WEB as Record<string, string>)));
-    expect(added.sort()).toEqual(['RIDER_WEB.note', 'RIDER_WEB.offerLine', 'RIDER_WEB.openMap']);
+    expect(added.sort()).toEqual(['RIDER_WEB.note', 'RIDER_WEB.offerLine', 'RIDER_WEB.openMap', ...M613_ADDED_WEB].sort());
+  });
+  it('M613 wording exactly as the Owner approved (2026-12-10)', () => {
+    expect(RIDER_WA.pickedUp('OR-1')).toBe("👍 Picked up OR-1. The customer knows you're on the way.");
+    expect(RIDER_WA.askCode('OR-1')).toBe('Ask the customer for their 4-digit delivery code for order OR-1 and type it here.');
+    expect(RIDER_WA.codeWrong('OR-1', 3)).toBe("That code isn't right for order OR-1. 3 tries left.");
+    expect(RIDER_WA.codeTimeUp('OR-1')).toBe("The code time for order OR-1 ran out. Tap *Delivered* again when you're with the customer.");
+    expect(RIDER_WA.codeLocked('OR-1', 'S')).toBe('Too many wrong codes for order OR-1. S will confirm this delivery.');
+    expect(RIDER_WA.fullOwnNumber).toBe("You can't take this job right now.");
+    expect(RIDER_WA.myJobsNone).toBe('You have no jobs right now.');
+    expect(RIDER_WA.maxJobsRow(1, false)).toBe('1 job');
+    expect(RIDER_WA.maxJobsRow(10, true)).toBe('10 jobs (now)');
+    expect(WEB.RIDER_WEB.codeWrong('OR-1', 3)).toBe(RIDER_WA.codeWrong('OR-1', 3));
+    expect(WEB.RIDER_WEB.codeTimeUp('OR-1')).toBe(RIDER_WA.codeTimeUp('OR-1'));
+    expect(WEB.RIDER_WEB.codeLocked('OR-1', 'S')).toBe(RIDER_WA.codeLocked('OR-1', 'S'));
+    expect(WEB.RIDER_WEB.full(3, 2)).toBe(RIDER_WA.full(3, 2));
   });
 });
 
@@ -193,8 +230,8 @@ describe('messages leave out a line whose data is missing', () => {
       .toBe('✅ Job accepted — *S* · OR-1\n\n📍 Pick up: 1 A St\n🗺️ M1\n\n🏠 Drop off: 2 B St\n🗺️ M2\n\n👤 Ada · +234\n🛍️ 1 × A\n📝 Note: N\n⏰ Ready now\n📞 Shop: +235'
         + '\n\n🔑 Your pickup code: *1234*. Show it to the shop. They enter it to hand you the order.');
     expect(RIDER_WA.photoCaption(2, 'Jollof rice')).toBe('🖼️ 2 × Jollof rice');
-    expect(RIDER_WA.pickedUpTo('2 B St', 'M2')).toBe("👍 Picked up. The customer knows you're on the way.\n\n🏠 2 B St\n🗺️ M2");
-    expect(RIDER_WA.pickedUpTo('2 B St', null)).toBe("👍 Picked up. The customer knows you're on the way.\n\n🏠 2 B St");
+    expect(RIDER_WA.pickedUpTo('OR-1', '2 B St', 'M2')).toBe("👍 Picked up OR-1. The customer knows you're on the way.\n\n🏠 2 B St\n🗺️ M2");
+    expect(RIDER_WA.pickedUpTo('OR-1', '2 B St', null)).toBe("👍 Picked up OR-1. The customer knows you're on the way.\n\n🏠 2 B St");
   });
   it('job without map links or note', () => {
     const body = RIDER_WA.job({ given: false, shop: 'S', ref: 'OR-1', pickup: 'S', pickupMap: null, dropoff: '—', dropoffMap: null,
@@ -251,9 +288,17 @@ describe('job message length (Codex P1: WhatsApp cuts a button body at 1,024)', 
     expect(body).toContain('*4821*');
   });
   it('picked up keeps the link when it fits and drops it when it does not', () => {
-    expect(fitPickedUp('2 B St', 'M2')).toEqual({ dropoff: '2 B St', map: 'M2' });
-    const long = fitPickedUp('🍕'.repeat(300), mapLink('🍕'.repeat(300)));
+    expect(fitPickedUp('OR-1', '2 B St', 'M2')).toEqual({ dropoff: '2 B St', map: 'M2' });
+    const long = fitPickedUp('OR-1', '🍕'.repeat(300), mapLink('🍕'.repeat(300)));
     expect(long.map).toBeNull();
-    expect(RIDER_WA.pickedUpTo(long.dropoff, long.map).length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(RIDER_WA.pickedUpTo('OR-1', long.dropoff, long.map).length).toBeLessThanOrEqual(JOB_BUDGET);
+  });
+  it('the customer phone and the order reference are capped, so the budget always holds (#1344 P3s)', () => {
+    const a = fitJob({ given: false, shop: 'S', ref: 'R'.repeat(500), pickup: 'P', pickupMap: null, dropoff: 'D', dropoffMap: null,
+      customer: 'Ada', phone: '+'.padEnd(500, '9'), items: '1 × A', note: null, ready: '⏰ Ready now', shopPhone: null, code: '4821' });
+    expect(Array.from(a.phone).length).toBeLessThanOrEqual(20);
+    expect(Array.from(a.ref).length).toBeLessThanOrEqual(40);
+    expect(RIDER_WA.job(a).length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(RIDER_WA.job(a)).toContain('*4821*');
   });
 });

@@ -21,6 +21,7 @@ import { dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import { windowEnd, windowOpen, shopLink } from '@/lib/rider-dispatch/recipients';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { RIDER_WEB } from '@/lib/rider-dispatch/web-copy';
+import { loadRiderJobs, DELIVERED_CAP, LIVE_JOB_STATUSES } from '@/lib/rider-dispatch/my-jobs';
 
 export const RIDER_SESSION_COOKIE = '__Host-rider_session';
 export const RIDER_LOGIN_COOKIE = '__Host-rider_login';
@@ -107,12 +108,21 @@ export interface WebInvite { inviteId: string; shop: string }
 export interface WebShop { linkId: string; shop: string; status: 'on' | 'off' | 'paused'; link: string }
 export interface WebOffer { offerToken: string; shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; ref: string }
 export interface WebJob {
-  offerToken: string | null; shop: string; ref: string; status: 'accepted' | 'picked_up' | 'awaiting_code';
+  jobId: string; offerToken: string | null; shop: string; ref: string; status: 'accepted' | 'picked_up' | 'awaiting_code';
   pickup: string; pickupMap: string | null; dropoff: string; dropoffMap: string | null; customer: string; customerPhone: string;
   items: string; note: string | null; ready: string; shopPhone: string | null; pickupCode: string | null;
   photo: { url: string; caption: string } | null;
 }
-export interface RiderOverview { last4: string; invites: WebInvite[]; shops: WebShop[]; offers: WebOffer[]; job: WebJob | null }
+export interface WebDelivered { shop: string; ref: string }
+export interface RiderOverview {
+  last4: string; invites: WebInvite[]; shops: WebShop[]; offers: WebOffer[];
+  /** Every live job, oldest first, each with its own buttons and code box (F22). */
+  jobs: WebJob[];
+  /** Delivered today, newest first, at most DELIVERED_CAP, then moreDelivered (F23, Q5). */
+  delivered: WebDelivered[]; moreDelivered: number;
+  /** "Jobs at once" (F3). The rider's own setting: never shown to a shop (F27). */
+  maxJobs: number;
+}
 
 type Row = Record<string, unknown>;
 const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
@@ -155,16 +165,16 @@ export async function loadRiderOverview(db: SupabaseClient, s: RiderWebSession):
   const shopName = new Map(links.map(l => [l.businessId, l.shop]));
   const shopArea = new Map(links.map(l => [l.businessId, l.pickupArea]));
 
-  const [invitesRes, shiftsRes, offersRes, jobRes] = await Promise.all([
+  const [invitesRes, shiftsRes, offersRes, riderRes, jobs] = await Promise.all([
     db.from('rider_invites').select('id, business_id, staff_id, expires_at')
       .eq('rider_id', s.riderId).is('used_at', null).gt('expires_at', new Date().toISOString()),
     db.from('rider_shifts').select('business_id').eq('rider_phone', s.phone).is('ended_at', null),
     db.from('delivery_offers').select('offer_token, job_id, business_id, expires_at, delivery_jobs(status, order_id, orders(reference_code, delivery_zone_name, delivery_address, dropoff_address))')
       .eq('rider_phone', s.phone).eq('status', 'offered').gt('expires_at', new Date().toISOString()).limit(20),
-    db.from('delivery_jobs').select('id, business_id, status').eq('rider_phone', s.phone)
-      .in('status', ['accepted', 'picked_up', 'awaiting_code']).limit(1).maybeSingle(),
+    db.from('riders').select('max_jobs').eq('id', s.riderId).maybeSingle(),
+    loadRiderJobs(db, s.phone),
   ]);
-  if (invitesRes.error || shiftsRes.error || offersRes.error || jobRes.error) throw new Error('overview read failed');
+  if (invitesRes.error || shiftsRes.error || offersRes.error || riderRes.error) throw new Error('overview read failed');
 
   const invitedLink = new Set(links.filter(l => l.status === 'invited').map(l => l.linkId));
   const invites: WebInvite[] = ((invitesRes.data || []) as Row[])
@@ -189,9 +199,14 @@ export async function loadRiderOverview(db: SupabaseClient, s: RiderWebSession):
       items: items?.count ?? 0, ref: (order?.reference_code as string) || '' });
   }
 
-  const live = jobRes.data as Row | null;
-  const job = live && shownShops.has(live.business_id as string) ? await liveJobView(db, s, live.id as string) : null;
-  return { last4: s.phone.slice(-4), invites, shops, offers, job };
+  // The web shows every shop the rider may see (F55), never a barred one (F57).
+  const live = jobs.live.filter(j => shownShops.has(j.businessId));
+  const views = (await Promise.all(live.map(j => liveJobView(db, s, j.id)))).filter((v): v is WebJob => !!v);
+  const done = jobs.deliveredToday.filter(j => shownShops.has(j.businessId));
+  return { last4: s.phone.slice(-4), invites, shops, offers, jobs: views,
+    delivered: done.slice(0, DELIVERED_CAP).map(j => ({ shop: j.shop, ref: j.ref })),
+    moreDelivered: Math.max(0, done.length - DELIVERED_CAP),
+    maxJobs: Number(((riderRes.data as Row | null)?.max_jobs as number | undefined) ?? 1) };
 }
 
 /** F55/F33: the rider's live job, full details only while it is theirs; the pickup code only while accepted (S-W75). */
@@ -199,7 +214,7 @@ async function liveJobView(db: SupabaseClient, s: RiderWebSession, jobId: string
   const view = await loadJobView(db, jobId);
   if (!view || view.job.riderPhone !== s.phone) return null;
   const status = view.job.status as WebJob['status'];
-  if (!['accepted', 'picked_up', 'awaiting_code'].includes(status)) return null;
+  if (!(LIVE_JOB_STATUSES as readonly string[]).includes(status)) return null;
   const [items, customer, photo, offerRes, codeRes] = await Promise.all([
     loadItems(db, view.job.orderId),
     loadCustomerFirstName(db, view.order.userId),
@@ -212,6 +227,7 @@ async function liveJobView(db: SupabaseClient, s: RiderWebSession, jobId: string
   const ready = !view.job.readyAt || new Date(view.job.readyAt).getTime() <= Date.now()
     ? RIDER_WEB.readyNow : RIDER_WEB.readyAt(clockOrRelative(view.job.readyAt, shop.timezone));
   return {
+    jobId,
     offerToken: ((offerRes.data as Row | null)?.offer_token as string) ?? null,
     shop: shop.name, ref: order.ref, status,
     pickup: order.pickup || shop.address || shop.name, pickupMap: mapLink(order.pickup || shop.address),
@@ -243,7 +259,8 @@ export type RiderWebAction =
   | { type: 'invite'; inviteId: string; choice: 'accept' | 'decline' | 'block' }
   | { type: 'on_duty' | 'off_duty' | 'leave'; linkId: string }
   | { type: 'job'; offerToken: string; choice: 'accept' | 'decline' | 'show_pickup_code' | 'delivered' }
-  | { type: 'code'; code: string };
+  | { type: 'code'; code: string; jobId: string }
+  | { type: 'max_jobs'; n: number };
 
 /** Parses the request body. Anything else (a business id included) is refused. */
 export function parseAction(body: unknown): RiderWebAction | null {
@@ -259,7 +276,10 @@ export function parseAction(body: unknown): RiderWebAction | null {
       return isUuid(b.offerToken) && ['accept', 'decline', 'show_pickup_code', 'delivered'].includes(b.choice as string)
         ? { type: 'job', offerToken: b.offerToken, choice: b.choice as 'accept' | 'decline' | 'show_pickup_code' | 'delivered' } : null;
     case 'code':
-      return typeof b.code === 'string' && /^\d{4}$/.test(b.code) ? { type: 'code', code: b.code } : null;
+      // F16: the code box sits under its job and always names it; a code without a job id is refused.
+      return typeof b.code === 'string' && /^\d{4}$/.test(b.code) && isUuid(b.jobId) ? { type: 'code', code: b.code, jobId: b.jobId } : null;
+    case 'max_jobs':
+      return Number.isInteger(b.n) && (b.n as number) >= 1 && (b.n as number) <= 10 ? { type: 'max_jobs', n: b.n as number } : null;
     default:
       return null;
   }
@@ -272,6 +292,13 @@ export interface ActionResult { ok: boolean; message: string | null; link?: stri
 const JOB_REPLIES: Record<string, string> = {
   taken: RIDER_WEB.taken, too_late: RIDER_WEB.closed, invalid: RIDER_WEB.closed, already_accepted: RIDER_WEB.alreadyAccepted,
 };
+
+/** A job's order reference (F17), read only for a job of this rider. */
+async function refOf(db: SupabaseClient, s: RiderWebSession, jobId: unknown): Promise<string> {
+  if (!isUuid(jobId)) return '';
+  const { data } = await db.from('delivery_jobs').select('orders(reference_code)').eq('id', jobId).eq('rider_phone', s.phone).maybeSingle();
+  return (one((data as Row | null)?.orders as Row | Row[] | null)?.reference_code as string) ?? '';
+}
 
 async function shopNameOf(db: SupabaseClient, businessId: unknown): Promise<string> {
   if (!isUuid(businessId)) return 'the shop';
@@ -306,31 +333,41 @@ async function act(db: SupabaseClient, s: RiderWebSession, a: RiderWebAction): P
     const { data, error } = await db.rpc('svc_dispatch_rider_action', { p_offer_token: a.offerToken, p_phone: null, p_channel_id: null,
       p_web_session_id: s.sessionId, p_action: a.choice, p_context_message_id: null });
     if (error) throw new Error('rider action failed');
-    const reply = (data as { reply?: string } | null)?.reply ?? '';
+    const r = (data ?? {}) as { reply?: string; held?: number; max_jobs?: number; job_id?: string; business_id?: string };
+    const reply = r.reply ?? '';
     if (reply === 'session_ended') return { ok: false, message: null, ended: true };
-    if (reply === 'busy') {
-      const { data: live } = await db.from('delivery_jobs').select('orders(reference_code)').eq('rider_phone', s.phone)
-        .in('status', ['accepted', 'picked_up', 'awaiting_code']).limit(1).maybeSingle();
-      const ref = (one((live as Row | null)?.orders as Row | Row[] | null)?.reference_code as string) ?? '';
-      return { ok: false, message: RIDER_WEB.busy(ref) };
-    }
+    if (reply === 'busy') return { ok: false, message: RIDER_WEB.full(Number(r.held ?? 0), Number(r.max_jobs ?? 1)) }; // S-MJ3
     if (reply === 'code_prompt') return { ok: true, message: null, askCode: true };
-    if (reply === 'code_locked') return { ok: false, message: RIDER_WEB.codeLocked(await shopNameOf(db, (data as Row).business_id)) };
+    if (reply === 'code_locked') {
+      return { ok: false, message: RIDER_WEB.codeLocked(await refOf(db, s, r.job_id), await shopNameOf(db, r.business_id)) };
+    }
     if (reply === 'code_limit') return { ok: false, message: null };
     if (JOB_REPLIES[reply]) return { ok: false, message: JOB_REPLIES[reply] };
     return { ok: true, message: null };
   }
+  if (a.type === 'max_jobs') {
+    // F3: the same function as WhatsApp's Max jobs list; the last save wins.
+    const { data, error } = await db.rpc('svc_rider_set_max_jobs', { p_phone: null, p_channel_id: null,
+      p_web_session_id: s.sessionId, p_max: a.n });
+    if (error) throw new Error('max jobs save failed');
+    const r = (data ?? {}) as { reply?: string; max_jobs?: number };
+    if (r.reply === 'session_ended') return { ok: false, message: null, ended: true };
+    if (r.reply !== 'saved') return { ok: false, message: RIDER_WEB.tapFailed }; // not a job: the generic "didn't go through" (B P3-8)
+    return { ok: true, message: RIDER_WEB.maxJobsSaved(Number(r.max_jobs ?? a.n)) };
+  }
   if (a.type === 'code') {
+    // F16: checked against this job only (the database also checks it is this rider's and waiting for a code).
     const { data, error } = await db.rpc('svc_dispatch_delivery_code', { p_phone: null, p_channel_id: null,
-      p_web_session_id: s.sessionId, p_code: a.code });
+      p_web_session_id: s.sessionId, p_code: a.code, p_job_id: a.jobId });
     if (error) throw new Error('delivery code failed');
-    const r = (data ?? {}) as { reply?: string; tries_left?: number; business_id?: string };
+    const r = (data ?? {}) as { reply?: string; tries_left?: number; business_id?: string; job_id?: string };
+    const ref = r.job_id ? await refOf(db, s, r.job_id) : '';
     switch (r.reply) {
       case 'session_ended': return { ok: false, message: null, ended: true };
-      case 'code_wrong': return { ok: false, message: RIDER_WEB.codeWrong(Number(r.tries_left ?? 0)) };
-      case 'code_locked': return { ok: false, message: RIDER_WEB.codeLocked(await shopNameOf(db, r.business_id)) };
-      case 'code_time_up': return { ok: false, message: RIDER_WEB.codeTimeUp };
-      case 'too_late': case 'not_awaiting': case 'invalid': return { ok: false, message: RIDER_WEB.closed };
+      case 'code_wrong': return { ok: false, message: RIDER_WEB.codeWrong(ref, Number(r.tries_left ?? 0)) };
+      case 'code_locked': return { ok: false, message: RIDER_WEB.codeLocked(ref, await shopNameOf(db, r.business_id)) };
+      case 'code_time_up': return { ok: false, message: RIDER_WEB.codeTimeUp(ref) };
+      case 'too_late': case 'not_awaiting': case 'tap_delivered': case 'invalid': return { ok: false, message: RIDER_WEB.closed };
       default: return { ok: true, message: null };
     }
   }
@@ -346,11 +383,14 @@ async function act(db: SupabaseClient, s: RiderWebSession, a: RiderWebAction): P
   if (a.type === 'off_duty') {
     const { data, error } = await db.rpc('svc_rider_clock_out', { p_phone: s.phone, p_channel_id: null, p_business_id: link.businessId });
     if (error) throw new Error('clock out failed');
-    const liveJob = (data as { live_job?: string | null } | null)?.live_job;
-    if (liveJob) {
-      const view = await loadJobView(db, liveJob);
-      if (view?.job.riderPhone === s.phone && view.job.businessId === link.businessId) return { ok: true, message: RIDER_WEB.keepJob(view.order.ref) };
+    // S-W17b names this shop's live jobs only (F18, F64).
+    const ids = ((data as { live_jobs?: string[] | null } | null)?.live_jobs ?? []);
+    const refs: string[] = [];
+    for (const id of ids) {
+      const view = await loadJobView(db, id);
+      if (view?.job.riderPhone === s.phone && view.job.businessId === link.businessId) refs.push(view.order.ref);
     }
+    if (refs.length) return { ok: true, message: refs.length === 1 ? RIDER_WEB.keepJob(refs[0]) : RIDER_WEB.keepJobs(refs) };
     return { ok: true, message: null };
   }
   // F56: On duty from the web counts only where the rider's WhatsApp window with that shop's number is open.
