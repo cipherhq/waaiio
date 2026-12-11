@@ -10,6 +10,7 @@ import {
   type BookingEmailLabels, type TicketEmailLabels, type DonationEmailLabels, type InvoiceEmailLabels,
   type BookingReminderEmailLabels, type PaymentReceivedEmailLabels, type EmailWrapperLabels,
 } from './localize-email';
+import { SHOP_EMAIL_MARKER } from './sender-marker';
 
 // ─── HTML escape ──────────────────────────────────────────────────
 
@@ -65,6 +66,7 @@ export function wrap(body: string, opts?: WrapOptions): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="supported-color-schemes" content="light">
+${biz ? SHOP_EMAIL_MARKER : ''}
 <title>${biz || 'Waaiio'}</title>
 </head>
 <body style="margin:0;padding:0;background:${BRAND.page};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%">
@@ -107,8 +109,8 @@ export function wrap(body: string, opts?: WrapOptions): string {
 /** Bulletproof brand button: the whole cell is the link, at least 44px tall. */
 export function btn(text: string, url: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0"><tr>
-    <td style="background:${BRAND.purple};border-radius:8px">
-      <a href="${url}" style="display:inline-block;padding:14px 28px;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;line-height:1.2;border-radius:8px">${text}</a>
+    <td bgcolor="${BRAND.purple}" style="background:${BRAND.purple};border-radius:8px;padding:14px 28px">
+      <a href="${url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;line-height:1.2;border-radius:8px">${text}</a>
     </td>
   </tr></table>`;
 }

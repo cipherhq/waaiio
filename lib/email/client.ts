@@ -1,15 +1,24 @@
 import { Resend } from 'resend';
 import { logger } from '@/lib/logger';
+import { SHOP_EMAIL_MARKER } from './sender-marker';
 
 const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;
 
 const DEFAULT_FROM = process.env.EMAIL_FROM || 'Waaiio <noreply@waaiio.com>';
-/** Owner decision 2026-12-10: replies to Waaiio's own emails go to support. Shop emails (own `from`) get none. */
+/** Owner decision 2026-12-10: replies to Waaiio's own emails go to support. Shop emails (own `from`, or the shop-branded layout) get none. */
 export const DEFAULT_REPLY_TO = 'support@waaiio.com';
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ', copy: '©', middot: '·', mdash: '—', ndash: '–', hellip: '…' };
+/** "#65" or "#x41" to its character; null when not numeric or out of Unicode's range (never throws). */
+function decodeNumericEntity(name: string): string | null {
+  const m = /^#(?:x([0-9a-f]{1,6})|(\d{1,7}))$/i.exec(name);
+  if (!m) return null;
+  const code = m[1] ? parseInt(m[1], 16) : Number(m[2]);
+  return code <= 0x10ffff ? String.fromCodePoint(code) : null;
+}
+
 /**
  * Plain-text copy of an email's HTML, sent with every email (spam filters trust mail that has
  * one). Links keep their address: "View order (https://…)". Not a general HTML parser: it only
@@ -19,18 +28,21 @@ export function htmlToText(html: string): string {
   return html
     .replace(/<(head|style|script|title)[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+    // Attributes are captured once and searched separately: no nested open-ended scans (slow input).
+    .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_m, attrs: string, label: string) => {
+      const href = /\bhref=["']([^"']+)["']/i.exec(attrs)?.[1];
       const text = label.replace(/<[^>]+>/g, '').trim();
+      if (!href) return text;
       const url = href.replace(/^mailto:/i, '');
       return !text || text === url ? url : `${text} (${url})`;
     })
-    .replace(/<img\b[^>]*alt=["']([^"']*)["'][^>]*>/gi, '$1')
+    .replace(/<img\b([^>]*)>/gi, (_m, attrs: string) => /\balt=["']([^"']*)["']/i.exec(attrs)?.[1] ?? '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|h[1-6]|tr|table|li)>/gi, '\n')
     .replace(/<li\b[^>]*>/gi, '• ')
     .replace(/<\/td>/gi, ' ')
     .replace(/<[^>]+>/g, '')
-    .replace(/&(#?\w+);/g, (m, name: string) => ENTITIES[name.toLowerCase()] ?? (/^#\d+$/.test(name) ? String.fromCodePoint(Number(name.slice(1))) : m))
+    .replace(/&(#?\w+);/g, (m, name: string) => ENTITIES[name.toLowerCase()] ?? decodeNumericEntity(name) ?? m)
     .replace(/[ \t\u00a0]+/g, ' ')
     .replace(/ *\n */g, '\n')
     .replace(/\n{3,}/g, '\n\n')
@@ -64,8 +76,12 @@ const BASE_DELAY_MS = 500;
  * Reply-To: the caller's value, else support@ for Waaiio's own emails (default sender), else none
  * (a shop's email — `businessFrom` — never gets the owner's address, Owner 2026-12-10).
  */
-function replyToFor(from: string | undefined, replyTo: string | undefined): string | undefined {
-  return replyTo || (from ? undefined : DEFAULT_REPLY_TO);
+function replyToFor(from: string | undefined, replyTo: string | undefined, html: string): string | undefined {
+  if (replyTo) return replyTo;
+  // A shop's email sent from the default sender (wrap() with a businessName marks it) is not a
+  // Waaiio email: a customer's reply must not land in Waaiio support, so it keeps no Reply-To.
+  if (from || html.includes(SHOP_EMAIL_MARKER)) return undefined;
+  return DEFAULT_REPLY_TO;
 }
 
 export async function sendEmail({ to, subject, html, from, replyTo, text, headers, noRetry = false, idempotencyKey }: SendEmailOptions) {
@@ -80,7 +96,7 @@ export async function sendEmail({ to, subject, html, from, replyTo, text, header
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       // The SDK reads camelCase (replyTo); a `reply_to` key was silently dropped before.
-      const reply = replyToFor(from, replyTo);
+      const reply = replyToFor(from, replyTo, html);
       const { data, error } = await resend.emails.send({
         from: from || DEFAULT_FROM,
         to: Array.isArray(to) ? to : [to],
@@ -145,7 +161,7 @@ export async function sendEmailToEach(
   let accepted = 0;
   let failed = 0;
   const plain = text ?? htmlToText(html);
-  const reply = replyToFor(from, replyTo);
+  const reply = replyToFor(from, replyTo, html);
   for (let i = 0; i < to.length; i += BATCH_SIZE) {
     const chunk = to.slice(i, i + BATCH_SIZE);
     try {

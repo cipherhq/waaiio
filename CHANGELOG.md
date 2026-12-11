@@ -1,12 +1,3 @@
-## 2026-12-10 — Emails: one branded layout, a plain-text copy and a working Reply-To (E1)
-
-- **What changed (Owner-approved design, 2026-12-10):** every email built with the shared layout (`wrap`) gets the new look: white header with the Waaiio logo (`public/email/waaiio-logo.png`) over an orange line, brand purple #6C2BD9 buttons and accents (was #7c3aed), larger body text, and a plain footer with "Waaiio · waaiio.com · support@waaiio.com" (text, no links). Shop-branded emails show the shop name and "via Waaiio"; white-label emails still show no Waaiio branding.
-- **Plain-text copy:** `sendEmail` and `sendEmailToEach` now send a text part with every email, made from the HTML by `htmlToText` unless the caller gives one (`lib/email/client.ts`). Links show as "label (address)".
-- **Reply-To fix:** our code sent `reply_to`, which the Resend SDK ignores (it reads `replyTo`), so no email ever had a Reply-To. Now Waaiio's own emails (default sender) reply to support@waaiio.com; a caller's Reply-To (the contact form) wins; emails sent as a shop (`businessFrom`) get none (Owner Q6: not now). Callers can also pass extra headers.
-- **Unchanged:** every subject line and every sentence of every email, who gets which email, the senders, white-label rules and localised footer labels.
-- **Files:** `lib/email/templates.ts`, `lib/email/client.ts`, `public/email/waaiio-logo.png` (new), `lib/__tests__/email-layout-e1.test.ts` (new), `lib/__tests__/refund-approval-routes.test.ts` (the N24 "no links" check now allows the logo image address).
-- **Could break:** customers who reply to a Waaiio email sent from the default sender now reach support@waaiio.com instead of the from-address. Email clients that block images show the "Waaiio" alt text instead of the logo. Tests that expect no Waaiio address in a platform email's HTML must allow the logo URL.
-
 ## 2026-12-01 — Welcome-back order message is spaced out, with emojis
 
 - **What changed (Owner-approved text, 2026-12-01):** the message a returning customer gets about their last order is now spaced over several lines, with the shop name in bold and one "•" line per item (up to two, "×qty" when more than one, then "• + N more"), instead of one block of text. With no date it says "🛍️ Last time:". When no item names can be read, the order-reference wording is kept, spaced the same way.

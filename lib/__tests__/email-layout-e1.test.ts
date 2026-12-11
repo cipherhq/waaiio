@@ -18,7 +18,7 @@ vi.mock('resend', () => ({
 
 import { DEFAULT_REPLY_TO, htmlToText, sendEmail, sendEmailToEach } from '@/lib/email/client';
 import {
-  BRAND, EMAIL_LOGO_URL, businessFrom, btn, h, newDeviceSignInEmail, newOrderEmail, p, payoutApprovedEmail, wrap,
+  BRAND, EMAIL_LOGO_URL, businessFrom, businessNotificationEmail, btn, h, newDeviceSignInEmail, newOrderEmail, p, payoutApprovedEmail, wrap,
 } from '@/lib/email/templates';
 
 beforeEach(() => { r.sent.length = 0; r.batches.length = 0; });
@@ -47,6 +47,15 @@ describe('sendEmail headers', () => {
     await sendEmail({ to: 'a@example.com', subject: 'S', html: '<p>x</p>', text: 'plain', headers: { 'List-Unsubscribe': '<https://www.waaiio.com/u/x>' } });
     expect(r.sent[0]).toMatchObject({ text: 'plain', headers: { 'List-Unsubscribe': '<https://www.waaiio.com/u/x>' } });
   });
+  it("a shop's email from the default sender (businessNotificationEmail) gets no Waaiio Reply-To", async () => {
+    const { subject, html } = businessNotificationEmail({ businessName: 'Mama Put', title: 'Booking Confirmed', message: 'See you soon' });
+    await sendEmail({ to: 'customer@example.com', subject, html });
+    expect(r.sent[0]).not.toHaveProperty('replyTo');
+    await sendEmail({ to: 'customer@example.com', subject, html: wrap(p('x'), { businessName: 'Mama Put', whitelabel: true }) });
+    expect(r.sent[1]).not.toHaveProperty('replyTo');
+    await sendEmailToEach({ to: ['a@example.com'], subject, html });
+    expect(r.batches[0][0]).not.toHaveProperty('replyTo');
+  });
   it('batch sends carry the same text part and Reply-To rules', async () => {
     await sendEmailToEach({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: '<p>Hi &amp; bye</p>' });
     for (const mail of r.batches[0]) {
@@ -62,6 +71,15 @@ describe('htmlToText', () => {
   it('keeps words, link addresses and line structure; drops head, styles and tags', () => {
     const text = htmlToText('<html><head><title>T</title><style>p{color:red}</style></head><body><h2>New order</h2><p>Tom &amp; Jerry&#39;s <b>cafe</b></p><table><tr><td>Total</td><td>₦12,500</td></tr></table><a href="mailto:support@waaiio.com">support@waaiio.com</a><br><img src="x.png" alt="Waaiio"></body></html>');
     expect(text).toBe("New order\nTom & Jerry's cafe\nTotal ₦12,500\n\nsupport@waaiio.com\nWaaiio");
+  });
+  it('an out-of-range numeric entity is left as written instead of throwing', () => {
+    expect(htmlToText('<p>a &#99999999; b &#65;</p>')).toBe('a &#99999999; b A');
+    expect(htmlToText('<p>&#x27;hi&#x27; &#x110000;</p>')).toBe("'hi' &#x110000;");
+  });
+  it('malformed tags stay fast (no slow regex on unclosed <img alt= or <a href=)', () => {
+    const t0 = Date.now();
+    htmlToText('<img alt="'.repeat(4000) + '<a href="x'.repeat(4000) + '<a href="x">'.repeat(4000));
+    expect(Date.now() - t0).toBeLessThan(1000);
   });
   it('a real template: subject words, values and the button address are in the text part', () => {
     const { html } = newOrderEmail({ businessName: 'Mama Put', referenceCode: 'WA-OR-1', customerName: 'Ada', items: [{ name: 'Jollof', quantity: 2, price: 3500 }] as never, totalAmount: '₦7,000', dashboardUrl: 'https://www.waaiio.com/dashboard/orders' });
