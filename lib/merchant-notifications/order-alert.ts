@@ -100,6 +100,11 @@ function oneLine(value: unknown, max: number): string {
   return cutChars(String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(), max).trim();
 }
 
+/** The shop name sits inside the bold "*New order for {{1}}*": WhatsApp markers would break it (reviewer P3). */
+export function shopNameForHeading(name: unknown): string {
+  return oneLine(String(name ?? '').replace(/[*_~`]+/g, ' '), ORDER_ALERT_PARAM_MAX[0]) || 'your shop';
+}
+
 /** Customer-editable, so only the first word of letters: no links, digits or symbols (#811 amendment). */
 export function customerFirstName(firstName: unknown): string {
   const word = String(firstName ?? '').replace(/https?:\/\/\S+|www\.\S+/gi, ' ').replace(/[^\p{L}\p{M}'’ -]/gu, ' ').trim().split(/\s+/)[0] ?? '';
@@ -107,11 +112,12 @@ export function customerFirstName(firstName: unknown): string {
   return /\p{L}/u.test(clean) ? clean : 'a customer';
 }
 
-interface ItemLine { quantity: number; name: string; variant?: string | null }
+interface ItemLine { quantity: number | null; name: string; variant?: string | null }
 /** "2 × Jollof rice, 1 × Grilled chicken (large)", five lines at most then "… and N more", ≤300 chars. */
 export function itemsLine(items: ItemLine[], totalLines: number = items.length): string {
   if (!items.length) return 'see your dashboard';
-  const parts = items.map(i => `${i.quantity} × ${oneLine(i.name, 80) || 'item'}${i.variant ? ` (${oneLine(i.variant, 40)})` : ''}`);
+  // A missing or non-positive quantity shows the name alone, never "null ×" (reviewer P3).
+  const parts = items.map(i => `${Number.isFinite(i.quantity) && Number(i.quantity) > 0 ? `${i.quantity} × ` : ''}${oneLine(i.name, 80) || 'item'}${i.variant ? ` (${oneLine(i.variant, 40)})` : ''}`);
   const shown: string[] = [];
   for (const part of parts.slice(0, 5)) {
     if ([...shown, part].join(', ').length > 270) break;
@@ -165,7 +171,7 @@ export async function loadOrderAlertParams(
       o.user_id ? db.from('profiles').select('first_name').eq('id', o.user_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     ]);
     if (itemsRes.error || payRes.error || profileRes.error) return null;
-    const rows = (itemsRes.data ?? []) as Array<{ product_id: string; quantity: number; variant_label: string | null }>;
+    const rows = (itemsRes.data ?? []) as Array<{ product_id: string; quantity: number | null; variant_label: string | null }>;
     const productIds = [...new Set(rows.map(r => r.product_id))];
     const names = new Map<string, string>();
     if (productIds.length) {
@@ -176,7 +182,7 @@ export async function loadOrderAlertParams(
     const items = rows.map(r => ({ quantity: r.quantity, name: names.get(r.product_id) ?? 'item', variant: r.variant_label }));
     const total = formatCurrency(Number(o.total_amount) || 0, (countryCode || 'NG') as CountryCode);
     const values = [
-      oneLine(businessName, ORDER_ALERT_PARAM_MAX[0]),
+      shopNameForHeading(businessName),
       oneLine(o.reference_code, ORDER_ALERT_PARAM_MAX[1]),
       customerFirstName((profileRes.data as { first_name?: string } | null)?.first_name),
       itemsLine(items, itemsRes.count ?? items.length),

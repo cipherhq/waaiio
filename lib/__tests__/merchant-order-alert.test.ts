@@ -9,7 +9,7 @@ vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class { resolveByChannelIdForBusiness = mocks.resolve; } }));
 import { deliverMerchantNotification, templateParam, v1TemplateParams } from '@/lib/merchant-notifications/delivery';
 import {
-  ORDER_ALERT_PARAM_MAX, ORDER_ALERT_TEMPLATE_DEFINITION, customerFirstName, itemsLine, lintTemplateDefinition, loadOrderAlertParams,
+  ORDER_ALERT_PARAM_MAX, ORDER_ALERT_TEMPLATE_DEFINITION, customerFirstName, itemsLine, lintTemplateDefinition, loadOrderAlertParams, shopNameForHeading,
   type TemplateDefinition,
 } from '@/lib/merchant-notifications/order-alert';
 import type { MerchantNotificationDelivery } from '@/lib/merchant-notifications/types';
@@ -146,6 +146,13 @@ describe('order alert values', () => {
     expect((await load())![3]).toBe('see your dashboard');
     seed(); tables.products = [{ id: 'p1', business_id: OTHER, name: 'Secret' }, { id: 'p2', business_id: BIZ, name: 'Grilled chicken' }];
     expect((await load())![3]).toBe('2 × item, 1 × Grilled chicken (large)');
+  });
+  it('a missing quantity shows the item name alone, never "null ×" (reviewer P3)', () => {
+    expect(itemsLine([{ quantity: null, name: 'Jollof' }, { quantity: 0, name: 'Chicken' }, { quantity: 2, name: 'Rice' }])).toBe('Jollof, Chicken, 2 × Rice');
+  });
+  it('WhatsApp markers in the shop name cannot break the bold heading (reviewer P3)', () => {
+    expect(shopNameForHeading('Mama *Put* _Kitchen_ ~x~ `y`')).toBe('Mama Put Kitchen x y');
+    expect(shopNameForHeading('***')).toBe('your shop');
   });
   it('more than five items: five then "… and N more", always ≤300 characters, emoji never split', () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ quantity: 1, name: `Dish ${i + 1}` }));
