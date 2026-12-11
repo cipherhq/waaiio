@@ -1,16 +1,17 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { ORDER_ALERT_TEMPLATE } from './types';
 
 /**
  * Rich new-order alert (Owner approved 2026-12-10: customer first name, items, total, payment,
  * delivery area or pickup). A Meta UTILITY template on the shared Waaiio number. When it is not
  * approved on that account, or the order cannot be read, the deliverer sends the v1 alert instead.
  */
-export const ORDER_ALERT_TEMPLATE = 'waaiio_order_alert_v1';
+export { ORDER_ALERT_TEMPLATE };
 export const ORDER_ALERT_TEMPLATE_LANGUAGE = 'en';
 
 const BODY = [
-  '🛒 New order for {{1}}',
+  '🛒 *New order for {{1}}*',
   '',
   'Order {{2}} was placed by {{3}}.',
   '',
@@ -89,21 +90,26 @@ export function lintTemplateDefinition(def: TemplateDefinition, paramMax: readon
   return problems;
 }
 
+/** Cut to at most `max` characters without splitting an emoji or other surrogate pair. */
+export function cutChars(value: string, max: number): string {
+  const chars = Array.from(value);
+  return chars.length <= max ? value : chars.slice(0, max).join('');
+}
 /** One line of plain text: no control characters, single spaces, at most `max` characters. */
 function oneLine(value: unknown, max: number): string {
-  return String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  return cutChars(String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(), max).trim();
 }
 
 /** Customer-editable, so only the first word of letters: no links, digits or symbols (#811 amendment). */
 export function customerFirstName(firstName: unknown): string {
   const word = String(firstName ?? '').replace(/https?:\/\/\S+|www\.\S+/gi, ' ').replace(/[^\p{L}\p{M}'’ -]/gu, ' ').trim().split(/\s+/)[0] ?? '';
-  const clean = word.replace(/^['’-]+|['’-]+$/g, '').slice(0, 40);
+  const clean = cutChars(word.replace(/^['’-]+|['’-]+$/g, ''), 40);
   return /\p{L}/u.test(clean) ? clean : 'a customer';
 }
 
 interface ItemLine { quantity: number; name: string; variant?: string | null }
-/** "2 × Jollof rice, 1 × Grilled chicken (large)", five lines at most then "+ N more", ≤300 chars. */
-export function itemsLine(items: ItemLine[]): string {
+/** "2 × Jollof rice, 1 × Grilled chicken (large)", five lines at most then "… and N more", ≤300 chars. */
+export function itemsLine(items: ItemLine[], totalLines: number = items.length): string {
   if (!items.length) return 'see your dashboard';
   const parts = items.map(i => `${i.quantity} × ${oneLine(i.name, 80) || 'item'}${i.variant ? ` (${oneLine(i.variant, 40)})` : ''}`);
   const shown: string[] = [];
@@ -111,9 +117,9 @@ export function itemsLine(items: ItemLine[]): string {
     if ([...shown, part].join(', ').length > 270) break;
     shown.push(part);
   }
-  if (!shown.length) shown.push(parts[0].slice(0, 260));
-  const more = parts.length - shown.length;
-  return more > 0 ? `${shown.join(', ')} + ${more} more` : shown.join(', ');
+  if (!shown.length) shown.push(cutChars(parts[0], 260));
+  const more = Math.max(totalLines, parts.length) - shown.length;
+  return more > 0 ? `${shown.join(', ')} … and ${more} more` : shown.join(', ');
 }
 
 interface OrderRow {
@@ -136,7 +142,7 @@ export function fulfilmentWords(order: Pick<OrderRow, 'notes' | 'payment_due' | 
   // Area only: the street address stays in the dashboard (#811 amendment, Owner 2026-12-10).
   if (zone) return `Delivery to ${zone}`;
   if (order.delivery_address || order.dropoff_address) return 'Delivery';
-  return 'details in your dashboard';
+  return 'Delivery details in your dashboard';
 }
 
 /**
@@ -153,8 +159,9 @@ export async function loadOrderAlertParams(
     if (error || !order) return null;
     const o = order as OrderRow;
     const [itemsRes, payRes, profileRes] = await Promise.all([
-      db.from('order_items').select('product_id,quantity,variant_label').eq('order_id', o.id).limit(50),
-      db.from('payments').select('id').eq('order_id', o.id).eq('business_id', businessId).eq('status', 'success').limit(1),
+      db.from('order_items').select('product_id,quantity,variant_label', { count: 'exact' }).eq('order_id', o.id).limit(50),
+      // The order is already business-checked; payments.business_id is null on older rows.
+      db.from('payments').select('id').eq('order_id', o.id).eq('status', 'success').limit(1),
       o.user_id ? db.from('profiles').select('first_name').eq('id', o.user_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     ]);
     if (itemsRes.error || payRes.error || profileRes.error) return null;
@@ -172,7 +179,7 @@ export async function loadOrderAlertParams(
       oneLine(businessName, ORDER_ALERT_PARAM_MAX[0]),
       oneLine(o.reference_code, ORDER_ALERT_PARAM_MAX[1]),
       customerFirstName((profileRes.data as { first_name?: string } | null)?.first_name),
-      itemsLine(items),
+      itemsLine(items, itemsRes.count ?? items.length),
       oneLine(total, ORDER_ALERT_PARAM_MAX[4]),
       paymentWords(o, (payRes.data ?? []).length > 0),
       fulfilmentWords(o),

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ resolve: vi.fn(), sendTemplate: vi.fn(), getTemplates: vi.fn() }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class { resolveByChannelIdForBusiness = mocks.resolve; } }));
-import { deliverMerchantNotification, v1TemplateParams } from '@/lib/merchant-notifications/delivery';
+import { deliverMerchantNotification, templateParam, v1TemplateParams } from '@/lib/merchant-notifications/delivery';
 import {
   ORDER_ALERT_PARAM_MAX, ORDER_ALERT_TEMPLATE_DEFINITION, customerFirstName, itemsLine, lintTemplateDefinition, loadOrderAlertParams,
   type TemplateDefinition,
@@ -126,15 +126,17 @@ describe('order alert values', () => {
     seed(over);
     expect((await load())![5]).toBe(words);
   });
-  it('no successful payment reads "not paid yet"; another business\'s payment does not count', async () => {
-    tables.payments = [{ id: 'p', order_id: ORDER, business_id: OTHER, status: 'success' }, { id: 'q', order_id: ORDER, business_id: BIZ, status: 'pending' }];
+  it('no successful payment reads "not paid yet"; an older payment row without business_id still counts', async () => {
+    tables.payments = [{ id: 'q', order_id: ORDER, business_id: BIZ, status: 'pending' }, { id: 'r', order_id: 'other-order', business_id: BIZ, status: 'success' }];
     expect((await load())![5]).toBe('not paid yet');
+    tables.payments = [{ id: 'old', order_id: ORDER, business_id: null, status: 'success' }];
+    expect((await load())![5]).toBe('paid ✅');
   });
   it.each([
     ['Pickup at your shop', { notes: 'Pickup order' }],
     ['Pickup at your shop', { payment_due: 'at_pickup' }],
     ['Delivery', { delivery_zone_name: null }],
-    ['details in your dashboard', { delivery_zone_name: null, delivery_address: null }],
+    ['Delivery details in your dashboard', { delivery_zone_name: null, delivery_address: null }],
   ])('fulfilment reads "%s"', async (words, over) => {
     seed(over);
     expect((await load())![6]).toBe(words);
@@ -145,9 +147,14 @@ describe('order alert values', () => {
     seed(); tables.products = [{ id: 'p1', business_id: OTHER, name: 'Secret' }, { id: 'p2', business_id: BIZ, name: 'Grilled chicken' }];
     expect((await load())![3]).toBe('2 × item, 1 × Grilled chicken (large)');
   });
-  it('more than five items: five then "+ N more", always ≤300 characters', () => {
+  it('more than five items: five then "… and N more", always ≤300 characters, emoji never split', () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ quantity: 1, name: `Dish ${i + 1}` }));
-    expect(itemsLine(many)).toBe('1 × Dish 1, 1 × Dish 2, 1 × Dish 3, 1 × Dish 4, 1 × Dish 5 + 3 more');
+    expect(itemsLine(many)).toBe('1 × Dish 1, 1 × Dish 2, 1 × Dish 3, 1 × Dish 4, 1 × Dish 5 … and 3 more');
+    // More rows than the 50 read: the count from the database wins.
+    expect(itemsLine(many, 80)).toBe('1 × Dish 1, 1 × Dish 2, 1 × Dish 3, 1 × Dish 4, 1 × Dish 5 … and 75 more');
+    const emoji = itemsLine([{ quantity: 1, name: '🍗'.repeat(100) }]);
+    expect(emoji).toBe(`1 × ${'🍗'.repeat(80)}`);
+    expect(templateParam('🍗'.repeat(400))).toBe('🍗'.repeat(300));
     const long = Array.from({ length: 8 }, () => ({ quantity: 99, name: 'x'.repeat(200), variant: 'y'.repeat(100) }));
     expect(itemsLine(long).length).toBeLessThanOrEqual(300);
     expect(itemsLine([{ quantity: 1, name: 'Rice\n\tand    beans' }])).toBe('1 × Rice and beans');
@@ -227,6 +234,18 @@ describe('delivery chooses the template before the dispatch fence', () => {
     await deliverMerchantNotification(makeDb(), delivery());
     expect(mocks.getTemplates).toHaveBeenNthCalledWith(2, { after: 'p2' });
     expect(mocks.sendTemplate.mock.calls[0][0].templateName).toBe('waaiio_order_alert_v1');
+  });
+  it('payment alerts stop at v1 on the first page (no extra Meta calls)', async () => {
+    mocks.getTemplates.mockResolvedValueOnce({ data: [approved('name_waaiio_merchant_alert_v1')], paging: { next: 'n', cursors: { after: 'p2' } } });
+    await deliverMerchantNotification(makeDb(), delivery({ event: 'payment', source_table: 'payments' }));
+    expect(mocks.getTemplates).toHaveBeenCalledTimes(1);
+  });
+  it('a failing later template page never blocks a v1 alert already found', async () => {
+    mocks.getTemplates
+      .mockResolvedValueOnce({ data: [approved('name_waaiio_merchant_alert_v1')], paging: { next: 'n', cursors: { after: 'p2' } } })
+      .mockRejectedValueOnce(new Error('meta down'));
+    expect(await deliverMerchantNotification(makeDb(), delivery())).toBe('accepted');
+    expect(mocks.sendTemplate.mock.calls[0][0].templateName).toBe('name_waaiio_merchant_alert_v1');
   });
   it('v1 strips only trailing full stops from the detail', () => {
     expect(v1TemplateParams('S', { title: 'T.', reference: 'R', detail: 'See dashboard. Now..  ' })).toEqual(['S', 'T.', 'R', 'See dashboard. Now']);

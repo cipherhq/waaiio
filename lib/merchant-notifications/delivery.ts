@@ -3,8 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver, type ResolvedChannel } from '@/lib/channels/channel-resolver';
 import { sendEmail } from '@/lib/email/client';
 import { raiseMerchantAlertNotice } from './alert-notices';
-import { loadOrderAlertParams, ORDER_ALERT_TEMPLATE, ORDER_ALERT_TEMPLATE_LANGUAGE } from './order-alert';
-import { isMerchantNotificationsEnabled, MERCHANT_NOTIFICATION_TEMPLATE, MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE, type MerchantNotificationDelivery } from './types';
+import { cutChars, loadOrderAlertParams, ORDER_ALERT_TEMPLATE_LANGUAGE } from './order-alert';
+import { isMerchantNotificationsEnabled, MERCHANT_NOTIFICATION_TEMPLATE, ORDER_ALERT_TEMPLATE, MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE, type MerchantNotificationDelivery } from './types';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 export function merchantNotificationEmail(business: string, payload: MerchantNotificationDelivery['payload']) {
@@ -15,7 +15,7 @@ export function merchantNotificationEmail(business: string, payload: MerchantNot
 }
 /** Meta body parameters: no newlines or tabs, at most four spaces in a row, never empty (S5e). */
 export function templateParam(value: string): string {
-  const clean = String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim().slice(0, 300);
+  const clean = cutChars(String(value ?? '').replace(/[\r\n\t]+/g, ' ').replace(/ {4,}/g, '   ').trim(), 300);
   return clean || '-';
 }
 /** v1 body has "Details: {{4}}." — a detail that already ends in a full stop would show "..". */
@@ -76,21 +76,29 @@ export async function deliverMerchantNotification(db: SupabaseClient, d: Merchan
       if (!resolved?.cloud || !resolved.sender.sendTemplate) return finish('pending','channel_unavailable');
       let approved = false;
       let orderApproved = false;
+      const wantsOrderTemplate = d.event === 'sale' && d.source_table === 'orders';
       let after: string | undefined;
       const seen = new Set<string>();
-      do {
-        const templates = await resolved.cloud.getTemplates(after ? {after} : undefined);
-        approved ||= templates.data.some(t => t.name===MERCHANT_NOTIFICATION_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE);
-        orderApproved ||= templates.data.some(t => t.name===ORDER_ALERT_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===ORDER_ALERT_TEMPLATE_LANGUAGE);
-        if ((approved && orderApproved) || !templates.paging?.next) break;
-        const next = templates.paging.cursors?.after;
-        if (!next || seen.has(next)) throw new Error('Invalid template pagination');
-        seen.add(next);
-        after = next;
-      } while (after);
+      try {
+        do {
+          const templates = await resolved.cloud.getTemplates(after ? {after} : undefined);
+          approved ||= templates.data.some(t => t.name===MERCHANT_NOTIFICATION_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE);
+          if (wantsOrderTemplate) orderApproved ||= templates.data.some(t => t.name===ORDER_ALERT_TEMPLATE && t.status==='APPROVED' && t.category==='UTILITY' && t.language===ORDER_ALERT_TEMPLATE_LANGUAGE);
+          // Other alerts stop at v1, as before; order alerts keep looking for the order template.
+          if ((approved && (!wantsOrderTemplate || orderApproved)) || !templates.paging?.next) break;
+          const next = templates.paging.cursors?.after;
+          if (!next || seen.has(next)) throw new Error('Invalid template pagination');
+          seen.add(next);
+          after = next;
+        } while (after);
+      } catch (error) {
+        // Searching further for the order template never blocks a v1 alert that was already found.
+        if (!approved) throw error;
+        orderApproved = false;
+      }
       // New orders (trigger 'sale' rows and inline new_order) get the rich template when it is
       // approved and the order reads cleanly; otherwise the v1 alert goes out as before.
-      if (orderApproved && d.event === 'sale' && d.source_table === 'orders') {
+      if (orderApproved) {
         orderParams = await loadOrderAlertParams(db, d.business_id, d.source_id, businessName, business.data.country_code ?? null);
       }
       if (!approved && !orderParams) return finish('pending','template_unavailable');

@@ -1,10 +1,11 @@
-import { ORDER_ALERT_TEMPLATE } from './order-alert';
 export const MERCHANT_NOTIFICATION_EVENTS = ['sale', 'payment', 'appointment', 'booking'] as const;
 export type MerchantNotificationEvent = typeof MERCHANT_NOTIFICATION_EVENTS[number];
 export type MerchantNotificationChannel = 'whatsapp' | 'email';
 export const MERCHANT_NOTIFICATION_CONSENT_VERSION = 'merchant-alerts-v1';
 export const MERCHANT_NOTIFICATION_TEMPLATE = 'name_waaiio_merchant_alert_v1';
 export const MERCHANT_NOTIFICATION_TEMPLATE_LANGUAGE = 'en';
+/** Rich new-order alert (Owner approved 2026-12-10); definition in ./order-alert. */
+export const ORDER_ALERT_TEMPLATE = 'waaiio_order_alert_v1';
 /** Every template a merchant alert can be sent with (charged-alert counts must include all). */
 export const MERCHANT_ALERT_TEMPLATE_NAMES = [MERCHANT_NOTIFICATION_TEMPLATE, ORDER_ALERT_TEMPLATE] as const;
 export function isMerchantNotificationsEnabled(): boolean {

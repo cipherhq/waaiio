@@ -4,7 +4,7 @@
 - **Files:** `lib/merchant-notifications/order-alert.ts` (new: definition, values, Meta rule check), `lib/merchant-notifications/delivery.ts` (template choice before the fence, v1 full-stop fix), `lib/merchant-notifications/types.ts` (`MERCHANT_ALERT_TEMPLATE_NAMES`), `app/api/settings/whatsapp-alerts/route.ts` (monthly charged count includes both templates), `docs/contracts/811-merchant-notifications.md` (Owner amendment).
 - **Unchanged:** price per alert, who receives alerts, consent, STOP, the dispatch fence, billing, payment/booking/appointment alerts (still v1), email alerts. No migration. The template is not created anywhere by this change.
 - **Tests:** `lib/__tests__/merchant-order-alert.test.ts` (new), `app/api/settings/__tests__/alert-number-validation.test.ts`.
-- **Could break:** the template list is now read to the last page when only one of the two templates is on an early page (one extra Meta call at most per page). If Meta rejects the order template's wording, alerts simply stay on v1.
+- **Could break:** until Meta approves the order template, each new-order alert reads every page of the account's template list (other alerts still stop at v1); an error on a later page falls back to v1. Known limits: order alerts captured from a payment row stay v1; the price-accepted alert uses the order template's wording; an order confirmed with no successful payment row reads "not paid yet". If Meta rejects the order template, alerts stay on v1.
 
 ## 2026-12-01 — Welcome-back order message is spaced out, with emojis
 
