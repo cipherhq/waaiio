@@ -9,7 +9,7 @@ import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { ownNumberEnvOn } from '@/lib/channels/own-number-connect';
 import { reportFailure } from '@/lib/observability/report-failure';
-import { wrap } from '@/lib/email/templates';
+import { wrap } from '@/lib/email/layout';
 
 export const NOTICE_CODE_SUBJECT = 'Your Waaiio code';
 export const noticeCodeHtml = (code: string) =>
