@@ -41,8 +41,12 @@ export const RIDER_WEB = {
     confirmDelivery: 'Confirm delivery', yesLeave: 'Yes, leave', no: 'No',
   },
   leaveAsk: (shop: string) => `Stop being a rider for ${shop}? You won't get their jobs any more.`, // S-W51
-  offerLine: (shop: string, area: string | null, items: number, ref: string) => // S-W72
-    [shop, area, `${items} items`, ref].filter(Boolean).join(' · '),
+  // S-W72 with pickup → drop-off areas (Owner 2026-12-10, web mirrors WhatsApp). A missing area is left out.
+  offerLine: (shop: string, pickupArea: string | null, dropoffArea: string | null, items: number, ref: string) =>
+    [shop, pickupArea && dropoffArea ? `${pickupArea} → ${dropoffArea}` : dropoffArea ? `→ ${dropoffArea}` : pickupArea,
+      `${items} items`, ref].filter(Boolean).join(' · '),
+  openMap: 'Open map', // map link text (Owner 2026-12-10)
+  note: (note: string) => `📝 Note: ${note}`, // same as the WhatsApp job line (Owner 2026-12-10)
   pickupCode: (code: string) => `Your pickup code: ${code}. Show it to the shop.`, // S-W75
   readyNow: '⏰ Ready now',
   readyAt: (time: string) => `⏰ Ready at ${time}`,

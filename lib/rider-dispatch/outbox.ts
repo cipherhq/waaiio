@@ -25,12 +25,16 @@ import { getPoweredByInteractiveFooter } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { maskPhone, riderDispatchOn } from '@/lib/rider-dispatch/server';
-import { RIDER_WA, DISPATCH_TEMPLATES } from '@/lib/rider-dispatch/whatsapp-copy';
+import { RIDER_WA, DISPATCH_TEMPLATES, fitJob, fitPickedUp } from '@/lib/rider-dispatch/whatsapp-copy';
 import { jobButton, inviteButton, SHIFT_IDS, WEB_IDS } from '@/lib/rider-dispatch/ids';
-import { loadJobView, loadItems, loadCustomerName, loadShop, type ShopView } from '@/lib/rider-dispatch/job-view';
+import { loadJobView, loadItems, loadCustomerFirstName, loadMainItemPhoto, loadShop, type ShopView } from '@/lib/rider-dispatch/job-view';
+import { dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
 import { sendCustomerRow, sendCheckIn } from '@/lib/rider-dispatch/customer-updates';
 import { riderLocalizer } from '@/lib/rider-dispatch/localize';
+
+/** WhatsApp's limit for an interactive (button) message body. */
+const BUTTON_BODY_MAX = 1024;
 
 export interface OutboxRow {
   id: number;
@@ -289,7 +293,11 @@ async function sendRiderRow(db: SupabaseClient, resolver: ChannelResolver, row: 
   if (message === 'skip') return { done: true, note: 'nothing_to_send' };
 
   const t = await riderLocalizer(db, phone, businessId);
-  const body = await t(message.body, message.protect);
+  // WhatsApp cuts a button body at 1,024 characters: when the translation is longer, the English text (kept
+  // within 880 by fitJob / fitPickedUp) is sent instead, so the pickup code at the end is never cut (#1344).
+  const translated = await t(message.body, message.protect);
+  const body = message.buttons?.length && translated.length > BUTTON_BODY_MAX && message.body.length <= BUTTON_BODY_MAX
+    ? message.body : translated;
   let sent: { success?: boolean; messageId?: string };
   try {
     if (message.buttons?.length) {
@@ -315,10 +323,23 @@ async function sendRiderRow(db: SupabaseClient, resolver: ChannelResolver, row: 
       messageId: sent?.messageId ?? null, failed: false });
     if (!stored) return { done: true, note: 'ref_not_stored' };
   }
+  if (message.image) {
+    try {
+      await sender.sendImage({ to: phone, imageUrl: message.image.url, caption: await t(message.image.caption, message.image.protect),
+        messageCategory: 'service', noRetry: true });
+    } catch (err) {
+      logger.withContext({ op: 'rider_dispatch.rider_photo', kind: row.kind, rider: maskPhone(phone), ...safeLogErrorContext(err) })
+        .warn('[RIDER-DISPATCH] Item photo not sent');
+    }
+  }
   return DONE;
 }
 
-interface RiderMessage { body: string; protect: string[]; buttons?: Array<{ id: string; title: string }>; footer?: string }
+interface RiderMessage {
+  body: string; protect: string[]; buttons?: Array<{ id: string; title: string }>; footer?: string;
+  /** Sent once, after the main message is out (the accepted job's item photo). Best effort: never resends the job. */
+  image?: { url: string; caption: string; protect: string[] };
+}
 
 function readyLine(readyAt: string | null, shop: ShopView): string {
   if (!readyAt || new Date(readyAt).getTime() <= Date.now()) return RIDER_WA.readyNow;
@@ -348,26 +369,42 @@ async function renderRider(db: SupabaseClient, row: OutboxRow, ctx: RenderContex
       if (!token) return 'skip';
       const items = await loadItems(db, view.job.orderId);
       if (!items) return null;
-      return { body: RIDER_WA.offer(shop.name, order.area, items.count, ref, readyLine(ctx.ready_at, shop)), protect: [shop.name, ref, order.area ?? ''],
+      const from = pickupArea(shop.neighborhood, shop.city);
+      const to = dropoffArea(order.dropoff, order.area);
+      return { body: RIDER_WA.offer({ shop: shop.name, pickupArea: from, dropoffArea: to, items: items.count, ref, ready: readyLine(ctx.ready_at, shop) }),
+        protect: [shop.name, ref, from ?? '', to ?? ''],
         buttons: [{ id: jobButton(token, 'accept'), title: B.accept }, { id: jobButton(token, 'decline'), title: B.cantTake }] };
     }
     case 'rider_job': {
       if (!token) return 'skip';
-      const [items, customer] = await Promise.all([loadItems(db, view.job.orderId), loadCustomerName(db, order.userId)]);
+      const [items, customer, photo] = await Promise.all([loadItems(db, view.job.orderId), loadCustomerFirstName(db, order.userId),
+        loadMainItemPhoto(db, view.job.orderId)]);
       if (!items) return null;
       const phone = order.customerPhone ? `+${order.customerPhone}` : '—';
-      const body = RIDER_WA.job({ given: ctx.payload?.given === true, shop: shop.name, ref, pickup: order.pickup || shop.address || shop.name,
-        dropoff: order.dropoff || '—', customer, phone, items: items.lines, ready: readyLine(ctx.ready_at, shop),
+      const pickupAddress = order.pickup || shop.address;
+      const pickupMap = mapLink(pickupAddress);
+      const dropoffMap = mapLink(order.dropoff);
+      // Kept within the 1,024-character button body so the pickup code at the end is never cut (fitJob).
+      const job = fitJob({ given: ctx.payload?.given === true, shop: shop.name, ref, pickup: pickupAddress || shop.name, pickupMap,
+        dropoff: order.dropoff || '—', dropoffMap, customer, phone, items: items.lines, note: order.note, ready: readyLine(ctx.ready_at, shop),
         shopPhone: shop.phone, code: ctx.pickup_code });
-      return { body, protect: [shop.name, ref, order.pickup ?? '', shop.address ?? '', order.dropoff ?? '', customer, phone, items.lines, shop.phone ?? '', ctx.pickup_code ?? ''],
-        buttons: [{ id: jobButton(token, 'arrived'), title: B.atShop }, { id: jobButton(token, 'show_pickup_code'), title: B.showCode }] };
+      return { body: RIDER_WA.job(job), protect: [job.shop, ref, job.pickup, job.dropoff, customer, phone, job.items,
+        shop.phone ?? '', ctx.pickup_code ?? '', job.pickupMap ?? '', job.dropoffMap ?? '', job.note ?? ''].filter(Boolean),
+        buttons: [{ id: jobButton(token, 'arrived'), title: B.atShop }, { id: jobButton(token, 'show_pickup_code'), title: B.showCode }],
+        image: photo ? { url: photo.url, caption: RIDER_WA.photoCaption(photo.quantity, photo.name), protect: [photo.name] } : undefined };
     }
     case 'rider_pickup_code':
       if (!ctx.pickup_code) return 'skip';
       return { body: RIDER_WA.pickupCode(ref, ctx.pickup_code), protect: [ref, ctx.pickup_code] };
     case 'rider_picked_up':
-      if (!token) return { body: RIDER_WA.pickedUp, protect: [] };
-      return { body: RIDER_WA.pickedUp, protect: [], buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
+    {
+      const fit = order.dropoff ? fitPickedUp(order.dropoff, mapLink(order.dropoff)) : null;
+      const picked = fit
+        ? { body: RIDER_WA.pickedUpTo(fit.dropoff, fit.map), protect: [fit.dropoff, fit.map ?? ''].filter(Boolean) }
+        : { body: RIDER_WA.pickedUp, protect: [] };
+      if (!token) return picked;
+      return { ...picked, buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };
+    }
     case 'rider_code_time_up':
       if (!token) return { body: RIDER_WA.codeTimeUp, protect: [] };
       return { body: RIDER_WA.codeTimeUp, protect: [], buttons: [{ id: jobButton(token, 'delivered'), title: B.delivered }] };

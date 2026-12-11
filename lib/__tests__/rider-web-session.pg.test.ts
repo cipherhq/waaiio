@@ -667,7 +667,9 @@ describe('the golden journey after slice D', () => {
     expect(resend.body.ok, JSON.stringify(resend.body)).toBe(true);
     await drain();
     page = await b.call('GET', '/api/rider/session');
-    expect(page.body.offers).toEqual([{ offerToken: expect.any(String), shop: 'Mama Put', area: null, items: 0, ref: o.ref }]);
+    // Pickup is the shop's neighbourhood/city ('T' here). "12 Road" is one address part, which is never shown before
+    // Accept, and this order has no zone, so there is no drop-off area (Owner 2026-12-10; reviewers A and B, #1344).
+    expect(page.body.offers).toEqual([{ offerToken: expect.any(String), shop: 'Mama Put', pickupArea: 'T', dropoffArea: null, items: 0, ref: o.ref }]);
     expect(page.body.job).toBeNull();
 
     // Accept on the web: the job card with the pickup code (S-W75) and the customer's details.
@@ -680,7 +682,8 @@ describe('the golden journey after slice D', () => {
     page = await b.call('GET', '/api/rider/session');
     expect(page.body.offers).toEqual([]);
     expect(page.body.job).toMatchObject({ shop: 'Mama Put', ref: o.ref, status: 'accepted', pickupCode: sec.pickup_code,
-      customerPhone: `+${o.customer}`, dropoff: '12 Road', offerToken: token });
+      customerPhone: `+${o.customer}`, dropoff: '12 Road', offerToken: token,
+      dropoffMap: 'https://www.google.com/maps/search/?api=1&query=12%20Road', note: null, photo: null });
     // The same offer accepted again (a WhatsApp tap racing the web would get the same): one winner.
     res = await b.call('POST', '/api/rider/action', { type: 'job', offerToken: token, choice: 'accept' });
     expect(res.body).toEqual({ ok: false, message: RIDER_WEB.alreadyAccepted });

@@ -1,0 +1,259 @@
+/**
+ * Rider offer content (Owner 2026-12-10): areas never carry a house number; map links; missing lines are left out.
+ */
+import { describe, expect, it } from 'vitest';
+import { areaFromAddress, dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
+import * as COPY from '@/lib/rider-dispatch/whatsapp-copy';
+import { RIDER_WA, fitJob, fitPickedUp, JOB_BUDGET } from '@/lib/rider-dispatch/whatsapp-copy';
+import { loadCustomerFirstName, loadMainItemPhoto, orderNote } from '@/lib/rider-dispatch/job-view';
+import { renderCopy } from './helpers/render-copy';
+import MAIN_COPY from './fixtures/rider-whatsapp-copy-main-81cc2bac9.json';
+import MAIN_WEB from './fixtures/rider-web-copy-main-81cc2bac9.json';
+import * as WEB from '@/lib/rider-dispatch/web-copy';
+
+describe('areas (no house number)', () => {
+  it('never the first comma part; at most the last two of the rest (area, city)', () => {
+    expect(areaFromAddress('12 Admiralty Way, Lekki Phase 1, Lagos')).toBe('Lagos');
+    expect(areaFromAddress('12 Admiralty Way, Lekki, Lagos')).toBe('Lekki, Lagos');
+    expect(areaFromAddress('No. 5B Allen Avenue, Ikeja')).toBe('Ikeja');
+    expect(areaFromAddress('Plot 3, Block 7, Admiralty Way, Lekki')).toBe('Admiralty Way, Lekki');
+    expect(areaFromAddress('Flat 2 Block 4 Jakande Estate, Lekki')).toBe('Lekki');
+    expect(areaFromAddress('14/16 Broad Street, Lagos Island')).toBe('Lagos Island');
+    expect(areaFromAddress('Opposite the filling station, Yaba')).toBe('Yaba');
+    expect(areaFromAddress('Admiralty Way Lekki')).toBeNull(); // one part only: it is the first part
+  });
+  it('nothing usable gives null', () => {
+    for (const a of [null, '', '  ', '12', '12, 14', '#3']) expect(areaFromAddress(a)).toBeNull();
+  });
+  it('free text that names or reaches the customer never shows (reviewers A and B, #1344)', () => {
+    const cases: Array<[string, string | null]> = [
+      ['Ada Okafor, Admiralty Way', 'Admiralty Way'],
+      ['Mrs Bisi Ade, Lekki', 'Lekki'],
+      ['Gate code ABCD, Lekki', 'Lekki'],
+      ['ada@example.com, Lekki', 'Lekki'],
+      ['Call Ada on arrival', null],
+      ['Chief Obi compound', null],
+      ['Bisi Adeyemi residence', null],
+      ['Twelve B, Allen Avenue', 'Allen Avenue'],
+      // the same words in a later part are dropped too
+      ['Admiralty Way, Mrs Bisi Ade, Lekki', 'Lekki'],
+      ['Admiralty Way, call Ada on arrival', null],
+      ['Admiralty Way, ada@example.com', null],
+      ['Admiralty Way, Chief Obi compound, Lekki', 'Lekki'],
+      ['Admiralty Way, Dr Obi, Lekki', 'Lekki'],
+      ['Admiralty Way, estate gate ABCD, Lekki', 'Lekki'],
+      ['Admiralty Way, Twelve Lane, Lekki', 'Lekki'],
+      ['Admiralty Way, c/o Ada, Lekki', 'Lekki'],
+      ['Admiralty Way, 08012345678, Lekki', 'Lekki'],
+    ];
+    for (const [address, area] of cases) expect(areaFromAddress(address), address).toBe(area);
+  });
+  it('right-to-left and zero-width characters are removed', () => {
+    expect(areaFromAddress('5 Road, Lek\u202Eki, La\u200Bgos')).toBe('Lek ki, La gos');
+    expect(pickupArea('Ya\u202Eba', 'Lagos')).toBe('Ya ba, Lagos');
+    expect(orderNote('Gate\u202E code\u200B')).toBe('Gate code');
+  });
+  it('never keeps a house detail: compound, punctuated, lettered or trailing house numbers drop the whole part (Codex P1)', () => {
+    const cases: Array<[string, string | null]> = [
+      ['Flat B, 7 Admiralty Way, Lekki', 'Admiralty Way, Lekki'],
+      ['5-B Admiralty Way, Lekki', 'Lekki'],
+      ['No.5 Allen Avenue, Ikeja', 'Ikeja'],
+      ['House No 5, Allen Avenue, Ikeja', 'Allen Avenue, Ikeja'],
+      ['Admiralty Way No. 5, Lekki', 'Lekki'],
+      ['Admiralty Way 5, Lekki', 'Lekki'],
+      ['Block C Flat 4, Jakande Estate, Lekki', 'Jakande Estate, Lekki'],
+      ['Apt. 12B; Admiralty Way; Lekki', 'Admiralty Way, Lekki'],
+      ['Plot B5 Admiralty Way, Lekki', 'Lekki'],
+      ['Room 3 Duplex, Lekki', 'Lekki'],
+      ['5th floor, Eko Tower, Victoria Island', 'Eko Tower, Victoria Island'],
+      ['Admiralty Way, Flat 2, 5-B Lane', null],
+      ['Admiralty Way, Block 4 Flat B', null],
+      ['Admiralty Way, Room 3', null],
+      ['Twelve Admiralty Way', null],
+      ['Flat B', null],
+      ['A', null],
+    ];
+    for (const [address, area] of cases) {
+      const got = areaFromAddress(address);
+      expect(got, address).toBe(area);
+      if (got) { expect(got).not.toMatch(/\p{N}/u); expect(got).not.toMatch(/\b(flat|block|house|plot|apt|room|no)\b/i); }
+    }
+  });
+  it('drop-off adds the zone in brackets; either alone when the other is missing', () => {
+    expect(dropoffArea('5 Admiralty Way, Lekki Phase 1, Lagos', 'Island')).toBe('Lagos (Island)');
+    expect(dropoffArea('5 Admiralty Way, Lekki', null)).toBe('Lekki');
+    expect(dropoffArea('5 Admiralty Way', 'Island')).toBe('Island');
+    expect(dropoffArea('12', 'Island')).toBe('Island');
+    expect(dropoffArea(null, null)).toBeNull();
+  });
+  it('pickup is the shop neighbourhood and city, without repeats', () => {
+    expect(pickupArea('Yaba', 'Lagos')).toBe('Yaba, Lagos');
+    expect(pickupArea('Lagos', 'lagos')).toBe('Lagos');
+    expect(pickupArea(null, 'Lagos')).toBe('Lagos');
+    expect(pickupArea(' ', null)).toBeNull();
+  });
+});
+
+describe('map links', () => {
+  it('is a Google Maps search for the full address; none for an empty one', () => {
+    expect(mapLink('5 Admiralty Way, Lekki')).toBe('https://www.google.com/maps/search/?api=1&query=5%20Admiralty%20Way%2C%20Lekki');
+    expect(mapLink('  ')).toBeNull();
+    expect(mapLink(null)).toBeNull();
+  });
+  it('encodes every character that could change the URL, and always stays on google.com', () => {
+    const link = mapLink('Flat 2 & 3, #7 Road?x=1/2 "Ẹ̀kọ́" 🍕\nLagos')!;
+    expect(link.startsWith('https://www.google.com/maps/search/?api=1&query=')).toBe(true);
+    const query = link.slice('https://www.google.com/maps/search/?api=1&query='.length);
+    expect(query).not.toMatch(/[&#?/" \n]/);
+    expect(decodeURIComponent(query)).toBe('Flat 2 & 3, #7 Road?x=1/2 "Ẹ̀kọ́" 🍕 Lagos');
+    expect(new URL(link).hostname).toBe('www.google.com');
+  });
+  it('WhatsApp formatting characters are encoded too, so the link is never cut or restyled', () => {
+    const link = mapLink("Ada's *Shop* _2_ ~x~ (gate)!")!;
+    expect(link.split('query=')[1]).not.toMatch(/[*_~()!']/);
+    expect(decodeURIComponent(link.split('query=')[1])).toBe("Ada's *Shop* _2_ ~x~ (gate)!");
+  });
+  it('a very long address is cut to 300 whole characters', () => {
+    const q = decodeURIComponent(mapLink('🍕'.repeat(400))!.split('query=')[1]);
+    expect(Array.from(q)).toHaveLength(300);
+  });
+});
+
+describe('order note', () => {
+  it('missing, blank or the bot\'s own "Pickup order" marker: no note', () => {
+    for (const n of [null, undefined, '', '   ', 'Pickup order', 42]) expect(orderNote(n)).toBeNull();
+  });
+  it('kept as one line and cut to 300 whole characters', () => {
+    expect(orderNote('  Gate code\n 1234  ')).toBe('Gate code 1234');
+    const long = orderNote('🍕'.repeat(301) + 'tail')!;
+    expect(Array.from(long)).toHaveLength(300);
+    expect(() => encodeURIComponent(long)).not.toThrow();
+  });
+});
+
+/** A minimal Supabase stand-in for the two loaders below: one table answer per call chain. */
+const fakeDb = (rows: unknown) => {
+  const chain: Record<string, unknown> = {};
+  for (const m of ['from', 'select', 'eq', 'limit']) chain[m] = () => chain;
+  chain.maybeSingle = async () => ({ data: rows, error: null });
+  chain.then = (res: (v: unknown) => unknown) => res({ data: rows, error: null });
+  return chain as never;
+};
+
+describe('customer first name only', () => {
+  it('the first word of the first name; "Customer" when there is none', async () => {
+    expect(await loadCustomerFirstName(fakeDb({ first_name: '  Ada Grace ' }), 'u1')).toBe('Ada');
+    expect(await loadCustomerFirstName(fakeDb({ first_name: '' }), 'u1')).toBe('Customer');
+    expect(await loadCustomerFirstName(fakeDb(null), 'u1')).toBe('Customer');
+    expect(await loadCustomerFirstName(fakeDb({ first_name: 'Ada' }), null)).toBe('Customer');
+  });
+});
+
+describe('main item photo', () => {
+  const line = (quantity: number, unit_price: number, name: string, image_url: string | null) => ({ quantity, unit_price, products: { name, image_url } });
+  it('the line with the highest quantity × price', async () => {
+    expect(await loadMainItemPhoto(fakeDb([line(3, 500, 'Chapman', 'https://x.test/c.jpg'), line(2, 3000, 'Jollof', 'https://x.test/j.jpg')]), 'o1'))
+      .toEqual({ url: 'https://x.test/j.jpg', quantity: 2, name: 'Jollof' });
+  });
+  it('no photo when the main item has none, even if another item has one', async () => {
+    expect(await loadMainItemPhoto(fakeDb([line(1, 9000, 'Cake', null), line(1, 100, 'Candle', 'https://x.test/k.jpg')]), 'o1')).toBeNull();
+  });
+  it('no photo for a non-https URL, or an order without lines', async () => {
+    expect(await loadMainItemPhoto(fakeDb([line(1, 100, 'A', 'http://x.test/a.jpg')]), 'o1')).toBeNull();
+    expect(await loadMainItemPhoto(fakeDb([line(1, 100, 'A', 'javascript:alert(1)')]), 'o1')).toBeNull();
+    expect(await loadMainItemPhoto(fakeDb([]), 'o1')).toBeNull();
+  });
+});
+
+describe('no other message changed', () => {
+  it('every rider, customer and owner message except the offer, job, picked-up and photo lines is as on main 81cc2bac9', () => {
+    const now = renderCopy(COPY as never);
+    for (const [key, text] of Object.entries(MAIN_COPY as Record<string, string>)) expect(now[key], key).toBe(text);
+    const added = Object.keys(now).filter(k => !(k in (MAIN_COPY as Record<string, string>)));
+    expect(added.sort()).toEqual(['RIDER_WA.job', 'RIDER_WA.offer', 'RIDER_WA.photoCaption', 'RIDER_WA.pickedUpTo']);
+  });
+  it('every rider web page text except the offer line, Open map and the note line is as on main 81cc2bac9', () => {
+    const now = renderCopy(WEB as never);
+    for (const [key, text] of Object.entries(MAIN_WEB as Record<string, string>)) expect(now[key], key).toBe(text);
+    const added = Object.keys(now).filter(k => !(k in (MAIN_WEB as Record<string, string>)));
+    expect(added.sort()).toEqual(['RIDER_WEB.note', 'RIDER_WEB.offerLine', 'RIDER_WEB.openMap']);
+  });
+});
+
+describe('messages leave out a line whose data is missing', () => {
+  it('offer without areas', () => {
+    expect(RIDER_WA.offer({ shop: 'S', pickupArea: null, dropoffArea: null, items: 2, ref: 'OR-1', ready: '⏰ Ready now' }))
+      .toBe('🛵 *New delivery job — S*\n\n🛍️ Items: 2\n⏰ Ready now\nOrder: OR-1\n\nFirst rider to accept gets it.');
+  });
+  it('offer and job exactly as the Owner approved (A, B), and picked up with the drop-off (D)', () => {
+    expect(RIDER_WA.offer({ shop: 'S', pickupArea: 'Yaba, Lagos', dropoffArea: 'Admiralty Way, Lekki (Island)', items: 3, ref: 'OR-1', ready: '⏰ Ready at 2:15 pm' }))
+      .toBe('🛵 *New delivery job — S*\n\n📍 Pick up: Yaba, Lagos\n🏠 Drop off: Admiralty Way, Lekki (Island)\n🛍️ Items: 3\n⏰ Ready at 2:15 pm\nOrder: OR-1\n\nFirst rider to accept gets it.');
+    expect(RIDER_WA.job({ given: false, shop: 'S', ref: 'OR-1', pickup: '1 A St', pickupMap: 'M1', dropoff: '2 B St', dropoffMap: 'M2',
+      customer: 'Ada', phone: '+234', items: '1 × A', note: 'N', ready: '⏰ Ready now', shopPhone: '+235', code: '1234' }))
+      .toBe('✅ Job accepted — *S* · OR-1\n\n📍 Pick up: 1 A St\n🗺️ M1\n\n🏠 Drop off: 2 B St\n🗺️ M2\n\n👤 Ada · +234\n🛍️ 1 × A\n📝 Note: N\n⏰ Ready now\n📞 Shop: +235'
+        + '\n\n🔑 Your pickup code: *1234*. Show it to the shop. They enter it to hand you the order.');
+    expect(RIDER_WA.photoCaption(2, 'Jollof rice')).toBe('🖼️ 2 × Jollof rice');
+    expect(RIDER_WA.pickedUpTo('2 B St', 'M2')).toBe("👍 Picked up. The customer knows you're on the way.\n\n🏠 2 B St\n🗺️ M2");
+    expect(RIDER_WA.pickedUpTo('2 B St', null)).toBe("👍 Picked up. The customer knows you're on the way.\n\n🏠 2 B St");
+  });
+  it('job without map links or note', () => {
+    const body = RIDER_WA.job({ given: false, shop: 'S', ref: 'OR-1', pickup: 'S', pickupMap: null, dropoff: '—', dropoffMap: null,
+      customer: 'Customer', phone: '—', items: '1 × A', note: null, ready: '⏰ Ready now', shopPhone: null, code: null });
+    expect(body).toBe('✅ Job accepted — *S* · OR-1\n\n📍 Pick up: S\n\n🏠 Drop off: —\n\n👤 Customer · —\n🛍️ 1 × A\n⏰ Ready now');
+  });
+});
+
+describe('job message length (Codex P1: WhatsApp cuts a button body at 1,024)', () => {
+  const base = { given: false, shop: 'Mama Put', ref: 'OR-12345678', customer: 'Ada', phone: '+2348012345678', ready: '⏰ Ready at 2:15 pm',
+    shopPhone: '+2348011111111', code: '4821' };
+  const pickup = 'Shop 14, Tejuosho Market Complex, Ojuelegba Road, Yaba, Lagos Mainland, Lagos State, Nigeria (blue gate)';
+  const dropoff = 'Flat 3, Block 12, Lekki Gardens Estate Phase 2, off Ajah-Lekki Expressway, Ajah, Lagos State, Nigeria';
+  const full = { ...base, pickup, pickupMap: mapLink(pickup), dropoff, dropoffMap: mapLink(dropoff),
+    items: '2 × Jollof rice with chicken\n3 × Chapman\n1 × Small chops platter', note: 'n'.repeat(256) };
+  it('a short job is unchanged', () => {
+    const short = { ...base, pickup: '1 A St', pickupMap: 'M1', dropoff: '2 B St', dropoffMap: 'M2', items: '1 × A', note: 'Gate' };
+    expect(fitJob(short)).toEqual(short);
+  });
+  it('a long one fits the budget and still ends with the ready time, shop phone and pickup code', () => {
+    expect(RIDER_WA.job(full).length).toBeGreaterThan(1024);
+    const fitted = fitJob(full);
+    const body = RIDER_WA.job(fitted);
+    expect(body.length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(body).toContain('🔑 Your pickup code: *4821*');
+    expect(body).toContain('📞 Shop: +2348011111111');
+    expect(body).toContain('⏰ Ready at 2:15 pm');
+    expect(body).toContain(pickup);
+    expect(body).toContain(dropoff);
+  });
+  it('keeps both map links and cuts the note when that is enough; keeps as much note as fits after dropping a link', () => {
+    const roomy = fitJob({ ...full, pickup: '1 A St', pickupMap: mapLink('1 A St'), dropoff: '2 B St', dropoffMap: mapLink('2 B St'), note: 'x'.repeat(900) });
+    expect(roomy.pickupMap).not.toBeNull();
+    expect(roomy.dropoffMap).not.toBeNull();
+    expect(roomy.note!.length).toBeGreaterThan(400);
+    expect(roomy.note!.endsWith('…')).toBe(true);
+    const fitted = fitJob(full); // Codex's case: 104/101-character addresses and a 256-character note
+    expect(fitted.dropoffMap).not.toBeNull();
+    expect(fitted.note === null || fitted.note.length >= 40).toBe(true);
+    expect(RIDER_WA.job(fitted).length).toBeLessThanOrEqual(JOB_BUDGET);
+  });
+  it('first name capped at 40 and shop phone at 20, so the budget always holds (P3-1)', () => {
+    const fitted = fitJob({ ...full, customer: 'A'.repeat(500), shopPhone: '+'.padEnd(200, '9') });
+    expect(Array.from(fitted.customer).length).toBeLessThanOrEqual(40);
+    expect(Array.from(fitted.shopPhone!).length).toBeLessThanOrEqual(20);
+    expect(RIDER_WA.job(fitted).length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(RIDER_WA.job(fitted)).toContain('*4821*');
+  });
+  it('even absurd input fits', () => {
+    const huge = { ...full, pickup: 'p'.repeat(2000), dropoff: 'd'.repeat(2000), pickupMap: mapLink('🍕'.repeat(300)), dropoffMap: mapLink('🍕'.repeat(300)),
+      items: 'i'.repeat(3000), shop: 's'.repeat(300) };
+    const body = RIDER_WA.job(fitJob(huge));
+    expect(body.length).toBeLessThanOrEqual(JOB_BUDGET);
+    expect(body).toContain('*4821*');
+  });
+  it('picked up keeps the link when it fits and drops it when it does not', () => {
+    expect(fitPickedUp('2 B St', 'M2')).toEqual({ dropoff: '2 B St', map: 'M2' });
+    const long = fitPickedUp('🍕'.repeat(300), mapLink('🍕'.repeat(300)));
+    expect(long.map).toBeNull();
+    expect(RIDER_WA.pickedUpTo(long.dropoff, long.map).length).toBeLessThanOrEqual(JOB_BUDGET);
+  });
+});

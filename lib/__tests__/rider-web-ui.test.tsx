@@ -41,8 +41,8 @@ const SHOP = { linkId: '11111111-1111-4111-8111-111111111111', shop: 'Mama Put',
 const overview = (o: Partial<RiderOverview> = {}): RiderOverview => ({ last4: '5678', invites: [], shops: [SHOP], offers: [], job: null, ...o });
 const JOB: WebJob = {
   offerToken: '22222222-2222-4222-8222-222222222222', shop: 'Mama Put', ref: 'OR-1234', status: 'accepted',
-  pickup: '1 Test Road', dropoff: '12 Road', customer: 'Bola', customerPhone: '+2348012345678', items: '2 × Jollof',
-  ready: W.readyNow, shopPhone: '+2348011111111', pickupCode: '4821',
+  pickup: '1 Test Road', pickupMap: null, dropoff: '12 Road', dropoffMap: null, customer: 'Bola', customerPhone: '+2348012345678',
+  items: '2 × Jollof', note: null, ready: W.readyNow, shopPhone: '+2348011111111', pickupCode: '4821', photo: null,
 };
 const signedIn = (o: Partial<RiderOverview> = {}) => { answers['GET /api/rider/session'] = () => ({ body: { state: 'signed_in', ...overview(o) } }); };
 const signedOut = () => { answers['GET /api/rider/session'] = () => ({ status: 401, body: { state: 'signed_out' } }); };
@@ -204,12 +204,16 @@ describe('signed in (S-W66 – S-W75)', () => {
   });
 
   it('S-W72/S-W74: the offer line, Accept / Can\'t take it, and a taken job', async () => {
-    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', area: 'Yaba', items: 3, ref: 'OR-9999' };
+    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', pickupArea: 'Yaba, Lagos', dropoffArea: 'Admiralty Way, Lekki (Island)', items: 3, ref: 'OR-9999' };
     signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [offer] });
     answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.taken } });
     render(<RiderWeb />);
-    expect(await screen.findByText(W.offerLine('Mama Put', 'Yaba', 3, 'OR-9999'))).toBeTruthy();
-    expect(W.offerLine('Mama Put', 'Yaba', 3, 'OR-9999')).toBe('Mama Put · Yaba · 3 items · OR-9999');
+    expect(await screen.findByText(W.offerLine('Mama Put', 'Yaba, Lagos', 'Admiralty Way, Lekki (Island)', 3, 'OR-9999'))).toBeTruthy();
+    expect(W.offerLine('Mama Put', 'Yaba, Lagos', 'Admiralty Way, Lekki (Island)', 3, 'OR-9999'))
+      .toBe('Mama Put · Yaba, Lagos → Admiralty Way, Lekki (Island) · 3 items · OR-9999');
+    // A missing area is left out (Owner 2026-12-10: lines hidden when their data is missing).
+    expect(W.offerLine('Mama Put', null, 'Island', 1, 'OR-5')).toBe('Mama Put · → Island · 1 items · OR-5');
+    expect(W.offerLine('Mama Put', 'Yaba', null, 1, 'OR-5')).toBe('Mama Put · Yaba · 1 items · OR-5');
     fireEvent.click(screen.getByRole('button', { name: W.buttons.accept }));
     expect((await screen.findByRole('alert')).textContent).toBe(W.taken);
     expect(calls.find(c => c.path === '/api/rider/action')?.body).toEqual({ type: 'job', offerToken: offer.offerToken, choice: 'accept' });
@@ -296,9 +300,9 @@ describe('signed in (S-W66 – S-W75)', () => {
     expect(screen.queryByText(/Your pickup code/)).toBeNull();
     // Coming back to the tab reads again at once (once the last read is more than 2 s old).
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', area: null, items: 1, ref: 'OR-5' }] });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', pickupArea: null, dropoffArea: null, items: 1, ref: 'OR-5' }] });
     await act(async () => { window.dispatchEvent(new Event('focus')); });
-    expect(await screen.findByText(W.offerLine('Mama Put', null, 1, 'OR-5'))).toBeTruthy();
+    expect(await screen.findByText(W.offerLine('Mama Put', null, null, 1, 'OR-5'))).toBeTruthy();
   });
 
   it('a busy or failed refresh keeps the signed-in page; the next refresh recovers', async () => {
@@ -355,6 +359,26 @@ describe('rider web hardening', () => {
       signedIn();
     }
     expect(screen.getByText(W.signedInAs('5678'))).toBeTruthy();
+  });
+
+  it('job card (Owner 2026-12-10): Open map links, the note and the item photo; none of them when missing', async () => {
+    const pickupMap = 'https://www.google.com/maps/search/?api=1&query=1%20Test%20Road';
+    const dropoffMap = 'https://www.google.com/maps/search/?api=1&query=12%20Road';
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: { ...JOB, pickupMap, dropoffMap, note: 'Gate code 1234',
+      photo: { url: 'https://cdn.example.test/rice.jpg', caption: '2 × Jollof' } } });
+    render(<RiderWeb />);
+    const links = await screen.findAllByRole('link', { name: W.openMap });
+    expect(links.map(a => a.getAttribute('href'))).toEqual([pickupMap, dropoffMap]);
+    for (const a of links) { expect(a.getAttribute('target')).toBe('_blank'); expect(a.getAttribute('rel')).toBe('noopener noreferrer'); }
+    expect(screen.getByText(W.note('Gate code 1234'))).toBeTruthy();
+    expect(screen.getByRole('img', { name: '2 × Jollof' }).getAttribute('src')).toBe('https://cdn.example.test/rice.jpg');
+    cleanup();
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], job: JOB });
+    render(<RiderWeb />);
+    expect(await screen.findByText('📍 1 Test Road')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: W.openMap })).toBeNull();
+    expect(screen.queryByText(/📝 Note/)).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
   });
 
   it('only the server-built link is tappable; a URL inside other text is plain text (P3-D)', async () => {

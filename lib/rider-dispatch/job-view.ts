@@ -3,12 +3,15 @@
  * Never holds a code (codes come only from svc_dispatch_render_context, for the one person who may see them).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { stripInvisible } from '@/lib/rider-dispatch/places';
 
 export interface ShopView {
   id: string;
   name: string;
   phone: string | null;
   address: string | null;
+  neighborhood: string | null;
+  city: string | null;
   timezone: string | null;
   botCode: string | null;
   tier: string | null;
@@ -21,18 +24,18 @@ export interface JobView {
     readyAt: string | null; acceptedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null;
     customerNoThanksAt: string | null; trackReplies: number; lastTrackReplyAt: string | null;
   };
-  order: { ref: string; customerPhone: string | null; dropoff: string | null; pickup: string | null; area: string | null; userId: string | null };
+  order: { ref: string; customerPhone: string | null; dropoff: string | null; pickup: string | null; area: string | null; userId: string | null; note: string | null };
   shop: ShopView;
 }
 
 export async function loadShop(db: SupabaseClient, businessId: string): Promise<ShopView | null> {
   const { data, error } = await db.from('businesses')
-    .select('id, name, phone, address, timezone, bot_code, subscription_tier, is_whitelabel')
+    .select('id, name, phone, address, neighborhood, city, timezone, bot_code, subscription_tier, is_whitelabel')
     .eq('id', businessId).maybeSingle();
   if (error || !data) return null;
   const b = data as Record<string, unknown>;
   return { id: b.id as string, name: (b.name as string) || 'the shop', phone: (b.phone as string) ?? null,
-    address: (b.address as string) ?? null, timezone: (b.timezone as string) ?? null, botCode: (b.bot_code as string) ?? null,
+    address: (b.address as string) ?? null, neighborhood: (b.neighborhood as string) ?? null, city: (b.city as string) ?? null, timezone: (b.timezone as string) ?? null, botCode: (b.bot_code as string) ?? null,
     tier: (b.subscription_tier as string) ?? null, isWhitelabel: (b.is_whitelabel as boolean) ?? null };
 }
 
@@ -44,7 +47,7 @@ export async function loadJobView(db: SupabaseClient, jobId: string): Promise<Jo
   if (error || !j) return null;
   const job = j as unknown as Record<string, unknown>;
   const [orderRes, shop] = await Promise.all([
-    db.from('orders').select('reference_code, delivery_phone, delivery_address, dropoff_address, pickup_address, delivery_zone_name, user_id')
+    db.from('orders').select('reference_code, delivery_phone, delivery_address, dropoff_address, pickup_address, delivery_zone_name, user_id, notes')
       .eq('id', job.order_id as string).eq('business_id', job.business_id as string).maybeSingle(),
     loadShop(db, job.business_id as string),
   ]);
@@ -66,6 +69,7 @@ export async function loadJobView(db: SupabaseClient, jobId: string): Promise<Jo
       pickup: (o.pickup_address as string) || null,
       area: (o.delivery_zone_name as string) || null,
       userId: (o.user_id as string) ?? null,
+      note: orderNote(o.notes),
     },
     shop,
   };
@@ -84,10 +88,38 @@ export async function loadItems(db: SupabaseClient, orderId: string): Promise<{ 
   return { count, lines: lines || '—' };
 }
 
-/** The customer's name from their profile; "Customer" when there is none (F27). */
-export async function loadCustomerName(db: SupabaseClient, userId: string | null): Promise<string> {
+/**
+ * The order note a rider may see (Owner 2026-12-10): the customer's note, cut to 300 characters.
+ * "Pickup order" is the bot's own marker, not a customer note.
+ */
+export function orderNote(notes: unknown): string | null {
+  const n = typeof notes === 'string' ? stripInvisible(notes).replace(/\s+/g, ' ').trim() : '';
+  if (!n || n === 'Pickup order') return null;
+  return Array.from(n).slice(0, 300).join('');
+}
+
+/**
+ * The main item's photo for the accepted job (Owner 2026-12-10): the line with the highest quantity × price,
+ * only when that product has an https photo. Null otherwise (nothing extra is sent).
+ */
+export async function loadMainItemPhoto(db: SupabaseClient, orderId: string): Promise<{ url: string; quantity: number; name: string } | null> {
+  const { data, error } = await db.from('order_items').select('quantity, unit_price, products(name, image_url)').eq('order_id', orderId).limit(30);
+  if (error || !data?.length) return null;
+  type Line = { quantity: number; unit_price: number; products: { name: string; image_url: string | null } | Array<{ name: string; image_url: string | null }> | null };
+  let best: Line | null = null;
+  for (const r of data as unknown as Line[]) {
+    if (!best || Number(r.quantity) * Number(r.unit_price) > Number(best.quantity) * Number(best.unit_price)) best = r;
+  }
+  const p = best ? (Array.isArray(best.products) ? best.products[0] : best.products) : null;
+  const url = p?.image_url ?? '';
+  if (!best || !p || !/^https:\/\/\S+$/i.test(url)) return null;
+  return { url, quantity: Number(best.quantity), name: p.name || 'item' };
+}
+
+/** The customer's first name only for the rider (Owner 2026-12-10); "Customer" when there is none. */
+export async function loadCustomerFirstName(db: SupabaseClient, userId: string | null): Promise<string> {
   if (!userId) return 'Customer';
-  const { data } = await db.from('profiles').select('first_name, last_name').eq('id', userId).maybeSingle();
-  const p = (data ?? {}) as { first_name?: string; last_name?: string };
-  return `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim() || 'Customer';
+  const { data } = await db.from('profiles').select('first_name').eq('id', userId).maybeSingle();
+  const first = stripInvisible(((data ?? {}) as { first_name?: string }).first_name ?? '').trim().split(/\s+/)[0];
+  return first ? Array.from(first).slice(0, 40).join('') : 'Customer'; // capped so the job message budget holds
 }

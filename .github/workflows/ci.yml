@@ -5752,7 +5752,7 @@ jobs:
           test -f lib/__tests__/rider-dispatch-slice-c.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_rider_slice_c_test
           npx vitest run lib/__tests__/rider-dispatch-slice-c.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=rider-slice-c.json
-          node -e "const r=require('./rider-slice-c.json');if(r.numTotalTests!==21||r.numPassedTests!==21||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 21 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice C: 21 passed, 0 skipped')"
+          node -e "const r=require('./rider-slice-c.json');if(r.numTotalTests!==23||r.numPassedTests!==23||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 23 passed, 0 skipped');process.exit(1)}console.log('Rider dispatch slice C: 23 passed, 0 skipped')"
       - name: "Rider dispatch slice D rider web (routes + platform link, real PostgreSQL 17)"
         env:
           PGHOST: localhost

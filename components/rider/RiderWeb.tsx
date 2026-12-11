@@ -268,7 +268,7 @@ function Signed({ data, busy, message, stale, act, signOut }: {
         <ul className="space-y-2">
           {data.offers.map(o => (
             <li key={o.offerToken} className="rounded-lg bg-white p-3">
-              <p className="text-sm">{W.offerLine(o.shop, o.area, o.items, o.ref)}</p>
+              <p className="text-sm">{W.offerLine(o.shop, o.pickupArea, o.dropoffArea, o.items, o.ref)}</p>
               <div className="mt-2 flex gap-2">
                 <button type="button" className={primary} disabled={busy} onClick={() => void act({ type: 'job', offerToken: o.offerToken, choice: 'accept' })}>{W.buttons.accept}</button>
                 <button type="button" className={secondary} disabled={busy} onClick={() => void act({ type: 'job', offerToken: o.offerToken, choice: 'decline' })}>{W.buttons.cantTake}</button>
@@ -336,10 +336,15 @@ function JobCard({ job, busy, act }: { job: WebJob; busy: boolean; act: (p: Reco
     <Section title={W.sections.job}>
       <div className="space-y-2 rounded-lg bg-white p-3 text-sm">
         <p className="font-semibold">{job.shop} · {job.ref}</p>
-        <p>📍 {job.pickup}</p>
-        <p>🏠 {job.dropoff}</p>
+        <p>📍 {job.pickup}{job.pickupMap && <> · <a className="underline" href={job.pickupMap} target="_blank" rel="noopener noreferrer">{W.openMap}</a></>}</p>
+        <p>🏠 {job.dropoff}{job.dropoffMap && <> · <a className="underline" href={job.dropoffMap} target="_blank" rel="noopener noreferrer">{W.openMap}</a></>}</p>
         <p>👤 {job.customer} · {job.customerPhone}</p>
         <p>🛍️ {job.items}</p>
+        {job.note && <p>{W.note(job.note)}</p>}
+        {job.photo && (
+          // eslint-disable-next-line @next/next/no-img-element -- a shop's own product photo URL, shown as is
+          <img src={job.photo.url} alt={job.photo.caption} className="max-h-48 rounded" loading="lazy" referrerPolicy="no-referrer" />
+        )}
         <p>{job.ready}</p>
         {job.shopPhone && <p>📞 {job.shopPhone}</p>}
         {job.status === 'accepted' && job.pickupCode && <p className="text-base font-bold">🔑 {W.pickupCode(job.pickupCode)}</p>}
