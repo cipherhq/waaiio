@@ -75,6 +75,20 @@
     "migration": "590_refund_requests_read_only_sessions",
     "predicted_sha256": "d53c63d426de8a8e730db30ffdfa3e7d4132fabff0a05efc69199cf445c7b6b1",
     "reason": "M590 revokes browser writes on a table whose earlier grants the PG17 replay does not model (Supabase-era default privileges for the server role, which differ per environment; same cause as M549, M558 and M566). Production: authenticated keeps SELECT only, under RLS; the server role keeps every right from the default privileges. Measured read-only 2026-12-07 after M583 and M588-M592."
+   },
+   {
+    "identity": "function:public.guard_commercial_settings()",
+    "measured_sha256": "c219f756ba20d7abc559bfc1475472df1ca43947b9a563a884a800b46d96b2d5",
+    "migration": "598_fair_use_replies",
+    "predicted_sha256": "f72ea08f53963ac0f481fba4abdf12b0d54f08bd851f439f2390dbbc396e0dca",
+    "reason": "M598 edits this trigger function's text in place and the PG17 replay predicts its ACL without Supabase's default function privileges. Production: the same body as predicted; EXECUTE also for anon, authenticated and service_role (Supabase defaults), which adds nothing because PUBLIC already has EXECUTE and a trigger function cannot be called directly. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "function:public.validate_fee_basis()",
+    "measured_sha256": "10f481fdbe92f18e705ff5e6af4fa2f5f77006ce06e36f0eac1abe3790ade42c",
+    "migration": "609_waaiio_delivery_money",
+    "predicted_sha256": "f261c2a445108558d482a83b98bd7c2b36dfe8801ec977b487bc7ae2cd229b57",
+    "reason": "M609 replaces this trigger function with CREATE OR REPLACE, which keeps the live ACL; the PG17 replay predicts it without Supabase's default function privileges. Production: the same body as predicted; EXECUTE also for anon, authenticated and service_role (Supabase defaults), which adds nothing because PUBLIC already has EXECUTE and a trigger function cannot be called directly. Measured read-only 2026-12-11 after M598-M614."
    }
   ],
   "staging": [
@@ -154,6 +168,111 @@
     "migration": "590_refund_requests_read_only_sessions",
     "predicted_sha256": "d53c63d426de8a8e730db30ffdfa3e7d4132fabff0a05efc69199cf445c7b6b1",
     "reason": "M590 revokes browser writes on a table whose earlier grants the PG17 replay does not model (Supabase-era default privileges for the server role, which differ per environment; same cause as M549, M558 and M566). Staging: authenticated keeps SELECT only, under RLS; the server role keeps SELECT, INSERT, UPDATE, DELETE. Measured read-only 2026-12-07 after M583 and M588-M592."
+   },
+   {
+    "identity": "function:public.guard_commercial_settings()",
+    "measured_sha256": "f6b704e55cdfd4e9702d3c7b09f6e96d3be2e21622ee2213a67ba2665546f203",
+    "migration": "598_fair_use_replies",
+    "predicted_sha256": "f72ea08f53963ac0f481fba4abdf12b0d54f08bd851f439f2390dbbc396e0dca",
+    "reason": "M598 edits this trigger function's text in place. Staging's text was already formatted differently from production's before M598 (the lock records different digests per environment), so the edited text differs from the replay's only in line breaks and one comment; the logic and the M598 change are the same, and the ACL equals the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_job_secrets",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_jobs",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_message_refs",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_offers",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_outbox",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_outbox_id_seq",
+    "measured_sha256": "5899fcfeeeabc709b19558ead5cbc2044ae18cbd61878b74cb582778bcaa6406",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+    "reason": "M599 creates this sequence under staging default privileges, which differ from the PG17 replay (same cause as M547): only postgres holds rights on it, with no grants for anon, authenticated or service_role. Production matches the prediction. Staging-only gap recorded for a separate fix: a direct server-role insert into delivery_outbox needs USAGE. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.delivery_settings",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.order_handover_grants",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.rider_add_drafts",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.rider_invites",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.rider_shifts",
+    "measured_sha256": "eb9ddd8095d02cc59b1a42a728b84c5cfa449657e0f6f3fac5601f41ffc048fa",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "9665b7857afe289aef32264d928319867179a3e50ddd27d9f6a02727c32d7f46",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.rider_web_logins",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.rider_web_sessions",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
+   },
+   {
+    "identity": "table:public.riders",
+    "measured_sha256": "ac9a5e8a369cf3dca2273d46f537cb35cdce477f630b085de184150f07a16c15",
+    "migration": "599_rider_dispatch_core",
+    "predicted_sha256": "d8a2ddf4a402a6a3dcfe8f73181d13591b2238ec6284f6f72dd7ff031035e218",
+    "reason": "M599 creates this table under staging's default privileges, which differ from the PG17 replay (same cause as M547): the server role has SELECT, INSERT, UPDATE, DELETE but not MAINTAIN, REFERENCES, TRIGGER or TRUNCATE; every other grant and the RLS setting equal the prediction. Measured read-only 2026-12-11 after M598-M614."
    }
   ]
  },
@@ -280,6 +399,19 @@
     "count": 7680,
     "sha256": "156aa7cdabf50eb9ac760e6cea9fd167ae751119b7af4dfc1e741af36b5d14f6",
     "through": "592_admin_platform_money"
+   }
+  },
+  "measured_corrections_2026_12_11": {
+   "method": "read-only full catalog-v3.sql readings via the Supabase Management API read-only query endpoint, after M598-M614 were applied to both environments (Owner-approved read, 2026-12-11); every object equals lock + deltas + corrections, and the total is computed from that equal map",
+   "production": {
+    "count": 9119,
+    "sha256": "76100f67328fcb95183bd7870c0b73497588d5f264a06c7cf26152379fe8ffa2",
+    "through": "614_product_package_size_weight"
+   },
+   "staging": {
+    "count": 9140,
+    "sha256": "b0847150ee573042d59839f2845f8f35aa0053891246f83101a4395093f60d89",
+    "through": "614_product_package_size_weight"
    }
   },
   "method": "authorized Supabase connector, read-only SELECT",
