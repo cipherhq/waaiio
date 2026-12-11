@@ -27,6 +27,7 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { maskPhone, riderDispatchOn } from '@/lib/rider-dispatch/server';
 import { RIDER_WA, DISPATCH_TEMPLATES, fitJob, fitPickedUp } from '@/lib/rider-dispatch/whatsapp-copy';
 import { jobButton, inviteButton, SHIFT_IDS, WEB_IDS } from '@/lib/rider-dispatch/ids';
+import { formatKg, packageText } from '@/lib/products/package';
 import { loadJobView, loadItems, loadCustomerFirstName, loadMainItemPhoto, loadShop, type ShopView } from '@/lib/rider-dispatch/job-view';
 import { dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import { clockOrRelative } from '@/lib/rider-dispatch/time';
@@ -371,8 +372,9 @@ async function renderRider(db: SupabaseClient, row: OutboxRow, ctx: RenderContex
       if (!items) return null;
       const from = pickupArea(shop.neighborhood, shop.city);
       const to = dropoffArea(order.dropoff, order.area);
-      return { body: RIDER_WA.offer({ shop: shop.name, pickupArea: from, dropoffArea: to, items: items.count, ref, ready: readyLine(ctx.ready_at, shop) }),
-        protect: [shop.name, ref, from ?? '', to ?? ''],
+      return { body: RIDER_WA.offer({ shop: shop.name, pickupArea: from, dropoffArea: to, items: items.count, pkg: packageText(items.pkg), ref,
+        ready: readyLine(ctx.ready_at, shop) }),
+        protect: [shop.name, ref, from ?? '', to ?? '', items.pkg.grams ? formatKg(items.pkg.grams) : ''].filter(Boolean),
         buttons: [{ id: jobButton(token, 'accept'), title: B.accept }, { id: jobButton(token, 'decline'), title: B.cantTake }] };
     }
     case 'rider_job': {
@@ -386,10 +388,11 @@ async function renderRider(db: SupabaseClient, row: OutboxRow, ctx: RenderContex
       const dropoffMap = mapLink(order.dropoff);
       // Kept within the 1,024-character button body so the pickup code at the end is never cut (fitJob).
       const job = fitJob({ given: ctx.payload?.given === true, shop: shop.name, ref, pickup: pickupAddress || shop.name, pickupMap,
-        dropoff: order.dropoff || '—', dropoffMap, customer, phone, items: items.lines, note: order.note, ready: readyLine(ctx.ready_at, shop),
+        dropoff: order.dropoff || '—', dropoffMap, customer, phone, items: items.lines, pkg: packageText(items.pkg), note: order.note, ready: readyLine(ctx.ready_at, shop),
         shopPhone: shop.phone, code: ctx.pickup_code });
       return { body: RIDER_WA.job(job), protect: [job.shop, ref, job.pickup, job.dropoff, customer, phone, job.items,
-        shop.phone ?? '', ctx.pickup_code ?? '', job.pickupMap ?? '', job.dropoffMap ?? '', job.note ?? ''].filter(Boolean),
+        shop.phone ?? '', ctx.pickup_code ?? '', job.pickupMap ?? '', job.dropoffMap ?? '', job.note ?? '',
+        items.pkg.grams ? formatKg(items.pkg.grams) : ''].filter(Boolean),
         buttons: [{ id: jobButton(token, 'arrived'), title: B.atShop }, { id: jobButton(token, 'show_pickup_code'), title: B.showCode }],
         image: photo ? { url: photo.url, caption: RIDER_WA.photoCaption(photo.quantity, photo.name), protect: [photo.name] } : undefined };
     }

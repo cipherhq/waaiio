@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { CSV_SIZE_ERROR, CSV_WEIGHT_ERROR, isPackageSize, isWeightGrams } from '@/lib/products/package';
 
 interface BulkProduct {
   name: string;
@@ -9,6 +10,10 @@ interface BulkProduct {
   description?: string;
   category?: string;
   stock_quantity?: number;
+  /** M614: small | medium | large; omitted when the CSV has no size */
+  package_size?: string | null;
+  /** M614: one item in grams (100-1,000,000); omitted when the CSV has no weight */
+  weight_grams?: number | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -69,6 +74,15 @@ export async function POST(request: NextRequest) {
       errors.push({ row: i + 1, reason: `Invalid price for "${p.name}"` });
       continue;
     }
+    // M614: each row is checked before any insert, so one bad value never fails a batch of 50.
+    if (p.package_size != null && !isPackageSize(p.package_size)) {
+      errors.push({ row: i + 1, reason: CSV_SIZE_ERROR });
+      continue;
+    }
+    if (p.weight_grams != null && !isWeightGrams(p.weight_grams)) {
+      errors.push({ row: i + 1, reason: CSV_WEIGHT_ERROR });
+      continue;
+    }
 
     valid.push({
       business_id,
@@ -79,6 +93,9 @@ export async function POST(request: NextRequest) {
       stock_quantity: p.stock_quantity != null ? Number(p.stock_quantity) : null,
       is_active: true,
       sort_order: sortOrder++,
+      // M614: only when the CSV gave them, so a file without the new columns inserts exactly as before
+      ...(p.package_size != null ? { package_size: p.package_size } : {}),
+      ...(p.weight_grams != null ? { weight_grams: p.weight_grams } : {}),
     });
   }
 

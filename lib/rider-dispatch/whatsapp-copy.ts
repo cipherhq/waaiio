@@ -17,10 +17,11 @@ export const RIDER_WA = {
   switchOffList: 'Stop jobs from which shop for now?', // S-W9e
   switchedOff: (shop: string) => `OK, no more jobs from ${shop} until you send *On duty* again.`, // S-W9e
   // S-W10 + S-W12c; pickup and drop-off areas (Owner 2026-12-10, approved wording). A missing line is left out.
-  offer: (o: { shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; ref: string; ready: string }) =>
+  // M614 (W8, Owner-approved 2026-12-11): the package line after the items; left out when neither size nor weight is known.
+  offer: (o: { shop: string; pickupArea: string | null; dropoffArea: string | null; items: number; pkg?: string | null; ref: string; ready: string }) =>
     `🛵 *New delivery job — ${o.shop}*\n\n`
     + (o.pickupArea ? `📍 Pick up: ${o.pickupArea}\n` : '') + (o.dropoffArea ? `🏠 Drop off: ${o.dropoffArea}\n` : '')
-    + `🛍️ Items: ${o.items}\n${o.ready}\nOrder: ${o.ref}\n\nFirst rider to accept gets it.`,
+    + `🛍️ Items: ${o.items}\n` + (o.pkg ? `📦 ${o.pkg}\n` : '') + `${o.ready}\nOrder: ${o.ref}\n\nFirst rider to accept gets it.`,
   readyAt: (time: string) => `⏰ Ready at ${time}`, // S-W12c
   readyNow: '⏰ Ready now', // S-W12c
   // S-MJ3 (replaces S-W11e): shared number and web. "1 job" for one (plural agreement, flagged in the PR).
@@ -35,11 +36,11 @@ export const RIDER_WA = {
   alreadyDelivered: 'You already marked it delivered.', // S-W11d
   // S-W12 / S-W12b (+ S-W12c, Q35); map links, order note, first name only (Owner 2026-12-10, approved wording).
   job: (o: { given: boolean; shop: string; ref: string; pickup: string; pickupMap: string | null; dropoff: string; dropoffMap: string | null;
-    customer: string; phone: string; items: string; note: string | null; ready: string; shopPhone: string | null; code: string | null }) =>
+    customer: string; phone: string; items: string; pkg?: string | null; note: string | null; ready: string; shopPhone: string | null; code: string | null }) =>
     `${o.given ? `📦 *${o.shop}* gave you job ${o.ref}` : `✅ Job accepted — *${o.shop}* · ${o.ref}`}\n\n`
     + `📍 Pick up: ${o.pickup}` + (o.pickupMap ? `\n🗺️ ${o.pickupMap}` : '') + '\n\n'
     + `🏠 Drop off: ${o.dropoff}` + (o.dropoffMap ? `\n🗺️ ${o.dropoffMap}` : '') + '\n\n'
-    + `👤 ${o.customer} · ${o.phone}\n🛍️ ${o.items}` + (o.note ? `\n📝 Note: ${o.note}` : '') + `\n${o.ready}`
+    + `👤 ${o.customer} · ${o.phone}\n🛍️ ${o.items}` + (o.pkg ? `\n📦 ${o.pkg}` : '') + (o.note ? `\n📝 Note: ${o.note}` : '') + `\n${o.ready}`
     + (o.shopPhone ? `\n📞 Shop: ${o.shopPhone}` : '')
     + (o.code ? `\n\n🔑 Your pickup code: *${o.code}*. Show it to the shop. They enter it to hand you the order.` : ''),
   photoCaption: (quantity: number, item: string) => `🖼️ ${quantity} × ${item}`, // item photo after Accept (Owner 2026-12-10, approved wording)

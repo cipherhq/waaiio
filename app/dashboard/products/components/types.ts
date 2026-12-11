@@ -1,3 +1,10 @@
+import {
+  CSV_COLUMNS_ERROR,
+  CSV_SIZE_ERROR,
+  isPackageSize,
+  parseCsvWeight,
+  type PackageSize,
+} from '@/lib/products/package';
 import type { ItemTaxFieldsValue } from '@/components/dashboard/ItemTaxFields';
 
 export interface OptionGroup {
@@ -95,6 +102,12 @@ export interface Product extends ItemTaxFieldsValue {
   /** M555: first / last day on sale (YYYY-MM-DD); null = no limit */
   available_from?: string | null;
   available_until?: string | null;
+  /** M614: package size for delivery riders; null = not set */
+  package_size?: PackageSize | null;
+  /** M614: one item, packed, in grams (100-1,000,000); null = not set */
+  weight_grams?: number | null;
+  /** Form only, never saved: the text in the weight box once the shop types in it (see PackageFields). */
+  weight_input?: string;
 }
 
 export interface CatalogSyncLog {
@@ -128,6 +141,8 @@ export const EMPTY_PRODUCT: Omit<Product, 'id'> = {
   available_days: null,
   available_from: null,
   available_until: null,
+  package_size: null,
+  weight_grams: null,
 };
 
 export const EMPTY_VARIANT: ProductVariant = {
@@ -171,24 +186,69 @@ export function labelFromOptions(options: Record<string, string>): string {
 }
 
 // ── CSV helpers ──
+/** Set on a parsed row (a key no header can have) when its fields may not line up with the header (M614, W14). */
+export const CSV_EXTRA_FIELDS = '#extra_fields';
+
 export function parseCSV(text: string): Record<string, string>[] {
   const lines = text.trim().split('\n').filter(l => l.trim());
   if (lines.length < 2) return [];
-  const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z_]/g, ''));
+  // M614: a "Weight (kg)" heading (as in the preview) cleans to "weightkg" and is read as weight_kg.
+  const headers = lines[0].split(',').map(h => h.trim().toLowerCase().replace(/[^a-z_]/g, '')).map(h => (h === 'weightkg' ? 'weight_kg' : h));
+  // M614: this reader splits on every comma, even inside quotes, so a comma inside a value shifts the columns.
+  // When the file has the size or weight_kg column, a row is flagged (W14) unless it has exactly the header's
+  // number of fields and no double quote. A comma inside a value either adds a field or, when trailing columns
+  // are left off, keeps the count equal; quotes are the only way to mean a comma inside a value and this reader
+  // cannot honour them. So in such a file a row is read only when every column lines up, and a shifted value is
+  // never saved as a size or weight. Files without the new columns are read exactly as before.
+  const hasPackageColumns = headers.includes('size') || headers.includes('weight_kg');
   return lines.slice(1).map(line => {
     const values = line.split(',').map(v => v.trim().replace(/^"|"$/g, ''));
     const row: Record<string, string> = {};
     headers.forEach((h, i) => { row[h] = values[i] || ''; });
+    if (hasPackageColumns && (values.length !== headers.length || line.includes('"'))) row[CSV_EXTRA_FIELDS] = '1';
     return row;
   });
 }
 
-export function mapCSVRow(row: Record<string, string>) {
-  return {
+export interface CSVProductRow {
+  name: string;
+  price: number;
+  description?: string;
+  category?: string;
+  stock_quantity?: number;
+  /** M614: only present when the file's size column has a value */
+  package_size?: PackageSize;
+  /** M614: only present when the file's weight_kg column has a value (kg → grams) */
+  weight_grams?: number;
+  /** M614: why this row is refused (W11, W12, W14); a refused row is shown in the preview and never sent */
+  error?: string;
+}
+
+export function mapCSVRow(row: Record<string, string>): CSVProductRow {
+  const mapped: CSVProductRow = {
     name: (row.name || row.product || row.item || '').trim(),
     price: parseFloat(row.price || row.amount || '0') || 0,
     description: (row.description || row.desc || '').trim() || undefined,
     category: (row.category || row.type || '').trim() || undefined,
     stock_quantity: (row.stock || row.quantity || row.qty) ? parseInt(row.stock || row.quantity || row.qty) : undefined,
   };
+  if (row[CSV_EXTRA_FIELDS]) return { ...mapped, error: CSV_COLUMNS_ERROR };
+  const size = (row.size || '').trim().toLowerCase();
+  if (size) {
+    if (!isPackageSize(size)) return { ...mapped, error: CSV_SIZE_ERROR };
+    mapped.package_size = size;
+  }
+  const weight = parseCsvWeight(row.weight_kg || '');
+  if (!weight.ok) return { ...mapped, error: weight.error };
+  if (weight.grams !== null) mapped.weight_grams = weight.grams;
+  return mapped;
+}
+
+/** The rows sent to /api/products/bulk: refused rows stay out, and the error field is never sent. */
+export function importableRows(rows: CSVProductRow[]): Omit<CSVProductRow, 'error'>[] {
+  return rows.filter(r => !r.error).map(r => {
+    const rest = { ...r };
+    delete rest.error;
+    return rest;
+  });
 }

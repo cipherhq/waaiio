@@ -42,7 +42,7 @@ const overview = (o: Partial<RiderOverview> = {}): RiderOverview => ({ last4: '5
 const JOB: WebJob = {
   jobId: '99999999-9999-4999-8999-999999999999', offerToken: '22222222-2222-4222-8222-222222222222', shop: 'Mama Put', ref: 'OR-1234', status: 'accepted',
   pickup: '1 Test Road', pickupMap: null, dropoff: '12 Road', dropoffMap: null, customer: 'Bola', customerPhone: '+2348012345678',
-  items: '2 × Jollof', note: null, ready: W.readyNow, shopPhone: '+2348011111111', pickupCode: '4821', photo: null,
+  items: '2 × Jollof', pkg: null, note: null, ready: W.readyNow, shopPhone: '+2348011111111', pickupCode: '4821', photo: null,
 };
 const signedIn = (o: Partial<RiderOverview> = {}) => { answers['GET /api/rider/session'] = () => ({ body: { state: 'signed_in', ...overview(o) } }); };
 const signedOut = () => { answers['GET /api/rider/session'] = () => ({ status: 401, body: { state: 'signed_out' } }); };
@@ -204,8 +204,24 @@ describe('signed in (S-W66 – S-W75)', () => {
     await waitFor(() => expect(calls.find(c => c.path === '/api/rider/action')?.body).toEqual({ type: 'leave', linkId: SHOP.linkId }));
   });
 
+  it('M614 W9/W8: the offer line carries size and weight after the item count; the job card shows the package line', async () => {
+    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', pickupArea: 'Yaba', dropoffArea: 'Lekki', items: 3, pkg: 'Medium · 4.5 kg', ref: 'OR-1234' };
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [offer], jobs: [{ ...JOB, pkg: 'Large · 1,250 kg' }] });
+    render(<RiderWeb />);
+    expect(await screen.findByText('Mama Put · Yaba → Lekki · 3 items · Medium · 4.5 kg · OR-1234')).toBeTruthy();
+    expect(screen.getByText('📦 Large · 1,250 kg')).toBeTruthy();
+  });
+
+  it('M614: no package line and an unchanged offer line when neither size nor weight is known', async () => {
+    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', pickupArea: 'Yaba', dropoffArea: 'Lekki', items: 3, pkg: null, ref: 'OR-1234' };
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [offer], jobs: [JOB] });
+    render(<RiderWeb />);
+    expect(await screen.findByText('Mama Put · Yaba → Lekki · 3 items · OR-1234')).toBeTruthy();
+    expect(screen.queryByText(/📦/)).toBeNull();
+  });
+
   it('S-W72/S-W74: the offer line, Accept / Can\'t take it, and a taken job', async () => {
-    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', pickupArea: 'Yaba, Lagos', dropoffArea: 'Admiralty Way, Lekki (Island)', items: 3, ref: 'OR-9999' };
+    const offer = { offerToken: '66666666-6666-4666-8666-666666666666', shop: 'Mama Put', pickupArea: 'Yaba, Lagos', dropoffArea: 'Admiralty Way, Lekki (Island)', items: 3, pkg: null, ref: 'OR-9999' };
     signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [offer] });
     answers['POST /api/rider/action'] = () => ({ body: { ok: false, message: W.taken } });
     render(<RiderWeb />);
@@ -301,7 +317,7 @@ describe('signed in (S-W66 – S-W75)', () => {
     expect(screen.queryByText(/Your pickup code/)).toBeNull();
     // Coming back to the tab reads again at once (once the last read is more than 2 s old).
     await act(async () => { await vi.advanceTimersByTimeAsync(2_100); });
-    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', pickupArea: null, dropoffArea: null, items: 1, ref: 'OR-5' }] });
+    signedIn({ shops: [{ ...SHOP, status: 'on' }], offers: [{ offerToken: '77777777-7777-4777-8777-777777777777', shop: 'Mama Put', pickupArea: null, dropoffArea: null, items: 1, pkg: null, ref: 'OR-5' }] });
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(await screen.findByText(W.offerLine('Mama Put', null, null, 1, 'OR-5'))).toBeTruthy();
   });

@@ -268,7 +268,7 @@ function Signed({ data, busy, message, stale, act, signOut }: {
         <ul className="space-y-2">
           {data.offers.map(o => (
             <li key={o.offerToken} className="rounded-lg bg-white p-3">
-              <p className="text-sm">{W.offerLine(o.shop, o.pickupArea, o.dropoffArea, o.items, o.ref)}</p>
+              <p className="text-sm">{W.offerLine(o.shop, o.pickupArea, o.dropoffArea, o.items, o.ref, o.pkg)}</p>
               <div className="mt-2 flex gap-2">
                 <button type="button" className={primary} disabled={busy} onClick={() => void act({ type: 'job', offerToken: o.offerToken, choice: 'accept' })}>{W.buttons.accept}</button>
                 <button type="button" className={secondary} disabled={busy} onClick={() => void act({ type: 'job', offerToken: o.offerToken, choice: 'decline' })}>{W.buttons.cantTake}</button>
@@ -383,6 +383,7 @@ function JobCard({ job, busy, act }: { job: WebJob; busy: boolean; act: (p: Reco
         <p>🏠 {job.dropoff}{job.dropoffMap && <> · <a className="underline" href={job.dropoffMap} target="_blank" rel="noopener noreferrer">{W.openMap}</a></>}</p>
         <p>👤 {job.customer} · {job.customerPhone}</p>
         <p>🛍️ {job.items}</p>
+        {job.pkg && <p>📦 {job.pkg}</p>}
         {job.note && <p>{W.note(job.note)}</p>}
         {job.photo && (
           // eslint-disable-next-line @next/next/no-img-element -- a shop's own product photo URL, shown as is

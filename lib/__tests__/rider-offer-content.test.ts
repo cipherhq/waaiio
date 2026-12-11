@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { areaFromAddress, dropoffArea, mapLink, pickupArea } from '@/lib/rider-dispatch/places';
 import * as COPY from '@/lib/rider-dispatch/whatsapp-copy';
 import { RIDER_WA, fitJob, fitPickedUp, JOB_BUDGET } from '@/lib/rider-dispatch/whatsapp-copy';
-import { loadCustomerFirstName, loadMainItemPhoto, orderNote } from '@/lib/rider-dispatch/job-view';
+import { loadCustomerFirstName, loadItems, loadMainItemPhoto, orderNote } from '@/lib/rider-dispatch/job-view';
 import { renderCopy } from './helpers/render-copy';
 import MAIN_COPY from './fixtures/rider-whatsapp-copy-main-81cc2bac9.json';
 import MAIN_WEB from './fixtures/rider-web-copy-main-81cc2bac9.json';
@@ -300,5 +300,56 @@ describe('job message length (Codex P1: WhatsApp cuts a button body at 1,024)', 
     expect(Array.from(a.ref).length).toBeLessThanOrEqual(40);
     expect(RIDER_WA.job(a).length).toBeLessThanOrEqual(JOB_BUDGET);
     expect(RIDER_WA.job(a)).toContain('*4821*');
+  });
+});
+
+/** M614 (Owner-approved 2026-12-11, W8/W9): the package line in the offer, the job and the web offer line. */
+describe('M614 package size and weight line', () => {
+  const offer = { shop: 'Mama Put', pickupArea: 'Yaba', dropoffArea: 'Lekki Phase 1', items: 3, ref: 'OR-1234', ready: '⏰ Ready now' };
+  it('the offer adds 📦 after the approved items line; each part left out when unknown; no line when neither', () => {
+    expect(RIDER_WA.offer({ ...offer, pkg: 'Medium · 3.5 kg' })).toBe('🛵 *New delivery job — Mama Put*\n\n📍 Pick up: Yaba\n🏠 Drop off: Lekki Phase 1'
+      + '\n🛍️ Items: 3\n📦 Medium · 3.5 kg\n⏰ Ready now\nOrder: OR-1234\n\nFirst rider to accept gets it.');
+    expect(RIDER_WA.offer({ ...offer, pkg: 'Medium' })).toContain('🛍️ Items: 3\n📦 Medium\n⏰');
+    expect(RIDER_WA.offer({ ...offer, pkg: '3.5 kg' })).toContain('🛍️ Items: 3\n📦 3.5 kg\n⏰');
+    expect(RIDER_WA.offer({ ...offer, pkg: null })).toBe(RIDER_WA.offer(offer));
+    expect(RIDER_WA.offer(offer)).not.toContain('📦');
+  });
+  it('the job adds the same line after the item list', () => {
+    const job = { given: false, shop: 'S', ref: 'OR-1', pickup: '1 A St', pickupMap: null, dropoff: '2 B St', dropoffMap: null,
+      customer: 'Ada', phone: '+234', items: '2 × Rice tray, 1 × Drink', note: 'Gate', ready: '⏰ Ready now', shopPhone: null, code: '1234' };
+    expect(RIDER_WA.job({ ...job, pkg: 'Medium · 3.5 kg' })).toContain('🛍️ 2 × Rice tray, 1 × Drink\n📦 Medium · 3.5 kg\n📝 Note: Gate\n⏰ Ready now');
+    expect(RIDER_WA.job({ ...job, pkg: null })).toBe(RIDER_WA.job(job));
+  });
+  it('the web offer line puts size and weight after the item count (W9)', () => {
+    expect(WEB.RIDER_WEB.offerLine('Mama Put', 'Yaba', 'Lekki', 3, 'OR-1234', 'Medium · 4.5 kg')).toBe('Mama Put · Yaba → Lekki · 3 items · Medium · 4.5 kg · OR-1234');
+    expect(WEB.RIDER_WEB.offerLine('Mama Put', 'Yaba', 'Lekki', 3, 'OR-1234')).toBe('Mama Put · Yaba → Lekki · 3 items · OR-1234');
+  });
+  it('the job keeps the pickup code within the budget at the largest total and a long translated size word (F17)', () => {
+    const pickup = 'p'.repeat(2000), dropoff = 'd'.repeat(2000);
+    for (const pkg of ['Large · 999,999,000 kg', `${'Ńlá-púpọ̀'.repeat(6)} · 999,999,000 kg`]) {
+      const fitted = fitJob({ given: false, shop: 's'.repeat(300), ref: 'OR-12345678', pickup, pickupMap: mapLink(pickup), dropoff,
+        dropoffMap: mapLink(dropoff), customer: 'Ada', phone: '+2348012345678', items: 'i'.repeat(3000), pkg, note: 'n'.repeat(300),
+        ready: '⏰ Ready at 2:15 pm', shopPhone: '+2348011111111', code: '4821' });
+      const body = RIDER_WA.job(fitted);
+      expect(body.length).toBeLessThanOrEqual(JOB_BUDGET);
+      expect(body).toContain(`📦 ${pkg}`);
+      expect(body).toContain('🔑 Your pickup code: *4821*');
+    }
+  });
+  it('the offer worst case (long shop, areas and ref, largest total) stays within WhatsApp\'s 1,024', () => {
+    const body = RIDER_WA.offer({ shop: 'S'.repeat(300), pickupArea: 'P'.repeat(150), dropoffArea: 'D'.repeat(150), items: 99999,
+      pkg: 'Medium · 999,999,000 kg', ref: 'R'.repeat(40), ready: '⏰ Ready at 12:45 pm' });
+    expect(body.length).toBeLessThanOrEqual(1024);
+  });
+  it('loadItems works the package out from EVERY line, while the item text keeps its first-30 limit (F8-F9)', async () => {
+    const line = (quantity: number, name: string, package_size: string | null, weight_grams: number | null) => ({ quantity, products: { name, package_size, weight_grams } });
+    const rows = [...Array.from({ length: 30 }, (_, i) => line(1, `Spice ${i}`, 'small', 100)), line(2, 'Fridge', 'large', 60000)];
+    const items = await loadItems(fakeDb(rows), 'o1');
+    expect(items!.pkg).toEqual({ size: 'large', grams: 123000 });
+    expect(items!.count).toBe(30);
+    expect(items!.lines).not.toContain('Fridge');
+    expect((await loadItems(fakeDb([line(2, 'Rice tray', 'medium', 1500), line(1, 'Drink', null, null)]), 'o1'))!.pkg)
+      .toEqual({ size: 'medium', grams: null });
+    expect((await loadItems(fakeDb([line(1, 'Rice', null, null)]), 'o1'))!.pkg).toEqual({ size: null, grams: null });
   });
 });
