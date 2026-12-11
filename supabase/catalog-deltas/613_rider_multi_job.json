@@ -70,7 +70,7 @@
      }
     ],
     "arguments": "p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text, p_job_id uuid DEFAULT NULL::uuid",
-    "body_sha256": "1fddcfc65512bd9236ec3e21ef2c01b021a3cc1133b036af773fc64e0a324921",
+    "body_sha256": "2738bf69dc308ee9613214fac71d157a455016916a5488214f102437a6f075bd",
     "config": [
      "search_path=\"\""
     ],
@@ -84,7 +84,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "e1283aee8606c697623d9a38078f8fa7c8c667e03da09e0f889d2e702a55dc7a",
+   "after_sha256": "1de3a428f8f6c394acde07839fcaf786826c686770bce4609d42d2eea7cb5336",
    "identity": "function:private.dispatch_delivery_code(p_phone text, p_channel_id uuid, p_web_session_id uuid, p_code text, p_job_id uuid)",
    "operation": "add"
   },
@@ -439,7 +439,7 @@
   }
  ],
  "migration": "613_rider_multi_job.sql",
- "migration_sha256": "900a39577b6ef4f9e413e806c31258a77e6cfcf78061d741812962b9624b0da6",
+ "migration_sha256": "573be0fd4b0887f5763b5e1c8e4f2707c4f8edcbac2704e8ba411aec8522f21f",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
