@@ -16,6 +16,7 @@ import {
 } from '@/lib/auth/recovery-messages';
 import { isPlatformAdminRole } from '@/lib/admin-auth';
 import { logger } from '@/lib/logger';
+import { btn, wrap } from '@/lib/email/templates';
 
 /**
  * "Lost your phone?" for merchants (#1175 F17, W15–W17; D2 A).
@@ -125,7 +126,8 @@ export async function POST(request: NextRequest) {
       const sent = await sendEmail({
         to: realEmail,
         subject: W16_SUBJECT,
-        html: `<p>${W16_BODY}</p><p><a href="${link}" style="display:inline-block;padding:10px 18px;background:#6C2BD9;color:#fff;border-radius:8px;text-decoration:none">${W16_BUTTON}</a></p>`,
+        // E2: the shared layout only; the Owner-approved words are unchanged.
+        html: wrap(`<p>${W16_BODY}</p>` + btn(W16_BUTTON, link)),
       });
       if (!sent.success) logger.warn('[TWO-STEP-RECOVERY] Confirmation email not sent');
     }

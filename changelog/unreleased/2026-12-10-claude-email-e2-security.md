@@ -1,0 +1,32 @@
+## 2026-12-10 — Emails (E2): security, money-settings and WhatsApp-number emails on the shared layout
+
+- **Fixes first:**
+  - Only Waaiio's own layout counts as a platform email. The marker must sit in the head of a `wrap()` document, so text a shop types cannot earn the support@ Reply-To.
+  - Shop- and guest-typed values in event invites, invite opt-in, subscription-setup and invoice-overdue emails are now HTML-escaped. `esc` moves to `lib/email/escape.ts` and is still re-exported by templates.
+  - A shop email whose shop name is missing keeps the shop look and gets no Reply-To (`wrap({ shopEmail: true })`), used by the refund-request rejection notice.
+- **Layout only, approved words unchanged:**
+  - Sign-in paused (W5), two-step coming (W12), two-step removed (W13), pause cleared (W14).
+  - Two-step removal confirmation (W16); its button is now the brand button.
+  - Every own-number notice email, wrapped once in `noticeEmailAccepted`: codes, connect/reconnect, left, health, receipt and admin alerts.
+  - Admin activation and resend; the "connect your own number" hand-off.
+  - Team invite, with the shop name and role now escaped.
+  - Existing links become brand buttons with the same text.
+- **Payout account updated, disconnected, Stripe connected, Square connected:**
+  - These now come from one template, `payoutAccountNoticeEmail`, with the same subjects and first sentences.
+  - The line "If this wasn't you, contact support immediately" becomes the Owner-approved mock-up box: "Didn't do this? Change your password now, or reply to this email and we'll help." with a "Secure my account" button to /forgot-password.
+  - A new "Review payout settings" button goes to /dashboard/payouts. This label is listed for the Owner.
+- **Why line (Owner-approved 2026-12-10):** platform-layout emails now end with "You get this email because you have a Waaiio account. Security emails can't be turned off." (`WHY_YOU_GOT_THIS`). Shop-branded, white-label, nameless-shop and raw shop HTML emails never get it.
+- **Owner decisions 2026-12-10:** payout emails use the box with both buttons; the why line goes on platform emails only; the team invite tagline is replaced by the footer and replies go to support@.
+- **Not changed:**
+  - The new-device sign-in, phone-added and bank-transfer emails, which already had the layout and approved words.
+  - Who gets which email, all subjects, and the senders.
+  - The email purchase code sent to a shop's customers; it moves in E3 with a shop look, so white-label shops never show Waaiio branding.
+  - The welcome email's wording (E3).
+- **Files:** `lib/email/templates.ts`, `lib/email/client.ts`, `lib/email/escape.ts` (new), `lib/refund-requests/reject-customer-notice.ts`, `lib/auth/signin-pause-notice.ts`, `lib/auth/two-step-rollout.ts`, `lib/channels/own-number-notice.ts`, `app/api/auth/two-step-recovery/route.ts`, `app/api/admin/signin-recovery/route.ts`, `app/api/admin/onboarding/route.ts`, `app/api/admin/onboarding/[id]/route.ts`, `app/api/team/route.ts`, `app/api/payouts/{setup,disconnect,stripe-callback,square-callback}/route.ts`, `app/api/events/invite/route.ts`, `app/api/invite-optin/route.ts`, `app/api/cron/{reminders,subscription-reminders}/route.ts`.
+- **Tests:**
+  - New: `lib/__tests__/email-e2-security.test.ts`. Also `lib/__tests__/email-layout-e1.test.ts`, which covers the marker in a body and the nameless shop.
+  - Layout-only updates: `mfa-rollout-notice`, `own-number-admin-emails`, `payout-connect-callbacks`.
+- **Could break:**
+  - The team invite loses its own "WhatsApp Automation for Every Business" tagline (the layout footer replaces it), and an invitee's reply now reaches support@waaiio.com.
+  - An email client that blocks images shows "Waaiio" instead of the logo in these emails.
+  - Replies to these platform emails now reach support@waaiio.com.

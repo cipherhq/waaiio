@@ -11,6 +11,7 @@ import { logAdminAudit } from '@/lib/admin-audit';
 import { buildVerifiedWhatsAppLink, isAssignedWhatsAppChannelReady } from '@/lib/onboarding/whatsapp-readiness';
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { buildMerchantLink } from '@/lib/url';
+import { btn, h, wrap } from '@/lib/email/templates';
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
@@ -191,7 +192,7 @@ export async function POST(request: NextRequest) {
     const email = await sendEmail({
       to: input.owner_email,
       subject: `Activate your Waaiio account for ${input.business_name}`,
-      html: `<h1>Your business is ready to activate</h1><p>A Waaiio administrator prepared <strong>${escapeHtml(input.business_name)}</strong> for you.</p><p>You must set your own password and accept Waaiio's terms and privacy policy. ${ownership}</p><p><a href="${linkData.properties.action_link}">Activate my account</a></p>`,
+      html: wrap(`${h('Your business is ready to activate')}<p>A Waaiio administrator prepared <strong>${escapeHtml(input.business_name)}</strong> for you.</p><p>You must set your own password and accept Waaiio's terms and privacy policy. ${ownership}</p>${btn('Activate my account', linkData.properties.action_link)}`),
     });
     if (!email.success) throw new Error('Activation email delivery failed');
 

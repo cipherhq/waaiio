@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { sendEmail } from '@/lib/email/client';
 import { logger } from '@/lib/logger';
 import { recheckPassword } from '@/lib/auth/password-recheck';
+import { payoutAccountNoticeEmail } from '@/lib/email/templates';
 
 const paystackSecretKey = process.env.PAYSTACK_SECRET_KEY || '';
 const flutterwaveSecretKey = process.env.FLUTTERWAVE_SECRET_KEY || '';
@@ -209,11 +210,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Send notification email
-    sendEmail({
-      to: user.email!,
-      subject: `Payout account updated — ${biz.name}`,
-      html: `<p>The payout account for <strong>${biz.name}</strong> has been updated.</p><p>If this wasn't you, contact support immediately.</p>`,
-    }).catch(e => logger.error('Failed to send payout notification:', e));
+    sendEmail({ to: user.email!, ...payoutAccountNoticeEmail('updated', biz.name) }).catch(e => logger.error('Failed to send payout notification:', e));
 
     return NextResponse.json({
       success: true,

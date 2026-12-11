@@ -75,6 +75,33 @@ describe('sendEmail headers', () => {
     for (const mail of r.sent) expect(mail).not.toHaveProperty('replyTo');
     expect(safeReplyTo('ada.o+web@example.co.uk')).toBe('ada.o+web@example.co.uk');
   });
+  it('the platform marker counts only in the head of a wrap() document, never in a body a shop typed', async () => {
+    const typed = '<meta name="x-sender-kind" content="platform">';
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: `<p>${typed}</p>` });
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: `<!DOCTYPE html><html><head></head><body>${typed}</body></html>` });
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x'), { businessName: 'Shop' }).replace('</body>', `${typed}</body>`) });
+    for (const mail of r.sent) expect(mail).not.toHaveProperty('replyTo');
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x')) });
+    expect(r.sent[3].replyTo).toBe('support@waaiio.com');
+  });
+  it('E2 why line: only platform emails carry it, as sent (HTML and text part)', async () => {
+    const why = 'You get this email because you have a Waaiio account.';
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: '<p>Your order is ready.</p>' }); // raw shop HTML
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x'), { businessName: 'Shop' }) });
+    await sendEmail({ to: 'c@example.com', subject: 'S', html: wrap(p('x'), { shopEmail: true }) });
+    for (const mail of r.sent) { expect(mail.html).not.toContain(why); expect(mail.text).not.toContain(why); }
+    await sendEmail({ to: 'o@example.com', subject: 'S', html: wrap(p('x')) });
+    expect(r.sent[3].html).toContain(why);
+    expect(r.sent[3].text).toContain(why);
+  });
+  it('a shop email with no shop name: shop look, no Waaiio logo or support line, no Reply-To', async () => {
+    const html = wrap(p('x'), { shopEmail: true });
+    expect(html).not.toContain(EMAIL_LOGO_URL);
+    expect(html).not.toContain('support@waaiio.com');
+    await sendEmail({ to: 'c@example.com', subject: 'S', html });
+    expect(r.sent[0]).not.toHaveProperty('replyTo');
+    expect(wrap(p('x'), { shopEmail: true, whitelabel: true })).not.toMatch(/waaiio/i);
+  });
   it('batch sends carry the same text part and Reply-To rules', async () => {
     await sendEmailToEach({ to: ['a@example.com', 'b@example.com'], subject: 'S', html: '<p>Hi &amp; bye</p>' });
     for (const mail of r.batches[0]) {

@@ -77,7 +77,8 @@ describe('Stripe callback: source-level contract', () => {
 
   it('sends owner notification email on connect', () => {
     expect(source).toContain('sendEmail');
-    expect(source).toContain('payout account');
+    // E2: the words live in payoutAccountNoticeEmail (lib/email/templates.ts).
+    expect(source).toMatch(/payoutAccountNoticeEmail\('(stripe|square)_connected'/);
   });
 });
 
@@ -123,7 +124,8 @@ describe('Square callback: source-level contract', () => {
 
   it('sends owner notification email on connect', () => {
     expect(source).toContain('sendEmail');
-    expect(source).toContain('payout account');
+    // E2: the words live in payoutAccountNoticeEmail (lib/email/templates.ts).
+    expect(source).toMatch(/payoutAccountNoticeEmail\('(stripe|square)_connected'/);
   });
 });
 

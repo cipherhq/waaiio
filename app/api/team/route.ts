@@ -5,7 +5,7 @@ import { sendEmail } from '@/lib/email/client';
 import { TEAM_LIMITS, type BusinessRole } from '@/lib/permissions';
 import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
-import { WORDMARK_PATH, WORDMARK_ALT, WORDMARK_DISPLAY } from '@/lib/brand';
+import { btn, esc, h, p, wrap } from '@/lib/email/templates';
 
 // GET /api/team — list team members for a business
 export async function GET(request: NextRequest) {
@@ -150,22 +150,13 @@ export async function POST(request: NextRequest) {
     await sendEmail({
       to: email,
       subject: `You're invited to join ${biz.name} on Waaiio`,
-      html: `
-        <div style="max-width:480px;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;color:#1a1a1a">
-          <div style="text-align:center;padding:32px 0 24px"><img src="${appUrl}${WORDMARK_PATH}" alt="${WORDMARK_ALT}" height="${WORDMARK_DISPLAY.standard.height}"/></div>
-          <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:32px">
-            <h1 style="font-size:20px;font-weight:700;margin:0 0 8px">You're invited!</h1>
-            <p style="font-size:14px;color:#6b7280;margin:0 0 24px;line-height:1.5">
-              <strong>${biz.name}</strong> has invited you to join their team on Waaiio as <strong>${role}</strong>.
-            </p>
-            <div style="text-align:center;margin:24px 0">
-              <a href="${inviteUrl}" style="display:inline-block;background:#7c3aed;color:#fff;font-size:14px;font-weight:600;text-decoration:none;padding:12px 32px;border-radius:8px">Accept Invitation</a>
-            </div>
-            <p style="font-size:12px;color:#9ca3af;margin:24px 0 0;line-height:1.5">This invitation expires in 7 days.</p>
-          </div>
-          <div style="text-align:center;padding:24px 0"><p style="font-size:11px;color:#9ca3af;margin:0">Waaiio — WhatsApp Automation for Every Business</p></div>
-        </div>
-      `,
+      // E2: the shared layout (logo, footer) with the same words and button; values escaped.
+      html: wrap(
+        h("You're invited!") +
+        p(`<strong>${esc(biz.name)}</strong> has invited you to join their team on Waaiio as <strong>${esc(String(role))}</strong>.`) +
+        btn('Accept Invitation', inviteUrl) +
+        p('This invitation expires in 7 days.'),
+      ),
     });
   } catch (emailErr) {
     logger.error('[TEAM] Invite email error:', emailErr);

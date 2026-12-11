@@ -5,105 +5,40 @@ const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 // Slice 5B: import email localization
 import {
   DEFAULT_BOOKING_LABELS, DEFAULT_TICKET_LABELS, DEFAULT_DONATION_LABELS, DEFAULT_INVOICE_LABELS,
-  DEFAULT_REMINDER_LABELS, DEFAULT_PAYMENT_RECEIVED_LABELS, DEFAULT_WRAPPER_LABELS,
+  DEFAULT_REMINDER_LABELS, DEFAULT_PAYMENT_RECEIVED_LABELS,
   fillLabel,
   type BookingEmailLabels, type TicketEmailLabels, type DonationEmailLabels, type InvoiceEmailLabels,
   type BookingReminderEmailLabels, type PaymentReceivedEmailLabels, type EmailWrapperLabels,
 } from './localize-email';
-import { PLATFORM_EMAIL_MARKER } from './sender-marker';
 
 // ─── HTML escape ──────────────────────────────────────────────────
 
-export function esc(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+import { esc } from './escape';
+export { esc };
 
 // ─── Branded wrapper ──────────────────────────────────────────────
+// The layout lives in ./layout (no server-only imports, so browser bundles that reach it still build).
+export { BRAND, EMAIL_LOGO_URL, SUPPORT_EMAIL, WHY_YOU_GOT_THIS, wrap } from './layout';
+import { BRAND, wrap } from './layout';
 
-interface WrapOptions {
-  businessName?: string;
-  logoUrl?: string;
-  whitelabel?: boolean;
-  wrapperLabels?: EmailWrapperLabels;
-}
+// Security emails (E2). Box wording and button label are from the Owner-approved mock-up (2026-12-10).
+export const DIDNT_DO_THIS_TITLE = "Didn't do this?";
+export const DIDNT_DO_THIS_TEXT = "Change your password now, or reply to this email and we'll help.";
+export const SECURE_MY_ACCOUNT = 'Secure my account';
+export const SECURE_MY_ACCOUNT_URL = `${appUrl}/forgot-password`;
 
-// Brand (Owner-approved design, 2026-12-10): purple for actions, orange accent rule, WhatsApp green.
-export const BRAND = { purple: '#6C2BD9', orange: '#F59E0B', green: '#25D366', ink: '#1b1724', text: '#3d3747', muted: '#7a7386', line: '#eeeaf3', page: '#f4f2f8' } as const;
-/** 280×62 PNG on white (readable in dark-mode clients), shown at 140 px. */
-export const EMAIL_LOGO_URL = `${appUrl}/email/waaiio-logo.png`;
-export const SUPPORT_EMAIL = 'support@waaiio.com';
-
-/**
- * One layout for every email, in three looks:
- * - platform (no businessName): Waaiio logo header;
- * - shop-branded (businessName): the shop's name (and logo) with "via Waaiio";
- * - white-label (whitelabel: true): the shop's name only, no Waaiio branding anywhere.
- * Tables and inline styles only, single 600px column, so Gmail, Outlook and phones agree.
- */
-export function wrap(body: string, opts?: WrapOptions): string {
-  const biz = opts?.businessName ? esc(opts.businessName) : '';
-  const logo = opts?.logoUrl || '';
-  const wl = opts?.whitelabel === true;
-
-  const headerContent = biz
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr>
-        ${logo ? `<td style="width:40px;padding-right:12px"><img src="${logo}" width="36" height="36" style="border-radius:8px;display:block" alt="${biz}" /></td>` : ''}
-        <td style="font-size:17px;font-weight:700;color:${BRAND.ink}">${biz}</td>
-        ${wl ? '' : `<td style="text-align:right;font-size:12px;color:${BRAND.muted};white-space:nowrap">via <span style="color:${BRAND.purple};font-weight:700">Waaiio</span></td>`}
-      </tr></table>`
-    : `<img src="${EMAIL_LOGO_URL}" width="140" height="31" alt="Waaiio" style="display:block;border:0;outline:none;text-decoration:none;height:31px;width:140px" />`;
-
-  const WL = opts?.wrapperLabels || DEFAULT_WRAPPER_LABELS;
-  return `<!DOCTYPE html>
-<html lang="${esc(WL.htmlLang)}">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light">
-<meta name="supported-color-schemes" content="light">
-${biz ? '' : PLATFORM_EMAIL_MARKER}
-<title>${biz || 'Waaiio'}</title>
-</head>
-<body style="margin:0;padding:0;background:${BRAND.page};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${BRAND.page};padding:24px 12px">
-<tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">
-  <!-- Header -->
-  <tr>
-    <td style="background:#ffffff;padding:22px 28px 16px;border-bottom:3px solid ${BRAND.orange}">
-      ${headerContent}
+/** Pale red "Didn't do this?" box with a "Secure my account" button, for security emails only. */
+export function didntDoThis(url: string = SECURE_MY_ACCOUNT_URL): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:20px 0 8px"><tr>
+    <td style="background:#fdf1f1;border:1px solid #f6caca;border-radius:8px;padding:14px 16px;font-size:15px;line-height:1.5;color:#6b1f24">
+      <strong>${DIDNT_DO_THIS_TITLE}</strong> ${esc(DIDNT_DO_THIS_TEXT)}
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:10px"><tr>
+        <td bgcolor="#b42330" style="background:#b42330;border-radius:7px;padding:10px 16px">
+          <a href="${url}" style="display:inline-block;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700">${SECURE_MY_ACCOUNT}</a>
+        </td>
+      </tr></table>
     </td>
-  </tr>
-  <!-- Body -->
-  <tr>
-    <td style="padding:28px 28px 20px">
-      ${body}
-    </td>
-  </tr>
-  <!-- Footer -->
-  ${wl ? '' : `<tr>
-    <td style="padding:18px 28px 24px;border-top:1px solid ${BRAND.line};text-align:center">
-      <p style="margin:0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
-        &copy; ${new Date().getFullYear()} Waaiio. ${esc(WL.footer)}
-      </p>
-      <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
-        ${esc(WL.tagline)}
-      </p>
-      ${biz ? '' : `<p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
-        Waaiio &middot; waaiio.com &middot; ${SUPPORT_EMAIL}
-      </p>`}
-    </td>
-  </tr>`}
-</table>
-</td></tr>
-</table>
-</body>
-</html>`;
+  </tr></table>`;
 }
 
 /** Bulletproof brand button: the whole cell is the link, at least 44px tall. */
@@ -282,6 +217,30 @@ export function bankTransferAccountChangedEmail(
     `),
   };
 }
+
+/**
+ * Payout account changed (E2): the subjects and first sentences are unchanged; the old line
+ * "If this wasn't you, contact support…" becomes the approved "Didn't do this?" box, and the
+ * email gets a "Review payout settings" button.
+ */
+export function payoutAccountNoticeEmail(kind: 'updated' | 'disconnected' | 'stripe_connected' | 'square_connected', businessName: string) {
+  const biz = `<strong>${esc(businessName)}</strong>`;
+  const subject = {
+    updated: `Payout account updated — ${businessName}`,
+    disconnected: `Payout account disconnected — ${businessName}`,
+    stripe_connected: `Stripe payout account connected — ${businessName}`,
+    square_connected: `Square payout account connected — ${businessName}`,
+  }[kind];
+  const body = {
+    updated: p(`The payout account for ${biz} has been updated.`),
+    disconnected: p(`The payout account for ${biz} has been disconnected.`) + p('Payments will be held until a new account is connected.'),
+    stripe_connected: p(`A Stripe payout account has been connected to ${biz}.`),
+    square_connected: p(`A Square payout account has been connected to ${biz}.`),
+  }[kind];
+  return { subject, html: wrap(body + btn(REVIEW_PAYOUT_SETTINGS, `${appUrl}/dashboard/payouts`) + didntDoThis()) };
+}
+/** New button label (E2), listed for the Owner's wording pass. */
+export const REVIEW_PAYOUT_SETTINGS = 'Review payout settings';
 
 export function newDeviceSignInEmail(details: {
   name: string;

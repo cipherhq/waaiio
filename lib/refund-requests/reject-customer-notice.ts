@@ -107,6 +107,7 @@ export async function notifyCustomerOfRejectedRequest(
       subject: sentence.replace(/[\r\n]+/g, ' ').slice(0, 200),
       html: wrap(`<div lang="${esc(lang)}">${p(esc(sentence))}</div>`, {
         businessName: shopName || undefined,
+        shopEmail: true, // a nameless shop still gets the shop look and no Waaiio Reply-To
         whitelabel: shop.is_whitelabel ?? isWhiteLabel(shop.subscription_tier),
       }),
       noRetry: true,

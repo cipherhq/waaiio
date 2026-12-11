@@ -7,6 +7,7 @@ import { formatDisplayDate, formatDisplayTime } from '@/lib/bot/format-date';
 import { logger } from '@/lib/logger';
 import { toInviteGuestPhone, inviteGuestPhoneVariants, adoptExistingInvite } from '@/lib/parties/invite-phone';
 import { webCheckoutBlocked, customerBlockedResponse, businessCountryForBlock } from '@/lib/customer-block';
+import { escText } from '@/lib/email/escape';
 
 /** Invite messages to one recipient for one event/party per day. Sends are billed to the business. */
 const INVITE_SENDS_PER_RECIPIENT = 3;
@@ -278,12 +279,12 @@ export async function POST(request: NextRequest) {
           html: `
             <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
               <h2 style="color: #6C2BD9;">You're Invited! 🎉</h2>
-              ${hostName ? `<p style="color: #555;"><strong>${hostName}</strong> invites you to:</p>` : ''}
-              <h3>${target.name}</h3>
+              ${hostName ? `<p style="color: #555;"><strong>${escText(hostName)}</strong> invites you to:</p>` : ''}
+              <h3>${escText(target.name)}</h3>
               <p>📅 ${dateLabel}${timeLabel ? ` at ${timeLabel}` : ''}</p>
-              ${target.venue ? `<p>📍 ${target.venue}</p>` : ''}
-              ${target.dress_code ? `<p>👔 Dress code: ${target.dress_code}</p>` : ''}
-              ${target.invite_message ? `<p style="color: #666; font-style: italic;">"${target.invite_message}"</p>` : ''}
+              ${target.venue ? `<p>📍 ${escText(target.venue)}</p>` : ''}
+              ${target.dress_code ? `<p>👔 Dress code: ${escText(target.dress_code)}</p>` : ''}
+              ${target.invite_message ? `<p style="color: #666; font-style: italic;">"${escText(target.invite_message)}"</p>` : ''}
               <div style="margin: 24px 0;">
                 <a href="${inviteLink}" style="background: #6C2BD9; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">RSVP Now</a>
               </div>

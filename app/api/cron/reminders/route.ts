@@ -12,6 +12,7 @@ import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { logger } from '@/lib/logger';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { customerEmailSendBlocked } from '@/lib/customer-block';
+import { escText } from '@/lib/email/escape';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -322,7 +323,7 @@ export async function GET(request: NextRequest) {
       await sendEmail({
         to: inv.customer_email,
         subject: `Reminder: Invoice overdue — ${bizName}`,
-        html: `<p>Hi ${inv.customer_name || 'there'},</p><p>Your invoice from <strong>${bizName}</strong> for <strong>${inv.total_amount}</strong> was due on ${inv.due_date}.</p><p>Please complete your payment at your earliest convenience.</p>`,
+        html: `<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`,
       }).catch(() => {});
       remindersSent++;
     }

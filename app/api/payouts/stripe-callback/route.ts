@@ -5,6 +5,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { consumeState } from '@/lib/oauth-connect-state';
 import { sendEmail } from '@/lib/email/client';
+import { payoutAccountNoticeEmail } from '@/lib/email/templates';
 
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
 
@@ -117,11 +118,7 @@ export async function GET(request: NextRequest) {
     try {
       const { data: ownerProfile } = await serviceClient.from('profiles').select('email').eq('id', biz.owner_id).single();
       if (ownerProfile?.email) {
-        await sendEmail({
-          to: ownerProfile.email,
-          subject: `Stripe payout account connected — ${biz.name}`,
-          html: `<p>A Stripe payout account has been connected to <strong>${biz.name}</strong>.</p><p>If you did not do this, please contact support immediately.</p>`,
-        });
+        await sendEmail({ to: ownerProfile.email, ...payoutAccountNoticeEmail('stripe_connected', biz.name) });
       }
     } catch (emailErr) {
       logger.warn('[STRIPE-CALLBACK] Owner notification email failed (non-blocking):', emailErr);

@@ -10,6 +10,7 @@
 import { randomUUID } from 'crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { wrap } from '@/lib/email/templates';
 import { createPgSupabase } from './helpers/pg-supabase';
 
 const URL_DB = process.env.TEST_DATABASE_URL;
@@ -165,8 +166,9 @@ describe('finish a change with the emailed code', () => {
     expect(await one('SELECT reason FROM own_number_retirements WHERE channel_id = $1', [shop.channel])).toBe('own_number_change');
     expect(m.mail.map(x => x.to).sort()).toEqual([shop.email, `account-${shop.owner}@test.example`].sort());
     expect(m.mail[0].subject).toBe('Your shop now uses its own WhatsApp number');
-    expect(m.mail[0].html).toBe(`<p>S7c shop now uses its own WhatsApp number, ending in ${c.digits.slice(-4)}.</p>`
-      + '<p>If this was not you, change your Waaiio password now and contact Waaiio support.</p>');
+    // E2: the shared layout around the same approved words.
+    expect(m.mail[0].html).toBe(wrap(`<p>S7c shop now uses its own WhatsApp number, ending in ${c.digits.slice(-4)}.</p>`
+      + '<p>If this was not you, change your Waaiio password now and contact Waaiio support.</p>'));
     expect(unlinks()).toEqual([]); // the new number is in use
     m.mail = [];
     expect(await change(shop, { step: 'finish', attempt_id: c.attempt, step_up_id: stepUp })).toMatchObject({ status: 409 });
