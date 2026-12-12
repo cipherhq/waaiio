@@ -22,6 +22,7 @@ import { WhatsAppTitleHint } from '@/components/dashboard/WhatsAppTitleHint';
 
 interface Service extends ItemTaxFieldsValue {
   id: string;
+  onboarding_catalog_import_id?: string | null;
   name: string;
   description: string | null;
   price: number;
@@ -1181,6 +1182,7 @@ export default function ServicesPage() {
                       )}
                       {service.status === 'archived' && <StatusBadge status={service.status} />}
                     </div>
+                    {service.onboarding_catalog_import_id && !service.is_active && <p className="mt-1 text-xs text-amber-700">Set duration and availability before activating this imported service.</p>}
                     {service.description && (
                       <p className="mt-0.5 text-xs text-gray-500 line-clamp-1">{service.description}</p>
                     )}
