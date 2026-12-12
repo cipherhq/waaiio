@@ -184,8 +184,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb",
-    "body_sha256": "a05734ebed4376dda967034b0b040b2e2ac80b836d6b018c53bfdea71cde2e9f",
+    "arguments": "p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb, p_review jsonb",
+    "body_sha256": "2824f448c78a61217102f4551f7798c80fb7b30af9ead09acd27a1ddf4fbe476",
     "config": [
      "search_path=public, extensions"
     ],
@@ -199,8 +199,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "492bd9dc51133f1d2bc6c532bf0b1d6a3f20475f74e737b75975d4c2b5cf3bf2",
-   "identity": "function:public.svc_prepare_onboarding_catalog(p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb)",
+   "after_sha256": "c6560c57b22cc452a405d7ec5977f7aebbc60b1b54d3b6437b688b1b5b8c9597",
+   "identity": "function:public.svc_prepare_onboarding_catalog(p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb, p_review jsonb)",
    "operation": "add"
   },
   {
@@ -223,7 +223,7 @@
   }
  ],
  "migration": "615_onboarding_catalog_import.sql",
- "migration_sha256": "e31f849196b765a4985f602cc842021015960a818d1051fd15c3ea0d3c58c0c9",
+ "migration_sha256": "1e912cacff63b7a26a804e61f48cc3a772e1f015dd906462ecdadd29a9915870",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
