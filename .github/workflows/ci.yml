@@ -6023,7 +6023,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/assisted-catalog-1352-migration.pg.test.ts
           npx vitest run lib/__tests__/assisted-catalog-1352-migration.pg.test.ts --reporter=verbose --reporter=json --outputFile.json=onboarding-catalog-615.json
-          node -e "const r=require('./onboarding-catalog-615.json');if(r.numTotalTests!==47||r.numPassedTests!==47||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 47 passed, 0 skipped');process.exit(1)}console.log('M615 SQL contract: 47 passed, 0 skipped')"
+          node -e "const r=require('./onboarding-catalog-615.json');if(r.numTotalTests!==50||r.numPassedTests!==50||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 50 passed, 0 skipped');process.exit(1)}console.log('M615 SQL contract: 50 passed, 0 skipped')"
       - name: Onboarding catalogue importer handlers (isolated fixture, real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
