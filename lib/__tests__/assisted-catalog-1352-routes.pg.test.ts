@@ -57,7 +57,7 @@ function client(){
   rpc(name:string,input:Record<string,unknown>){
    if(name==='check_session_exists')return {maybeSingle:async()=>({data:{session_exists:boundary.session},error:null})};
    const params:Record<string,string[]>={
-    svc_prepare_onboarding_catalog:['p_onboarding_id','p_request_id','p_actor_id','p_source_url','p_storage_origin','p_consent','p_rows'],
+    svc_prepare_onboarding_catalog:['p_onboarding_id','p_request_id','p_actor_id','p_source_url','p_storage_origin','p_consent','p_rows','p_review'],
     svc_commit_onboarding_catalog:['p_onboarding_id','p_request_id','p_actor_id','p_images'],
     svc_abandon_onboarding_catalog:['p_onboarding_id','p_request_id','p_actor_id']};
    if(!params[name])throw new Error('Unexpected RPC');
@@ -214,6 +214,51 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('assisted catalogue HTTP handler
    await c.query('COMMIT');
   }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
   expect((await getPool().query('SELECT is_active,deleted_at FROM public.services WHERE id=$1',[id])).rows[0]).toMatchObject({is_active:false,deleted_at:expect.any(Date)});
+ });
+
+
+ it('retains rejected rows through read-only recovery before explicit corrected resubmission',async()=>{
+  const key=randomUUID(),bad=row('rejected','product','https://cdn.example/photo.png');
+  await request({action:'import',request_id:key,source_url:source,rows:[row('valid'),bad],consent});
+  const recovered=await request({action:'status',request_id:key});
+  expect(recovered.body.snapshot.input.review.rows.map((r:{candidate_id:string})=>r.candidate_id)).toEqual(['valid','rejected']);
+  expect(recovered.body.snapshot.input.review.errors[0].candidate_id).toBe('rejected');
+  expect(recovered.body.outcomes.map((r:{candidate_id:string})=>r.candidate_id)).toEqual(['valid']);
+  expect(recovered.body.abandoned).toBe(true);
+  const correction=recovered.body.snapshot.input.review.rows.filter((r:{candidate_id:string})=>r.candidate_id==='rejected')
+   .map((r:Record<string,unknown>)=>({...r,source_image_url:null}));
+  const result=await request({action:'import',request_id:randomUUID(),source_url:source,rows:correction,consent});
+  expect(result.body.outcomes.map((r:{candidate_id:string})=>r.candidate_id)).toEqual(['rejected']);
+  expect((await getPool().query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(2);
+ });
+ it('persists all-rejected review errors without generating any catalogue write identity',async()=>{
+  const key=randomUUID();const result=await request({action:'import',request_id:key,source_url:source,
+   rows:[row('rejected','product','https://cdn.example/photo.png')],consent});
+  expect(result.status).toBe(200);expect(result.body.outcomes).toEqual([]);expect(result.body.errors).toHaveLength(1);
+  const state=(await request({action:'status',request_id:key})).body;
+  expect(state.snapshot.rows).toEqual([]);expect(state.snapshot.input.review.rows).toHaveLength(1);
+  expect(state.snapshot.input.review.errors).toHaveLength(1);expect(state.abandoned).toBe(true);
+  expect(objects.size).toBe(0);expect(boundary.image).not.toHaveBeenCalled();
+ });
+ it.each(['active','cancelled'])('permits default read-only history after %s, including cleared live links',async status=>{
+  const key=randomUUID();await request({action:'import',request_id:key,source_url:source,rows:[row()],consent});
+  await getPool().query('UPDATE public.admin_onboarding_invites SET status=$1 WHERE id=$2',[status,invite]);
+  if(status==='cancelled')await getPool().query('DELETE FROM public.businesses WHERE id=$1',[business]);
+  else await getPool().query("UPDATE public.businesses SET status='active' WHERE id=$1",[business]);
+  const history=await request({action:'status'});
+  expect(history.status).toBe(200);expect(history.body.read_only).toBe(true);
+  expect(history.body.imports[0].snapshot.request_id).toBe(key);expect(history.body.imports[0].outcomes).toHaveLength(1);
+  expect((await request({action:'extract',source_url:source})).status).toBe(409);
+  expect((await request({action:'import',request_id:randomUUID(),source_url:source,rows:[row()],consent})).status).toBe(409);
+ });
+ it.each(['numeric','operator','quoted'])('rejects inexact or unapproved %s price ingress without a rounded catalogue amount',async mode=>{
+  const key=randomUUID();let body:unknown={action:'import',request_id:key,source_url:source,rows:[row()],consent};
+  if(mode==='numeric')body=JSON.stringify(body).replace('"price":42','"price":2147483647.0000001');
+  if(mode==='operator')body={...(body as object),rows:[{...row(),price_text:'2147483647.0000001'}]};
+  if(mode==='quoted')body={...(body as object),rows:[{...row(),price:'42'}]};
+  const result=await request(body);
+  expect(result.status).toBe(200);expect(result.body.outcomes).toEqual([]);expect(result.body.errors).toHaveLength(1);
+  expect((await getPool().query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
  });
 
  it('fails closed for mismatched ownership without preparing consent',async()=>{

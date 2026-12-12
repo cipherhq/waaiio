@@ -98,7 +98,7 @@ describe('bounded catalogue GET transport against an owned loopback fixture',()=
 
  it('uses structured data first, reads at most five pages and never calls AI',async()=>{
   const result=await extractCatalog(base+'/product');
-  expect(result.pages_read).toBe(5);expect(result.candidates[0]).toMatchObject({name:'Fixture item',price:42});
+  expect(result.pages_read).toBe(5);expect(result.warnings.join(' ')).toContain('partial catalogue');expect(result.candidates[0]).toMatchObject({name:'Fixture item',price:42});
   expect(hits.filter(x=>x!=='/robots.txt')).toHaveLength(5);expect(createMessage).not.toHaveBeenCalled();
  });
  it('uses a data-only AI fallback only for missing structured items',async()=>{

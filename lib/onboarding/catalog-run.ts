@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { catalogUrl,createCatalogFetcher } from './catalog-fetch';
-import { validateCatalogConsent,validateCatalogRows,type ReviewedCatalogRow,type CatalogRowError } from './catalog-input';
+import { validateCatalogConsent,validateCatalogRows,fullCatalogReview,type ReviewedCatalogRow,type CatalogRowError } from './catalog-input';
 import { prepareProductImage,storeProductImage } from '@/lib/products/import-image';
 type PreparedRow=ReviewedCatalogRow & {entity_id:string};
 export type CatalogSnapshot={business_id:string;owner_id:string;request_id:string;recorded_at:string;rows:PreparedRow[];
- input:{actor_id:string;source_url:string;storage_origin:string;consent:ReturnType<typeof validateCatalogConsent>;rows:ReviewedCatalogRow[]}};
+ input:{actor_id:string;source_url:string;storage_origin:string;consent:ReturnType<typeof validateCatalogConsent>;rows:ReviewedCatalogRow[];review:{rows:Record<string,unknown>[];errors:CatalogRowError[]}}};
 export type CatalogOutcome={candidate_id:string;entity_id:string;kind:'product'|'service';committed_at:string;already_imported?:boolean};
 type CatalogFence={request_id:string;abandoned_at:string;actor_id:string};
 type Invite={id:string;business_id:string|null;target_user_id:string|null;status:string;
@@ -65,17 +65,16 @@ export async function runCatalogImport(service:SupabaseClient,invite:Invite,acto
  requestId:string,source:string,rawRows:unknown,rawConsent:unknown) {
  const target=await catalogTarget(service,invite);
  const sourceUrl=catalogUrl(source).href;
- let consent:ReturnType<typeof validateCatalogConsent>,validation:ReturnType<typeof validateCatalogRows>;
- try{consent=validateCatalogConsent(rawConsent);validation=validateCatalogRows(rawRows,sourceUrl,target.currency);}
+ let consent:ReturnType<typeof validateCatalogConsent>,validation:ReturnType<typeof validateCatalogRows>,reviewedRows:ReturnType<typeof fullCatalogReview>;
+ try{consent=validateCatalogConsent(rawConsent);reviewedRows=fullCatalogReview(rawRows);validation=validateCatalogRows(reviewedRows,sourceUrl,target.currency);}
  catch(error){throw new CatalogRequestError(error instanceof Error?error.message:'Review the catalogue inputs.');}
  const errors:CatalogRowError[]=[...validation.errors];
- if(!validation.rows.length) return {request_id:requestId,outcomes:[] as CatalogOutcome[],errors,uncertain:false};
- const input={actor_id:actorId,source_url:sourceUrl,storage_origin:storageOrigin(),consent,rows:validation.rows};
+ const input={actor_id:actorId,source_url:sourceUrl,storage_origin:storageOrigin(),consent,rows:validation.rows,review:{rows:reviewedRows,errors:validation.errors}};
  let snapshot:CatalogSnapshot|null=null;
  try {
   const prepared=await service.rpc('svc_prepare_onboarding_catalog',{
    p_onboarding_id:invite.id,p_request_id:requestId,p_actor_id:actorId,p_source_url:sourceUrl,
-   p_storage_origin:input.storage_origin,p_consent:consent,p_rows:validation.rows});
+   p_storage_origin:input.storage_origin,p_consent:consent,p_rows:validation.rows,p_review:input.review});
   if(!prepared.error) snapshot=prepared.data as CatalogSnapshot;
  } catch { /* Reconcile a response lost after the transaction committed. */ }
  if(!snapshot) {

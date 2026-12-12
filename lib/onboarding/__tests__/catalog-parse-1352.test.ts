@@ -9,6 +9,20 @@ const product={ '@type':'Product',name:'Fixture meal',description:'<p>Made today
 const reviewed={candidate_id:'fixture_1',kind:'product',name:'Fixture meal',price:42,currency:'USD',
   price_confirmed:true,description:'Made today',category:'Meals',source_image_url:null};
 describe('catalogue structured extraction and reviewed inputs',()=>{
+
+  it.each(['string','numeric'])('preserves an unrepresentable %s source price without integer rounding',kind=>{
+    const raw=kind==='string'?'"2147483647.0000001"':'2147483647.0000001';
+    const body=JSON.stringify(product).replace('"price":"42"','"price":'+raw);
+    const candidate=readCatalogPage(body,source,'application/ld+json').candidates[0];
+    expect(candidate.price).toBeNull();expect(candidate.source_price_raw).toBe('2147483647.0000001');
+  });
+  it.each(['structured','feed'])('discloses a 51-item %s catalogue and retains the approved 50-item bound',kind=>{
+    const items=Array.from({length:51},(_,i)=>({...product,name:'Product '+i}));
+    const body=kind==='structured'?JSON.stringify({'@graph':items}):JSON.stringify({currency:'USD',products:items.map(item=>({title:item.name,price:42}))});
+    const page=readCatalogPage(body,source,'application/json');
+    expect(page.candidates).toHaveLength(50);expect(page.truncated).toBe(true);
+  });
+
   it('uses Product structured fields without price-unit conversion or hotlink rendering',()=>{
     const html='<script type="application/ld+json">'+JSON.stringify(product)+'</script><a href="/menu/tomorrow">More</a>';
     const result=readCatalogPage(html,source,'text/html');

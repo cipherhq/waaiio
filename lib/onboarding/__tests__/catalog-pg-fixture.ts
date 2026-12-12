@@ -1,3 +1,4 @@
+import {lifecycleDDL} from './catalog-lifecycle-schema';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import pg from 'pg';
@@ -74,8 +75,8 @@ export async function setupCatalogDatabase(){
 export async function seedCatalogDatabase(){
     await pool.query('TRUNCATE public.admin_onboarding_invites,public.products,public.services,public.admin_audit_logs,public.business_staff,public.businesses,public.profiles,auth.users,public.countries CASCADE');
     await pool.query("INSERT INTO public.countries VALUES('US','USD')");
-    for (const id of [adminId,owner,stranger]) { await pool.query('INSERT INTO public.profiles VALUES($1)',[id]); await pool.query('INSERT INTO auth.users VALUES($1)',[id]); }
-    await pool.query("INSERT INTO public.businesses VALUES($1,$2,'US','pending'),($3,$4,'US','active')",[business,owner,otherBusiness,stranger]);
+    for (const id of [adminId,owner,stranger]) { await pool.query('INSERT INTO public.profiles(id) VALUES($1)',[id]); await pool.query('INSERT INTO auth.users VALUES($1)',[id]); }
+    await pool.query("INSERT INTO public.businesses(id,owner_id,country_code,status) VALUES($1,$2,'US','pending'),($3,$4,'US','active')",[business,owner,otherBusiness,stranger]);
     await pool.query(`INSERT INTO public.admin_onboarding_invites(id,created_by_admin_id,target_email,target_user_id,business_id,status,request_key)
       VALUES($1,$2,'fixture@example.test',$3,$4,'customer_action_required',$5)`,[invite,adminId,owner,business,randomUUID()]);
 
@@ -90,3 +91,12 @@ export async function serviceQuery(sql:string,values:unknown[]=[]){
  const result=await c.query(sql,values);await c.query('COMMIT');return result;
  }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
 }
+
+export async function authenticatedQuery(subject:string,sql:string,values:unknown[]=[]){
+ const c=await pool.connect();
+ try{await c.query('BEGIN');await c.query('SET LOCAL ROLE authenticated');
+ await c.query("SELECT set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:subject,role:'authenticated'})]);
+ const result=await c.query(sql,values);await c.query('COMMIT');return result;
+ }catch(error){await c.query('ROLLBACK');throw error;}finally{c.release();}
+}
+export async function extendCatalogLifecycleFixture(){await pool.query(lifecycleDDL);}

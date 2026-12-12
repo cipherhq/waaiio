@@ -1,3 +1,4 @@
+import { CatalogPriceNumber,reviewedCatalogPrice } from './catalog-price';
 import { productCoreError } from '@/lib/products/import-validation';
 import { catalogUrl } from './catalog-fetch';
 export type ReviewedCatalogRow = {
@@ -14,6 +15,7 @@ export function validateCatalogRows(value: unknown, source: string, currency: st
     const id = typeof item.candidate_id==='string' ? item.candidate_id : '';
     let reason = '';
     const text = (key:string,max:number) => item[key] == null ? '' : typeof item[key]==='string' ? String(item[key]).trim().slice(0,max+1) : '';
+    const price=reviewedCatalogPrice(item);
     const name=text('name',200),description=text('description',4000),category=text('category',100);
     const repeated=seen.has(id); seen.add(id);
     if(!/^[A-Za-z0-9_-]{1,100}$/.test(id) || repeated) reason='Invalid or repeated item identity. Reload the review.';
@@ -21,7 +23,7 @@ export function validateCatalogRows(value: unknown, source: string, currency: st
     else if(!name || name.length>200) reason='Enter an item name of 1–200 characters.';
     else if((item.description!=null && typeof item.description!=='string') || (item.category!=null && typeof item.category!=='string')) reason='Description and category must be text.';
     else if(description.length>4000 || category.length>100) reason='Shorten the description or category before importing.';
-    else if(productCoreError({name,price:item.price},true))
+    else if(productCoreError({name,price},true))
       reason='This price cannot be stored exactly. Correct it or remove the item.';
     else if(item.currency!==currency || item.price_confirmed!==true) reason='Confirm this price in the business currency.';
     let image:string|null = null;
@@ -34,7 +36,7 @@ export function validateCatalogRows(value: unknown, source: string, currency: st
     }
     if(reason) errors.push({candidate_id:id,row:index+1,reason});
     else { rows.push({candidate_id:id,kind:item.kind as 'product'|'service',name,description,category,
-      price:item.price as number,currency,price_confirmed:true,source_image_url:image}); }
+      price:price!,currency,price_confirmed:true,source_image_url:image}); }
   }
   return {rows,errors};
 }
@@ -50,4 +52,23 @@ export function validateCatalogConsent(value: unknown) {
     || input.source_rights_confirmed!==true) throw new Error('Record the merchant permission and evidence reference.');
   return {merchant_name,merchant_contact,permission_at:new Date(permission_at).toISOString(),
     evidence_reference,source_rights_confirmed:true};
+}
+
+export function fullCatalogReview(value:unknown) {
+ if(!Array.isArray(value)||value.length<1||value.length>50)throw new Error('Review between 1 and 50 items.');
+ const ids=new Set<string>();
+ const keys=['candidate_id','kind','name','price','price_text','currency','price_confirmed','description','category',
+  'source_image_url','source_url','method','source_price','source_price_raw','source_currency'];
+ return value.map(raw=>{
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw new Error('Invalid review. Reload the items.');
+  const item=raw as Record<string,unknown>,id=item.candidate_id;
+  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id)||ids.has(id))throw new Error('Invalid or repeated item identity. Reload the review.');
+  ids.add(id);
+  const copy=Object.fromEntries(keys.filter(key=>Object.prototype.hasOwnProperty.call(item,key)).map(key=>[key,item[key]]));
+  if(copy.price instanceof CatalogPriceNumber){
+   const rawPrice=copy.price.raw;copy.price=rawPrice;
+   if(!Object.prototype.hasOwnProperty.call(copy,'price_text'))copy.price_text=rawPrice;
+  }
+  return JSON.parse(JSON.stringify(copy)) as Record<string,unknown>;
+ });
 }

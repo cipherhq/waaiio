@@ -1,3 +1,4 @@
+import {parseCatalogJson} from './catalog-price';
 import Anthropic from '@anthropic-ai/sdk';
 import { CATALOG_LIMITS, catalogUrl, CatalogSourceError, createCatalogFetcher } from './catalog-fetch';
 import { candidateFromData, readCatalogPage, type CatalogCandidate } from './catalog-parse';
@@ -16,6 +17,7 @@ export async function extractCatalog(source: string) {
     try {
       const response = await fetcher.page(url);
       const page = readCatalogPage(response.body.toString('utf8'),response.url,response.contentType);
+      if(page.truncated)warnings.push('This page exceeds the extraction limits. Only part of its catalogue is shown.');
       for(const candidate of page.candidates) {
         if(byId.size >= CATALOG_LIMITS.candidates) break;
         byId.set(candidate.candidate_id,candidate);
@@ -26,6 +28,7 @@ export async function extractCatalog(source: string) {
           const link = catalogUrl(href,fetcher.hostname,response.url);
           if (/product|menu|service|shop|booking|treatment|catalog|appointment/i.test(link.pathname)
             && !visited.has(link.href) && !queue.includes(link.href) && queue.length < 25) queue.push(link.href);
+          else if(!visited.has(link.href)&&queue.length>=25)warnings.push('Some linked pages were omitted by the crawl limits. This is a partial catalogue.');
         } catch { /* Never follow off-domain, credentialed or unsupported links. */ }
       }
     } catch(error) {
@@ -33,6 +36,7 @@ export async function extractCatalog(source: string) {
       warnings.push('A linked page could not be read. Review the extracted items before importing.');
     }
   }
+  if(queue.some(url=>!visited.has(url)))warnings.push('The crawl reached its page or item limit. This is a partial catalogue; more items may remain on the website.');
   if(deadline.aborted) throw new CatalogSourceError('The website request timed out.');
   if(!byId.size) {
     if(!excerpts.length) throw new CatalogSourceError('No reviewable catalogue was found on this website.');
@@ -46,7 +50,7 @@ export async function extractCatalog(source: string) {
     if(response.stop_reason !== 'end_turn') throw new CatalogSourceError('The catalogue response was incomplete. No items were imported.');
     const text = response.content.filter(block=>block.type==='text').map(block=>block.text).join('');
     let data: unknown;
-    try { data=JSON.parse(text); } catch { throw new CatalogSourceError('The catalogue response could not be verified. No items were imported.'); }
+    try { data=parseCatalogJson(text); } catch { throw new CatalogSourceError('The catalogue response could not be verified. No items were imported.'); }
     if(!Array.isArray(data) || data.length > CATALOG_LIMITS.candidates) throw new CatalogSourceError('The catalogue response could not be verified.');
     for(const item of data) {
       const candidate = candidateFromData(item,initial.href,'ai');

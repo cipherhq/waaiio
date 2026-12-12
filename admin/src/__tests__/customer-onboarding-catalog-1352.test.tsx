@@ -18,7 +18,7 @@ function permission(){
  'When permission was given':'2026-12-01T12:00','Evidence link to the merchant’s setup request':'message:merchant-request'}))
   fireEvent.change(screen.getByLabelText(label),{target:{value}});
  fireEvent.click(screen.getByRole('checkbox',{name:/I confirm this is the merchant/}));
- fireEvent.click(screen.getByRole('checkbox',{name:'I confirm this price in USD'}));
+ for(const field of screen.getAllByRole('checkbox',{name:'I confirm this price in USD'}))fireEvent.click(field);
 }
 beforeEach(()=>{
  post.mockReset();sessionStorage.clear();
@@ -105,6 +105,66 @@ describe('admin catalogue review rendered flow',()=>{
   await screen.findByText('No prepared import was found. Resume the same request or stop it before correcting items.');
   expect(screen.getByLabelText('Name')).toBeDisabled();
   expect(screen.getByRole('button',{name:'Correct remaining items'})).toBeEnabled();
+ });
+
+
+ it('restores validation-rejected candidates from the full immutable review after a lost response',async()=>{
+  const bad={...row,candidate_id:'rejected',name:'Rejected item',source_image_url:'https://cdn.example/image.png'};
+  let snapshot:Record<string,unknown>|undefined;
+  post.mockImplementation(async(_path:string,body:Record<string,unknown>)=>{
+   if(body.action==='status'&&body.request_id)return response({found:true,status:'customer_action_required',abandoned:true,
+    snapshot,outcomes:[{candidate_id:'item_1',entity_id:'entity_1',kind:'product'}]});
+   if(body.action==='status')return response({currency:'USD',capabilities:['ordering'],imports:[]});
+   if(body.action==='extract')return response({source_url:'https://merchant.example/menu',candidates:[row,bad]});
+   snapshot={request_id:body.request_id,rows:[row],input:{source_url:body.source_url,rows:[row],consent:body.consent,
+    review:{rows:body.rows,errors:[{candidate_id:'rejected',reason:'Replace or remove this image.'}]}}};
+   throw new Error('Response lost');
+  });
+  await open();permission();fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  await screen.findByText('Response lost');fireEvent.click(screen.getByRole('button',{name:'Check import status'}));
+  expect(await screen.findByDisplayValue('Rejected item')).toBeEnabled();
+  expect(screen.queryByDisplayValue('Fixture meal')).not.toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Replace or remove this image.');
+  expect(screen.getByDisplayValue('https://cdn.example/image.png')).toBeInTheDocument();
+ });
+ it('discards the prior review when the source changes and a new extraction fails',async()=>{
+  const base=post.getMockImplementation()!;
+  post.mockImplementation(async(path:string,body:Record<string,unknown>)=>{
+   if(body.action==='extract'&&body.source_url==='https://second.example/menu')return response({error:'No catalogue found.'},422);
+   return base(path,body);
+  });
+  await open();permission();
+  fireEvent.change(screen.getByLabelText('Merchant website or booking link'),{target:{value:'https://second.example/menu'}});
+  expect(screen.queryByDisplayValue('Fixture meal')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Extract for review'}));
+  await screen.findByText('No catalogue found.');
+  expect(screen.queryByRole('button',{name:'Record permission and import reviewed items'})).not.toBeInTheDocument();
+  expect(post.mock.calls.some(call=>call[1].action==='import')).toBe(false);
+ });
+ it('keeps operator-entered price text exact through submission',async()=>{
+  await open();permission();
+  fireEvent.change(screen.getByLabelText('Price'),{target:{value:'2147483647.0000001'}});
+  fireEvent.click(screen.getByRole('checkbox',{name:'I confirm this price in USD'}));
+  const button=screen.getByRole('button',{name:'Record permission and import reviewed items'});
+  fireEvent.submit(button.closest('form')!);
+  await waitFor(()=>expect(post.mock.calls.some(call=>call[1].action==='import')).toBe(true));
+  expect(post.mock.calls.find(call=>call[1].action==='import')![1].rows[0].price_text).toBe('2147483647.0000001');
+ });
+ it('reopens historical review after activation with no import or correction controls',async()=>{
+  const snapshot={request_id:'old_request',rows:[row],input:{source_url:'https://merchant.example/menu',rows:[row],
+   consent:{merchant_name:'Fixture merchant',merchant_contact:'merchant@example.test',permission_at:'2026-01-01T00:00:00Z',
+    evidence_reference:'message:fixture',source_rights_confirmed:true},review:{rows:[row],errors:[]}}};
+  post.mockImplementation(async(_path:string,body:Record<string,unknown>)=>body.request_id?
+   response({found:true,status:'active',read_only:true,snapshot,outcomes:[{candidate_id:'item_1',entity_id:'entity_1'}]}):
+   response({status:'active',read_only:true,currency:null,capabilities:[],imports:[{snapshot,outcomes:[{candidate_id:'item_1'}]}]}));
+  render(<OnboardingCatalog onboardingId="fixture-invite" customer="merchant@example.test" onClose={()=>{}}/>);
+  await screen.findByRole('heading',{name:'Catalogue import history'});
+  fireEvent.click(screen.getByText('Previous imports'));
+  fireEvent.click(screen.getByRole('button',{name:/Check import:/}));
+  expect(await screen.findByDisplayValue('Fixture meal')).toBeDisabled();
+  expect(screen.queryByRole('button',{name:'Extract for review'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Record permission and import reviewed items'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Correct remaining items'})).not.toBeInTheDocument();
  });
 
  it('freezes editing after a lost response and requires status reconciliation',async()=>{
