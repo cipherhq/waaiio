@@ -5139,7 +5139,7 @@ jobs:
           test -f lib/__tests__/refund-fix-catalog.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_refund_catalog_test
           npx vitest run lib/__tests__/refund-fix-catalog.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=refund-fix-catalog.json
-          node -e "const r=require('./refund-fix-catalog.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Refund fix catalog: 29 passed, 0 skipped')"
+          node -e "const r=require('./refund-fix-catalog.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('Refund fix catalog: 29 passed, 0 skipped')"
       - name: "Refund migration guard and old app (M570, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5256,7 +5256,7 @@ jobs:
           test -f lib/__tests__/late-payment-stage2-db.test.ts
           createdb --template=waaiio_release_oracle waaiio_late_payment_stage2_test
           npx vitest run lib/__tests__/late-payment-stage2-db.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=late-payment-stage2-607.json
-          node -e "const r=require('./late-payment-stage2-607.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('Late payment Stage 2: 29 passed, 0 skipped')"
+          node -e "const r=require('./late-payment-stage2-607.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('Late payment Stage 2: 29 passed, 0 skipped')"
       - name: "Late payment races (M607, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -6023,7 +6023,7 @@ jobs:
           set -euo pipefail
           test -f lib/__tests__/assisted-catalog-1352-migration.pg.test.ts
           npx vitest run lib/__tests__/assisted-catalog-1352-migration.pg.test.ts --reporter=verbose --reporter=json --outputFile.json=onboarding-catalog-615.json
-          node -e "const r=require('./onboarding-catalog-615.json');if(r.numTotalTests!==29||r.numPassedTests!==29||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 29 passed, 0 skipped');process.exit(1)}console.log('M615 SQL contract: 29 passed, 0 skipped')"
+          node -e "const r=require('./onboarding-catalog-615.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('M615 SQL contract: 40 passed, 0 skipped')"
       - name: Release observer role proof (real PostgreSQL 17)
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

@@ -13,6 +13,7 @@ const business = '20000000-0000-4000-8000-000000000001';
 const otherBusiness = '20000000-0000-4000-8000-000000000002';
 const invite = '30000000-0000-4000-8000-000000000001';
 const source = 'https://merchant.example/menu';
+const storageOrigin = 'https://fixture.supabase.co';
 const consent = { merchant_name: 'Fixture Merchant', merchant_contact: 'fixture@example.test',
   permission_at: '2026-01-01T00:00:00Z', evidence_reference: 'message:fixture-permission-1352', source_rights_confirmed: true };
 const row = (id = 'candidate_1', kind = 'product') => ({
@@ -36,8 +37,8 @@ async function asRole<T>(role: string, sub: string, action: (c: pg.PoolClient) =
 const service = <T>(action: (c: pg.PoolClient) => Promise<T>) => asRole('service_role', adminId, action);
 async function prepare(request: string, rows: unknown[] = [row()], permission: unknown = consent) {
   return service(async c => (await c.query(
-    'SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6) AS result',
-    [invite,request,adminId,source,permission,JSON.stringify(rows)])).rows[0].result);
+    'SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7) AS result',
+    [invite,request,adminId,source,storageOrigin,permission,JSON.stringify(rows)])).rows[0].result);
 }
 async function commit(request: string, images: unknown[] = [{ candidate_id: 'candidate_1', image_url: null }], actor = adminId) {
   return service(async c => (await c.query(
@@ -138,7 +139,7 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports[key]).toEqual(snapshot);
   });
   it.each(['anon','authenticated'])('denies %s both RPCs and direct consent writes',async role=>{
-    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6)',[invite,randomUUID(),adminId,source,consent,JSON.stringify([row()])]))).rejects.toThrow('permission denied');
+    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',[invite,randomUUID(),adminId,source,storageOrigin,consent,JSON.stringify([row()])]))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query('SELECT public.svc_commit_onboarding_catalog($1,$2,$3,$4)',[invite,randomUUID(),adminId,'[]']))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_imports='{}'"))).rejects.toThrow('permission denied');
   });
@@ -202,7 +203,14 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     const c=await pool.connect();await c.query('BEGIN');
     await c.query("UPDATE public.businesses SET status='active' WHERE id=$1",[business]);
     const blocked=commit(key);const rejection=expect(blocked).rejects.toThrow('onboarding changed');
-    await c.query('COMMIT');c.release();await rejection;
+    let waiting=false;
+    try {
+      for(let attempt=0;attempt<200&&!waiting;attempt++) {
+        waiting=(await pool.query("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=$1 AND wait_event_type='Lock' AND query LIKE '%svc_commit_onboarding_catalog%') AS waiting",[database])).rows[0].waiting;
+        if(!waiting) await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      expect(waiting).toBe(true);
+    } finally { await c.query('COMMIT');c.release();await rejection; }
     expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
   });
   it('retains immutable consent after business deletion clears the live invite link',async()=>{
@@ -238,9 +246,47 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     await commit(key,[{candidate_id:'service_1',image_url:null}]);
     await asRole('authenticated',owner,c=>c.query('UPDATE public.services SET deleted_at=now(),is_active=false WHERE id=$1',[snapshot.rows[0].entity_id]));
   });
+
+  it.each(['product','service'])('commits integer-valued decimal JSON for %s',async kind=>{
+    const key=randomUUID(),raw=JSON.stringify([row('decimal_1',kind)]).replace('"price":42','"price":42.0');
+    await service(c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',[invite,key,adminId,source,storageOrigin,consent,raw]));
+    await commit(key,[{candidate_id:'decimal_1',image_url:null}]);
+    expect((await pool.query('SELECT price FROM public.'+(kind==='product'?'products':'services'))).rows[0].price).toBe(42);
+  });
+  it.each(['product','service'])('never recreates confirmed %s after owner hard deletion',async kind=>{
+    const key=randomUUID(),snapshot=await prepare(key,[row('deleted_1',kind)]),table=kind==='product'?'products':'services',id=snapshot.rows[0].entity_id;
+    await commit(key,[{candidate_id:'deleted_1',image_url:null}]);
+    expect((await asRole('authenticated',stranger,c=>c.query('DELETE FROM public.'+table+' WHERE id=$1',[id]))).rowCount).toBe(0);
+    expect((await asRole('authenticated',owner,c=>c.query('DELETE FROM public.'+table+' WHERE id=$1',[id]))).rowCount).toBe(1);
+    expect((await commit(key,[{candidate_id:'deleted_1',image_url:null}]))[0].already_imported).toBe(true);
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.'+table)).rows[0].n).toBe(0);
+  });
+  it.each(['origin','prefix','suffix','query','fragment'])('rejects image URL with wrong %s',async fault=>{
+    const key=randomUUID(),snapshot=await prepare(key,[{...row(),source_image_url:'https://merchant.example/image.jpg'}]);
+    const path='/storage/v1/object/public/business-documents/'+business+'/catalog-imports/'+key+'/'+snapshot.rows[0].entity_id+'.jpg';
+    const bad:Record<string,string>={origin:'https://unapproved.example'+path,prefix:storageOrigin+'/extra'+path,
+      suffix:storageOrigin+path+'/extra',query:storageOrigin+path+'?extra=1',fragment:storageOrigin+path+'#extra'};
+    await expect(commit(key,[{candidate_id:'candidate_1',image_url:bad[fault]}])).rejects.toThrow('outside this import');
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
+  });
+  it('preserves immutable completion records through ordinary metadata updates',async()=>{
+    const key=randomUUID();await prepare(key);await commit(key);
+    const saved=(await pool.query('SELECT catalog_import_results FROM public.admin_onboarding_invites')).rows[0].catalog_import_results;
+    expect(Object.keys(saved)).toEqual([key+'/candidate_1']);
+    await service(c=>c.query("UPDATE public.admin_onboarding_invites SET metadata='{}' WHERE id=$1",[invite]));
+    expect((await pool.query('SELECT catalog_import_results FROM public.admin_onboarding_invites')).rows[0].catalog_import_results).toEqual(saved);
+    await expect(service(c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_import_results='{}' WHERE id=$1",[invite]))).rejects.toThrow('outcomes are immutable');
+  });
+  it('rollback refuses to erase durable permission or completion records',async()=>{
+    const key=randomUUID();await prepare(key);await commit(key);const c=await pool.connect();
+    try {await expect(c.query(readFileSync('docs/ops/615-onboarding-catalog-import-rollback.sql','utf8'))).rejects.toThrow('durable import records');}
+    finally {await c.query('ROLLBACK');c.release();}
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(1);
+  });
+
   it('pins invoker RPC paths and grants only service execution',async()=>{
     const result=await pool.query("SELECT proname,prosecdef,proconfig,has_function_privilege('anon',oid,'EXECUTE') AS anon,has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated,has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE proname IN('svc_prepare_onboarding_catalog','svc_commit_onboarding_catalog')");
     expect(result.rows).toHaveLength(2);
-    for(const f of result.rows){expect(f.prosecdef).toBe(false);expect(f.proconfig).toEqual(['search_path=""']);expect(f.anon).toBe(false);expect(f.authenticated).toBe(false);expect(f.service).toBe(true);}
+    for(const f of result.rows){expect(f.prosecdef).toBe(false);expect(f.proconfig).toEqual([f.proname==='svc_prepare_onboarding_catalog'?'search_path=public, extensions':'search_path=""']);expect(f.anon).toBe(false);expect(f.authenticated).toBe(false);expect(f.service).toBe(true);}
   });
 });

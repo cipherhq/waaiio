@@ -4,10 +4,13 @@
 BEGIN;
 
 ALTER TABLE public.admin_onboarding_invites
-  ADD COLUMN catalog_imports jsonb NOT NULL DEFAULT '{}'::jsonb;
+  ADD COLUMN catalog_imports jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN catalog_import_results jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.services ADD COLUMN onboarding_catalog_import_id uuid;
 COMMENT ON COLUMN public.admin_onboarding_invites.catalog_imports IS
   'Append-only request snapshots, merchant permission and server-assigned catalogue IDs; private to server-owned onboarding.';
+COMMENT ON COLUMN public.admin_onboarding_invites.catalog_import_results IS
+  'Append-only successful outcomes, independent of later merchant edits or deletion.';
 COMMENT ON COLUMN public.services.onboarding_catalog_import_id IS
   'Website-import provenance; immutable once assigned. Imported services need merchant booking configuration before activation.';
 
@@ -16,12 +19,13 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE k text;
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    IF OLD.catalog_imports <> '{}'::jsonb THEN
+    IF OLD.catalog_imports <> '{}'::jsonb OR OLD.catalog_import_results <> '{}'::jsonb THEN
       RAISE EXCEPTION 'Catalogue permission records cannot be deleted' USING ERRCODE='23514';
     END IF;
     RETURN OLD;
   END IF;
-  IF pg_catalog.jsonb_typeof(NEW.catalog_imports) IS DISTINCT FROM 'object' THEN
+  IF pg_catalog.jsonb_typeof(NEW.catalog_imports) IS DISTINCT FROM 'object'
+    OR pg_catalog.jsonb_typeof(NEW.catalog_import_results) IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'Invalid catalogue permission records' USING ERRCODE='23514';
   END IF;
   IF TG_OP = 'UPDATE' THEN
@@ -30,8 +34,13 @@ BEGIN
         RAISE EXCEPTION 'Catalogue permission records are immutable' USING ERRCODE='23514';
       END IF;
     END LOOP;
-    IF NEW.catalog_imports = OLD.catalog_imports THEN RETURN NEW; END IF;
-  ELSIF NEW.catalog_imports = '{}'::jsonb THEN RETURN NEW;
+    FOR k IN SELECT pg_catalog.jsonb_object_keys(OLD.catalog_import_results) LOOP
+      IF (NEW.catalog_import_results -> k) IS DISTINCT FROM (OLD.catalog_import_results -> k) THEN
+        RAISE EXCEPTION 'Catalogue outcomes are immutable' USING ERRCODE='23514';
+      END IF;
+    END LOOP;
+    IF NEW.catalog_imports = OLD.catalog_imports AND NEW.catalog_import_results = OLD.catalog_import_results THEN RETURN NEW; END IF;
+  ELSIF NEW.catalog_imports = '{}'::jsonb AND NEW.catalog_import_results = '{}'::jsonb THEN RETURN NEW;
   END IF;
   IF current_user NOT IN ('service_role', 'postgres', 'supabase_admin') THEN
     RAISE EXCEPTION 'Catalogue preparation is server-only' USING ERRCODE='42501';
@@ -85,9 +94,9 @@ CREATE TRIGGER z_guard_imported_service_readiness
 
 CREATE FUNCTION public.svc_prepare_onboarding_catalog(
   p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid,
-  p_source_url text, p_consent jsonb, p_rows jsonb
+  p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb
 ) RETURNS jsonb
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, extensions AS $$
 DECLARE
   invite public.admin_onboarding_invites%ROWTYPE;
   biz public.businesses%ROWTYPE;
@@ -109,6 +118,10 @@ BEGIN
   END IF;
   IF p_source_url IS NULL OR pg_catalog.length(p_source_url)>2048 OR p_source_url !~ '^https?://' THEN
     RAISE EXCEPTION 'Invalid source URL' USING ERRCODE='22023';
+  END IF;
+  IF p_storage_origin IS NULL OR pg_catalog.length(p_storage_origin)>300
+    OR p_storage_origin !~ '^https?://[a-z0-9.-]+(:[0-9]{1,5})?$' THEN
+    RAISE EXCEPTION 'Trusted storage origin is unavailable' USING ERRCODE='22023';
   END IF;
   IF pg_catalog.jsonb_typeof(p_consent) IS DISTINCT FROM 'object'
     OR COALESCE(pg_catalog.length(pg_catalog.btrim(p_consent->>'merchant_name')),0) NOT BETWEEN 1 AND 200
@@ -145,7 +158,7 @@ BEGIN
     prepared := prepared || pg_catalog.jsonb_build_array(row || pg_catalog.jsonb_build_object('entity_id',pg_catalog.gen_random_uuid()));
   END LOOP;
   canonical := pg_catalog.jsonb_build_object('actor_id',p_actor_id,'source_url',p_source_url,
-    'consent',p_consent,'rows',p_rows);
+    'storage_origin',p_storage_origin,'consent',p_consent,'rows',p_rows);
   prior := invite.catalog_imports->p_request_id::text;
   IF prior IS NOT NULL THEN
     IF prior->'input' IS DISTINCT FROM canonical THEN
@@ -163,8 +176,8 @@ BEGIN
       pg_catalog.jsonb_build_object('request_id',p_request_id,'business_id',biz.id,'row_count',pg_catalog.jsonb_array_length(prepared)));
   RETURN snapshot;
 END $$;
-REVOKE ALL ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,jsonb,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb) TO service_role;
 
 CREATE FUNCTION public.svc_commit_onboarding_catalog(
   p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_images jsonb
@@ -173,6 +186,7 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   invite public.admin_onboarding_invites%ROWTYPE; biz public.businesses%ROWTYPE;
   target uuid; snapshot jsonb; row jsonb; image jsonb; entity uuid; image_url text;
+  completion_key text; recorded jsonb; expected_image text;
   outcomes jsonb := '[]'::jsonb; seen text[] := ARRAY[]::text[]; already boolean; next_sort integer;
 BEGIN
   SELECT business_id INTO target FROM public.admin_onboarding_invites WHERE id=p_onboarding_id;
@@ -201,12 +215,20 @@ BEGIN
     END IF;
     seen := pg_catalog.array_append(seen,image->>'candidate_id');
     entity := (row->>'entity_id')::uuid;
+    completion_key := p_request_id::text || '/' || (row->>'candidate_id');
+    recorded := invite.catalog_import_results->completion_key;
+    IF recorded IS NOT NULL THEN
+      outcomes := outcomes || pg_catalog.jsonb_build_array(recorded || '{"already_imported":true}'::jsonb);
+      CONTINUE;
+    END IF;
+    expected_image := (snapshot->'input'->>'storage_origin') ||
+      '/storage/v1/object/public/business-documents/' || biz.id::text || '/catalog-imports/' ||
+      p_request_id::text || '/' || entity::text;
     image_url := NULLIF(image->>'image_url','');
     IF (NULLIF(row->>'source_image_url','') IS NOT NULL AND image_url IS NULL)
       OR (image_url IS NOT NULL AND (
         pg_catalog.length(image_url)>4096 OR image_url !~ '^https?://'
-        OR pg_catalog.strpos(image_url,'/storage/v1/object/public/business-documents/' ||
-          biz.id::text || '/catalog-imports/' || p_request_id::text || '/' || entity::text || '.')=0)) THEN
+        OR image_url NOT IN (expected_image || '.jpg', expected_image || '.png', expected_image || '.webp'))) THEN
       RAISE EXCEPTION 'Image is missing or outside this import' USING ERRCODE='22023';
     END IF;
     IF row->>'kind'='product' THEN
@@ -216,7 +238,7 @@ BEGIN
       SELECT EXISTS(SELECT 1 FROM public.products WHERE id=entity) INTO already;
       SELECT COALESCE(pg_catalog.max(sort_order),-1)+1 INTO next_sort FROM public.products WHERE business_id=biz.id;
       INSERT INTO public.products(id,business_id,name,price,description,category,image_url,is_active,sort_order)
-        VALUES(entity,biz.id,row->>'name',(row->>'price')::integer,NULLIF(row->>'description',''),
+        VALUES(entity,biz.id,row->>'name',(row->>'price')::numeric::integer,NULLIF(row->>'description',''),
           NULLIF(row->>'category',''),image_url,true,next_sort) ON CONFLICT(id) DO NOTHING;
     ELSE
       IF EXISTS(SELECT 1 FROM public.services WHERE id=entity AND business_id<>biz.id) THEN
@@ -225,13 +247,19 @@ BEGIN
       SELECT EXISTS(SELECT 1 FROM public.services WHERE id=entity) INTO already;
       SELECT COALESCE(pg_catalog.max(sort_order),-1)+1 INTO next_sort FROM public.services WHERE business_id=biz.id;
       INSERT INTO public.services(id,business_id,name,price,description,image_url,status,is_active,sort_order,onboarding_catalog_import_id,metadata)
-        VALUES(entity,biz.id,row->>'name',(row->>'price')::integer,NULLIF(row->>'description',''),
+        VALUES(entity,biz.id,row->>'name',(row->>'price')::numeric::integer,NULLIF(row->>'description',''),
           image_url,'inactive',false,next_sort,p_request_id,
           pg_catalog.jsonb_build_object('import_category',NULLIF(row->>'category',''))) ON CONFLICT(id) DO NOTHING;
     END IF;
-    outcomes := outcomes || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-      'candidate_id',row->>'candidate_id','entity_id',entity,'kind',row->>'kind','already_imported',already));
+    recorded := pg_catalog.jsonb_build_object('candidate_id',row->>'candidate_id',
+      'entity_id',entity,'kind',row->>'kind','committed_at',pg_catalog.now());
+    invite.catalog_import_results := invite.catalog_import_results ||
+      pg_catalog.jsonb_build_object(completion_key,recorded);
+    outcomes := outcomes || pg_catalog.jsonb_build_array(recorded ||
+      pg_catalog.jsonb_build_object('already_imported',already));
   END LOOP;
+  UPDATE public.admin_onboarding_invites SET catalog_import_results=invite.catalog_import_results
+    WHERE id=invite.id;
   INSERT INTO public.admin_audit_logs(actor_id,action,entity_type,entity_id,details)
     VALUES(p_actor_id,'onboarding_catalog_committed','admin_onboarding',invite.id,
       pg_catalog.jsonb_build_object('request_id',p_request_id,'business_id',biz.id,'outcomes',outcomes));
@@ -244,7 +272,7 @@ DO $$
 DECLARE f regprocedure; role_name text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-    'public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,jsonb,jsonb)'::regprocedure,
+    'public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure,
     'public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb)'::regprocedure
   ] LOOP
     IF NOT pg_catalog.has_function_privilege('service_role',f,'EXECUTE') THEN
@@ -253,7 +281,8 @@ BEGIN
     FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
       IF pg_catalog.has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'M615 unintended execute: %',f; END IF;
     END LOOP;
-    IF (SELECT prosecdef OR NOT COALESCE(proconfig @> ARRAY['search_path=""'],false) FROM pg_catalog.pg_proc WHERE oid=f) THEN
+    IF (SELECT prosecdef OR NOT COALESCE(proconfig @> ARRAY[CASE WHEN f='public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure
+      THEN 'search_path=public, extensions' ELSE 'search_path=""' END],false) FROM pg_catalog.pg_proc WHERE oid=f) THEN
       RAISE EXCEPTION 'M615 invoker/search_path verification failed: %',f;
     END IF;
   END LOOP;
