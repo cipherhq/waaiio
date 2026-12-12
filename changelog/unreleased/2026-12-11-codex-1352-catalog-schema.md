@@ -1,0 +1,5 @@
+## 2026-12-11 — Assisted onboarding catalogue schema (#1352, M615)
+
+- **What changed:** `615_onboarding_catalog_import.sql` adds append-only permission/review snapshots on existing onboarding records, service-only invoker prepare/commit RPCs with stable IDs, and an imported-only service activation/provenance guard. Retail products keep existing defaults; imported services start inactive. `assisted-catalog-1352-migration.pg.test.ts` executes actual SQL/RLS/role/replay/concurrency behavior on a disposable fixture; CI runs it on PostgreSQL 17 with exact counts and no skips. No HTTP acceptance is implied by this SQL suite.
+- **What it affects:** pending admin-assisted shops and imported service activation only. Existing merchant ownership, nonimported services, payments and activation credentials/terms are preserved. The importer app is separate and needs this migration first.
+- **Could break:** apply the separately reviewed schema before the future importer app. No hosted migration/deployment is authorized here. The reviewed rollback refuses to erase populated consent/provenance; revert the app first and retain audit data.

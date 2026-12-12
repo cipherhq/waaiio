@@ -1,0 +1,246 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+
+// Migration/SQL behavior only. This is not an HTTP route or hosted acceptance test.
+const rootUrl = process.env.TEST_DATABASE_URL;
+if (process.env.CI && !rootUrl) throw new Error('TEST_DATABASE_URL required in CI');
+const adminId = '10000000-0000-4000-8000-000000000001';
+const owner = '10000000-0000-4000-8000-000000000002';
+const stranger = '10000000-0000-4000-8000-000000000003';
+const business = '20000000-0000-4000-8000-000000000001';
+const otherBusiness = '20000000-0000-4000-8000-000000000002';
+const invite = '30000000-0000-4000-8000-000000000001';
+const source = 'https://merchant.example/menu';
+const consent = { merchant_name: 'Fixture Merchant', merchant_contact: 'fixture@example.test',
+  permission_at: '2026-01-01T00:00:00Z', evidence_reference: 'message:fixture-permission-1352', source_rights_confirmed: true };
+const row = (id = 'candidate_1', kind = 'product') => ({
+  candidate_id: id, kind, name: 'Fixture item', description: 'Reviewed', category: 'Fixture',
+  price: 42, currency: 'USD', price_confirmed: true, source_image_url: null,
+});
+let pool: pg.Pool;
+let control: pg.Client;
+const database = 'catalog_1352_' + randomUUID().replaceAll('-', '');
+async function asRole<T>(role: string, sub: string, action: (c: pg.PoolClient) => Promise<T>) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query('SET LOCAL ROLE ' + role);
+    await c.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub, role })]);
+    const result = await action(c);
+    await c.query('COMMIT');
+    return result;
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+}
+const service = <T>(action: (c: pg.PoolClient) => Promise<T>) => asRole('service_role', adminId, action);
+async function prepare(request: string, rows: unknown[] = [row()], permission: unknown = consent) {
+  return service(async c => (await c.query(
+    'SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6) AS result',
+    [invite,request,adminId,source,permission,JSON.stringify(rows)])).rows[0].result);
+}
+async function commit(request: string, images: unknown[] = [{ candidate_id: 'candidate_1', image_url: null }], actor = adminId) {
+  return service(async c => (await c.query(
+    'SELECT public.svc_commit_onboarding_catalog($1,$2,$3,$4) AS result',
+    [invite,request,actor,JSON.stringify(images)])).rows[0].result);
+}
+
+describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
+  beforeAll(async () => {
+    const url = new URL(rootUrl!);
+    if (!['127.0.0.1','localhost','::1','[::1]'].includes(url.hostname)) throw new Error('Disposable local PostgreSQL required');
+    control = new pg.Client({ connectionString: rootUrl });
+    await control.connect();
+    for (const role of ['anon','authenticated','service_role']) {
+      await control.query(`DO $$ BEGIN IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='${role}') THEN CREATE ROLE ${role} NOLOGIN ${role === 'service_role' ? 'BYPASSRLS' : ''}; END IF; END $$;`);
+    }
+    await control.query('CREATE DATABASE ' + database);
+    url.pathname = '/' + database;
+    pool = new pg.Pool({ connectionString: url.toString(), max: 8 });
+    await pool.query(`
+      CREATE SCHEMA auth; CREATE SCHEMA private;
+      GRANT USAGE ON SCHEMA public,auth,private TO anon,authenticated,service_role;
+      CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+        SELECT NULLIF(current_setting('request.jwt.claims',true),'')::jsonb->>'sub'
+      $$;
+    `.replace("SELECT NULLIF(current_setting('request.jwt.claims',true),'')::jsonb->>'sub'",
+      "SELECT (NULLIF(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid"));
+    await pool.query(`
+      CREATE TYPE public.subscription_tier AS ENUM('free','growth','business');
+      CREATE TABLE public.profiles(id uuid PRIMARY KEY);
+      CREATE TABLE auth.users(id uuid PRIMARY KEY);
+      CREATE TABLE public.countries(code text PRIMARY KEY,currency_code text NOT NULL);
+      CREATE TABLE public.businesses(id uuid PRIMARY KEY,owner_id uuid NOT NULL,country_code text,status text NOT NULL);
+      CREATE TABLE public.business_staff(id uuid PRIMARY KEY,business_id uuid,is_active boolean,is_rider boolean DEFAULT false);
+      CREATE TABLE public.admin_audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),actor_id uuid REFERENCES public.profiles(id),
+        action text,entity_type text,entity_id uuid,details jsonb);
+      CREATE FUNCTION public.update_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at=now(); RETURN NEW; END $$;
+    `);
+    const base = readFileSync('supabase/migrations/002_multi_industry.sql','utf8');
+    for (const table of ['products','services']) {
+      const ddl = base.match(new RegExp('CREATE TABLE public\\.'+table+' \\([\\s\\S]*?\\n\\);'))![0];
+      await pool.query(ddl);
+    }
+    await pool.query(readFileSync('supabase/migrations/024_service_enhancements.sql','utf8'));
+    await pool.query(`
+      ALTER TABLE public.services ADD COLUMN available_days text[] DEFAULT '{}',
+        ADD COLUMN available_from time, ADD COLUMN available_to time,
+        ADD COLUMN staff_ids uuid[] DEFAULT '{}', ADD COLUMN requires_staff boolean DEFAULT false,
+        ADD COLUMN buffer_minutes integer DEFAULT 0, ADD COLUMN deleted_at timestamptz;
+      ALTER TABLE public.products ADD COLUMN deleted_at timestamptz;
+    `);
+    await pool.query(readFileSync('supabase/migrations/429_admin_assisted_onboarding.sql','utf8'));
+    await pool.query(`
+      GRANT SELECT ON public.businesses,public.countries,public.business_staff TO authenticated,service_role;
+      -- Existing staging service_role UPDATE privilege is required by FOR UPDATE.
+      GRANT UPDATE ON public.businesses TO service_role;
+      GRANT SELECT,INSERT,UPDATE,DELETE ON public.products,public.services TO authenticated,service_role;
+      GRANT SELECT,INSERT,UPDATE,DELETE ON public.admin_audit_logs TO service_role;
+      ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY owner_products ON public.products FOR ALL TO authenticated
+        USING(business_id IN(SELECT id FROM public.businesses WHERE owner_id=auth.uid()))
+        WITH CHECK(business_id IN(SELECT id FROM public.businesses WHERE owner_id=auth.uid()));
+      CREATE POLICY owner_services ON public.services FOR ALL TO authenticated
+        USING(business_id IN(SELECT id FROM public.businesses WHERE owner_id=auth.uid()))
+        WITH CHECK(business_id IN(SELECT id FROM public.businesses WHERE owner_id=auth.uid()));
+    `);
+    await pool.query(readFileSync('supabase/migrations/615_onboarding_catalog_import.sql','utf8'));
+  }, 30_000);
+  beforeEach(async () => {
+    await pool.query('TRUNCATE public.admin_onboarding_invites,public.products,public.services,public.admin_audit_logs,public.business_staff,public.businesses,public.profiles,auth.users,public.countries CASCADE');
+    await pool.query("INSERT INTO public.countries VALUES('US','USD')");
+    for (const id of [adminId,owner,stranger]) { await pool.query('INSERT INTO public.profiles VALUES($1)',[id]); await pool.query('INSERT INTO auth.users VALUES($1)',[id]); }
+    await pool.query("INSERT INTO public.businesses VALUES($1,$2,'US','pending'),($3,$4,'US','active')",[business,owner,otherBusiness,stranger]);
+    await pool.query(`INSERT INTO public.admin_onboarding_invites(id,created_by_admin_id,target_email,target_user_id,business_id,status,request_key)
+      VALUES($1,$2,'fixture@example.test',$3,$4,'customer_action_required',$5)`,[invite,adminId,owner,business,randomUUID()]);
+  });
+  afterAll(async () => { if(pool) await pool.end(); if(control) { await control.query('DROP DATABASE IF EXISTS '+database); await control.end(); } });
+
+  it('prepares immutable consent before any catalogue rows exist',async()=>{
+    const snapshot=await prepare(randomUUID());
+    expect(snapshot.business_id).toBe(business); expect(snapshot.input.consent).toEqual(consent);
+    expect(snapshot.input.actor_id).toBe(adminId); expect(snapshot.recorded_at).toBeTruthy();
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
+    expect(snapshot.rows[0].entity_id).toMatch(/^[a-f0-9-]{36}$/);
+  });
+  it('identical prepare retries return original evidence, timestamps and entity IDs',async()=>{
+    const key=randomUUID(); expect(await prepare(key)).toEqual(await prepare(key));
+  });
+  it('rejects changed content under a prepared request key',async()=>{
+    const key=randomUUID(); await prepare(key); await expect(prepare(key,[{...row(),price:43}])).rejects.toThrow('different reviewed content');
+  });
+  it('rejects editing or deleting permission records, but preserves ordinary plan metadata writes',async()=>{
+    const key=randomUUID(); const snapshot=await prepare(key);
+    await expect(service(c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_imports='{}' WHERE id=$1",[invite]))).rejects.toThrow('immutable');
+    await expect(service(c=>c.query('DELETE FROM public.admin_onboarding_invites WHERE id=$1',[invite]))).rejects.toThrow('cannot be deleted');
+    await service(c=>c.query("UPDATE public.admin_onboarding_invites SET metadata='{\"input\":{\"intended_plan\":\"growth\"}}' WHERE id=$1",[invite]));
+    expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports[key]).toEqual(snapshot);
+  });
+  it.each(['anon','authenticated'])('denies %s both RPCs and direct consent writes',async role=>{
+    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6)',[invite,randomUUID(),adminId,source,consent,JSON.stringify([row()])]))).rejects.toThrow('permission denied');
+    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_commit_onboarding_catalog($1,$2,$3,$4)',[invite,randomUUID(),adminId,'[]']))).rejects.toThrow('permission denied');
+    await expect(asRole(role,owner,c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_imports='{}'"))).rejects.toThrow('permission denied');
+  });
+  it.each([
+    ['missing name',{name:''}],['negative price',{price:-1}],['fractional price',{price:1.25}],
+    ['missing price',{price:null}],['overflow',{price:2147483648}],['wrong currency',{currency:'NGN'}],
+    ['unconfirmed price',{price_confirmed:false}],['unknown destination',{kind:'appointments'}],
+  ])('rejects %s before recording/importing',async(_label,patch)=>{
+    await expect(prepare(randomUUID(),[{...row(),...patch}])).rejects.toThrow('Invalid reviewed catalogue row');
+    expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports).toEqual({});
+  });
+  it('rejects a bare yes as permission evidence and future permission',async()=>{
+    await expect(prepare(randomUUID(),[row()],{...consent,evidence_reference:'yes'})).rejects.toThrow('Record the merchant permission');
+    await expect(prepare(randomUUID(),[row()],{...consent,permission_at:'2999-01-01T00:00:00Z'})).rejects.toThrow('Record the merchant permission');
+  });
+  it('rejects cross-owner invite linkage',async()=>{
+    await pool.query('UPDATE public.admin_onboarding_invites SET target_user_id=$1',[stranger]);
+    await expect(prepare(randomUUID())).rejects.toThrow('target is unavailable');
+  });
+  it('requires preparation and matching verified recording admin for commit',async()=>{
+    await expect(commit(randomUUID())).rejects.toThrow('target is unavailable');
+    const key=randomUUID();await prepare(key);await expect(commit(key,undefined,stranger)).rejects.toThrow('target is unavailable');
+  });
+  it('imports retail products and inactive service listings using prepared IDs',async()=>{
+    const key=randomUUID();const snapshot=await prepare(key,[row(),row('service_1','service')]);
+    const outcomes=await commit(key,[{candidate_id:'candidate_1',image_url:null},{candidate_id:'service_1',image_url:null}]);
+    expect(outcomes.map((x:{entity_id:string})=>x.entity_id)).toEqual(snapshot.rows.map((x:{entity_id:string})=>x.entity_id));
+    expect((await pool.query('SELECT business_id,is_active FROM public.products')).rows).toEqual([{business_id:business,is_active:true}]);
+    expect((await pool.query('SELECT business_id,is_active,status,duration_minutes,onboarding_catalog_import_id FROM public.services')).rows).toEqual([{
+      business_id:business,is_active:false,status:'inactive',duration_minutes:null,onboarding_catalog_import_id:key,
+    }]);
+  });
+  it('concurrent commit retries never duplicate confirmed rows',async()=>{
+    const key=randomUUID();await prepare(key);const results=await Promise.all([commit(key),commit(key)]);
+    expect(results.flat().filter(x=>!x.already_imported)).toHaveLength(1);
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(1);
+  });
+  it('concurrent preparations preserve all snapshots, same-key preparation shares IDs',async()=>{
+    const a=randomUUID(),b=randomUUID(); const [s1,s2]=await Promise.all([prepare(a),prepare(a),prepare(b)]);
+    expect(s1).toEqual(s2);
+    expect(Object.keys((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports)).toHaveLength(2);
+  });
+  it('requires the prepared source image to be rehosted under its business/request/entity path',async()=>{
+    const key=randomUUID();const snapshot=await prepare(key,[{...row(),source_image_url:'https://merchant.example/photo.jpg'}]);
+    await expect(commit(key)).rejects.toThrow('Image is missing');
+    await expect(commit(key,[{candidate_id:'candidate_1',image_url:'https://merchant.example/photo.jpg'}])).rejects.toThrow('outside this import');
+    const url='https://fixture.supabase.co/storage/v1/object/public/business-documents/'+business+'/catalog-imports/'+key+'/'+snapshot.rows[0].entity_id+'.jpg';
+    await commit(key,[{candidate_id:'candidate_1',image_url:url}]);
+    expect((await pool.query('SELECT image_url FROM public.products')).rows[0].image_url).toBe(url);
+  });
+  it.each(['active','cancelled'])('refuses catalogue writes after %s while retaining permission',async state=>{
+    const key=randomUUID();await prepare(key);
+    if(state==='active')await pool.query("UPDATE public.businesses SET status='active' WHERE id=$1",[business]);
+    else await pool.query("UPDATE public.admin_onboarding_invites SET status='cancelled' WHERE id=$1",[invite]);
+    await expect(commit(key)).rejects.toThrow('onboarding changed');
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
+    expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports[key]).toBeTruthy();
+  });
+  it('serializes commit with activation at the business lock and rejects after activation wins',async()=>{
+    const key=randomUUID();await prepare(key);
+    const c=await pool.connect();await c.query('BEGIN');
+    await c.query("UPDATE public.businesses SET status='active' WHERE id=$1",[business]);
+    const blocked=commit(key);const rejection=expect(blocked).rejects.toThrow('onboarding changed');
+    await c.query('COMMIT');c.release();await rejection;
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
+  });
+  it('retains immutable consent after business deletion clears the live invite link',async()=>{
+    const key=randomUUID();const snapshot=await prepare(key);
+    await pool.query('DELETE FROM public.businesses WHERE id=$1',[business]);
+    const saved=(await pool.query('SELECT business_id,catalog_imports FROM public.admin_onboarding_invites')).rows[0];
+    expect(saved.business_id).toBeNull();expect(saved.catalog_imports[key]).toEqual(snapshot);
+    await expect(commit(key)).rejects.toThrow('target is unavailable');
+  });
+  it('allows draft edits but rejects direct activation or erased provenance until ready',async()=>{
+    const key=randomUUID();const snapshot=await prepare(key,[row('service_1','service')]);
+    await commit(key,[{candidate_id:'service_1',image_url:null}]);const id=snapshot.rows[0].entity_id;
+    await asRole('authenticated',owner,c=>c.query("UPDATE public.services SET name='Owner edit' WHERE id=$1",[id]));
+    await expect(asRole('authenticated',owner,c=>c.query("UPDATE public.services SET status='active' WHERE id=$1",[id]))).rejects.toThrow('Set duration and availability');
+    await expect(asRole('authenticated',owner,c=>c.query("UPDATE public.services SET onboarding_catalog_import_id=NULL WHERE id=$1",[id]))).rejects.toThrow('provenance is immutable');
+    await asRole('authenticated',owner,c=>c.query("UPDATE public.services SET duration_minutes=30,available_days=ARRAY['monday'],available_from='09:00',available_to='17:00',status='active' WHERE id=$1",[id]));
+    expect((await pool.query('SELECT is_active FROM public.services WHERE id=$1',[id])).rows[0].is_active).toBe(true);
+    const foreign=await asRole('authenticated',stranger,c=>c.query("UPDATE public.services SET name='Foreign edit' WHERE id=$1 RETURNING id",[id]));
+    expect(foreign.rowCount).toBe(0);
+    await asRole('authenticated',owner,c=>c.query('UPDATE public.services SET deleted_at=now(),is_active=false WHERE id=$1',[id]));
+  });
+  it('requires active same-business staff when the imported service requires staff',async()=>{
+    const key=randomUUID();const snapshot=await prepare(key,[row('service_1','service')]);
+    await commit(key,[{candidate_id:'service_1',image_url:null}]);const id=snapshot.rows[0].entity_id, staff=randomUUID();
+    await pool.query('INSERT INTO public.business_staff VALUES($1,$2,true,false)',[staff,otherBusiness]);
+    const activate=()=>asRole('authenticated',owner,c=>c.query("UPDATE public.services SET duration_minutes=30,available_days=ARRAY['monday'],available_from='09:00',available_to='17:00',requires_staff=true,staff_ids=ARRAY[$1]::uuid[],is_active=true WHERE id=$2",[staff,id]));
+    await expect(activate()).rejects.toThrow('Configure staff');
+    await pool.query('UPDATE public.business_staff SET business_id=$1 WHERE id=$2',[business,staff]);await activate();
+  });
+  it('preserves nonimported services and allows merchant soft deletion of an incomplete draft',async()=>{
+    await asRole('authenticated',owner,c=>c.query("INSERT INTO public.services(business_id,name,is_active) VALUES($1,'Existing behavior',true)",[business]));
+    const key=randomUUID();const snapshot=await prepare(key,[row('service_1','service')]);
+    await commit(key,[{candidate_id:'service_1',image_url:null}]);
+    await asRole('authenticated',owner,c=>c.query('UPDATE public.services SET deleted_at=now(),is_active=false WHERE id=$1',[snapshot.rows[0].entity_id]));
+  });
+  it('pins invoker RPC paths and grants only service execution',async()=>{
+    const result=await pool.query("SELECT proname,prosecdef,proconfig,has_function_privilege('anon',oid,'EXECUTE') AS anon,has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated,has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE proname IN('svc_prepare_onboarding_catalog','svc_commit_onboarding_catalog')");
+    expect(result.rows).toHaveLength(2);
+    for(const f of result.rows){expect(f.prosecdef).toBe(false);expect(f.proconfig).toEqual(['search_path=""']);expect(f.anon).toBe(false);expect(f.authenticated).toBe(false);expect(f.service).toBe(true);}
+  });
+});
