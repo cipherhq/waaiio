@@ -35,10 +35,10 @@ async function asRole<T>(role: string, sub: string, action: (c: pg.PoolClient) =
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 }
 const service = <T>(action: (c: pg.PoolClient) => Promise<T>) => asRole('service_role', adminId, action);
-async function prepare(request: string, rows: unknown[] = [row()], permission: unknown = consent) {
+async function prepare(request: string, rows: unknown[] = [row()], permission: unknown = consent, review:unknown={rows,errors:[]}) {
   return service(async c => (await c.query(
-    'SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7) AS result',
-    [invite,request,adminId,source,storageOrigin,permission,JSON.stringify(rows)])).rows[0].result);
+    'SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7,$8) AS result',
+    [invite,request,adminId,source,storageOrigin,permission,JSON.stringify(rows),JSON.stringify(review)])).rows[0].result);
 }
 async function commit(request: string, images: unknown[] = [{ candidate_id: 'candidate_1', image_url: null }], actor = adminId) {
   return service(async c => (await c.query(
@@ -142,7 +142,7 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports[key]).toEqual(snapshot);
   });
   it.each(['anon','authenticated'])('denies %s all RPCs and direct consent writes',async role=>{
-    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',[invite,randomUUID(),adminId,source,storageOrigin,consent,JSON.stringify([row()])]))).rejects.toThrow('permission denied');
+    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7,$8)',[invite,randomUUID(),adminId,source,storageOrigin,consent,JSON.stringify([row()]),JSON.stringify({rows:[row()],errors:[]})]))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query('SELECT public.svc_commit_onboarding_catalog($1,$2,$3,$4)',[invite,randomUUID(),adminId,'[]']))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query('SELECT public.svc_abandon_onboarding_catalog($1,$2,$3)',[invite,randomUUID(),adminId]))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_imports='{}'"))).rejects.toThrow('permission denied');
@@ -253,7 +253,7 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
 
   it.each(['product','service'])('commits integer-valued decimal JSON for %s',async kind=>{
     const key=randomUUID(),raw=JSON.stringify([row('decimal_1',kind)]).replace('"price":42','"price":42.0');
-    await service(c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',[invite,key,adminId,source,storageOrigin,consent,raw]));
+    await service(c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7,$8)',[invite,key,adminId,source,storageOrigin,consent,raw,JSON.stringify({rows:[row('decimal_1',kind)],errors:[]})]));
     await commit(key,[{candidate_id:'decimal_1',image_url:null}]);
     expect((await pool.query('SELECT price FROM public.'+(kind==='product'?'products':'services'))).rows[0].price).toBe(42);
   });
@@ -352,8 +352,8 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
       const writerPid=(await writer.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
       const ddlPid=(await ddl.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
       await writer.query('BEGIN');await writer.query('SET LOCAL ROLE service_role');
-      if(action==='prepare')await writer.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',
-        [invite,key,adminId,source,storageOrigin,consent,JSON.stringify([row()])]);
+      if(action==='prepare')await writer.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7,$8)',
+        [invite,key,adminId,source,storageOrigin,consent,JSON.stringify([row()]),JSON.stringify({rows:[row()],errors:[]})]);
       else await writer.query('SELECT public.svc_abandon_onboarding_catalog($1,$2,$3)',[invite,key,adminId]);
       rollback=ddl.query(readFileSync('docs/ops/615-onboarding-catalog-import-rollback.sql','utf8'));
       const refusal=expect(rollback).rejects.toThrow('durable import records');
@@ -382,6 +382,33 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
       await pool.query(readFileSync('docs/ops/615-onboarding-catalog-import-rollback.sql','utf8'));
       expect((await pool.query("SELECT to_regprocedure('public.svc_abandon_onboarding_catalog(uuid,uuid,uuid)') AS f")).rows[0].f).toBeNull();
     }finally{await pool.query(readFileSync('supabase/migrations/615_onboarding_catalog_import.sql','utf8'));}
+  });
+
+
+  it('persists rejected review rows separately from valid write identities',async()=>{
+    const key=randomUUID(),invalid={...row('rejected'),price:-1};
+    const review={rows:[row(),invalid],errors:[{candidate_id:'rejected',row:2,reason:'Correct price'}]};
+    const snapshot=await prepare(key,[row()],consent,review);
+    expect(snapshot.input.review).toEqual(review);expect(snapshot.rows).toHaveLength(1);
+    await commit(key);
+    await expect(commit(key,[{candidate_id:'rejected',image_url:null}])).rejects.toThrow('Unknown or repeated');
+    await expect(prepare(key,[row()],consent,{...review,errors:[]})).rejects.toThrow('different reviewed content');
+  });
+  it('records an entirely rejected full review without any write identity or catalogue row',async()=>{
+    const key=randomUUID(),review={rows:[{...row(),price:-1}],errors:[{candidate_id:'candidate_1',row:1,reason:'Correct price'}]};
+    const snapshot=await prepare(key,[],consent,review);
+    expect(snapshot.input.review).toEqual(review);expect(snapshot.rows).toEqual([]);
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
+    expect((await abandon(key)).outcomes).toEqual([]);
+  });
+  it.each(['duplicate','missing'])('rejects %s full-review identities without partial evidence writes',async fault=>{
+    const rows=fault==='duplicate'?[row(),row()]:[{...row(),candidate_id:''}];
+    await expect(prepare(randomUUID(),[],consent,{rows,errors:[]})).rejects.toThrow('Invalid full review identities');
+    expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports).toEqual({});
+  });
+  it('rejects a validated row absent from the full review and an empty review envelope',async()=>{
+    await expect(prepare(randomUUID(),[row()],consent,{rows:[row('other')],errors:[]})).rejects.toThrow('Invalid reviewed catalogue row');
+    await expect(prepare(randomUUID(),[],consent,{rows:[],errors:[]})).rejects.toThrow('Invalid full catalogue review');
   });
 
   it('pins invoker RPC paths and grants only service execution',async()=>{

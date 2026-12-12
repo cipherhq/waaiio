@@ -94,14 +94,14 @@ CREATE TRIGGER z_guard_imported_service_readiness
 
 CREATE FUNCTION public.svc_prepare_onboarding_catalog(
   p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid,
-  p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb
+  p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb, p_review jsonb
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, extensions AS $$
 DECLARE
   invite public.admin_onboarding_invites%ROWTYPE;
   biz public.businesses%ROWTYPE;
   target uuid; prior jsonb; canonical jsonb; snapshot jsonb; row jsonb;
-  prepared jsonb := '[]'::jsonb; seen text[] := ARRAY[]::text[]; currency text;
+  prepared jsonb := '[]'::jsonb; seen text[] := ARRAY[]::text[]; review_ids text[] := ARRAY[]::text[]; currency text;
 BEGIN
   IF p_request_id IS NULL OR p_actor_id IS NULL OR p_onboarding_id IS NULL THEN
     RAISE EXCEPTION 'Missing import identity' USING ERRCODE='22023';
@@ -137,15 +137,34 @@ BEGIN
     RAISE EXCEPTION 'Record the merchant permission and evidence reference' USING ERRCODE='22023';
   END IF;
   IF pg_catalog.jsonb_typeof(p_rows) IS DISTINCT FROM 'array'
-    OR pg_catalog.jsonb_array_length(p_rows) NOT BETWEEN 1 AND 50 THEN
-    RAISE EXCEPTION 'Import between 1 and 50 reviewed rows' USING ERRCODE='22023';
+    OR pg_catalog.jsonb_array_length(p_rows) NOT BETWEEN 0 AND 50 THEN
+    RAISE EXCEPTION 'Import at most 50 validated rows' USING ERRCODE='22023';
   END IF;
+  IF pg_catalog.jsonb_typeof(p_review) IS DISTINCT FROM 'object'
+    OR pg_catalog.jsonb_typeof(p_review->'rows') IS DISTINCT FROM 'array'
+    OR pg_catalog.jsonb_array_length(p_review->'rows') NOT BETWEEN 1 AND 50
+    OR pg_catalog.jsonb_typeof(p_review->'errors') IS DISTINCT FROM 'array'
+    OR pg_catalog.jsonb_array_length(p_review->'errors')>50
+    OR pg_catalog.octet_length(p_review::text)>300000 THEN
+    RAISE EXCEPTION 'Invalid full catalogue review' USING ERRCODE='22023';
+  END IF;
+  FOR row IN SELECT value FROM pg_catalog.jsonb_array_elements(p_review->'rows') LOOP
+    IF pg_catalog.jsonb_typeof(row) IS DISTINCT FROM 'object'
+      OR pg_catalog.jsonb_typeof(row->'candidate_id') IS DISTINCT FROM 'string'
+      OR COALESCE(row->>'candidate_id','') !~ '^[A-Za-z0-9_-]{1,100}$'
+      OR row->>'candidate_id'=ANY(review_ids) THEN
+      RAISE EXCEPTION 'Invalid full review identities' USING ERRCODE='22023';
+    END IF;
+    review_ids := pg_catalog.array_append(review_ids,row->>'candidate_id');
+  END LOOP;
   SELECT currency_code INTO currency FROM public.countries WHERE code=biz.country_code;
   IF currency IS NULL THEN RAISE EXCEPTION 'Business currency is unavailable' USING ERRCODE='22023'; END IF;
   FOR row IN SELECT value FROM pg_catalog.jsonb_array_elements(p_rows) LOOP
-    IF COALESCE(row->>'kind','') NOT IN ('product','service')
+    IF pg_catalog.jsonb_typeof(row->'candidate_id') IS DISTINCT FROM 'string'
+      OR COALESCE(row->>'kind','') NOT IN ('product','service')
       OR COALESCE(row->>'candidate_id','') !~ '^[A-Za-z0-9_-]{1,100}$'
       OR row->>'candidate_id'=ANY(seen)
+      OR NOT (row->>'candidate_id'=ANY(review_ids))
       OR COALESCE(pg_catalog.length(pg_catalog.btrim(row->>'name')),0) NOT BETWEEN 1 AND 200
       OR COALESCE(pg_catalog.length(row->>'description'),0)>4000
       OR COALESCE(pg_catalog.length(row->>'category'),0)>100
@@ -161,7 +180,7 @@ BEGIN
     prepared := prepared || pg_catalog.jsonb_build_array(row || pg_catalog.jsonb_build_object('entity_id',pg_catalog.gen_random_uuid()));
   END LOOP;
   canonical := pg_catalog.jsonb_build_object('actor_id',p_actor_id,'source_url',p_source_url,
-    'storage_origin',p_storage_origin,'consent',p_consent,'rows',p_rows);
+    'storage_origin',p_storage_origin,'consent',p_consent,'rows',p_rows,'review',p_review);
   prior := invite.catalog_imports->p_request_id::text;
   IF prior IS NOT NULL THEN
     IF prior->'input' IS DISTINCT FROM canonical THEN
@@ -179,8 +198,8 @@ BEGIN
       pg_catalog.jsonb_build_object('request_id',p_request_id,'business_id',biz.id,'row_count',pg_catalog.jsonb_array_length(prepared)));
   RETURN snapshot;
 END $$;
-REVOKE ALL ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb) TO service_role;
 
 CREATE FUNCTION public.svc_commit_onboarding_catalog(
   p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_images jsonb
@@ -325,7 +344,7 @@ DO $$
 DECLARE f regprocedure; role_name text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-    'public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure,
+    'public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb)'::regprocedure,
     'public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb)'::regprocedure,
     'public.svc_abandon_onboarding_catalog(uuid,uuid,uuid)'::regprocedure
   ] LOOP
@@ -335,7 +354,7 @@ BEGIN
     FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
       IF pg_catalog.has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'M615 unintended execute: %',f; END IF;
     END LOOP;
-    IF (SELECT prosecdef OR NOT COALESCE(proconfig @> ARRAY[CASE WHEN f='public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure
+    IF (SELECT prosecdef OR NOT COALESCE(proconfig @> ARRAY[CASE WHEN f='public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb)'::regprocedure
       THEN 'search_path=public, extensions' ELSE 'search_path=""' END],false) FROM pg_catalog.pg_proc WHERE oid=f) THEN
       RAISE EXCEPTION 'M615 invoker/search_path verification failed: %',f;
     END IF;
