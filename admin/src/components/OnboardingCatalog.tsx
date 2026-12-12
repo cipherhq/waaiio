@@ -6,7 +6,11 @@ type Outcome={candidate_id:string;entity_id:string;kind:string};
 type Consent={merchant_name:string;merchant_contact:string;permission_at:string;evidence_reference:string;source_rights_confirmed:boolean};
 type Payload={source_url:string;rows:Row[];consent:Consent};
 type Snapshot={request_id:string;input:Payload&{review?:{rows:Row[];errors:Array<{candidate_id:string;reason:string}>}};rows:Row[]};
-type ImportState={snapshot:Snapshot|null;outcomes:Outcome[];abandoned?:boolean};
+type ImportState={snapshot:Snapshot|null;outcomes:Outcome[];errors?:Array<{candidate_id:string;reason:string}>;abandoned?:boolean};
+function unfinished(states:ImportState[],exclude?:string) {
+ return states.find(state=>state.snapshot&&state.snapshot.request_id!==exclude&&!state.abandoned&&
+  (state.snapshot.input.review?.rows||state.snapshot.rows).some(row=>!state.outcomes.some(done=>done.candidate_id===row.candidate_id)));
+}
 const inputClass='mt-1 w-full rounded-lg border border-gray-300 px-3 py-2';
 export default function OnboardingCatalog({onboardingId,customer,onClose}:{onboardingId:string;customer:string;onClose:()=>void}) {
  const [reviewSource,setReviewSource]=useState(''),[readOnly,setReadOnly]=useState(false);
@@ -28,9 +32,13 @@ export default function OnboardingCatalog({onboardingId,customer,onClose}:{onboa
   const saved=sessionStorage.getItem(storageKey);if(saved)setPending({id:saved});
   void call({action:'status'}).then(result=>{
    if(!current)return;setCurrency(result.currency);setCapabilities(result.capabilities||[]);
-   setHistory((result.imports||[]).filter((item:ImportState)=>item.snapshot));setReadOnly(!!result.read_only);setReady(!result.read_only);
-   if(result.read_only)setMessage('Catalogue history is read-only. Further imports are unavailable for this onboarding.');
-   if(saved){setPending({id:saved});setMessage('Check the previous import status before continuing.');}
+   const states:ImportState[]=(result.imports||[]).filter((item:ImportState)=>item.snapshot);
+   setHistory(states);setReadOnly(!!result.read_only);setReady(!result.read_only);
+   if(result.read_only){setPending(null);sessionStorage.removeItem(storageKey);setMessage('Catalogue history is read-only. Further imports are unavailable for this onboarding.');}
+   else{
+    const id=saved||unfinished(states)?.snapshot?.request_id;
+    if(id){sessionStorage.setItem(storageKey,id);setPending({id});setMessage('Check the previous import status before continuing.');}
+   }
   }).catch(error=>{if(current)setMessage(error.message);});
   return()=>{current=false;};
  // The keyed parent remounts this component when the selected invitation changes.
@@ -48,12 +56,20 @@ export default function OnboardingCatalog({onboardingId,customer,onClose}:{onboa
   setRows(current=>current.filter(row=>!completed.has(row.candidate_id)));
   setErrors(Object.fromEntries((result.errors||[]).map(error=>[error.candidate_id,error.reason])));
   if(result.uncertain)setMessage('We could not confirm the result. Check this import’s status before retrying.');
-  else{sessionStorage.removeItem(storageKey);setPending(null);
+  else{
+   const next=unfinished(history,pending?.id);
+   if(next?.snapshot){sessionStorage.setItem(storageKey,next.snapshot.request_id);setPending({id:next.snapshot.request_id});setMessage('Check the previous import status before continuing.');return;}
+   sessionStorage.removeItem(storageKey);setPending(null);
    setMessage(result.abandoned&&!result.errors?.length?'This import was stopped. Confirmed items were preserved. Review only the remaining items.':result.errors?.length?'Some items could not be imported. Review the errors before retrying.':result.outcomes.length+' items imported. The owner reviews, edits or deletes them at activation.');}
  }
  async function submit(){
   if(!rows.length||readOnly||source!==reviewSource)return;setBusy(true);setMessage('');
   try{
+   const current=await call({action:'status'});const states:ImportState[]=current.imports||[];
+   const previous=unfinished(states);
+   if(previous?.snapshot){setHistory(states);sessionStorage.setItem(storageKey,previous.snapshot.request_id);setPending({id:previous.snapshot.request_id});
+    setMessage('Check the previous import status before continuing.');return;}
+   if(current.read_only){setReadOnly(true);setReady(false);throw new Error('Further imports are unavailable for this onboarding.');}
    const payload:Payload={source_url:source,rows,consent:{merchant_name:merchant,merchant_contact:contact,
     permission_at:new Date(permissionAt).toISOString(),evidence_reference:evidence,source_rights_confirmed:rights}};
    const id=crypto.randomUUID();sessionStorage.setItem(storageKey,id);setPending({id,payload});
@@ -99,7 +115,7 @@ export default function OnboardingCatalog({onboardingId,customer,onClose}:{onboa
  }
  function restoreErrors(state:ImportState) {
   const done=new Set(state.outcomes.map(row=>row.candidate_id));
-  setErrors(Object.fromEntries((state.snapshot?.input.review?.errors||[]).filter(error=>!done.has(error.candidate_id)).map(error=>[error.candidate_id,error.reason])));
+  setErrors(Object.fromEntries((state.errors||state.snapshot?.input.review?.errors||[]).filter(error=>!done.has(error.candidate_id)).map(error=>[error.candidate_id,error.reason])));
  }
  function applyAbandoned(state:ImportState) {
   restoreErrors(state);
@@ -112,8 +128,11 @@ export default function OnboardingCatalog({onboardingId,customer,onClose}:{onboa
    setPermissionAt(new Date(when.getTime()-when.getTimezoneOffset()*60_000).toISOString().slice(0,16));
    setEvidence(original.consent.evidence_reference);setRights(original.consent.source_rights_confirmed);
   }
-  sessionStorage.removeItem(storageKey);setPending(null);
-  setMessage('This import was stopped. Confirmed items were preserved. Review only the remaining items.');
+  const next=unfinished(history,state.snapshot?.request_id||pending?.id);
+  setHistory(current=>current.map(item=>item.snapshot?.request_id===(state.snapshot?.request_id||pending?.id)?{...item,...state}:item));
+  if(next?.snapshot){sessionStorage.setItem(storageKey,next.snapshot.request_id);setPending({id:next.snapshot.request_id});}
+  else{sessionStorage.removeItem(storageKey);setPending(null);}
+  setMessage(next?'Check the previous import status before continuing.':'This import was stopped. Confirmed items were preserved. Review only the remaining items.');
  }
  async function stop(){
   if(!pending)return;setBusy(true);

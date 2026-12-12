@@ -23,6 +23,10 @@ describe('catalogue structured extraction and reviewed inputs',()=>{
     expect(page.candidates).toHaveLength(50);expect(page.truncated).toBe(true);
   });
 
+  it('reports visible-text truncation independently of structured candidate limits',()=>{
+    const page=readCatalogPage('<p>'+'x'.repeat(50_001)+'</p>',source,'text/html');
+    expect(page.text).toHaveLength(50_000);expect(page.text_truncated).toBe(true);
+  });
   it('uses Product structured fields without price-unit conversion or hotlink rendering',()=>{
     const html='<script type="application/ld+json">'+JSON.stringify(product)+'</script><a href="/menu/tomorrow">More</a>';
     const result=readCatalogPage(html,source,'text/html');

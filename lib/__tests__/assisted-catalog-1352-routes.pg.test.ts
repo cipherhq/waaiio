@@ -138,6 +138,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('assisted catalogue HTTP handler
   expect(result.status).toBe(200);expect(result.body.outcomes.map((r:{candidate_id:string})=>r.candidate_id)).toEqual(['valid']);
   expect(result.body.errors.map((r:{candidate_id:string})=>r.candidate_id).sort()).toEqual(['fraction','image']);
   expect(result.body.abandoned).toBe(true);
+  // Discard the invocation response: a new status request must recover both kinds of failed row.
+  const original=(await getPool().query('SELECT catalog_imports FROM public.admin_onboarding_invites WHERE id=$1',[invite])).rows[0].catalog_imports;
+  const recovered=await request({action:'status',request_id:key});
+  expect(recovered.body.errors.map((error:{candidate_id:string})=>error.candidate_id).sort()).toEqual(['fraction','image']);
+  expect(recovered.body.errors.find((error:{candidate_id:string})=>error.candidate_id==='image')).toMatchObject({row:3,reason:expect.stringContaining('This image was not imported.')});
+  expect(recovered.body.snapshot.input.review.errors.map((error:{candidate_id:string})=>error.candidate_id)).toEqual(['fraction']);
+  expect((await getPool().query('SELECT catalog_imports FROM public.admin_onboarding_invites WHERE id=$1',[invite])).rows[0].catalog_imports).toEqual(original);
   await expect(serviceQuery('SELECT public.svc_commit_onboarding_catalog($1,$2,$3,$4)',[invite,key,adminId,'[]'])).rejects.toThrow('abandoned');
  });
  it.each(['prepare','commit'])('reconciles a lost %s response without duplicate catalogue rows',async stage=>{

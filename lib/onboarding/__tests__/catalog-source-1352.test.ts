@@ -21,6 +21,15 @@ beforeAll(async()=>{
   if(req.url==='/image-large'){res.writeHead(200,{'content-type':'image/png'});res.end(Buffer.alloc(CATALOG_LIMITS.imageBytes+1));return;}
   if(req.url==='/image'){res.writeHead(200,{'content-type':'image/png'});res.end(Buffer.from([137,80,78,71]));return;}
   res.writeHead(200,{'content-type':'text/html'});
+  if(req.url==='/menu-overflow'||req.url==='/product-overflow'){
+   const count=req.url==='/menu-overflow'?40:20,start=req.url==='/menu-overflow'?0:40;
+   res.end('<script type="application/ld+json">'+JSON.stringify({'@graph':Array.from({length:count},(_,i)=>({...product,name:'Distinct '+(start+i)}))})+'</script>'+
+    (start===0?'<a href="/product-overflow">Menu</a>':''));return;
+  }
+  if(req.url==='/text-long'){res.end('<p>'+'x'.repeat(10_001)+'</p>');return;}
+  if(req.url?.includes('ai-budget')){
+   res.end('<p>'+'\\'.repeat(10_000)+'</p>'+Array.from({length:4},(_,i)=>'<a href="/product-ai-budget-'+i+'">Menu</a>').join(''));return;
+  }
   if(req.url==='/text')res.end('<p>Merchant meal costs USD 42</p>');
   else res.end('<script type="application/ld+json">'+JSON.stringify(product)+'</script>'+
    Array.from({length:8},(_,i)=>'<a href="/product/'+i+'">Menu</a>').join(''));
@@ -119,4 +128,21 @@ describe('bounded catalogue GET transport against an owned loopback fixture',()=
   await expect(extractCatalog(base+'/text')).rejects.toThrow('verified');
   vi.unstubAllEnvs();
  });
+ it('discloses global candidate overflow across individually complete pages with an empty final queue',async()=>{
+  const result=await extractCatalog(base+'/menu-overflow');
+  expect(result.pages_read).toBe(2);expect(result.candidates).toHaveLength(50);
+  expect(result.warnings.join(' ')).toContain('partial catalogue');expect(createMessage).not.toHaveBeenCalled();
+ });
+ it.each(['/text-long','/menu-ai-budget'])('discloses clipped AI source text and preserves valid bounded JSON for %s',async path=>{
+  vi.stubEnv('ANTHROPIC_API_KEY','fixture-not-a-real-key');
+  try{
+   createMessage.mockResolvedValue({stop_reason:'end_turn',content:[{type:'text',text:JSON.stringify([{name:'Bounded item',price:42,currency:'USD'}])}]});
+   const result=await extractCatalog(base+path);
+   expect(result.warnings.join(' ')).toContain('source text was omitted');
+   const content=createMessage.mock.calls[0][0].messages[0].content;
+   expect(content.length).toBeLessThanOrEqual(55_000);expect(()=>JSON.parse(content)).not.toThrow();
+   expect(JSON.parse(content).length).toBeGreaterThan(0);
+  }finally{vi.unstubAllEnvs();}
+ });
+
 });

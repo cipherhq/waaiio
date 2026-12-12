@@ -176,4 +176,60 @@ describe('admin catalogue review rendered flow',()=>{
   expect(screen.getByRole('button',{name:'Check import status'})).toBeEnabled();
   expect(sessionStorage.getItem('onboarding-catalog:fixture-invite')).toBeTruthy();
  });
+ it('shows partial-extraction warnings in the rendered review',async()=>{
+  const base=post.getMockImplementation()!;
+  post.mockImplementation(async(path:string,body:Record<string,unknown>)=>body.action==='extract'?
+   response({source_url:'https://merchant.example/menu',candidates:[row],warnings:['This is a partial catalogue; more items remain.']}):base(path,body));
+  await open();expect(screen.getByRole('status')).toHaveTextContent('partial catalogue');
+ });
+ it('restores an unfinished server request in a fresh tab and awaits its authoritative fence and late successes',async()=>{
+  const original={...row,price_confirmed:true};
+  const snapshot={request_id:'server_request',rows:[original],input:{source_url:'https://merchant.example/menu',rows:[original],
+   consent:{merchant_name:'Fixture merchant',merchant_contact:'merchant@example.test',permission_at:'2026-01-01T00:00:00Z',evidence_reference:'message:fixture',source_rights_confirmed:true},
+   review:{rows:[original],errors:[]}}};
+  let release!:(value:Response)=>void;
+  post.mockImplementation(async(_path:string,body:Record<string,unknown>)=>{
+   if(body.action==='status'&&!body.request_id)return response({currency:'USD',capabilities:['ordering'],imports:[{snapshot,outcomes:[],abandoned:false}]});
+   if(body.action==='status')return response({found:true,status:'customer_action_required',snapshot,outcomes:[],abandoned:false});
+   if(body.action==='abandon')return new Promise<Response>(resolve=>{release=resolve;});
+   throw new Error('A replacement request must not run before the fence');
+  });
+  render(<OnboardingCatalog onboardingId="fixture-invite" customer="merchant@example.test" onClose={()=>{}}/>);
+  await screen.findByText('Check the previous import status before continuing.');
+  expect(screen.getByRole('button',{name:'Extract for review'})).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:'Check import status'}));
+  expect(await screen.findByDisplayValue('Fixture meal')).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:'Correct remaining items'}));
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  await act(async()=>release(response({snapshot,outcomes:[{candidate_id:'item_1',entity_id:'late_entity',kind:'product'}],abandoned:true,errors:[]})));
+  await waitFor(()=>expect(screen.queryByDisplayValue('Fixture meal')).not.toBeInTheDocument());
+  expect(post.mock.calls.filter(call=>call[1].action==='import')).toHaveLength(0);
+  expect(post.mock.calls.find(call=>call[1].action==='abandon')![1].request_id).toBe('server_request');
+ });
+ it('rechecks server history before submitting a replacement from a previously empty tab',async()=>{
+  const base=post.getMockImplementation()!;let checks=0;
+  post.mockImplementation(async(path:string,body:Record<string,unknown>)=>{
+   if(body.action==='status'&&!body.request_id&&++checks>1)return response({currency:'USD',capabilities:['ordering'],imports:[{
+    snapshot:{request_id:'other_tab',rows:[row],input:{rows:[row]}},outcomes:[],abandoned:false}]});
+   return base(path,body);
+  });
+  await open();permission();fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  await screen.findByText('Check the previous import status before continuing.');
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  expect(post.mock.calls.filter(call=>call[1].action==='import')).toHaveLength(0);
+ });
+ it('restores the actionable image-completion message after response loss and reload',async()=>{
+  const snapshot={request_id:'image_request',rows:[row],input:{source_url:'https://merchant.example/menu',rows:[row],
+   consent:{merchant_name:'Fixture merchant',merchant_contact:'merchant@example.test',permission_at:'2026-01-01T00:00:00Z',evidence_reference:'message:fixture',source_rights_confirmed:true},
+   review:{rows:[row],errors:[]}}};
+  sessionStorage.setItem('onboarding-catalog:fixture-invite','image_request');
+  post.mockImplementation(async(_path:string,body:Record<string,unknown>)=>body.request_id?
+   response({found:true,status:'customer_action_required',snapshot,outcomes:[],abandoned:true,errors:[{candidate_id:'item_1',reason:'This image was not imported. Review, replace or remove it before retrying this item.'}]}):
+   response({currency:'USD',capabilities:['ordering'],imports:[{snapshot,outcomes:[],abandoned:true}]}));
+  render(<OnboardingCatalog onboardingId="fixture-invite" customer="merchant@example.test" onClose={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Check import status'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('This image was not imported.');
+  expect(screen.getByDisplayValue('Fixture meal')).toBeEnabled();expect(screen.getByRole('button',{name:'Remove image'})).toBeEnabled();
+ });
+
 });

@@ -18,7 +18,7 @@ function elements(root: Node) {
   return result;
 }
 function attr(node: Element, key: string) { return node.attrs.find(a => a.name === key)?.value || ''; }
-function visibleText(root: Node, limit = 50_000) {
+function visibleText(root: Node, limit = 50_000, onTruncate?:()=>void) {
   const parts: string[] = []; const stack = [root]; let size = 0;
   while (stack.length && size < limit) {
     const node = stack.pop()!;
@@ -26,7 +26,9 @@ function visibleText(root: Node, limit = 50_000) {
     if ('value' in node && typeof node.value === 'string') { parts.push(node.value); size += node.value.length; }
     if ('childNodes' in node) stack.push(...[...node.childNodes].reverse());
   }
-  return parts.join(' ').replace(/\s+/g, ' ').trim().slice(0, limit);
+  const text=parts.join(' ').replace(/\s+/g, ' ').trim();
+  if(stack.length||text.length>limit)onTruncate?.();
+  return text.slice(0,limit);
 }
 const clean = (v: unknown, max: number) => typeof v === 'string' ? visibleText(parse(v),max) : '';
 type Data = Record<string, unknown>;
@@ -89,7 +91,8 @@ export function readCatalogPage(body: string, url: string, contentType: string) 
       price:meta.get('product:price:amount'),currency:meta.get('product:price:currency'),
     });
   }
-  return {candidates:candidates.slice(0,50),links,text:visibleText(document),truncated:truncated||candidates.length>50};
+  let textTruncated=false;const text=visibleText(document,50_000,()=>{textTruncated=true;});
+  return {candidates:candidates.slice(0,50),links,text,text_truncated:textTruncated,truncated:truncated||candidates.length>50};
 }
 function visibleRaw(node: Node): string {
   if ('value' in node) return String(node.value);

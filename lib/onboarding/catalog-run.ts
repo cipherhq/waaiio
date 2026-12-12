@@ -26,7 +26,15 @@ export function catalogStatus(invite:Invite,requestId:string) {
   const result=invite.catalog_import_results[requestId+'/'+row.candidate_id];
   return result&&'candidate_id' in result?[result]:[];
  }):[];
- return {snapshot,outcomes,abandoned:!!marker,marker:marker||null};
+ const done=new Set(outcomes.map(row=>row.candidate_id));
+ const errors:CatalogRowError[]=(snapshot?.input.review?.errors||[]).filter(error=>!done.has(error.candidate_id)).map(error=>({...error}));
+ if(marker&&snapshot)for(const row of snapshot.rows){
+  if(!row.source_image_url||done.has(row.candidate_id)||errors.some(error=>error.candidate_id===row.candidate_id))continue;
+  const position=(snapshot.input.review?.rows||snapshot.input.rows).findIndex(item=>item.candidate_id===row.candidate_id)+1;
+  errors.push({candidate_id:row.candidate_id,row:position,
+   reason:'This image was not imported. Review, replace or remove it before retrying this item.'});
+ }
+ return {snapshot,outcomes,errors,abandoned:!!marker,marker:marker||null};
 }
 export async function abandonCatalogImport(service:SupabaseClient,invite:Invite,requestId:string,actorId:string) {
  try {

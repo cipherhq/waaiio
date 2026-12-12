@@ -126,17 +126,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('actual assisted catalogue activ
   render(React.createElement(ServicesPage));
   const card=await screen.findByText('Imported haircut');await act(async()=>{fireEvent.click(card);});
   fireEvent.change(screen.getByDisplayValue('Imported haircut'),{target:{value:'Owner edited haircut'}});
-  await act(async()=>{
-   fireEvent.click(screen.getByRole('button',{name:'Save Changes'}));
-   await waitFor(async()=>expect((await getPool().query('SELECT name FROM public.services WHERE id=$1',[serviceId])).rows[0].name,JSON.stringify(pgFixtureErrors)).toBe('Owner edited haircut'));
-  });
-  await waitFor(()=>expect(screen.getByText('Owner edited haircut')).toBeTruthy());
+  fireEvent.click(screen.getByRole('button',{name:'Save Changes'}));
+  await screen.findByText('Owner edited haircut');
+  expect((await getPool().query('SELECT name FROM public.services WHERE id=$1',[serviceId])).rows[0].name,JSON.stringify(pgFixtureErrors)).toBe('Owner edited haircut');
   await act(async()=>{fireEvent.click(screen.getByText('Owner edited haircut'));});
-  await act(async()=>{
-   fireEvent.click(screen.getByRole('button',{name:'Delete Service'}));
-   await waitFor(async()=>expect((await getPool().query('SELECT deleted_at FROM public.services WHERE id=$1',[serviceId])).rows[0].deleted_at).not.toBeNull());
-  });
+  fireEvent.click(screen.getByRole('button',{name:'Delete Service'}));
+  await screen.findByRole('heading',{name:'Services'});
   await waitFor(()=>expect(screen.queryByText('Owner edited haircut')).toBeNull());
+  expect((await getPool().query('SELECT deleted_at FROM public.services WHERE id=$1',[serviceId])).rows[0].deleted_at).not.toBeNull();
   expect(vi.mocked(alert)).not.toHaveBeenCalled();
 
   expect((await authenticatedQuery(owner,'UPDATE public.products SET name=$1 WHERE id=$2',['Owner edited retail',productId])).rowCount).toBe(1);
