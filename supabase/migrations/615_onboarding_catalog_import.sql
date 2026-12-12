@@ -113,6 +113,9 @@ BEGIN
     OR invite.target_user_id IS DISTINCT FROM biz.owner_id THEN
     RAISE EXCEPTION 'Onboarding target is unavailable' USING ERRCODE='22023';
   END IF;
+  IF invite.catalog_import_results ? (p_request_id::text || '/!abandoned') THEN
+    RAISE EXCEPTION 'Import was abandoned. Reconcile its completed items.' USING ERRCODE='22023';
+  END IF;
   IF invite.status <> 'customer_action_required' OR biz.status <> 'pending' THEN
     RAISE EXCEPTION 'This onboarding changed. Reload it before importing.' USING ERRCODE='22023';
   END IF;
@@ -193,6 +196,9 @@ BEGIN
   SELECT * INTO biz FROM public.businesses WHERE id=target FOR UPDATE;
   SELECT * INTO invite FROM public.admin_onboarding_invites WHERE id=p_onboarding_id FOR UPDATE;
   snapshot := invite.catalog_imports->p_request_id::text;
+  IF invite.catalog_import_results ? (p_request_id::text || '/!abandoned') THEN
+    RAISE EXCEPTION 'Import was abandoned. Reconcile its completed items.' USING ERRCODE='22023';
+  END IF;
   IF snapshot IS NULL OR biz.id IS NULL OR invite.business_id IS DISTINCT FROM biz.id
     OR invite.target_user_id IS DISTINCT FROM biz.owner_id
     OR snapshot->>'business_id' IS DISTINCT FROM biz.id::text
@@ -268,12 +274,60 @@ END $$;
 REVOKE ALL ON FUNCTION public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb) TO service_role;
 
+-- Fences even a not-yet-observable prepare; every later prepare/commit checks this marker.
+CREATE FUNCTION public.svc_abandon_onboarding_catalog(
+  p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  invite public.admin_onboarding_invites%ROWTYPE; biz public.businesses%ROWTYPE;
+  target uuid; snapshot jsonb; marker_key text; marker jsonb; outcomes jsonb;
+BEGIN
+  IF p_onboarding_id IS NULL OR p_request_id IS NULL OR p_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Missing import identity' USING ERRCODE='22023';
+  END IF;
+  SELECT business_id INTO target FROM public.admin_onboarding_invites WHERE id=p_onboarding_id;
+  SELECT * INTO biz FROM public.businesses WHERE id=target FOR UPDATE;
+  SELECT * INTO invite FROM public.admin_onboarding_invites WHERE id=p_onboarding_id FOR UPDATE;
+  IF invite.id IS NULL THEN
+    RAISE EXCEPTION 'Onboarding target is unavailable' USING ERRCODE='22023';
+  END IF;
+  marker_key := p_request_id::text || '/!abandoned';
+  SELECT COALESCE(pg_catalog.jsonb_agg(value),'[]'::jsonb) INTO outcomes
+    FROM pg_catalog.jsonb_each(invite.catalog_import_results)
+    WHERE pg_catalog.left(key,37)=p_request_id::text || '/' AND key<>marker_key;
+  marker := invite.catalog_import_results->marker_key;
+  IF marker IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('abandoned',true,'marker',marker,'outcomes',outcomes);
+  END IF;
+  snapshot := invite.catalog_imports->p_request_id::text;
+  IF biz.id IS NULL OR invite.business_id IS DISTINCT FROM biz.id
+    OR invite.target_user_id IS DISTINCT FROM biz.owner_id
+    OR (snapshot IS NOT NULL AND (snapshot->>'business_id' IS DISTINCT FROM biz.id::text
+      OR snapshot->>'owner_id' IS DISTINCT FROM biz.owner_id::text)) THEN
+    RAISE EXCEPTION 'Onboarding target is unavailable' USING ERRCODE='22023';
+  END IF;
+  IF invite.status <> 'customer_action_required' OR biz.status <> 'pending' THEN
+    RAISE EXCEPTION 'This onboarding changed. Reload it before importing.' USING ERRCODE='22023';
+  END IF;
+  marker := pg_catalog.jsonb_build_object('request_id',p_request_id,'abandoned_at',pg_catalog.now(),'actor_id',p_actor_id);
+  UPDATE public.admin_onboarding_invites SET catalog_import_results=catalog_import_results ||
+    pg_catalog.jsonb_build_object(marker_key,marker) WHERE id=invite.id;
+  INSERT INTO public.admin_audit_logs(actor_id,action,entity_type,entity_id,details)
+    VALUES(p_actor_id,'onboarding_catalog_abandoned','admin_onboarding',invite.id,
+      pg_catalog.jsonb_build_object('request_id',p_request_id,'business_id',biz.id,'outcomes',outcomes));
+  RETURN pg_catalog.jsonb_build_object('abandoned',true,'marker',marker,'outcomes',outcomes);
+END $$;
+REVOKE ALL ON FUNCTION public.svc_abandon_onboarding_catalog(uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.svc_abandon_onboarding_catalog(uuid,uuid,uuid) TO service_role;
+
 DO $$
 DECLARE f regprocedure; role_name text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
     'public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure,
-    'public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb)'::regprocedure
+    'public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb)'::regprocedure,
+    'public.svc_abandon_onboarding_catalog(uuid,uuid,uuid)'::regprocedure
   ] LOOP
     IF NOT pg_catalog.has_function_privilege('service_role',f,'EXECUTE') THEN
       RAISE EXCEPTION 'M615 service access missing: %',f;

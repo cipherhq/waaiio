@@ -46,6 +46,9 @@ async function commit(request: string, images: unknown[] = [{ candidate_id: 'can
     [invite,request,actor,JSON.stringify(images)])).rows[0].result);
 }
 
+async function abandon(request:string,actor=adminId) {
+ return service(async c=>(await c.query('SELECT public.svc_abandon_onboarding_catalog($1,$2,$3) AS result',[invite,request,actor])).rows[0].result);
+}
 describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
   beforeAll(async () => {
     const url = new URL(rootUrl!);
@@ -138,9 +141,10 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     await service(c=>c.query("UPDATE public.admin_onboarding_invites SET metadata='{\"input\":{\"intended_plan\":\"growth\"}}' WHERE id=$1",[invite]));
     expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports[key]).toEqual(snapshot);
   });
-  it.each(['anon','authenticated'])('denies %s both RPCs and direct consent writes',async role=>{
+  it.each(['anon','authenticated'])('denies %s all RPCs and direct consent writes',async role=>{
     await expect(asRole(role,owner,c=>c.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',[invite,randomUUID(),adminId,source,storageOrigin,consent,JSON.stringify([row()])]))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query('SELECT public.svc_commit_onboarding_catalog($1,$2,$3,$4)',[invite,randomUUID(),adminId,'[]']))).rejects.toThrow('permission denied');
+    await expect(asRole(role,owner,c=>c.query('SELECT public.svc_abandon_onboarding_catalog($1,$2,$3)',[invite,randomUUID(),adminId]))).rejects.toThrow('permission denied');
     await expect(asRole(role,owner,c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_imports='{}'"))).rejects.toThrow('permission denied');
   });
   it.each([
@@ -284,9 +288,65 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(1);
   });
 
+
+  it('fences an unknown request before delayed preparation and commit',async()=>{
+    const key=randomUUID();const result=await abandon(key);
+    expect(result).toMatchObject({abandoned:true,outcomes:[]});
+    await expect(prepare(key)).rejects.toThrow('abandoned');
+    await expect(commit(key)).rejects.toThrow('abandoned');
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(0);
+  });
+  it('preserves committed rows and only replaces the uncommitted remainder',async()=>{
+    const key=randomUUID();await prepare(key,[row(),row('remaining')]);await commit(key);
+    const result=await abandon(key);expect(result.outcomes.map((r:{candidate_id:string})=>r.candidate_id)).toEqual(['candidate_1']);
+    await expect(commit(key,[{candidate_id:'remaining',image_url:null}])).rejects.toThrow('abandoned');
+    const replacement=randomUUID();await prepare(replacement,[row('remaining')]);await commit(replacement,[{candidate_id:'remaining',image_url:null}]);
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(2);
+  });
+  it('prevents a paused old worker from committing after corrected import',async()=>{
+    const old=randomUUID();await prepare(old);
+    let resume!:()=>void;const pause=new Promise<void>(resolve=>{resume=resolve;});
+    const late=pause.then(()=>commit(old));const rejected=expect(late).rejects.toThrow('abandoned');
+    await abandon(old);const fresh=randomUUID();await prepare(fresh);await commit(fresh);
+    resume();await rejected;
+    expect((await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n).toBe(1);
+  });
+  it('serializes simultaneous commit and abandonment without losing the winning outcome',async()=>{
+    const key=randomUUID();await prepare(key);
+    const [write,fence]=await Promise.allSettled([commit(key),abandon(key)]);
+    expect(fence.status).toBe('fulfilled');
+    const state=(fence as PromiseFulfilledResult<{outcomes:unknown[]}>).value;
+    const count=(await pool.query('SELECT count(*)::int AS n FROM public.products')).rows[0].n;
+    expect(count).toBe(state.outcomes.length);
+    if(write.status==='fulfilled')expect(count).toBe(1);
+    else {expect(write.reason.message).toContain('abandoned');expect(count).toBe(0);}
+    await expect(commit(key)).rejects.toThrow('abandoned');
+  });
+  it('repeats fences idempotently after a lost response without changing actor or timestamp',async()=>{
+    const key=randomUUID();await prepare(key);const first=await abandon(key);
+    const repeated=await Promise.all([abandon(key),abandon(key,stranger)]);
+    expect(repeated).toEqual([first,first]);
+    const logs=await pool.query("SELECT count(*)::int AS n FROM public.admin_audit_logs WHERE action='onboarding_catalog_abandoned'");
+    expect(logs.rows[0].n).toBe(1);
+    await expect(service(c=>c.query("UPDATE public.admin_onboarding_invites SET catalog_import_results='{}'"))).rejects.toThrow('immutable');
+  });
+  it('allows separately verified admin recovery and audits the actual abandoning actor',async()=>{
+    const key=randomUUID();const snapshot=await prepare(key);const result=await abandon(key,stranger);
+    expect(result.marker.actor_id).toBe(stranger);
+    expect((await pool.query('SELECT catalog_imports FROM public.admin_onboarding_invites')).rows[0].catalog_imports[key]).toEqual(snapshot);
+    expect((await pool.query("SELECT actor_id FROM public.admin_audit_logs WHERE action='onboarding_catalog_abandoned'")).rows[0].actor_id).toBe(stranger);
+  });
+  it('rejects abandonment of a foreign-linked or no-longer-pending onboarding',async()=>{
+    await pool.query('UPDATE public.admin_onboarding_invites SET target_user_id=$1',[stranger]);
+    await expect(abandon(randomUUID())).rejects.toThrow('target is unavailable');
+    await pool.query('UPDATE public.admin_onboarding_invites SET target_user_id=$1',[owner]);
+    await pool.query("UPDATE public.businesses SET status='active' WHERE id=$1",[business]);
+    await expect(abandon(randomUUID())).rejects.toThrow('onboarding changed');
+  });
+
   it('pins invoker RPC paths and grants only service execution',async()=>{
-    const result=await pool.query("SELECT proname,prosecdef,proconfig,has_function_privilege('anon',oid,'EXECUTE') AS anon,has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated,has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE proname IN('svc_prepare_onboarding_catalog','svc_commit_onboarding_catalog')");
-    expect(result.rows).toHaveLength(2);
+    const result=await pool.query("SELECT proname,prosecdef,proconfig,has_function_privilege('anon',oid,'EXECUTE') AS anon,has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated,has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE proname IN('svc_prepare_onboarding_catalog','svc_commit_onboarding_catalog','svc_abandon_onboarding_catalog')");
+    expect(result.rows).toHaveLength(3);
     for(const f of result.rows){expect(f.prosecdef).toBe(false);expect(f.proconfig).toEqual([f.proname==='svc_prepare_onboarding_catalog'?'search_path=public, extensions':'search_path=""']);expect(f.anon).toBe(false);expect(f.authenticated).toBe(false);expect(f.service).toBe(true);}
   });
 });

@@ -6,6 +6,7 @@ DO $$ BEGIN
     RAISE EXCEPTION 'M615 has durable import records. Retain schema and obtain an Owner-approved preservation plan.';
   END IF;
 END $$;
+DROP FUNCTION public.svc_abandon_onboarding_catalog(uuid,uuid,uuid);
 DROP FUNCTION public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb);
 DROP FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb);
 DROP TRIGGER z_guard_imported_service_readiness ON public.services;
