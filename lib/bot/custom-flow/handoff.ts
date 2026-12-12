@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 // ─────────────────────────────────────────────────────────────────────
 // Waaiio Custom Flow — "Use what you already have" handoff (Issue #1086)
 //
@@ -158,7 +159,7 @@ export async function startCapabilityHandoff(deps: {
   const { supabase, from, businessId, request } = deps;
   const tag = `[CUSTOM-FLOW] handoff ${request.capability} business=${businessId}`;
 
-  const { data: business, error: businessError } = await supabase.from('businesses').select('*').eq('id', businessId).maybeSingle();
+  const { data: business, error: businessError } = await supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', businessId).maybeSingle();
   if (businessError || !business || business.status !== 'active') {
     logger.warn(`${tag}: business unavailable`);
     return 'unavailable';

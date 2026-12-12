@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -21,7 +22,7 @@ async function verifyResellerOwnership(
 
   const { data: business } = await supabase
     .from('businesses')
-    .select('*')
+    .select(LEGACY_BUSINESS_FIELDS)
     .eq('id', businessId)
     .eq('reseller_id', reseller.id)
     .maybeSingle();
@@ -133,7 +134,7 @@ export async function PATCH(
         .update(ownFields)
         .eq('id', id)
         .eq('reseller_id', reseller.id)
-        .select()
+        .select(LEGACY_BUSINESS_FIELDS)
         .single();
       if (updateError) {
         logger.error('[RESELLER_ACCOUNTS] Update error:', updateError.message);
@@ -147,7 +148,7 @@ export async function PATCH(
         .update({ status: newStatus })
         .eq('id', id)
         .eq('reseller_id', reseller.id)
-        .select()
+        .select(LEGACY_BUSINESS_FIELDS)
         .single();
       if (statusError) {
         logger.error('[RESELLER_ACCOUNTS] Status update error:', statusError.message);
