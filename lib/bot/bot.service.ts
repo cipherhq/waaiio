@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { isMenuSelectionToken } from './flows/capability-selection.flow';
 import { isSharedConversation, repeatSessionData, persistDirectoryEntry, parseViewOptionsPostback, isNextStepsNavigation, viewOptionsPostback, type HistoryKind } from './flows/shared/navigation';
 import { matchBookForAnswer } from './flows/shared/book-for-answer';
@@ -3814,7 +3815,7 @@ export class BotService {
           // Greeting or no pending message → show the menu
           const { data: pickBiz } = await this.supabase
             .from('businesses')
-            .select('*')
+            .select(LEGACY_BUSINESS_FIELDS)
             .eq('id', session.business_id)
             .single();
           if (pickBiz) {
@@ -3933,7 +3934,7 @@ export class BotService {
       session.version = casResult.version;
 
       const business = session.business_id
-        ? (await this.supabase.from('businesses').select('*').eq('id', session.business_id).single()).data
+        ? (await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single()).data
         : null;
       if (business) {
         const _rebookOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
@@ -3974,7 +3975,7 @@ export class BotService {
       session.version = casMenuResult.version;
       // Execute the flow to show the capability menu
       const bizForMenu = session.business_id
-        ? (await this.supabase.from('businesses').select('*').eq('id', session.business_id).single()).data
+        ? (await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single()).data
         : null;
       if (bizForMenu) {
         const _menuOv = session.business_id ? await getOverrides(session.business_id) : emptyOverrides;
@@ -4796,7 +4797,7 @@ export class BotService {
         if (error) throw error;
         if (!saved?.success) return;
         session.current_step = 'select_capability'; session.session_data = data; session.version = saved.version;
-        const { data: business } = await this.supabase.from('businesses').select('*').eq('id', session.business_id).single();
+        const { data: business } = await this.supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single();
         if (business) await this.flowExecutor.execute(from, '', session, business);
         return;
       }

@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
     // Fetch businesses owned by this user
     const { data: businesses } = await serviceClient
       .from('businesses')
-      .select('*')
+      .select(LEGACY_BUSINESS_FIELDS)
       .eq('owner_id', user.id);
 
     const businessIds = (businesses || []).map((b: { id: string }) => b.id);

@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import type { BotSession, BotContext } from '../bot-types';
 import {
   normalizeInboundCommand,
@@ -305,7 +306,7 @@ export async function handleEscapeHatch(
           session.current_step = prevStep;
           session.version = casResult.version;
           const biz = session.business_id
-            ? (await supabase.from('businesses').select('*').eq('id', session.business_id).single()).data
+            ? (await supabase.from('businesses').select(LEGACY_BUSINESS_FIELDS).eq('id', session.business_id).single()).data
             : null;
           if (biz) {
             await flowExecutor.execute(from, '', session as unknown as BotSession, biz);
