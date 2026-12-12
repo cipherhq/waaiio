@@ -31,6 +31,7 @@
     "libphonenumber-js": "^1.13.12",
     "next": "15.5.29",
     "openai": "^6.35.0",
+    "parse5": "^8.1.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.2.108",
     "pdfkit": "^0.15.0",
@@ -41,6 +42,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "resend": "^6.10.0",
+    "robots-parser": "^3.0.1",
     "sharp": "^0.35.5"
   },
   "devDependencies": {

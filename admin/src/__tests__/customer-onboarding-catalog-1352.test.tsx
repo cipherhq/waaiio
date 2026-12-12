@@ -1,0 +1,119 @@
+import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {beforeEach,describe,expect,it,vi} from 'vitest';
+const {post}=vi.hoisted(()=>({post:vi.fn()}));
+vi.mock('@/lib/adminApi',()=>({adminApiFetch:post}));
+import OnboardingCatalog from '@/components/OnboardingCatalog';
+const row={candidate_id:'item_1',kind:'product',name:'Fixture meal',price:42,currency:'USD',
+ description:'Fresh',category:'Meals',source_image_url:'https://merchant.example/photo.jpg',price_confirmed:false,method:'structured'};
+const response=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status});
+async function open(){
+ render(<OnboardingCatalog onboardingId="fixture-invite" customer="merchant@example.test" onClose={()=>{}}/>);
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Extract for review'})).toBeEnabled());
+ fireEvent.change(screen.getByLabelText('Merchant website or booking link'),{target:{value:'https://merchant.example/menu'}});
+ fireEvent.click(screen.getByRole('button',{name:'Extract for review'}));
+ await screen.findByDisplayValue('Fixture meal');
+}
+function permission(){
+ for(const [label,value] of Object.entries({'Merchant who gave permission':'Fixture merchant','Merchant contact':'merchant@example.test',
+ 'When permission was given':'2026-12-01T12:00','Evidence link to the merchant’s setup request':'message:merchant-request'}))
+  fireEvent.change(screen.getByLabelText(label),{target:{value}});
+ fireEvent.click(screen.getByRole('checkbox',{name:/I confirm this is the merchant/}));
+ fireEvent.click(screen.getByRole('checkbox',{name:'I confirm this price in USD'}));
+}
+beforeEach(()=>{
+ post.mockReset();sessionStorage.clear();
+ post.mockImplementation(async(_path:string,body:{action:string})=>{
+  if(body.action==='status')return response({currency:'USD',capabilities:['ordering','scheduling'],imports:[]});
+  if(body.action==='extract')return response({source_url:'https://merchant.example/menu',candidates:[row],warnings:[]});
+  return response({outcomes:[{candidate_id:'item_1',entity_id:'entity_1',kind:'product'}],errors:[],uncertain:false});
+ });
+});
+describe('admin catalogue review rendered flow',()=>{
+ it('extracts without writes, shows source price and never hotlinks image previews',async()=>{
+  await open();
+  expect(post.mock.calls.map(call=>call[1].action)).toEqual(['status','extract']);
+  expect(screen.getByLabelText('Price')).toHaveValue(42);
+  expect(screen.getByText(/Source currency: USD/)).toBeInTheDocument();
+  expect(document.querySelector('img')).toBeNull();
+  expect(screen.getByRole('checkbox',{name:'I confirm this price in USD'})).not.toBeChecked();
+ });
+ it('edits type/name/image, records actual permission fields, and imports only explicitly submitted review',async()=>{
+  await open();permission();
+  fireEvent.change(screen.getByLabelText('Name'),{target:{value:'Reviewed meal'}});
+  fireEvent.change(screen.getByLabelText('Type'),{target:{value:'service'}});
+  fireEvent.click(screen.getByRole('button',{name:'Remove image'}));
+  expect(screen.getByText('Set duration and availability before activating this imported service.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  await waitFor(()=>expect(post.mock.calls.some(call=>call[1].action==='import')).toBe(true));
+  const payload=post.mock.calls.find(call=>call[1].action==='import')![1];
+  expect(payload.rows).toEqual([expect.objectContaining({name:'Reviewed meal',kind:'service',price:42,
+   currency:'USD',price_confirmed:true,source_image_url:null})]);
+  expect(payload.consent).toMatchObject({merchant_name:'Fixture merchant',merchant_contact:'merchant@example.test',
+   evidence_reference:'message:merchant-request',source_rights_confirmed:true});
+  expect(payload).not.toHaveProperty('business_id');
+  expect(await screen.findByText(/1 items imported/)).toBeInTheDocument();
+  expect(screen.queryByDisplayValue('Reviewed meal')).not.toBeInTheDocument();
+ });
+ it('removes a candidate without catalogue writes',async()=>{
+  await open();fireEvent.click(screen.getByRole('button',{name:'Remove item'}));
+  expect(screen.queryByRole('button',{name:'Record permission and import reviewed items'})).not.toBeInTheDocument();
+  expect(post.mock.calls.some(call=>call[1].action==='import')).toBe(false);
+ });
+ it('requires renewed confirmation when a price is edited and never treats blank as zero',async()=>{
+  await open();fireEvent.click(screen.getByRole('checkbox',{name:'I confirm this price in USD'}));
+  fireEvent.change(screen.getByLabelText('Price'),{target:{value:''}});
+  expect(screen.getByLabelText('Price')).toHaveValue(null);
+  expect(screen.getByRole('checkbox',{name:'I confirm this price in USD'})).not.toBeChecked();
+ });
+ it('retains failed image rows visibly for explicit correction',async()=>{
+  post.mockImplementation(async(_path:string,body:{action:string})=>{
+   if(body.action==='status')return response({currency:'USD',capabilities:['ordering'],imports:[]});
+   if(body.action==='extract')return response({source_url:'https://merchant.example/menu',candidates:[row]});
+   return response({outcomes:[],errors:[{candidate_id:'item_1',reason:'Replace or remove the image.'}],uncertain:false});
+  });
+  await open();permission();fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Replace or remove the image.');
+  expect(screen.getByDisplayValue('Fixture meal')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Remove image'})).toBeEnabled();
+ });
+
+ it('unlocks correction only after the abandonment fence is confirmed and preserves authoritative successes',async()=>{
+  const base=post.getMockImplementation()!;let release!:(value:Response)=>void;
+  post.mockImplementation(async(path:string,body:{action:string})=>{
+   if(body.action==='import')throw new Error('Connection lost');
+   if(body.action==='abandon')return new Promise<Response>(resolve=>{release=resolve;});
+   return base(path,body);
+  });
+  await open();permission();fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  await screen.findByText('Connection lost');
+  fireEvent.click(screen.getByRole('button',{name:'Correct remaining items'}));
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  await act(async()=>release(response({abandoned:true,snapshot:null,outcomes:[]})));
+  await waitFor(()=>expect(screen.getByLabelText('Name')).toBeEnabled());
+  expect(sessionStorage.getItem('onboarding-catalog:fixture-invite')).toBeNull();
+  expect(post.mock.calls.filter(call=>call[1].action==='import')).toHaveLength(1);
+ });
+ it('a not-found status does not unlock edited replacement requests',async()=>{
+  const base=post.getMockImplementation()!;
+  post.mockImplementation(async(path:string,body:{action:string;request_id?:string})=>{
+   if(body.action==='import')throw new Error('Connection lost');
+   if(body.action==='status'&&body.request_id)return response({found:false,status:'customer_action_required'});
+   return base(path,body);
+  });
+  await open();permission();fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  await screen.findByText('Connection lost');fireEvent.click(screen.getByRole('button',{name:'Check import status'}));
+  await screen.findByText('No prepared import was found. Resume the same request or stop it before correcting items.');
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Correct remaining items'})).toBeEnabled();
+ });
+
+ it('freezes editing after a lost response and requires status reconciliation',async()=>{
+  const base=post.getMockImplementation()!;
+  post.mockImplementation(async(path:string,body:{action:string})=>{if(body.action==='import')throw new Error('Connection lost');return base(path,body);});
+  await open();permission();fireEvent.click(screen.getByRole('button',{name:'Record permission and import reviewed items'}));
+  expect(await screen.findByText('Connection lost')).toBeInTheDocument();
+  expect(screen.getByLabelText('Name')).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Check import status'})).toBeEnabled();
+  expect(sessionStorage.getItem('onboarding-catalog:fixture-invite')).toBeTruthy();
+ });
+});
