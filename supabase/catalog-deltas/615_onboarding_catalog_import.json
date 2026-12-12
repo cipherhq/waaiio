@@ -114,8 +114,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_images jsonb",
-    "body_sha256": "270cacebe0243fbabfb4aa79604eb8efd391862d916228bb09df0141577dd8b8",
+    "arguments": "p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid",
+    "body_sha256": "ce42195caaee604744e72d3c9b4dde4c0e13d3ee09fcf8b9f5e0d32f8e8e5b63",
     "config": [
      "search_path=\"\""
     ],
@@ -129,7 +129,42 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "6708b98df206fdc48930332095e957714c89bb88d25d5b53010a910591852c04",
+   "after_sha256": "9330f385292571f700ebb478032e7d5aa2808e69ff3dd7972917ffc30f7629c1",
+   "identity": "function:public.svc_abandon_onboarding_catalog(p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_images jsonb",
+    "body_sha256": "3a8d0f4525bd6cf8aadb670c22089298e9aceaff9e8eb2acd99fc60938d8f453",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "58d73626edb44b1b68d68c5efb0caa40de005bcd89de18df788193ff44c6bd93",
    "identity": "function:public.svc_commit_onboarding_catalog(p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_images jsonb)",
    "operation": "add"
   },
@@ -150,7 +185,7 @@
      }
     ],
     "arguments": "p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb",
-    "body_sha256": "a7f5db1cd07be29a2d56228db7e810c597f84413cd95b117156bafa546438843",
+    "body_sha256": "a05734ebed4376dda967034b0b040b2e2ac80b836d6b018c53bfdea71cde2e9f",
     "config": [
      "search_path=public, extensions"
     ],
@@ -164,7 +199,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "963d92853b6253879e1765fde6d5c1b4702047b8c2b960e965d379554f6968d8",
+   "after_sha256": "492bd9dc51133f1d2bc6c532bf0b1d6a3f20475f74e737b75975d4c2b5cf3bf2",
    "identity": "function:public.svc_prepare_onboarding_catalog(p_onboarding_id uuid, p_request_id uuid, p_actor_id uuid, p_source_url text, p_storage_origin text, p_consent jsonb, p_rows jsonb)",
    "operation": "add"
   },
@@ -188,7 +223,7 @@
   }
  ],
  "migration": "615_onboarding_catalog_import.sql",
- "migration_sha256": "b10bb731ebdaf2452f4ff550116ddc61d5a5802edb8f4d8e61d784161b826a04",
+ "migration_sha256": "e31f849196b765a4985f602cc842021015960a818d1051fd15c3ea0d3c58c0c9",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
