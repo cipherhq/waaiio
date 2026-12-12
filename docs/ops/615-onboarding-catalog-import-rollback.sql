@@ -10,7 +10,7 @@ DO $$ BEGIN
 END $$;
 DROP FUNCTION public.svc_abandon_onboarding_catalog(uuid,uuid,uuid);
 DROP FUNCTION public.svc_commit_onboarding_catalog(uuid,uuid,uuid,jsonb);
-DROP FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb);
+DROP FUNCTION public.svc_prepare_onboarding_catalog(uuid,uuid,uuid,text,text,jsonb,jsonb,jsonb);
 DROP TRIGGER z_guard_imported_service_readiness ON public.services;
 DROP FUNCTION private.guard_imported_service_readiness();
 DROP TRIGGER guard_onboarding_catalog_imports ON public.admin_onboarding_invites;
