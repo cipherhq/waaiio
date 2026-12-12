@@ -344,6 +344,46 @@ describe.skipIf(!rootUrl)('M615 onboarding catalogue SQL contract', () => {
     await expect(abandon(randomUUID())).rejects.toThrow('onboarding changed');
   });
 
+
+  it.each(['prepare','abandon'])('rollback waits for in-flight %s then preserves its committed evidence',async action=>{
+    const key=randomUUID(),writer=await pool.connect(),ddl=await pool.connect();
+    let released=false;let rollback:Promise<unknown>|undefined;
+    try{
+      const writerPid=(await writer.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      const ddlPid=(await ddl.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+      await writer.query('BEGIN');await writer.query('SET LOCAL ROLE service_role');
+      if(action==='prepare')await writer.query('SELECT public.svc_prepare_onboarding_catalog($1,$2,$3,$4,$5,$6,$7)',
+        [invite,key,adminId,source,storageOrigin,consent,JSON.stringify([row()])]);
+      else await writer.query('SELECT public.svc_abandon_onboarding_catalog($1,$2,$3)',[invite,key,adminId]);
+      rollback=ddl.query(readFileSync('docs/ops/615-onboarding-catalog-import-rollback.sql','utf8'));
+      const refusal=expect(rollback).rejects.toThrow('durable import records');
+      let observed=false;
+      for(let i=0;i<100;i++){
+        const state=await pool.query("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE pid=$1 AND NOT granted AND mode='AccessExclusiveLock') AND $2=ANY(pg_blocking_pids($1)) AS waiting",[ddlPid,writerPid]);
+        if(state.rows[0].waiting){observed=true;break;}
+        await new Promise(resolve=>setTimeout(resolve,5));
+      }
+      expect(observed).toBe(true);
+      await writer.query('COMMIT');released=true;
+      await refusal;
+      await ddl.query('ROLLBACK');
+      const saved=(await pool.query('SELECT catalog_imports,catalog_import_results FROM public.admin_onboarding_invites WHERE id=$1',[invite])).rows[0];
+      if(action==='prepare')expect(saved.catalog_imports[key]).toBeTruthy();
+      else expect(saved.catalog_import_results[key+'/!abandoned']).toBeTruthy();
+      expect((await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema='public' AND column_name IN('catalog_imports','catalog_import_results','onboarding_catalog_import_id')")).rows[0].n).toBe(3);
+    }finally{
+      if(!released)await writer.query('ROLLBACK');
+      if(rollback)await rollback.catch(()=>{});
+      await ddl.query('ROLLBACK');writer.release();ddl.release();
+    }
+  });
+  it('permits empty-state rollback and restores the migration for subsequent assertions',async()=>{
+    try{
+      await pool.query(readFileSync('docs/ops/615-onboarding-catalog-import-rollback.sql','utf8'));
+      expect((await pool.query("SELECT to_regprocedure('public.svc_abandon_onboarding_catalog(uuid,uuid,uuid)') AS f")).rows[0].f).toBeNull();
+    }finally{await pool.query(readFileSync('supabase/migrations/615_onboarding_catalog_import.sql','utf8'));}
+  });
+
   it('pins invoker RPC paths and grants only service execution',async()=>{
     const result=await pool.query("SELECT proname,prosecdef,proconfig,has_function_privilege('anon',oid,'EXECUTE') AS anon,has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated,has_function_privilege('service_role',oid,'EXECUTE') AS service FROM pg_proc WHERE proname IN('svc_prepare_onboarding_catalog','svc_commit_onboarding_catalog','svc_abandon_onboarding_catalog')");
     expect(result.rows).toHaveLength(3);
