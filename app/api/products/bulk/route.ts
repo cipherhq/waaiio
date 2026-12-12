@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
+import { productCoreError } from '@/lib/products/import-validation';
 import { CSV_SIZE_ERROR, CSV_WEIGHT_ERROR, isPackageSize, isWeightGrams } from '@/lib/products/package';
 
 interface BulkProduct {
@@ -65,15 +66,9 @@ export async function POST(request: NextRequest) {
 
   for (let i = 0; i < products.length; i++) {
     const p = products[i];
-    if (!p.name || typeof p.name !== 'string' || !p.name.trim()) {
-      errors.push({ row: i + 1, reason: 'Missing product name' });
-      continue;
-    }
+    const coreError = productCoreError(p);
+    if (coreError) { errors.push({ row: i + 1, reason: coreError }); continue; }
     const price = Number(p.price);
-    if (isNaN(price) || price < 0) {
-      errors.push({ row: i + 1, reason: `Invalid price for "${p.name}"` });
-      continue;
-    }
     // M614: each row is checked before any insert, so one bad value never fails a batch of 50.
     if (p.package_size != null && !isPackageSize(p.package_size)) {
       errors.push({ row: i + 1, reason: CSV_SIZE_ERROR });

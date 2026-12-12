@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
-import { validateFileSignature } from '@/lib/security/validate-file';
-import { sanitizeImage } from '@/lib/security/sanitize-image';
+import { PRODUCT_IMAGE_TYPES, prepareProductImage, storeProductImage } from '@/lib/products/import-image';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -41,7 +40,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Validate file type (include common MIME variants)
-  const allowed = ['image/jpeg', 'image/jpg', 'image/png', 'image/x-png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
+  const allowed = PRODUCT_IMAGE_TYPES;
   if (!allowed.includes(file.type)) {
     return NextResponse.json({ error: `File type "${file.type}" not supported. Use JPEG, PNG, WebP, GIF, or HEIC.` }, { status: 400 });
   }
@@ -51,46 +50,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Image must be under 5MB' }, { status: 400 });
   }
 
-  // Validate magic bytes — reject files whose content doesn't match claimed type
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const detected = validateFileSignature(buffer, file.type);
-  if (!detected) {
-    return NextResponse.json({ error: 'File content does not match its type. Upload rejected.' }, { status: 400 });
-  }
-
-  // Re-encode through Sharp — strips metadata/payloads, validates it's a real image
-  let cleanBuffer: Buffer;
-  let cleanContentType: string;
-  let cleanExt: string;
+  let clean: Awaited<ReturnType<typeof prepareProductImage>>;
+  try { clean = await prepareProductImage(Buffer.from(await file.arrayBuffer()), file.type); }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'File is not a valid image. Upload rejected.' }, { status: 400 }); }
+  // Storage authority remains behind the original merchant ownership check.
+  const path = `${businessId}/products/${Date.now()}.${clean.ext}`;
   try {
-    const sanitized = await sanitizeImage(buffer);
-    cleanBuffer = sanitized.buffer;
-    cleanContentType = sanitized.contentType;
-    cleanExt = sanitized.format === 'png' ? 'png' : sanitized.format === 'webp' ? 'webp' : 'jpg';
-  } catch {
-    return NextResponse.json({ error: 'File is not a valid image. Upload rejected.' }, { status: 400 });
-  }
-
-  // Path must start with business_id — storage RLS checks (foldername(name))[1] = business_id
-  const path = `${businessId}/products/${Date.now()}.${cleanExt}`;
-
-  // Use service client for storage upload (bypasses storage RLS — ownership already verified above)
-  const serviceClient = createServiceClient();
-  const { error: uploadError } = await serviceClient.storage
-    .from('business-documents')
-    .upload(path, cleanBuffer, {
-      contentType: cleanContentType,
-      upsert: false,
-    });
-
-  if (uploadError) {
-    logger.withContext({ op: 'product-upload.storage', ...safeLogErrorContext(uploadError) }).error('[PRODUCT-UPLOAD] Storage error');
+    const url = await storeProductImage(createServiceClient(), path, clean.buffer, clean.contentType);
+    return NextResponse.json({ success: true, url });
+  } catch (error) {
+    logger.withContext({ op: 'product-upload.storage', ...safeLogErrorContext(error) }).error('[PRODUCT-UPLOAD] Storage error');
     return NextResponse.json({ error: 'Upload failed. Please try again.' }, { status: 500 });
   }
-
-  const { data: urlData } = serviceClient.storage
-    .from('business-documents')
-    .getPublicUrl(path);
-
-  return NextResponse.json({ success: true, url: urlData.publicUrl });
 }
