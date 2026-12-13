@@ -210,12 +210,43 @@ describe('gallery upload security', () => {
     expect(pageSrc).toContain('await uploadImageFile(file)');
   });
 
-  it('upload endpoint validates ownership, file type, size, and magic bytes', () => {
-    const uploadSrc = readFileSync('app/api/products/upload-image/route.ts', 'utf8');
-    expect(uploadSrc).toContain('eq(\'owner_id\', user.id)');
-    expect(uploadSrc).toContain('validateFileSignature');
-    expect(uploadSrc).toContain('sanitizeImage');
-    expect(uploadSrc).toContain('5 * 1024 * 1024');
+  it('upload endpoint enforces ownership, type, size, magic bytes and actual Sharp sanitation before storage', async () => {
+    let signedIn=true,owned=true;
+    const upload=vi.fn(async()=>({error:null}));
+    const lookup={select:vi.fn(()=>lookup),eq:vi.fn(()=>lookup),maybeSingle:async()=>({data:owned?{id:'owned-business'}:null})};
+    vi.doMock('@/lib/supabase/server',()=>({createClient:async()=>({
+      auth:{getUser:async()=>({data:{user:signedIn?{id:'owner'}:null}})},from:()=>lookup,
+    })}));
+    vi.doMock('@/lib/supabase/service',()=>({createServiceClient:()=>({storage:{from:()=>({
+      upload,getPublicUrl:(path:string)=>({data:{publicUrl:'https://fixture.example/'+path}}),
+    })}})}));
+    vi.doMock('@/lib/rate-limit',()=>({rateLimitResponseAsync:async()=>null,getRateLimitKey:()=> 'fixture'}));
+    const {NextRequest}=await import('next/server');
+    const sharp=(await import('sharp')).default;
+    const {POST}=await import('@/app/api/products/upload-image/route');
+    const png=await sharp({create:{width:2,height:2,channels:3,background:'#008800'}}).png().toBuffer();
+    async function send(bytes:Buffer,type='image/png'){
+      const form=new FormData();form.set('business_id','owned-business');
+      form.set('file',new File([new Uint8Array(bytes)],'fixture.png',{type}));
+      return POST(new NextRequest('https://www.waaiio.com/api/products/upload-image',{method:'POST',body:form}));
+    }
+    signedIn=false;expect((await send(png)).status).toBe(401);signedIn=true;
+    owned=false;expect((await send(png)).status).toBe(403);owned=true;
+    expect((await send(png,'text/plain')).status).toBe(400);
+    expect((await send(Buffer.alloc(5*1024*1024+1))).status).toBe(400);
+    const wrongMagic=await send(Buffer.from('not a PNG'));
+    expect(wrongMagic.status).toBe(400);expect((await wrongMagic.json()).error).toContain('content does not match');
+    const invalidImage=await send(Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]));
+    expect(invalidImage.status).toBe(400);expect((await invalidImage.json()).error).toContain('not a valid image');
+    expect(upload).not.toHaveBeenCalled();
+    const allowed=await send(png);expect(allowed.status).toBe(200);
+    expect(lookup.eq).toHaveBeenCalledWith('owner_id','owner');
+    expect(upload).toHaveBeenCalledOnce();
+    const call=upload.mock.calls[0] as unknown as [string,Buffer,{contentType:string;upsert:boolean}];
+    expect(call[0]).toMatch(/^owned-business\/products\/\d+\.png$/);
+    expect(call[2]).toEqual({contentType:'image/png',upsert:false});
+    const metadata=await sharp(call[1]).metadata();
+    expect(metadata).toMatchObject({format:'png',width:2,height:2});expect(metadata.exif).toBeUndefined();
   });
 });
 

@@ -829,3 +829,11 @@ Three changes:
 3. `private.own_number_moves(timestamptz, uuid)` (VOLATILE, as it reads `clock_timestamp()`; SECURITY DEFINER, `search_path ''`) is added, with its SECURITY INVOKER wrapper `public.svc_own_number_moves`. Both have EXECUTE for service_role only. They return only audit id, business, channel, from/to account and time, nothing for a NULL or more-than-31-day-old `p_since`, and at most 200 rows, oldest first. `own_number_audit` keeps no app grant.
 
 No money change. DB-001 and DB-006 are not affected. Release order: M612 before the app PR. Verify block; applies twice with the same result. Rollback: `docs/ops/612-own-number-refresh-new-account-rollback.sql` (revert the app first). Real-PostgreSQL proof: `lib/__tests__/own-number-refresh-new-account-612.pg.test.ts`. Catalog delta: `supabase/catalog-deltas/612_own_number_refresh_new_account.json`.
+
+### Reservation — assisted website catalogue import (#1352)
+
+| Version | Name | Branch | Status |
+|---|---|---|---|
+| 615 | onboarding_catalog_import | codex/1352-catalog-schema | Reserved; not applied |
+
+Reserved by the interim coordinator on 2026-12-11 after current main `113d1977049e8e3b846f73297a67a509b84d828d`, the registry and all open PRs were checked (only #1323, no migration). Requirements #1352 r4 and independent A/B architecture reviews approve the additive direction. Immutable permission/review snapshots live on the onboarding record; service-only SECURITY INVOKER prepare/commit RPCs have explicitly pinned paths (prepare: public, extensions for the UUID release invariant; commit: empty) and explicit execute grants. A separate append-only outcomes field prevents replay from recreating merchant-deleted rows. Only website-imported services acquire the provenance/readiness guard; existing services are unchanged. No public RLS/table grant change. This schema has its own PR and must ship before the app with separate Owner approval. Rollback: `docs/ops/615-onboarding-catalog-import-rollback.sql`, which refuses populated consent/provenance. Local disposable PostgreSQL 16 evidence is not catalog-oracle PostgreSQL 17 acceptance; CI/delta proof is recorded separately.
