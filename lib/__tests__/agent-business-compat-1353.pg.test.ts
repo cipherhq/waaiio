@@ -48,11 +48,24 @@ vi.mock('@/components/dashboard/IdleTimeout', () => ({ IdleTimeout: () => null }
 import DashboardLayout from '@/app/dashboard/layout';
 
 
+/**
+ * Columns deliberately kept OUT of the pre-agent projection because they are private
+ * to the agent programme (#1353 step B: commission, attribution, payout details).
+ *
+ * This list is the classification hook that keeps the projection honest. Any column
+ * added to public.businesses from now on lands in `legacyColumns()` below, so it must
+ * be classified either as ordinary (add it to LEGACY_BUSINESS_FIELDS) or as private
+ * (add it here). Until it is, the first assertion in this suite fails on purpose —
+ * which is what stops an ordinary new column from being silently dropped from all
+ * 15 reads that use the projection.
+ */
+const AGENT_PRIVATE_COLUMNS = new Set<string>([]);
+
 const legacyColumns = () => {
   const baseline = JSON.parse(readFileSync('scripts/release-v3/lock-catalog-staging.json', 'utf8'));
   const prefix = 'column:public.businesses.';
   const columns = new Set<string>(Object.keys(baseline.objects).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)));
-  for (const file of readdirSync('supabase/catalog-deltas').filter(f => /^\d+_.*\.json$/.test(f) && Number(f.split('_')[0]) <= 614).sort((a,b) => Number(a.split('_')[0]) - Number(b.split('_')[0]))) {
+  for (const file of readdirSync('supabase/catalog-deltas').filter(f => /^\d+_.*\.json$/.test(f)).sort((a,b) => Number(a.split('_')[0]) - Number(b.split('_')[0]))) {
     const delta = JSON.parse(readFileSync('supabase/catalog-deltas/' + file, 'utf8'));
     for (const change of delta.changes) {
       if (!change.identity.startsWith(prefix)) continue;
@@ -61,6 +74,7 @@ const legacyColumns = () => {
       else columns.add(column);
     }
   }
+  for (const column of AGENT_PRIVATE_COLUMNS) columns.delete(column);
   return [...columns].sort();
 };
 const ident = (s: string) => {
@@ -140,8 +154,12 @@ suite('#1353 compatibility A: legacy business selection and returning', () => {
   });
 
   it('matches all final pre-agent catalog columns and works against the old schema', async () => {
-    expect(LEGACY_BUSINESS_FIELDS.split(',').sort()).toEqual(legacyColumns());
-    expect(new Set(LEGACY_BUSINESS_FIELDS.split(',')).size).toBe(73);
+    // Derived from the committed catalog, not hardcoded: a column added to
+    // public.businesses by any later delta fails here until it is classified as
+    // ordinary (LEGACY_BUSINESS_FIELDS) or private (AGENT_PRIVATE_COLUMNS).
+    const fields = LEGACY_BUSINESS_FIELDS.split(',');
+    expect(new Set(fields).size).toBe(fields.length);
+    expect([...fields].sort()).toEqual(legacyColumns());
     const response = await GET(new NextRequest('https://fixture.example.test'), params());
     expect(response.status).toBe(200);
     const { business } = await response.json();
