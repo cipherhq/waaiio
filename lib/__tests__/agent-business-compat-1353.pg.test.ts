@@ -105,12 +105,21 @@ suite('#1353 compatibility A: legacy business selection and returning', () => {
     const url = new URL(rootUrl!);
     if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(url.hostname)) throw new Error('Disposable loopback PostgreSQL only');
     control = new pg.Client({ connectionString: rootUrl });
+    // node-postgres escalates an async socket error to an UNCAUGHT exception when no
+    // 'error' listener is attached. The parallel .pg.test.ts runner force-drops this
+    // file's parent database when the file finishes, so a still-open socket can be
+    // terminated by the server (FATAL 57P01, "terminating connection due to
+    // administrator command") after the suite has passed — which fails the job despite
+    // every assertion passing. Swallow it, as lib/__tests__/property-stay-no-overlap-522
+    // .pg.test.ts does. Real query failures still reject at their await.
+    control.on('error', () => {});
     await control.connect();
     await control.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF; END $$");
     await control.query('CREATE DATABASE ' + database);
     created = true;
     url.pathname = '/' + database;
     pool = new pg.Pool({ connectionString: url.toString() });
+    pool.on('error', () => {});
     // Independent catalog-derived names, not the projection under test. Types
     // here are deliberately a small handler fixture, not a migration replay.
     await query('CREATE TABLE public.businesses (' + legacyColumns().map(c =>
@@ -137,9 +146,14 @@ suite('#1353 compatibility A: legacy business selection and returning', () => {
   }, 30000);
 
   afterAll(async () => {
-    await pool?.end();
-    if (created) await control.query('DROP DATABASE IF EXISTS ' + database + ' WITH (FORCE)');
-    await control?.end();
+    // Best-effort teardown: the disposable database is this file's own, and the runner
+    // drops the parent database afterwards regardless. Never let cleanup turn a passing
+    // suite into a failed job, and always close `control` even if the drop throws.
+    try { await pool?.end(); } catch { /* socket may already be gone */ }
+    try {
+      if (created) await control.query('DROP DATABASE IF EXISTS ' + database + ' WITH (FORCE)');
+    } catch { /* the runner reclaims it with the parent database */ }
+    finally { try { await control?.end(); } catch { /* already closed */ } }
   });
 
   beforeEach(async () => {
