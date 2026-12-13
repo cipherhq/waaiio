@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
@@ -81,7 +82,7 @@ export default async function DashboardLayout({
       // Load the impersonated business
       const { data: impBiz } = await supabase
         .from('businesses')
-        .select('*')
+        .select(LEGACY_BUSINESS_FIELDS)
         .eq('id', impersonateBusinessId)
         .maybeSingle();
 
@@ -149,7 +150,7 @@ export default async function DashboardLayout({
   // Fetch ALL user's businesses for the switcher
   const { data: allUserBusinesses, error: bizError } = await supabase
     .from('businesses')
-    .select('*')
+    .select(LEGACY_BUSINESS_FIELDS)
     .eq('owner_id', user.id)
     .in('status', ['active', 'pending'])
     .order('created_at', { ascending: false });
