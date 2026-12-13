@@ -106,12 +106,14 @@ suite('#1353 compatibility A: legacy business selection and returning', () => {
     if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(url.hostname)) throw new Error('Disposable loopback PostgreSQL only');
     control = new pg.Client({ connectionString: rootUrl });
     // node-postgres escalates an async socket error to an UNCAUGHT exception when no
-    // 'error' listener is attached. The parallel .pg.test.ts runner force-drops this
-    // file's parent database when the file finishes, so a still-open socket can be
-    // terminated by the server (FATAL 57P01, "terminating connection due to
-    // administrator command") after the suite has passed — which fails the job despite
-    // every assertion passing. Swallow it, as lib/__tests__/property-stay-no-overlap-522
-    // .pg.test.ts does. Real query failures still reject at their await.
+    // 'error' listener is attached. This suite's own DROP DATABASE ... WITH (FORCE) in
+    // afterAll terminates any backend still attached to the disposable database, so a
+    // socket still live when it runs is killed by the server (FATAL 57P01,
+    // "terminating connection due to administrator command") after every assertion has
+    // already passed — which failed the job on cleanup alone under the parallel
+    // runner's load, reporting "Tests 12 passed (12)" and "Errors 2 errors" together.
+    // Swallow it, as lib/__tests__/property-stay-no-overlap-522.pg.test.ts:61 does.
+    // Real query failures still reject at their await.
     control.on('error', () => {});
     await control.connect();
     await control.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF; END $$");
