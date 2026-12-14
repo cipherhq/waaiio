@@ -4,7 +4,8 @@ import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/ch
 import { logger } from '@/lib/logger';
 import { isWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
-import { reconcileAndConfirm, getConfirmationMessage } from '@/lib/payments/payment-success-helpers';
+import { reconcileAndConfirm, getConfirmationMessage, lateReturnTab } from '@/lib/payments/payment-success-helpers';
+import { returnPageContent, lateDueDate } from '@/lib/payments/late-payment-words';
 
 type ReturnParams = { ref?: string; type?: string; error?: string };
 
@@ -31,10 +32,15 @@ function isUnavailableLink(params: ReturnParams): boolean {
 }
 
 export async function generateMetadata({ searchParams }: { searchParams: Promise<ReturnParams> }) {
-  return {
-    title: isUnavailableLink(await searchParams) ? UNAVAILABLE_HEADING : 'Payment Successful — Waaiio',
-    robots: 'noindex',
-  };
+  const params = await searchParams;
+  if (isUnavailableLink(params)) return { title: UNAVAILABLE_HEADING, robots: 'noindex' };
+  // F17: the tab title matches a late / under-review return page when there is one.
+  let title = 'Payment Successful — Waaiio';
+  if (params.ref) {
+    const tab = await lateReturnTab(createServiceClient(), params.ref);
+    if (tab) title = tab;
+  }
+  return { title, robots: 'noindex' };
 }
 
 export default async function PaymentSuccessPage({
@@ -51,6 +57,8 @@ export default async function PaymentSuccessPage({
   let hasPhone = false;
   let subscriptionTier = 'free';
   let exactOriginFailed = false;
+  // F17: non-null when the payment landed on a closed/under-review order (LW3/LW18).
+  let lateRender: { mark: string; heading: string; body: string; tab: string } | null = null;
 
   // Verify payment and trigger WhatsApp confirmation automatically
   if (params.ref) {
@@ -156,8 +164,30 @@ export default async function PaymentSuccessPage({
         // ── Canonical Payment Authority: server-side reconciliation ──
         // Browser redirect alone is NOT proof of payment.
         const { reconcilePayment } = await import('@/lib/payments/reconcile');
-        const { confirmed: isConfirmed } = await reconcileAndConfirm(supabase, payment.id, reconcilePayment);
+        const { confirmed: isConfirmed, late } = await reconcileAndConfirm(supabase, payment.id, reconcilePayment);
         confirmed = isConfirmed;
+
+        // F17: the payment landed on an order that was cancelled or is under review.
+        // Show the shop's money is held / being looked into (LW3/LW18) instead of
+        // "Payment Received!". Never confirmed and never a Return-to-WhatsApp success.
+        if (!confirmed && late) {
+          const orderId = (payment.order_id as string | undefined)
+            || ((payment.metadata as Record<string, unknown> | null)?.order_id as string | undefined);
+          let ref = '';
+          if (orderId) {
+            const { data: orderRow } = await supabase
+              .from('orders')
+              .select('reference_code')
+              .eq('id', orderId)
+              .maybeSingle();
+            ref = (orderRow?.reference_code as string | undefined) || '';
+          }
+          lateRender = returnPageContent(late.kind, late.reason, {
+            ref,
+            biz: biz?.name || '',
+            date: lateDueDate(late.createdAt),
+          });
+        }
 
         // Fetch booking channel and ticket info for UI rendering
         if (confirmed && payment.booking_id) {
@@ -196,6 +226,26 @@ export default async function PaymentSuccessPage({
         <div className="mx-auto max-w-sm">
           <h1 className="text-2xl font-bold text-gray-900">{UNAVAILABLE_HEADING}</h1>
           <p className="mt-3 text-sm text-gray-600 leading-relaxed">{UNAVAILABLE_TEXT}</p>
+          {!isWhiteLabel(subscriptionTier) && (
+            <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // F17: payment on a cancelled / under-review order. No "Payment Received!", no
+  // success tick, no confirmation. The shop's money is safe and being handled by hand.
+  if (lateRender) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gray-50 px-4 text-center">
+        <div className="mx-auto max-w-sm">
+          <div className="text-5xl mb-4">{lateRender.mark}</div>
+          <h1 className="text-2xl font-bold text-gray-900">{lateRender.heading}</h1>
+          <p className="mt-3 text-sm text-gray-600 leading-relaxed whitespace-pre-line">
+            {lateRender.body}
+          </p>
+          {!exactOriginFailed && <ReturnToWhatsApp phone={businessPhone} />}
           {!isWhiteLabel(subscriptionTier) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}

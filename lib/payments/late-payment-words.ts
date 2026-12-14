@@ -1,0 +1,195 @@
+/**
+ * Late payment part 3 (L3): the approved, shared wording and labels for a late or
+ * payment-review payment, used by the return page (F17), the no-second-charge
+ * chat guard (F19), the shop alert/email (F20) and the admin list (F21/F24).
+ *
+ * Words are exactly the Owner-approved texts (r6.1 §7.1: LW3, LW10, LW10r, LW18
+ * approved 2026-11-30; LU2, LU5 approved 2026-12-03 Q10c). English only, like
+ * today's return page, shop emails and admin texts (r6.1 §6.4 "Languages").
+ * This module holds no database or network calls.
+ */
+
+/**
+ * The reason stored on a late/payment-review record. This must list every value
+ * the `late_payments.reason` CHECK allows — M601's original set plus the three
+ * `stage2_*` values M607 added — so the type matches the database. The customer-
+ * and shop-facing text only ever varies on the first three; the rest map to the
+ * neutral "closed"/"second payment" wording (see `lateVariant` / `kindLabel`).
+ */
+export type LateReason =
+  | 'order_closed' | 'paid_by_transfer' | 'paid_online'
+  | 'balance_closed' | 'held_marker_closed' | 'pending_order_closed' | 'order_moved_closed'
+  | 'two_orders' | 'business_mismatch'
+  | 'stage2_real_sale' | 'stage2_taxed' | 'stage2_refused';
+
+export type LateKind = 'late' | 'payment_review' | 'internal_review';
+export type LateCustody = 'merchant_own' | 'merchant_split' | 'waaiio_held' | 'unknown';
+
+/** Q6 = A: a late record's customer-facing variant. */
+export type LateVariant = 'closed' | 'transfer' | 'online';
+
+/** The three late reasons the customer sees; everything else is payment review / internal. */
+export function lateVariant(reason: LateReason): LateVariant {
+  if (reason === 'paid_by_transfer') return 'transfer';
+  if (reason === 'paid_online') return 'online';
+  return 'closed';
+}
+
+/**
+ * B13: customers are shown a date five working days (Mon–Fri) out from the case.
+ * Computed from the record's creation day; weekends are skipped. Deterministic:
+ * pass `from` in tests. Returned as e.g. "Monday 22 December".
+ */
+export function lateDueDate(createdAt: string | Date, locale = 'en-GB'): string {
+  const base = typeof createdAt === 'string' ? new Date(createdAt) : createdAt;
+  // Work in UTC date terms so the result does not shift with the server clock.
+  const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()));
+  let added = 0;
+  while (added < 5) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const day = d.getUTCDay();
+    if (day !== 0 && day !== 6) added++;
+  }
+  return d.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
+/** Customer end sentence D (r6.1 §7.1). */
+export function sentenceD(biz: string, date: string): string {
+  return `If you don't hear by ${date}, contact *${biz}*.`;
+}
+
+/**
+ * LU2 custody labels (approved). The "Not known" label is admins only; a shop never
+ * sees custody (M601 column grant hides it), so the shop path must not call this with
+ * `admin` false for an `unknown` record — guarded by returning null there.
+ */
+export function custodyLabel(custody: LateCustody, opts: { admin: boolean }): string | null {
+  switch (custody) {
+    case 'merchant_own': return 'Held by you';
+    case 'merchant_split': return 'Shared by the payment company';
+    case 'waaiio_held': return 'Held by Waaiio';
+    case 'unknown': return opts.admin ? 'Not known' : null;
+  }
+}
+
+/** LU5 admin list kinds (approved). */
+export function kindLabel(kind: LateKind, reason: LateReason): string {
+  if (kind === 'payment_review') return 'Payment to check';
+  if (kind === 'internal_review') return 'Staff check';
+  // kind === 'late'
+  return reason === 'order_closed' ? 'Closed order' : 'Second payment';
+}
+
+/**
+ * LW3 — the return page, late (F17). Heading, body and the browser tab title, by variant.
+ * `date` is `lateDueDate(record.created_at)`.
+ */
+export function lw3(reason: LateReason, p: { ref: string; biz: string; date: string }): { heading: string; body: string; tab: string } {
+  const d = sentenceD(p.biz, p.date);
+  if (lateVariant(reason) === 'closed') {
+    return {
+      heading: 'We got your payment, but this order is closed',
+      body: `Order ${p.ref} was not confirmed. Please don't pay again. A person has been asked to arrange your refund. ${d}`,
+      tab: 'Payment received — order closed',
+    };
+  }
+  const how = reason === 'paid_by_transfer' ? 'by bank transfer' : 'online';
+  return {
+    heading: 'This order was already paid',
+    body: `Order ${p.ref} was already paid ${how} and is not affected. Your second payment also arrived. Please don't pay again. A person has been asked to arrange its refund. ${d}`,
+    tab: 'Payment received — order already paid',
+  };
+}
+
+/** LW18 — payment review, on the return page and instead of a new link in chat (F17/F19). */
+export function lw18(p: { ref: string; biz: string; date: string }): string {
+  return `We can see a payment for order *${p.ref}* and it is being checked by a person. Please don't pay again. ${sentenceD(p.biz, p.date)}`;
+}
+
+/**
+ * F17 return-page content for a late / payment-review payment. Late shows LW3's
+ * warning heading, body and tab; payment review shows LW18 with a neutral heading
+ * and a matching tab. Internal review is never rendered here (page unchanged).
+ */
+export function returnPageContent(
+  kind: 'late' | 'payment_review',
+  reason: LateReason,
+  p: { ref: string; biz: string; date: string },
+): { mark: string; heading: string; body: string; tab: string } {
+  if (kind === 'payment_review') {
+    return { mark: '', heading: 'Payment received', body: lw18(p), tab: 'Payment received — being checked' };
+  }
+  const { heading, body, tab } = lw3(reason, p);
+  return { mark: '⚠', heading, body, tab };
+}
+
+/** The browser tab title for the return page, without needing the due date (F17). */
+export function returnPageTab(kind: 'late' | 'payment_review', reason: LateReason): string {
+  if (kind === 'payment_review') return 'Payment received — being checked';
+  return lateVariant(reason) === 'closed'
+    ? 'Payment received — order closed'
+    : 'Payment received — order already paid';
+}
+
+/**
+ * The chat text for a blocked second charge (F19): payment review → LW18; late → LW3's
+ * body text for its reason. Bold the order ref for WhatsApp, matching LW18.
+ */
+export function noSecondChargeChatText(
+  kind: 'late' | 'payment_review',
+  reason: LateReason,
+  p: { ref: string; biz: string; date: string },
+): string {
+  if (kind === 'payment_review') return lw18(p);
+  const { heading, body } = lw3(reason, p);
+  return `${heading}. ${body.replace(`Order ${p.ref}`, `Order *${p.ref}*`)}`;
+}
+
+/**
+ * LW10 / LW10r — the shop alert and email (F20). `amount` is the already-formatted
+ * money string (e.g. "₦10,000"). The custody sentence is appended to a late notice
+ * exactly as approved; a payment-review notice (LW10r) carries none. The same
+ * {title, body} is used for the dashboard alert and the email.
+ */
+export function shopNoticeWords(
+  kind: 'late' | 'payment_review',
+  reason: LateReason,
+  custody: LateCustody,
+  p: { ref: string; amount: string },
+): { title: string; body: string } {
+  if (kind === 'payment_review') {
+    return {
+      title: 'Payment to check',
+      body: `${p.amount} was paid for order ${p.ref}, but Waaiio could not match it safely, so the order was not confirmed by it. Please don't send goods because of this payment, and don't ask the customer to pay again or promise a refund yet. Waaiio will contact you.`,
+    };
+  }
+  // The custody sentence (approved, LW10): own → Paystack; split/unknown → Waaiio contacts; held → Waaiio holds.
+  const custodySentence =
+    custody === 'merchant_own'
+      ? 'It is in your Paystack account. Please refund it in your Paystack dashboard, then tell Waaiio support.'
+      : custody === 'waaiio_held'
+        ? 'Waaiio holds this payment and will arrange the refund.'
+        : 'Waaiio will contact you to arrange the refund.';
+  if (lateVariant(reason) === 'closed') {
+    return {
+      title: 'Payment for a closed order',
+      body: `${p.amount} was paid for order ${p.ref} after it was closed. Please don't send the goods. ${custodySentence}`,
+    };
+  }
+  const how = reason === 'paid_by_transfer' ? 'by bank transfer' : 'online';
+  return {
+    title: 'Second payment for a paid order',
+    body: `Order ${p.ref} was already paid ${how}. A second payment of ${p.amount} arrived. Fulfil the order as normal; only the second payment must be refunded. ${custodySentence}`,
+  };
+}
+
+/**
+ * LU1 — the admin email to the Q8a address (R9: shop name, order reference and amount
+ * only; no customer details, no link, no token). `amount` is the formatted money string.
+ */
+export function adminEmailWords(p: { shop: string; ref: string; amount: string }): { subject: string; text: string } {
+  return {
+    subject: `Payment for a closed order: ${p.shop}`,
+    text: `${p.shop} received a payment of ${p.amount} for order ${p.ref} that cannot be used. See Admin, Late payments.`,
+  };
+}
