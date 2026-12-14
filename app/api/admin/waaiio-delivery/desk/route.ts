@@ -86,7 +86,7 @@ export async function GET(request: NextRequest) {
     ? await service.from('waaiio_delivery_jobs').select('job_id, assignment, choice, outcome, no_rider_at, no_rider_reason, fee_minor, '
       + 'rider_pay_minor, goods_back_due_from, goods_back_at').in('job_id', ids)
     : { data: [] };
-  const byJob = new Map(((extra ?? []) as Array<Record<string, unknown> & { job_id: string }>).map(e => [e.job_id, e]));
+  const byJob = new Map(((extra ?? []) as unknown as Array<Record<string, unknown> & { job_id: string }>).map(e => [e.job_id, e]));
   return reply({ tasks: tasks.data, jobs: jobRows.map(j => ({ ...j, waaiio: byJob.get(j.id) ?? null })), holds: holds.data,
     claims: claims.data });
 }

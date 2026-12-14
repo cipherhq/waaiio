@@ -1781,10 +1781,12 @@ BEGIN
      AND j.status IN ('scheduled', 'searching', 'offered', 'accepted', 'courier_booked', 'picked_up', 'awaiting_code', 'no_rider')
    ORDER BY j.created_at DESC LIMIT 1;
   IF v_job IS NULL THEN
-    -- Paid and waiting for its job (the reconcile creates it): Waaiio delivers it, so not shipped or delivered by the
-    -- shop. Once a job exists and has closed (No rider "pick up myself", a cancel), the shop fulfils as usual.
+    -- Paid, collected and waiting for its job (the reconcile creates it within a minute: private.wdj_create needs
+    -- exactly these two rows): Waaiio delivers it, so not shipped or delivered by the shop. Once a job exists and has
+    -- closed (No rider "pick up myself", a cancel), the shop fulfils as usual.
     IF NEW.status::text IN ('shipped', 'delivered')
        AND EXISTS (SELECT 1 FROM public.waaiio_delivery_orders w WHERE w.order_id = NEW.id AND w.status = 'paid')
+       AND EXISTS (SELECT 1 FROM public.waaiio_delivery_ledger l WHERE l.order_id = NEW.id)
        AND NOT EXISTS (SELECT 1 FROM public.delivery_jobs j WHERE j.order_id = NEW.id AND j.source = 'pool_order') THEN
       RAISE EXCEPTION 'This order is being delivered by Waaiio.' USING ERRCODE = 'P0001', HINT = 'waaiio_delivery_live';
     END IF;
