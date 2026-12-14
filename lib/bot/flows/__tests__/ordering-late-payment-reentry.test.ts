@@ -84,3 +84,63 @@ describe('process_order F19 re-entry guard', () => {
     expect(tablesRead).not.toContain('late_payments');
   });
 });
+
+/**
+ * The full F19 decision matrix from the contract (r6.1 §11 rows 17–18): which
+ * records block a re-entry and which let it through. BLOCK_PHRASES are the only
+ * two early-stop texts the guard can emit (LW3 closed / LW18). A non-blocking
+ * record must leave none of them AND must still have been looked up (so the
+ * guard genuinely consulted it and chose not to block — not merely skipped it).
+ */
+describe('process_order F19 re-entry matrix (r6.1 §11)', () => {
+  const BLOCK_PHRASES = ['this order is closed', 'being checked by a person'];
+  const DATA = { order_id: ORDER, reference_code: 'WA-OR-7777', cart: [{ product_id: 'p1', name: 'X', quantity: 1, price: 1000 }] };
+
+  async function run(records: Array<Record<string, unknown>>) {
+    const { db, tablesRead } = dbWithLate(records);
+    let text = '';
+    try { text = textOf(await step.prompt(ctxWith(db, DATA)) as Array<Record<string, unknown>>); }
+    catch { /* a non-blocking re-entry falls through to order processing, which needs more seed */ }
+    return { tablesRead, text };
+  }
+  const blocks = (t: string) => BLOCK_PHRASES.some(p => t.includes(p));
+
+  it('blocks: late order_closed, open', async () => {
+    expect(blocks((await run([rec({ reason: 'order_closed', state: 'open' })])).text)).toBe(true);
+  });
+
+  it('blocks: late order_closed still open while a refund has started (state refund_started)', async () => {
+    expect(blocks((await run([rec({ reason: 'order_closed', state: 'refund_started' })])).text)).toBe(true);
+  });
+
+  it('blocks: any payment_review reason (business_mismatch)', async () => {
+    expect(blocks((await run([rec({ kind: 'payment_review', reason: 'business_mismatch', state: 'open' })])).text)).toBe(true);
+  });
+
+  it('blocks: a blocking record wins over an "already paid" one on the same order', async () => {
+    const { text } = await run([rec({ reason: 'paid_online', state: 'open' }), rec({ id: 'r2', reason: 'order_closed', state: 'open' })]);
+    expect(blocks(text)).toBe(true);
+  });
+
+  for (const reason of ['paid_online', 'paid_by_transfer']) {
+    it(`does not block: an "already paid" late record (${reason}) — a balance link may still go out`, async () => {
+      const { tablesRead, text } = await run([rec({ reason, state: 'open' })]);
+      expect(tablesRead).toContain('late_payments'); // the guard consulted it
+      expect(blocks(text)).toBe(false);              // and chose not to block
+    });
+  }
+
+  it('does not block: internal_review (admin-list-only; excluded by the kind filter)', async () => {
+    const { tablesRead, text } = await run([rec({ kind: 'internal_review', reason: 'two_orders', state: 'open' })]);
+    expect(tablesRead).toContain('late_payments');
+    expect(blocks(text)).toBe(false);
+  });
+
+  for (const state of ['refunded', 'closed_by_hand']) {
+    it(`does not block: a resolved record (state ${state}) is out of the guard's state filter`, async () => {
+      const { tablesRead, text } = await run([rec({ reason: 'order_closed', state })]);
+      expect(tablesRead).toContain('late_payments');
+      expect(blocks(text)).toBe(false);
+    });
+  }
+});

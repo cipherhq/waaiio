@@ -15,6 +15,12 @@
  * - `internal_review` never blocks.
  * - A read error fails closed (`error: true`); callers must refuse the charge.
  *
+ * This is a plain read (check-then-act, no row lock), so it *reduces* second
+ * charges rather than guaranteeing none: two attempts racing before a record
+ * exists can both pass. The guarantee lives in the database — M601's stage-1
+ * `FOR UPDATE` records any second arrival as its own `late` record — and this
+ * guard is the fast, friendly path in front of that backstop.
+ *
  * Reads only (service_role has SELECT on `late_payments`, M601). No writes.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -41,13 +47,16 @@ export async function findOrderLateBlock(
   supabase: SupabaseClient,
   orderId: string,
 ): Promise<{ block: LateBlock | null; error: boolean }> {
+  // No ORDER BY: any one unresolved blocking row is enough to block the order,
+  // and an order has at most one such record in practice, so the first row the
+  // loop keeps is the block. (Keeping the query minimal also means it needs no
+  // `.order` on the client.)
   const { data, error } = await supabase
     .from('late_payments')
     .select('id, kind, reason, created_at')
     .eq('order_id', orderId)
     .in('kind', ['late', 'payment_review'])
-    .in('state', ['open', 'refund_started'])
-    .order('created_at', { ascending: true });
+    .in('state', ['open', 'refund_started']);
 
   if (error) {
     logger.withContext({ op: 'late-payment.guard-lookup', orderId, ...safeLogErrorContext(error) })

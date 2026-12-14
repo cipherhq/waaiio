@@ -22,6 +22,7 @@ import { reportFailure } from '@/lib/observability/report-failure';
 import { safeLogErrorContext } from '@/lib/errors';
 import type { ConfirmationResult } from './send-confirmation';
 import { decideLateCustody } from './late-payment-custody';
+import { sendLatePaymentNoticesNow } from './late-payment-notices';
 import {
   callLateStep, lateProviderFee, latePaymentInfo, linkedOrderId, LATE_RECORDING_FAILED,
   type LateDetectedVia, type LatePaymentInfo, type LateRecordContext,
@@ -259,6 +260,8 @@ export async function authorizeAndFinalize(
       const info = latePaymentInfo(step.data);
       if (!info) return retryable('late_payment_stage1_unexpected', { providerPaid: false, businessFinalized: false, customerConfirmed: false });
       logger.warn(`${logPrefix} Payment ${payment.id} recorded as ${info.kind} (${info.reason || outcome})`);
+      // S11: send the shop and admin notices straight away, off the hot path (cron retries).
+      sendLatePaymentNoticesNow(supabase, info);
       return latePayment(info, false);
     }
     if (outcome === 'closed' || outcome === 'already_resolved') {
@@ -598,6 +601,8 @@ async function executeStage2Through3(
     const info = finalizationResult.latePayment;
     logger.warn(`${logPrefix} Payment ${payment.id} recorded at Stage 2 as ${info.kind} (${info.reason || 'recorded'})`);
     try { await supabase.rpc('release_payment_finalization', { p_payment_id: payment.id, p_claim_token: claimToken }); } catch { /* release is best-effort */ }
+    // S11: send the shop and admin notices straight away, off the hot path (cron retries).
+    sendLatePaymentNoticesNow(supabase, info);
     return latePayment(info, info.kind === 'internal_review');
   }
 

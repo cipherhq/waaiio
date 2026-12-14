@@ -42,11 +42,14 @@ type Opts = {
   order?: { reference_code: string } | null;
   claim?: (which: string) => { status: string; which: string; retry?: boolean };
   readError?: Partial<Record<string, string>>;
+  /** Rows the alerts existence check (dedup on metadata.late_payment_id) finds. */
+  existingAlerts?: Array<{ id: string }>;
 };
 
 function makeService(opts: Opts) {
   const claims: Array<{ which: string }> = [];
   const stamps: Array<{ which: string }> = [];
+  const alertFilters: Record<string, unknown> = {};
   const rows: Record<string, unknown> = {
     late_payments: opts.record,
     businesses: opts.shop ?? { name: 'Jollof Palace', owner_id: 'owner-1' },
@@ -56,13 +59,21 @@ function makeService(opts: Opts) {
   const claim = opts.claim ?? (() => ({ status: 'claimed', which: 'x', retry: false }));
   const builder = (table: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'in', 'order', 'limit']) b[m] = () => b;
-    const resolve = async () => ({
+    for (const m of ['select', 'in', 'order', 'limit']) b[m] = () => b;
+    // Capture the alerts-table filters so a test can assert the dedup key.
+    b.eq = (col: string, val: unknown) => { if (table === 'alerts') alertFilters[`eq:${col}`] = val; return b; };
+    b.contains = (col: string, val: unknown) => { if (table === 'alerts') alertFilters[`contains:${col}`] = val; return b; };
+    const single = async () => ({
       data: opts.readError?.[table] ? null : (rows[table] ?? null),
       error: opts.readError?.[table] ? { message: opts.readError[table] } : null,
     });
-    b.maybeSingle = resolve;
-    b.single = resolve;
+    b.maybeSingle = single;
+    b.single = single;
+    // A list read (the alerts existence check) awaits the builder directly.
+    b.then = (resolve: (v: unknown) => void) => resolve({
+      data: table === 'alerts' ? (opts.existingAlerts ?? []) : (rows[table] ?? null),
+      error: opts.readError?.[table] ? { message: opts.readError[table] } : null,
+    });
     return b;
   };
   const service = {
@@ -73,8 +84,7 @@ function makeService(opts: Opts) {
       return { data: null, error: null };
     },
   };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { service: service as any, claims, stamps };
+  return { service: service as unknown as Parameters<typeof sendLatePaymentNotices>[0], claims, stamps, alertFilters };
 }
 
 const baseRec: Rec = {
@@ -152,11 +162,33 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
     expect(alerts[0].message).toContain('already paid by bank transfer');
   });
 
-  it('a reclaim after a failed send does not duplicate the alert', async () => {
-    const { service } = makeService({ record: baseRec, claim: (which) => ({ status: 'claimed', which, retry: true }) });
+  it('a reclaim whose alert already exists does not create a second one; the email still retries', async () => {
+    const { service } = makeService({
+      record: baseRec,
+      claim: (which) => ({ status: 'claimed', which, retry: true }),
+      existingAlerts: [{ id: 'alert-1' }], // created on an earlier claim
+    });
     await sendLatePaymentNotices(service, 'lp-1');
-    expect(alerts).toHaveLength(0); // retry → the once-only alert is not re-created
+    expect(alerts).toHaveLength(0); // deduped on metadata.late_payment_id
     expect(emails.some((e) => e.to === 'owner@shop.test')).toBe(true); // the email still retries
+  });
+
+  it('a reclaim recreates the alert when the first claim never created it (not lost for good)', async () => {
+    const { service } = makeService({
+      record: baseRec,
+      claim: (which) => ({ status: 'claimed', which, retry: true }),
+      existingAlerts: [], // a crash on the first claim left no alert
+    });
+    await sendLatePaymentNotices(service, 'lp-1');
+    expect(alerts).toHaveLength(1); // attempted on every claim until it exists
+  });
+
+  it('the alert dedup is keyed on this case: business_id + type + metadata.late_payment_id', async () => {
+    const { service, alertFilters } = makeService({ record: baseRec });
+    await sendLatePaymentNotices(service, 'lp-1');
+    expect(alertFilters['eq:business_id']).toBe('biz-1');
+    expect(alertFilters['eq:type']).toBe('late_payment');
+    expect(alertFilters['contains:metadata']).toEqual({ late_payment_id: 'lp-1' });
   });
 
   it('an already-sent claim sends nothing', async () => {

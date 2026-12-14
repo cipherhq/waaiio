@@ -15,9 +15,10 @@
  * sent even while payouts are off. Each send is gated by a claim (svc_late_payment_
  * claim_notice): claimed → send → stamp (svc_late_payment_stamp_notice). A failed
  * send leaves the claim unstamped, and the reconciliation job reclaims and resends
- * it an hour later. The dashboard alert fires on the first claim only (`retry`
- * false), so a resend never duplicates it. Never throws: a case never fails because
- * of a notice.
+ * it an hour later. The dashboard alert is created at most once per case, deduped
+ * on the stable key `metadata.late_payment_id`, and attempted on every claim until
+ * it exists — so a crash or a throwing alert-create on an earlier claim cannot lose
+ * it. Never throws: a case never fails because of a notice.
  */
 import * as Sentry from '@sentry/nextjs';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -121,9 +122,20 @@ export async function sendLatePaymentNotices(
           ref: orderRef,
           amount: amountText,
         });
-        // The dashboard alert fires on the first claim only; a resend never duplicates it.
-        if (!c.retry) {
-          try {
+        // The dashboard alert is created at most once per case, deduped on the
+        // stable key metadata.late_payment_id. We attempt it on every claim (first
+        // or reclaim) until it exists, so a crash or a throwing create on an earlier
+        // claim does not lose it. (The email is retried separately until accepted.)
+        try {
+          const { data: existing, error: existErr } = await service
+            .from('alerts')
+            .select('id')
+            .eq('business_id', row.business_id)
+            .eq('type', 'late_payment')
+            .contains('metadata', { late_payment_id: recordId })
+            .limit(1);
+          if (existErr) throw new Error(existErr.message);
+          if (!existing || (existing as unknown[]).length === 0) {
             await createAlert(service, {
               businessId: row.business_id,
               type: 'late_payment',
@@ -132,9 +144,9 @@ export async function sendLatePaymentNotices(
               message: words.body,
               metadata: { late_payment_id: recordId, kind: row.kind },
             });
-          } catch (alertErr) {
-            report('shop_alert', alertErr);
           }
+        } catch (alertErr) {
+          report('shop_alert', alertErr);
         }
         // The email is retried until it is accepted (then the mark is stamped).
         if (!ownerEmail) throw new Error('shop_owner_email_missing');
@@ -186,4 +198,27 @@ export async function sendLatePaymentNotices(
   }
 
   return result;
+}
+
+/**
+ * Send a just-committed late record's notices straight away (S11, Owner 2026-12-14),
+ * off the payment hot path. Fire-and-forget: the payment handler neither waits for
+ * this nor is affected if it fails — a thrown or slow send is caught here, and the
+ * reconciliation cron remains the retry. The same M616 claim/stamp gates every send,
+ * so this immediate pass and the cron can never both send. Internal-review records are
+ * admin-list-only (r6.1 §4) and send nothing, so they are not dispatched.
+ */
+export function sendLatePaymentNoticesNow(
+  service: SupabaseClient,
+  info: { kind: LateKind | string; recordId: string },
+  send: typeof sendLatePaymentNotices = sendLatePaymentNotices,
+): void {
+  if (!NOTIFY_KINDS.has(info.kind as LateKind)) return;
+  // Promise.resolve().then(...) so even a synchronous throw inside `send` is caught here.
+  void Promise.resolve()
+    .then(() => send(service, info.recordId))
+    .catch((err) => {
+      Sentry.captureException(err, { tags: { op: 'late_payment.notice.send_now' }, extra: { record_id: info.recordId } });
+      logger.error('[LATE PAYMENT] Immediate notice dispatch failed', { record_id: info.recordId, error: (err as Error).message });
+    });
 }

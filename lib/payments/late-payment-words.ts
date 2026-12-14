@@ -9,11 +9,18 @@
  * This module holds no database or network calls.
  */
 
-/** The reason stored on a late/payment-review record (M601 `reason` CHECK). */
+/**
+ * The reason stored on a late/payment-review record. This must list every value
+ * the `late_payments.reason` CHECK allows — M601's original set plus the three
+ * `stage2_*` values M607 added — so the type matches the database. The customer-
+ * and shop-facing text only ever varies on the first three; the rest map to the
+ * neutral "closed"/"second payment" wording (see `lateVariant` / `kindLabel`).
+ */
 export type LateReason =
   | 'order_closed' | 'paid_by_transfer' | 'paid_online'
   | 'balance_closed' | 'held_marker_closed' | 'pending_order_closed' | 'order_moved_closed'
-  | 'two_orders' | 'business_mismatch';
+  | 'two_orders' | 'business_mismatch'
+  | 'stage2_real_sale' | 'stage2_taxed' | 'stage2_refused';
 
 export type LateKind = 'late' | 'payment_review' | 'internal_review';
 export type LateCustody = 'merchant_own' | 'merchant_split' | 'waaiio_held' | 'unknown';

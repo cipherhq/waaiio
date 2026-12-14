@@ -137,3 +137,79 @@ describe('F17 return page — unchanged cases', () => {
     expect(await render(REF)).toContain('Payment Received!');
   });
 });
+
+/**
+ * 5d: the negative matrix. The late / payment-review F17 content must appear ONLY
+ * for a late or payment_review case; every other return page — ordinary success,
+ * booking success, internal_review, completed, and the unavailable-link page — must
+ * carry NONE of that wording and keep its own tab title. Drives the real page/branch.
+ */
+describe('F17 — the ordinary return pages are unchanged (negative matrix)', () => {
+  // Late / payment-review phrases (LW3 + LW18) that appear on NO other page. (The
+  // generic "please don't pay again" on the unavailable-link page is deliberately
+  // not listed: LW3/LW18 capitalise it mid-copy, so it is a different string.)
+  const LATE_PHRASES = [
+    'We got your payment, but this order is closed',
+    'This order was already paid',
+    'already paid by bank transfer',
+    'already paid online',
+    'being checked by a person',
+    'Payment received — being checked',
+    'this order is closed',
+    'A person has been asked to arrange',
+    '⚠',
+  ];
+  const expectNoLateContent = (html: string) => {
+    for (const phrase of LATE_PHRASES) expect(html, phrase).not.toContain(phrase);
+  };
+
+  it('an ordinary successful order payment: success page, and none of the late/review wording', async () => {
+    seed('late', 'order_closed'); // a record exists, but reconcile reports completed
+    H.reconcile.mockResolvedValue({ lifecycle: { status: 'completed' } });
+    const html = await render(REF);
+    expect(html).toContain('Payment Received!');
+    expect(html).toContain('✅');
+    expectNoLateContent(html);
+  });
+
+  it('a booking payment (no order, no late record) is unchanged and shows no late wording', async () => {
+    const db = createMemoryDb({
+      payments: [{ id: 'p1', gateway: 'paystack', gateway_reference: REF, status: 'success', amount: 5000, order_id: null, booking_id: 'b1', business_id: BIZ, metadata: {}, created_at: '2026-12-10T00:00:00Z', businesses: { phone: '2348099999999', name: 'Mama Put', country_code: 'NG', subscription_tier: 'free' } }],
+      bookings: [{ id: 'b1', channel: 'whatsapp', flow_type: 'scheduling', guest_phone: '2348099999999' }],
+      businesses: [{ id: BIZ, assigned_channel_id: null, whatsapp_channel_id: null }],
+      whatsapp_channels: [{ id: 'c1', phone_number: '2348000000000', channel_type: 'shared', country_code: 'NG', is_active: true, business_id: null }],
+    });
+    H.db = db;
+    H.reconcile.mockResolvedValue({ lifecycle: { status: 'completed' } });
+    const html = await render(REF);
+    expect(html).toContain('Payment Received!');
+    expectNoLateContent(html);
+  });
+
+  it('internal_review shows no late/review wording on the success page', async () => {
+    seed('internal_review', 'business_mismatch');
+    late('internal_review');
+    expectNoLateContent(await render(REF));
+  });
+
+  it('the unavailable-link page carries no late/review wording', async () => {
+    seed('late', 'order_closed');
+    const { default: Page } = await import('@/app/payment-success/page');
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ error: 'link-expired' }) }));
+    expect(html).toContain('This payment link is no longer available');
+    expectNoLateContent(html);
+  });
+
+  it('the tab title stays the default for a normal, internal_review and completed return', async () => {
+    const DEFAULT = 'Payment Successful — Waaiio';
+    seed('internal_review', 'business_mismatch');
+    expect(await title(REF)).toBe(DEFAULT); // internal_review → lateReturnTab returns null
+
+    const db = createMemoryDb({
+      payments: [{ id: 'p1', gateway: 'paystack', gateway_reference: REF, status: 'success', amount: 5000, order_id: 'o1', booking_id: null, business_id: BIZ, metadata: {}, created_at: '2026-12-10T00:00:00Z', businesses: { phone: '2348099999999', name: 'Mama Put', country_code: 'NG', subscription_tier: 'free' } }],
+      orders: [{ id: 'o1', reference_code: REF }],
+    });
+    H.db = db;
+    expect(await title(REF)).toBe(DEFAULT); // no late record → default tab
+  });
+});
