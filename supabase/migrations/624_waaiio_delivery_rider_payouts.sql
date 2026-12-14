@@ -113,6 +113,10 @@ CREATE TABLE IF NOT EXISTS public.rider_payouts (
   checked_by uuid,
   checked_at timestamptz,
   check_note text,
+  -- Owner 2026-12-14 (Q1 = B): a payout parked at the daily cap goes only when a second admin releases it (step-up);
+  -- a released payout may go over the cap. Cleared when the transfer is reversed (it then passes the cap again).
+  cap_released_by uuid,
+  cap_released_at timestamptz,
   paid_at timestamptz,
   earned_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -120,7 +124,8 @@ CREATE TABLE IF NOT EXISTS public.rider_payouts (
   CONSTRAINT rider_payouts_paid CHECK ((status = 'paid') = (paid_at IS NOT NULL)),
   CONSTRAINT rider_payouts_waiting CHECK ((status IN ('waiting_check', 'waiting_float', 'waiting_cap')) = (wait_reason IS NOT NULL)),
   CONSTRAINT rider_payouts_retry CHECK ((status = 'retry_wait') = (next_attempt_at IS NOT NULL)),
-  CONSTRAINT rider_payouts_checked CHECK ((checked_by IS NULL) = (checked_at IS NULL))
+  CONSTRAINT rider_payouts_checked CHECK ((checked_by IS NULL) = (checked_at IS NULL)),
+  CONSTRAINT rider_payouts_cap_released CHECK ((cap_released_by IS NULL) = (cap_released_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS rider_payouts_rider ON public.rider_payouts (rider_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS rider_payouts_open ON public.rider_payouts (status, earned_at) WHERE status <> 'paid';
@@ -256,21 +261,26 @@ CREATE OR REPLACE FUNCTION private.wdp_row_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN RAISE EXCEPTION '% rows are never deleted', TG_TABLE_NAME USING ERRCODE = '42501'; END IF;
-  IF TG_TABLE_NAME = 'rider_payouts' AND (NEW.id, NEW.rider_id, NEW.earning_id, NEW.job_id, NEW.kind, NEW.amount_minor,
-       NEW.currency, NEW.earned_at, NEW.created_at) IS DISTINCT FROM (OLD.id, OLD.rider_id, OLD.earning_id, OLD.job_id,
-       OLD.kind, OLD.amount_minor, OLD.currency, OLD.earned_at, OLD.created_at) THEN
-    RAISE EXCEPTION 'a payout''s money facts never change' USING ERRCODE = '42501';
-  END IF;
-  IF TG_TABLE_NAME = 'rider_payout_attempts' AND ((NEW.id, NEW.payout_id, NEW.attempt_no, NEW.reference, NEW.amount_minor,
-       NEW.fee_minor, NEW.payout_account_id, NEW.recipient_code, NEW.sent_at) IS DISTINCT FROM (OLD.id, OLD.payout_id,
-       OLD.attempt_no, OLD.reference, OLD.amount_minor, OLD.fee_minor, OLD.payout_account_id, OLD.recipient_code, OLD.sent_at)
-       OR (OLD.paystack_transfer_code IS NOT NULL AND NEW.paystack_transfer_code IS DISTINCT FROM OLD.paystack_transfer_code)) THEN
-    RAISE EXCEPTION 'an attempt''s transfer facts never change' USING ERRCODE = '42501';
-  END IF;
-  IF TG_TABLE_NAME = 'delivery_float_top_ups' AND ((NEW.id, NEW.amount_minor, NEW.bank_reference, NEW.note, NEW.recorded_by,
-       NEW.recorded_at, NEW.record_step_up_id) IS DISTINCT FROM (OLD.id, OLD.amount_minor, OLD.bank_reference, OLD.note,
-       OLD.recorded_by, OLD.recorded_at, OLD.record_step_up_id) OR OLD.status <> 'awaiting_approval') THEN
-    RAISE EXCEPTION 'a top-up is decided once and never edited' USING ERRCODE = '42501';
+  -- Each table's columns are read only inside its own branch (plpgsql resolves every NEW.field in one condition).
+  IF TG_TABLE_NAME = 'rider_payouts' THEN
+    IF (NEW.id, NEW.rider_id, NEW.earning_id, NEW.job_id, NEW.kind, NEW.amount_minor, NEW.currency, NEW.earned_at, NEW.created_at)
+       IS DISTINCT FROM (OLD.id, OLD.rider_id, OLD.earning_id, OLD.job_id, OLD.kind, OLD.amount_minor, OLD.currency, OLD.earned_at,
+       OLD.created_at) THEN
+      RAISE EXCEPTION 'a payout''s money facts never change' USING ERRCODE = '42501';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'rider_payout_attempts' THEN
+    IF (NEW.id, NEW.payout_id, NEW.attempt_no, NEW.reference, NEW.amount_minor, NEW.fee_minor, NEW.payout_account_id,
+       NEW.recipient_code, NEW.sent_at) IS DISTINCT FROM (OLD.id, OLD.payout_id, OLD.attempt_no, OLD.reference, OLD.amount_minor,
+       OLD.fee_minor, OLD.payout_account_id, OLD.recipient_code, OLD.sent_at)
+       OR (OLD.paystack_transfer_code IS NOT NULL AND NEW.paystack_transfer_code IS DISTINCT FROM OLD.paystack_transfer_code) THEN
+      RAISE EXCEPTION 'an attempt''s transfer facts never change' USING ERRCODE = '42501';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'delivery_float_top_ups' THEN
+    IF (NEW.id, NEW.amount_minor, NEW.bank_reference, NEW.note, NEW.recorded_by, NEW.recorded_at, NEW.record_step_up_id)
+       IS DISTINCT FROM (OLD.id, OLD.amount_minor, OLD.bank_reference, OLD.note, OLD.recorded_by, OLD.recorded_at,
+       OLD.record_step_up_id) OR OLD.status <> 'awaiting_approval' THEN
+      RAISE EXCEPTION 'a top-up is decided once and never edited' USING ERRCODE = '42501';
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -411,8 +421,9 @@ BEGIN
   PERFORM private.wdp_lock();
   SELECT * INTO p FROM public.rider_payouts WHERE id = p_payout_id FOR UPDATE;
   IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
-  -- Only these come back on their own; a desk reason waits for wdp_check, an open attempt for its result.
-  IF NOT (p.status IN ('queued', 'waiting_float', 'waiting_cap')
+  -- Only these come back on their own; a desk reason or the daily cap waits for an admin (wdp_admin), an open
+  -- attempt for its result.
+  IF NOT (p.status IN ('queued', 'waiting_float')
           OR (p.status = 'retry_wait' AND p.next_attempt_at <= now())
           OR (p.status = 'waiting_check' AND p.wait_reason IN ('two_person', 'no_account', 'bank_hold'))) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'not_due', 'status', p.status);
@@ -472,9 +483,12 @@ BEGIN
     RETURN '{"ok":true,"parked":"bank_hold"}'::jsonb;
   END IF;
 
-  -- Owner 2026-12-14: all rider payouts together stop at the daily cap (Lagos day); the rest go after midnight.
-  IF private.wdp_platform_today() + p.amount_minor > private.wdp_num('payout_platform_daily_cap_minor') THEN
-    PERFORM private.wdp_set(p.id, 'waiting_cap', 'platform_daily_cap', 'wait', 'system', NULL, '{}'::jsonb);
+  -- Owner 2026-12-14 (Q1 = B): all rider payouts together stop at the daily cap (amounts sent, not fees; Lagos day;
+  -- a failed or reversed transfer gives its amount back). Past it, a payout waits until a second admin releases it.
+  v_today := private.wdp_platform_today();
+  IF p.cap_released_by IS NULL AND v_today + p.amount_minor > private.wdp_num('payout_platform_daily_cap_minor') THEN
+    PERFORM private.wdp_set(p.id, 'waiting_cap', 'platform_daily_cap', 'wait', 'system', NULL,
+      jsonb_build_object('platform_today_minor', v_today));
     RETURN '{"ok":true,"parked":"platform_daily_cap"}'::jsonb;
   END IF;
 
@@ -622,7 +636,8 @@ BEGIN
         failure_reason = left(COALESCE(p_reason, 'transfer reversed'), 300) WHERE id = a.id;
       -- The money came back to the account: credit the float with what this attempt reserved (WD-F55).
       INSERT INTO public.delivery_float_ledger (kind, amount_minor, attempt_id) VALUES ('reversal_credit', a.amount_minor + a.fee_minor, a.id);
-      UPDATE public.rider_payouts SET checked_by = NULL, checked_at = NULL, check_note = NULL WHERE id = p.id;
+      UPDATE public.rider_payouts SET checked_by = NULL, checked_at = NULL, check_note = NULL, cap_released_by = NULL,
+        cap_released_at = NULL WHERE id = p.id;
       PERFORM private.wdp_set(p.id, 'reversed', NULL, 'reversed', 'provider', NULL,
         jsonb_build_object('attempt_no', a.attempt_no, 'reason', left(p_reason, 300)));
       -- Never re-sent on its own: back to a desk check, then a new attempt.
@@ -667,7 +682,7 @@ CREATE OR REPLACE FUNCTION private.wdp_due(p_limit integer) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT id FROM public.rider_payouts
    WHERE private.wdp_on()
-     AND (status IN ('queued', 'waiting_float', 'waiting_cap')
+     AND (status IN ('queued', 'waiting_float')
           OR (status = 'retry_wait' AND next_attempt_at <= now())
           OR (status = 'waiting_check' AND wait_reason IN ('two_person', 'no_account', 'bank_hold')))
    ORDER BY earned_at, id LIMIT p_limit
@@ -678,12 +693,14 @@ $$;
 -- ════════════════════════════════════════════════════════════════════════════
 -- p_action: 'check' (a desk check: first jobs, the rider's daily cap, a positive adjustment, a reversal)
 --           'reopen' (after failed_final: one new attempt after the check)
+--           'release_cap' (Owner Q1 = B: send a payout parked at the daily cap; it may go over the cap)
 CREATE OR REPLACE FUNCTION private.wdp_admin(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid,
   p_action text, p_note text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE p public.rider_payouts%ROWTYPE; v_note text := pg_catalog.btrim(COALESCE(p_note, '')); v_involved uuid[]; v_maker uuid;
+  v_today bigint; v_details jsonb;
 BEGIN
-  IF p_admin_id IS NULL OR p_payout_id IS NULL OR p_action NOT IN ('check', 'reopen') THEN
+  IF p_admin_id IS NULL OR p_payout_id IS NULL OR p_action NOT IN ('check', 'reopen', 'release_cap') THEN
     RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
   END IF;
   IF length(v_note) NOT BETWEEN 3 AND 300 THEN RETURN '{"ok":false,"reason":"note_required"}'::jsonb; END IF;
@@ -694,10 +711,11 @@ BEGIN
   SELECT * INTO p FROM public.rider_payouts WHERE id = p_payout_id FOR UPDATE;
   IF NOT FOUND THEN RETURN '{"ok":false,"reason":"not_found"}'::jsonb; END IF;
   -- Two-person rule (AT-27b): never an admin who assigned, confirmed or delivered the job by phone, nor the admin who
-  -- made the adjustment being paid.
+  -- created the adjustment being paid or adjusted this earning (Owner Q1 = B).
   SELECT w.involved_admins INTO v_involved FROM public.waaiio_delivery_jobs w WHERE w.job_id = p.job_id;
   SELECT e.created_by INTO v_maker FROM public.rider_earnings e WHERE e.id = p.earning_id;
-  IF p_admin_id = ANY (COALESCE(v_involved, '{}'::uuid[])) OR p_admin_id IS NOT DISTINCT FROM v_maker THEN
+  IF p_admin_id = ANY (COALESCE(v_involved, '{}'::uuid[])) OR p_admin_id IS NOT DISTINCT FROM v_maker
+     OR EXISTS (SELECT 1 FROM public.rider_earnings c WHERE c.corrects_earning_id = p.earning_id AND c.created_by = p_admin_id) THEN
     RETURN '{"ok":false,"reason":"same_admin"}'::jsonb;
   END IF;
   IF p_action = 'check' THEN
@@ -705,16 +723,29 @@ BEGIN
     IF p.status <> 'waiting_check' OR p.wait_reason NOT IN ('first_jobs', 'rider_daily_cap', 'adjustment', 'reversed') THEN
       RETURN jsonb_build_object('ok', false, 'reason', 'not_checkable', 'status', p.status, 'wait_reason', p.wait_reason);
     END IF;
+  ELSIF p_action = 'release_cap' THEN
+    IF p.status <> 'waiting_cap' THEN
+      RETURN jsonb_build_object('ok', false, 'reason', 'not_capped', 'status', p.status);
+    END IF;
   ELSIF p.status <> 'failed_final' THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'not_failed_final', 'status', p.status);
   END IF;
-  UPDATE public.rider_payouts SET checked_by = p_admin_id, checked_at = now(), check_note = v_note WHERE id = p.id;
+  IF p_action = 'release_cap' THEN
+    -- Not a desk check: the payout still passes every other guard (float, balance, account) when it is sent.
+    UPDATE public.rider_payouts SET cap_released_by = p_admin_id, cap_released_at = now() WHERE id = p.id;
+  ELSE
+    UPDATE public.rider_payouts SET checked_by = p_admin_id, checked_at = now(), check_note = v_note WHERE id = p.id;
+  END IF;
+  v_today := private.wdp_platform_today();
+  v_details := jsonb_build_object('admin_id', p_admin_id, 'note', v_note, 'step_up_id', p_step_up_id, 'was', p.status,
+    'wait_reason', p.wait_reason, 'amount_minor', p.amount_minor, 'platform_today_minor', v_today,
+    'platform_daily_cap_minor', private.wdp_num('payout_platform_daily_cap_minor'));
   PERFORM private.wdp_set(p.id, 'queued', NULL, 'admin_' || p_action, 'admin', p_admin_id,
-    jsonb_build_object('note', v_note, 'step_up_id', p_step_up_id, 'was', p.wait_reason));
+    jsonb_build_object('note', v_note, 'step_up_id', p_step_up_id, 'was', p.wait_reason, 'amount_minor', p.amount_minor,
+      'platform_today_minor', v_today));
   INSERT INTO public.admin_audit_logs (actor_id, action, entity_type, entity_id, details)
   VALUES ((SELECT pr.id FROM public.profiles pr WHERE pr.id = p_admin_id), 'waaiio_delivery_payout_' || p_action, 'rider_payout', p.id,
-    jsonb_build_object('admin_id', p_admin_id, 'note', v_note, 'step_up_id', p_step_up_id, 'was', p.status, 'wait_reason', p.wait_reason,
-      'amount_minor', p.amount_minor));
+    v_details);
   RETURN '{"ok":true,"status":"queued"}'::jsonb;
 END;
 $$;

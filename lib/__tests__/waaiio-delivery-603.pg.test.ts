@@ -194,7 +194,10 @@ describe('catalog and ships switched off', () => {
     expect(settings).toEqual({ waaiio_delivery_enabled: false, desk_open_minute: 480, desk_close_minute: 1200,
       max_goods_value_minor: 10000000, offer_radius_start_km: 5, offer_radius_max_km: 8, offer_widen_after_minutes: 10,
       min_rider_age: 18, payout_first_jobs_checked: 3, payout_daily_auto_cap_minor: 4000000, bank_change_hold_hours: 48,
-      door_wait_minutes: 10 });
+      door_wait_minutes: 10,
+      // M624 (replayed in the oracle): the rider payout settings, all owner_only.
+      payout_platform_daily_cap_minor: 100000000, float_low_water_minor: 5000000, payout_max_transfer_minor: 364000,
+      payout_transfer_fee_minor: 1000 });
   });
 
   it('while off, a shop cannot submit a pickup location or turn Waaiio Delivery on', async () => {

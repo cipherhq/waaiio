@@ -4,9 +4,11 @@
  *   GET   the float and today's total against the daily cap, payouts needing a person (waiting for a check, failed,
  *         unknown, waiting for the float or the cap), recent payouts, top-ups and adjustments of pay already sent.
  *         Never a full account number (last 4 only).
- *   POST { action: 'check' | 'reopen', payoutId, note, stepUpId }
+ *   POST { action: 'check' | 'reopen' | 'release_cap', payoutId, note, stepUpId }
  *         check: a desk check (a new rider's first jobs, the rider's daily automatic limit, a correction, a reversal);
- *         reopen: one new attempt after the third failure. A different admin from the job's (two-person rule).
+ *         reopen: one new attempt after the third failure;
+ *         release_cap: send a payout parked at the daily cap for all riders; it may go over the cap (Owner Q1 = B).
+ *         A different admin from the job's, and from whoever created or adjusted the earning (two-person rule).
  *   POST { action: 'top_up_record', amountMinor, bankReference, note, stepUpId }
  *   POST { action: 'top_up_approve' | 'top_up_reject', topUpId, note, stepUpId }   a different admin from the recorder.
  * Every POST needs a fresh step-up ('delivery_desk_action', lib/waaiio-delivery/payouts/step-up.ts) and admin or
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
   const body = await readJsonObject(request);
   const action = typeof body?.action === 'string' ? body.action : '';
   const note = trimSpaces(typeof body?.note === 'string' ? body.note : '');
-  if (!body || !['check', 'reopen', 'top_up_record', 'top_up_approve', 'top_up_reject'].includes(action)
+  if (!body || !['check', 'reopen', 'release_cap', 'top_up_record', 'top_up_approve', 'top_up_reject'].includes(action)
     || note.length < 3 || note.length > 300) {
     return reply({ error: 'Invalid request' }, 400);
   }
@@ -89,7 +91,7 @@ export async function POST(request: NextRequest) {
   const db = createServiceClient();
 
   let call;
-  if (action === 'check' || action === 'reopen') {
+  if (action === 'check' || action === 'reopen' || action === 'release_cap') {
     if (typeof body.payoutId !== 'string' || !UUID_RE.test(body.payoutId)) return reply({ error: 'Invalid request' }, 400);
     call = db.rpc('svc_wdp_admin', { p_admin_id: admin.userId, p_session_id: admin.sessionId ?? null, p_step_up_id: body.stepUpId,
       p_payout_id: body.payoutId, p_action: action, p_note: note });

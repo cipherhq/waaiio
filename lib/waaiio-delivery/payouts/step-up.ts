@@ -9,7 +9,7 @@
  */
 import { trimSpaces } from '../step-up-params';
 
-export type PayoutAdminAction = 'check' | 'reopen';
+export type PayoutAdminAction = 'check' | 'reopen' | 'release_cap';
 export type TopUpDecision = 'approve' | 'reject';
 
 export function payoutStepUpParams(action: PayoutAdminAction, payoutId: string, note: string): Record<string, unknown> {

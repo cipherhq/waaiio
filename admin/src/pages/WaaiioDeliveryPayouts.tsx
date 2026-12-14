@@ -4,8 +4,9 @@
  *  - Float: what is left to send, the low-water line, today's total against the daily cap for all riders.
  *  - Needs a person: payouts waiting for a desk check (a new rider's first jobs, a rider's daily automatic limit, a
  *    correction, a reversal), failed three times, waiting for the float or the cap, or with an unknown result.
- *    "Checked, send it" and "Try again" need a note and a step-up; the admin who handled the job, or who made the
- *    correction, cannot do it (checked in the database).
+ *    "Checked, send it", "Try again" and "Release over the cap" need a note and a step-up; the admin who handled the
+ *    job, or who made or adjusted the earning, cannot do it (checked in the database). A payout past the daily cap for
+ *    all riders waits for that release (Owner 2026-12-14, Q1 = B) and may then go over the cap.
  *  - Top-ups: one admin records money sent into the payout account, a different admin approves it.
  *
  * Every change is checked again on the server and inside the database (private.wdp_admin / wdp_top_up).
@@ -39,13 +40,15 @@ export const REASON_LABELS: Record<string, string> = {
   first_jobs: "New rider's first jobs", rider_daily_cap: "Over the rider's daily automatic limit", adjustment: 'A correction to pay',
   adjusted_down: 'Pay was corrected down (not sent)', reversed: 'Bank reversed it', two_person: 'Held by the desk', no_account: 'No active bank account',
   bank_hold: 'New bank details (48-hour wait)', over_max: 'Over the largest single transfer', currency: 'Not naira',
+  platform_daily_cap: 'Daily cap for all riders reached (waits for a second admin to release it)', float_short: 'Float too low',
+  balance_short: 'Payout account balance below the float',
 };
 /** A desk check can clear these reasons; the others clear by themselves or need another fix first. */
 export const CHECKABLE = new Set(['first_jobs', 'rider_daily_cap', 'adjustment', 'reversed']);
 
 const WORDS: Record<string, string> = {
   same_admin: 'A different admin must do this.', not_checkable: 'This payout is not waiting for a desk check.',
-  not_failed_final: 'Only a payout that failed 3 times can be tried again.', not_found: 'Not found. Reload the page.', note_required: 'Write a note (3 to 300 characters).',
+  not_failed_final: 'Only a payout that failed 3 times can be tried again.', not_capped: 'This payout is not waiting at the daily cap.', not_found: 'Not found. Reload the page.', note_required: 'Write a note (3 to 300 characters).',
   switched_off: 'Waaiio Delivery is switched off.', step_up_required: 'Confirmation expired. Please try again.',
   already_decided: 'This top-up has already been decided.', duplicate_reference: 'That bank reference is already recorded.', invalid: 'Check what you entered.',
 };
@@ -59,7 +62,7 @@ type Act =
 function request(a: Act) {
   if (a.kind === 'payout') {
     return { body: { action: a.action, payoutId: a.payoutId, note: a.note }, targetId: a.payoutId,
-      params: payoutStepUpParams(a.action, a.payoutId, a.note), description: a.action === 'check' ? 'Send this rider payout' : 'Try this payout again' };
+      params: payoutStepUpParams(a.action, a.payoutId, a.note), description: a.action === 'check' ? 'Send this rider payout' : a.action === 'release_cap' ? 'Send this payout over the daily cap' : 'Try this payout again' };
   }
   if (a.kind === 'top_up_record') {
     return { body: { action: 'top_up_record', amountMinor: a.amountMinor, bankReference: a.bankReference, note: a.note }, targetId: 'float',
@@ -192,6 +195,7 @@ export default function WaaiioDeliveryPayouts() {
 function Payout({ payout, canAct, act }: { payout: Row; canAct: boolean; act: (a: Act) => Promise<boolean> }) {
   const [note, setNote] = useState('');
   const action: PayoutAdminAction | null = payout.status === 'failed_final' ? 'reopen'
+    : payout.status === 'waiting_cap' ? 'release_cap'
     : payout.status === 'waiting_check' && CHECKABLE.has(payout.wait_reason) ? 'check' : null;
   const last = (payout.attempts ?? []).at(-1);
   return (
@@ -208,7 +212,7 @@ function Payout({ payout, canAct, act }: { payout: Row; canAct: boolean; act: (a
           <input aria-label="Note" className={input} style={{ maxWidth: 320 }} placeholder="Note (what you checked)" value={note} onChange={e => setNote(e.target.value)} />
           <button type="button" className={button} disabled={note.trim().length < 3}
             onClick={() => void act({ kind: 'payout', action, payoutId: payout.id, note }).then(ok => { if (ok) setNote(''); })}>
-            {action === 'check' ? 'Checked, send it' : 'Try again'}
+            {action === 'check' ? 'Checked, send it' : action === 'release_cap' ? 'Release over the cap' : 'Try again'}
           </button>
         </div>
       )}
