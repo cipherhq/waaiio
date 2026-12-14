@@ -62,6 +62,7 @@ const ALWAYS = [
   'lib/security/session-bind.ts', // new-device sign-in notice to the account holder (moved from the session-bind route)
   'app/api/account/route.ts',
   'app/api/email/send/route.ts',
+  'lib/payments/late-payment-customer-notice.ts', // L4 F16: money notice about the customer's own late payment (held until the Owner approves the words)
 ];
 /** Not customer email: merchants, staff, admins, resellers, Waaiio's own contact forms (F18). */
 const NOT_CUSTOMERS = [

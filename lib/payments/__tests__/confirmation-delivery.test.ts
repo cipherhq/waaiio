@@ -15,6 +15,14 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Late payment L4 (F18): the order-centric path first asks whether the order has an open late /
+// payment-review case. That lookup is proved in late-payment-l4-routes and the reopen/hand-close
+// real-PG suites; here no order has one, so the existing recovery behaviour is what is tested.
+vi.mock('../late-payment-ive-paid', async importOriginal => ({
+  ...(await importOriginal<typeof import('../late-payment-ive-paid')>()),
+  lateIvePaidForOrder: vi.fn().mockResolvedValue(null),
+}));
+
 // ─── Mock Supabase for unit tests ───
 function createMockSupabase(overrides: Record<string, unknown> = {}) {
   const rpcResults: Record<string, unknown> = {

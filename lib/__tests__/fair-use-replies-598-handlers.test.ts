@@ -275,7 +275,9 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
     paid_check: ['lib/bot/bot.service.ts'],
     payment_receipt: [
       'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',
-      'lib/bot/flows/shared/send-tickets.ts', 'lib/bot/transaction-followups.ts', 'lib/payments/send-confirmation.ts',
+      'lib/bot/flows/shared/send-tickets.ts', 'lib/bot/transaction-followups.ts',
+      'lib/payments/late-payment-customer-notice.ts', // L4 F16: notice about the customer's own late payment
+      'lib/payments/send-confirmation.ts',
     ],
     payment_step: ['lib/channels/message-sender.ts'],
     refund: [

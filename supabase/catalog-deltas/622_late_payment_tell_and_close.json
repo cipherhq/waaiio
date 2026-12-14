@@ -1,0 +1,505 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "date"
+   },
+   "after_sha256": "ab83b5c2a104f307305d30f64e5eb7257fbb7d06eb9ccac9b2a79aa9824532df",
+   "identity": "column:public.late_payment_events.evidence_date",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "smallint"
+   },
+   "after_sha256": "3dce7ef1d9dd5e7f68caa167ddd1993e4ff2704eb0200e6b54d23ad08dab1080",
+   "identity": "column:public.late_payments.customer_notice_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action_type = ANY (ARRAY['payout_approve'::text, 'payout_reject'::text, 'payout_generate'::text, 'payout_confirm_settlement'::text, 'payout_force_settle'::text, 'provider_config'::text, 'team_grant'::text, 'team_revoke'::text, 'impersonate'::text, 'refund'::text, 'reseller_payout_approve'::text, 'reseller_payout_reject'::text, 'reseller_payout_mark_paid'::text, 'reseller_payout_generate'::text, 'commercial_config'::text, 'messaging_config'::text, 'messaging_suspension'::text, 'business_status'::text, 'channel_change_execute'::text, 'passkey_approve'::text, 'passkey_remove'::text, 'customer_suspension'::text, 'admin_broadcast'::text, 'subscription_admin_action'::text, 'signin_pause_clear'::text, 'mfa_factor_remove'::text, 'two_step_rollout'::text, 'payout_record_sent'::text, 'payout_cancel_unsent'::text, 'refund_record_outside'::text, 'refund_outside_close'::text, 'refund_debt_approve'::text, 'payout_release_withheld'::text, 'debt_writeoff_prepare'::text, 'debt_writeoff_approve'::text, 'refund_request_decide'::text, 'reply_topup'::text, 'reply_rate_set'::text, 'reply_rate_remove'::text, 'delivery_tariff_create'::text, 'delivery_setting_change'::text, 'delivery_rider_bank_approve'::text, 'delivery_rider_adjust'::text, 'delivery_rider_approve'::text, 'delivery_refund'::text, 'delivery_desk_action'::text, 'late_payment_hand_close'::text, 'late_payment_reclassify'::text, 'late_payment_custody_correct'::text]))",
+    "validated": true
+   },
+   "after_sha256": "b133dcd4140c0d7951d672e383c48953ece1ade1e40e2d4f729d0bbeb8a8751b",
+   "identity": "constraint:public.admin_step_up_authorizations.admin_step_up_authorizations_action_type_check",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_actor uuid, p_role text, p_business_id uuid",
+    "body_sha256": "870be8edfc24461b96c24c14e2a61207820d0542b857c8f5aaf6221215004599",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3a46b3005fcc0659be9d27682514ae1995ff975cafce182b10a4de143a64dcd3",
+   "identity": "function:private.late_payment_acknowledge(p_record_id uuid, p_actor uuid, p_role text, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid",
+    "body_sha256": "7ec922d96de99efe16c3d94baf8bd0fda53d1cdb60d6744da93505c56bc3b740",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "824b749cba661cab78916a97ec70eca2b92b6123205ecc30eceb7bcab8a40358",
+   "identity": "function:private.late_payment_claim_customer_notice(p_record_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_custody text, p_provider_reference text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
+    "body_sha256": "ee40a0a4f90b0e990f8ddcad45bfc81ba23894d8b28faa204aaf2f2746f0d050",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c654148525e0b04968cf9923abfc3f7766a97015629113d7bfa197e792c6ad49",
+   "identity": "function:private.late_payment_correct_custody(p_record_id uuid, p_custody text, p_provider_reference text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_result text, p_reference text, p_refund_date date, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
+    "body_sha256": "0a73d618cc3fa2b397badbcccd4dfe5f9defef4eef3cd7234e3131166e78c42f",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4ad54f75ddb0df27bba649fd03f64027f753097a2cdf59e6039c553950727ef0",
+   "identity": "function:private.late_payment_hand_close(p_record_id uuid, p_result text, p_reference text, p_refund_date date, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_new_kind text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
+    "body_sha256": "97877f7df36aa318b9be33cc724b93fb38da06ae029ae520defe839ffe1f72f7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3adbd600a9d8f1e462a96b9cdb869c314940eea1a946fe80498a10a161b2f22b",
+   "identity": "function:private.late_payment_reclassify(p_record_id uuid, p_new_kind text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid",
+    "body_sha256": "41602c6f753df29936bc2e0a55f15f8886af8dadb2333a6e37fa3d5d58c213d6",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a7aeb1090a774950ce3af13eb355663852847f714024323b22ce9283d638773e",
+   "identity": "function:private.late_payment_stamp_customer_notice(p_record_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "170f93ca01b071572c4c3c621bc2f0ac71c9ef67d4687153581635e7c3eacb63",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "4d7bd86b5f138e1963978ba6887a1252275d16427f309bdae9368d24d5b7c1db",
+   "identity": "function:private.orders_late_payment_reopen_guard_622()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_actor uuid, p_role text, p_business_id uuid",
+    "body_sha256": "36e79f6952f5c2500af6de3b4a84385b9141df530f61fc7c52b2b5582b0c41ea",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "43095739e31e196a01b234bead39671a853c21bb75a35468a836dd5fb78ac1e1",
+   "identity": "function:public.svc_late_payment_acknowledge(p_record_id uuid, p_actor uuid, p_role text, p_business_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid",
+    "body_sha256": "4f7bb639ea8a09b9c4de686244a8b21ffee404bbf3733cd1e8f6933a5444ec5c",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "acbdb24857638a52d259b8a4f11b88b1539913948e8df6bee22ac76d5f8a7c31",
+   "identity": "function:public.svc_late_payment_claim_customer_notice(p_record_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_custody text, p_provider_reference text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
+    "body_sha256": "18e9b41fb3562445cdf67310e2c595645bd361821ab318dcd1b81eb69416cc56",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "eaac262db7fcf71fa2e3bc81d3065c290f27b707aba7a4e8917712870ca166ea",
+   "identity": "function:public.svc_late_payment_correct_custody(p_record_id uuid, p_custody text, p_provider_reference text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_result text, p_reference text, p_refund_date date, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
+    "body_sha256": "06750a16a6a1408749534c9d5464913af584d32cc5f30f21a5e5522d2d375afb",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "c7da9f7fd9aaa3d1481018ab52ce159f775b0e9dbe7707bbb8ccc1a3eb79975a",
+   "identity": "function:public.svc_late_payment_hand_close(p_record_id uuid, p_result text, p_reference text, p_refund_date date, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_new_kind text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
+    "body_sha256": "49ed7807aceef6cbe56448fd091337d2a9e5671275cd9a39d4499b7ab3c83a81",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3f60f9178a67830bfcbde90a913f9134cba9f2ef2832b18a9799a1d2d32051a0",
+   "identity": "function:public.svc_late_payment_reclassify(p_record_id uuid, p_new_kind text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid",
+    "body_sha256": "2501a105c335021a87e3800e51850983cdf81c4c583f5e237387ae620556a1d3",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "be34abcf9183c0be6ea1db9d5d355afd22ce711092fbab0048aaaf60ef086213",
+   "identity": "function:public.svc_late_payment_stamp_customer_notice(p_record_id uuid)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER orders_late_payment_reopen_guard_622 BEFORE UPDATE OF status ON orders FOR EACH ROW EXECUTE FUNCTION private.orders_late_payment_reopen_guard_622()",
+    "enabled": "O"
+   },
+   "after_sha256": "0d8241239461624cefe8afeeea1e016068cad78207401abe2de6e3fa79392b44",
+   "identity": "trigger:public.orders.orders_late_payment_reopen_guard_622",
+   "operation": "add"
+  }
+ ],
+ "migration": "622_late_payment_tell_and_close.sql",
+ "migration_sha256": "33222e43ff62f052097fedcb7ea0e6417580fe3b9d8704b74959730817c62f2f",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
