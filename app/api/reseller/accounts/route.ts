@@ -1,3 +1,4 @@
+import { LEGACY_BUSINESS_FIELDS } from '@/lib/supabase/business-projection';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
@@ -119,7 +120,7 @@ export async function POST(request: NextRequest) {
         slug,
         status: 'active',
       })
-      .select()
+      .select(LEGACY_BUSINESS_FIELDS)
       .single();
 
     if (createError) {
