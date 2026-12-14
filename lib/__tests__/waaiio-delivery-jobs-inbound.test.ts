@@ -2,7 +2,8 @@
 // Proves: button ids round-trip and odd ids are refused; with the platform switch off a live job still finishes (the
 // delivery code is checked) and an Accept the database refuses (platform_off) is told "too late"; a rider tap goes to svc_wdj_rider_tap with the message it answers; a 4-digit code waits behind a card PIN step (step 1 F44)
 // and falls through when no pool job awaits it; a wrong code tells the rider how many tries are left; a customer's
-// W-D20 answer goes to svc_wdj_customer_tap; the W-D24 database refusal is recognised.
+// W-D20 answer goes to svc_wdj_customer_tap; the W-D24 database refusal is recognised; with several picked-up jobs a
+// wrong code names each job, and two jobs sharing a code are left to the desk.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/waaiio-delivery/jobs/sender', () => ({
@@ -96,6 +97,17 @@ describe('handlePoolJobMessage', () => {
     const out = sender();
     expect(await handlePoolJobMessage({ supabase: db(), sender: out, from: '2348031234567', text: '1234', tappedMessageId: null })).toBe(true);
     expect(out.sendPlatformText).toHaveBeenCalledWith({ to: '2348031234567', text: RIDER_WA.codeWrong('ORD-1', 2) });
+  });
+
+  it('several picked-up jobs: a wrong code names every job it counted on; two jobs with the same code are left to the desk', async () => {
+    s.rpc.mockResolvedValue({ data: { reply: 'code_wrong', tries_left: 3, job_ids: ['job-1', 'job-2'] }, error: null });
+    const out = sender();
+    expect(await handlePoolJobMessage({ supabase: db(), sender: out, from: '2348031234567', text: '1234', tappedMessageId: null })).toBe(true);
+    expect(out.sendPlatformText).toHaveBeenCalledWith({ to: '2348031234567', text: RIDER_WA.codeWrong('ORD-1, ORD-1', 3) });
+    s.rpc.mockResolvedValue({ data: { reply: 'several_jobs', job_ids: ['job-1', 'job-2'] }, error: null });
+    const quiet = sender();
+    expect(await handlePoolJobMessage({ supabase: db(), sender: quiet, from: '2348031234567', text: '1111', tappedMessageId: null })).toBe(false);
+    expect(quiet.sendPlatformText).not.toHaveBeenCalled();
   });
 });
 

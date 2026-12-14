@@ -17,22 +17,36 @@
 - **Files:**
   - `supabase/migrations/617_waaiio_delivery_desk.sql` and its catalog delta, plus `docs/ops/617-waaiio-delivery-desk-rollback.sql`;
   - `lib/waaiio-delivery/jobs/*` and `lib/waaiio-delivery/desk-step-up.ts`;
-  - tests: `lib/__tests__/waaiio-delivery-617.pg.test.ts` (30), `lib/__tests__/waaiio-delivery-jobs-cron.test.ts`, `lib/__tests__/waaiio-delivery-jobs-inbound.test.ts`, `admin/src/__tests__/waaiio-delivery-desk-admin.test.tsx`;
+  - tests: `lib/__tests__/waaiio-delivery-617.pg.test.ts` (40), `lib/__tests__/waaiio-delivery-jobs-cron.test.ts`, `lib/__tests__/waaiio-delivery-jobs-inbound.test.ts`, `lib/__tests__/waaiio-delivery-jobs-sender.test.ts`, `admin/src/__tests__/waaiio-delivery-desk-admin.test.tsx`;
+  - `app/api/handover/route.ts`: a pool job is handed over by the shop's pickup code with no shop staff rider, and pool jobs finish while the shop-rider switch is off;
   - `app/api/admin/waaiio-delivery/desk/route.ts` and `app/api/cron/waaiio-delivery-jobs/route.ts`;
   - `app/api/webhook/meta-cloud/route.ts`, `app/api/orders/{update-status,bulk-update-status,tracking}/route.ts` and `lib/auth/platform-whatsapp.ts` (`sendPlatformMessage`);
   - the step-up action lists, `vercel.json`, and the admin desk page, route, menu and permission;
   - `.github/workflows/ci.yml`: a new M617 real-PG step, 617 in the rollback chains, and exclusions from the main and P0 runs;
   - `docs/MIGRATION_REGISTRY.md`.
 - **Review fixes (reviewers A and B, 2026-12-14):**
-  - The platform switch: while `waaiio_delivery_enabled` is off, no new pool work starts (no release, desk offer, rider Accept, "confirmed by phone" or courier booking). Jobs that already exist finish, with their refunds and rider earnings, so the jobs cron, the pool outbox and the WhatsApp replies keep running (default awaiting the Owner's decision).
+  - The platform switch: while `waaiio_delivery_enabled` is off, no new pool work starts (no release, desk offer, rider Accept, "confirmed by phone" or courier booking). Jobs that already exist finish, with their refunds and rider earnings, so the jobs cron, the pool outbox and the WhatsApp replies keep running (Owner decided 2026-12-14).
   - The rider row is locked `FOR NO KEY UPDATE` on the rider's Accept and on "confirmed by phone", so one rider's two Accepts on two jobs take turns (M613 lock order).
   - An order cancelled while a courier is booked is closed by the per-minute tick ("Can't fulfil", full fee back), and its pickup code is refused.
   - Desk step-ups also cover the courier's pickup by phone and goods back. Each step-up is bound to what its action acts on: the rider, the courier cost and who paid it, the cancel kind, the customer's choice, the claim decision and the hold.
   - Refused desk actions are audited.
   - The automatic fee refund re-checks custody as M609 does.
-  - A courier-booked customer cancel after Accept refunds the whole fee (Owner default).
+  - A courier-booked customer cancel after Accept refunds the whole fee (Owner decided 2026-12-14).
+  - "Show" (reveal) stays without a step-up and is audited (Owner decided 2026-12-14).
   - The unused `svc_wdj_create_for_payment` is removed. The cron's creation path is tested.
   - A 4-digit code is checked only with time left before the webhook deadline.
+- **Review fixes, round 2 (reviewers A and B, Codex, 2026-12-14):**
+  - Every Waaiio message kind renders; only an offer reads its offer.
+  - Code-entry validation in the database and the desk route: exactly 4 digits, or nothing happens (no try counted).
+  - A code the desk types is recorded as that admin's delivery and needs a step-up, like "delivered by phone". "Show" never returns the delivery code.
+  - The courier's pickup is on the desk; a pool rider's pickup goes through `/handover` with the shop's code (no staff rider, and it works while the shop-rider switch is off). A pickup is refused when the order can't move to shipped.
+  - A committed order cancellation is applied before any timer, also when the order was cancelled before its job existed (the job is created and closed as "Can't fulfil", full fee back, goods refund a desk task). The shop can't mark a paid Waaiio order shipped or delivered before its job exists.
+  - The per-minute list takes the jobs looked at least recently first (`ticked_at`), so a batch with nothing due never starves the rest.
+  - The pool sender gives back the rows it had no time to start, with their attempt.
+  - Step-up coverage: No rider, a task done and opening a claim need a step-up; the courier step-up binds every courier field; a claim is only for a delivered or closed job.
+  - With several picked-up jobs, the rider's code picks its job; a code that is no job's counts on each; two jobs with the same code go to the desk.
+  - The desk page: note boxes for offers and step-up actions, minutes for more wait, the courier's pickup, claims (open and decide), goods back, and held pay or courier costs (admin or finance clears); closed jobs stay for 3 days, and longer while goods are due back.
+  - The shop's Ready while the switch is off is refused before the order changes; a rider who already has the job and taps Accept again is told it is theirs.
 - **What it affects:** Waaiio Delivery jobs only. Everything stays behind the platform switch `waaiio_delivery_enabled`, which is off.
   - Shops' own riders (rider dispatch step 1) behave the same. Regression tests compare the step-1 functions with their pre-617 copies, pinned by md5.
   - Templates `waaiio_delivery_no_rider` and `waaiio_delivery_refund` are in code only and have not been submitted to Meta.

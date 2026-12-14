@@ -25,6 +25,9 @@
  *   isolation     another shop can't act on the job (AT-28)
  *   reviews       one rider's two Accepts take turns (rider lock); an order cancelled while courier_booked is closed by
  *                 the timer; step-ups bound to what the action acts on; refusals audited; refund custody re-checked
+ *   round 2       every message renders; code-entry validation; the courier's pickup; a cancel before the job exists;
+ *                 cancellation before the timers; due-list rotation; a code with several jobs; step-up coverage;
+ *                 claims only on ended jobs; Ready and re-Accept while the switch is off
  *   rollback      the rollback removes exactly M617; M617 re-applies
  * Fails, never skips, without its disposable local database.
  */
@@ -34,7 +37,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stableStringify } from '@/lib/admin-step-up';
-import { deskNeedsStepUp, deskStepUpParams, type DeskAction } from '@/lib/waaiio-delivery/desk-step-up';
+import { deskNeedsNote, deskNeedsStepUp, deskStepUpParams, type DeskAction } from '@/lib/waaiio-delivery/desk-step-up';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the M617 tests');
@@ -174,7 +177,9 @@ const earnings = (jobId: string) => q(`SELECT kind, amount_minor, rider_id FROM 
 const back = (jobId: string, col: 'paid_at' | 'no_rider_at' | 'goods_back_due_from', interval: string) =>
   q(`UPDATE public.waaiio_delivery_jobs SET ${col} = ${col} - $2::interval WHERE job_id = $1`, [jobId, interval]);
 
-async function desk(jobId: string, action: DeskAction, args: Record<string, unknown> = {}, note = '', admin = ADMIN) {
+// An action that needs a note gets a plain one unless the test gives its own.
+async function desk(jobId: string, action: DeskAction, args: Record<string, unknown> = {},
+  note = deskNeedsNote(action) ? 'Checked by the desk' : '', admin = ADMIN) {
   const step = deskNeedsStepUp(action) ? await stepUp('delivery_desk_action', jobId, deskStepUpParams(action, jobId, note, args), admin) : null;
   return svc('svc_wdj_desk', [admin, SESSION, step, jobId, action, JSON.stringify({ ...args, note })]);
 }
@@ -697,7 +702,7 @@ describe('the main switch (waaiio_delivery_enabled off: no new pool work, live j
   it('off: nothing is released, the desk cannot offer, confirm by phone or book a courier, an Accept is refused; live jobs finish', async () => {
     const live = await released();
     const lr = await poolRider();
-    await acceptedBy(live, lr);
+    const ls = await acceptedBy(live, lr);
     const offered = await released();
     const or = await poolRider();
     expect((await desk(offered.jobId, 'offer', { rider_id: or.id }, 'Rider called the desk')).reason).toBe('offered');
@@ -715,6 +720,10 @@ describe('the main switch (waaiio_delivery_enabled off: no new pool work, live j
       expect(await svc('svc_dispatch_shop_action', [ready.jobId, ready.orderId, ready.shop.id, ready.shop.owner, 'ready', null, null, null]))
         .toMatchObject({ ok: false, reason: 'platform_off' });
       expect((await job(ready.jobId)).status).toBe('scheduled');
+      // Refused before anything is written: the order keeps its status.
+      expect((await one(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [ready.orderId])).s).toBe('confirmed');
+      // The rider who already has the job taps Accept again: told it is theirs, not "too late".
+      expect(await svc('svc_wdj_rider_tap', [ls.token, lr.phone, 'accept', ls.ctx])).toMatchObject({ ok: true, reply: 'already_yours' });
       await back(waiting.jobId, 'paid_at', '81 minutes');
       expect(await tick(waiting.jobId)).toBe('no_rider');
       // The desk starts no new work; a refusal after a consumed step-up is on the record.
@@ -790,7 +799,7 @@ describe('review fixes (PR #1366 reviewers A and B)', () => {
       .toMatchObject({ ok: false, reason: 'rider_busy' });
   });
 
-  it('an order cancelled while courier_booked: the pickup code is refused and the timer closes the job as "Can\'t fulfil"', async () => {
+  it('an order cancelled while courier_booked: the pickup code is refused and the job closes at once as "Can\'t fulfil"', async () => {
     const o = await released();
     expect(await desk(o.jobId, 'courier_booked', COURIER(o.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
     await q(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [o.orderId]);
@@ -798,9 +807,9 @@ describe('review fixes (PR #1366 reviewers A and B)', () => {
     const code = (await one(`SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).pickup_code;
     expect(await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, code]))
       .toMatchObject({ ok: false, reason: 'order_cancelled' });
-    expect(await desk(o.jobId, 'picked_up', {}, 'Shop confirmed by phone')).toMatchObject({ ok: false, reason: 'order_cancelled' });
-    expect(await asRole('service_role', `SELECT kind, id FROM public.svc_wdj_due(1000)`)).toContainEqual({ kind: 'job', id: o.jobId });
-    expect(await tick(o.jobId)).toBe('closed:shop_cant_fulfil');
+    // The committed cancellation is applied first: the refused pickup closed the job, so nothing is left for the timer.
+    expect(await desk(o.jobId, 'picked_up', {}, 'Shop confirmed by phone')).toMatchObject({ ok: false, reason: 'job_changed' });
+    expect(await asRole('service_role', `SELECT kind, id FROM public.svc_wdj_due(1000)`)).not.toContainEqual({ kind: 'job', id: o.jobId });
     expect(await job(o.jobId)).toMatchObject({ status: 'cancelled', outcome: 'shop_cant_fulfil', fee_refund_minor: o.feeMinor });
     expect(await autoRefunds(o.orderId)).toEqual([expect.objectContaining({ amount: o.feeMinor / 100, origin: 'automatic' })]);
     expect(await tasks(o.jobId)).toContain('goods_refund');
@@ -823,8 +832,13 @@ describe('review fixes (PR #1366 reviewers A and B)', () => {
     await expect(call('courier_booked', await bound('courier_booked', note, COURIER(o.jobId)), { ...COURIER(o.jobId), paid_by: ADMIN, note }))
       .rejects.toThrow(/step_up_invalid/);
     expect((await job(o.jobId)).status).toBe('searching');
-    // The matching step-up works: arguments not bound (company, booking ref) may be anything.
-    expect(await call('courier_booked', await bound('courier_booked', note, COURIER(o.jobId)), { ...COURIER(o.jobId), company: 'Kwik', note }))
+    // Every courier field is bound: company, booking ref, phone and receipt too.
+    for (const change of [{ company: 'Kwik' }, { booking_ref: 'GK-999' }, { courier_phone: '2348099990000' }, { receipt_path: `${o.jobId}/other.jpg` }]) {
+      await expect(call('courier_booked', await bound('courier_booked', note, COURIER(o.jobId)), { ...COURIER(o.jobId), ...change, note }))
+        .rejects.toThrow(/step_up_invalid/);
+    }
+    // The matching step-up works.
+    expect(await call('courier_booked', await bound('courier_booked', note, COURIER(o.jobId)), { ...COURIER(o.jobId), note }))
       .toMatchObject({ ok: true, reason: 'courier_booked' });
     // The courier's pickup, confirmed by the shop on the phone: a step-up and a note.
     await expect(call('picked_up', null, { note: 'Shop confirmed by phone' })).rejects.toThrow(/step_up/);
@@ -852,6 +866,164 @@ describe('review fixes (PR #1366 reviewers A and B)', () => {
       expect(await one(`SELECT details->>'why' AS why FROM public.waaiio_delivery_desk_tasks WHERE job_id = $1 AND kind = 'refund_blocked'`,
         [o.jobId])).toEqual({ why: 'route_not_supported' });
     }
+  });
+});
+
+describe('round 2 review fixes (PR #1366)', () => {
+  it('code-entry validation: only 4 digits are checked, anything else counts no try; the desk\'s code is the admin\'s delivery', async () => {
+    const o = await released();
+    const r = await poolRider();
+    const dc = await pickedUp(o, r);
+    for (const bad of [null, '', '12a4', '12345']) {
+      expect((await one(`SELECT private.wdj_check_code($1, $2, 'admin', $3) AS r`, [o.jobId, bad, ADMIN])).r)
+        .toMatchObject({ ok: false, reason: 'invalid_code' });
+      expect(await svc('svc_wdj_rider_code', [r.phone, bad])).toMatchObject({ ok: false, reply: 'not_awaiting' });
+    }
+    expect(await desk(o.jobId, 'delivered_code', { code: null }, 'Customer read the code to the desk'))
+      .toMatchObject({ ok: false, reason: 'invalid_code' });
+    expect(await one(`SELECT code_attempts FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).toEqual({ code_attempts: 0 });
+    expect((await job(o.jobId)).status).toBe('picked_up');
+    // The desk typing the code needs a step-up; the delivery is recorded as that admin's.
+    await expect(svc('svc_wdj_desk', [ADMIN, SESSION, null, o.jobId, 'delivered_code', JSON.stringify({ code: dc, note: 'Customer read the code' })]))
+      .rejects.toThrow(/step_up/);
+    expect(await desk(o.jobId, 'delivered_code', { code: dc }, 'Customer read the code to the desk')).toMatchObject({ ok: true, reason: 'delivered' });
+    expect(await job(o.jobId)).toMatchObject({ status: 'delivered', delivered_via: 'code', delivered_by: ADMIN });
+  });
+
+  it('reveal shows a courier\'s pickup code and phones, never the delivery code', async () => {
+    const o = await released();
+    expect(await desk(o.jobId, 'courier_booked', COURIER(o.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
+    expect(await desk(o.jobId, 'picked_up', {}, 'Shop confirmed by phone')).toMatchObject({ ok: true, reason: 'handed_over' });
+    expect((await job(o.jobId)).status).toBe('picked_up');
+    const shown = await desk(o.jobId, 'reveal', { what: 'codes' });
+    expect(shown).toMatchObject({ ok: true });
+    expect(shown).not.toHaveProperty('delivery_code');
+    expect(shown.pickup_code ?? null).toBeNull();
+  });
+
+  it('the courier\'s pickup is refused when the order cannot move to shipped; the job stays booked', async () => {
+    const o = await released();
+    expect(await desk(o.jobId, 'courier_booked', COURIER(o.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
+    await replica(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [o.orderId]);
+    expect(await desk(o.jobId, 'picked_up', {}, 'Shop confirmed by phone')).toMatchObject({ ok: false, reason: 'order_status' });
+    expect((await job(o.jobId)).status).toBe('courier_booked');
+  });
+
+  it('an order cancelled before its job existed: the job is created closed as "Can\'t fulfil", fee back once, goods refund a task', async () => {
+    const o = await paidJob(undefined, { create: false });
+    await q(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [o.orderId]);
+    expect(await asRole('service_role', `SELECT kind, id FROM public.svc_wdj_due(1000)`)).toContainEqual({ kind: 'order', id: o.orderId });
+    expect(await svc('svc_wdj_reconcile', [o.orderId])).toBe('created:closed:shop_cant_fulfil');
+    const id = (await one(`SELECT id FROM public.delivery_jobs WHERE order_id = $1 AND source = 'pool_order'`, [o.orderId])).id;
+    expect(await job(id)).toMatchObject({ status: 'cancelled', outcome: 'shop_cant_fulfil', fee_refund_minor: o.feeMinor });
+    expect(await autoRefunds(o.orderId)).toEqual([expect.objectContaining({ amount: o.feeMinor / 100, origin: 'automatic' })]);
+    expect(await tasks(id)).toContain('goods_refund');
+    await svc('svc_wdj_reconcile', [o.orderId]);
+    expect(await autoRefunds(o.orderId)).toHaveLength(1);
+    expect(await q(`SELECT id FROM public.delivery_jobs WHERE order_id = $1 AND source = 'pool_order'`, [o.orderId])).toHaveLength(1);
+  });
+
+  it('a paid Waaiio order with no job yet cannot be marked shipped or delivered by the shop', async () => {
+    const o = await paidJob(undefined, { create: false });
+    for (const status of ['shipped', 'delivered']) {
+      await expect(q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [o.orderId, status])).rejects.toThrow(/delivered by Waaiio/);
+    }
+    expect(await svc('svc_wdj_reconcile', [o.orderId])).toBe('created');
+  });
+
+  it('a cancelled order wins over a passed deadline: No rider past its 2 hours closes as "Can\'t fulfil", not "Pick up myself"', async () => {
+    const o = await released();
+    await desk(o.jobId, 'no_rider');
+    await back(o.jobId, 'no_rider_at', '2 hours 1 minute');
+    await q(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [o.orderId]);
+    expect(await tick(o.jobId)).toBe('closed:shop_cant_fulfil');
+    expect(await job(o.jobId)).toMatchObject({ status: 'cancelled', outcome: 'shop_cant_fulfil' });
+    expect(await autoRefunds(o.orderId)).toHaveLength(1);
+  });
+
+  it('the per-minute list puts the jobs looked at least recently first, so a busy batch never starves a newer job', async () => {
+    const a = await paidJob(), b = await paidJob();
+    await tick(a.jobId);
+    expect((await one(`SELECT ticked_at IS NOT NULL AS t FROM public.waaiio_delivery_jobs WHERE job_id = $1`, [a.jobId])).t).toBe(true);
+    const due = (await asRole('service_role', `SELECT kind, id FROM public.svc_wdj_due(1000)`)).filter(r => r.kind === 'job').map(r => r.id);
+    expect(due.indexOf(b.jobId)).toBeGreaterThanOrEqual(0);
+    expect(due.indexOf(b.jobId)).toBeLessThan(due.indexOf(a.jobId));
+  });
+
+  it('a rider with several picked-up jobs: the code picks its job; a code that is no job\'s counts on each; two equal codes go to the desk', async () => {
+    const r = await poolRider();
+    await replica(`UPDATE public.riders SET max_jobs = 3 WHERE id = $1`, [r.id]);
+    const a = await released(), b = await released(), c = await released();
+    for (const o of [a, b, c]) await pickedUp(o, r);
+    const setCode = (o: { jobId: string }, code: string) =>
+      q(`UPDATE public.delivery_job_secrets SET delivery_code = $2 WHERE job_id = $1`, [o.jobId, code]);
+    await setCode(a, '1111'); await setCode(b, '2222'); await setCode(c, '1111');
+    const wrong = await svc('svc_wdj_rider_code', [r.phone, '3333']);
+    expect(wrong).toMatchObject({ ok: false, reply: 'code_wrong', tries_left: 4 });
+    expect([...wrong.job_ids].sort()).toEqual([a.jobId, b.jobId, c.jobId].sort());
+    expect((await q(`SELECT code_attempts FROM public.delivery_job_secrets WHERE job_id = ANY($1::uuid[])`, [[a.jobId, b.jobId, c.jobId]]))
+      .map(x => x.code_attempts)).toEqual([1, 1, 1]);
+    expect(await svc('svc_wdj_rider_code', [r.phone, '2222'])).toMatchObject({ ok: true, reply: 'delivered' });
+    expect((await job(b.jobId)).status).toBe('delivered');
+    const same = await svc('svc_wdj_rider_code', [r.phone, '1111']);
+    expect(same).toMatchObject({ ok: false, reply: 'several_jobs' });
+    expect([...same.job_ids].sort()).toEqual([a.jobId, c.jobId].sort());
+    expect((await job(a.jobId)).status).toBe('picked_up');
+    expect((await job(c.jobId)).status).toBe('picked_up');
+    expect(await tasks(a.jobId)).toContain('code_locked');
+    expect(await tasks(c.jobId)).toContain('code_locked');
+  });
+
+  it('step-up coverage: No rider, a task done and a claim need one; a claim is only for an ended job; decisions and clears are bound', async () => {
+    const o = await released();
+    const raw = (jobId: string, action: string, args: Record<string, unknown>) =>
+      svc('svc_wdj_desk', [ADMIN, SESSION, null, jobId, action, JSON.stringify(args)]);
+    await expect(raw(o.jobId, 'no_rider', { note: 'No riders free tonight' })).rejects.toThrow(/step_up/);
+    await expect(raw(o.jobId, 'claim_open', { kind: 'damaged', reported_by: 'customer', note: 'Customer says the box is crushed' }))
+      .rejects.toThrow(/step_up/);
+    expect(await desk(o.jobId, 'claim_open', { kind: 'damaged', reported_by: 'customer' }, 'Customer says the box is crushed'))
+      .toEqual({ ok: false, reason: 'job_live' });
+    const task = (await one(`INSERT INTO public.waaiio_delivery_desk_tasks (job_id, order_id, business_id, kind)
+      VALUES ($1, $2, $3, 'release_late') ON CONFLICT DO NOTHING RETURNING id`, [o.jobId, o.orderId, o.shop.id]))?.id
+      ?? (await one(`SELECT id FROM public.waaiio_delivery_desk_tasks WHERE job_id = $1 AND status = 'open' LIMIT 1`, [o.jobId])).id;
+    await expect(raw(o.jobId, 'task_done', { task_id: task, note: 'Called the shop' })).rejects.toThrow(/step_up/);
+    const other = await stepUp('delivery_desk_action', o.jobId, deskStepUpParams('task_done', o.jobId, 'Called the shop', { task_id: randomUUID() }));
+    await expect(svc('svc_wdj_desk', [ADMIN, SESSION, other, o.jobId, 'task_done', JSON.stringify({ task_id: task, note: 'Called the shop' })]))
+      .rejects.toThrow(/step_up_invalid/);
+    expect(await desk(o.jobId, 'task_done', { task_id: task }, 'Called the shop')).toMatchObject({ ok: true, reason: 'done' });
+    expect(await desk(o.jobId, 'no_rider', {}, 'No riders free tonight')).toMatchObject({ ok: true });
+    // Closed by the customer's choice: now a claim can be opened, and its decision is bound to the claim and the decision.
+    const tok = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).customer_token;
+    expect(await svc('svc_wdj_customer_tap', [tok, o.customer, 'pickup'])).toMatchObject({ ok: true });
+    const c = await desk(o.jobId, 'claim_open', { kind: 'wrong_item', reported_by: 'customer' }, 'Customer collected the wrong bag');
+    expect(c).toMatchObject({ ok: true, reason: 'claim_opened' });
+    const note = 'Checked the photos sent';
+    for (const bound of [{ claim_id: c.claim_id, decision: 'accepted' }, { claim_id: randomUUID(), decision: 'rejected' }]) {
+      const step = await stepUp('delivery_desk_action', o.jobId, deskStepUpParams('claim_decide', o.jobId, note, bound));
+      await expect(svc('svc_wdj_desk', [ADMIN, SESSION, step, o.jobId, 'claim_decide', JSON.stringify({ claim_id: c.claim_id, decision: 'rejected', note })]))
+        .rejects.toThrow(/step_up_invalid/);
+    }
+    expect(await desk(o.jobId, 'claim_decide', { claim_id: c.claim_id, decision: 'rejected' }, note)).toMatchObject({ ok: true });
+    // A hold clear is bound to its hold.
+    const p = await released();
+    expect(await desk(p.jobId, 'courier_booked', COURIER(p.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
+    const hold = (await one(`SELECT id FROM public.waaiio_delivery_holds WHERE job_id = $1`, [p.jobId])).id;
+    const wrongHold = await stepUp('delivery_desk_action', p.jobId, deskStepUpParams('clear_hold', p.jobId, note, { hold_id: randomUUID() }), ADMIN2);
+    await expect(svc('svc_wdj_desk', [ADMIN2, SESSION, wrongHold, p.jobId, 'clear_hold', JSON.stringify({ hold_id: hold, note })]))
+      .rejects.toThrow(/step_up_invalid/);
+  });
+
+  it('every Waaiio message kind renders (an offer reads its offer; no other kind does)', async () => {
+    const rows = await q(`SELECT x.id, x.kind FROM public.delivery_outbox x JOIN public.delivery_jobs j ON j.id = x.job_id
+      WHERE j.source = 'pool_order' AND x.kind LIKE 'wd\\_%' ORDER BY x.id`);
+    const kinds = new Set<string>();
+    for (const row of rows) {
+      const r = await svc('svc_wdj_render', [row.id]);
+      expect(r).not.toBeNull();
+      kinds.add(row.kind);
+    }
+    expect([...kinds].sort()).toEqual(['wd_customer_accepted', 'wd_customer_fee_back', 'wd_customer_no_rider', 'wd_customer_pickup',
+      'wd_rider_delivered', 'wd_rider_job', 'wd_rider_job_closed', 'wd_rider_moved', 'wd_rider_offer', 'wd_rider_picked_up']);
   });
 });
 

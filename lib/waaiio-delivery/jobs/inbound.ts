@@ -3,8 +3,8 @@
  *
  *   handlePoolJobMessage   on Waaiio's own numbers, from a pool rider: Accept / No thanks on an offer (button id
  *                          wdj:<offer token>:acc|dec, checked against the message it answers), and the customer's
- *                          4-digit delivery code while exactly one of their pool jobs waits for it. A card PIN step
- *                          wins over the code (step 1 F44).
+ *                          4-digit delivery code while their pool jobs wait for one (with several, the code picks the
+ *                          job: private.wdj_rider_code). A card PIN step wins over the code (step 1 F44).
  *   handlePoolCustomerTap  on the shop's number, from the order's customer: the W-D20 answer (wdc:<token>:p|f), as a
  *                          button or as the template's quick reply.
  * Everything else returns false and the message goes on as before. With waaiio_delivery_enabled off these still
@@ -81,9 +81,12 @@ async function riderCode(m: PoolJobInbound, code: string): Promise<boolean> {
   if (await awaitingCardPin(m.supabase, m.from)) return false;
   const { data, error } = await m.supabase.rpc('svc_wdj_rider_code', { p_phone: m.from, p_code: code });
   if (error) throw error;
-  const r = (data ?? {}) as { reply?: string; tries_left?: number; job_id?: string };
-  if (r.reply === 'not_awaiting' || r.reply === 'several_jobs') return false;
-  const ref = r.job_id ? await orderRef(m.supabase, r.job_id) : '';
+  const r = (data ?? {}) as { reply?: string; tries_left?: number; job_id?: string; job_ids?: string[] };
+  // several_jobs: two of the rider's jobs share the code (rare); the desk has a task for each, the message goes on.
+  if (r.reply === 'not_awaiting' || r.reply === 'invalid_code' || r.reply === 'several_jobs') return false;
+  // With several jobs the answer names them all (job_ids); with one, that job.
+  const ids = r.job_id ? [r.job_id] : (r.job_ids ?? []);
+  const ref = (await Promise.all(ids.map(id => orderRef(m.supabase, id)))).filter(Boolean).join(', ');
   if (r.reply === 'code_wrong') await reply(m, RIDER_WA.codeWrong(ref, Number(r.tries_left ?? 0)));
   else if (r.reply === 'code_locked') await reply(m, RIDER_WA.codeLocked(ref, 'Waaiio'));
   await drainSoon(m.supabase);
