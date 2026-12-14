@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { styledQrPng } from '@/lib/qr/styled-qr-png';
-import { usePdfSafeText } from './pdf-safe-text';
+import { withPdfSafeText } from './pdf-safe-text';
 
 interface SignerEntry {
   signerName: string;
@@ -96,7 +96,7 @@ function drawWaaiioFooter(doc: PDFDocument, pageWidth: number, y: number, data: 
 }
 
 export async function generateSignedContractPdf(data: ContractPdfData): Promise<Buffer> {
-  const doc = usePdfSafeText(new PDFDocument({ size: 'A4', margin: 50 }));
+  const doc = withPdfSafeText(new PDFDocument({ size: 'A4', margin: 50 }));
   const bufferPromise = collectPdfBuffer(doc);
 
   const pageWidth = doc.page.width;

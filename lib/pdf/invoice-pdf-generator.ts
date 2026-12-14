@@ -2,7 +2,7 @@ import PDFDocument from 'pdfkit';
 import type { TaxSnapshot } from '@/lib/tax/calculation';
 import { buildReceiptTax } from '@/lib/tax/receipt';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
-import { usePdfSafeText } from './pdf-safe-text';
+import { withPdfSafeText } from './pdf-safe-text';
 
 export interface InvoicePdfData {
   businessName: string;
@@ -72,7 +72,7 @@ export async function generateInvoicePdf(data: InvoicePdfData): Promise<Buffer> 
   const IL = data.labels || INV_DEFAULTS;
 
   const margin = 50;
-  const doc = usePdfSafeText(new PDFDocument({ size: 'A4', margin }));
+  const doc = withPdfSafeText(new PDFDocument({ size: 'A4', margin }));
   const bufferPromise = collectPdfBuffer(doc);
 
   const pageWidth = doc.page.width;

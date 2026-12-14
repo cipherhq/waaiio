@@ -3,7 +3,7 @@ import { formatCurrency, formatCurrencyCode, type CountryCode } from '@/lib/cons
 import { WAAIIO_WORDMARK_PNG, WAAIIO_WORDMARK_ASPECT } from './brand-assets';
 import { loadBusinessLogo } from './merchant-image';
 import { buildReceiptTax, type ReceiptTaxSource } from '@/lib/tax/receipt';
-import { usePdfSafeText } from './pdf-safe-text';
+import { withPdfSafeText } from './pdf-safe-text';
 
 // ── Types ──
 
@@ -124,7 +124,7 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   const tax = data.tax ? buildReceiptTax(data.tax, data.amount) : undefined;
   if (tax && data.currencyCode && data.currencyCode !== tax.currency) throw new Error('Receipt currency does not match original tax snapshot');
   const currencyCode = tax?.currency || data.currencyCode;
-  const doc: any = usePdfSafeText(new PDFDocument({ size: 'A5', margin: 40 }));
+  const doc: any = withPdfSafeText(new PDFDocument({ size: 'A5', margin: 40 }));
   const bufferPromise = collectPdfBuffer(doc);
 
   const pageWidth = doc.page.width;
@@ -346,7 +346,7 @@ export async function generateHistoryPdf(data: HistoryData): Promise<Buffer> {
   const { DEFAULT_HISTORY_LABELS } = await import('./localize-pdf');
   const HL = data.labels || DEFAULT_HISTORY_LABELS;
 
-  const doc: any = usePdfSafeText(new PDFDocument({ size: 'A4', margin: 40 }));
+  const doc: any = withPdfSafeText(new PDFDocument({ size: 'A4', margin: 40 }));
   const bufferPromise = collectPdfBuffer(doc);
   const pageWidth = doc.page.width;
   const contentWidth = pageWidth - 80;
@@ -430,7 +430,7 @@ export async function generateAnnualStatementPdf(data: AnnualStatementData): Pro
   const { DEFAULT_ANNUAL_LABELS } = await import('./localize-pdf');
   const AL = data.labels || DEFAULT_ANNUAL_LABELS;
 
-  const doc: any = usePdfSafeText(new PDFDocument({ size: 'A4', margin: 40 }));
+  const doc: any = withPdfSafeText(new PDFDocument({ size: 'A4', margin: 40 }));
   const bufferPromise = collectPdfBuffer(doc);
   const pageWidth = doc.page.width;
   const contentWidth = pageWidth - 80;

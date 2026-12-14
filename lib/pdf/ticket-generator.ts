@@ -5,7 +5,7 @@ import { formatCurrency, formatCurrencyCode, type CountryCode } from '@/lib/cons
 import { encodeCode128B } from './code128';
 import { WAAIIO_WORDMARK_PNG, WAAIIO_WORDMARK_ASPECT } from './brand-assets';
 import { fetchImageBuffer, loadBusinessLogo, toPdfImage } from './merchant-image';
-import { usePdfSafeText } from './pdf-safe-text';
+import { withPdfSafeText } from './pdf-safe-text';
 
 export interface TicketPdfOptions {
   eventName: string;
@@ -135,7 +135,7 @@ export async function generateTicketsPdf(opts: TicketPdfOptions): Promise<Buffer
   const TL = opts.labels || TICKET_DEFAULTS;
   const whiteLabel = isWhiteLabel(opts.subscriptionTier);
 
-  const doc: any = usePdfSafeText(new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 }));
+  const doc: any = withPdfSafeText(new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 }));
   const bufferPromise = collectPdfBuffer(doc);
 
   let flyerImage: unknown = null;

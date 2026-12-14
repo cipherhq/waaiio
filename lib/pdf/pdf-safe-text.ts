@@ -56,7 +56,7 @@ type TextDoc = {
  * Called once on each new document, so labels and merchant data alike are covered
  * and measuring matches what is drawn.
  */
-export function usePdfSafeText<T>(doc: T): T {
+export function withPdfSafeText<T>(doc: T): T {
   const d = doc as unknown as TextDoc;
   for (const method of ['text', 'widthOfString', 'heightOfString'] as const) {
     const original = d[method].bind(d) as (...args: any[]) => any;
