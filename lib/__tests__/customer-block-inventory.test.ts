@@ -111,6 +111,7 @@ const NOT_CUSTOMERS = [
   'lib/messaging/reply-warnings.ts', // M602: fair-use 80% / 100% / credit-empty warnings to the shop owner
   'lib/messaging/reply-price-notice.ts', // M602 O3: extra WhatsApp reply price change, to the shop owner
   'lib/waaiio-delivery/refunds.ts', // M609: copy of each Waaiio Delivery refund to Waaiio's own inbox (hello@), never a customer
+  'lib/waaiio-delivery/desk-alerts.ts', // M618: desk alert backup and the Owner report, only to the address set on the desk, never a customer
 ];
 /** The email transport itself and the shared helper that carries the emailBlock option. */
 const PLUMBING = ['lib/email/client.ts', 'lib/channels/send-or-email.ts'];
