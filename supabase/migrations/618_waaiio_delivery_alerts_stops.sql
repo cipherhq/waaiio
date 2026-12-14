@@ -217,7 +217,7 @@ REVOKE ALL ON public.waaiio_delivery_alert_numbers, public.waaiio_delivery_desk_
   public.waaiio_delivery_stops, public.waaiio_delivery_reconciliations, public.waaiio_delivery_owner_reports,
   public.waaiio_delivery_report_settings
   FROM PUBLIC, anon, authenticated, service_role;
--- The code hash is never readable, not even by service_role: the numbers are read through svc_wda_numbers.
+-- The code hash is never readable, not even by service_role: an admin reads only their own number state through svc_wda_number_get.
 GRANT SELECT ON public.waaiio_delivery_desk_alerts, public.waaiio_delivery_alert_sends,
   public.waaiio_delivery_stops, public.waaiio_delivery_reconciliations, public.waaiio_delivery_owner_reports,
   public.waaiio_delivery_report_settings TO service_role;
@@ -237,6 +237,8 @@ BEGIN
   ON CONFLICT (dedup_key) DO NOTHING
   RETURNING id INTO v_id;
   IF v_id IS NULL THEN RETURN NULL; END IF;
+  -- W-D80 has no approved words for a release yet: the dashboard and the email show it, WhatsApp does not.
+  IF p_event = 'released' THEN RETURN v_id; END IF;
   IF p_job_id IS NOT NULL THEN
     SELECT (pg_catalog.now() AT TIME ZONE c.timezone)::date INTO v_day FROM public.delivery_cities c WHERE c.id = p_city_id;
     INSERT INTO public.waaiio_delivery_alert_sends (alert_id, admin_user_id, phone)

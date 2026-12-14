@@ -1223,6 +1223,8 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     // M617 (Waaiio Delivery desk) wraps four M599/M613 functions and is built on M605/M609: rolled back before
     // anything is measured (M605's rollback below would take away what M617 needs to re-apply).
     const ROLLBACK_617 = strip('docs/ops/617-waaiio-delivery-desk-rollback.sql');
+    // M618 (alerts and stops) is built on M617: rolled back before it.
+    const ROLLBACK_618 = strip('docs/ops/618-waaiio-delivery-alerts-stops-rollback.sql');
     const shape = `SELECT
       (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE (n.nspname = 'private' AND p.proname ~ '^(dispatch_|rider_|handover_)')
@@ -1237,6 +1239,7 @@ describe('rollback and re-run (Release Gate V2 §2)', () => {
     const c = await pool.connect();
     try {
       await c.query('BEGIN');
+      await c.query(ROLLBACK_618);
       await c.query(ROLLBACK_617);
       const [live] = (await c.query(shape)).rows;
       expect(live).toMatchObject({ tables: 15, triggers: 7, cols: 5 });
