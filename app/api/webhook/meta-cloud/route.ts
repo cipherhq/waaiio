@@ -752,8 +752,8 @@ export async function POST(request: NextRequest) {
               }
 
               // Waaiio Delivery pool riders (M605, PR-4): RIDER JOIN sign-up, its answers and photos (private bucket,
-              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached setting
-              // read, nothing else — while the platform switch waaiio_delivery_enabled is off (it ships off).
+              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached settings
+              // read, nothing else — while waaiio_delivery_enabled and the sign-up-only switch (M619) are both off.
               if (!preResolvedBusinessId && source && msg.type !== 'audio' && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000) {
                 const cloud = resolved.cloud;
                 let riderHandled = false;
