@@ -161,20 +161,24 @@ describe('M616 claim/stamp state machine (S11)', () => {
 });
 
 describe('M616 notice-only update passes the M601 record guard on a resolved record', () => {
-  it('a refunded or closed-by-hand record still accepts the notice claim and stamp', async () => {
-    for (const setup of [
-      // refunded: open -> refund_started -> refunded (legal for a 'late' record; refund_id stays null).
-      [`UPDATE public.late_payments SET state = 'refund_started' WHERE id = $1`, `UPDATE public.late_payments SET state = 'refunded' WHERE id = $1`],
-      // closed by hand: open -> closed_by_hand with the close_result/closed_at the constraint requires.
-      [`UPDATE public.late_payments SET state = 'closed_by_hand', close_result = 'resolved', closed_at = now() WHERE id = $1`],
-    ]) {
+  it('a closed-by-hand record still accepts the notice claim and stamp', async () => {
+    // closed_by_hand is the terminal state reachable at this SHA: refund_started/refunded need a
+    // refund_id, which only the L7 start_late_refund DEFINER sets (not built here) — the M601 record
+    // trigger forbids setting refund_id by a plain UPDATE. Both close_result values are terminal and
+    // the strictest immutability case (M601 freezes close_result/closed_at once closed), so they are
+    // the right guard to prove a notice-only update still passes.
+    for (const closeResult of ['money_returned', 'no_action']) {
       const id = await lateRecord();
-      for (const sql of setup) await q(sql, [id]);
+      await q(
+        `UPDATE public.late_payments SET state = 'closed_by_hand', close_result = $2, closed_at = now() WHERE id = $1`,
+        [id, closeResult],
+      );
       // The record is terminal, yet the admin notice (no first-claim side effect to worry about) claims and stamps.
       expect(await as('service_role', claimSql, [id, 'admin'])).toMatchObject({ ok: true, rows: [{ r: { status: 'claimed' } }] });
       expect(await as('service_role', stampSql, [id, 'admin'])).toMatchObject({ ok: true, rows: [{ r: true }] });
       const [row] = await q(`SELECT admin_email_sent_at IS NOT NULL AS sent, state FROM public.late_payments WHERE id = $1`, [id]);
-      expect(row.sent).toBe(true); // the notice landed; the state is unchanged
+      expect(row.sent).toBe(true); // the notice landed
+      expect(row.state).toBe('closed_by_hand'); // and the terminal state is untouched
     }
   });
 });
