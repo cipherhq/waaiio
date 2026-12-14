@@ -1226,6 +1226,19 @@
   {
    "after": {
     "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.waaiio_delivery_jobs.ticked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
     "default": "now()",
     "generated": "",
     "identity": "",
@@ -2333,7 +2346,7 @@
      }
     ],
     "arguments": "p_job_id uuid, p_order_id uuid, p_business_id uuid, p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer, p_channel_id uuid",
-    "body_sha256": "6bc02e237faa81bdc8b5ff5b3625fea27f2db00556090569c0954a51f461a1a8",
+    "body_sha256": "531aae4e7be141c62bfdae7970e2839292025d8f6c3f433852dfea233c318cfe",
     "config": [
      "search_path=\"\""
     ],
@@ -2347,7 +2360,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "4e4354ce269e05dff86232ac643ba64126550d248e850ec9268390e723d47756",
+   "after_sha256": "8be20f4b4b8a4d4f36d734c39cfbeb6c2967b5b5c607a3972243fedd69c09012",
    "identity": "function:private.dispatch_shop_action(p_job_id uuid, p_order_id uuid, p_business_id uuid, p_actor_user_id uuid, p_action text, p_staff_id uuid, p_minutes integer, p_channel_id uuid)",
    "operation": "modify"
   },
@@ -2426,7 +2439,7 @@
      }
     ],
     "arguments": "p_job_id uuid, p_event text, p_actor_kind text, p_actor_id uuid, p_args jsonb",
-    "body_sha256": "4cdc590016ae31400c8c87aa968375fabe10537aaca4f77e21ffe3eda595658b",
+    "body_sha256": "233519481f1f3ba49f4b89d79287b40c9cec431c5227a029968adaeaed9edefd",
     "config": [
      "search_path=\"\""
     ],
@@ -2440,7 +2453,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "952c4a7bdbf4ca73c5e44e0c7ef342df8606c472b2726bad89f84a7585585460",
+   "after_sha256": "79eb4820be8dab56c374d96d997f8f029fd95b3678c34214f2a83e28e66c0e10",
    "identity": "function:private.wdj_apply(p_job_id uuid, p_event text, p_actor_kind text, p_actor_id uuid, p_args jsonb)",
    "operation": "add"
   },
@@ -2483,8 +2496,8 @@
       "privilege": "EXECUTE"
      }
     ],
-    "arguments": "p_job_id uuid, p_code text, p_actor_kind text, p_actor_id uuid",
-    "body_sha256": "36eac2cc70afc76e48161a5bab1522a74241c8d30ebfe2485587e4138919ec42",
+    "arguments": "p_job_id uuid, p_code text, p_actor_kind text, p_actor_id uuid, p_note text DEFAULT NULL::text",
+    "body_sha256": "2373b65a839aa55a477c9557c84fc53fd7537c2cd817be9eb0bf4f0e3a792d41",
     "config": [
      "search_path=\"\""
     ],
@@ -2498,8 +2511,8 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "a2269b005f0479ffd7fa4209dbcb340acb7ae5c3063abfd63637bfd429f731fa",
-   "identity": "function:private.wdj_check_code(p_job_id uuid, p_code text, p_actor_kind text, p_actor_id uuid)",
+   "after_sha256": "da768ac8a13506df4908912cdfa275edb5bde045b31a4717e9198855987a9369",
+   "identity": "function:private.wdj_check_code(p_job_id uuid, p_code text, p_actor_kind text, p_actor_id uuid, p_note text)",
    "operation": "add"
   },
   {
@@ -2734,7 +2747,7 @@
      }
     ],
     "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_job_id uuid, p_action text, p_args jsonb",
-    "body_sha256": "e9db33e0ed287912e57d0a8e841c384767f81737c2c812089dc4e7437195f05c",
+    "body_sha256": "93c5bb2ef6ce9aca1972fd4ee4c6039c5e539f9dfc5d1dab4c3157b119aff129",
     "config": [
      "search_path=\"\""
     ],
@@ -2748,7 +2761,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "803c912b2c483658c4ba22d4daaf3f22767bfcc8b5014fc70b83b8401685536c",
+   "after_sha256": "022bf8f430e52de5d9b62ea3770bfa49ef91e78581deda7576595bbae1d8e107",
    "identity": "function:private.wdj_desk_act(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_job_id uuid, p_action text, p_args jsonb)",
    "operation": "add"
   },
@@ -2763,7 +2776,7 @@
      }
     ],
     "arguments": "p_action text, p_job_id uuid, p_note text, p_args jsonb",
-    "body_sha256": "2eea5fb52b79e16216ea089af3bbdea3682ffc4e4282e1673a3ded730fcf35f7",
+    "body_sha256": "2f861ec8fc7498a04b2c9d1ce41d60fa0899ab4faab5efc7e80804bd4113370e",
     "config": [
      "search_path=\"\""
     ],
@@ -2777,7 +2790,7 @@
     "strict": false,
     "volatility": "i"
    },
-   "after_sha256": "9615578b06726263d9c4ccd4709ce6936675e8f564f02bb3f69220412470ace9",
+   "after_sha256": "550c752366bee1eee4985e9250a7da37ecb8b3fb18097780ac1b517bf6d2fd1d",
    "identity": "function:private.wdj_desk_step_up_text(p_action text, p_job_id uuid, p_note text, p_args jsonb)",
    "operation": "add"
   },
@@ -2798,7 +2811,7 @@
      }
     ],
     "arguments": "p_limit integer",
-    "body_sha256": "9f552db89efaebfc8d273ad8bca4595574b1bf3161edd0d6c5559a40a38c16b2",
+    "body_sha256": "6ea7de714fb66b57a582baa3e7c9e141a527d9474b58c068226ff3e5c1e9c358",
     "config": [
      "search_path=\"\""
     ],
@@ -2812,7 +2825,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "f5dbfcdbd111503df444251b6108366d65976d53fe4824c2941a0b2af5c338ab",
+   "after_sha256": "c02445947c787618f74146fd9d20a3e4132266321bbf57ae7ea2818be8f427a7",
    "identity": "function:private.wdj_due(p_limit integer)",
    "operation": "add"
   },
@@ -3001,7 +3014,7 @@
      }
     ],
     "arguments": "p_job_id uuid",
-    "body_sha256": "63092068be846bfeb291f5761e19eec85cb3cd256c63d67f82aba9df89d2cfda",
+    "body_sha256": "d7fd8685c6c5b41c92d259e14c6806f53cebae50faf270214404f6caf47ddc15",
     "config": [
      "search_path=\"\""
     ],
@@ -3015,7 +3028,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "4b01d18e6694a6dd043fd60e8bc68bb9d06cfd36f06ca2c11f95ad6212fb475c",
+   "after_sha256": "2b5e7d07e92a173ff7f798a30a4beaefff282e82d3df20cc9212fec0b4242b28",
    "identity": "function:private.wdj_order_cancelled(p_job_id uuid)",
    "operation": "add"
   },
@@ -3030,7 +3043,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "2bce1cdae27174252bc8899bf53164eb098139641453a020a83222188965cd5a",
+    "body_sha256": "82d6de7dc55b3731876e8841c97b4665993650b0bf4efaff7cc6d709b69d054c",
     "config": [
      "search_path=\"\""
     ],
@@ -3044,7 +3057,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "330310da18bde993c99a3961ad3a05069452184eabe2b3f1246c9acabf6aadc1",
+   "after_sha256": "eca2b60e4a12014e5d05d17a3be2c70ab59e0a7e2293680051c76107d3162b7c",
    "identity": "function:private.wdj_orders_guard()",
    "operation": "add"
   },
@@ -3135,7 +3148,7 @@
      }
     ],
     "arguments": "p_order_id uuid",
-    "body_sha256": "c1b9483da862fc319b76c84fddfd14aef07c06a87e6a401f6f075025b6782a06",
+    "body_sha256": "cb324ab5dad2e73084bb9244f06364ac87a4d5569e22abcd45625ca2709d9802",
     "config": [
      "search_path=\"\""
     ],
@@ -3149,7 +3162,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "fdfa4fee5e0ed35319adda7e205fd090fc2bb7ff907707828df4d9ad095e667c",
+   "after_sha256": "5bb7e4f917f43d699d57cf8aafc5c4e6d83a8334bd8dac91dbb3dc09b7b04b71",
    "identity": "function:private.wdj_reconcile(p_order_id uuid)",
    "operation": "add"
   },
@@ -3234,7 +3247,7 @@
      }
     ],
     "arguments": "p_outbox_id bigint",
-    "body_sha256": "7c912b53227ccf38c5746f2331f7e661a0e0ce24e573169afcbc1e94798d61d9",
+    "body_sha256": "e7a9f77d298e0042d049414995373c0c932c2805e0006f051a433046acab82d2",
     "config": [
      "search_path=\"\""
     ],
@@ -3248,7 +3261,7 @@
     "strict": false,
     "volatility": "s"
    },
-   "after_sha256": "ec0f0a219c92b47d1c5bb75062073e48c662e9766decf29eb9e98eab13e91ed4",
+   "after_sha256": "568052e0bcbc1d955c6a30ec1b6199ac3562add226d1d1e5571bd4286763fa6c",
    "identity": "function:private.wdj_render(p_outbox_id bigint)",
    "operation": "add"
   },
@@ -3269,7 +3282,7 @@
      }
     ],
     "arguments": "p_phone text, p_code text",
-    "body_sha256": "6ae1c5640f9cd85c373790a4c9131b9928e78338908a54d4593095227b2bbc92",
+    "body_sha256": "1100ec5529494aac36967e262f2f0fd90937d6a4962cbbb0d18e5ffa930e1b03",
     "config": [
      "search_path=\"\""
     ],
@@ -3283,7 +3296,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d92d95c95a4a1f472124f584dd778a28fdf6ea32627b7d4ae5abf6536197ec45",
+   "after_sha256": "4bda1878fc41779a386f34e0b6281f0cdd8868ee3446596c724e82b971a841b0",
    "identity": "function:private.wdj_rider_code(p_phone text, p_code text)",
    "operation": "add"
   },
@@ -3397,7 +3410,7 @@
      }
     ],
     "arguments": "p_job_id uuid",
-    "body_sha256": "16bd223c70f5743d76ce03122b8c8f372204110083f960ba01cf0432ea7d5959",
+    "body_sha256": "2f2371a06d817beacb0d3a124b3e9538f2e881a09a414d8928352c573ed0f0ac",
     "config": [
      "search_path=\"\""
     ],
@@ -3411,7 +3424,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "b8fb0bcd685463bd5fe52f61c8ee1632bc709d1dc41680097a4738bb885ca570",
+   "after_sha256": "4874e4e1dbe1572f86980fa0815ba8db7b18566684542fedcac1a9ba16172955",
    "identity": "function:private.wdj_tick(p_job_id uuid)",
    "operation": "add"
   },
@@ -4676,7 +4689,7 @@
   }
  ],
  "migration": "617_waaiio_delivery_desk.sql",
- "migration_sha256": "f2a2654f9d2b882146b0d131b3efa3196d82f48c6e0d6cf494bbcbbcba928d2b",
+ "migration_sha256": "fbb0ffaa5d9b4e9926aeae1033e9c2f214bdc0d19060976bb4bf766f7ebf73ee",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
