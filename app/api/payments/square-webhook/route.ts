@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
 import { processSuccessfulPayment } from '@/lib/payments/process-success';
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
+import { markFirstFailed, firePaymentFailedOnce } from '@/lib/bot/automation/payment-failed-automation';
 
 const squareWebhookSignatureKey = process.env.SQUARE_WEBHOOK_SIGNATURE_KEY || '';
 const squareWebhookNotificationUrl = process.env.SQUARE_WEBHOOK_NOTIFICATION_URL || '';
@@ -180,10 +181,20 @@ export async function POST(request: NextRequest) {
           },
         }));
       } else if (paymentStatus === 'FAILED') {
+        // Rules "Payment Failed" (Owner Q2): a guarded twin reports only a first move from an
+        // unpaid state into 'failed'. The original update below is unchanged.
+        const firstFailedIds = await markFirstFailed(() => supabase
+          .from('payments')
+          .update({ status: 'failed', gateway_status: 'failed' })
+          .eq('id', matchedPayment.id)
+          .neq('status', 'failed')
+          .neq('status', 'success')
+          .select('id'));
         await supabase
           .from('payments')
           .update({ status: 'failed', gateway_status: 'failed' })
           .eq('id', matchedPayment.id);
+        await firePaymentFailedOnce(supabase, firstFailedIds, 'declined');
       }
     }
 

@@ -7,17 +7,24 @@
     - Rules "Booking Cancelled" and Sequences "After Cancellation", when the shop cancels a booking in the dashboard or the customer cancels it in the bot (My bookings → Cancel).
     - Rules "Order Delivered", "Order Cancelled" and Sequences "After Cancellation", when the shop sets that status on the order page (single or bulk).
     - Rules "Order Cancelled" and Sequences "After Cancellation", when the customer cancels their order in chat: the Cancel button, typed cancel, or cancel at the saved-card step. This fires only when `cancel_order_immediate` reports cancelled. (Owner Q3, 2026-12-14: "Only when a person cancels".)
-    - Sequences "After Payment", once per paid order, when Stage 2 first applies the customer's spend (`apply_customer_spend_once` already_applied=false). A webhook replay or "I've Paid" never enrolls twice.
-  - Not wired, pending Owner product decisions:
-    - Rules "Customer First Visit", "Customer Return Visit" and "Payment Failed".
-    - Sequences "After Signup".
-    - By Owner decision (Q3, 2026-12-14), automatic cancellations never fire "Order Cancelled" or "After Cancellation". These are unpaid or expired orders, the cleanup cron, stale-order replacement and navigation clean-up.
+    - Rules "Booking Cancelled" and Sequences "After Cancellation", when the customer taps Cancel Booking (or Back) at the booking payment step in chat. This fires only when the guarded `pending → cancelled` update really cancelled the booking.
+    - Sequences "After Payment", once per paid order (orders only; booking, reservation and other payments do not enroll), when Stage 2 first applies the customer's spend (`apply_customer_spend_once` already_applied=false). A webhook replay or "I've Paid" never enrolls twice.
+    - Rules "Customer First Visit" and Sequences "After Signup", or Rules "Customer Return Visit", once per new conversation with a shop (Owner Q1, 2026-12-14). "Returning" uses the welcome-back greeting's definition: at least one confirmed or completed booking, or one confirmed, ready or delivered order, at that shop. The check fails closed: if the history cannot be read, nothing fires.
+    - Rules "Payment Failed", once per failed customer order or booking payment, only on its first move into "failed" (Owner Q2, 2026-12-14):
+      - Paystack `charge.failed`, on both the platform webhook and the merchant-connected (BYO) webhook (shared `processPaystackChargeFailed`).
+      - Stripe `checkout.session.expired`, including the taxed path when its release RPC moved the row.
+      - PayPal `PAYMENT.CAPTURE.DENIED` and `PAYMENT.CAPTURE.DECLINED`.
+      - Square `FAILED`.
+      - It never fires for an amount mismatch, for a Waaiio subscription `invoice.payment_failed`, or for any payment that is not an order or booking payment.
+    - Rules "Payment Received" now really sends its message, once per order, from the Stage 2 run that first applied the spend. Before, it used a no-op sender and its message never went out. Its other actions still run on every Stage 2 run, as before.
+  - Rule messages sent outside a live chat now go through `lib/bot/automation/proactive-sender.ts`. These are dashboard status changes, payment webhooks and My Bookings cancel. The sender refuses a number that sent STOP to the shop or to everyone, and a customer outside the 24-hour WhatsApp window with that shop. Both checks fail closed.
+  - By Owner decision (Q3, 2026-12-14), automatic cancellations never fire "Order Cancelled" or "After Cancellation". These are unpaid or expired orders, the cleanup cron, stale-order replacement and navigation clean-up.
 - **Files:**
-  - New: `lib/bot/automation/fire-event.ts`, `order-status-automation.ts`, `after-payment.ts`, `rule-priority.ts`.
-  - Changed: `rules-engine.ts`, `sealed-rule-actions.ts` (order constant only), `app/api/bookings/[id]/status/route.ts`, `app/api/orders/update-status/route.ts`, `app/api/orders/bulk-update-status/route.ts`, `lib/bot/handlers/my-bookings.ts`, `lib/bot/flows/ordering.flow.ts`, `lib/payments/process-success.ts`, `app/dashboard/rules/page.tsx`.
+  - New: `lib/bot/automation/fire-event.ts`, `order-status-automation.ts`, `booking-cancel-automation.ts`, `after-payment.ts`, `rule-priority.ts`, `proactive-sender.ts`, `payment-failed-automation.ts`, `visit-automation.ts`.
+  - Changed: `rules-engine.ts`, `sealed-rule-actions.ts` (order constant only), `app/api/bookings/[id]/status/route.ts`, `app/api/orders/update-status/route.ts`, `app/api/orders/bulk-update-status/route.ts`, `lib/bot/handlers/my-bookings.ts`, `lib/bot/flows/ordering.flow.ts`, `lib/bot/flows/scheduling.flow.ts`, `lib/payments/process-success.ts`, `lib/payments/webhook-handler.ts`, `app/api/payments/stripe-webhook/route.ts`, `app/api/payments/paypal-webhook/route.ts`, `app/api/payments/square-webhook/route.ts`, `lib/bot/bot.service.ts`, `app/dashboard/rules/page.tsx`.
   - Test: `lib/bot/automation/__tests__/automation-triggers-wiring.test.ts`.
 - **Affects:** only shops that have created rules or sequences on these triggers. Rule messages go through the existing rules engine. That keeps the #1103 customer-suspension block and the normal sender gates. Sequence steps are still sent by the `process-sequences` cron, which holds suspended customers.
-  - The order status writes now carry a `status <> new` guard with `.select('id')`. Automation fires only for rows this request changed. The customer status message is unchanged.
+  - The order status writes now carry a `status <> new` guard with `.select('id')`. Automation fires only for rows this request changed, and only after the customers' own status texts have gone out. The customer status message is unchanged.
   - A customer cancelling in My Bookings may be cancelling another shop's booking. That booking's rule messages are sent on its own shop channel, resolved by the booking's business, not on the session's inbound sender.
   - Booking events carry `service_name` and `total_amount`, the condition fields the Rules page suggests.
   - Known limitation, as with the existing triggers: a "Send Template" rule that names a WhatsApp template is not sent by these event paths. The rules engine throws `send_template_unavailable`, which is logged. Only the sealed payment path resolves template categories.
@@ -25,3 +32,6 @@
   - A shop with old, forgotten rules or sequences on these triggers will now see them run.
   - An automation failure is logged and never fails the status change or the payment.
   - In `process-success`, the After Payment hook runs only after a successful spend RPC, in its own try, so it can never add a spend error.
+  - The Stripe, PayPal and Square failure paths run a guarded twin of their existing failure update first. The twin moves only rows that are not yet failed, and it tells the code which rows entered "failed" for the first time. The original update then runs unchanged, so the payment ends in exactly the same state. If the twin errors, no automation fires and payment processing is untouched.
+  - The visit triggers add two small reads, for bookings and orders, at the start of each new shop conversation. They run in the background and never block the bot reply.
+  - After Payment is lost for an order if its enrollment fails after the spend marker is written. A replay sees `already_applied=true` and does not retry. The failure is logged. The same applies to the Payment Received message.

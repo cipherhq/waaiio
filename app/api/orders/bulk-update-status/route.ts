@@ -91,9 +91,14 @@ export async function POST(request: NextRequest) {
     const bizName = biz?.name || 'your store';
     const messageTemplate = STATUS_MESSAGES[status];
 
-    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation".
+    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation",
+    // once per order this request changed. Runs after the customers' status texts,
+    // so those go out first and a slow rule never delays them.
     const changedIds = new Set((changedRows || []).map(r => r.id));
-    await fireOrderStatusAutomation(supabase, businessId, bizName, status, toUpdate.filter(o => changedIds.has(o.id)));
+    const respond = async (body: { success: true; updated: number; notified: number }) => {
+      await fireOrderStatusAutomation(supabase, businessId, bizName, status, toUpdate.filter(o => changedIds.has(o.id)));
+      return NextResponse.json(body);
+    };
 
     // Rider dispatch (F39): Ready releases the delivery jobs; orders with a live job get no "ready for pickup" text.
     const dispatched = status === 'ready' ? await dispatchAfterReady(supabase, businessId, updateIds) : new Set<string>();
@@ -104,7 +109,7 @@ export async function POST(request: NextRequest) {
       const resolved = await resolver.resolveByBusinessId(businessId);
       if (!resolved?.sender) {
         logger.warn('[ORDER-BULK-STATUS] No messaging channel configured for business', businessId);
-        return NextResponse.json({ success: true, updated: toUpdate.length, notified: 0 });
+        return respond({ success: true, updated: toUpdate.length, notified: 0 });
       }
       const sender = resolved.sender;
 
@@ -122,7 +127,7 @@ export async function POST(request: NextRequest) {
       notified = results.filter(r => r.status === 'fulfilled').length;
     }
 
-    return NextResponse.json({ success: true, updated: toUpdate.length, notified });
+    return respond({ success: true, updated: toUpdate.length, notified });
   } catch (error) {
     logger.error('[ORDER-BULK-STATUS] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

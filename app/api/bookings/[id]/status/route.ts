@@ -9,6 +9,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { notifyWaitlistOnSlotOpen } from '@/lib/waitlist/auto-notify';
 import type { CountryCode } from '@/lib/constants';
 import { fireAutomationEvent } from '@/lib/bot/automation/fire-event';
+import { proactiveRuleSender } from '@/lib/bot/automation/proactive-sender';
 
 export const maxDuration = 30;
 
@@ -300,7 +301,6 @@ async function fireBookingAutomation(
   sequenceEvent: string,
 ): Promise<void> {
   try {
-    const resolved = await new ChannelResolver(service).resolveByBusinessId(booking.business_id);
     await fireAutomationEvent({
       supabase: service,
       businessId: booking.business_id,
@@ -319,9 +319,8 @@ async function fireBookingAutomation(
         service_name: (booking.services as { name?: string } | null)?.name || '',
         total_amount: booking.total_amount || 0,
       },
-      sendMessage: resolved?.sender
-        ? async (to, text) => { await resolved.sender.sendText({ to, text }); }
-        : undefined,
+      // Outside a chat: STOP opt-out and the 24-hour window apply (fail closed).
+      sendMessage: proactiveRuleSender(service, booking.business_id),
     });
   } catch (err) {
     logger.error('[BOOKING-STATUS] Automation error:', err);

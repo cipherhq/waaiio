@@ -10,6 +10,7 @@ import { sendEmail } from '@/lib/email/client';
 import { subscriptionRenewalReceiptEmail } from '@/lib/email/templates';
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
 import { confirmTaxPaymentFailure } from '@/lib/payments/tax-authority';
+import { markFirstFailed, firePaymentFailedOnce } from '@/lib/bot/automation/payment-failed-automation';
 import { notifyCustomerChargeFailed } from '@/lib/payments/notify-charge-failed';
 import { classifyInvoiceSubscription, extractInvoicePaymentIdentity, extractSubscriptionLinePeriod } from '@/lib/payments/stripe-invoice-extractors';
 import { finalizeStripeRenewal } from '@/lib/payments/stripe-renewal-finalization';
@@ -429,12 +430,25 @@ export async function POST(request: NextRequest) {
           // Not released here: the row stays pending and the reconciliation cron releases it
           // once Stripe reports the session expired.
           if (!released) logger.warn('[STRIPE-WEBHOOK] Taxed checkout expiry not released', { paymentId: expiredPayment.id });
+          // Rules "Payment Failed" (Owner Q2): the RPC returns true only when it moved the row
+          // from pending into failed. Non-throwing; never changes this webhook's result.
+          if (released) await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');
         } else {
+          // Rules "Payment Failed" (Owner Q2): a guarded twin of the update below reports only
+          // the rows entering 'failed' for the first time. The original update then runs as before.
+          const firstFailedIds = await markFirstFailed(() => supabase
+            .from('payments')
+            .update({ status: 'failed', gateway_status: 'expired' })
+            .eq('gateway_reference', sessionId)
+            .neq('status', 'success')
+            .neq('status', 'failed')
+            .select('id'));
           await supabase
             .from('payments')
             .update({ status: 'failed', gateway_status: 'expired' })
             .eq('gateway_reference', sessionId)
             .neq('status', 'success');
+          await firePaymentFailedOnce(supabase, firstFailedIds, 'expired');
         }
 
         // Cancel any pending subscription created during this checkout.
@@ -1077,4 +1091,3 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Processing failed' }, { status: 500 });
   }
 }
-

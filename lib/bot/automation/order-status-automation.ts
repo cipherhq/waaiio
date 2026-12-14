@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { proactiveRuleSender } from './proactive-sender';
 import { logger } from '@/lib/logger';
 import { fireAutomationEvent } from './fire-event';
 
@@ -24,10 +24,8 @@ export async function fireOrderStatusAutomation(
   const events = ORDER_STATUS_AUTOMATION[status];
   if (!events || orders.length === 0) return;
   try {
-    const resolved = await new ChannelResolver(supabase).resolveByBusinessId(businessId);
-    const sendMessage = resolved?.sender
-      ? async (to: string, text: string) => { await resolved.sender.sendText({ to, text }); }
-      : undefined;
+    // Outside a chat: STOP opt-out and the 24-hour window apply (fail closed).
+    const sendMessage = proactiveRuleSender(supabase, businessId);
     for (const order of orders) {
       await fireAutomationEvent({
         supabase,

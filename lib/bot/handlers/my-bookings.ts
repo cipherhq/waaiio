@@ -571,15 +571,10 @@ export async function handleModifyBooking(
     if (cancelledBooking?.business_id) {
       const { fireAutomationEvent } = await import('../automation/fire-event');
       // My Bookings lists bookings from every shop, but the inbound sender is bound to the
-      // session's business. Rule messages must go out on the booking's own shop channel.
-      let sendMessage: ((to: string, text: string) => Promise<void>) | undefined;
-      try {
-        const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
-        const resolved = await new ChannelResolver(supabase).resolveByBusinessId(cancelledBooking.business_id);
-        if (resolved?.sender) sendMessage = async (to, text) => { await resolved.sender.sendText({ to, text }); };
-      } catch (err) {
-        logger.warn('[MY-BOOKINGS] Automation sender lookup failed:', err);
-      }
+      // session's business. Rule messages go out on the booking's own shop channel, and
+      // only inside that shop's 24-hour window and never after STOP (fail closed).
+      const { proactiveRuleSender } = await import('../automation/proactive-sender');
+      const sendMessage = proactiveRuleSender(supabase, cancelledBooking.business_id);
       await fireAutomationEvent({
         supabase,
         businessId: cancelledBooking.business_id,

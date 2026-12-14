@@ -6,7 +6,8 @@
  * After Payment hook) with the real rules engine and sequence service against
  * an in-memory table store. Mocked: auth, capability guard, rate limiter,
  * channel lookup (records sends), customer localization, waitlist notify,
- * rider dispatch, email fallback, logger.
+ * rider dispatch, email fallback, alerts, PostHog, logger. The proactive
+ * sender's STOP opt-out and 24-hour window checks run for real against the store.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -19,6 +20,8 @@ type Row = Record<string, any>;
 const m = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   sends: [] as Array<{ to: string; text: string }>,
+  /** For each entry in sends, the business whose channel sent it. */
+  sentVia: [] as string[],
   user: { id: 'owner-1' } as { id: string } | null,
 }));
 
@@ -38,6 +41,9 @@ function makeDb() {
     eq(c: string, v: unknown) { this.filters.push(r => r[c] === v); return this; }
     neq(c: string, v: unknown) { this.filters.push(r => r[c] !== v); return this; }
     in(c: string, vs: unknown[]) { this.filters.push(r => vs.includes(r[c])); return this; }
+    gte(c: string, v: any) { this.filters.push(r => r[c] >= v); return this; }
+    lte(c: string, v: any) { this.filters.push(r => r[c] <= v); return this; }
+    is(c: string, v: unknown) { this.filters.push(r => (r[c] ?? null) === v); return this; }
     or() { return this; }
     order(c: string, o: { ascending?: boolean } = {}) { this.sortKey = c; this.asc = o.ascending !== false; return this; }
     limit(n: number) { this.max = n; return this; }
@@ -105,15 +111,18 @@ vi.mock('@/lib/api-auth', () => ({ authenticateRequest: async () => ({ user: { i
 vi.mock('@/lib/rate-limit', () => ({ rateLimitResponseAsync: async () => null, getRateLimitKey: () => 'k' }));
 vi.mock('@/lib/channels/channel-resolver', () => ({
   ChannelResolver: class {
-    resolveByBusinessId = async () => ({ sender: {
-      sendText: async (a: { to: string; text: string }) => { m.sends.push(a); return { success: true }; },
-    } });
+    resolveByBusinessId = async (businessId: string) => ({
+      channel: { id: 'ch-1', channel_type: 'dedicated', business_id: businessId },
+      sender: { sendText: async (a: { to: string; text: string }) => { m.sends.push(a); m.sentVia.push(businessId); return { success: true }; } },
+    });
   },
 }));
 vi.mock('@/lib/channels/send-or-email', () => ({ sendOrEmail: async () => ({}), findCustomerEmail: async () => null }));
 vi.mock('@/lib/payments/proactive-localization', () => ({ resolveProactiveLocalization: async () => ({ language: 'en' }) }));
 vi.mock('@/lib/waitlist/auto-notify', () => ({ notifyWaitlistOnSlotOpen: async () => {} }));
 vi.mock('@/lib/rider-dispatch/ready', () => ({ dispatchAfterReady: async () => new Set() }));
+vi.mock('@/lib/alerts/create-alert', () => ({ createAlert: async () => {} }));
+vi.mock('@/lib/posthog/server', () => ({ getServerPostHog: () => null }));
 vi.mock('@/lib/logger', () => {
   const log = () => {};
   const logger: Row = { debug: log, info: log, warn: log, error: log };
@@ -129,6 +138,11 @@ import { enrollAfterPaymentOnce } from '../after-payment';
 import { fireCustomerOrderCancelled } from '../order-status-automation';
 import { evaluateRules } from '../rules-engine';
 import { RULE_PRIORITY_HINT, RULE_PRIORITY_RUNS_HIGHEST_FIRST } from '../rule-priority';
+import { processPaystackChargeFailed } from '@/lib/payments/webhook-handler';
+import { firePaymentFailedAutomation, markFirstFailed } from '../payment-failed-automation';
+import { proactiveRuleSender } from '../proactive-sender';
+import { fireVisitAutomation } from '../visit-automation';
+import { fireCustomerBookingCancelled } from '../booking-cancel-automation';
 
 const BIZ = 'biz-1';
 const CUSTOMER = '+2348011112222';
@@ -150,6 +164,7 @@ const enrollments = (seqTrigger: string) => (m.tables.bot_sequence_enrollments |
 
 beforeEach(() => {
   m.sends.length = 0;
+  m.sentVia.length = 0;
   m.tables = {
     businesses: [{ id: BIZ, name: 'Ada Shop', owner_id: 'owner-1', phone: '+2348099990000' }],
     bookings: [{
@@ -169,6 +184,15 @@ beforeEach(() => {
     bot_sequence_steps: [],
     bot_sequence_enrollments: [],
     bot_sessions: [],
+    messaging_opt_outs: [],
+    // The customer wrote to the shop's own number an hour ago: the 24-hour window is open.
+    whatsapp_inbound_receipts: [{ channel_id: 'ch-1', sender_phone: '2348011112222', provider_timestamp: new Date(Date.now() - 3600_000).toISOString() },
+      { channel_id: 'ch-1', sender_phone: '2348033334444', provider_timestamp: new Date(Date.now() - 3600_000).toISOString() }],
+    payments: [
+      { id: 'pay-or', business_id: BIZ, order_id: 'or-1', booking_id: null, amount: 5000, status: 'pending', gateway_reference: 'ref-or' },
+      { id: 'pay-bk', business_id: BIZ, order_id: null, booking_id: 'bk-1', amount: 8000, status: 'pending', gateway_reference: 'ref-bk' },
+      { id: 'pay-inv', business_id: BIZ, order_id: null, booking_id: null, invoice_id: 'inv-1', amount: 100, status: 'pending', gateway_reference: 'ref-inv' },
+    ],
   };
 });
 
@@ -247,6 +271,50 @@ describe('booking cancelled by the customer in the bot', () => {
   });
 });
 
+describe('My Bookings cancel from another shop\'s chat (review P1: wrong-shop sender)', () => {
+  it('a session on shop A cancelling a shop B booking sends B\'s rule on B\'s channel, never A\'s', async () => {
+    m.tables.businesses.push({ id: 'biz-B', name: 'Bisi Salon', owner_id: 'owner-2' });
+    m.tables.bookings.push({
+      ...m.tables.bookings[0], id: 'bk-B', business_id: 'biz-B', reference_code: 'BKB',
+      businesses: { name: 'Bisi Salon', country_code: 'NG', owner_id: 'owner-2', metadata: {} },
+    });
+    m.tables.bot_rules.push({ ...rule('booking_cancelled', 'Shop B: sorry to see you go'), business_id: 'biz-B' });
+    m.tables.bot_rules.push(rule('booking_cancelled', 'Shop A text'));
+    const session = { id: 'sess-A', user_id: 'cust-user', business_id: BIZ, session_data: { selected_booking_id: 'bk-B' } } as any;
+    const botSends: Array<{ to: string; text: string }> = [];
+    const shopASender = { sendText: async (a: { to: string; text: string }) => { botSends.push(a); return { success: true }; } } as any;
+
+    await handleModifyBooking(db as any, shopASender, async () => {}, {} as any, session, '2348011112222', 'cancel_booking');
+
+    expect(m.tables.bookings.find(b => b.id === 'bk-B')?.status).toBe('cancelled');
+    expect(ruleSends('Shop B: sorry to see you go')).toHaveLength(1);
+    expect(m.sentVia[m.sends.findIndex(x => x.text === 'Shop B: sorry to see you go')]).toBe('biz-B');
+    expect(botSends.map(x => x.text)).not.toContain('Shop B: sorry to see you go');
+    expect(ruleSends('Shop A text')).toHaveLength(0);
+  });
+});
+
+describe('booking cancelled by the customer at the payment step (scheduling flow)', () => {
+  it('fires Booking Cancelled + After Cancellation only when the guarded update cancelled it', async () => {
+    m.tables.bot_rules.push(rule('booking_cancelled', 'Cancelled {{reference_code}} ({{service_name}})'));
+    m.tables.bot_sequences.push(sequence('after_cancellation'));
+    const sends: Array<{ to: string; text: string }> = [];
+    const send = async (to: string, text: string) => { sends.push({ to, text }); };
+    await fireCustomerBookingCancelled(db as any, BIZ, 'Ada Shop', 'bk-1', true, send);
+    await fireCustomerBookingCancelled(db as any, BIZ, 'Ada Shop', 'bk-1', false, send);
+    await fireCustomerBookingCancelled(db as any, 'biz-other', 'X', 'bk-1', true, send);
+    expect(sends).toEqual([{ to: '2348011112222', text: 'Cancelled BK1 (Haircut)' }]);
+    expect(enrollments('after_cancellation')).toHaveLength(1);
+  });
+
+  it('the payment-step Cancel Booking passes the guarded update\'s result', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/bot/flows/scheduling.flow.ts'), 'utf8');
+    expect(src).toContain("bookingCancelledNow = (cancelResult?.length ?? 0) > 0;");
+    expect(src).toMatch(/if \(bookingCancelledNow && ctx\.business\?\.id\) \{[\s\S]{0,200}fireCustomerBookingCancelled\(/);
+    expect(src.match(/fireCustomerBookingCancelled\(/g)).toHaveLength(1);
+  });
+});
+
 describe('order triggers from the dashboard status routes', () => {
   it('Order Delivered fires once; setting the same status again fires nothing', async () => {
     m.tables.bot_rules.push(rule('order_delivered', 'Enjoy order {{reference_code}}'));
@@ -263,6 +331,16 @@ describe('order triggers from the dashboard status routes', () => {
     expect(ruleSends('Order OR1 cancelled')).toHaveLength(1);
     expect(ruleSends('Order OR2 cancelled')).toHaveLength(1);
     expect(enrollments('after_cancellation').map(e => e.customer_phone).sort()).toEqual(['2348011112222', '2348033334444']);
+  });
+
+  it('bulk: every customer\'s status text goes out before any rule message', async () => {
+    m.tables.bot_rules.push(rule('order_cancelled', 'Rule for {{reference_code}}'));
+    await orderBulkStatus(req('POST', { orderIds: ['or-1', 'or-2'], businessId: BIZ, status: 'cancelled' }));
+    const texts = m.sends.map(x => x.text);
+    const lastStatus = Math.max(...texts.map((t, i) => (t.includes('has been cancelled') ? i : -1)));
+    const firstRule = texts.findIndex(t => t.startsWith('Rule for'));
+    expect(lastStatus).toBeGreaterThanOrEqual(1);
+    expect(firstRule).toBeGreaterThan(lastStatus);
   });
 
   it('other statuses fire no order automation', async () => {
@@ -340,5 +418,136 @@ describe('Rules priority hint matches the evaluation order', () => {
     const page = readFileSync(join(process.cwd(), 'app/dashboard/rules/page.tsx'), 'utf8');
     expect(page).toContain('{RULE_PRIORITY_HINT}');
     expect(page).not.toContain('Lower number = higher priority');
+  });
+});
+
+describe('rule messages sent outside a live chat respect STOP and the 24-hour window', () => {
+  it('a customer who sent STOP to this shop gets no rule message', async () => {
+    m.tables.messaging_opt_outs.push({ phone: '2348011112222', channel: 'whatsapp', business_id: BIZ, resubscribed_at: null });
+    m.tables.bot_rules.push(rule('booking_no_show', 'We missed you'));
+    await bookingStatus(req('PATCH', { action: 'no_show', notify_customer: false }), { params: Promise.resolve({ id: 'bk-1' }) });
+    expect(ruleSends('We missed you')).toHaveLength(0);
+  });
+
+  it('a STOP to another shop, or a resubscribe, does not block', async () => {
+    m.tables.messaging_opt_outs.push({ phone: '2348011112222', channel: 'whatsapp', business_id: 'biz-other', resubscribed_at: null },
+      { phone: '+2348011112222', channel: 'all', business_id: null, resubscribed_at: '2026-12-01T00:00:00Z' });
+    await proactiveRuleSender(db as any, BIZ)('2348011112222', 'hello');
+    expect(ruleSends('hello')).toHaveLength(1);
+  });
+
+  it('no message when the 24-hour window is closed', async () => {
+    m.tables.whatsapp_inbound_receipts = [{ channel_id: 'ch-1', sender_phone: '2348011112222', provider_timestamp: new Date(Date.now() - 30 * 3600_000).toISOString() }];
+    m.tables.bot_rules.push(rule('order_delivered', 'Enjoy'));
+    await orderStatus(req('POST', { orderId: 'or-1', businessId: BIZ, status: 'delivered' }));
+    expect(ruleSends('Enjoy')).toHaveLength(0);
+    await expect(proactiveRuleSender(db as any, BIZ)('2348011112222', 'x')).rejects.toThrow('outside_service_window');
+  });
+});
+
+describe('Payment Failed (Owner Q2)', () => {
+  it('Paystack charge.failed (platform webhook path) fires once, on the first move into failed', async () => {
+    m.tables.bot_rules.push(rule('payment_failed', 'Payment for {{reference_code}} failed'));
+    await processPaystackChargeFailed({ gateway_response: 'Declined' }, 'ref-or', db as any);
+    // A replay finds the payment already failed and fires nothing.
+    await processPaystackChargeFailed({ gateway_response: 'Declined' }, 'ref-or', db as any);
+    expect(ruleSends('Payment for OR1 failed')).toEqual([{ to: '2348011112222', text: 'Payment for OR1 failed' }]);
+    expect(m.tables.payments.find(p => p.id === 'pay-or')).toMatchObject({ status: 'failed', gateway_status: 'Declined' });
+  });
+
+  it('Paystack charge.failed (merchant-connected BYO scope path) fires once for a booking payment', async () => {
+    m.tables.bot_rules.push(rule('payment_failed', 'Booking {{reference_code}} payment {{failure_reason}}'));
+    const scope = { paymentId: 'pay-bk', businessId: BIZ } as any;
+    await processPaystackChargeFailed({ gateway_response: 'Insufficient funds' }, 'ref-bk', db as any, scope);
+    await processPaystackChargeFailed({ gateway_response: 'Insufficient funds' }, 'ref-bk', db as any, scope);
+    expect(ruleSends('Booking BK1 payment Insufficient funds')).toHaveLength(1);
+  });
+
+  it('a payment that is not a customer order or booking (e.g. an invoice) fires nothing', async () => {
+    m.tables.bot_rules.push(rule('payment_failed', 'x'));
+    await processPaystackChargeFailed({ gateway_response: 'Declined' }, 'ref-inv', db as any);
+    expect(m.sends).toHaveLength(0);
+  });
+
+  it('the guarded twin reports only rows entering failed for the first time, and errors give none', async () => {
+    const twin = () => markFirstFailed(() => (db as any).from('payments').update({ status: 'failed', gateway_status: 'denied' })
+      .eq('id', 'pay-or').neq('status', 'failed').select('id'));
+    expect(await twin()).toEqual(['pay-or']);
+    expect(await twin()).toEqual([]);
+    expect(await markFirstFailed(async () => ({ data: null, error: { message: 'boom' } }))).toEqual([]);
+    expect(await markFirstFailed(() => { throw new Error('boom'); })).toEqual([]);
+  });
+
+  it('firePaymentFailedAutomation never throws', async () => {
+    const broken = { from: () => { throw new Error('db down'); } };
+    await expect(firePaymentFailedAutomation(broken as any, 'pay-or', 'x')).resolves.toBeUndefined();
+  });
+
+  it('Stripe expired, PayPal denied and Square FAILED use the guarded twin; amount mismatch and subscription invoices do not fire', () => {
+    const stripe = readFileSync(join(process.cwd(), 'app/api/payments/stripe-webhook/route.ts'), 'utf8');
+    const paypal = readFileSync(join(process.cwd(), 'app/api/payments/paypal-webhook/route.ts'), 'utf8');
+    const square = readFileSync(join(process.cwd(), 'app/api/payments/square-webhook/route.ts'), 'utf8');
+    expect(stripe.match(/firePaymentFailedOnce\(/g)).toHaveLength(2);
+    expect(stripe).toContain("if (released) await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');");
+    expect(paypal.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
+    expect(square.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
+    for (const src of [stripe, paypal, square]) {
+      expect(src).toMatch(/markFirstFailed\(\(\) => supabase[\s\S]{0,200}\.neq\('status', 'failed'\)[\s\S]{0,60}\.select\('id'\)\)/);
+      const mismatch = src.indexOf('amount_mismatch');
+      if (mismatch >= 0) expect(src.slice(mismatch, mismatch + 300)).not.toContain('firePaymentFailed');
+    }
+    const invoiceFailed = stripe.indexOf("'invoice.payment_failed'");
+    if (invoiceFailed >= 0) expect(stripe.slice(invoiceFailed, invoiceFailed + 3000)).not.toContain('firePaymentFailedOnce');
+  });
+});
+
+describe('Payment Received (real sender, once per order)', () => {
+  it('process-success sends rule messages only from the run that first applied the spend', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/payments/process-success.ts'), 'utf8');
+    expect(src).toContain("spendFresh = spendResult?.applied === true && spendResult?.already_applied === false;");
+    expect(src).toContain('const sendMessage = spendFresh ? proactiveRuleSender(supabase, orderForAutomation.business_id) : noopSend;');
+    expect(src).toMatch(/'payment_received', \{[\s\S]{0,300}\}, sendMessage\);/);
+  });
+});
+
+describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => {
+  const visitSends: Array<{ to: string; text: string }> = [];
+  const send = async (to: string, text: string) => { visitSends.push({ to, text }); };
+  beforeEach(() => {
+    visitSends.length = 0;
+    m.tables.bot_rules.push(rule('customer_first_visit', 'Welcome {{business_name}}'), rule('customer_return_visit', 'Welcome back'));
+    m.tables.bot_sequences.push(sequence('after_signup'));
+  });
+
+  it('a customer with no past orders or bookings: First Visit + After Signup, not Return Visit', async () => {
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
+    expect(visitSends).toEqual([{ to: '2348055556666', text: 'Welcome Ada Shop' }]);
+    expect(enrollments('after_signup')).toHaveLength(1);
+  });
+
+  it('a customer with a past order or booking: Return Visit only', async () => {
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348011112222', sendMessage: send });
+    expect(visitSends).toEqual([{ to: '2348011112222', text: 'Welcome back' }]);
+    expect(enrollments('after_signup')).toHaveLength(0);
+  });
+
+  it('a cancelled order alone does not make a returning customer', async () => {
+    m.tables.bookings = [];
+    m.tables.orders = [{ id: 'or-9', business_id: BIZ, delivery_phone: '+2348077778888', status: 'cancelled' }];
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348077778888', sendMessage: send });
+    expect(visitSends.map(s => s.text)).toEqual(['Welcome Ada Shop']);
+  });
+
+  it('a history read error fires nothing (never a false First Visit)', async () => {
+    const failing = { ...db, from: (t: string) => (t === 'orders' ? { select: () => ({ eq: () => ({ in: () => ({ in: () => ({ limit: async () => ({ data: null, error: { message: 'x' } }) }) }) }) }) } : db.from(t)) };
+    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
+    expect(visitSends).toHaveLength(0);
+    expect(enrollments('after_signup')).toHaveLength(0);
+  });
+
+  it('the bot fires it once per new conversation, in the new-session block, not for internal redispatches', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/bot/bot.service.ts'), 'utf8');
+    expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(1);
+    expect(src).toMatch(/if \(businessId && !_internalProvenance && !_menuPostbackRedispatch\) \{\s*trackInboundMessage\(this\.supabase, businessId, null\)[\s\S]{0,400}void fireVisitAutomation\(/);
   });
 });

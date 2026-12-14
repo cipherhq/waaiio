@@ -89,14 +89,19 @@ export async function POST(request: NextRequest) {
       .single();
     const bizName = biz?.name || 'your store';
 
-    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation".
-    if (changedRows && changedRows.length > 0) {
-      await fireOrderStatusAutomation(supabase, businessId, bizName, status, [order]);
-    }
+    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation",
+    // only for the request that really changed the status. Runs after the customer's
+    // own status text, so a rule message never arrives before it.
+    const respond = async (body: { success: true; notified: boolean }) => {
+      if (changedRows && changedRows.length > 0) {
+        await fireOrderStatusAutomation(supabase, businessId, bizName, status, [order]);
+      }
+      return NextResponse.json(body);
+    };
 
     // Rider dispatch (F39): Ready releases the delivery job; an order with a live job gets no "ready for pickup" text.
     if (status === 'ready' && (await dispatchAfterReady(supabase, businessId, [orderId])).has(orderId)) {
-      return NextResponse.json({ success: true, notified: false });
+      return respond({ success: true, notified: false });
     }
 
     // Send WhatsApp notification to customer
@@ -108,7 +113,7 @@ export async function POST(request: NextRequest) {
         const resolved = await resolver.resolveByBusinessId(businessId);
         if (!resolved?.sender) {
           logger.warn('[ORDER-STATUS] No messaging channel configured for business', businessId);
-          return NextResponse.json({ success: true, notified: false });
+          return respond({ success: true, notified: false });
         }
         const sender = resolved.sender;
 
@@ -154,7 +159,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, notified });
+    return respond({ success: true, notified });
   } catch (error) {
     logger.error('[ORDER-STATUS] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

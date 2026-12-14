@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { processSuccessfulPayment } from '@/lib/payments/process-success';
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
+import { markFirstFailed, firePaymentFailedOnce } from '@/lib/bot/automation/payment-failed-automation';
 
 export const maxDuration = 60;
 
@@ -357,10 +358,19 @@ export async function POST(request: NextRequest) {
           .maybeSingle();
 
         if (failedPayment) {
+          // Rules "Payment Failed" (Owner Q2): a guarded twin reports whether this is the
+          // payment's first move into 'failed'. The original update below is unchanged.
+          const firstFailedIds = await markFirstFailed(() => supabase
+            .from('payments')
+            .update({ status: 'failed', gateway_status: 'denied' })
+            .eq('id', failedPayment.id)
+            .neq('status', 'failed')
+            .select('id'));
           await supabase
             .from('payments')
             .update({ status: 'failed', gateway_status: 'denied' })
             .eq('id', failedPayment.id);
+          await firePaymentFailedOnce(supabase, firstFailedIds, 'denied');
 
           if (failedPayment.business_id) {
             await createAlert(supabase, {

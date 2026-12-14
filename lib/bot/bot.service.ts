@@ -36,6 +36,7 @@ import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
 import { checkAIFeature, isLanguageAllowed } from './ai-tier-guard';
 import { getCustomerHistory, buildReturnGreeting, buildDefaultWelcomeLine } from './customer-intelligence';
+import { fireVisitAutomation } from './automation/visit-automation';
 import { buildLastOrderGreeting, describeTableRebook } from './welcome-back-wording';
 // fuzzy-match utils moved to handlers/bot-code-detection.ts
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
@@ -3007,6 +3008,13 @@ export class BotService {
       if (businessId && !_internalProvenance && !_menuPostbackRedispatch) {
         trackInboundMessage(this.supabase, businessId, null)
           .catch(err => logger.warn('[BOT] Inbound tracking failed (non-critical):', err));
+        // Rules "Customer First/Return Visit" and Sequences "After Signup" (Owner Q1,
+        // 2026-12-14): once per new conversation with this shop. Non-blocking, never throws.
+        const visitSender = this.messageSender;
+        void fireVisitAutomation({
+          supabase: this.supabase, businessId, businessName: business?.name || '', customerPhone: from,
+          sendMessage: async (to, txt) => { await visitSender.sendText({ to, text: txt }); },
+        });
       }
 
       // ACC-180: If promo was handled on first message, the canonical session has been created

@@ -432,6 +432,8 @@ export async function processSuccessfulPayment(
     // Customer spend: exactly-once via apply_customer_spend_once RPC.
     // Uses order_spend_applications(order_id UNIQUE) as durable marker.
     // CRITICAL: financial accuracy of customer spend tracking.
+    // spendFresh: this run is the one that first applied the order's spend (exactly one run).
+    let spendFresh = false;
     try {
       // M609: a customer's spend at the shop is the goods only; the delivery part is Waaiio's.
       const { data: wdPay, error: wdPayErr } = await supabase.from('payments')
@@ -447,6 +449,7 @@ export async function processSuccessfulPayment(
         criticalErrors.push('customer_spend_failed');
         logger.withContext({ op: 'process-success.customer-spend', ...safeLogErrorContext(spendErr) }).error('[PROCESS-SUCCESS] Customer spend RPC error');
       } else {
+        spendFresh = spendResult?.applied === true && spendResult?.already_applied === false;
         // Sequences "After Payment": once per order (see enrollAfterPaymentOnce). Non-critical.
         // Own try: an automation failure must never be counted as a spend failure.
         try {
@@ -470,14 +473,19 @@ export async function processSuccessfulPayment(
         .from('orders').select('business_id, delivery_phone, reference_code, total_amount').eq('id', orderId).single();
       if (orderForAutomation?.business_id) {
         const { evaluateRules } = await import('@/lib/bot/automation/rules-engine');
-        const noopSend = async () => {}; // No sender context in webhook path
+        // Customer messages go out once per order: only from the run that first applied the
+        // spend, through the proactive sender (STOP opt-out + 24-hour window, both fail closed).
+        // Other runs (replay, "I've Paid" after the webhook) send nothing.
+        const noopSend = async () => {};
+        const { proactiveRuleSender } = await import('@/lib/bot/automation/proactive-sender');
+        const sendMessage = spendFresh ? proactiveRuleSender(supabase, orderForAutomation.business_id) : noopSend;
         await evaluateRules(supabase, orderForAutomation.business_id, 'payment_received', {
           customer_phone: orderForAutomation.delivery_phone,
           reference_code: orderForAutomation.reference_code,
           reference_id: orderId,
           total_amount: orderForAutomation.total_amount || 0,
           service_type: 'order',
-        }, noopSend);
+        }, sendMessage);
       }
     } catch (autoErr) {
       logger.withContext({ op: 'process-success.payment-received-automation', ...safeLogErrorContext(autoErr) })
