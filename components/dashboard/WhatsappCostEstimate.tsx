@@ -7,19 +7,23 @@ import { formatMinor } from '@/components/dashboard/SmsEstimate';
 /** Estimate returned by /api/broadcasts/whatsapp-estimate. */
 interface WhatsappEstimateData {
   estimate: {
-    byCurrency: Array<{ currency: string; amountMinor: number; recipients: number }>;
-    unpriced: number;
+    currency: string;
+    perMessageMinor: number;
+    recipients: number;
+    totalMinor: number;
   } | null;
   balances: Array<{ currency: string; availableMinor: number }>;
   recipients: number;
+  /** Whether the messaging financial gate is on (balance actually enforced at send). */
+  gateOn: boolean;
 }
 
 /**
  * Balance + pre-send cost estimate for a WhatsApp broadcast (#1358). Shown to a
- * SHARED-number merchant, whose sends draw on Waaiio messaging credit. A merchant
- * on their OWN number is billed by Meta directly, so they see a short note and no
- * numbers. Informational only — it never blocks sending; the balance is enforced
- * at send time, not here (r1 D2).
+ * SHARED-number merchant, whose sends draw on Waaiio messaging credit at the
+ * business-country rate (M461). A merchant on their OWN number is billed by Meta
+ * directly, so they see a short note and no numbers. Informational only — it
+ * never blocks sending; the balance is enforced at send time, not here (r1 D2).
  */
 export function WhatsappCostEstimate({ businessId, phones, category, ownNumber }: {
   businessId: string;
@@ -68,8 +72,9 @@ export function WhatsappCostEstimate({ businessId, phones, category, ownNumber }
   if (!data) return <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">Working out your balance and the cost…</p>;
 
   const est = data.estimate;
+  // Balance is only enforced at send when the gate is on; otherwise a shortfall warning would mislead.
   const balanceFor = (currency: string) => data.balances.find(b => b.currency === currency)?.availableMinor ?? 0;
-  const anyShort = !!est && est.byCurrency.some(c => c.amountMinor > balanceFor(c.currency));
+  const short = !!est && data.gateOn && est.totalMinor > balanceFor(est.currency);
 
   return (
     <div role="status" className="mt-3 rounded-lg bg-gray-50 dark:bg-gray-700/50 p-3 text-sm text-gray-700 dark:text-gray-300 space-y-1">
@@ -82,20 +87,20 @@ export function WhatsappCostEstimate({ businessId, phones, category, ownNumber }
         <p className="text-gray-500 dark:text-gray-400">You don&apos;t have any messaging credit yet.</p>
       )}
 
-      {est && data.recipients > 0 && est.byCurrency.map(c => (
-        <p key={c.currency}>
-          Estimated cost to send to {c.recipients} {c.recipients === 1 ? 'person' : 'people'}: up to{' '}
-          <strong>{formatMinor(c.amountMinor, c.currency)}</strong> <span className="text-gray-500 dark:text-gray-400">(estimated)</span>
-        </p>
-      ))}
-
-      {est && est.unpriced > 0 && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Cost estimate unavailable for {est.unpriced} {est.unpriced === 1 ? 'recipient' : 'recipients'} (we don&apos;t have pricing for their country).
+      {data.recipients > 0 && est && (
+        <p>
+          Estimated cost to send to {est.recipients} {est.recipients === 1 ? 'person' : 'people'}: up to{' '}
+          <strong>{formatMinor(est.totalMinor, est.currency)}</strong> <span className="text-gray-500 dark:text-gray-400">(estimated)</span>
         </p>
       )}
 
-      {anyShort && (
+      {data.recipients > 0 && !est && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          We don&apos;t have messaging pricing for your country yet, so we can&apos;t estimate the cost.
+        </p>
+      )}
+
+      {short && (
         <p className="text-amber-700 dark:text-amber-400">
           This may be more than your balance. You can still send — only the messages your credit covers will go out.{' '}
           <Link href="/dashboard/billing" className="underline font-medium">Top up</Link> to be sure everyone gets it.

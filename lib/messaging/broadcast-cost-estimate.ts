@@ -1,59 +1,49 @@
 /**
- * Per-recipient WhatsApp broadcast cost estimate (#1358).
+ * Merchant WhatsApp broadcast cost estimate (#1358).
  *
- * This is the one place that estimates what a WhatsApp broadcast will cost at
- * Waaiio's authoritative per-message rates. It mirrors exactly what billing
- * does on an actual send: `authorize_message_send` resolves the cost by the
- * recipient's country → the single currency bucket whose `rates[country]`
- * exists → `rates[country][category]` (then `['*']`, then the bucket default),
- * reserving against that currency's spend period. So the estimate groups by the
- * recipient-country currency, just like the real currency-isolated charge.
+ * This estimates what a MERCHANT is charged to broadcast, which must match what
+ * billing actually charges on a send. Per M461 (cross-border billing, still in
+ * force through M608), `authorize_message_send` resolves the currency and rate
+ * from the BUSINESS's country — not the recipient's — and charges that one rate
+ * in the business's currency for every message, regardless of where each
+ * recipient is. So the estimate is: one country → one currency → one rate ×
+ * recipient count (the same resolution `lib/messaging/low-balance-alerts`
+ * `billingCurrencyAndRate` performs).
  *
- * Read-only: it reads the newest effective `messaging_pricing` and computes a
- * sum. It never reserves, charges, or writes anything. Used by both the admin
- * broadcast tool (Waaiio pays) and the merchant broadcast page (the merchant's
- * messaging credit pays) — the numbers are identical because both bill off the
- * same pricing by recipient country.
+ * This is NOT the admin broadcast estimate: admin broadcasts are Waaiio-paid and
+ * priced per recipient country (`lib/admin-broadcast/whatsapp.ts:estimateCost`).
+ * Pure and read-only: it computes a figure and charges nothing. The real charge
+ * still happens at send; this is advisory (Meta's rate can differ), so callers
+ * label it "estimated".
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { resolveRecipientCountry } from '@/lib/channels/phone-country';
 import { billingCurrencyAndRate } from '@/lib/messaging/low-balance-alerts';
 
-export interface CostEstimate {
-  byCurrency: Array<{ currency: string; amountMinor: number; recipients: number }>;
-  /** Recipients with no resolvable country, or no/ambiguous currency, or no priced rate. */
-  unpriced: number;
+export interface BroadcastCostEstimate {
+  /** The business's billing currency for this rate. */
+  currency: string;
+  /** Per-message cost (minor units) at the business-country rate. */
+  perMessageMinor: number;
+  recipients: number;
+  /** perMessageMinor × recipients. */
+  totalMinor: number;
 }
 
 /**
- * Estimate at Waaiio's own per-message rates for the given category and each
- * recipient's country (the newest effective messaging_pricing). Null when the
- * pricing snapshot cannot be read.
+ * The merchant-charged estimate at the business-country rate, in the business's
+ * currency. Null when the business country has no priced rate (or no/ambiguous
+ * currency) — the caller then shows "estimate unavailable" rather than a wrong
+ * total.
  */
-export async function estimateBroadcastCost(
-  db: SupabaseClient,
-  phones: string[],
+export function estimateBroadcastCost(
+  pricing: Parameters<typeof billingCurrencyAndRate>[0],
+  businessCountry: string | null,
   category: 'marketing' | 'utility',
-  now = new Date(),
-): Promise<CostEstimate | null> {
-  const { data, error } = await db.from('platform_config_versions').select('config_snapshot')
-    .lte('effective_from', now.toISOString()).order('effective_from', { ascending: false }).limit(1).maybeSingle();
-  if (error) return null;
-  const pricing = ((data as { config_snapshot?: Record<string, unknown> } | null)?.config_snapshot?.messaging_pricing || {}) as Parameters<typeof billingCurrencyAndRate>[0];
-  const totals = new Map<string, { amountMinor: number; recipients: number }>();
-  let unpriced = 0;
-  for (const phone of phones) {
-    const country = resolveRecipientCountry(phone);
-    const rate = country ? billingCurrencyAndRate(pricing, country, category) : null;
-    if (!rate || rate.cost === null) { unpriced++; continue; }
-    const t = totals.get(rate.currency) ?? { amountMinor: 0, recipients: 0 };
-    t.amountMinor += rate.cost;
-    t.recipients++;
-    totals.set(rate.currency, t);
-  }
-  return {
-    byCurrency: [...totals.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, t]) => ({ currency, ...t })),
-    unpriced,
-  };
+  recipients: number,
+): BroadcastCostEstimate | null {
+  if (!businessCountry) return null;
+  const rate = billingCurrencyAndRate(pricing, businessCountry, category);
+  if (!rate || rate.cost === null) return null;
+  const count = Math.max(0, recipients);
+  return { currency: rate.currency, perMessageMinor: rate.cost, recipients: count, totalMinor: rate.cost * count };
 }
