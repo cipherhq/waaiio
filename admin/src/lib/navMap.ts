@@ -68,6 +68,7 @@ export const NAV_AREAS: NavArea[] = [
       { label: 'Orders', path: '/orders', permissionKey: 'orders', icon: ShoppingCart },
       { label: 'Waaiio Delivery', path: '/waaiio-delivery', permissionKey: 'waaiio-delivery', icon: Truck },
       { label: 'Delivery riders', path: '/waaiio-delivery/riders', permissionKey: 'waaiio-delivery-riders', icon: Bike },
+      { label: 'Delivery desk', path: '/waaiio-delivery/desk', permissionKey: 'waaiio-delivery-desk', icon: Truck },
       { label: 'Class Sessions', path: '/class-sessions', permissionKey: 'bookings', icon: Users },
       { label: 'Tickets', path: '/tickets', permissionKey: 'tickets', icon: Ticket },
       { label: 'Events', path: '/events', permissionKey: 'events', icon: CalendarDays },

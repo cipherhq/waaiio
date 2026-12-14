@@ -8,6 +8,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { WDJ_COPY, isWaaiioDeliveryRefusal } from '@/lib/waaiio-delivery/jobs/copy';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -76,6 +77,10 @@ export async function POST(request: NextRequest) {
     // Bulk update all orders in one query (business_id filter for defense-in-depth)
     const updateIds = toUpdate.map(o => o.id);
     const { error: updateError } = await supabase.from('orders').update({ status }).in('id', updateIds).eq('business_id', businessId);
+    if (isWaaiioDeliveryRefusal(updateError)) {
+      // W-D24 (M617): one order of the batch is delivered by Waaiio; nothing in the batch was changed.
+      return NextResponse.json({ error: WDJ_COPY.deliveredByWaaiio, code: 'waaiio_delivery' }, { status: 409 });
+    }
     if (updateError) {
       logger.error('[ORDER-BULK-STATUS] Update failed:', updateError);
       return NextResponse.json({ error: 'Failed to update orders' }, { status: 500 });
