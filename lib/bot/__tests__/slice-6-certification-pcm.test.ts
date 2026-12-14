@@ -272,7 +272,7 @@ describe('Entitlement — getEffectiveLanguages with pcm certified', () => {
 // ═══════════════════════════════════════════════════════════════
 
 describe('Certification boundary — post Gate 2', () => {
-  it('CERTIFIED_LANGUAGES contains English, Nigerian Pidgin, Yoruba and Igbo', () => {
+  it('CERTIFIED_LANGUAGES contains English, Nigerian Pidgin, Yoruba, Igbo and Hausa', () => {
     expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 

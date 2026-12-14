@@ -550,9 +550,9 @@ describe('select_campaign tenant isolation + ambiguity', () => {
 // ═══════════════════════════════════════════════════════════════
 
 describe('CERTIFIED_LANGUAGES', () => {
-  it('English, Pidgin, Yoruba and Igbo certified', () => {
+  it('English, Pidgin, Yoruba, Igbo and Hausa certified', () => {
     const cat = readFileSync(resolve(ROOT, 'lib/bot/languages.ts'), 'utf-8');
-    expect((cat.match(/certified:\s*true/g) || []).length).toBe(4);
+    expect((cat.match(/certified:\s*true/g) || []).length).toBe(5);
     expect(cat).toMatch(/code:\s*'en'[^}]*certified:\s*true/);
     expect(cat).toMatch(/code:\s*'pcm'[^}]*certified:\s*true/);
   });
