@@ -3043,7 +3043,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "82d6de7dc55b3731876e8841c97b4665993650b0bf4efaff7cc6d709b69d054c",
+    "body_sha256": "a7963d9afb05496751d740ce9fbb7f5321e48b74fdfc06da9223f15f6607514d",
     "config": [
      "search_path=\"\""
     ],
@@ -3057,7 +3057,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "eca2b60e4a12014e5d05d17a3be2c70ab59e0a7e2293680051c76107d3162b7c",
+   "after_sha256": "42756c518f827b88fa71824c78942cb8d7591e56143d0b958f69add5088169a7",
    "identity": "function:private.wdj_orders_guard()",
    "operation": "add"
   },
@@ -4689,7 +4689,7 @@
   }
  ],
  "migration": "617_waaiio_delivery_desk.sql",
- "migration_sha256": "fbb0ffaa5d9b4e9926aeae1033e9c2f214bdc0d19060976bb4bf766f7ebf73ee",
+ "migration_sha256": "a58db40142f8d106b0b0c378b0c01165fa6aaf206a9c12a258bbabb6499ff50a",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
