@@ -120,8 +120,15 @@ describe('M594 catalog (SF-1, SF-2)', () => {
     expect(await snapshot()).toEqual(once);
     const m592 = (rows: Awaited<ReturnType<typeof snapshot>>) => rows.filter(r => String(r.sig).includes('platform_money'));
     expect(m592(once)).toEqual(m592(before));
-    // Put the replay's final body back for anything that runs after (M609's, as the release applies it).
-    await pool.query(readFileSync(join(process.cwd(), 'supabase/migrations/609_waaiio_delivery_money.sql'), 'utf8'));
+    // Put the replay's final body back for anything that runs after (M609's, as the release applies it). Only M609's
+    // definition of this function is re-run: the whole file now refuses over M617, which restates the step-up list
+    // after it (M609's drift pin), and CREATE OR REPLACE keeps the grants.
+    const m609 = readFileSync(join(process.cwd(), 'supabase/migrations/609_waaiio_delivery_money.sql'), 'utf8');
+    const at = m609.indexOf('CREATE OR REPLACE FUNCTION private.admin_finance_money(');
+    const end = m609.indexOf('\n$function$;', at);
+    expect(at).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(at);
+    await pool.query(m609.slice(at, end + '\n$function$;'.length));
     expect(await snapshot()).toEqual(before);
   });
 });
