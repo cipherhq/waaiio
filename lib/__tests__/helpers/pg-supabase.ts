@@ -69,8 +69,22 @@ export function createPgSupabase(pool: pg.Pool, log: string[] = [], beforeRpc?: 
            JOIN pg_class f ON f.oid = k.confrelid JOIN pg_attribute fa ON fa.attrelid = f.oid AND fa.attnum = k.confkey[1]
           WHERE k.contype = 'f' AND k.conrelid = $1::regclass AND cardinality(k.conkey) = 1
             AND (a.attname = $2 OR f.relname = $2) AND ($3::text IS NULL OR a.attname = $3)`, [`public.${table}`, target, hint ?? null]);
-      if (rows.length !== 1) throw new Error(`embedded select ${part} on ${table}`);
       const sub = `${t}x`;
+      if (rows.length === 0 && !alias && !hint) {
+        // One-to-many, as PostgREST does it: `child(cols)` where child has the only foreign key to this
+        // table answers with an array of the child rows (empty, never null).
+        const { rows: back } = await pool.query(
+          `SELECT a.attname AS col, pa.attname AS refcol FROM pg_constraint k
+             JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+             JOIN pg_attribute pa ON pa.attrelid = k.confrelid AND pa.attnum = k.confkey[1]
+            WHERE k.contype = 'f' AND k.conrelid = $1::regclass AND k.confrelid = $2::regclass AND cardinality(k.conkey) = 1`,
+          [`public.${target}`, `public.${table}`]).catch(() => ({ rows: [] as Row[] }));
+        if (back.length === 1) {
+          out.push(`(SELECT coalesce(json_agg(row_to_json(j)), '[]'::json) FROM (SELECT ${await selectList(target, sub, inner)} FROM public.${target} ${sub} WHERE ${sub}."${back[0].col}" = ${t}."${back[0].refcol}") j) AS "${target}"`);
+          continue;
+        }
+      }
+      if (rows.length !== 1) throw new Error(`embedded select ${part} on ${table}`);
       out.push(`(SELECT row_to_json(j) FROM (SELECT ${await selectList(rows[0].ref, sub, inner)} FROM public.${rows[0].ref} ${sub} WHERE ${sub}."${rows[0].refcol}" = ${t}."${rows[0].col}") j) AS "${alias ?? target}"`);
     }
     return out.join(', ');

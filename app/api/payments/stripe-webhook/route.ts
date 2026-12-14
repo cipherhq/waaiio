@@ -414,7 +414,7 @@ export async function POST(request: NextRequest) {
       if (sessionId) {
         const { data: expiredPayment, error: expiredLookupError } = await supabase
           .from('payments')
-          .select('id, amount, business_id, gateway, tax_allocation')
+          .select('id, amount, business_id, gateway, tax_allocation, status')
           .eq('gateway_reference', sessionId)
           .neq('status', 'success')
           .maybeSingle();
@@ -430,9 +430,10 @@ export async function POST(request: NextRequest) {
           // Not released here: the row stays pending and the reconciliation cron releases it
           // once Stripe reports the session expired.
           if (!released) logger.warn('[STRIPE-WEBHOOK] Taxed checkout expiry not released', { paymentId: expiredPayment.id });
-          // Rules "Payment Failed" (Owner Q2): the RPC returns true only when it moved the row
-          // from pending into failed. Non-throwing; never changes this webhook's result.
-          if (released) await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');
+          // Rules "Payment Failed" (Owner Q2): the RPC also returns true for a row that was
+          // already failed (a replay), so fire only when the row was still pending before
+          // it. Non-throwing; never changes this webhook's result.
+          if (released && expiredPayment.status === 'pending') await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');
         } else {
           // Rules "Payment Failed" (Owner Q2): a guarded twin of the update below reports only
           // the rows entering 'failed' for the first time. The original update then runs as before.

@@ -89,6 +89,18 @@ function makeDb() {
         b.no_show_at = 'now'; b.status = 'no_show';
         return { data: { marked: true, slot_released: true }, error: null };
       }
+      if (fn === 'cancel_order_immediate') {
+        const o = (m.tables.orders || []).find(r => r.id === args.p_order_id);
+        if (!o || o.status !== 'pending') return { data: { cancelled: false, reason: o ? o.status : 'not_found' }, error: null };
+        o.status = 'cancelled';
+        return { data: { cancelled: true }, error: null };
+      }
+      if (fn === 'cancel_pending_booking_for_navigation') {
+        const b = bookings.find(r => r.id === args.p_booking_id);
+        if (!b || b.status !== 'pending') return { data: { cancelled: false, reason: 'not_pending' }, error: null };
+        b.status = 'cancelled';
+        return { data: { cancelled: true }, error: null };
+      }
       if (fn === 'cancel_booking_with_release') {
         const b = bookings.find(r => r.id === args.p_booking_id);
         if (!b || !['pending', 'confirmed'].includes(b.status)) return { data: { cancelled: false, reason: 'not_cancellable' }, error: null };
@@ -142,7 +154,9 @@ import { processPaystackChargeFailed } from '@/lib/payments/webhook-handler';
 import { firePaymentFailedAutomation, markFirstFailed } from '../payment-failed-automation';
 import { proactiveRuleSender } from '../proactive-sender';
 import { fireVisitAutomation } from '../visit-automation';
-import { fireCustomerBookingCancelled } from '../booking-cancel-automation';
+import { fireCustomerBookingCancelled, firePersonCancelAutomation } from '../booking-cancel-automation';
+import { shopUsesVisitAutomation } from '../visit-automation';
+import { safeFlowCleanup, type FlowCleanupReport } from '@/lib/bot/handlers/escape-hatches';
 
 const BIZ = 'biz-1';
 const CUSTOMER = '+2348011112222';
@@ -377,11 +391,43 @@ describe('order cancelled by the customer in chat (Owner Q3: only a person cance
     expect(src.match(/fireCustomerOrderCancelled\(ctx\.supabase, ctx\.business\.id, ctx\.business\.name \|\| '', orderId, cancelResult,/g)).toHaveLength(3);
   });
 
-  it('automatic expiry and navigation clean-up never fire order automation', () => {
-    for (const f of ['lib/bot/handlers/escape-hatches.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/cron/cleanup/route.ts']) {
+  it('automatic expiry and clean-up crons never fire order automation', () => {
+    for (const f of ['app/api/cron/expire-transfers/route.ts', 'app/api/cron/cleanup/route.ts']) {
       const src = readFileSync(join(process.cwd(), f), 'utf8');
-      expect(src, f).not.toMatch(/fireCustomerOrderCancelled|fireOrderStatusAutomation|fireAutomationEvent|order_cancelled/);
+      expect(src, f).not.toMatch(/fireCustomerOrderCancelled|fireOrderStatusAutomation|fireAutomationEvent|firePersonCancelAutomation|order_cancelled/);
     }
+  });
+
+  it('a typed "cancel" fires for what the clean-up really cancelled, once; menu/restart/exit do not fire', async () => {
+    m.tables.orders[0].status = 'pending';
+    m.tables.bookings[0].status = 'pending';
+    m.tables.bot_rules.push(rule('order_cancelled', 'Order {{reference_code}} cancelled'), rule('booking_cancelled', 'Booking {{reference_code}} cancelled'));
+    m.tables.bot_sequences.push(sequence('after_cancellation'));
+    const sends: Array<{ to: string; text: string }> = [];
+    const send = async (to: string, text: string) => { sends.push({ to, text }); };
+    const sessionData = { order_id: 'or-1', booking_id: 'bk-1' };
+
+    const first: FlowCleanupReport = {};
+    expect(await safeFlowCleanup(db as any, sessionData, 'cust-user', first)).toBe(true);
+    expect(first).toEqual({ cancelledOrderId: 'or-1', cancelledBookingId: 'bk-1' });
+    await firePersonCancelAutomation(db as any, BIZ, 'Ada Shop', first, send);
+    // A second "cancel": nothing left to cancel, so nothing is reported and nothing fires.
+    const second: FlowCleanupReport = {};
+    await safeFlowCleanup(db as any, sessionData, 'cust-user', second);
+    expect(second).toEqual({});
+    await firePersonCancelAutomation(db as any, BIZ, 'Ada Shop', second, send);
+
+    expect(sends.map(x => x.text).sort()).toEqual(['Booking BK1 cancelled', 'Order OR1 cancelled']);
+    // One active enrolment per customer and sequence (same customer for both).
+    expect(enrollments('after_cancellation')).toHaveLength(1);
+
+    const esc = readFileSync(join(process.cwd(), 'lib/bot/handlers/escape-hatches.ts'), 'utf8');
+    expect(esc.match(/firePersonCancelAutomation\(/g)).toHaveLength(1);
+    expect(esc.match(/safeFlowCleanup\(supabase, session\.session_data \|\| \{\}, session\.user_id, cancelReport\)/g)).toHaveLength(1);
+    expect(esc).toMatch(/if \(isCancel && session\.business_id\) \{[\s\S]{0,600}cancelReport\)/);
+    const exec = readFileSync(join(process.cwd(), 'lib/bot/flows/executor.ts'), 'utf8');
+    expect(exec).toMatch(/recognizeNavigationCommand\(input\) === 'cancel'\) \{[\s\S]{0,200}firePersonCancelAutomation\(/);
+    expect(exec.match(/firePersonCancelAutomation\(/g)).toHaveLength(1);
   });
 });
 
@@ -488,7 +534,7 @@ describe('Payment Failed (Owner Q2)', () => {
     const paypal = readFileSync(join(process.cwd(), 'app/api/payments/paypal-webhook/route.ts'), 'utf8');
     const square = readFileSync(join(process.cwd(), 'app/api/payments/square-webhook/route.ts'), 'utf8');
     expect(stripe.match(/firePaymentFailedOnce\(/g)).toHaveLength(2);
-    expect(stripe).toContain("if (released) await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');");
+    expect(stripe).toContain("if (released && expiredPayment.status === 'pending') await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');");
     expect(paypal.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
     expect(square.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
     for (const src of [stripe, paypal, square]) {
@@ -520,13 +566,13 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
   });
 
   it('a customer with no past orders or bookings: First Visit + After Signup, not Return Visit', async () => {
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
     expect(visitSends).toEqual([{ to: '2348055556666', text: 'Welcome Ada Shop' }]);
     expect(enrollments('after_signup')).toHaveLength(1);
   });
 
   it('a customer with a past order or booking: Return Visit only', async () => {
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348011112222', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348011112222', newSessionId: 'sess-new', sendMessage: send });
     expect(visitSends).toEqual([{ to: '2348011112222', text: 'Welcome back' }]);
     expect(enrollments('after_signup')).toHaveLength(0);
   });
@@ -534,20 +580,53 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
   it('a cancelled order alone does not make a returning customer', async () => {
     m.tables.bookings = [];
     m.tables.orders = [{ id: 'or-9', business_id: BIZ, delivery_phone: '+2348077778888', status: 'cancelled' }];
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348077778888', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348077778888', newSessionId: 'sess-new', sendMessage: send });
     expect(visitSends.map(s => s.text)).toEqual(['Welcome Ada Shop']);
   });
 
   it('a history read error fires nothing (never a false First Visit)', async () => {
-    const failing = { ...db, from: (t: string) => (t === 'orders' ? { select: () => ({ eq: () => ({ in: () => ({ in: () => ({ limit: async () => ({ data: null, error: { message: 'x' } }) }) }) }) }) } : db.from(t)) };
-    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
+    const failingChain = (): any => new Proxy({}, { get: (_t, p) => (p === 'then'
+      ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
+      : () => failingChain()) });
+    const failing = { ...db, from: (t: string) => (t === 'orders' ? failingChain() : db.from(t)) };
+    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
     expect(visitSends).toHaveLength(0);
     expect(enrollments('after_signup')).toHaveLength(0);
   });
 
-  it('the bot fires it once per new conversation, in the new-session block, not for internal redispatches', () => {
+  it('a re-greet inside an ongoing conversation (another session with the shop in 24 hours) fires nothing; an older one does', async () => {
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    m.tables.bot_sessions.push({ id: 'sess-old', business_id: BIZ, whatsapp_number: '2348055556666', updated_at: hourAgo, is_active: false });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    expect(visitSends).toHaveLength(0);
+    // Another shop's session does not count, and a session older than 24 hours does not count.
+    m.tables.bot_sessions[0].business_id = 'biz-other';
+    m.tables.bot_sessions.push({ id: 'sess-2d', business_id: BIZ, whatsapp_number: '2348055556666', updated_at: new Date(Date.now() - 48 * 3600 * 1000).toISOString() });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
+  });
+
+  it('a session read error fires nothing', async () => {
+    const failingChain = (): any => new Proxy({}, { get: (_t, p) => (p === 'then'
+      ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
+      : () => failingChain()) });
+    const failing = { ...db, from: (t: string) => (t === 'bot_sessions' ? failingChain() : db.from(t)) };
+    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    expect(visitSends).toHaveLength(0);
+  });
+
+  it('only a shop with an active visit rule or After Signup sequence pays for the history read', () => {
+    expect(shopUsesVisitAutomation({ bot_rules: [], bot_sequences: [] })).toBe(false);
+    expect(shopUsesVisitAutomation({ bot_rules: [{ trigger_event: 'customer_first_visit', is_active: false }], bot_sequences: [{ trigger_event: 'after_order', is_active: true }] })).toBe(false);
+    expect(shopUsesVisitAutomation({ bot_rules: [{ trigger_event: 'customer_return_visit', is_active: true }] })).toBe(true);
+    expect(shopUsesVisitAutomation({ bot_sequences: [{ trigger_event: 'after_signup', is_active: true }] })).toBe(true);
+    expect(shopUsesVisitAutomation(null)).toBe(false);
+  });
+
+  it('the bot fires it once per conversation start: only when this request inserted the session (directory picks and connect included), kept alive with after()', () => {
     const src = readFileSync(join(process.cwd(), 'lib/bot/bot.service.ts'), 'utf8');
     expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(1);
-    expect(src).toMatch(/if \(businessId && !_internalProvenance && !_menuPostbackRedispatch\) \{\s*trackInboundMessage\(this\.supabase, businessId, null\)[\s\S]{0,400}void fireVisitAutomation\(/);
+    expect(src).toContain('${VISIT_AUTOMATION_EMBED}`)');
+    expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\([\s\S]{0,200}newSessionId: \(newSession as \{ id: string \}\)\.id,[\s\S]{0,200}after\(visit\)/);
   });
 });

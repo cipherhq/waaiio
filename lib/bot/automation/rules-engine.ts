@@ -174,10 +174,17 @@ export async function executeRuleAction(
 
       if (bizError) throw new Error(`notify_owner_lookup_failed:${bizError.message}`);
       let performed = false;
+      // A refused WhatsApp send to the owner (e.g. no open 24-hour window) must not cost
+      // the in-app notification below; it is rethrown only if nothing was delivered.
+      let ownerSendError: unknown = null;
       if (biz?.phone && sendMessage) {
         const ownerPhone = biz.phone.replace(/^\+/, '');
-        await sendMessage(ownerPhone, `🔔 *${rule.name}*\n${message}`);
-        performed = true;
+        try {
+          await sendMessage(ownerPhone, `🔔 *${rule.name}*\n${message}`);
+          performed = true;
+        } catch (err) {
+          ownerSendError = err;
+        }
       }
 
       // Also create in-app notification
@@ -195,7 +202,8 @@ export async function executeRuleAction(
           performed = true;
         } catch (err) { logger.warn('[RULES-ENGINE] Failed to create notification (non-critical):', err); }
       }
-      if (!performed) throw new Error('notify_owner_destination_missing');
+      if (!performed) throw ownerSendError ?? new Error('notify_owner_destination_missing');
+      if (ownerSendError) logger.warn('[RULES-ENGINE] Owner WhatsApp notice not sent; in-app notification created:', ownerSendError);
       break;
     }
 

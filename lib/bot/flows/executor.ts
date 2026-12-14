@@ -20,7 +20,8 @@ import {
   resolveEffectiveResponseLanguage,
 } from '@/lib/bot/language-preference';
 import type { StandaloneService } from '@/lib/bot/standalone.service';
-import { safeFlowCleanup } from '@/lib/bot/handlers/escape-hatches';
+import { safeFlowCleanup, type FlowCleanupReport } from '@/lib/bot/handlers/escape-hatches';
+import { recognizeNavigationCommand } from '@/lib/bot/inbound-command-normalization';
 import type { BotIntelligenceService } from '@/lib/bot/bot-intelligence';
 import { invalidInputPauseNotice, isPayingSession, recordInvalidInput } from '@/lib/messaging/customer-message-guard';
 import type { FlowContext, PromptMessage } from './types';
@@ -509,7 +510,8 @@ export class FlowExecutor {
     const RESTART_WORDS = ['start over', 'restart', 'reset', 'recommencer', 'tun bẹrẹ', 'start again'];
     if (CANCEL_WORDS.includes(lowerInput)) {
       // Clean up pending reservations via authoritative RPCs
-      const cancelCleanupOk = await safeFlowCleanup(this.supabase, session.session_data || {}, session.user_id);
+      const cancelReport: FlowCleanupReport = {};
+      const cancelCleanupOk = await safeFlowCleanup(this.supabase, session.session_data || {}, session.user_id, cancelReport);
       if (!cancelCleanupOk) {
         const errLang = this.resolveCopyLang(session, entitlement);
         const errMsg = getFlowCopy(errLang, 'nav.cancel_retry') || 'Something went wrong. Please try again.';
@@ -523,6 +525,13 @@ export class FlowExecutor {
       await this.deactivateSession(session.id);
       await this.sendText(from, cancelMsg, scopedSender);
       logDropoff(this.supabase, { businessId: session.business_id || undefined, flowType, stepId, reason: 'cancelled', capability: session.session_data?.active_capability as string });
+      // A typed "cancel" (not stop/quit/exit/end): Order/Booking Cancelled + After Cancellation
+      // for what the cleanup really cancelled (Owner Q3). After the bot's own reply.
+      if (session.business_id && recognizeNavigationCommand(input) === 'cancel') {
+        const { firePersonCancelAutomation } = await import('@/lib/bot/automation/booking-cancel-automation');
+        await firePersonCancelAutomation(this.supabase, session.business_id, (session.session_data?.business_name as string) || '', cancelReport,
+          async (to, txt) => { await this.sender.sendText({ to, text: txt }); });
+      }
       return;
     }
     if (RESTART_WORDS.includes(lowerInput)) {

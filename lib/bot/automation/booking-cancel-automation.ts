@@ -46,3 +46,29 @@ export async function fireCustomerBookingCancelled(
     logger.error('[AUTOMATION] customer booking cancel automation error (non-critical):', err);
   }
 }
+
+/**
+ * The customer typed "cancel" and the flow clean-up really cancelled their pending
+ * order and/or booking (report from safeFlowCleanup). Fires Order Cancelled /
+ * Booking Cancelled + After Cancellation for each, once: the cancel RPCs report
+ * cancelled=true to one call only. Never throws.
+ */
+export async function firePersonCancelAutomation(
+  supabase: SupabaseClient,
+  businessId: string,
+  businessName: string,
+  report: { cancelledOrderId?: string; cancelledBookingId?: string },
+  sendMessage: (to: string, text: string) => Promise<void>,
+): Promise<void> {
+  try {
+    if (report.cancelledOrderId) {
+      const { fireCustomerOrderCancelled } = await import('./order-status-automation');
+      await fireCustomerOrderCancelled(supabase, businessId, businessName, report.cancelledOrderId, { cancelled: true }, sendMessage);
+    }
+    if (report.cancelledBookingId) {
+      await fireCustomerBookingCancelled(supabase, businessId, businessName, report.cancelledBookingId, true, sendMessage);
+    }
+  } catch (err) {
+    logger.error('[AUTOMATION] typed-cancel automation error (non-critical):', err);
+  }
+}

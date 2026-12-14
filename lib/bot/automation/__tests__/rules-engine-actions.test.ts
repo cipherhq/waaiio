@@ -103,6 +103,14 @@ describe('rules engine supported action semantics', () => {
     expect(db.notificationInsert).toHaveBeenCalledOnce();
   });
 
+  it('notify_owner still creates the in-app notification when the owner WhatsApp send is refused', async () => {
+    const db = actionSupabase();
+    const sendMessage = vi.fn().mockRejectedValue(new Error('outside_service_window'));
+    await executeRuleAction(db.supabase, 'business-1', rule('notify_owner', { message: 'Paid' }), context, sendMessage);
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(db.notificationInsert).toHaveBeenCalledOnce();
+  });
+
   it('enroll_sequence invokes the durable enrollment implementation', async () => {
     mocks.enroll.mockResolvedValue(undefined);
     const db = actionSupabase();
