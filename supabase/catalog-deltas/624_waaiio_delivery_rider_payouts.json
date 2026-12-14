@@ -1,0 +1,4012 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.delivery_float_ledger.amount_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_float_ledger.attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.delivery_float_ledger.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:public.delivery_float_ledger.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_float_ledger.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_float_ledger.top_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.delivery_float_top_ups.amount_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_float_top_ups.bank_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.delivery_float_top_ups.decide_note",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_float_top_ups.decide_step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.delivery_float_top_ups.decided_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.delivery_float_top_ups.decided_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.delivery_float_top_ups.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.delivery_float_top_ups.note",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.delivery_float_top_ups.record_step_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.delivery_float_top_ups.recorded_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.delivery_float_top_ups.recorded_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'awaiting_approval'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "1a8aa8cc89acf68e61c580270414942346b1ffc84abcbc619372dd22f441c755",
+   "identity": "column:public.delivery_float_top_ups.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.rider_payout_attempts.amount_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.rider_payout_attempts.attempt_no",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_attempts.failure_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.rider_payout_attempts.fee_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.rider_payout_attempts.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.rider_payout_attempts.payout_account_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.rider_payout_attempts.payout_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_attempts.paystack_transfer_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_attempts.provider_event_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_attempts.recipient_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_attempts.reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payout_attempts.result_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.rider_payout_attempts.sent_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'sending'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "7f46d7687318e23fe42930de1ecae7f3f27d995de2a7166053ad1704888c9115",
+   "identity": "column:public.rider_payout_attempts.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payout_attempts.unknown_since",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "bigint"
+   },
+   "after_sha256": "bda29b726c8a3024c39ef4914f25307a75b07d4f0d210da6bd776b618392b46a",
+   "identity": "column:public.rider_payout_events.amount_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.rider_payout_events.attempt_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_events.event",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:public.rider_payout_events.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_events.outcome",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_events.provider_event_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_events.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.rider_payout_events.received_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_events.reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_events.source",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_events.transfer_code",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_log.action",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.rider_payout_log.actor_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_log.actor_kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.rider_payout_log.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'{}'::jsonb",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "jsonb"
+   },
+   "after_sha256": "0c0bca4211e8bff8dac8edacf710386b0b5172224b544a42742acbb07415e85c",
+   "identity": "column:public.rider_payout_log.details",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_log.from_status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "a",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "fb71eff5142830a2e1e6316fadf091537d6204a0492697ce5790008e581650bd",
+   "identity": "column:public.rider_payout_log.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.rider_payout_log.payout_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_log.reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payout_log.to_status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.rider_payout_log.top_up_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "f6282d5dfbab4063a71d5ce7f9ac1632a87d79417d7dcacaced8e4a2e9509127",
+   "identity": "column:public.rider_payout_notices.attempt_no",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.rider_payout_notices.claimed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payout_notices.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.rider_payout_notices.payout_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "bigint"
+   },
+   "after_sha256": "a621f2529bb0af7d43b5591f007b180d353e4f1200b3ef12ab4e01209c85729e",
+   "identity": "column:public.rider_payouts.amount_minor",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payouts.cap_released_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.rider_payouts.cap_released_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payouts.check_note",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payouts.checked_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.rider_payouts.checked_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.rider_payouts.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payouts.currency",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "802a37c53cc07fe448a9c9e6b3bc47b6e15da4242d7db169dbe19c00e7f771a0",
+   "identity": "column:public.rider_payouts.earned_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.rider_payouts.earning_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "integer"
+   },
+   "after_sha256": "b8bc4c99d1437b74d7304389a05994da672bcd4e2837a0f171fa558eb13d5ee0",
+   "identity": "column:public.rider_payouts.failed_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.rider_payouts.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.rider_payouts.job_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.rider_payouts.kind",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payouts.next_attempt_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payouts.paid_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.rider_payouts.rider_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'queued'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "af231c8c46dcc5c183a15cba25ab4595ce332584a72d8464307eeea674296700",
+   "identity": "column:public.rider_payouts.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.rider_payouts.updated_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.rider_payouts.wait_reason",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.rider_payouts.waiting_since",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_minor <> 0)",
+    "validated": true
+   },
+   "after_sha256": "3b7bc8d7203946b6ab953297c859c7c07314e16b40aad92740e117a6ad7f35ce",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_amount_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (attempt_id) REFERENCES rider_payout_attempts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c904d3aaa62820fa053d70451fd3342530577d53710f0d3292ba6b24cda555be",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_attempt_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['top_up'::text, 'reserve'::text, 'release'::text, 'reversal_credit'::text]))",
+    "validated": true
+   },
+   "after_sha256": "4c2887ea0635fb21fc3af1ed10d739aaabf02a42c458c1b68ceb0dce75801d75",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = 'top_up'::text AND amount_minor > 0 AND top_up_id IS NOT NULL AND attempt_id IS NULL OR kind = 'reserve'::text AND amount_minor < 0 AND attempt_id IS NOT NULL AND top_up_id IS NULL OR (kind = ANY (ARRAY['release'::text, 'reversal_credit'::text])) AND amount_minor > 0 AND attempt_id IS NOT NULL AND top_up_id IS NULL)",
+    "validated": true
+   },
+   "after_sha256": "3d5e761d535715f1d88a76534c4146662ffa2f546eb8d0d1b34996894d1d6744",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_shape",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (top_up_id) REFERENCES delivery_float_top_ups(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "acc00e37bcfb43920da50a52a8a925bcd93eabfc29e077ab64e5a5b7d657f5d0",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_top_up_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (top_up_id)",
+    "validated": true
+   },
+   "after_sha256": "7b027f990c4c7e6a91a5cdf332eebbddb116fcf2f8d937d5a62246494ca53017",
+   "identity": "constraint:public.delivery_float_ledger.delivery_float_ledger_top_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_minor > 0 AND amount_minor <= '10000000000'::bigint)",
+    "validated": true
+   },
+   "after_sha256": "ffb5d6789961b1ae4fe1c16a2a27d780197d7f4eee12f4788f77afc97a4ac94f",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_amount_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (bank_reference ~ '^[A-Za-z0-9/_.:-]{4,80}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "60cf749ab768603a352c1f8927e1fab0a752c659c73be3db0de54d7868d4712e",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_bank_reference_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (bank_reference)",
+    "validated": true
+   },
+   "after_sha256": "1bdf8d853e23839586ecc8657630ce291944d0dbab3e7f06eab6960a5dd5e99f",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_bank_reference_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (decide_step_up_id)",
+    "validated": true
+   },
+   "after_sha256": "421ebe8fe8b940e58feaf9e0e9c150374f7edcf8432b4333b4581db56f568d7d",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_decide_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'awaiting_approval'::text) = (decided_by IS NULL) AND (decided_by IS NULL) = (decided_at IS NULL) AND (decided_by IS NULL) = (decide_step_up_id IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "08caca461d1c7587108526325911c1e09d6f703c394834a4aa7d1c45f9fb62c2",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_decided",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(btrim(note)) >= 3 AND length(btrim(note)) <= 300)",
+    "validated": true
+   },
+   "after_sha256": "e32f76313a602e3a691ea678daa7959a94f94cec7c98f330bcfaae9efca9f528",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_note_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (record_step_up_id)",
+    "validated": true
+   },
+   "after_sha256": "efed7556c3ea9648771cd72651c9b7d5b5d03a02214ea01e16fa879b594c7287",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_record_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['awaiting_approval'::text, 'approved'::text, 'rejected'::text]))",
+    "validated": true
+   },
+   "after_sha256": "2be1eeb07f4b157991220c818a7779e63b89538015a2456570f5a885f06dce23",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (decided_by IS NULL OR decided_by <> recorded_by)",
+    "validated": true
+   },
+   "after_sha256": "c0b741da65cdc46d1c85784c0ec40b2ae7a51ba737ec580e76d3a1b83c6feb74",
+   "identity": "constraint:public.delivery_float_top_ups.delivery_float_top_ups_two_people",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_minor > 0)",
+    "validated": true
+   },
+   "after_sha256": "4d7ed3689cb8452b4ac5e80efc2d15a2d2ae979f578a7e22e40634974af43010",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_amount_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempt_no >= 1 AND attempt_no <= 50)",
+    "validated": true
+   },
+   "after_sha256": "4574b83373df0b8691a4ee485594704a42d49277200977d259b459cae33e72dd",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_attempt_no_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (failure_reason IS NULL OR length(failure_reason) <= 300)",
+    "validated": true
+   },
+   "after_sha256": "0363770c66dc051e3755a4004d4a20be09570e61ce552bae88a2a4e4b2de682d",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_failure_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (fee_minor >= 0)",
+    "validated": true
+   },
+   "after_sha256": "d6e6cb83d69b2814ca813a952ae2c69fb3d29e0f2d0d1aecf29e95e4402cfc4c",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_fee_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payout_account_id) REFERENCES rider_payout_accounts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "e0e7005b744b46c483058fdef9cbe9bef8b18ed8761d0c6da127989f419d7fe6",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_payout_account_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payout_id, attempt_no)",
+    "validated": true
+   },
+   "after_sha256": "815794c1b20d3a4d75d5daecb2b4d1dc40ba9358f594da16d0ab4d8720c81c9f",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_payout_id_attempt_no_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payout_id) REFERENCES rider_payouts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "8261b67e19ddf7f764c197565c9b59693f3f66f4f536b97aa8139e0b18e06a37",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_payout_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (paystack_transfer_code IS NULL OR paystack_transfer_code ~ '^TRF_[A-Za-z0-9]{4,60}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "797ff1558b877f7e86e44e335835ebf577108f61e91b9f64f406a35e650df0bb",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_paystack_transfer_code_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (paystack_transfer_code)",
+    "validated": true
+   },
+   "after_sha256": "2c958eb035cd7f4aeb5bd24bfd95502d23ad31e709ca1d00de2c20a6c1686573",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_paystack_transfer_code_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (provider_event_id)",
+    "validated": true
+   },
+   "after_sha256": "1c2e284349b982d4309eb10203c8dc640e6f4f845bc973c71b68c90e518c8060",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_provider_event_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (recipient_code ~ '^RCP_[A-Za-z0-9]{4,40}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "2da7d5601ab31e3cd1b4a28e172301f64596fb65dadfc09f79132a9e11a64e83",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_recipient_code_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reference = ((('rdrpay_'::text || payout_id::text) || '_'::text) || attempt_no::text))",
+    "validated": true
+   },
+   "after_sha256": "74212d7cf5f296f9fd2ab5136f31a104163d94c247d47708ee135555e264855a",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_reference",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (reference)",
+    "validated": true
+   },
+   "after_sha256": "62bf690dc745c7c746309ff0487c8816b659f519e22295d5e04102f94208b382",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_reference_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = ANY (ARRAY['sending'::text, 'unknown'::text])) = (result_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "8715d5a2d5e4107ec96e16acbebfd146eac2b3f90208cd8add1c06844bc6b043",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_result",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['sending'::text, 'success'::text, 'failed'::text, 'reversed'::text, 'unknown'::text]))",
+    "validated": true
+   },
+   "after_sha256": "7c85582e0f3f308682847be0262b19d88c3bf8f79136a333239253db9fb39bed",
+   "identity": "constraint:public.rider_payout_attempts.rider_payout_attempts_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (attempt_id) REFERENCES rider_payout_attempts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c904d3aaa62820fa053d70451fd3342530577d53710f0d3292ba6b24cda555be",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_attempt_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (event = ANY (ARRAY['success'::text, 'failed'::text, 'reversed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "dcc7af76a9904352679fb390f2324cc007ae6623d9013e418f8c2da2bc3c27fc",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_event_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (outcome = ANY (ARRAY['applied'::text, 'already'::text, 'unknown_reference'::text, 'amount_mismatch'::text, 'conflict'::text]))",
+    "validated": true
+   },
+   "after_sha256": "05700cd86377e2c0d16cebe19f53ddd67aef20e4207d84c007969dcfa044dbf9",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_outcome_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (length(provider_event_id) >= 8 AND length(provider_event_id) <= 200)",
+    "validated": true
+   },
+   "after_sha256": "171f6d7b1a62d1f8c07fbb9946f61ac6802ca940198f8d18e196fe6ebb91bab1",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_provider_event_id_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (provider_event_id)",
+    "validated": true
+   },
+   "after_sha256": "1c2e284349b982d4309eb10203c8dc640e6f4f845bc973c71b68c90e518c8060",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_provider_event_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (reason IS NULL OR length(reason) <= 300)",
+    "validated": true
+   },
+   "after_sha256": "92a73b6bb85df6f561d60dad0f388d90e54061a4d49ec75bb3b9d29418b22fa3",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (source = ANY (ARRAY['webhook'::text, 'verify'::text]))",
+    "validated": true
+   },
+   "after_sha256": "ef4b2a696ae726acf401ec5cb57d7c51bfd0da640c1f83a23bac4b2a4b8201eb",
+   "identity": "constraint:public.rider_payout_events.rider_payout_events_source_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (action ~ '^[a-z_]{3,40}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "4a69d1742bedadb1f17695ccf94b8401bc87401dd978165bcffa68cbe3bab509",
+   "identity": "constraint:public.rider_payout_log.rider_payout_log_action_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (actor_kind = ANY (ARRAY['system'::text, 'provider'::text, 'admin'::text]))",
+    "validated": true
+   },
+   "after_sha256": "28ce08065d4cfa39a07e7e4f1225cafedd8416bf52880e62b36425b583063397",
+   "identity": "constraint:public.rider_payout_log.rider_payout_log_actor_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (jsonb_typeof(details) = 'object'::text)",
+    "validated": true
+   },
+   "after_sha256": "788a7716e7b0efdd08d46c72ed505811e0749d1b7238aee435c9cae785a83204",
+   "identity": "constraint:public.rider_payout_log.rider_payout_log_details_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payout_id) REFERENCES rider_payouts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "8261b67e19ddf7f764c197565c9b59693f3f66f4f536b97aa8139e0b18e06a37",
+   "identity": "constraint:public.rider_payout_log.rider_payout_log_payout_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.rider_payout_log.rider_payout_log_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (attempt_no >= 0)",
+    "validated": true
+   },
+   "after_sha256": "62e19bb86e547046b7f8b4a79ef56088313c6ba29d2dfb42e1be2166212640a0",
+   "identity": "constraint:public.rider_payout_notices.rider_payout_notices_attempt_no_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['paid'::text, 'waiting'::text, 'failed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "e7c8915e804653665de856e7d248de300ebddb9f9ba145a021c4478396f10349",
+   "identity": "constraint:public.rider_payout_notices.rider_payout_notices_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payout_id) REFERENCES rider_payouts(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "8261b67e19ddf7f764c197565c9b59693f3f66f4f536b97aa8139e0b18e06a37",
+   "identity": "constraint:public.rider_payout_notices.rider_payout_notices_payout_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (payout_id, kind, attempt_no)",
+    "validated": true
+   },
+   "after_sha256": "cfe2e9717cdfa340904ab89677915aeb1f0a2661ac6213734f2d57235785ba94",
+   "identity": "constraint:public.rider_payout_notices.rider_payout_notices_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (amount_minor > 0)",
+    "validated": true
+   },
+   "after_sha256": "4d7ed3689cb8452b4ac5e80efc2d15a2d2ae979f578a7e22e40634974af43010",
+   "identity": "constraint:public.rider_payouts.rider_payouts_amount_minor_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((cap_released_by IS NULL) = (cap_released_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "fd3854f44e0b240808f363b505a9d642e77012eb7d834da6730cceb1828b9cba",
+   "identity": "constraint:public.rider_payouts.rider_payouts_cap_released",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((checked_by IS NULL) = (checked_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "162d98a5a0e5410fe8ad6a0bffb8ff4656656ed9cad867589826b4eb7a460ba3",
+   "identity": "constraint:public.rider_payouts.rider_payouts_checked",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (currency ~ '^[A-Z]{3}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "eb4d7ed77fab2a534130269f2f79fda4f995fa235ac506a7142e57fc48525f3c",
+   "identity": "constraint:public.rider_payouts.rider_payouts_currency_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (earning_id) REFERENCES rider_earnings(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "f9fa074f569752a8069e59627d1baf4f1cbca6d3eeec0fba6ffbf0de78d288c1",
+   "identity": "constraint:public.rider_payouts.rider_payouts_earning_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (earning_id)",
+    "validated": true
+   },
+   "after_sha256": "f8217c32608cf5c4bd1bc2a453d27d615c571a7569703da04cbbaf028f0212c9",
+   "identity": "constraint:public.rider_payouts.rider_payouts_earning_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (failed_attempts >= 0)",
+    "validated": true
+   },
+   "after_sha256": "bdb818fc77516dbcd7883acbc82555667013442bdb3511d7120b44b7cc94ef8d",
+   "identity": "constraint:public.rider_payouts.rider_payouts_failed_attempts_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (job_id) REFERENCES delivery_jobs(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c25fa3f9fd99f8658c9f5e14a9b6792e1d758b8538e70665e9c27f1eb05d6def",
+   "identity": "constraint:public.rider_payouts.rider_payouts_job_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (kind = ANY (ARRAY['job'::text, 'cancel_trip'::text, 'adjustment'::text]))",
+    "validated": true
+   },
+   "after_sha256": "2d59000e0c64a13ce0e4dd42e07f4171dd62102714c7f781646567a9f2cf9f5e",
+   "identity": "constraint:public.rider_payouts.rider_payouts_kind_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'paid'::text) = (paid_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "bfbe5868df3feb7092bb2228d5b04af94c89b174d20996776a77bda4b05a148c",
+   "identity": "constraint:public.rider_payouts.rider_payouts_paid",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.rider_payouts.rider_payouts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'retry_wait'::text) = (next_attempt_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "c98b7f020a0e8fa458511eca5a1ef0511679238e944159e8221862d8f398bb95",
+   "identity": "constraint:public.rider_payouts.rider_payouts_retry",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (rider_id) REFERENCES riders(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "d4e749f4c42350fd1b3e2b9488a7e55d7666e9449efd45f7b5fb33069ebfd20b",
+   "identity": "constraint:public.rider_payouts.rider_payouts_rider_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['queued'::text, 'waiting_check'::text, 'waiting_float'::text, 'waiting_cap'::text, 'sending'::text, 'unknown'::text, 'retry_wait'::text, 'paid'::text, 'failed_final'::text, 'reversed'::text]))",
+    "validated": true
+   },
+   "after_sha256": "e71f2f814c462610dc046fe59b959d25d711363a00a4a745924b79550c0fea80",
+   "identity": "constraint:public.rider_payouts.rider_payouts_status_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (wait_reason IS NULL OR (wait_reason = ANY (ARRAY['two_person'::text, 'first_jobs'::text, 'rider_daily_cap'::text, 'over_max'::text, 'no_account'::text, 'bank_hold'::text, 'currency'::text, 'adjustment'::text, 'adjusted_down'::text, 'reversed'::text, 'float_short'::text, 'balance_short'::text, 'platform_daily_cap'::text])))",
+    "validated": true
+   },
+   "after_sha256": "4bd6415826d4ded8489a0a48ff228be97f67f0c5150de61c4527b029d89c4c06",
+   "identity": "constraint:public.rider_payouts.rider_payouts_wait_reason_check",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = ANY (ARRAY['waiting_check'::text, 'waiting_float'::text, 'waiting_cap'::text])) = (wait_reason IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "09c9b561373bcef47e15e1887d6cc192d2734af1a5be6cd817ff4a3b8ea1f9b0",
+   "identity": "constraint:public.rider_payouts.rider_payouts_waiting",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_key text, p_value jsonb",
+    "body_sha256": "ee91bbd72b36a25477ef55c0afe33046f9d6794671a08363e242ddde532dde58",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "ed3e6b367265b077540b40208d1070c7a07a8c7b46f8fa7d1bf717226fa911bc",
+   "identity": "function:private.wd_setting_problem(p_key text, p_value jsonb)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid, p_action text, p_note text",
+    "body_sha256": "7f2bd8006f9ad371a0ff6722f76fb336b5787e163f3760b6c4a7a2880d43f2cf",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5ad312fbce3017805b15026a56adaddb4c328ca9edf2972ed1c7233dc1d42d48",
+   "identity": "function:private.wdp_admin(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid, p_action text, p_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_reference text, p_transfer_code text, p_event text, p_amount_minor bigint, p_provider_event_id text, p_source text, p_reason text",
+    "body_sha256": "4fddcbd57763279e0d82b66f5197990eaf1b05d300f1593d1d917fd0acd2c5ce",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "1aa194ab487ccdc2f46e247f872aa291dfbbe893f4471fd4c51b66a820497076",
+   "identity": "function:private.wdp_apply_result(p_reference text, p_transfer_code text, p_event text, p_amount_minor bigint, p_provider_event_id text, p_source text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_kind text",
+    "body_sha256": "15dbf9e7bf689590783f562ea56c3eeb7d991f5eb7071d239d877001d855e15e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ea213e4547b2f6012a11b163dceabf81a3636c818c7c9880727b855dafb6338d",
+   "identity": "function:private.wdp_claim_notice(p_payout_id uuid, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "c67e776fb9631afe544776940c48904af5112bcb5b37c997a205f8f7c5871a61",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF uuid",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "5fd2d391465cb630c72fa5bd11f7121bc8cb3e891180b790e150f32d90594b6f",
+   "identity": "function:private.wdp_due(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_balance_minor bigint",
+    "body_sha256": "eb9736963b6c9e013531b853c6365ab338caf72734b88a1d376493dc9cb82668",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "02e1ee37b498335a8b199563688564047bfd71c32f327c69c3c5de54960067d3",
+   "identity": "function:private.wdp_evaluate(p_payout_id uuid, p_balance_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_reason text, p_actor_kind text",
+    "body_sha256": "e041cef2323b40ef6b7b407033142ce935037beafcdd58cff2f155eff342f123",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0b4623981fd03c69f4147f93082d0977f9b539895739c55b85ce47e8e0164005",
+   "identity": "function:private.wdp_fail_attempt(p_attempt_id uuid, p_reason text, p_actor_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "6002ea2672deb6f23d4fd5f85921eb0ff4c8d160306d6b2dce0064710708d907",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "bigint",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "b8f44292a54e569a4fc7e0b426df387d7abf4cf0c63869da266704cb698504d0",
+   "identity": "function:private.wdp_float_available()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "25da98d7414c9672c6303200c830df23f24cd6e35d6ab6addfe7a90171908400",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "59118da66b1629c28f802580cf27d6e301c19e57143ba027e5a060a4c47cf45b",
+   "identity": "function:private.wdp_frozen()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "733dc20c63ff6f0a26344b3cb60d2df8075a5a2605137ddfe7fb8caa5851fcad",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "e9bd78fe78f00b1a3018684183b4b80c9ee7b52dd7e76b302d27bf4043888e98",
+   "identity": "function:private.wdp_lock()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_action text, p_from text, p_to text, p_reason text, p_actor_kind text, p_actor_id uuid, p_details jsonb",
+    "body_sha256": "0428de8b23a841e3bcf3600a165929f895c976031da28203510ebd921974c534",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "659828be1cea554ce0e413ea387c95a29dd5ca98f05278f95f70f1105643f4e1",
+   "identity": "function:private.wdp_log(p_payout_id uuid, p_action text, p_from text, p_to text, p_reason text, p_actor_kind text, p_actor_id uuid, p_details jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_key text",
+    "body_sha256": "83151745b28a4529623ff1b1ea6f204db087846c5afd5b526b11e737075ad109",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "bigint",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "e49dc59e784dd569634a076c5f8c527f35d5e068f1829733a49253a3f1ef3e92",
+   "identity": "function:private.wdp_num(p_key text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "6605f9f95af94a0ad1be36720e007ed4f0ed46f7f682062e3f4f02728d722180",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "02710499625bb140882733cf14a71252b5a8fcb2ef73f3a8478c8a266e1124b4",
+   "identity": "function:private.wdp_on()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "a0edce24bd41db1d4ff1bb33012f4c24521ca865554d5f9b60ba9f3d0bd165b0",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "9d0e5d041d7dd81134a1ba0bcd1bbbb9fce40c34c91f81bd233eea4e84f08f15",
+   "identity": "function:private.wdp_on_earning()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "360361e13ae8d19b3b36639dc2fc388a5120e639ab400436196ad07e68c3acf9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "bigint",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "092448479041ec901babfb1cdd00605e8b2d8541d295e11bc23b3f35112220a4",
+   "identity": "function:private.wdp_platform_today()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_outcome text, p_transfer_code text, p_reason text",
+    "body_sha256": "34a58c83993737345114a9fe531ea9436cfd33556501749dd6b327a5820b4f28",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "77fb277647bc92d0e582e3f658c5de6a23c1e49ff4642cfac3c484dd8a32577e",
+   "identity": "function:private.wdp_record_initiate(p_attempt_id uuid, p_outcome text, p_transfer_code text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "78095fe10ad9033fd65e33c5ab738f3527b908ae512655732bbd23473e7b6e39",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "41b864ceb1294dd4dffbedf87f0efd5692d1fa64a68954012a6cc96cbc60085d",
+   "identity": "function:private.wdp_row_guard()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_status text, p_reason text, p_action text, p_actor_kind text, p_actor_id uuid, p_details jsonb",
+    "body_sha256": "4f0a7243785f5659c9b9a0309d206d83930d02c9191df14dc7e1bbafbfc787b7",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "void",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2d6d1198baa901678124a68e4146152fadf1b262d7f5f3f844301a14b431721a",
+   "identity": "function:private.wdp_set(p_payout_id uuid, p_status text, p_reason text, p_action text, p_actor_kind text, p_actor_id uuid, p_details jsonb)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "525128d07e815c92883b3e226acc4de2b36e80df291142adedae7c0116b6ad47",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(attempt_id uuid, reference text)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "2375c9610f617d8e937370dadc1a9acc863231e73560e014182a15650c8eafa5",
+   "identity": "function:private.wdp_stale(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text",
+    "body_sha256": "1fc0ad4ce2c7e12acc570fb3f49bb06f3c66b933d12b52633933f32354083932",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "2b96dd5d1151f8c4b17f92c4ced619399284c0537f247953c19079170e3ea280",
+   "identity": "function:private.wdp_statement(p_phone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "1929845b079b3dc44c40a22194d0dc08fc9f747d49dd6f1823fa1c678ece36f9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "1bc85902132a707673568913e0245849b90b6179f8541fe23011f5b09f2d70bc",
+   "identity": "function:private.wdp_stop_probe()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "e0bd93f113a1b903e62a6370b667891da293467592453b3b075bf0dd9632c110",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "6e71d1c65dc5881e0185a1f667d6a5ca6d9e445a7aebdfabe0dcdbb928ede6c9",
+   "identity": "function:private.wdp_summary()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_action text, p_top_up_id uuid, p_amount_minor bigint, p_bank_reference text, p_note text",
+    "body_sha256": "ca26a080b0801301371fc23e17f28fbc8d100d8ec4aef19e6a4d32a9f5fa40b4",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a84311c684e12a81624849166a6cc536f589086a8e1ed09a0c714c48e958b32e",
+   "identity": "function:private.wdp_top_up(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_action text, p_top_up_id uuid, p_amount_minor bigint, p_bank_reference text, p_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid, p_action text, p_note text",
+    "body_sha256": "f4abb23eaa3b7a0520e3a60d946764f911a5a50ce2ee207511e77f8e2a9501cd",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5c7f8abbc4b2053f66a2a54d6ed359ae818967b8396aec88f197d51044d5c020",
+   "identity": "function:public.svc_wdp_admin(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_payout_id uuid, p_action text, p_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_reference text, p_transfer_code text, p_event text, p_amount_minor bigint, p_provider_event_id text, p_source text, p_reason text",
+    "body_sha256": "364a065bde015f9336114aa912275fe768672b52f6030180e98d6a3b0e0ceafe",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a927402ec178bbcb06c8034e93319cda88856b7caa0522da06a926e185822766",
+   "identity": "function:public.svc_wdp_apply_result(p_reference text, p_transfer_code text, p_event text, p_amount_minor bigint, p_provider_event_id text, p_source text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_kind text",
+    "body_sha256": "e5b441b8cf65797ff423dc2a0125c41253593165c6b46bef8c9d7913d68b18a3",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "88bd3bdfaf62307bcafe05a60d77299ba5ea899d9caee9324d0c68a3290af79b",
+   "identity": "function:public.svc_wdp_claim_notice(p_payout_id uuid, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "8a6c38b681177c686b7d2cf56ba9c3face8a361a3e6243e9c728b31ef0f8174d",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "SETOF uuid",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7e607348d394fc7aa0017c02f29216e530a74b4fa4d7fd40fc46f6a06dc75393",
+   "identity": "function:public.svc_wdp_due(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid, p_balance_minor bigint",
+    "body_sha256": "efafca99c0af0c4af0c6f01c29040d5ea0bf86e985acd6367e8aec95b524677e",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "175836f588bfe23ed64d1eaf18a0d7ef58aed4a3fee7d9a06a1b98e0770af68b",
+   "identity": "function:public.svc_wdp_evaluate(p_payout_id uuid, p_balance_minor bigint)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_attempt_id uuid, p_outcome text, p_transfer_code text, p_reason text",
+    "body_sha256": "85267bfc0eaada2f37ce592519619001ca751f9b79f1f5b1c82bb98a0e78da21",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "5093d791569d39db8de1a27dfd7b6fa0f200164431b9896416082922075edf6b",
+   "identity": "function:public.svc_wdp_record_initiate(p_attempt_id uuid, p_outcome text, p_transfer_code text, p_reason text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_limit integer",
+    "body_sha256": "4639d866352bc076ab47da2056951142f649bddbd5bd0c18ddbcef5ed93d419c",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "TABLE(attempt_id uuid, reference text)",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "8d9c61c5e377e1dfb50407a30f2053b98e10a8f2ef0805e4d119db83986bcb10",
+   "identity": "function:public.svc_wdp_stale(p_limit integer)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_phone text",
+    "body_sha256": "2a219c7a69f884213b061d853ea8b2911bb056b4e131cfec41c994b05b1543ce",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "015266f8c630ee6004e3c81043884c2f8e836f297934003cf58aff7adc06a7eb",
+   "identity": "function:public.svc_wdp_statement(p_phone text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "c6337054a3ba897091c86e7f1b53b288355b18c9832e1b8d6efc7360aad52a79",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "0860e81d6514128eaf9f7a44f6e5bf20655b3c71c810836653ae4688220b1d5d",
+   "identity": "function:public.svc_wdp_stop_probe()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "c5458dc7e934f24dd261ebd2519dbb1f208b44cb104035747dfb12102581fc58",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "13fc6ac61e222e4018247855e2142a4df01b416f7e79d6987759025cc1f8cdc0",
+   "identity": "function:public.svc_wdp_summary()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_action text, p_top_up_id uuid, p_amount_minor bigint, p_bank_reference text, p_note text",
+    "body_sha256": "a9821b9287864028a8a7ea880c76e7d06d258d0735a6447f964011f60fe8df0c",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "dbb40d9817d75730e6e8d9a9cefd35f73d2c6873b31d633acbb5c432ad4604d0",
+   "identity": "function:public.svc_wdp_top_up(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_action text, p_top_up_id uuid, p_amount_minor bigint, p_bank_reference text, p_note text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_ledger_back_once ON public.delivery_float_ledger USING btree (attempt_id) WHERE (kind = ANY (ARRAY['release'::text, 'reversal_credit'::text]))",
+    "predicate": "(kind = ANY (ARRAY['release'::text, 'reversal_credit'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "563b8d43720719ec7c6a04ac6ab9766a18351da2f9d6822f5ca1fd186c34fb97",
+   "identity": "index:public.delivery_float_ledger.delivery_float_ledger_back_once",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_ledger_pkey ON public.delivery_float_ledger USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "3f522004d8b4a97c9fc7fd90fecfe5e9bd8a9df8c9681469dd38931a90378ea6",
+   "identity": "index:public.delivery_float_ledger.delivery_float_ledger_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_ledger_reserve_once ON public.delivery_float_ledger USING btree (attempt_id) WHERE (kind = 'reserve'::text)",
+    "predicate": "(kind = 'reserve'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0c5e9c48b2d91601c9dab852be10fe2b54ad39d6e280adeb76f4f6a1a1d44a92",
+   "identity": "index:public.delivery_float_ledger.delivery_float_ledger_reserve_once",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_ledger_top_up_id_key ON public.delivery_float_ledger USING btree (top_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "37cd45e8de838d7d7b5b4d5d39a7ac3ae40cc0785a298260f84aa0129dc8de53",
+   "identity": "index:public.delivery_float_ledger.delivery_float_ledger_top_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_top_ups_bank_reference_key ON public.delivery_float_top_ups USING btree (bank_reference)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "4bffccaf039dbc54287b0fed2cc89010a0c5a6ee2ad3a05222d0b113a0dc1396",
+   "identity": "index:public.delivery_float_top_ups.delivery_float_top_ups_bank_reference_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_top_ups_decide_step_up_id_key ON public.delivery_float_top_ups USING btree (decide_step_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "218623fbc9d0eee8d0b8b1fa2a61eaa07cacd9893aa137a8d7c14deffc5683b1",
+   "identity": "index:public.delivery_float_top_ups.delivery_float_top_ups_decide_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_top_ups_pkey ON public.delivery_float_top_ups USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e5612e3cb14d09d53412407a53c01acb91a55b12b6f86b9e24e54108daea6314",
+   "identity": "index:public.delivery_float_top_ups.delivery_float_top_ups_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX delivery_float_top_ups_record_step_up_id_key ON public.delivery_float_top_ups USING btree (record_step_up_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "1ffdab62cd75b925da808453bb6cc694228eab905500df2cce4c97926478d937",
+   "identity": "index:public.delivery_float_top_ups.delivery_float_top_ups_record_step_up_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX rider_payout_attempts_day ON public.rider_payout_attempts USING btree (sent_at) WHERE (status = ANY (ARRAY['sending'::text, 'unknown'::text, 'success'::text]))",
+    "predicate": "(status = ANY (ARRAY['sending'::text, 'unknown'::text, 'success'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "32d7d605bf8b83c1758c10385af605c3f7be6a8bef5bc0fe4cfb754da207d8c4",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_day",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_attempts_one_open ON public.rider_payout_attempts USING btree (payout_id) WHERE (status = ANY (ARRAY['sending'::text, 'unknown'::text]))",
+    "predicate": "(status = ANY (ARRAY['sending'::text, 'unknown'::text]))",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "704f52f5912afc6e74b8d7378040deca689c5a154aa461994a4e7156bd13d995",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_one_open",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_attempts_payout_id_attempt_no_key ON public.rider_payout_attempts USING btree (payout_id, attempt_no)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "284c3eabba3cd224c27def802e06f3618efed59ea236b1d5ebbf1c177f5c1613",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_payout_id_attempt_no_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_attempts_paystack_transfer_code_key ON public.rider_payout_attempts USING btree (paystack_transfer_code)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "f1b4073d6c27a9a1296d583222e5ab22cf35e512e97a460eb9cd23dfbccc277f",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_paystack_transfer_code_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_attempts_pkey ON public.rider_payout_attempts USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "afd87496b2be1ee4c2fdda53aa2d4f75d380d2466359e456ad25fbaa0d615f75",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_attempts_provider_event_id_key ON public.rider_payout_attempts USING btree (provider_event_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5429f1e62ffb346d4fb6e82052c632476d58c1cd5f6616651fb70cecc805f573",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_provider_event_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_attempts_reference_key ON public.rider_payout_attempts USING btree (reference)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "32beb07b1e44c84cd813d91141602b69612814bfea8e5e716146006de714f45c",
+   "identity": "index:public.rider_payout_attempts.rider_payout_attempts_reference_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_events_pkey ON public.rider_payout_events USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "d77f4dcc68316112b1bdb70d57da72fc5efa6144d84a016ddde00cf0f142c67d",
+   "identity": "index:public.rider_payout_events.rider_payout_events_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_events_provider_event_id_key ON public.rider_payout_events USING btree (provider_event_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "61af0805e85db77595d0ee24a7513d10974865f68b9e847ff94e151605cc7bd1",
+   "identity": "index:public.rider_payout_events.rider_payout_events_provider_event_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX rider_payout_log_payout ON public.rider_payout_log USING btree (payout_id, id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "ed9088199876b76badaef7a1caf93cba964cde4437ef71b236ead82de86ac75e",
+   "identity": "index:public.rider_payout_log.rider_payout_log_payout",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_log_pkey ON public.rider_payout_log USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "3df12a59eb2e8257690af887b59950c94fe31b85a38e73be9f52c6ed5caf74ff",
+   "identity": "index:public.rider_payout_log.rider_payout_log_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payout_notices_pkey ON public.rider_payout_notices USING btree (payout_id, kind, attempt_no)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "81e3c97f96f9b162dc524faf935ddb16e0a160da4f78bfcdda04fe0a574bfe9e",
+   "identity": "index:public.rider_payout_notices.rider_payout_notices_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payouts_earning_id_key ON public.rider_payouts USING btree (earning_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "1a701e855f8c987e694efa14b089f72ed7afaed55af0d3b6da98294794b9ecb5",
+   "identity": "index:public.rider_payouts.rider_payouts_earning_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX rider_payouts_open ON public.rider_payouts USING btree (status, earned_at) WHERE (status <> 'paid'::text)",
+    "predicate": "(status <> 'paid'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "e63f4467ff555354227ef9f4902aab0c8c8065e189f3150d51d2dd1ed0a09595",
+   "identity": "index:public.rider_payouts.rider_payouts_open",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX rider_payouts_pkey ON public.rider_payouts USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "1e7ef1b0d182a6cc12f6a8b4d4352719b89ce71fcaec8defe588ccf3fc4a33a2",
+   "identity": "index:public.rider_payouts.rider_payouts_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX rider_payouts_rider ON public.rider_payouts USING btree (rider_id, created_at DESC)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "28a873b80f1934e50d5d686f2f95875d5a4e021fc6ec7bc2c302adc3647c7dca",
+   "identity": "index:public.rider_payouts.rider_payouts_rider",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.delivery_float_ledger",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+   "identity": "table:public.delivery_float_ledger_id_seq",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.delivery_float_top_ups",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.rider_payout_attempts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.rider_payout_events",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+   "identity": "table:public.rider_payout_events_id_seq",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.rider_payout_log",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "anon",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "USAGE"
+     }
+    ],
+    "force_rls": false,
+    "kind": "S",
+    "owner": "postgres",
+    "rls": false,
+    "view": null
+   },
+   "after_sha256": "d82b65e3c19a69ab11fb6158c8f631769fa5dd15ce29cc209d9996ffea2b2b2e",
+   "identity": "table:public.rider_payout_log_id_seq",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.rider_payout_notices",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "c8b17fa0421ab69722bac36aa1e25300c6e52364d1ddfefbab62b0c60217afe0",
+   "identity": "table:public.rider_payouts",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER float_ledger_frozen BEFORE DELETE OR UPDATE ON delivery_float_ledger FOR EACH ROW EXECUTE FUNCTION private.wdp_frozen()",
+    "enabled": "O"
+   },
+   "after_sha256": "9d5c58e37bf1f3c56a86eefdf078db862492167a1f72847b65dd15b4d385e252",
+   "identity": "trigger:public.delivery_float_ledger.float_ledger_frozen",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER float_top_ups_guard BEFORE DELETE OR UPDATE ON delivery_float_top_ups FOR EACH ROW EXECUTE FUNCTION private.wdp_row_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "fa85e5da8ffb6cdd3030cb235314b5c8e667cb565663581f6f3c08da97715b22",
+   "identity": "trigger:public.delivery_float_top_ups.float_top_ups_guard",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER earnings_payout AFTER INSERT ON rider_earnings FOR EACH ROW EXECUTE FUNCTION private.wdp_on_earning()",
+    "enabled": "O"
+   },
+   "after_sha256": "23afae39f6fd14bad5f5784803b66eae044823d28401241c553459d9e0d35587",
+   "identity": "trigger:public.rider_earnings.earnings_payout",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER payout_attempts_guard BEFORE DELETE OR UPDATE ON rider_payout_attempts FOR EACH ROW EXECUTE FUNCTION private.wdp_row_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "d5d2e33ca42c1a624ccb91e068cac93b982165b16ddd05c0a6db72cd5f6b757e",
+   "identity": "trigger:public.rider_payout_attempts.payout_attempts_guard",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER payout_events_frozen BEFORE DELETE OR UPDATE ON rider_payout_events FOR EACH ROW EXECUTE FUNCTION private.wdp_frozen()",
+    "enabled": "O"
+   },
+   "after_sha256": "a52c94af756c1aee98dc9163b503f298cdbc85b6bc0495ab8f9518c49e2fa331",
+   "identity": "trigger:public.rider_payout_events.payout_events_frozen",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER payout_log_frozen BEFORE DELETE OR UPDATE ON rider_payout_log FOR EACH ROW EXECUTE FUNCTION private.wdp_frozen()",
+    "enabled": "O"
+   },
+   "after_sha256": "e9cb3a66e4746cd4af6a86de80da388d93aa6ca6ce7a160d993df222104bbea3",
+   "identity": "trigger:public.rider_payout_log.payout_log_frozen",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER payout_notices_frozen BEFORE DELETE OR UPDATE ON rider_payout_notices FOR EACH ROW EXECUTE FUNCTION private.wdp_frozen()",
+    "enabled": "O"
+   },
+   "after_sha256": "40f3378fbed6ea769f691b252e3d0a905cfdc94b80c6ca3cc8edc5af84b647ff",
+   "identity": "trigger:public.rider_payout_notices.payout_notices_frozen",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER payouts_guard BEFORE DELETE OR UPDATE ON rider_payouts FOR EACH ROW EXECUTE FUNCTION private.wdp_row_guard()",
+    "enabled": "O"
+   },
+   "after_sha256": "99db7f4a2b089a602cd6d3cbe468c8c852876b584c46927196fa780d66fb7e43",
+   "identity": "trigger:public.rider_payouts.payouts_guard",
+   "operation": "add"
+  }
+ ],
+ "migration": "624_waaiio_delivery_rider_payouts.sql",
+ "migration_sha256": "1c1299b5be6e5fc9583dfd2e61aa1aa0a260f69ec58ebea66127b5c71a41940c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
