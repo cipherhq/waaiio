@@ -1,0 +1,723 @@
+/**
+ * M617: Waaiio Delivery PR-5a — the job lifecycle and the dispatch desk (requirements r3.1 PR-5, first half:
+ * WD-F25, F25a, F25b, F29, F29a, F29b, F30, F31, F32, F33–F36k, F38, F53; AT-20, AT-20b, AT-20c, AT-20d, AT-20i,
+ * AT-21, AT-21b, AT-21c, AT-22, AT-25, AT-28).
+ *
+ * Real PostgreSQL, every migration replayed (a clone of the catalog oracle's database). M617 is applied again in
+ * beforeAll: a re-run changes nothing. Orders are paid exactly as the payment authority does it (payment row, success,
+ * verified-fee claim, then the delivery ledger through public.svc_wdm_record_collected as service_role); the pool job
+ * is created through public.svc_wdj_create_for_payment, as process-success calls it. Every transition goes through the
+ * public.svc_wdj_* wrappers or the step 1 entry points as service_role. Time is moved by moving the stored timestamps
+ * back. Nothing is mocked.
+ *
+ *   catalog       tables deny-all, wrappers, the four step 1 functions renamed byte for byte
+ *   step 1        shop jobs behave exactly as before through the wrappers (reconcile, shop actions, rider Accept, hand-over)
+ *   create        one pool job per paid order, never a shop job (AT-20d)
+ *   timers        release, release deadline, desk close, maintenance pause (AT-20b), the 30-minute edge (AT-20)
+ *   no rider      customer choice, default, unreachable (AT-20, AT-20c), one outcome under concurrency
+ *   shop          Ready / more time / desk requests / W-D24 / can't fulfil (AT-20d)
+ *   desk          offer + Accept, confirmed by phone, courier, codes shown to the admin only, audited (AT-21, AT-21c)
+ *   holds         two-person rule (AT-21b)
+ *   codes         pickup and delivery code locks go to the desk (AT-22)
+ *   money         earnings (AT-25), cancel amounts (AT-20i), claims (shop compensation awaits the Owner)
+ *   isolation     another shop can't act on the job (AT-28)
+ *   rollback      the rollback removes exactly M617; M617 re-applies
+ * Fails, never skips, without its disposable local database.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { stableStringify } from '@/lib/admin-step-up';
+import { deskNeedsStepUp, deskStepUpParams, type DeskAction } from '@/lib/waaiio-delivery/desk-step-up';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url) throw new Error('TEST_DATABASE_URL is required for the M617 tests');
+if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname)) throw new Error('Disposable local PostgreSQL required');
+
+const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8');
+const MIGRATION = read('supabase/migrations/617_waaiio_delivery_desk.sql');
+pg.types.setTypeParser(1700, Number);
+pg.types.setTypeParser(20, Number);
+let pool: pg.Pool;
+type Row = Record<string, any>;
+const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
+const one = async (sql: string, args: unknown[] = []) => (await q(sql, args))[0];
+
+async function asRole<T = Row>(role: 'service_role' | 'authenticated' | 'anon', sql: string, args: unknown[] = []): Promise<T[]> {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`SET LOCAL ROLE ${role}`);
+    const { rows } = await c.query(sql, args);
+    await c.query('COMMIT');
+    return rows as T[];
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+}
+const svc = async (fn: string, args: unknown[]) =>
+  (await asRole<{ r: any }>('service_role', `SELECT public.${fn}(${args.map((_, i) => `$${i + 1}`).join(', ')}) AS r`, args))[0].r;
+async function replica(sql: string, args: unknown[] = []) {
+  const c = await pool.connect();
+  try {
+    await c.query('BEGIN');
+    await c.query(`SET LOCAL session_replication_role = replica`);
+    const { rows } = await c.query(sql, args);
+    await c.query('COMMIT');
+    return rows;
+  } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
+}
+
+const ADMIN = randomUUID(), ADMIN2 = randomUUID();
+const SESSION = 'sess-617';
+const CENTRE = { lat: 6.5244, lng: 3.3792 };
+const DROP = { lat: CENTRE.lat + 3000 / 111195, lng: CENTRE.lng };
+let LAGOS = '';
+let CONFIG = '';
+let serial = 0;
+const phone = () => `23480${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+
+/** A fixed-offset zone where it is `hour`:xx now (desk hours are read in the city's zone). */
+function zoneAt(hour: number, now = new Date()): string {
+  const off = ((hour - now.getUTCHours() + 36) % 24) - 12;
+  return off === 0 ? 'Etc/GMT' : off > 0 ? `Etc/GMT-${off}` : `Etc/GMT+${-off}`;
+}
+const setCityHour = (hour: number) => q(`UPDATE public.delivery_cities SET timezone = $2 WHERE id = $1`, [LAGOS, zoneAt(hour)]);
+
+async function stepUp(action: string, target: string, params: Record<string, unknown>, admin = ADMIN): Promise<string> {
+  const id = randomUUID();
+  await q(`INSERT INTO admin_step_up_authorizations (id, admin_user_id, session_id, action_type, target_id, params_hash, verified_at)
+    VALUES ($1, $2, $3, $4, $5, $6, now())`,
+  [id, admin, SESSION, action, target, createHash('sha256').update(stableStringify(params), 'utf8').digest('hex')]);
+  return id;
+}
+
+async function shop(o: { dispatchEnabled?: boolean } = {}) {
+  const owner = randomUUID(), id = randomUUID();
+  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@m617.test`]);
+  await q(`INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`, [owner, `${owner}@m617.test`]);
+  await q(`INSERT INTO public.businesses (id, name, slug, owner_id, country_code, address, city, phone, status, subscription_tier,
+      latitude, longitude, payout_mode, feature_trial_ends_at)
+    VALUES ($1, 'm617 shop', $2, $3, 'NG', '1 Test Road', 'Lagos', '+2348000003' || $4, 'active', 'growth', $5, $6,
+      'platform_managed', now() + interval '7 days')`,
+  [id, `m617-${id}`, owner, String(serial++ % 100).padStart(3, '0'), CENTRE.lat, CENTRE.lng]);
+  await q(`INSERT INTO public.delivery_settings (business_id, prep_minutes, dispatch_enabled) VALUES ($1, 20, $2)`, [id, !!o.dispatchEnabled]);
+  const x = await svc('svc_wd_submit_pickup', [id, owner, `place-${randomUUID()}`, '12 Allen Avenue, Ikeja, Lagos',
+    CENTRE.lat, CENTRE.lng, 'Blue gate', null, CENTRE.lat, CENTRE.lng, 'NG', false]);
+  await svc('svc_wd_decide_pickup', [ADMIN, x.id, 'approve', null, null]);
+  await q(`INSERT INTO public.waaiio_delivery_shop_settings (business_id, enabled, terms_version, terms_accepted_by, terms_accepted_at)
+    VALUES ($1, true, 1, $2, now())`, [id, owner]);
+  return { id, owner };
+}
+
+/** A shop order paid with a Waaiio Delivery part, collected into the delivery ledger, confirmed; its pool job created. */
+async function paidJob(s?: { id: string; owner: string }, o: { goods?: number; status?: string } = {}) {
+  s = s ?? await shop();
+  const goods = o.goods ?? 5000;
+  const p = phone();
+  const qr = await svc('svc_wdq_create_quote', [s.id, randomUUID(), p, 'pin', DROP.lat, DROP.lng,
+    '5 Bode Thomas Street, Surulere, Lagos, Nigeria', 'Surulere', null, 4200, goods * 100]);
+  const orderId = randomUUID();
+  await q(`INSERT INTO public.orders (id, reference_code, business_id, user_id, status, total_amount, delivery_phone)
+    VALUES ($1, $2, $3, $4, 'pending', $5, $6)`, [orderId, `M7${orderId.slice(0, 8)}`, s.id, s.owner, goods, `+${p}`]);
+  await svc('svc_wdq_attach_quote', [qr.quote_id, orderId, s.id]);
+  const fee = Number(qr.fee_minor) / 100;
+  const paymentId = randomUUID();
+  await q(`INSERT INTO public.payments (id, business_id, order_id, amount, waaiio_delivery_amount, currency, gateway, gateway_reference,
+      status, payment_authority_version, fee_policy_version, transaction_category, fee_basis, provider_init_state, metadata, config_version_id)
+    VALUES ($1, $2, $3, $4, $5, 'NGN', 'paystack', $6, 'pending', 1, 1, 'ordering', $7, 'pre_dispatch', '{"payment_origin":"platform"}', $8)`,
+  [paymentId, s.id, orderId, goods + fee, fee, `m617-${paymentId}`,
+    { payment_routing: 'platform', tier: 'growth', is_in_trial: true, custom_fee_percentage: null, custom_fee_flat: null, waaiio_delivery_amount: fee },
+    CONFIG]);
+  await q(`UPDATE public.payments SET status = 'success', paid_at = now() WHERE id = $1`, [paymentId]);
+  const claim = await one(`SELECT public.claim_payment_finalization_with_verified_fee($1, 'paystack', $2, $3, 'NGN', true, 100) AS r`,
+    [paymentId, `m617-${paymentId}`, goods + fee]);
+  expect(claim.r.claimed).toBe(true);
+  await svc('svc_wdm_record_collected', [paymentId]);
+  await q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [orderId, o.status ?? 'confirmed']);
+  const r = await svc('svc_wdj_create_for_payment', [paymentId]);
+  expect(r.ok).toBe(true);
+  const l = await one(`SELECT fee_minor, rider_pay_minor FROM public.waaiio_delivery_ledger WHERE order_id = $1`, [orderId]);
+  expect(l.fee_minor).toBe(Number(qr.fee_minor));
+  return { shop: s, orderId, paymentId, jobId: r.job_id as string, customer: p, feeMinor: l.fee_minor as number,
+    riderPayMinor: l.rider_pay_minor as number };
+}
+
+/** An approved pool rider in Lagos (the PR-4 sign-up is tested in the M605 suite; here only the outcome matters). */
+async function poolRider(name = 'Ada Obi') {
+  const id = randomUUID(), app = randomUUID(), p = phone();
+  await replica(`INSERT INTO public.riders (id, phone) VALUES ($1, $2)`, [id, p]);
+  await replica(`INSERT INTO public.rider_applications (id, rider_id, channel, status, full_name, city_id) VALUES ($1, $2, 'whatsapp', 'approved', $3, $4)`,
+    [app, id, name, LAGOS]);
+  await replica(`INSERT INTO public.rider_pool_members (rider_id, status, city_id, approved_application_id) VALUES ($1, 'approved', $2, $3)`,
+    [id, LAGOS, app]);
+  return { id, phone: p };
+}
+
+const job = (id: string) => one(`SELECT j.*, w.* FROM public.delivery_jobs j JOIN public.waaiio_delivery_jobs w ON w.job_id = j.id WHERE j.id = $1`, [id]);
+const tick = (id: string) => svc('svc_wdj_tick', [id]);
+const tasks = async (id: string) => (await q(`SELECT kind FROM public.waaiio_delivery_desk_tasks WHERE job_id = $1 AND status = 'open' ORDER BY kind`, [id])).map(r => r.kind);
+const outbox = async (id: string, kind: string) => (await one(`SELECT count(*)::int AS n FROM public.delivery_outbox WHERE job_id = $1 AND kind = $2`, [id, kind])).n;
+const autoRefunds = (orderId: string) => q(`SELECT amount, origin, status, job_id FROM public.waaiio_delivery_refunds WHERE order_id = $1`, [orderId]);
+const earnings = (jobId: string) => q(`SELECT kind, amount_minor, rider_id FROM public.rider_earnings WHERE job_id = $1 ORDER BY kind`, [jobId]);
+const back = (jobId: string, col: 'paid_at' | 'no_rider_at' | 'goods_back_due_from', interval: string) =>
+  q(`UPDATE public.waaiio_delivery_jobs SET ${col} = ${col} - $2::interval WHERE job_id = $1`, [jobId, interval]);
+
+async function desk(jobId: string, action: DeskAction, args: Record<string, unknown> = {}, note = '', admin = ADMIN) {
+  const step = deskNeedsStepUp(action) ? await stepUp('delivery_desk_action', jobId, deskStepUpParams(action, jobId, note), admin) : null;
+  return svc('svc_wdj_desk', [admin, SESSION, step, jobId, action, JSON.stringify({ ...args, note })]);
+}
+
+/** The offer message the sender recorded: the tap must answer it. */
+async function sentOffer(jobId: string) {
+  const ob = await one(`SELECT id FROM public.delivery_outbox WHERE job_id = $1 AND kind = 'wd_rider_offer' ORDER BY id DESC LIMIT 1`, [jobId]);
+  const mid = `wamid.${randomUUID()}`;
+  await svc('svc_wdj_record_send', [ob.id, mid, false]);
+  const off = await one(`SELECT o.offer_token FROM public.delivery_offers o WHERE o.meta_message_id = $1`, [mid]);
+  return { token: off.offer_token as string, ctx: mid };
+}
+async function released(o?: Awaited<ReturnType<typeof paidJob>>) {
+  o = o ?? await paidJob();
+  await q(`UPDATE public.delivery_jobs SET release_at = now() - interval '1 second' WHERE id = $1`, [o.jobId]);
+  expect(await tick(o.jobId)).toBe('released');
+  return o;
+}
+async function acceptedBy(o: Awaited<ReturnType<typeof paidJob>>, r: { id: string; phone: string }) {
+  expect((await desk(o.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk')).reason).toBe('offered');
+  const s = await sentOffer(o.jobId);
+  expect(await svc('svc_wdj_rider_tap', [s.token, r.phone, 'accept', s.ctx])).toMatchObject({ ok: true, reply: 'accepted' });
+  return s;
+}
+async function pickedUp(o: Awaited<ReturnType<typeof paidJob>>, r: { id: string; phone: string }) {
+  await acceptedBy(o, r);
+  const j = await job(o.jobId);
+  const code = (await one(`SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).pickup_code;
+  expect(await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, code])).toMatchObject({ ok: true, reason: 'handed_over' });
+  return (await one(`SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).delivery_code as string;
+}
+
+beforeAll(async () => {
+  pool = new pg.Pool({ connectionString: url, max: 12 });
+  await q(MIGRATION);
+  await q(MIGRATION); // a re-run changes nothing
+  CONFIG = (await one(`INSERT INTO public.platform_config_versions (config_snapshot, effective_from)
+    VALUES ('{"m617":true}'::jsonb, now()) RETURNING id`)).id;
+  await q(`INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ($1, 'a617@test.example', '{"role":"admin"}'),
+    ($2, 'b617@test.example', '{"role":"operations"}') ON CONFLICT (id) DO NOTHING`, [ADMIN, ADMIN2]);
+  await q(`INSERT INTO public.profiles (id, email) VALUES ($1, 'a617@test.example'), ($2, 'b617@test.example') ON CONFLICT (id) DO NOTHING`, [ADMIN, ADMIN2]);
+  const tz = zoneAt(12);
+  LAGOS = (await one(`UPDATE public.delivery_cities SET active = true, centre_lat = $1, centre_lng = $2, radius_km = 40,
+    timezone = $3 WHERE slug = 'lagos' RETURNING id`, [CENTRE.lat, CENTRE.lng, tz])).id;
+  await q(`UPDATE public.delivery_operational_settings SET value = 'true' WHERE key = 'waaiio_delivery_enabled'`);
+  await q(`INSERT INTO public.delivery_shop_terms (version, body, prohibited_items, owner_ok_ref, published_by, step_up_id)
+    VALUES (1, $1, '{Cash,Weapons}', 'Owner chat 2026-12-09 test', $2, $3) ON CONFLICT (version) DO NOTHING`,
+  ['Waaiio Delivery shop terms for the M617 test suite. Riders collect only from the confirmed pickup point.', ADMIN, randomUUID()]);
+  await q(`DELETE FROM public.delivery_shop_terms WHERE version > 1`);
+  await q(`INSERT INTO public.delivery_on_call_admins (city_id, day, admin_user_id, set_by)
+    VALUES ($1, (now() AT TIME ZONE $2)::date, $3, $3) ON CONFLICT (city_id, day) DO UPDATE SET admin_user_id = EXCLUDED.admin_user_id`,
+  [LAGOS, tz, ADMIN]);
+  await q(`UPDATE public.platform_settings SET value = 'false'::jsonb WHERE key = 'maintenance_mode'`);
+});
+afterAll(async () => { await pool?.end(); });
+
+const TABLES = ['waaiio_delivery_jobs', 'waaiio_delivery_job_events', 'waaiio_delivery_desk_tasks', 'waaiio_delivery_couriers',
+  'waaiio_delivery_holds', 'waaiio_delivery_claims'];
+
+describe('catalog', () => {
+  it('the six tables: RLS on, no policy, anon and authenticated nothing, service_role reads only', async () => {
+    for (const t of TABLES) {
+      const r = await one(`SELECT c.relrowsecurity AS rls,
+        (SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = $1) AS policies,
+        has_table_privilege('anon', $2, 'SELECT') AS anon, has_table_privilege('authenticated', $2, 'SELECT') AS auth,
+        has_table_privilege('service_role', $2, 'SELECT') AS svc_read,
+        has_table_privilege('service_role', $2, 'INSERT,UPDATE,DELETE') AS svc_write
+        FROM pg_class c WHERE c.oid = $2::regclass`, [t, `public.${t}`]);
+      expect(r).toEqual({ rls: true, policies: 0, anon: false, auth: false, svc_read: true, svc_write: false });
+    }
+    await expect(asRole('service_role', `INSERT INTO public.waaiio_delivery_desk_tasks (job_id, order_id, business_id, kind)
+      VALUES ($1, $1, $1, 'claim')`, [randomUUID()])).rejects.toThrow(/permission denied/);
+  });
+
+  it('the four step 1 functions keep their M599/M613 bodies byte for byte under *_s1; the old names are thin wrappers', async () => {
+    const rows = await q(`SELECT proname, md5(prosrc) AS h, prosecdef, proconfig::text AS cfg FROM pg_proc
+      WHERE pronamespace = 'private'::regnamespace AND proname LIKE 'dispatch\\_%\\_s1' ORDER BY proname`);
+    expect(rows.map(r => [r.proname, r.h])).toEqual([
+      ['dispatch_hand_over_s1', '1fe388eec4ac2d52f2acb59d2a2feb9c'],
+      ['dispatch_reconcile_s1', 'fc7b84eee7f5dd01df059e8a8337b8b6'],
+      ['dispatch_rider_action_s1', '5b1f13b5a1189204577f9a98680e5bf8'],
+      ['dispatch_shop_action_s1', 'f78a66571a50193e85d4be6bfd91556e']]);
+    for (const r of rows) expect([r.prosecdef, r.cfg]).toEqual([true, '{"search_path=\\"\\""}']);
+    const w = await q(`SELECT proname FROM pg_proc WHERE pronamespace = 'private'::regnamespace
+      AND proname IN ('dispatch_reconcile', 'dispatch_shop_action', 'dispatch_rider_action', 'dispatch_hand_over') AND prosrc LIKE '%M617 wrapper%'`);
+    expect(w).toHaveLength(4);
+  });
+
+  it('the timeline refuses an edit; a courier cost without a receipt cannot be saved (AT-27b)', async () => {
+    const o = await paidJob();
+    await expect(q(`UPDATE public.waaiio_delivery_job_events SET kind = 'x_y_z' WHERE job_id = $1`, [o.jobId])).rejects.toThrow(/never changed/);
+    // AT-27b / AT-21c: a courier cost without a receipt can't be saved.
+    await expect(q(`INSERT INTO public.waaiio_delivery_couriers (job_id, company, booking_ref, courier_phone, cost_minor, receipt_path,
+      paid_by, recorded_by, step_up_id) VALUES ($1, 'Gokada', 'BK1', '2348011112222', 150000, '', $2, $2, $3)`, [o.jobId, ADMIN, randomUUID()]))
+      .rejects.toThrow(/waaiio_delivery_couriers_receipt_path_check/);
+  });
+});
+
+describe('step 1 is unchanged for shops\' own riders (coordinator 2026-12-14)', () => {
+  it('dispatch_reconcile, dispatch_shop_action, rider Accept and hand-over give the same answer through the wrapper as the M599/M613 body', async () => {
+    // A plain (not Waaiio Delivery) shop order: each call runs twice in one rolled-back transaction, wrapper and body.
+    const s = await shop({ dispatchEnabled: true });
+    const orderId = randomUUID();
+    await q(`INSERT INTO public.orders (id, reference_code, business_id, user_id, status, total_amount, delivery_phone)
+      VALUES ($1, $2, $3, $4, 'confirmed', 5000, '+2348012345678')`, [orderId, `S1${orderId.slice(0, 8)}`, s.id, s.owner]);
+    const calls: [string, unknown[]][] = [
+      ['dispatch_reconcile', [orderId]],
+      ['dispatch_shop_action', [null, orderId, s.id, s.owner, 'resend', null, null, null]],
+      ['dispatch_shop_action', [null, orderId, s.id, randomUUID(), 'ready', null, null, null]],
+      ['dispatch_rider_action', [randomUUID(), '2348011111111', null, null, 'accept', 'wamid.x']],
+      ['dispatch_hand_over', [randomUUID(), s.id, s.owner, null, 1, '1234']],
+    ];
+    for (const [fn, args] of calls) {
+      const c = await pool.connect();
+      try {
+        const ph = args.map((_, i) => `$${i + 1}`).join(', ');
+        await c.query('BEGIN');
+        await c.query('SAVEPOINT a');
+        const viaWrapper = (await c.query(`SELECT private.${fn}(${ph}) AS r`, args)).rows[0].r;
+        await c.query('ROLLBACK TO SAVEPOINT a');
+        const viaBody = (await c.query(`SELECT private.${fn}_s1(${ph}) AS r`, args)).rows[0].r;
+        expect(viaWrapper).toEqual(viaBody);
+      } finally { await c.query('ROLLBACK'); c.release(); }
+    }
+  });
+
+  it('the step 1 timer and outbox never see a pool job; the Waaiio ones never see a shop job', async () => {
+    const o = await paidJob(await shop({ dispatchEnabled: true }));
+    const due = (await asRole('service_role', `SELECT public.svc_dispatch_due_jobs(1000) AS id`)).map(r => r.id);
+    expect(due).not.toContain(o.jobId);
+    await desk(o.jobId, 'no_rider');
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const s1 = (await c.query(`SELECT kind, job_id FROM private.dispatch_outbox_claim(500, 60)`)).rows;
+      expect(s1.filter(r => r.job_id === o.jobId || String(r.kind).startsWith('wd_'))).toEqual([]);
+      const wd = (await c.query(`SELECT kind, job_id FROM private.wdj_outbox_claim(500, 60)`)).rows;
+      expect(wd.some(r => r.job_id === o.jobId && r.kind === 'wd_customer_no_rider')).toBe(true);
+      const shopJobs = await c.query(`SELECT 1 FROM public.delivery_jobs WHERE id = ANY($1::uuid[]) AND source = 'shop_order'`,
+        [wd.map(r => r.job_id).filter(Boolean)]);
+      expect(shopJobs.rowCount).toBe(0);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
+});
+
+describe('the pool job (WD-F25, AT-20d)', () => {
+  it('a paid Waaiio Delivery order gets exactly one pool job, never a shop job, even with the shop\'s own dispatch on', async () => {
+    const o = await paidJob(await shop({ dispatchEnabled: true }));
+    expect(await svc('svc_wdj_create_for_payment', [o.paymentId])).toMatchObject({ ok: true, job_id: o.jobId });
+    // The order watch queued a step 1 reconcile: through the wrapper it never starts a shop job.
+    expect(await one(`SELECT private.dispatch_reconcile($1) AS r`, [o.orderId])).toEqual({ r: 'agree' });
+    const jobs = await q(`SELECT source, status FROM public.delivery_jobs WHERE order_id = $1`, [o.orderId]);
+    expect(jobs).toEqual([{ source: 'pool_order', status: 'scheduled' }]);
+    const j = await job(o.jobId);
+    expect(j).toMatchObject({ fee_minor: o.feeMinor, rider_pay_minor: o.riderPayMinor, prep_minutes: 20, city_id: LAGOS });
+    // "Send to riders again" never starts a shop job for it either.
+    expect(await svc('svc_dispatch_shop_action', [null, o.orderId, o.shop.id, o.shop.owner, 'resend', null, null, null]))
+      .toEqual({ ok: false, reason: 'waaiio_delivery' });
+  });
+});
+
+describe('timers (WD-F25a, AT-20b, AT-20)', () => {
+  it('release at ready − lead; one nudge and a desk task at prep + 30; No rider at prep + 60', async () => {
+    const o = await paidJob();
+    expect(await tick(o.jobId)).toBe('waiting_release');
+    // Release time far ahead, payment 31 minutes ago (prep 20): nudged once.
+    await q(`UPDATE public.delivery_jobs SET release_at = now() + interval '1 hour' WHERE id = $1`, [o.jobId]);
+    await back(o.jobId, 'paid_at', '51 minutes');
+    expect(await tick(o.jobId)).toBe('nudged');
+    expect(await tick(o.jobId)).toBe('waiting_release');
+    expect(await tasks(o.jobId)).toEqual(['release_late']);
+    await back(o.jobId, 'paid_at', '30 minutes');
+    expect(await tick(o.jobId)).toBe('no_rider');
+    expect(await job(o.jobId)).toMatchObject({ status: 'no_rider', no_rider_reason: 'release_deadline' });
+    expect(await outbox(o.jobId, 'wd_customer_no_rider')).toBe(1);
+  });
+
+  it('a job nobody has taken at desk close goes to No rider; maintenance pauses the release timers', async () => {
+    const o = await released();
+    await setCityHour(21);
+    try { expect(await tick(o.jobId)).toBe('no_rider'); } finally { await setCityHour(12); }
+    expect((await job(o.jobId)).no_rider_reason).toBe('desk_closed');
+
+    const m = await paidJob();
+    await q(`UPDATE public.platform_settings SET value = 'true'::jsonb WHERE key = 'maintenance_mode'`);
+    try {
+      await q(`UPDATE public.delivery_jobs SET release_at = now() - interval '1 second' WHERE id = $1`, [m.jobId]);
+      expect(await tick(m.jobId)).toBe('maintenance');
+      expect((await job(m.jobId)).status).toBe('scheduled');
+      await q(`UPDATE public.waaiio_delivery_jobs SET maintenance_since = now() - interval '10 minutes' WHERE job_id = $1`, [m.jobId]);
+    } finally { await q(`UPDATE public.platform_settings SET value = 'false'::jsonb WHERE key = 'maintenance_mode'`); }
+    expect(await tick(m.jobId)).toBe('waiting_release');
+    const j = await job(m.jobId);
+    expect(j.paused_before_release).toBeGreaterThanOrEqual(599);
+    expect(j.maintenance_since).toBeNull();
+    expect(new Date(j.release_at).getTime()).toBeGreaterThan(Date.now() + 9 * 60_000);
+  });
+
+  it('AT-20: 29:59 after release the job is still searching; at 30:00 it is No rider; shop and customer told once', async () => {
+    const o = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '29 minutes 59 seconds' WHERE id = $1`, [o.jobId]);
+    expect(await tick(o.jobId)).toBe('nothing');
+    expect((await job(o.jobId)).status).toBe('searching');
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '30 minutes' WHERE id = $1`, [o.jobId]);
+    expect(await tick(o.jobId)).toBe('no_rider');
+    expect(await tick(o.jobId)).toBe('waiting_choice');
+    expect(await outbox(o.jobId, 'wd_customer_no_rider')).toBe(1);
+    // The lazy path applies the same deadline: a desk offer after it is refused.
+    const p = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '31 minutes' WHERE id = $1`, [p.jobId]);
+    const r = await poolRider();
+    expect(await desk(p.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk')).toMatchObject({ ok: true, reason: 'offered' });
+    // (no_rider with no choice is still assignable by the desk — WD-F29)
+    expect((await job(p.jobId)).no_rider_reason).toBe('no_rider_30');
+  });
+});
+
+describe('No rider and the customer\'s choice (WD-F29, F29a, F29b, AT-20, AT-20c)', () => {
+  it('"Get my fee back" and "Pick up myself" each refund the whole fee once, automatically; the job closes', async () => {
+    for (const choice of ['fee_back', 'pickup'] as const) {
+      const o = await released();
+      await desk(o.jobId, 'no_rider');
+      const tok = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).customer_token;
+      expect(await svc('svc_wdj_customer_tap', [tok, '2340000000000', choice])).toEqual({ ok: false, reply: 'invalid' });
+      expect(await svc('svc_wdj_customer_tap', [tok, o.customer, choice])).toMatchObject({ ok: true, reply: choice });
+      expect(await svc('svc_wdj_customer_tap', [tok, o.customer, choice])).toMatchObject({ ok: false, reply: 'too_late' });
+      expect(await job(o.jobId)).toMatchObject({ status: 'cancelled', close_reason: 'waaiio_outcome', choice, choice_source: 'customer',
+        outcome: choice === 'pickup' ? 'no_rider_pickup' : 'no_rider_fee_back', fee_refund_minor: o.feeMinor });
+      expect(await autoRefunds(o.orderId)).toEqual([{ amount: o.feeMinor / 100, origin: 'automatic', status: 'pending', job_id: o.jobId }]);
+      expect(await outbox(o.jobId, choice === 'pickup' ? 'wd_customer_pickup' : 'wd_customer_fee_back')).toBe(1);
+    }
+  });
+
+  it('no answer in 2 hours → "Pick up myself" (Q5b); unreachable → the default at once and the desk is told', async () => {
+    const o = await released();
+    await desk(o.jobId, 'no_rider');
+    await back(o.jobId, 'no_rider_at', '1 hour 59 minutes');
+    expect(await tick(o.jobId)).toBe('waiting_choice');
+    await back(o.jobId, 'no_rider_at', '1 minute');
+    expect(await tick(o.jobId)).toBe('default_choice');
+    expect(await job(o.jobId)).toMatchObject({ choice: 'pickup', choice_source: 'default', status: 'cancelled' });
+    expect(await autoRefunds(o.orderId)).toHaveLength(1);
+
+    const u = await released();
+    await desk(u.jobId, 'no_rider');
+    expect(await svc('svc_wdj_customer_unreachable', [u.jobId, 'stop'])).toMatchObject({ ok: true, reply: 'default_applied' });
+    expect(await job(u.jobId)).toMatchObject({ choice: 'pickup', choice_source: 'unreachable' });
+    expect(await tasks(u.jobId)).toEqual(['customer_unreachable']);
+    expect(await autoRefunds(u.orderId)).toHaveLength(1);
+  });
+
+  it('desk assign vs customer choice vs a late rider Accept, at once: exactly one outcome and at most one refund', async () => {
+    for (let round = 0; round < 4; round++) {
+      const o = await released();
+      const r = await poolRider(), late = await poolRider();
+      await acceptedBy(o, r); // then the desk takes it back and it times out
+      await desk(o.jobId, 'reoffer', {}, 'Rider did not come');
+      await desk(o.jobId, 'offer', { rider_id: late.id }, 'Second rider');
+      const s = await sentOffer(o.jobId);
+      await desk(o.jobId, 'no_rider');
+      const tok = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).customer_token;
+      const other = await poolRider();
+      const results = await Promise.allSettled([
+        svc('svc_wdj_customer_tap', [tok, o.customer, 'fee_back']),
+        desk(o.jobId, 'confirm_by_phone', { rider_id: other.id }, 'Rider confirmed by phone call'),
+        svc('svc_wdj_rider_tap', [s.token, late.phone, 'accept', s.ctx]),
+      ]);
+      const oks = results.filter(x => x.status === 'fulfilled' && (x.value as Row).ok);
+      expect(oks).toHaveLength(1);
+      // The late rider's tap is always refused (its offer was withdrawn at No rider).
+      expect(results[2]).toMatchObject({ status: 'fulfilled', value: { ok: false } });
+      expect((await autoRefunds(o.orderId)).length).toBeLessThanOrEqual(1);
+      const j = await job(o.jobId);
+      if ((results[0] as PromiseFulfilledResult<Row>).value?.ok) expect(j.status).toBe('cancelled');
+      else expect(j).toMatchObject({ status: 'accepted', rider_id: other.id });
+    }
+  });
+});
+
+describe('shop controls on a Waaiio job (WD-F25b, AT-20d)', () => {
+  it('Ready releases; more time moves the release; Give to / Stop / Wrong person go to the desk', async () => {
+    const o = await paidJob();
+    const before = await job(o.jobId);
+    expect(await svc('svc_dispatch_shop_action', [o.jobId, o.orderId, o.shop.id, o.shop.owner, 'extend', null, 15, null]))
+      .toMatchObject({ ok: true, reason: 'extended' });
+    expect(new Date((await job(o.jobId)).release_at).getTime() - new Date(before.release_at).getTime()).toBe(15 * 60_000);
+    for (const a of ['give_to', 'stop', 'wrong_person']) {
+      expect(await svc('svc_dispatch_shop_action', [o.jobId, o.orderId, o.shop.id, o.shop.owner, a, null, null, null]))
+        .toMatchObject({ ok: true, reason: 'sent_to_desk' });
+    }
+    expect(await tasks(o.jobId)).toEqual(['shop_request']);
+    expect(await svc('svc_dispatch_shop_action', [o.jobId, o.orderId, o.shop.id, o.shop.owner, 'ready', null, null, null]))
+      .toMatchObject({ ok: true, reason: 'released' });
+    expect(await job(o.jobId)).toMatchObject({ status: 'searching', release_source: 'shop_ready' });
+    expect((await one(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [o.orderId])).s).toBe('ready');
+    // A non-owner is refused.
+    expect(await svc('svc_dispatch_shop_action', [o.jobId, o.orderId, o.shop.id, randomUUID(), 'ready', null, null, null]))
+      .toEqual({ ok: false, reason: 'not_allowed' });
+  });
+
+  it('W-D24: the shop cannot mark a live Waaiio job shipped or delivered, nor cancel after pickup', async () => {
+    const o = await paidJob();
+    for (const s of ['shipped', 'delivered']) {
+      await expect(q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [o.orderId, s])).rejects.toThrow('This order is being delivered by Waaiio.');
+    }
+    expect(await svc('svc_dispatch_shop_action', [o.jobId, o.orderId, o.shop.id, o.shop.owner, 'mark_delivered', null, null, null]))
+      .toEqual({ ok: false, reason: 'waaiio_delivery' });
+    const p = await released();
+    await pickedUp(p, await poolRider());
+    await expect(q(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [p.orderId])).rejects.toThrow('This order is being delivered by Waaiio.');
+  });
+
+  it('"Can\'t fulfil": the shop cancels before pickup → full fee back, goods refund is a desk task', async () => {
+    const o = await released();
+    await q(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [o.orderId]);
+    expect(await one(`SELECT private.dispatch_reconcile($1) AS r`, [o.orderId])).toEqual({ r: 'closed:shop_cant_fulfil' });
+    expect(await job(o.jobId)).toMatchObject({ status: 'cancelled', outcome: 'shop_cant_fulfil', fee_refund_minor: o.feeMinor });
+    expect(await autoRefunds(o.orderId)).toHaveLength(1);
+    expect(await tasks(o.jobId)).toEqual(['goods_refund']);
+  });
+});
+
+describe('the desk (WD-F30, F31, AT-21, AT-21b, AT-21c)', () => {
+  it('offer → the rider taps Accept on Waaiio\'s number; the tap must answer the message sent to that number', async () => {
+    const o = await released();
+    const r = await poolRider('Bola Ade');
+    await desk(o.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk');
+    const s = await sentOffer(o.jobId);
+    expect(await svc('svc_wdj_rider_tap', [s.token, r.phone, 'accept', 'wamid.other'])).toEqual({ ok: false, reply: 'invalid' });
+    expect(await svc('svc_wdj_rider_tap', [s.token, '2348000000000', 'accept', s.ctx])).toEqual({ ok: false, reply: 'invalid' });
+    // A pool offer token never works through the shops' rider buttons.
+    expect(await svc('svc_dispatch_rider_action', [s.token, r.phone, null, null, 'accept', s.ctx])).toEqual({ ok: false, reply: 'invalid' });
+    expect(await svc('svc_wdj_rider_tap', [s.token, r.phone, 'accept', s.ctx])).toMatchObject({ ok: true, reply: 'accepted' });
+    expect(await job(o.jobId)).toMatchObject({ status: 'accepted', rider_id: r.id, rider_name: 'Bola', assignment: 'rider' });
+    expect(await outbox(o.jobId, 'wd_rider_job')).toBe(1);
+    expect(await outbox(o.jobId, 'wd_customer_accepted')).toBe(1);
+    // A rider already at max jobs can't be offered another.
+    const p = await released();
+    expect(await desk(p.jobId, 'offer', { rider_id: r.id }, 'Second job')).toEqual({ ok: false, reason: 'rider_busy' });
+  });
+
+  it('"Rider confirmed by phone" needs a step-up and a note, is audited, and holds the pay for a different admin', async () => {
+    const o = await released();
+    const r = await poolRider();
+    await expect(svc('svc_wdj_desk', [ADMIN, SESSION, randomUUID(), o.jobId, 'confirm_by_phone',
+      JSON.stringify({ rider_id: r.id, note: 'Rider confirmed by phone call' })])).rejects.toThrow(/step_up_invalid/);
+    expect(await desk(o.jobId, 'confirm_by_phone', { rider_id: r.id }, '')).toEqual({ ok: false, reason: 'note_required' });
+    expect(await desk(o.jobId, 'confirm_by_phone', { rider_id: r.id }, 'Rider confirmed by phone call')).toMatchObject({ ok: true, reason: 'accepted' });
+    expect(await one(`SELECT count(*)::int AS n FROM public.admin_audit_logs WHERE action = 'waaiio_delivery_desk_confirm_by_phone' AND entity_id = $1`, [o.jobId]))
+      .toEqual({ n: 1 });
+    const code = (await one(`SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).pickup_code;
+    const j = await job(o.jobId);
+    await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, code]);
+    const dc = (await one(`SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).delivery_code;
+    expect(await svc('svc_wdj_rider_code', [r.phone, dc])).toMatchObject({ ok: true, reply: 'delivered' });
+    const hold = await one(`SELECT * FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId]);
+    expect(hold).toMatchObject({ kind: 'rider_pay', reason: 'confirmed_by_phone', involved_admins: [ADMIN], cleared_at: null });
+    // AT-21b: the admin who confirmed cannot clear it; another admin can.
+    expect(await desk(o.jobId, 'clear_hold', { hold_id: hold.id }, 'Checked with the shop')).toEqual({ ok: false, reason: 'same_admin' });
+    expect(await desk(o.jobId, 'clear_hold', { hold_id: hold.id }, 'Checked with the shop', ADMIN2)).toMatchObject({ ok: true, reason: 'cleared' });
+  });
+
+  it('an outside courier: receipt required, cost held, the shop enters the courier\'s pickup code; codes shown to the admin only and audited', async () => {
+    const o = await released();
+    const base = { company: 'Gokada', booking_ref: 'GK-123', courier_phone: '2348011112222', cost_minor: 150000, paid_by: ADMIN2 };
+    await expect(desk(o.jobId, 'courier_booked', { ...base, receipt_path: '' }, 'Booked Gokada for the order')).rejects.toThrow(/receipt_path_check/);
+    expect(await desk(o.jobId, 'courier_booked', { ...base, receipt_path: `${o.jobId}/receipt.jpg` }, 'Booked Gokada for the order'))
+      .toMatchObject({ ok: true, reason: 'courier_booked' });
+    expect(await job(o.jobId)).toMatchObject({ status: 'courier_booked', assignment: 'courier' });
+    expect(await one(`SELECT kind, reason, involved_admins FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId]))
+      .toEqual({ kind: 'courier_cost', reason: 'courier', involved_admins: [ADMIN, ADMIN2] });
+    const shown = await desk(o.jobId, 'reveal', { what: 'codes' });
+    const secret = await one(`SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId]);
+    expect(shown.pickup_code).toBe(secret.pickup_code);
+    expect(await one(`SELECT count(*)::int AS n FROM public.waaiio_delivery_job_events WHERE job_id = $1 AND kind = 'revealed'`, [o.jobId])).toEqual({ n: 1 });
+    // The step 1 hand-over takes the courier's code (the version check holds).
+    const j = await job(o.jobId);
+    expect(await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, secret.pickup_code]))
+      .toMatchObject({ ok: true, reason: 'handed_over' });
+    // The desk enters the customer's code for the courier.
+    const dc = (await one(`SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).delivery_code;
+    expect(await desk(o.jobId, 'delivered_code', { code: dc })).toMatchObject({ ok: true, reason: 'delivered' });
+    // No rider pay for a courier job; the courier cost stays a Waaiio expense.
+    expect(await earnings(o.jobId)).toEqual([]);
+  });
+});
+
+describe('code locks go to the desk (AT-22)', () => {
+  it('5 wrong pickup codes lock the hand-over and open a desk task; 5 wrong delivery codes do the same', async () => {
+    const o = await released();
+    const r = await poolRider();
+    await acceptedBy(o, r);
+    const j = await job(o.jobId);
+    for (let i = 4; i >= 1; i--) {
+      expect(await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, '0000']))
+        .toEqual({ ok: false, reason: 'wrong_code', tries_left: i });
+    }
+    expect(await svc('svc_dispatch_hand_over', [o.jobId, o.shop.id, o.shop.owner, null, j.version, '0000']))
+      .toEqual({ ok: false, reason: 'locked', tries_left: 0 });
+    expect(await tasks(o.jobId)).toContain('pickup_locked');
+
+    const p = await released();
+    const r2 = await poolRider();
+    const dc = await pickedUp(p, r2);
+    const wrong = dc === '1111' ? '2222' : '1111';
+    for (let i = 0; i < 4; i++) expect((await svc('svc_wdj_rider_code', [r2.phone, wrong])).reply).toBe('code_wrong');
+    expect(await svc('svc_wdj_rider_code', [r2.phone, wrong])).toMatchObject({ ok: false, reply: 'code_locked' });
+    expect(await svc('svc_wdj_rider_code', [r2.phone, dc])).toMatchObject({ ok: false, reply: 'code_locked' });
+    expect(await tasks(p.jobId)).toEqual(['code_locked']);
+  });
+});
+
+describe('money (WD-F53, AT-25, AT-20i)', () => {
+  it('delivered by code: one job earning of rider_pay, replay-safe; the order is delivered by Waaiio\'s own write', async () => {
+    const o = await released();
+    const r = await poolRider();
+    const dc = await pickedUp(o, r);
+    expect((await one(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [o.orderId])).s).toBe('shipped');
+    expect(await svc('svc_wdj_rider_code', [r.phone, dc])).toMatchObject({ ok: true, reply: 'delivered' });
+    expect(await svc('svc_wdj_rider_code', [r.phone, dc])).toEqual({ ok: false, reply: 'not_awaiting' });
+    expect(await earnings(o.jobId)).toEqual([{ kind: 'job', amount_minor: o.riderPayMinor, rider_id: r.id }]);
+    expect((await one(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [o.orderId])).s).toBe('delivered');
+    expect(await autoRefunds(o.orderId)).toEqual([]);
+    expect(await outbox(o.jobId, 'customer_delivered')).toBe(1);
+  });
+
+  it('AT-20i: each cancel kind refunds the right part of the fee and pays the rider per Q7 / Q18 (c)', async () => {
+    // Before Accept, shop not Ready: full fee back, goods refund for a person.
+    const a = await released();
+    expect(await desk(a.jobId, 'cancel', { kind: 'customer_before_accept' }, 'Customer asked to cancel'))
+      .toMatchObject({ ok: true, fee_refund_minor: a.feeMinor });
+    expect(await tasks(a.jobId)).toEqual(['goods_refund']);
+    expect(await earnings(a.jobId)).toEqual([]);
+    // After Accept: fee − ₦300 back; the rider gets ₦300 cancel_trip.
+    const b = await released();
+    const rb = await poolRider();
+    await acceptedBy(b, rb);
+    expect(await desk(b.jobId, 'cancel', { kind: 'customer_after_accept' }, 'Customer asked to cancel'))
+      .toMatchObject({ ok: true, fee_refund_minor: b.feeMinor - 30000 });
+    expect(await earnings(b.jobId)).toEqual([{ kind: 'cancel_trip', amount_minor: 30000, rider_id: rb.id }]);
+    expect((await autoRefunds(b.orderId))[0].amount).toBe((b.feeMinor - 30000) / 100);
+    expect(await outbox(b.jobId, 'wd_rider_job_closed')).toBe(1);
+    // After pickup / door refused: no fee back; job pay only once the goods are confirmed back.
+    for (const kind of ['customer_after_pickup', 'door_refused']) {
+      const c = await released();
+      const rc = await poolRider();
+      await pickedUp(c, rc);
+      expect(await desk(c.jobId, 'cancel', { kind }, 'Customer refused at the door')).toMatchObject({ ok: true, fee_refund_minor: 0 });
+      expect(await autoRefunds(c.orderId)).toEqual([]);
+      expect(await earnings(c.jobId)).toEqual([]);
+      await back(c.jobId, 'goods_back_due_from', '4 hours 1 minute');
+      expect(await tick(c.jobId)).toBe('goods_back_wait');
+      expect(await tasks(c.jobId)).toEqual(['goods_back_overdue']);
+      expect(await desk(c.jobId, 'goods_back')).toMatchObject({ ok: true, reason: 'goods_back' });
+      expect(await desk(c.jobId, 'goods_back')).toMatchObject({ ok: false, reason: 'not_waiting' });
+      expect(await earnings(c.jobId)).toEqual([{ kind: 'job', amount_minor: c.riderPayMinor, rider_id: rc.id }]);
+      expect(await tasks(c.jobId)).toEqual([]);
+    }
+    // Rider never came / lost goods: full fee back; lost goods opens a claim task.
+    const d = await released();
+    await acceptedBy(d, await poolRider());
+    expect(await desk(d.jobId, 'cancel', { kind: 'rider_never_came' }, 'Rider never arrived')).toMatchObject({ fee_refund_minor: d.feeMinor });
+    const e = await released();
+    await pickedUp(e, await poolRider());
+    expect(await desk(e.jobId, 'cancel', { kind: 'lost_goods' }, 'Rider lost the package')).toMatchObject({ fee_refund_minor: e.feeMinor });
+    expect(await tasks(e.jobId)).toEqual(['claim']);
+    // Wrong stage is refused and changes nothing.
+    const f = await released();
+    expect(await desk(f.jobId, 'cancel', { kind: 'customer_after_pickup' }, 'Wrong stage try')).toMatchObject({ ok: false, reason: 'wrong_stage' });
+    expect((await job(f.jobId)).status).toBe('searching');
+  });
+
+  it('an automatic refund that cannot start now (another delivery refund in flight) becomes a desk task, never a second refund', async () => {
+    const o = await released();
+    const step = randomUUID();
+    await replica(`INSERT INTO public.waaiio_delivery_refunds (request_key, payment_id, order_id, business_id, currency, gateway, amount,
+      reason, initiated_by, step_up_id) VALUES ($1, $2, $3, $4, 'NGN', 'paystack', 100, 'Desk refund in flight', $5, $6)`,
+    [randomUUID(), o.paymentId, o.orderId, o.shop.id, ADMIN, step]);
+    await desk(o.jobId, 'cancel', { kind: 'customer_before_accept' }, 'Customer asked to cancel');
+    expect((await autoRefunds(o.orderId)).filter(r => r.origin === 'automatic')).toEqual([]);
+    expect(await tasks(o.jobId)).toEqual(['goods_refund', 'refund_blocked']);
+  });
+
+  it('a damaged-goods claim within 2 hours: accepted → fee back, goods refund task, shop compensation waits for the Owner', async () => {
+    const o = await released();
+    const r = await poolRider();
+    const dc = await pickedUp(o, r);
+    await svc('svc_wdj_rider_code', [r.phone, dc]);
+    const c = await desk(o.jobId, 'claim_open', { kind: 'damaged', reported_by: 'customer', goods_value_minor: 500000 }, 'Customer says the cake arrived crushed');
+    expect(c).toMatchObject({ ok: true, reason: 'claim_opened' });
+    expect(await desk(o.jobId, 'claim_decide', { claim_id: c.claim_id, decision: 'accepted' }, 'Photos confirm the damage'))
+      .toMatchObject({ ok: true, reason: 'claim_accepted' });
+    expect(await one(`SELECT status, shop_compensation FROM public.waaiio_delivery_claims WHERE id = $1`, [c.claim_id]))
+      .toEqual({ status: 'accepted', shop_compensation: 'awaiting_owner_decision' });
+    expect(await autoRefunds(o.orderId)).toHaveLength(1);
+    expect(await tasks(o.jobId)).toEqual(['goods_refund', 'shop_compensation']);
+    // Too late after 2 hours.
+    await q(`UPDATE public.delivery_jobs SET delivered_at = now() - interval '2 hours 1 minute' WHERE id = $1`, [o.jobId]);
+    expect(await desk(o.jobId, 'claim_open', { kind: 'damaged', reported_by: 'customer' }, 'Another damage report here'))
+      .toEqual({ ok: false, reason: 'damage_window_passed' });
+  });
+});
+
+describe('isolation (AT-28)', () => {
+  it('shop B cannot act on shop A\'s Waaiio job, see it or its codes', async () => {
+    const o = await released();
+    const b = await shop();
+    expect(await svc('svc_dispatch_shop_action', [o.jobId, o.orderId, b.id, b.owner, 'ready', null, null, null]))
+      .toEqual({ ok: false, reason: 'not_found' });
+    expect(await svc('svc_dispatch_shop_action', [o.jobId, null, b.id, b.owner, 'give_to', null, null, null]))
+      .toEqual({ ok: false, reason: 'not_found' });
+    const j = await job(o.jobId);
+    expect((await svc('svc_dispatch_hand_over', [o.jobId, b.id, b.owner, null, j.version, '1234'])).ok).toBe(false);
+    for (const t of TABLES) {
+      await expect(asRole('authenticated', `SELECT 1 FROM public.${t} LIMIT 1`)).rejects.toThrow(/permission denied/);
+    }
+  });
+});
+
+describe('rollback and re-run (Release Gate V2 §2)', () => {
+  it('the rollback removes exactly what M617 adds (refused while a pool job exists); M617 re-applies', async () => {
+    const strip = (f: string) => read(f).replace(/^(BEGIN|COMMIT);$/gm, '');
+    const shape = `SELECT
+      (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE (n.nspname = 'private' AND p.proname LIKE 'wdj\\_%') OR (n.nspname = 'public' AND p.proname LIKE 'svc\\_wdj\\_%'))::int AS fns,
+      (SELECT count(*) FROM pg_proc WHERE proname LIKE 'dispatch\\_%\\_s1')::int AS renamed,
+      (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY($1::text[]))::int AS tables,
+      (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgname = 'orders_waaiio_delivery_guard')::int AS guard,
+      (SELECT pg_get_constraintdef(oid) LIKE '%pool_order%' FROM pg_constraint WHERE conname = 'delivery_jobs_source_check') AS pool,
+      (SELECT count(*) FROM information_schema.columns WHERE table_name = 'waaiio_delivery_refunds' AND column_name IN ('origin', 'job_id'))::int AS cols`;
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const [live] = (await c.query(shape, [TABLES])).rows;
+      expect(live).toMatchObject({ renamed: 4, tables: 6, guard: 1, pool: true, cols: 2 });
+      await expect(c.query(`SAVEPOINT rb; ${strip('docs/ops/617-waaiio-delivery-desk-rollback.sql')}`)).rejects.toThrow(/pool jobs exist/);
+      await c.query('ROLLBACK TO SAVEPOINT rb');
+      await c.query(`SET LOCAL session_replication_role = replica`);
+      for (const t of ['waaiio_delivery_holds', 'waaiio_delivery_couriers', 'waaiio_delivery_claims', 'waaiio_delivery_desk_tasks',
+        'waaiio_delivery_job_events', 'waaiio_delivery_jobs']) await c.query(`DELETE FROM public.${t}`);
+      await c.query(`DELETE FROM public.rider_earnings WHERE job_id IN (SELECT id FROM public.delivery_jobs WHERE source = 'pool_order')`);
+      await c.query(`DELETE FROM public.waaiio_delivery_refunds WHERE origin = 'automatic'`);
+      for (const t of ['delivery_message_refs', 'delivery_outbox', 'delivery_offers', 'delivery_job_secrets', 'delivery_job_events']) {
+        await c.query(`DELETE FROM public.${t} WHERE job_id IN (SELECT id FROM public.delivery_jobs WHERE source = 'pool_order')`);
+      }
+      await c.query(`DELETE FROM public.delivery_jobs WHERE source = 'pool_order'`);
+      await c.query(`DELETE FROM public.admin_step_up_authorizations WHERE action_type = 'delivery_desk_action'`);
+      await c.query(`SET LOCAL session_replication_role = origin`);
+      await c.query(strip('docs/ops/617-waaiio-delivery-desk-rollback.sql'));
+      expect((await c.query(shape, [TABLES])).rows[0]).toEqual({ fns: 0, renamed: 0, tables: 0, guard: 0, pool: false, cols: 0 });
+      await c.query(strip('supabase/migrations/617_waaiio_delivery_desk.sql'));
+      expect((await c.query(shape, [TABLES])).rows[0]).toEqual(live);
+      await c.query(strip('supabase/migrations/617_waaiio_delivery_desk.sql'));
+      expect((await c.query(shape, [TABLES])).rows[0]).toEqual(live);
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  });
+});
