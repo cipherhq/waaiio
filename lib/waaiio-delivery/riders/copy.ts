@@ -15,8 +15,8 @@ export const RIDER_COPY = {
   welcome: "Welcome to Waaiio riders. Let's sign you up. What's your full name?",
   // Approved (W-D61).
   submitted: (name: string) => `Thanks, ${name}. We're checking your details. We'll message you when you're approved.`,
-  // Approved (W-D62).
-  approved: "You're approved ✅ Send 'On duty' and your location 📍 to get delivery jobs near you.",
+  // Owner-approved 2026-12-14 (replaces W-D62): going on duty and pool jobs are not built yet, so no 'On duty' step.
+  approved: "You're approved ✅ We'll message you here when Waaiio deliveries start in your area. Save this number so you don't miss it.",
   // Approved (W-D69).
   bankConfirm: (bank: string, last4: string) =>
     `You asked to change your payout account to ${bank} ••••${last4}. Reply YES to confirm. If this wasn't you, reply NO.`,
