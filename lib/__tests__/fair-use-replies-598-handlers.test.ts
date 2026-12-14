@@ -271,7 +271,9 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
       'app/api/contracts/send/route.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/invoices/send/route.ts',
       'app/api/payment-request/send/route.ts', 'app/api/waivers/sign/route.ts',
     ],
-    delivery_update: ['lib/rider-dispatch/customer-updates.ts'], // rider dispatch slice C: customer delivery updates (X5)
+    delivery_update: ['lib/rider-dispatch/customer-updates.ts', // rider dispatch slice C: customer delivery updates (X5)
+      'lib/waaiio-delivery/jobs/inbound.ts', // M618: the W-D31 Report a problem list and its reply to the customer (WD-S13)
+      'lib/waaiio-delivery/jobs/sender.ts'], // M617: Waaiio Delivery customer updates W-D11, W-D20–W-D22 (WD-S13)
     paid_check: ['lib/bot/bot.service.ts'],
     payment_receipt: [
       'app/api/dashboard/pending-transfers/[id]/approve/route.ts', 'lib/bot/flows/shared/post-completion.ts',

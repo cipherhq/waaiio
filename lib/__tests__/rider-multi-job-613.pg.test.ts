@@ -159,6 +159,10 @@ afterAll(async () => { await pool?.end(); });
 // First: it rolls M613 back and forward again, which needs every rider at one live job at most (a fresh database).
 describe('migration window (S10, S1i)', () => {
   it('a job waiting for a code before M613 takes its code after it: old WhatsApp call and old web call; never tap_delivered', async () => {
+    // M617 (Waaiio Delivery desk) wraps M613's functions and M618 is built on M617: rolled back first (M618, M617),
+    // re-applied after M613 (M617, M618).
+    await q(strip('docs/ops/618-waaiio-delivery-alerts-stops-rollback.sql'));
+    await q(strip('docs/ops/617-waaiio-delivery-desk-rollback.sql'));
     await q(strip('docs/ops/613-rider-multi-job-rollback.sql'));
     try {
       const s = await shop();
@@ -169,6 +173,8 @@ describe('migration window (S10, S1i)', () => {
       expect((await delivered(p2, r2)).reply).toBe('code_prompt');
     } finally {
       await q(strip('supabase/migrations/613_rider_multi_job.sql'));
+      await q(strip('supabase/migrations/617_waaiio_delivery_desk.sql'));
+      await q(strip('supabase/migrations/618_waaiio_delivery_alerts_stops.sql'));
     }
     // Both riders point at their waiting job (backfill); the codes go through as today.
     const waiting = await q(`SELECT j.id, j.rider_id, j.rider_phone, r.code_job_id FROM public.delivery_jobs j
@@ -190,7 +196,12 @@ describe('migration window (S10, S1i)', () => {
     // Clear every pointer, as before M613, and run the backfill again by re-applying the file.
     await q(`UPDATE public.delivery_jobs SET status = 'awaiting_code' WHERE id = $1`, [p.jobId]);
     await q('UPDATE public.riders SET code_job_id = NULL');
+    // Re-running M613 restates two functions M617 wraps: M617 is re-applied after it. M617 refuses to re-run over
+    // M618's step-up list, so M618 is rolled back first and re-applied last.
+    await q(strip('docs/ops/618-waaiio-delivery-alerts-stops-rollback.sql'));
     await q(strip('supabase/migrations/613_rider_multi_job.sql'));
+    await q(strip('supabase/migrations/617_waaiio_delivery_desk.sql'));
+    await q(strip('supabase/migrations/618_waaiio_delivery_alerts_stops.sql'));
     expect(await pointer(waiting)).toBe(p.jobId);
     expect(await pointer(holding)).toBeNull();
     expect(await pointer(idle)).toBeNull();

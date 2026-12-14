@@ -48,6 +48,13 @@ const M585 = readFileSync('supabase/migrations/585_money_table_grants_align.sql'
 // (its guard only skips the checks), so the replay below ends with M609, the newest owner, as a real install would.
 // Its own BEGIN/COMMIT are dropped so it runs inside the test's transaction and is rolled back with it.
 const M609 = readFileSync('supabase/migrations/609_waaiio_delivery_money.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+// M617 restates the step-up list after M609, and M609's pin refuses to undo it. The replay below first takes the
+// database back to M609's state with M617's reviewed rollback, and ends with M617 again, as a real install would.
+const ROLLBACK_617 = readFileSync('docs/ops/617-waaiio-delivery-desk-rollback.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+const M617 = readFileSync('supabase/migrations/617_waaiio_delivery_desk.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+// M618 (alerts and stops) is built on M617 and restates the step-up list again: rolled back before M617, re-applied after it.
+const ROLLBACK_618 = readFileSync('docs/ops/618-waaiio-delivery-alerts-stops-rollback.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+const M618 = readFileSync('supabase/migrations/618_waaiio_delivery_alerts_stops.sql', 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
 // M573's own create_payout definition, to put the database back to M573's state inside a rolled-back re-run.
 const CREATE_PAYOUT_573 = (() => {
   const start = M573.indexOf('CREATE OR REPLACE FUNCTION private.create_payout(p jsonb)');
@@ -180,13 +187,13 @@ describe('AT-26 refusal check', () => {
 });
 
 describe('AT-26 a second run changes nothing', () => {
-  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580, M581, M585 and M609)', () => {
+  it('re-running the whole file leaves the catalog as it was (followed by M573, which replaces its one-source check, M579, M580, M581, M585, M609, M617 and M618)', () => {
     const before = psql(SNAPSHOT);
     const payoutBefore = psql(`SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure;`);
     // From M573's state (its create_payout, as before M579): M570, M573, M579, M580, M581 and M585 again change nothing.
     // M573's state also means its own 4-argument mark claim (M580 replaces it with a 5-argument one).
     const CLAIM_573 = 'DROP FUNCTION public.svc_claim_email_mark(text,uuid,uuid,text,uuid); DROP FUNCTION private.claim_email_mark(text,uuid,uuid,text,uuid);';
-    const out = psql(`BEGIN; ${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${M585}\n${M609}\n${SNAPSHOT}
+    const out = psql(`BEGIN; ${ROLLBACK_618}\n${ROLLBACK_617}\n${CREATE_PAYOUT_573}\n${CLAIM_573}\n${M570}\n${M573}\n${M579}\n${M580}\n${M581}\n${M585}\n${M609}\n${M617}\n${M618}\n${SNAPSHOT}
       SELECT md5(prosrc) FROM pg_proc WHERE oid = 'private.create_payout(jsonb)'::regprocedure; ROLLBACK;`).split('\n').filter(Boolean);
     expect(JSON.parse(out.at(-2)!)).toEqual(JSON.parse(before));
     expect(out.at(-1)).toBe(payoutBefore);
