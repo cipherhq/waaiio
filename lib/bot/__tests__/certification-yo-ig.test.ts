@@ -1,5 +1,8 @@
 /**
- * Yoruba (yo) and Igbo (ig) certification (Owner decision 2026-11-18: "Fix, test, then turn on").
+ * Yoruba (yo), Igbo (ig) and Hausa (ha) certification.
+ * yo/ig: Owner decision 2026-11-18 ("Fix, test, then turn on").
+ * ha: activated 2026-12-13 from the native-reviewed 2026-12-08 corpus (Owner: "make
+ *     English, Pidgin, Yoruba, Igbo and Hausa active"). Held to the identical bar below.
  *
  * Certified means the deterministic phrase book is served as written, so the
  * bar here is the same as the corpus governance tests plus:
@@ -33,7 +36,7 @@ import { formatBankTransferBlock, getBankOnlyButtons, getDualOptionButtons } fro
 import { matchBookForAnswer } from '../flows/shared/book-for-answer';
 import { schedulingFlow } from '../flows/scheduling.flow';
 
-const LANGS = ['yo', 'ig'] as const;
+const LANGS = ['yo', 'ig', 'ha'] as const;
 
 /**
  * Keys whose wording is legitimately the same as English in a language
@@ -42,7 +45,25 @@ const LANGS = ['yo', 'ig'] as const;
 const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]> = {
   yo: [],
   ig: [],
+  // Hausa keeps these universal/loanword labels as written (native reviewers' choice,
+  // 2026-12-08 corpus): "Menu", "Ref:" (x2) and "RSVP:".
+  ha: ['menu.title', 'docs.lbl_ref', 'confirm.lbl_ref', 'rsvp.rsvp_label'],
 };
+
+/**
+ * Owner 2026-12-14 ("Build it; I'll fix the labels"): these Hausa button labels came
+ * OVER the WhatsApp 20-char button limit in the native-reviewed 2026-12-08 corpus and
+ * are kept AS WRITTEN for the Owner / a native speaker to shorten — we do NOT invent
+ * replacements. THIS PR MUST NOT MERGE until compliant wording is supplied.
+ *   payment.paid_online_btn   "Na Biya ta Yanar Gizo"         (21)
+ *   savedcard.use_different   "Yi amfani da wani katin daban" (29)
+ *   cap.appointment.car_wash  "Yi Ajiyar Wankin Mota"         (21)
+ * They are carved out of the length checks below ONLY for ha. The dedicated "pending"
+ * test asserts each is STILL over the limit, so the day a compliant value lands that
+ * test fails and forces this carve-out to be removed. Nothing is masked: any OTHER
+ * over-limit ha button still fails the main button/cap-label checks.
+ */
+const PENDING_OWNER_HA_OVERLIMIT = ['payment.paid_online_btn', 'savedcard.use_different', 'cap.appointment.car_wash'];
 
 /** Keys rendered by each customer journey named in the certification brief. */
 const JOURNEYS: Record<string, readonly string[]> = {
@@ -58,21 +79,22 @@ const JOURNEYS: Record<string, readonly string[]> = {
 const sampleValues = (key: string): Record<string, string> =>
   Object.fromEntries((PLACEHOLDER_SCHEMA.get(key) ?? []).map(p => [p, `<${p}>`]));
 
-describe('yo/ig are certified; other languages unchanged', () => {
-  it('certifies exactly en, pcm, yo and ig', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
-    for (const lang of ['ha', 'tw', 'fr', 'es']) expect(CERTIFIED_LANGUAGES).not.toContain(lang);
+describe('en/pcm/yo/ig/ha are certified; tw/fr/es are not', () => {
+  it('certifies exactly en, pcm, yo, ig and ha', () => {
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
+    for (const lang of ['tw', 'fr', 'es']) expect(CERTIFIED_LANGUAGES).not.toContain(lang);
   });
 
-  it('merchants can select Yorùbá and Igbo', () => {
+  it('merchants can select Yorùbá, Igbo and Hausa', () => {
     const names = CERTIFIED_LANGUAGE_OPTIONS.map(l => l.nativeName);
     expect(names).toContain('Yorùbá');
     expect(names).toContain('Igbo');
+    expect(names).toContain('Hausa');
   });
 
-  it('Business tier entitles yo and ig; Growth can configure them', () => {
-    expect(getEffectiveLanguages('business', []).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ig']));
-    expect(getEffectiveLanguages('growth', ['en', 'yo', 'ig']).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ig']));
+  it('Business tier entitles yo, ig and ha; Growth can configure them', () => {
+    expect(getEffectiveLanguages('business', []).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ig', 'ha']));
+    expect(getEffectiveLanguages('growth', ['en', 'yo', 'ha']).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ha']));
   });
 });
 
@@ -115,7 +137,8 @@ for (const lang of LANGS) {
 
   describe(`${lang}: WhatsApp limits (UTF-16 length of NFC text)`, () => {
     const fits = (keys: readonly string[], max: number) =>
-      keys.filter(k => COPY[lang][k] && COPY[lang][k].normalize('NFC').length > max)
+      keys.filter(k => !(lang === 'ha' && PENDING_OWNER_HA_OVERLIMIT.includes(k)))
+        .filter(k => COPY[lang][k] && COPY[lang][k].normalize('NFC').length > max)
         .map(k => `${k} = "${COPY[lang][k]}" (${COPY[lang][k].length})`);
 
     it('button titles are 20 or fewer', () => expect(fits(BUTTON_TITLE_KEYS, 20)).toEqual([]));
@@ -162,7 +185,11 @@ for (const lang of LANGS) {
           expect(COPY.en[key], `unknown key ${key}`).toBeDefined();
           const text = fillFlowCopy(lang, key, sampleValues(key));
           expect(getFlowCopy(lang, key), `${lang}.${key} served`).toBe(COPY[lang][key]);
-          expect(getFlowCopy(lang, key), `${lang}.${key} is English`).not.toBe(COPY.en[key]);
+          // A key legitimately identical to English (SAME_AS_ENGLISH_ALLOWED, e.g. Hausa "Menu")
+          // is not an English fallback — same exception the phrase-book-complete check uses.
+          if (!SAME_AS_ENGLISH_ALLOWED[lang].includes(key)) {
+            expect(getFlowCopy(lang, key), `${lang}.${key} is English`).not.toBe(COPY.en[key]);
+          }
           for (const ph of PLACEHOLDER_SCHEMA.get(key) ?? []) expect(text).not.toContain(`{${ph}}`);
         }
       });
@@ -178,7 +205,11 @@ for (const lang of LANGS) {
       const block = formatBankTransferBlock({ bank_name: 'First Bank', account_number: '0123456789', account_name: 'Bukka Hut Ltd' }, '₦5,000', 'WA-A1B2', lang);
       for (const value of ['First Bank', '0123456789', 'Bukka Hut Ltd', '₦5,000', '*WA-A1B2*']) expect(block).toContain(value);
       for (const english of ['Bank:', 'Account:', 'Name:', 'Amount:', 'Use reference', 'After transferring']) expect(block).not.toContain(english);
+      // ha: payment.paid_online_btn is a known Owner-pending over-limit label (see
+      // PENDING_OWNER_HA_OVERLIMIT); skip only that title here, still check the rest.
+      const pendingTitles = lang === 'ha' ? PENDING_OWNER_HA_OVERLIMIT.map(k => COPY.ha[k]) : [];
       for (const btn of [...getDualOptionButtons(lang), ...getBankOnlyButtons(lang)]) {
+        if (pendingTitles.includes(btn.title)) continue;
         expect(btn.title.length).toBeLessThanOrEqual(20);
       }
       expect(getDualOptionButtons(lang)[0].title).toBe(COPY[lang]['payment.paid_online_btn']);
@@ -190,6 +221,18 @@ for (const lang of LANGS) {
     });
   });
 }
+
+describe('Hausa labels pending Owner wording (Owner 2026-12-14 — PR MUST NOT MERGE until supplied)', () => {
+  it.each(PENDING_OWNER_HA_OVERLIMIT)(
+    '%s is still over the 20-char button limit — Owner/native speaker to supply',
+    key => {
+      const len = COPY.ha[key].normalize('NFC').length;
+      // When this fails, the Owner has supplied a compliant value: remove the key from
+      // PENDING_OWNER_HA_OVERLIMIT and the length-check carve-outs, then this PR can merge.
+      expect(len, `ha.${key} = "${COPY.ha[key]}" is now ${len} chars`).toBeGreaterThan(20);
+    },
+  );
+});
 
 describe('Owner native-speaker corrections (yo, 2026-11-18)', () => {
   const yo = (k: string) => getFlowCopy('yo', k);

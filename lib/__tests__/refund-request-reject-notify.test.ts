@@ -485,23 +485,23 @@ describe('customer language, as production stores it (F11, S12)', () => {
     }
   });
 
-  it('resolveProactiveLocalization: only with the options does a Premium shop pick of ha resolve to ha', async () => {
+  it('resolveProactiveLocalization: only with the options does a Premium shop pick of fr resolve to fr', async () => {
     seed();
-    shopPick('ha');
-    expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ, { allowUncertified: true, readShopLanguage: true })).language).toBe('ha');
+    shopPick('fr');
+    expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ, { allowUncertified: true, readShopLanguage: true })).language).toBe('fr');
     expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ)).language).toBe('en');
     expect((await resolveProactiveLocalization(db as never, DIGITS, BIZ, { readShopLanguage: true })).language).toBe('en');
   });
 });
 
 describe('language opt-ins are off by default (F11 parity)', () => {
-  it('fillFlowCopy / getFlowCopy: ha and fr only with the option; English otherwise', () => {
+  it('fillFlowCopy / getFlowCopy: tw and fr only with the option; English otherwise', () => {
     const v = { amount: '₦5,000', shop: 'Mama Put' };
-    expect(fillFlowCopy('ha', 'refund.rejected', v, { allowUncertified: true })).toContain('Ba a amince');
+    expect(fillFlowCopy('tw', 'refund.rejected', v, { allowUncertified: true })).toContain('Wɔannye wo sika');
     expect(fillFlowCopy('fr', 'refund.rejected', v, { allowUncertified: true })).toContain("n'a pas été approuvée");
-    expect(fillFlowCopy('ha', 'refund.rejected', v)).toBe(fillFlowCopy('en', 'refund.rejected', v));
+    expect(fillFlowCopy('tw', 'refund.rejected', v)).toBe(fillFlowCopy('en', 'refund.rejected', v));
     expect(fillFlowCopy('fr', 'refund.rejected', v)).toBe(fillFlowCopy('en', 'refund.rejected', v));
-    expect(getFlowCopy('ha', 'nav.view_options')).toBe('View Options');
+    expect(getFlowCopy('tw', 'nav.view_options')).toBe('View Options');
   });
 
   it('getEffectiveLanguages: free and growth identical with the option for every list, including mixed; business = all 8', () => {
@@ -509,11 +509,11 @@ describe('language opt-ins are off by default (F11 parity)', () => {
     for (const tier of ['free', 'growth', 'weird', '']) for (const cfg of lists) {
       expect(getEffectiveLanguages(tier, cfg, { allowUncertified: true })).toEqual(getEffectiveLanguages(tier, cfg));
     }
-    expect(getEffectiveLanguages('growth', ['ha', 'yo', 'ig'], { allowUncertified: true }).allowedLanguages).toEqual(['en', 'yo', 'ig']);
+    expect(getEffectiveLanguages('growth', ['fr', 'yo', 'ig'], { allowUncertified: true }).allowedLanguages).toEqual(['en', 'yo', 'ig']);
     const widened = getEffectiveLanguages('business', null, { allowUncertified: true });
     expect(widened.allowedLanguages).toEqual([...SUPPORTED_LANGUAGES]);
     expect(widened.allowedLanguages.filter(l => CERTIFIED_LANGUAGES.includes(l))).toEqual(getEffectiveLanguages('business', null).allowedLanguages);
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 
   it('every language has refund.rejected with exactly {amount} and {shop}; pcm, ha, tw, fr, es are listed for native review', () => {

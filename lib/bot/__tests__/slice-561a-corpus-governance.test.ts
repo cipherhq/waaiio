@@ -30,6 +30,16 @@ import {
 } from '../flows/flow-localization';
 import { CERTIFIED_LANGUAGES } from '@/lib/bot/languages';
 
+// Owner 2026-12-14 ("Build it; I'll fix the labels"): three Hausa button labels came
+// over the WhatsApp limit in the native-reviewed 2026-12-08 corpus and are kept AS
+// WRITTEN for the Owner/native speaker to shorten — THIS PR MUST NOT MERGE until supplied.
+// Carved out of the length check below ONLY for ha. The authoritative tracker is the
+// "Hausa labels pending Owner wording" test in certification-yo-ig.test.ts, which asserts
+// each is still over-limit; when the Owner supplies ≤20-char wording that test fails and
+// forces every carve-out (there and here) to be removed. Any OTHER over-limit ha button
+// still fails T7.
+const PENDING_OWNER_HA_OVERLIMIT = ['payment.paid_online_btn', 'savedcard.use_different', 'cap.appointment.car_wash'];
+
 // ═══════════════════════════════════════════════════════════════
 // T2 — English baseline completeness
 // ═══════════════════════════════════════════════════════════════
@@ -111,6 +121,7 @@ describe('T7: button titles ≤ 20 chars', () => {
     for (const lang of Object.keys(_FLOW_COPY_FOR_TESTS)) {
       const val = _FLOW_COPY_FOR_TESTS[lang]?.[key];
       if (!val) continue;
+      if (lang === 'ha' && PENDING_OWNER_HA_OVERLIMIT.includes(key)) continue; // Owner to supply ≤20 wording
       it(`${lang}.${key} (${val.length} chars) ≤ 20`, () => {
         expect(val.length, `${lang}.${key} = "${val}" (${val.length} chars)`).toBeLessThanOrEqual(20);
       });
