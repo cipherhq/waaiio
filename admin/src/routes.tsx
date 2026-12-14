@@ -55,6 +55,7 @@ import Giving from './pages/Giving';
 import Verification from './pages/Verification';
 import Countries from './pages/Countries';
 import RecurringPayments from './pages/RecurringPayments';
+import LatePayments from './pages/LatePayments';
 import Reports from './pages/Reports';
 import QueueManagement from './pages/QueueManagement';
 import EngagementActivity from './pages/EngagementActivity';
@@ -117,6 +118,7 @@ export const router = createBrowserRouter([
       { path: 'subscriptions', element: <RoleGuard roles={ADMIN_PERMISSIONS['subscriptions']}><Subscriptions /></RoleGuard> },
       { path: 'recurring', element: <RoleGuard roles={ADMIN_PERMISSIONS['recurring']}><RecurringPayments /></RoleGuard> },
       { path: 'pending-transfers', element: <RoleGuard roles={ADMIN_PERMISSIONS['pending-transfers']}><PendingTransfers /></RoleGuard> },
+      { path: 'late-payments', element: <RoleGuard roles={ADMIN_PERMISSIONS['late-payments']}><LatePayments /></RoleGuard> },
       { path: 'tickets', element: <RoleGuard roles={ADMIN_PERMISSIONS['tickets']}><Tickets /></RoleGuard> },
       { path: 'alerts', element: <RoleGuard roles={ADMIN_PERMISSIONS['alerts']}><Alerts /></RoleGuard> },
       { path: 'reports', element: <RoleGuard roles={ADMIN_PERMISSIONS['reports']}><Reports /></RoleGuard> },

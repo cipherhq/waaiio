@@ -36,7 +36,7 @@ export default async function PrivacyPolicyPage() {
             <section>
               <h2 className="text-xl font-semibold text-gray-900">Introduction</h2>
               <p className="mt-2 leading-relaxed">
-                This Privacy Policy describes how CipherHQ LLC, doing business as Waaiio
+                This Privacy Policy describes how Waaiio Inc., a Delaware corporation
                 (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or &ldquo;our&rdquo;),
                 collects, uses, discloses, and protects personal information when you use our
                 website at <a href="https://waaiio.com" className="text-brand underline">waaiio.com</a>,
@@ -467,8 +467,7 @@ export default async function PrivacyPolicyPage() {
                 <li><strong>Legal inquiries:</strong>{' '}
                   <a href="mailto:legal@waaiio.com" className="text-brand underline">legal@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
-                <li><strong>Mailing address:</strong> CipherHQ LLC, 2986 Brubeck Ter, Ijamsville, MD 21754, United States</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
               </ul>
             </section>
           </div>

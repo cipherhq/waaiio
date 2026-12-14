@@ -1,0 +1,9 @@
+## 2026-12-14 — "Add your delivery riders" on the overview checklist
+
+**What changed:** The merchant dashboard's "Getting started" checklist has a new item, "Add your delivery riders" (Owner decision 2026-12-14). It shows only for shops with the ordering capability, right after "Add your products". It has a "Set up" button that opens the Riders page (`/dashboard/riders`) and a Skip button. It is ticked once the shop has a live rider link: a rider who is invited (waiting to accept), active or paused. Declined, left and removed riders do not count. Skip is stored on the server like the other "finish later" items, so it stays hidden on every device.
+
+**Files:** `components/dashboard/OnboardingChecklist.tsx` (the new item, plus a `'hidden'` result a check can return); `lib/onboarding/checklist.ts` (`'riders'` added to `CHECKLIST_SKIPPABLE`, which the existing `/api/onboarding/checklist` route checks); `components/dashboard/__tests__/onboarding-checklist-riders.test.tsx` (new rendered test).
+
+**How done is read:** through the existing owner-only `GET /api/riders` route, which checks ownership (another shop's read is refused, proven in `rider-dispatch-slice-b-routes.pg.test.ts`) and scopes every read to this business. No new query, table, column or migration. Skip choices live in `businesses.metadata.onboarding_checklist`, so no DB constraint was involved.
+
+**What it affects / what could break:** While rider dispatch is switched off, or when the riders read is refused, the item is not shown, because the Riders page would send the user straight back (the 2026-12-08 rule that nothing about riders shows while the switch is off). It also does not block the checklist's auto-dismiss. A Starter shop after its trial still sees the item, and the Riders page shows its existing plan message. The sidebar's "Delivery riders" link keeps its own `delivery` capability gate, unchanged. Nothing else changed in other checklist items.

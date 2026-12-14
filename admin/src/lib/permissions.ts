@@ -34,6 +34,9 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'subscriptions': ['admin', 'finance'],
   'recurring': ['admin', 'finance'],
   'pending-transfers': ['admin', 'finance'],
+  // Late payments (L3 F21): money-custody + manual-refund oversight, like the
+  // refunds-waiting queue — admin and finance only.
+  'late-payments': ['admin', 'finance'],
   'tickets': ['admin', 'support', 'operations'],
   'alerts': ['admin', 'support', 'operations'],
   'reports': ['admin', 'operations'],

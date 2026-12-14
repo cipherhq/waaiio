@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD)
 
 **Product:** Waaiio — AI-Powered WhatsApp & Web Automation Platform
-**Entity:** CipherHQ LLC d/b/a Waaiio
+**Entity:** Waaiio Inc. (Delaware); Waaiio Nigeria Ltd
 **Version:** 1.0 | Date: 2026-05-27
 
 ---
