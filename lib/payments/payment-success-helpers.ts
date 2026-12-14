@@ -8,7 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ReconciliationResult, ReconciliationSource } from './reconcile';
 import type { LateReason } from './late-payment-words';
-import { returnPageTab } from './late-payment-words';
+import { returnPageTab, resolvedReturnPage } from './late-payment-words';
 import { resolvePaymentFromRef } from './payment-success-resolver';
 
 export interface ReconcileConfirmationResult {
@@ -18,7 +18,7 @@ export interface ReconcileConfirmationResult {
    * part 3). Only `late` and `payment_review` change the page; `internal_review`
    * leaves it unchanged, so it is never surfaced here.
    */
-  late?: { kind: 'late' | 'payment_review'; reason: LateReason; createdAt: string };
+  late?: { kind: 'late' | 'payment_review'; reason: LateReason; createdAt: string; resolved?: boolean };
 }
 
 /**
@@ -57,10 +57,16 @@ export async function reconcileAndConfirm(
     if (kind === 'late' || kind === 'payment_review') {
       const { data } = await supabase
         .from('late_payments')
-        .select('reason, created_at')
+        .select('reason, created_at, state')
         .eq('payment_id', paymentId)
         .maybeSingle();
-      if (data) late = { kind, reason: data.reason as LateReason, createdAt: data.created_at as string };
+      // L4 (LW3d): a case that was refunded or closed by hand shows "settled".
+      if (data) {
+        late = {
+          kind, reason: data.reason as LateReason, createdAt: data.created_at as string,
+          resolved: data.state === 'refunded' || data.state === 'closed_by_hand',
+        };
+      }
     }
   }
 
@@ -79,10 +85,11 @@ export async function lateReturnTab(supabase: SupabaseClient, ref: string): Prom
     if (!payment) return null;
     const { data } = await supabase
       .from('late_payments')
-      .select('kind, reason')
+      .select('kind, reason, state')
       .eq('payment_id', payment.id)
       .maybeSingle();
     if (!data || (data.kind !== 'late' && data.kind !== 'payment_review')) return null;
+    if (data.state === 'refunded' || data.state === 'closed_by_hand') return resolvedReturnPage('').tab;
     return returnPageTab(data.kind as 'late' | 'payment_review', data.reason as LateReason);
   } catch {
     return null;

@@ -10,6 +10,7 @@ import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { reopenRefusal } from '@/lib/payments/late-payment-words';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -71,11 +72,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, notified: false });
     }
 
-    // Update order status
-    await supabase
+    // Update order status. L4 (S25/F23): a cancelled order with an unresolved late
+    // payment cannot be reopened (M622 trigger); the shop gets LW13 / LW13r and the
+    // customer gets no message.
+    const { error: updateError } = await supabase
       .from('orders')
       .update({ status })
       .eq('id', orderId);
+    if (updateError) {
+      const refused = reopenRefusal(updateError);
+      if (refused) return NextResponse.json({ error: refused, code: 'late_payment' }, { status: 409 });
+      logger.error('[ORDER-STATUS] Status update failed', { orderId, code: updateError.code });
+      return NextResponse.json({ error: 'Could not update the order. Please try again.' }, { status: 500 });
+    }
 
     // Fetch business name for notification
     const { data: biz } = await supabase

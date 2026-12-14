@@ -4148,6 +4148,13 @@ export const orderingFlow: FlowDefinition = {
             // link (a second charge); reuse the existing neutral answer (no new words).
             sd._payment_retry_blocked = true;
             sd._late_payment_recorded = true;
+            // Late payment part 4 (F18): late → LW5, payment review → LW18; internal
+            // review keeps today's neutral answer; a failed lookup says "try again".
+            const { lateIvePaidForPayment, lateIvePaidMessage } = await import('@/lib/payments/late-payment-ive-paid');
+            const lateAnswer = await lateIvePaidForPayment(ctx.supabase, paymentRow.id);
+            if (lateAnswer) {
+              return { valid: false, persistSessionDataOnFailure: true, errorMessage: lateIvePaidMessage(lateAnswer) };
+            }
             return { valid: false, persistSessionDataOnFailure: true, errorMessage: "We're still verifying your previous payment. Tap *I've Paid* to check again." };
           }
 

@@ -193,3 +193,95 @@ export function adminEmailWords(p: { shop: string; ref: string; amount: string }
     text: `${p.shop} received a payment of ${p.amount} for order ${p.ref} that cannot be used. See Admin, Late payments.`,
   };
 }
+
+// ── Late payment part 4 (L4) words, approved by the Owner 2026-12-13 (Q10b) ──
+
+/** Customer custody sentence C (r6.1 §7.2): who has been asked to arrange the refund. */
+export function sentenceC(custody: LateCustody, biz: string): string {
+  if (custody === 'merchant_own') return `*${biz}* received the money and has been asked to refund you.`;
+  if (custody === 'waaiio_held') return `Waaiio received the money for *${biz}* and has been asked to refund you.`;
+  return `*${biz}* and Waaiio have been asked to arrange your refund.`;
+}
+
+const howPaid = (reason: LateReason) => (reason === 'paid_by_transfer' ? 'by bank transfer' : 'online');
+
+/**
+ * LW2 / LW2r: the one customer message (F16). Late → LW2 by reason and custody;
+ * payment review → LW2r (= LW18). `amount` is the formatted money string.
+ */
+export function customerNoticeText(
+  kind: 'late' | 'payment_review',
+  reason: LateReason,
+  custody: LateCustody,
+  p: { ref: string; biz: string; amount: string; date: string },
+): string {
+  if (kind === 'payment_review') return lw18(p);
+  const c = sentenceC(custody, p.biz);
+  const d = sentenceD(p.biz, p.date);
+  if (lateVariant(reason) === 'closed') {
+    return `Your payment of *${p.amount}* for order *${p.ref}* at *${p.biz}* arrived after the order was closed, so it is not confirmed. Please don't pay again. ${c} ${d}`;
+  }
+  return `Order *${p.ref}* at *${p.biz}* was already paid ${howPaid(reason)} and is not affected. Your second payment of *${p.amount}* also arrived. Please don't pay again. ${c} ${d}`;
+}
+
+/** LW5 / LW18: the answer to "I've Paid" for a late or payment-review payment (F18). */
+export function ivePaidText(
+  kind: 'late' | 'payment_review',
+  reason: LateReason,
+  custody: LateCustody,
+  p: { ref: string; biz: string; date: string },
+): string {
+  if (kind === 'payment_review') return lw18(p);
+  const c = sentenceC(custody, p.biz);
+  const d = sentenceD(p.biz, p.date);
+  if (lateVariant(reason) === 'closed') {
+    return `We found your payment for order *${p.ref}*, but the order is closed. Please don't pay again. ${c} ${d}`;
+  }
+  return `Order *${p.ref}* was already paid and is not affected. We also found a second payment. Please don't pay again. ${c} ${d}`;
+}
+
+/** LW3d: the return page once the case is resolved (refunded or closed by hand). */
+export function resolvedReturnPage(biz: string): { heading: string; body: string; tab: string } {
+  return { heading: 'This payment has been settled.', body: `If you have a question, contact ${biz}.`, tab: 'This payment has been settled.' };
+}
+
+/** LW10o: added to the shop alert and email when the customer sent STOP (Q13 = A). */
+export const LW10O = 'This customer asked not to get WhatsApp messages, so please contact them directly.';
+
+/** The custody sentence of LW10, reused by LW11 (approved). */
+export function shopCustodySentence(custody: LateCustody): string {
+  if (custody === 'merchant_own') return 'It is in your Paystack account. Please refund it in your Paystack dashboard, then tell Waaiio support.';
+  if (custody === 'waaiio_held') return 'Waaiio holds this payment and will arrange the refund.';
+  return 'Waaiio will contact you to arrange the refund.';
+}
+
+/** LW11: the order panel for the shop (F37). `date` is the case's creation date, formatted. */
+export function orderPanelText(
+  kind: 'late' | 'payment_review',
+  reason: LateReason,
+  custody: LateCustody,
+  p: { amount: string; date: string },
+): string {
+  if (kind === 'payment_review') return `A payment of ${p.amount} is being checked by Waaiio.`;
+  const tail = shopCustodySentence(custody);
+  if (lateVariant(reason) === 'closed') return `Payment for a closed order: ${p.amount}, ${p.date}. Not a sale. ${tail}`;
+  return `Second payment ${p.amount}, ${p.date}. The order is paid; this payment is not a sale. ${tail}`;
+}
+
+/** LW13 / LW13r: a cancelled order with an open case cannot be reopened (F23). */
+export function reopenRefusedText(kind: 'late' | 'payment_review'): string {
+  return kind === 'payment_review'
+    ? 'Waaiio is checking a payment for this order. Please wait for Waaiio to contact you.'
+    : 'This order has a payment for a closed order that must be settled first. Ask the customer to place a new order.';
+}
+
+/** LU6: the status after a hand-close. */
+export const LU6 = 'Closed by hand';
+
+/** The reopen guard's database error (M622, SQLSTATE WA622), mapped to LW13 / LW13r; null otherwise. */
+export function reopenRefusal(err: { code?: string; message?: string } | null | undefined): string | null {
+  if (!err) return null;
+  const m = /late_payment_reopen_blocked: (late|payment_review)/.exec(err.message || '');
+  if (err.code !== 'WA622' && !m) return null;
+  return reopenRefusedText(m?.[1] === 'payment_review' ? 'payment_review' : 'late');
+}

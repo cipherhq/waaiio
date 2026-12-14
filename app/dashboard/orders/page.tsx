@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { OrderDeliveryPanel } from '@/components/dashboard/delivery/OrderDeliveryPanel';
+import { LatePaymentPanel } from '@/components/dashboard/orders/LatePaymentPanel';
 import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, getLocale, type CountryCode } from '@/lib/constants';
 import { useCategoryConfig } from '@/hooks/useCategoryConfig';
@@ -75,6 +76,8 @@ export default function OrdersPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  // L4 (S25/F23): a refused status change (e.g. LW13 / LW13r) is shown, never hidden.
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -240,24 +243,31 @@ export default function OrdersPage() {
 
   useEffect(() => { fetchOrders(); }, [business.id, filterStatus]);
 
-  async function updateOrderStatus(orderId: string, newStatus: string) {
+  async function updateOrderStatus(orderId: string, newStatus: string): Promise<boolean> {
     setUpdatingStatus(true);
+    setStatusMessage(null);
+    // No direct browser write: the API is the only path, so its refusals are kept (L4, S25).
+    let ok = false;
     try {
-      await fetch('/api/orders/update-status', {
+      const res = await fetch('/api/orders/update-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId, businessId: business.id, status: newStatus }),
       });
+      ok = res.ok;
+      if (!ok) {
+        const data = await res.json().catch(() => ({}));
+        setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not update the order. Please try again.');
+      }
     } catch {
-      // Fallback to direct update if API fails
-      const supabase = createClient();
-      await supabase.from('orders').update({ status: newStatus }).eq('id', orderId).eq('business_id', business.id);
+      setStatusMessage('Could not update the order. Please try again.');
     }
     await fetchOrders();
-    if (selectedOrder?.id === orderId) {
+    if (ok && selectedOrder?.id === orderId) {
       setSelectedOrder(prev => prev ? { ...prev, status: newStatus } : null);
     }
     setUpdatingStatus(false);
+    return ok;
   }
 
   // Stats
@@ -442,6 +452,9 @@ export default function OrdersPage() {
               <p className="mb-3 mt-1 text-xs text-gray-500">Email it to the customer, or copy it to share.</p>
               <CustomerLinkActions kind="order" id={selectedOrder.id} />
             </div>
+            {/* Late payment (L4, LW11): renders nothing unless the order has a late or payment-review case */}
+            <LatePaymentPanel businessId={business.id} orderId={selectedOrder.id} />
+
             <div className="rounded-xl border border-gray-100 bg-white p-6">
               <h2 className="text-sm font-semibold text-gray-900">Status</h2>
               <div className="mt-3">
@@ -467,6 +480,9 @@ export default function OrdersPage() {
                   </button>
                 ))}
               </div>
+              {statusMessage && (
+                <p role="alert" className="mt-3 text-sm text-red-600">{statusMessage}</p>
+              )}
             </div>
 
             {/* Rider dispatch (renders nothing while rider dispatch is off) */}
@@ -500,8 +516,13 @@ export default function OrdersPage() {
                       if (res.ok) {
                         await fetchOrders();
                         setSelectedOrder(prev => prev ? { ...prev, status: 'ready' } : null);
+                      } else {
+                        const data = await res.json().catch(() => ({}));
+                        setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not request the balance. Please try again.');
                       }
-                    } catch {}
+                    } catch {
+                      setStatusMessage('Could not request the balance. Please try again.');
+                    }
                     setRequestingBalance(false);
                   }}
                   disabled={requestingBalance}
@@ -860,6 +881,10 @@ export default function OrdersPage() {
         </div>
       )}
 
+      {statusMessage && !selectedOrder && (
+        <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{statusMessage}</p>
+      )}
+
       {/* Bulk Action Bar */}
       {selectedIds.size > 0 && (
         <div className="mt-4 flex items-center gap-3 rounded-xl border border-brand/20 bg-brand-50 p-3">
@@ -870,17 +895,23 @@ export default function OrdersPage() {
               const newStatus = e.target.value;
               if (!newStatus) return;
               setBulkUpdating(true);
+              setStatusMessage(null);
               try {
-                await fetch('/api/orders/bulk-update-status', {
+                const res = await fetch('/api/orders/bulk-update-status', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ orderIds: Array.from(selectedIds), businessId: business.id, status: newStatus }),
                 });
-              } catch {
-                // Fallback to sequential if bulk endpoint fails
-                for (const id of selectedIds) {
-                  await updateOrderStatus(id, newStatus);
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                  setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not update the orders. Please try again.');
+                } else if (Array.isArray(data?.refused) && data.refused.length > 0) {
+                  // L4 (S25): orders with an unresolved late payment were skipped; list them.
+                  setStatusMessage((data.refused as { reference_code: string; message: string }[])
+                    .map(r => `${r.reference_code}: ${r.message}`).join(' '));
                 }
+              } catch {
+                setStatusMessage('Could not update the orders. Please try again.');
               }
               await fetchOrders();
               setBulkUpdating(false);

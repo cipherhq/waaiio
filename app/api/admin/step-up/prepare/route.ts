@@ -21,6 +21,7 @@ const VALID_ACTIONS: StepUpAction[] = [
   'reply_topup', 'reply_rate_set', 'reply_rate_remove',
   'delivery_tariff_create', 'delivery_setting_change', 'delivery_rider_bank_approve', 'delivery_rider_adjust', 'delivery_rider_approve',
   'delivery_refund',
+  'late_payment_hand_close', 'late_payment_reclassify', 'late_payment_custody_correct',
 ];
 
 export async function OPTIONS(request: NextRequest) {
