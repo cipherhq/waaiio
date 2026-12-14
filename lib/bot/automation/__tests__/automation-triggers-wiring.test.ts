@@ -126,6 +126,7 @@ import { POST as orderStatus } from '@/app/api/orders/update-status/route';
 import { POST as orderBulkStatus } from '@/app/api/orders/bulk-update-status/route';
 import { handleModifyBooking } from '@/lib/bot/handlers/my-bookings';
 import { enrollAfterPaymentOnce } from '../after-payment';
+import { fireCustomerOrderCancelled } from '../order-status-automation';
 import { evaluateRules } from '../rules-engine';
 import { RULE_PRIORITY_HINT, RULE_PRIORITY_RUNS_HIGHEST_FIRST } from '../rule-priority';
 
@@ -257,6 +258,38 @@ describe('order triggers from the dashboard status routes', () => {
     expect(ruleSends('d')).toHaveLength(0);
     expect(ruleSends('c')).toHaveLength(0);
     expect(m.tables.bot_sequence_enrollments).toHaveLength(0);
+  });
+});
+
+describe('order cancelled by the customer in chat (Owner Q3: only a person cancelling fires)', () => {
+  it('fires Order Cancelled + After Cancellation once, only when cancel_order_immediate really cancelled', async () => {
+    m.tables.bot_rules.push(rule('order_cancelled', 'Order {{reference_code}} cancelled'));
+    m.tables.bot_sequences.push(sequence('after_cancellation'));
+    const sends: Array<{ to: string; text: string }> = [];
+    const send = async (to: string, text: string) => { sends.push({ to, text }); };
+
+    await fireCustomerOrderCancelled(db as any, BIZ, 'Ada Shop', 'or-1', { cancelled: true }, send);
+    // A repeat tap: the RPC refuses (already cancelled / paid) and nothing fires.
+    await fireCustomerOrderCancelled(db as any, BIZ, 'Ada Shop', 'or-1', { cancelled: false }, send);
+    await fireCustomerOrderCancelled(db as any, BIZ, 'Ada Shop', 'or-1', null, send);
+    // Another shop's order id never fires this shop's automation.
+    await fireCustomerOrderCancelled(db as any, 'biz-other', 'X', 'or-1', { cancelled: true }, send);
+
+    expect(sends).toEqual([{ to: '2348011112222', text: 'Order OR1 cancelled' }]);
+    expect(enrollments('after_cancellation')).toHaveLength(1);
+  });
+
+  it('all three customer cancel paths in the ordering flow hand the RPC result to the trigger', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/bot/flows/ordering.flow.ts'), 'utf8');
+    expect(src.match(/\(\{ data: cancelResult \} = await ctx\.supabase\.rpc\('cancel_order_immediate'/g)).toHaveLength(3);
+    expect(src.match(/fireCustomerOrderCancelled\(ctx\.supabase, ctx\.business\.id, ctx\.business\.name \|\| '', orderId, cancelResult,/g)).toHaveLength(3);
+  });
+
+  it('automatic expiry and navigation clean-up never fire order automation', () => {
+    for (const f of ['lib/bot/handlers/escape-hatches.ts', 'app/api/cron/expire-transfers/route.ts', 'app/api/cron/cleanup/route.ts']) {
+      const src = readFileSync(join(process.cwd(), f), 'utf8');
+      expect(src, f).not.toMatch(/fireCustomerOrderCancelled|fireOrderStatusAutomation|fireAutomationEvent|order_cancelled/);
+    }
   });
 });
 
