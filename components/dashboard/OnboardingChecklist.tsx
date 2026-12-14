@@ -7,11 +7,36 @@ import { useBusiness, useCapabilities } from './DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import type { CapabilityId } from '@/lib/capabilities/types';
-import type { BusinessCategoryKey } from '@/lib/constants';
+import { TIER_FEATURES, TIER_TRANSACTION_LIMITS, type BusinessCategoryKey } from '@/lib/constants';
 import { readChecklistState, type ChecklistSkippable } from '@/lib/onboarding/checklist';
 
 /** Food & drink categories that get the "Add your tables & sections" nudge. */
 const TABLE_NUDGE_CATEGORIES: readonly BusinessCategoryKey[] = ['restaurant', 'cafe', 'bar', 'lounge', 'bakery', 'catering', 'food_truck'];
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Owner-approved words (option A, 2026-12-13) for the "Choose your plan" item: staying on Starter
+ * is fine, the shop's own Pro/Premium trial end date, and what Starter gives. Every number is read
+ * from the plan constants and the business's own trial clock (feature_trial_ends_at, M525); none is
+ * typed here. Words only: no plan, fee or trial rule changes. A shop already on Pro or Premium has
+ * done this item, so it gets no Starter text (the trial only applies to Starter shops).
+ */
+export function planItemDescription(tier: string | null | undefined, featureTrialEndsAt: string | null | undefined, now: Date = new Date()): string {
+  if (tier === 'growth' || tier === 'business') return '';
+  const limits = TIER_TRANSACTION_LIMITS.free;
+  const starterGives = `up to ${limits.bookings} bookings, ${limits.orders} orders and ${limits.invoices} invoices a month, your WhatsApp bot and your dashboard`;
+  const fee = `Waaiio's fee on Starter is ${TIER_FEATURES.free.feePercentage}% of each paid sale.`;
+  const intro = "It's fine to stay on the free Starter plan.";
+  const end = featureTrialEndsAt ? new Date(featureTrialEndsAt) : null;
+  if (!end || Number.isNaN(end.getTime())) return `${intro} Starter gives you ${starterGives}. ${fee}`;
+  const date = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  if (end.getTime() > now.getTime()) {
+    const daysLeft = Math.ceil((end.getTime() - now.getTime()) / DAY_MS);
+    return `${intro} Until ${date} (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left) you also get Pro and Premium features. After that, Starter still gives you ${starterGives}. ${fee}`;
+  }
+  return `${intro} Your Pro and Premium trial ended on ${date}. Starter gives you ${starterGives}. ${fee}`;
+}
 
 interface ChecklistItem {
   key: string;
@@ -180,7 +205,8 @@ function BusinessOnboardingChecklist() {
     },
     { key: 'address', skippable: 'address', label: 'Add your business address', description: '',
       href: '/dashboard/settings?tab=business', check: async () => !!business.address?.trim() },
-    { key: 'plan', skippable: 'plan', label: 'Choose your plan', description: '',
+    { key: 'plan', skippable: 'plan', action: 'See plans', label: 'Choose your plan',
+      description: planItemDescription(business.subscription_tier, business.feature_trial_ends_at),
       href: '/dashboard/settings?tab=account', check: async () => !!business.subscription_tier && business.subscription_tier !== 'free' },
     { key: 'features', skippable: 'features', label: 'Fine-tune your features', description: '',
       href: '/dashboard/capabilities', check: async () => false },
