@@ -15,6 +15,7 @@ import { useStepUp } from '@/hooks/useStepUp';
 import { StepUpDialog } from '@/components/StepUpDialog';
 import { useAdminSession } from '@/components/AdminLayout';
 import { deskNeedsStepUp, deskStepUpParams, type DeskAction } from '../../../lib/waaiio-delivery/desk-step-up';
+import WaaiioDeliveryControls from '@/components/WaaiioDeliveryControls';
 
 type Row = Record<string, any>;
 const API = '/api/admin/waaiio-delivery/desk';
@@ -122,6 +123,7 @@ export default function WaaiioDeliveryDesk() {
           Waaiio Delivery jobs and what needs a person. Riders are given jobs by hand from here.
         </p>
       </div>
+      <WaaiioDeliveryControls />
       {shownError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300">{shownError}</p>}
       {notice && <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700 dark:bg-green-900/30 dark:text-green-300">{notice}</p>}
       {!data && !error && <p className={muted}>Loading…</p>}

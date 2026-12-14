@@ -13,7 +13,7 @@ vi.mock('@/lib/waaiio-delivery/jobs/sender', () => ({
 const s = vi.hoisted(() => ({ on: true, rpc: vi.fn(), sessions: [] as unknown[], ref: 'ORD-1' }));
 
 import { handlePoolCustomerTap, handlePoolJobMessage, isWdjCustomerPayload } from '@/lib/waaiio-delivery/jobs/inbound';
-import { WDJ_COPY, isWaaiioDeliveryRefusal, parseWdjCustomerTap, parseWdjRiderTap, wdjCustomerButton, wdjRiderButton } from '@/lib/waaiio-delivery/jobs/copy';
+import { WDJ_COPY, isWaaiioDeliveryRefusal, parseWdjCustomerTap, parseWdjReportTap, parseWdjRiderTap, wdjCustomerButton, wdjReportRow, wdjRiderButton } from '@/lib/waaiio-delivery/jobs/copy';
 import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 
 const TOKEN = '0b5e6a8e-1c2d-4e3f-8a9b-0c1d2e3f4a5b';
@@ -31,7 +31,8 @@ function db() {
     from: (table: string) => chain(table === 'bot_sessions' ? s.sessions : { orders: { reference_code: s.ref } }),
   } as any;
 }
-const sender = () => ({ sendPlatformText: vi.fn(async () => ({ success: true })), sendText: vi.fn(async () => ({ success: true })) }) as any;
+const sender = () => ({ sendPlatformText: vi.fn(async () => ({ success: true })), sendText: vi.fn(async () => ({ success: true })),
+  sendList: vi.fn(async () => ({ success: true })) }) as any;
 
 beforeEach(() => { s.on = true; s.sessions = []; s.rpc.mockReset(); });
 
@@ -106,5 +107,53 @@ describe('handlePoolCustomerTap', () => {
 
   it('is not a customer tap: returns false', async () => {
     expect(await handlePoolCustomerTap(db(), sender(), '2348031234567', 'hi')).toBe(false);
+  });
+});
+
+// PR-5b (M618): W-D31 "Report a problem" (Owner decision 2026-12-14, option A; WD-F38 customer part).
+describe('Report a problem (W-D31)', () => {
+  const token = 'abcdef0123456789abcdef0123456789';
+
+  it('button and list ids round-trip; the W-D20 parser does not take them and odd codes are refused', () => {
+    expect(parseWdjReportTap(wdjCustomerButton(token, 'r'))).toEqual({ token, kind: null });
+    for (const k of ['not_delivered', 'damaged', 'wrong_item', 'other'] as const) {
+      expect(parseWdjReportTap(wdjReportRow(token, k))).toEqual({ token, kind: k });
+      expect(parseWdjCustomerTap(wdjReportRow(token, k))).toBeNull();
+    }
+    expect(parseWdjReportTap(`wdc:${token}:rxx`)).toBeNull();
+    expect(parseWdjReportTap(wdjCustomerButton(token, 'p'))).toBeNull();
+    expect(WDJ_COPY.reportOffer('ORD-9')).toBe('Anything wrong with order ORD-9?');
+    expect(Object.values(WDJ_COPY.reportKinds)).toEqual(['Not delivered', 'Damaged', 'Wrong item', 'Something else']);
+  });
+
+  it('the button opens the four-row list and writes nothing', async () => {
+    const out = sender();
+    expect(await handlePoolCustomerTap(db(), out, '2348031234567', wdjCustomerButton(token, 'r'))).toBe(true);
+    expect(s.rpc).not.toHaveBeenCalled();
+    const list = out.sendList.mock.calls[0][0];
+    expect(list).toMatchObject({ to: '2348031234567', buttonLabel: 'Report a problem', messageCategory: 'service' });
+    expect(list.items.map((i: { title: string; postbackText: string }) => [i.title, i.postbackText])).toEqual([
+      ['Not delivered', `wdc:${token}:rnd`], ['Damaged', `wdc:${token}:rdm`], ['Wrong item', `wdc:${token}:rwi`], ['Something else', `wdc:${token}:rot`],
+    ]);
+  });
+
+  it('a list choice records the report and thanks the customer; a refusal gets "no longer valid"', async () => {
+    s.rpc.mockResolvedValue({ data: { ok: true, reply: 'reported' }, error: null });
+    const out = sender();
+    expect(await handlePoolCustomerTap(db(), out, '2348031234567', wdjReportRow(token, 'damaged'))).toBe(true);
+    expect(s.rpc).toHaveBeenCalledWith('svc_wdj_customer_report', { p_customer_token: token, p_phone: '2348031234567', p_kind: 'damaged' });
+    expect(out.sendText.mock.calls[0][0].text).toBe("Thanks. Waaiio's delivery team will contact you.");
+    s.rpc.mockResolvedValue({ data: { ok: false, reply: 'invalid' }, error: null });
+    const out2 = sender();
+    await handlePoolCustomerTap(db(), out2, '2348031234567', wdjReportRow(token, 'other'));
+    expect(out2.sendText.mock.calls[0][0].text).toBe(RIDER_WA.invalid);
+  });
+
+  it('handles nothing while the platform switch is off', async () => {
+    s.on = false;
+    const out = sender();
+    expect(await handlePoolCustomerTap(db(), out, '2348031234567', wdjReportRow(token, 'damaged'))).toBe(false);
+    expect(s.rpc).not.toHaveBeenCalled();
+    expect(out.sendList).not.toHaveBeenCalled();
   });
 });

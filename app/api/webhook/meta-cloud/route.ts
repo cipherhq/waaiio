@@ -738,7 +738,8 @@ export async function POST(request: NextRequest) {
               // Waaiio Delivery pool jobs (M617, PR-5a): the customer's W-D20 answer (wdc:, any number), and a pool
               // rider's Accept / No thanks (wdj:) or delivery code on Waaiio's own numbers. Off while the platform
               // switch waaiio_delivery_enabled is off; anything that is not one of these goes on unchanged.
-              if (source && msgType === 'button' && text.startsWith('wdc:')
+              // M618: W-D31 [Report a problem] list rows arrive as list replies.
+              if (source && (msgType === 'button' || msgType === 'list') && text.startsWith('wdc:')
                 && await handlePoolCustomerTap(supabase, guardedSender, source, text)) {
                 await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
                 continue;

@@ -29,6 +29,13 @@ export const WDJ_COPY = {
   noThanks: 'No thanks',
   /** W-D65. */
   moved: 'This job was moved to another rider.',
+  /** Follow-up after "delivered", inside the customer's 24-hour window only (Owner decision 2026-12-14, option A). */
+  reportOffer: (ref: string) => `Anything wrong with order ${ref}?`,
+  /** W-D31: the button, then the list (its button label reuses the same approved words). */
+  reportProblem: 'Report a problem',
+  reportKinds: { not_delivered: 'Not delivered', damaged: 'Damaged', wrong_item: 'Wrong item', other: 'Something else' },
+  /** W-D31 reply. */
+  reportThanks: "Thanks. Waaiio's delivery team will contact you.",
 } as const;
 
 /** Utility templates for a customer outside their 24-hour window (WD-F29a). Not submitted to Meta in this PR. */
@@ -39,13 +46,21 @@ export const WDJ_TEMPLATES = {
   refund: 'waaiio_delivery_refund',
 } as const;
 
-/** Button ids. Pool rider: wdj:<offer token>:acc|dec. Customer: wdc:<customer token>:p|f. */
+export type ReportKind = keyof typeof WDJ_COPY.reportKinds;
+const REPORT_CODES: Record<ReportKind, string> = { not_delivered: 'rnd', damaged: 'rdm', wrong_item: 'rwi', other: 'rot' };
+
+/**
+ * Button ids. Pool rider: wdj:<offer token>:acc|dec. Customer: wdc:<customer token>:p|f (W-D20), :r (Report a problem),
+ * :rnd|rdm|rwi|rot (the W-D31 list rows).
+ */
 export const wdjRiderButton = (token: string, a: 'acc' | 'dec') => `wdj:${token}:${a}`;
-export const wdjCustomerButton = (token: string, c: 'p' | 'f') => `wdc:${token}:${c}`;
+export const wdjCustomerButton = (token: string, c: 'p' | 'f' | 'r') => `wdc:${token}:${c}`;
+export const wdjReportRow = (token: string, kind: ReportKind) => `wdc:${token}:${REPORT_CODES[kind]}`;
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const RIDER_TAP = new RegExp(`^wdj:(${UUID}):(acc|dec)$`);
 const CUSTOMER_TAP = /^wdc:([A-Za-z0-9_-]{8,128}):(p|f)$/;
+const REPORT_TAP = /^wdc:([A-Za-z0-9_-]{8,128}):(r|rnd|rdm|rwi|rot)$/;
 
 export function parseWdjRiderTap(id: string): { token: string; action: 'accept' | 'decline' } | null {
   const m = RIDER_TAP.exec(id);
@@ -54,6 +69,14 @@ export function parseWdjRiderTap(id: string): { token: string; action: 'accept' 
 export function parseWdjCustomerTap(id: string): { token: string; choice: 'pickup' | 'fee_back' } | null {
   const m = CUSTOMER_TAP.exec(id);
   return m ? { token: m[1], choice: m[2] === 'p' ? 'pickup' : 'fee_back' } : null;
+}
+
+/** The customer's Report a problem tap (kind null) or list choice. */
+export function parseWdjReportTap(id: string): { token: string; kind: ReportKind | null } | null {
+  const m = REPORT_TAP.exec(id);
+  if (!m) return null;
+  const kind = (Object.keys(REPORT_CODES) as ReportKind[]).find(k => REPORT_CODES[k] === m[2]) ?? null;
+  return { token: m[1], kind };
 }
 
 /** The database's W-D24 refusal (M617 orders_waaiio_delivery_guard), from a Supabase error. */
