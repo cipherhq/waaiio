@@ -1,5 +1,8 @@
-/** #1193 F24/F25: dashboard checklist items the merchant can skip (server-stored, Q9b = A). */
-export const CHECKLIST_SKIPPABLE = ['alerts', 'address', 'plan', 'features', 'greeting'] as const;
+/**
+ * #1193 F24/F25: dashboard checklist items the merchant can skip (server-stored, Q9b = A).
+ * 'riders': Owner decision 2026-12-14, "Add your delivery riders" for shops that take orders.
+ */
+export const CHECKLIST_SKIPPABLE = ['alerts', 'address', 'plan', 'features', 'greeting', 'riders'] as const;
 export type ChecklistSkippable = typeof CHECKLIST_SKIPPABLE[number];
 
 export interface OnboardingChecklistState {
