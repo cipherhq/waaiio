@@ -56,12 +56,8 @@ export async function drainPoolOutbox(db: SupabaseClient, opts: { limit?: number
   const budget = opts.budgetMs ?? 20_000;
   const leaseMs = 60_000;
   const result: PoolDrainResult = { claimed: 0, done: 0, retried: 0 };
-  try {
-    if (!(await waaiioDeliveryOn(db))) return result;
-  } catch (err) {
-    logger.withContext({ op: 'waaiio_delivery.outbox_switch', ...safeLogErrorContext(err) }).warn('[WAAIIO-DELIVERY] Switch read failed; outbox not drained');
-    return result;
-  }
+  // No switch check: the outbox only holds messages of jobs that exist, and those finish after the switch goes off
+  // (an offer is no longer current while it is off: private.wdj_render).
   const resolver = opts.resolver ?? new ChannelResolver(db);
   for (let round = 0; round < 3 && Date.now() - started < budget; round++) {
     const claimedAt = Date.now();

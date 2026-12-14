@@ -736,14 +736,16 @@ export async function POST(request: NextRequest) {
               }
 
               // Waaiio Delivery pool jobs (M617, PR-5a): the customer's W-D20 answer (wdc:, any number), and a pool
-              // rider's Accept / No thanks (wdj:) or delivery code on Waaiio's own numbers. Off while the platform
-              // switch waaiio_delivery_enabled is off; anything that is not one of these goes on unchanged.
+              // rider's Accept / No thanks (wdj:) or delivery code on Waaiio's own numbers. The database decides (it
+              // starts no new pool work while waaiio_delivery_enabled is off); anything that is not one of these goes
+              // on unchanged. A 4-digit code is checked only with time left before the side-effect deadline.
               if (source && msgType === 'button' && text.startsWith('wdc:')
                 && await handlePoolCustomerTap(supabase, guardedSender, source, text)) {
                 await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
                 continue;
               }
-              if (!preResolvedBusinessId && source && (text.startsWith('wdj:') || /^\d{4}$/.test(text.trim()))
+              if (!preResolvedBusinessId && source
+                && (text.startsWith('wdj:') || (/^\d{4}$/.test(text.trim()) && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000))
                 && await handlePoolJobMessage({ supabase, sender: guardedSender, from: source, text, tappedMessageId: msg.context?.id ?? null })) {
                 await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
                 continue;

@@ -100,8 +100,10 @@ describe('Waaiio Delivery desk admin page', () => {
     fireEvent.click(within(r).getByRole('button', { name: 'Do it' }));
     await waitFor(() => expect(prepares()).toHaveLength(1));
     expect(prepares()[0]).toMatchObject({ actionType: 'delivery_desk_action', targetId: JOB,
-      params: deskStepUpParams('confirm_by_phone', JOB, '  Rider called the desk  ') });
+      params: deskStepUpParams('confirm_by_phone', JOB, '  Rider called the desk  ', { rider_id: RIDER }) });
     expect(prepares()[0].params.note).toBe('Rider called the desk');
+    // The step-up is bound to the rider it assigns (M617: private.wdj_desk_step_up_text).
+    expect(prepares()[0].params.rider_id).toBe(RIDER);
     authorize();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]).toEqual({ action: 'confirm_by_phone', jobId: JOB, args: { rider_id: RIDER }, note: '  Rider called the desk  ', stepUpId: 'grant-1' });
@@ -115,6 +117,7 @@ describe('Waaiio Delivery desk admin page', () => {
     fireEvent.change(within(r).getByLabelText('Note'), { target: { value: 'Customer refused at the door' } });
     fireEvent.click(within(r).getByRole('button', { name: 'Do it' }));
     await waitFor(() => expect(prepares()).toHaveLength(1));
+    expect(prepares()[0].params).toEqual({ action: 'cancel', job_id: JOB2, note: 'Customer refused at the door', kind: 'door_refused' });
     authorize();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0]).toMatchObject({ action: 'cancel', jobId: JOB2, args: { kind: 'door_refused' }, stepUpId: 'grant-1' });

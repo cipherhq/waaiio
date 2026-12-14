@@ -5,7 +5,9 @@
 -- 21b, 21c, 22, 25, 28. Desk WhatsApp alerts, stop conditions, the daily reconciliation and the Owner report are PR-5b.
 --
 -- Everything stays OFF: a Waaiio Delivery job only exists for an order paid with a Waaiio Delivery part (M609), and no
--- such payment exists unless the platform switch `waaiio_delivery_enabled` is on.
+-- such payment exists unless the platform switch `waaiio_delivery_enabled` is on. Turning the switch off stops new pool
+-- work (private.wdj_on: no release, desk offer, rider Accept, "confirmed by phone" or courier booking); jobs that already
+-- exist finish, with their refunds and rider earnings (default awaiting the Owner's decision, coordinator 2026-12-14).
 --
 -- §1  delivery_jobs takes `source = 'pool_order'` and the status `courier_booked` (CHECKs restated, DB-002); the
 --     one-live-job-per-order index counts `courier_booked` too. The delivery-fee refund table takes automatic refunds
@@ -385,9 +387,19 @@ RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
    WHERE job_id = p_job_id AND p_admin IS NOT NULL
 $$;
 
+-- The platform switch (waaiio_delivery_enabled, the setting M609 reads for payments). While it is off no new pool
+-- work starts: no release, no desk offer, no rider Accept, no "confirmed by phone", no courier booking. Jobs that
+-- already exist finish (pickup, delivery, cancel, No rider, the customer's choice, claims), and their refunds and
+-- rider earnings are recorded as usual (default awaiting the Owner's decision, coordinator 2026-12-14).
+CREATE OR REPLACE FUNCTION private.wdj_on()
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT COALESCE(private.wd_setting('waaiio_delivery_enabled') = 'true'::jsonb, false)
+$$;
+
 -- NR7: the automatic delivery-fee refund (delivery part only, Waaiio-held B1 money, at most one per order, capped at
--- what is left of the fee). The payment-row lock and the M609 combined cap, as private.wdm_request_delivery_refund.
--- When it cannot start now (a goods refund or another delivery refund in flight), the desk gets a task instead.
+-- what is left of the fee). The payment-row lock, the M609 custody/route re-check and the M609 combined cap, as
+-- private.wdm_request_delivery_refund. When it cannot start now (a goods refund or another delivery refund in
+-- flight, or a payment that is not Waaiio-held), the desk gets a task instead.
 CREATE OR REPLACE FUNCTION private.wdj_auto_refund(p_job_id uuid, p_amount_minor bigint, p_reason text)
 RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE s record; p record; v_goods numeric; v_delivery numeric; v_outside numeric; v_amount numeric; v_id uuid; v_block text;
@@ -398,15 +410,22 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'wdj_refused: not_pool_job'; END IF;
   SELECT x.id INTO v_id FROM public.waaiio_delivery_refunds x WHERE x.order_id = s.order_id AND x.origin = 'automatic';
   IF FOUND THEN RETURN v_id; END IF;
-  SELECT py.id, py.amount, py.waaiio_delivery_amount, py.status::text AS status INTO p
-    FROM public.payments py WHERE py.id = s.payment_id FOR UPDATE;
+  SELECT py.id, py.amount, py.waaiio_delivery_amount, py.status::text AS status, py.currency, py.gateway, py.gateway_reference,
+         py.metadata
+    INTO p FROM public.payments py WHERE py.id = s.payment_id FOR UPDATE;
   v_amount := LEAST(p_amount_minor, s.fee_minor)::numeric / 100;
   SELECT COALESCE(sum(r.amount), 0) INTO v_goods FROM public.refunds r WHERE r.payment_id = p.id AND r.status NOT IN ('failed', 'declined');
   SELECT COALESCE(sum(x.amount), 0) INTO v_delivery FROM public.waaiio_delivery_refunds x WHERE x.payment_id = p.id AND x.status <> 'failed';
   SELECT COALESCE(sum(e.amount), 0) INTO v_outside FROM public.outside_refund_events e
    WHERE e.payment_id = p.id AND e.state IN ('deferred', 'reported');
   v_amount := LEAST(v_amount, p.waaiio_delivery_amount - v_delivery);
-  IF p.status NOT IN ('success', 'refunded') THEN v_block := 'payment_not_successful';
+  -- Custody: Waaiio-held B1 only (the M609 payment guard admitted nothing else; checked again here, as M609 does).
+  IF p.waaiio_delivery_amount IS NULL OR p.gateway IS DISTINCT FROM 'paystack' OR p.currency IS DISTINCT FROM 'NGN'
+     OR p.metadata ? 'provider_split' OR COALESCE((p.metadata->>'byo')::boolean, false)
+     OR COALESCE((p.metadata->>'connect')::boolean, false) OR COALESCE(p.metadata->>'payment_origin', 'platform') <> 'platform'
+     OR p.gateway_reference IS NULL THEN
+    v_block := 'route_not_supported';
+  ELSIF p.status NOT IN ('success', 'refunded') THEN v_block := 'payment_not_successful';
   ELSIF v_amount <= 0 THEN v_block := 'nothing_left';
   ELSIF v_goods + v_delivery + v_outside + v_amount > p.amount THEN v_block := 'over_payment';
   ELSIF EXISTS (SELECT 1 FROM public.waaiio_delivery_refunds x WHERE x.payment_id = p.id
@@ -424,7 +443,7 @@ BEGIN
   END IF;
   INSERT INTO public.waaiio_delivery_refunds (request_key, payment_id, order_id, business_id, currency, gateway, amount,
     reason, origin, job_id)
-  VALUES (md5('wdj-auto:' || s.order_id::text)::uuid, p.id, s.order_id, s.business_id, 'NGN', 'paystack', v_amount,
+  VALUES (md5('wdj-auto:' || s.order_id::text)::uuid, p.id, s.order_id, s.business_id, p.currency, p.gateway, v_amount,
     p_reason, 'automatic', p_job_id)
   RETURNING id INTO v_id;
   PERFORM private.wdj_event(p_job_id, 'fee_refund_requested', 'system', NULL,
@@ -602,7 +621,8 @@ BEGIN
   END IF;
 
   IF j.status = 'scheduled' THEN
-    IF j.release_at <= now() THEN
+    -- While the switch is off nothing is released; the release deadline below still runs (No rider, fee back).
+    IF j.release_at <= now() AND private.wdj_on() THEN
       PERFORM private.wdj_release(p_job_id, 'timer');
       RETURN 'released';
     END IF;
@@ -708,6 +728,10 @@ BEGIN
   SELECT * INTO s FROM public.waaiio_delivery_jobs WHERE job_id = p_job_id;
   IF NOT FOUND OR j.source <> 'pool_order' THEN RETURN '{"ok":false,"reason":"not_pool_job"}'::jsonb; END IF;
   SELECT o.status::text INTO v_order_status FROM public.orders o WHERE o.id = j.order_id;
+  -- No new pool work while the platform switch is off (private.wdj_on); everything else finishes.
+  IF p_event IN ('release', 'desk_offer', 'desk_confirm_by_phone', 'rider_accept', 'courier_booked') AND NOT private.wdj_on() THEN
+    RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'platform_off', 'reply', 'platform_off', 'job_id', j.id);
+  END IF;
 
   IF p_event = 'release' THEN
     IF j.status <> 'scheduled' THEN RETURN pg_catalog.jsonb_build_object('ok', true, 'reason', 'already_released', 'job_id', j.id); END IF;
@@ -750,7 +774,9 @@ BEGIN
     END IF;
     v_rider := (v_args ->> 'rider_id')::uuid;
     IF v_rider IS NULL OR NOT private.wdr_pool_rider_offerable(v_rider) THEN RETURN '{"ok":false,"reason":"rider_not_approved"}'::jsonb; END IF;
-    SELECT r.phone, r.max_jobs INTO v_phone, v_max FROM public.riders r WHERE r.id = v_rider;
+    -- The rider row is locked after the order and the job (the M613 order), so two claims for one rider on two jobs
+    -- (two Accepts, an Accept and a "confirmed by phone", or two of those) take turns on the live-job count.
+    SELECT r.phone, r.max_jobs INTO v_phone, v_max FROM public.riders r WHERE r.id = v_rider FOR NO KEY UPDATE;
     SELECT pg_catalog.count(*) INTO v_live FROM public.delivery_jobs x
      WHERE x.rider_id = v_rider AND x.status IN ('accepted', 'picked_up', 'awaiting_code');
     IF v_live >= COALESCE(v_max, 1) THEN RETURN '{"ok":false,"reason":"rider_busy"}'::jsonb; END IF;
@@ -810,7 +836,8 @@ BEGIN
       RETURN pg_catalog.jsonb_build_object('ok', true, 'reply', 'declined', 'job_id', j.id);
     END IF;
     IF NOT private.wdr_pool_rider_offerable(f.rider_id) THEN RETURN '{"ok":false,"reply":"invalid"}'::jsonb; END IF;
-    SELECT r.max_jobs INTO v_max FROM public.riders r WHERE r.id = f.rider_id FOR SHARE;
+    -- The rider row after the order, the job and the offer (M613 order): two Accepts on two jobs take turns here.
+    SELECT r.max_jobs INTO v_max FROM public.riders r WHERE r.id = f.rider_id FOR NO KEY UPDATE;
     SELECT pg_catalog.count(*) INTO v_live FROM public.delivery_jobs x
      WHERE x.rider_id = f.rider_id AND x.status IN ('accepted', 'picked_up', 'awaiting_code');
     IF v_live >= COALESCE(v_max, 1) THEN RETURN pg_catalog.jsonb_build_object('ok', false, 'reply', 'busy', 'job_id', j.id); END IF;
@@ -859,6 +886,10 @@ BEGIN
     -- The shop's pickup code (wdj_hand_over) or, for a courier, the desk after the shop confirmed by phone.
     IF j.status NOT IN ('accepted', 'courier_booked') THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'job_changed', 'status', j.status);
+    END IF;
+    -- A cancelled order is never picked up (the timer closes its job: private.wdj_order_cancelled).
+    IF v_order_status = 'cancelled' THEN
+      RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'order_cancelled', 'status', j.status);
     END IF;
     PERFORM private.dispatch_mark_own_write(j.id);
     UPDATE public.orders SET status = 'shipped', shipped_at = now() WHERE id = j.order_id AND status::text IN ('confirmed', 'processing', 'ready');
@@ -932,8 +963,9 @@ BEGIN
       IF j.status NOT IN ('accepted', 'courier_booked') THEN
         RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'wrong_stage', 'status', j.status);
       END IF;
-      -- Q7: the fee minus ₦300, which is the rider's cancel_trip pay.
-      v_fee_back := GREATEST(s.fee_minor - 30000, 0);
+      -- Q7: the fee minus ₦300, which is the rider's cancel_trip pay. An outside courier earns no cancel_trip pay, so
+      -- the whole fee comes back (default awaiting the Owner's decision, coordinator 2026-12-14).
+      v_fee_back := CASE WHEN s.assignment = 'courier' THEN s.fee_minor ELSE GREATEST(s.fee_minor - 30000, 0) END;
     ELSIF v_kind IN ('customer_after_pickup', 'door_refused') THEN
       IF j.status NOT IN ('picked_up', 'awaiting_code') THEN
         RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'wrong_stage', 'status', j.status);
@@ -1039,11 +1071,37 @@ BEGIN
 END;
 $$;
 
+-- The order was cancelled (order and job locked by the caller): before pickup the job closes as "Can't fulfil"
+-- (WD-F25b: full fee back, goods refund a desk task); after pickup the desk is asked. NULL when the order is not
+-- cancelled or the job is already past both. Run by wdj_reconcile and by the per-minute wdj_tick, so an order
+-- cancelled while courier_booked (which the M599 order watch does not queue) is closed within a minute.
+CREATE OR REPLACE FUNCTION private.wdj_order_cancelled(p_job_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE j public.delivery_jobs%ROWTYPE; v_status text; v_r jsonb;
+BEGIN
+  SELECT * INTO j FROM public.delivery_jobs WHERE id = p_job_id;
+  SELECT o.status::text INTO v_status FROM public.orders o WHERE o.id = j.order_id;
+  IF v_status IS DISTINCT FROM 'cancelled' THEN RETURN NULL; END IF;
+  IF j.status IN ('scheduled', 'searching', 'offered', 'accepted', 'courier_booked')
+     OR (j.status = 'no_rider' AND NOT EXISTS (SELECT 1 FROM public.waaiio_delivery_jobs w WHERE w.job_id = j.id AND w.choice IS NOT NULL)) THEN
+    v_r := private.wdj_apply(j.id, 'cancel', 'shop', NULL, '{"kind":"shop_cant_fulfil","note":"shop cancelled the order"}'::jsonb);
+    RETURN 'closed:shop_cant_fulfil';
+  END IF;
+  IF j.status IN ('picked_up', 'awaiting_code') THEN
+    PERFORM private.wdj_task(j.id, 'cancelled_after_pickup', '{}'::jsonb);
+    RETURN 'desk';
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
 -- S7 for Waaiio Delivery orders (called through the dispatch_reconcile wrapper): create the pool job for a paid
 -- order, apply its timers, release on Ready, and "Can't fulfil" when the shop cancels before pickup (WD-F25b).
+-- The job of an order paid while the switch was on is still created after it goes off, so its fee has a way back
+-- (no release while off: the release deadline takes it to No rider and the customer's choice refunds the fee).
 CREATE OR REPLACE FUNCTION private.wdj_reconcile(p_order_id uuid)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE o record; j public.delivery_jobs%ROWTYPE; v_job uuid; v_r jsonb;
+DECLARE o record; j public.delivery_jobs%ROWTYPE; v_job uuid; v_r jsonb; v_c text;
 BEGIN
   SELECT x.id, x.status::text AS status INTO o FROM public.orders x WHERE x.id = p_order_id FOR UPDATE;
   IF NOT FOUND THEN RETURN 'no_order'; END IF;
@@ -1060,16 +1118,9 @@ BEGIN
   END IF;
   PERFORM 1 FROM public.waaiio_delivery_jobs w WHERE w.job_id = j.id FOR UPDATE;
   PERFORM private.wdj_timers(j.id);
+  v_c := private.wdj_order_cancelled(j.id);
+  IF v_c IS NOT NULL THEN RETURN v_c; END IF;
   SELECT * INTO j FROM public.delivery_jobs WHERE id = j.id;
-  IF o.status = 'cancelled' AND (j.status IN ('scheduled', 'searching', 'offered', 'accepted', 'courier_booked')
-       OR (j.status = 'no_rider' AND NOT EXISTS (SELECT 1 FROM public.waaiio_delivery_jobs w WHERE w.job_id = j.id AND w.choice IS NOT NULL))) THEN
-    v_r := private.wdj_apply(j.id, 'cancel', 'shop', NULL, '{"kind":"shop_cant_fulfil","note":"shop cancelled the order"}'::jsonb);
-    RETURN 'closed:shop_cant_fulfil';
-  END IF;
-  IF o.status = 'cancelled' AND j.status IN ('picked_up', 'awaiting_code') THEN
-    PERFORM private.wdj_task(j.id, 'cancelled_after_pickup', '{}'::jsonb);
-    RETURN 'desk';
-  END IF;
   IF o.status = 'ready' AND j.status = 'scheduled' THEN
     v_r := private.wdj_apply(j.id, 'release', 'shop', NULL, '{"source":"shop_ready"}'::jsonb);
     RETURN 'release:' || (v_r ->> 'reason');
@@ -1082,20 +1133,9 @@ BEGIN
 END;
 $$;
 
--- At payment success (process-success, after the delivery ledger write): the order's pool job.
-CREATE OR REPLACE FUNCTION private.wdj_create_for_payment(p_payment_id uuid)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_order uuid; v_r text;
-BEGIN
-  SELECT l.order_id INTO v_order FROM public.waaiio_delivery_ledger l WHERE l.payment_id = p_payment_id;
-  IF v_order IS NULL THEN RETURN '{"ok":false,"reason":"not_collected"}'::jsonb; END IF;
-  v_r := private.wdj_reconcile(v_order);
-  RETURN pg_catalog.jsonb_build_object('ok', true, 'reason', v_r, 'order_id', v_order,
-    'job_id', (SELECT j.id FROM public.delivery_jobs j WHERE j.order_id = v_order AND j.source = 'pool_order' ORDER BY j.created_at DESC LIMIT 1));
-END;
-$$;
-
--- The per-minute timer: due pool jobs, paid orders whose job is missing, and goods-back waits.
+-- The per-minute timer: due pool jobs, paid orders whose job is missing, and goods-back waits. The job of a paid order
+-- is created by the order watch (M599 orders_dispatch_watch → dispatch_reconcile → wdj_reconcile) or, failing that,
+-- by this list's 'order' rows (the cron calls svc_wdj_reconcile).
 CREATE OR REPLACE FUNCTION private.wdj_due(p_limit integer)
 RETURNS TABLE (kind text, id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   (SELECT 'job'::text, j.id FROM public.delivery_jobs j
@@ -1112,11 +1152,14 @@ RETURNS TABLE (kind text, id uuid) LANGUAGE sql STABLE SECURITY DEFINER SET sear
     ORDER BY l.collected_at LIMIT GREATEST(1, LEAST(COALESCE(p_limit, 200), 1000)))
 $$;
 
+-- One due job: its timers, then the order's status (a cancelled order closes the job, as wdj_reconcile does).
 CREATE OR REPLACE FUNCTION private.wdj_tick(p_job_id uuid)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_t text;
 BEGIN
   IF NOT private.wdj_lock(p_job_id) THEN RETURN 'not_pool'; END IF;
-  RETURN private.wdj_timers(p_job_id);
+  v_t := private.wdj_timers(p_job_id);
+  RETURN COALESCE(private.wdj_order_cancelled(p_job_id), v_t);
 END;
 $$;
 
@@ -1207,12 +1250,36 @@ BEGIN
 END;
 $$;
 
--- The desk (WD-F30–F32, F38, F42). The admin route checks the role; actions marked † consume a step-up bound to
--- {action, job_id, note} (lib/waaiio-delivery/desk-step-up.ts): † confirm_by_phone, † courier_booked, † delivered_phone,
--- † cancel, † customer_choice, † claim_decide, † clear_hold. Every action is audited.
-CREATE OR REPLACE FUNCTION private.wdj_desk(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_job_id uuid, p_action text,
+-- The exact text a desk step-up is bound to (lib/waaiio-delivery/desk-step-up.ts deskStepUpParams, hashed there as
+-- sha256(stableStringify(params))): action, job_id and note, plus the arguments the action acts on, keys in byte
+-- order, values as sent (JSON text). confirm_by_phone: rider_id; courier_booked: cost_minor, paid_by; cancel: kind;
+-- customer_choice: choice; claim_decide: claim_id, decision; clear_hold: hold_id. A changed argument is a different
+-- step-up (step_up_invalid), as M609 binds a refund's amount.
+CREATE OR REPLACE FUNCTION private.wdj_desk_step_up_text(p_action text, p_job_id uuid, p_note text, p_args jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT '{' || pg_catalog.string_agg(pg_catalog.to_json(x.k)::text || ':' || x.v, ',' ORDER BY x.k COLLATE "C") || '}'
+    FROM (SELECT 'action' AS k, pg_catalog.to_json(p_action)::text AS v
+          UNION ALL SELECT 'job_id', pg_catalog.to_json(p_job_id::text)::text
+          UNION ALL SELECT 'note', pg_catalog.to_json(p_note)::text
+          UNION ALL SELECT e.key, e.value::text FROM pg_catalog.jsonb_each(COALESCE(p_args, '{}'::jsonb)) e
+           WHERE e.key = ANY (CASE p_action
+                                WHEN 'confirm_by_phone' THEN ARRAY['rider_id']
+                                WHEN 'courier_booked' THEN ARRAY['cost_minor', 'paid_by']
+                                WHEN 'cancel' THEN ARRAY['kind']
+                                WHEN 'customer_choice' THEN ARRAY['choice']
+                                WHEN 'claim_decide' THEN ARRAY['claim_id', 'decision']
+                                WHEN 'clear_hold' THEN ARRAY['hold_id']
+                                ELSE ARRAY[]::text[] END)) x
+$$;
+
+-- One desk action (WD-F30–F32, F38, F42), audited by its caller private.wdj_desk whatever the answer. Actions marked †
+-- consume a step-up bound by private.wdj_desk_step_up_text and need a note: † confirm_by_phone, † courier_booked,
+-- † picked_up (a courier's pickup the shop confirmed by phone, without the pickup code), † delivered_phone, † cancel,
+-- † customer_choice, † goods_back (records the rider's pay), † claim_decide, † clear_hold. reveal is audited only
+-- (default awaiting the Owner's decision, coordinator 2026-12-14).
+CREATE OR REPLACE FUNCTION private.wdj_desk_act(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_job_id uuid, p_action text,
   p_args jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_args jsonb := COALESCE(p_args, '{}'::jsonb);
   v_note text := pg_catalog.btrim(COALESCE(v_args ->> 'note', ''));
@@ -1223,15 +1290,16 @@ DECLARE
   v_id uuid;
   v_s public.waaiio_delivery_jobs%ROWTYPE;
 BEGIN
-  IF p_admin_id IS NULL OR p_job_id IS NULL OR p_action NOT IN ('offer', 'confirm_by_phone', 'courier_booked', 'picked_up',
-       'delivered_code', 'delivered_phone', 'no_rider', 'customer_choice', 'cancel', 'goods_back', 'reoffer', 'extend_wait',
-       'claim_open', 'claim_decide', 'clear_hold', 'task_done', 'reveal') THEN
+  IF p_admin_id IS NULL OR p_job_id IS NULL OR p_action IS NULL OR p_action NOT IN ('offer', 'confirm_by_phone', 'courier_booked',
+       'picked_up', 'delivered_code', 'delivered_phone', 'no_rider', 'customer_choice', 'cancel', 'goods_back', 'reoffer',
+       'extend_wait', 'claim_open', 'claim_decide', 'clear_hold', 'task_done', 'reveal') THEN
     RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
   END IF;
-  IF p_action IN ('confirm_by_phone', 'courier_booked', 'delivered_phone', 'cancel', 'customer_choice', 'claim_decide', 'clear_hold') THEN
+  IF p_action IN ('confirm_by_phone', 'courier_booked', 'picked_up', 'delivered_phone', 'cancel', 'customer_choice', 'goods_back',
+                  'claim_decide', 'clear_hold') THEN
     IF length(v_note) NOT BETWEEN 3 AND 300 THEN RETURN '{"ok":false,"reason":"note_required"}'::jsonb; END IF;
     PERFORM private.consume_admin_step_up(p_step_up_id, p_admin_id, p_session_id, 'delivery_desk_action', p_job_id::text,
-      '{"action":' || to_json(p_action)::text || ',"job_id":' || to_json(p_job_id::text)::text || ',"note":' || to_json(v_note)::text || '}');
+      private.wdj_desk_step_up_text(p_action, p_job_id, v_note, v_args));
   END IF;
   IF NOT private.wdj_lock(p_job_id) THEN RETURN '{"ok":false,"reason":"not_pool_job"}'::jsonb; END IF;
 
@@ -1246,8 +1314,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM public.waaiio_delivery_jobs w WHERE w.job_id = p_job_id AND w.assignment = 'courier') THEN
       RETURN '{"ok":false,"reason":"shop_enters_code"}'::jsonb;
     END IF;
-    IF length(v_note) NOT BETWEEN 3 AND 300 THEN RETURN '{"ok":false,"reason":"note_required"}'::jsonb; END IF;
-    v_r := private.wdj_apply(p_job_id, 'picked_up', 'admin', p_admin_id, '{"via":"desk"}'::jsonb);
+    v_r := private.wdj_apply(p_job_id, 'picked_up', 'admin', p_admin_id, pg_catalog.jsonb_build_object('via', 'desk', 'note', v_note));
   ELSIF p_action = 'delivered_code' THEN
     v_r := private.wdj_check_code(p_job_id, v_args ->> 'code', 'admin', p_admin_id);
   ELSIF p_action = 'delivered_phone' THEN
@@ -1259,7 +1326,7 @@ BEGIN
   ELSIF p_action = 'cancel' THEN
     v_r := private.wdj_apply(p_job_id, 'cancel', 'admin', p_admin_id, pg_catalog.jsonb_build_object('kind', v_args ->> 'kind', 'note', v_note));
   ELSIF p_action = 'goods_back' THEN
-    v_r := private.wdj_apply(p_job_id, 'goods_back', 'admin', p_admin_id, '{}'::jsonb);
+    v_r := private.wdj_apply(p_job_id, 'goods_back', 'admin', p_admin_id, pg_catalog.jsonb_build_object('note', v_note));
   ELSIF p_action = 'reoffer' THEN
     v_r := private.wdj_apply(p_job_id, 'reoffer', 'admin', p_admin_id, pg_catalog.jsonb_build_object('note', v_note));
   ELSIF p_action = 'extend_wait' THEN
@@ -1335,8 +1402,22 @@ BEGIN
       JOIN public.waaiio_delivery_jobs x ON x.job_id = j.id JOIN public.delivery_job_secrets s ON s.job_id = j.id
      WHERE j.id = p_job_id;
   END IF;
-  PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_desk_' || p_action, 'delivery_job', p_job_id,
-    pg_catalog.jsonb_build_object('ok', v_r -> 'ok', 'reason', v_r -> 'reason', 'note', NULLIF(v_note, ''), 'step_up_id', p_step_up_id));
+  RETURN v_r;
+END;
+$$;
+
+-- The desk (admin route: role checked there). Every answer is audited, refusals included (a step-up consumed and then
+-- refused is on the record). Only a raised error (a bad step-up, a lock timeout) rolls back with nothing written.
+CREATE OR REPLACE FUNCTION private.wdj_desk(p_admin_id uuid, p_session_id text, p_step_up_id uuid, p_job_id uuid, p_action text,
+  p_args jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_r jsonb; v_note text := pg_catalog.btrim(COALESCE(COALESCE(p_args, '{}'::jsonb) ->> 'note', ''));
+BEGIN
+  v_r := private.wdj_desk_act(p_admin_id, p_session_id, p_step_up_id, p_job_id, p_action, p_args);
+  IF p_admin_id IS NOT NULL AND p_job_id IS NOT NULL THEN
+    PERFORM private.wdr_audit(p_admin_id, 'waaiio_delivery_desk_' || COALESCE(pg_catalog.left(p_action, 40), 'none'), 'delivery_job', p_job_id,
+      pg_catalog.jsonb_build_object('ok', v_r -> 'ok', 'reason', v_r -> 'reason', 'note', NULLIF(v_note, ''), 'step_up_id', p_step_up_id));
+  END IF;
   RETURN v_r;
 END;
 $$;
@@ -1393,6 +1474,7 @@ BEGIN
     'pickup_address', CASE WHEN x.kind = 'wd_customer_pickup' THEN w.pickup_address END,
     'still_current', CASE
        WHEN x.kind = 'wd_rider_offer' THEN j.status = 'offered' AND v_offer.status = 'offered' AND v_offer.expires_at > pg_catalog.now()
+         AND private.wdj_on()
        WHEN x.kind = 'wd_rider_job' THEN j.status = 'accepted' AND j.rider_phone = x.recipient_phone
        WHEN x.kind = 'wd_customer_accepted' THEN j.status IN ('accepted', 'picked_up')
        WHEN x.kind = 'wd_customer_no_rider' THEN j.status = 'no_rider' AND d.choice IS NULL
@@ -1636,9 +1718,10 @@ REVOKE ALL ON FUNCTION private.wdj_events_frozen(), private.wdj_event(uuid, text
   private.wdj_auto_refund(uuid, bigint, text), private.wdj_earn(uuid, uuid, text, bigint), private.wdj_close(uuid, text, text, bigint),
   private.wdj_no_rider(uuid, text, text, uuid), private.wdj_release(uuid, text), private.wdj_choose(uuid, text, text, text, uuid),
   private.wdj_timers(uuid), private.wdj_create(uuid, text), private.wdj_apply(uuid, text, text, uuid, jsonb), private.wdj_lock(uuid),
-  private.wdj_check_code(uuid, text, text, uuid)
+  private.wdj_check_code(uuid, text, text, uuid), private.wdj_on(), private.wdj_order_cancelled(uuid),
+  private.wdj_desk_step_up_text(text, uuid, text, jsonb), private.wdj_desk_act(uuid, text, uuid, uuid, text, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION private.wdj_reconcile(uuid), private.wdj_create_for_payment(uuid), private.wdj_due(integer), private.wdj_tick(uuid),
+REVOKE ALL ON FUNCTION private.wdj_reconcile(uuid), private.wdj_due(integer), private.wdj_tick(uuid),
   private.wdj_rider_tap(uuid, text, text, text), private.wdj_rider_code(text, text), private.wdj_customer_tap(text, text, text),
   private.wdj_customer_unreachable(uuid, text), private.wdj_desk(uuid, text, uuid, uuid, text, jsonb),
   private.wdj_outbox_claim(integer, integer), private.wdj_render(bigint), private.wdj_record_send(bigint, text, boolean),
@@ -1648,7 +1731,7 @@ REVOKE ALL ON FUNCTION private.wdj_reconcile(uuid), private.wdj_create_for_payme
   private.dispatch_due_jobs(integer), private.dispatch_outbox_claim(integer, integer)
   FROM PUBLIC, anon, authenticated;
 -- The wrappers are INVOKER: service_role needs EXECUTE on the definers they call (as M599, M609).
-GRANT EXECUTE ON FUNCTION private.wdj_reconcile(uuid), private.wdj_create_for_payment(uuid), private.wdj_due(integer), private.wdj_tick(uuid),
+GRANT EXECUTE ON FUNCTION private.wdj_reconcile(uuid), private.wdj_due(integer), private.wdj_tick(uuid),
   private.wdj_rider_tap(uuid, text, text, text), private.wdj_rider_code(text, text), private.wdj_customer_tap(text, text, text),
   private.wdj_customer_unreachable(uuid, text), private.wdj_desk(uuid, text, uuid, uuid, text, jsonb),
   private.wdj_outbox_claim(integer, integer), private.wdj_render(bigint), private.wdj_record_send(bigint, text, boolean),
@@ -1660,8 +1743,6 @@ GRANT EXECUTE ON FUNCTION private.wdj_reconcile(uuid), private.wdj_create_for_pa
 -- The orders guard runs as a trigger only.
 REVOKE ALL ON FUNCTION private.wdj_orders_guard() FROM service_role;
 
-CREATE OR REPLACE FUNCTION public.svc_wdj_create_for_payment(p_payment_id uuid) RETURNS jsonb
-LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wdj_create_for_payment(p_payment_id); $$;
 CREATE OR REPLACE FUNCTION public.svc_wdj_due(p_limit integer) RETURNS TABLE (kind text, id uuid)
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT * FROM private.wdj_due(p_limit); $$;
 CREATE OR REPLACE FUNCTION public.svc_wdj_tick(p_job_id uuid) RETURNS text
@@ -1687,13 +1768,13 @@ CREATE OR REPLACE FUNCTION public.svc_wdj_record_send(p_outbox_id bigint, p_meta
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.wdj_record_send(p_outbox_id, p_meta_message_id, p_failed); $$;
 CREATE OR REPLACE FUNCTION public.svc_wdj_pending_refunds(p_limit integer) RETURNS SETOF uuid
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT * FROM private.wdj_pending_refunds(p_limit); $$;
-REVOKE ALL ON FUNCTION public.svc_wdj_create_for_payment(uuid), public.svc_wdj_due(integer), public.svc_wdj_tick(uuid),
+REVOKE ALL ON FUNCTION public.svc_wdj_due(integer), public.svc_wdj_tick(uuid),
   public.svc_wdj_reconcile(uuid), public.svc_wdj_rider_tap(uuid, text, text, text), public.svc_wdj_rider_code(text, text),
   public.svc_wdj_customer_tap(text, text, text), public.svc_wdj_customer_unreachable(uuid, text),
   public.svc_wdj_desk(uuid, text, uuid, uuid, text, jsonb), public.svc_wdj_outbox_claim(integer, integer),
   public.svc_wdj_render(bigint), public.svc_wdj_record_send(bigint, text, boolean), public.svc_wdj_pending_refunds(integer)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.svc_wdj_create_for_payment(uuid), public.svc_wdj_due(integer), public.svc_wdj_tick(uuid),
+GRANT EXECUTE ON FUNCTION public.svc_wdj_due(integer), public.svc_wdj_tick(uuid),
   public.svc_wdj_reconcile(uuid), public.svc_wdj_rider_tap(uuid, text, text, text), public.svc_wdj_rider_code(text, text),
   public.svc_wdj_customer_tap(text, text, text), public.svc_wdj_customer_unreachable(uuid, text),
   public.svc_wdj_desk(uuid, text, uuid, uuid, text, jsonb), public.svc_wdj_outbox_claim(integer, integer),
@@ -1705,7 +1786,7 @@ GRANT EXECUTE ON FUNCTION public.svc_wdj_create_for_payment(uuid), public.svc_wd
 -- ════════════════════════════════════════════════════════════════════════════
 DO $m617_verify$
 DECLARE r record; t text;
-  v_definers text[] := ARRAY['wdj_reconcile', 'wdj_create_for_payment', 'wdj_due', 'wdj_tick', 'wdj_rider_tap', 'wdj_rider_code',
+  v_definers text[] := ARRAY['wdj_reconcile', 'wdj_due', 'wdj_tick', 'wdj_rider_tap', 'wdj_rider_code',
     'wdj_customer_tap', 'wdj_customer_unreachable', 'wdj_desk', 'wdj_outbox_claim', 'wdj_render', 'wdj_record_send',
     'wdj_pending_refunds'];
 BEGIN
