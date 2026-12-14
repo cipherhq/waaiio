@@ -10,9 +10,9 @@ Owner decision 2026-12-14 ("Separate sign-up switch"): rider sign-up can open be
   - Rollback: `docs/ops/619-waaiio-delivery-rider-signup-switch-rollback.sql`.
 - `lib/waaiio-delivery/riders/whatsapp.ts`: the WhatsApp rider handler (RIDER JOIN, BANK) listens when either switch is on.
 - `lib/waaiio-delivery/step-up-params.ts`: the new key is in the admin's setting list.
-- `admin/src/pages/WaaiioDelivery.tsx`: the header shows "Rider sign-up is OPEN (customers can't order yet)" when only the sign-up switch is on. The new setting appears in the settings table next to the main switch, with its description.
+- `admin/src/pages/WaaiioDelivery.tsx`: the header shows "Rider sign-up only (customers can't order yet)" when only the sign-up switch is on. The new setting appears in the settings table next to the main switch, with its description.
 - Tests: new real-PostgreSQL test `lib/__tests__/waaiio-delivery-619.pg.test.ts` (own CI step, pinned count, 0 skips); the handler test covers both switches; the M603 settings test lists the new key; the M598/M603/M605 rollback proofs roll M619 back first and reapply it last.
 
 **What it affects:** nothing until the Owner turns the new switch on. With it on and the main switch off, riders can apply with RIDER JOIN, admins can approve them and riders can change their bank account. Customer checkout, quotes, delivery payments, jobs, offers and earnings still need `waaiio_delivery_enabled` and stay off.
 
-**What could break:** if the sign-up switch is turned on while Lagos is inactive or no rider terms are published, RIDER JOIN still answers "not open yet", as today. Rolling back M619 while the switch is on closes sign-up again (revert the app first).
+**What could break:** if the sign-up switch is turned on with no published rider terms, RIDER JOIN still answers "not open", as today; with Lagos inactive, a rider can start but stops at the city question (no active city to pick). Rolling back M619 while the switch is on closes sign-up again (revert the app first).

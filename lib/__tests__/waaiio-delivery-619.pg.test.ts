@@ -178,7 +178,8 @@ describe('catalog: ships off, same rules as the main switch', () => {
     const fns = await q(`SELECT p.oid::regprocedure::text AS sig, p.prosecdef, p.proconfig, p.provolatile,
         has_function_privilege('anon', p.oid, 'EXECUTE') AS anon, has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth,
         has_function_privilege('service_role', p.oid, 'EXECUTE') AS svc
-      FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure) ORDER BY 1`);
+      FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure)
+      ORDER BY p.proname COLLATE "C"`);
     expect(fns).toEqual([
       { sig: 'private.wd_setting_problem(text,jsonb)', prosecdef: false, proconfig: ['search_path=""'], provolatile: 'i', anon: false, auth: false, svc: false },
       { sig: 'private.wdr_platform_on()', prosecdef: false, proconfig: ['search_path=""'], provolatile: 's', anon: false, auth: false, svc: false },
@@ -294,7 +295,7 @@ describe('main on: unchanged', () => {
 
 describe('rollback', () => {
   const defs = () => q(`SELECT p.oid::regprocedure::text AS sig, md5(pg_get_functiondef(p.oid)) AS md5, coalesce(p.proacl::text, '') AS acl
-    FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure) ORDER BY 1`);
+    FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure) ORDER BY p.proname COLLATE "C"`);
 
   it('puts both functions back exactly as M603/M605 wrote them and removes the row; M619 re-applies to the same catalog', async () => {
     const after = await defs();
@@ -309,7 +310,7 @@ describe('rollback', () => {
       await c.query(fn(m603, 'CREATE OR REPLACE FUNCTION private.wd_setting_problem('));
       await c.query(fn(m605, 'CREATE OR REPLACE FUNCTION private.wdr_platform_on('));
       original = (await c.query(`SELECT p.oid::regprocedure::text AS sig, md5(pg_get_functiondef(p.oid)) AS md5, coalesce(p.proacl::text, '') AS acl
-        FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure) ORDER BY 1`)).rows;
+        FROM pg_proc p WHERE p.oid IN ('private.wd_setting_problem(text, jsonb)'::regprocedure, 'private.wdr_platform_on()'::regprocedure) ORDER BY p.proname COLLATE "C"`)).rows;
     } finally { await c.query('ROLLBACK'); c.release(); }
 
     await switches(false, true);
