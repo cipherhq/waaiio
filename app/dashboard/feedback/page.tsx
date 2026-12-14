@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -104,6 +105,12 @@ export default function FeedbackPage() {
           {labels.personLabel} feedback and ratings for your business.
         </p>
       </div>
+
+      <PageHelp
+        pageKey="feedback"
+        title="Customer Feedback"
+        description="Star ratings and comments customers leave through your WhatsApp bot. Replies you write here are saved as notes for your team; they are not sent to the customer."
+      />
 
       {/* Metrics Cards */}
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">

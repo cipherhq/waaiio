@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -148,6 +149,12 @@ export default function NotificationsPage() {
       {/* Header */}
       <h1 className="text-2xl font-bold text-gray-900">Notifications</h1>
       <p className="mt-1 text-sm text-gray-500">Platform updates and alerts</p>
+
+      <PageHelp
+        pageKey="notifications"
+        title="Notifications"
+        description="A record of messages sent for your business, such as payment and booking confirmations, reminders and form links. Filter by type to find one, and click a row to see its details."
+      />
 
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">

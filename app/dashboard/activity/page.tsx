@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -140,6 +141,12 @@ export default function ActivityPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Activity" description="Recent activity across your business" />
+
+      <PageHelp
+        pageKey="activity"
+        title="Recent Activity"
+        description="Your latest bookings, payments and orders in one list, newest first. Use it for a quick check on what has come in, then open the matching page in the menu to act on anything."
+      />
 
       {loading ? (
         <div className="flex min-h-[30vh] items-center justify-center">

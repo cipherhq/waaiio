@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
@@ -198,6 +199,12 @@ export default function PayoutHistoryPage() {
         <h1 className="text-2xl font-bold text-gray-900">Payouts</h1>
         <p className="mt-1 text-sm text-gray-500">Full breakdown of your payout records</p>
       </div>
+
+      <PageHelp
+        pageKey="payouts-history"
+        title="Payout History"
+        description="Every payout record for your business, with the fees taken and the amount sent to you. Filter by status, and open a record to see its full breakdown."
+      />
 
       {/* Tabs */}
       <div className="mt-4 flex gap-1 border-b border-gray-200">

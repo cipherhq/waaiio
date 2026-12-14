@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness, useCapabilities } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -368,6 +369,12 @@ export default function WhatsAppPage() {
     <div>
       <h1 className="text-2xl font-bold text-gray-900">WhatsApp Bot</h1>
       <p className="mt-1 text-sm text-gray-500">Configure your {APP_NAME} WhatsApp assistant</p>
+
+      <PageHelp
+        pageKey="whatsapp"
+        title="Your WhatsApp Bot"
+        description="Set how your bot greets customers, the buttons they see first, the order of its menu, and the messages it sends for bookings and orders. Use the preview to check how it looks."
+      />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         {/* Left: Config */}

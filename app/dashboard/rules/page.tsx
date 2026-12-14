@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -621,6 +622,12 @@ export default function RulesPage() {
           + New Rule
         </button>
       </div>
+
+      <PageHelp
+        pageKey="rules"
+        title="Automation Rules"
+        description="Make your bot act on its own when something happens, for example send a message when a booking is made or a payment comes in. Pick a trigger, an action and, if you like, conditions. Switch a rule off at any time."
+      />
 
       {/* Templates Section */}
       <div className="mt-6 rounded-xl border border-gray-100 bg-white p-6">

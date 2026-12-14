@@ -1,5 +1,7 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
+import { Tooltip } from '@/components/dashboard/Tooltip';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -272,7 +274,7 @@ export default function PackagesPage() {
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium text-gray-700">Valid for (days)</label>
+            <label className="mb-1 block text-sm font-medium text-gray-700">Valid for (days) <Tooltip text="How many days a customer can use their sessions after you add them to this package." /></label>
             <input
               type="number"
               min={1}
@@ -459,6 +461,12 @@ export default function PackagesPage() {
           + New Package
         </button>
       </div>
+
+      <PageHelp
+        pageKey="packages"
+        title="Session Packages"
+        description="Create bundles of sessions, like 10 classes, and add customers to them by phone number. When an enrolled customer books a service on WhatsApp, the bot uses one of their sessions to cover the price. Adding a customer here does not take a payment."
+      />
 
       {packages.length === 0 ? (
         <EmptyState

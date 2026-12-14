@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -466,6 +467,12 @@ export default function KeywordsPage() {
           + Add Keyword
         </button>
       </div>
+
+      <PageHelp
+        pageKey="keywords"
+        title="Bot Keywords"
+        description="When a customer types a word you choose, your bot replies, starts a flow or sends a link. Your keywords take priority over the built-in ones. Click + Add Keyword to make your first one."
+      />
 
       {/* Metrics */}
       <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-4">

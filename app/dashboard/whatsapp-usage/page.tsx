@@ -1,4 +1,6 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
+import { Tooltip } from '@/components/dashboard/Tooltip';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState } from 'react';
@@ -266,6 +268,12 @@ export default function WhatsAppUsagePage() {
         </div>
       </div>
 
+      <PageHelp
+        pageKey="whatsapp-usage"
+        title="WhatsApp Usage"
+        description="See how many WhatsApp messages and conversations your business has had over the last 7, 30 or 90 days, and how close you are to your plan's monthly conversation limit."
+      />
+
       {/* Stats Grid */}
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Total Messages" value={totalMessages} icon="chat" />
@@ -284,7 +292,7 @@ export default function WhatsAppUsagePage() {
               <p className="mt-1 text-sm font-semibold text-gray-900">{formatPhone(channel.phone_number)}</p>
             </div>
             <div>
-              <p className="text-xs text-gray-500">Quality Rating</p>
+              <p className="text-xs text-gray-500">Quality Rating <Tooltip text="Meta's rating of your WhatsApp number, based on how customers react to your messages, such as blocks and reports. Green is good." /></p>
               <QualityBadge rating={channel.quality_rating} />
             </div>
             <div>
@@ -441,7 +449,7 @@ export default function WhatsAppUsagePage() {
             </div>
             <div className="rounded-lg bg-gray-50 p-4 text-center">
               <p className="text-2xl font-bold text-gray-900">{botHandoffRate}%</p>
-              <p className="mt-1 text-xs text-gray-500">Handoff Rate</p>
+              <p className="mt-1 text-xs text-gray-500">Handoff Rate <Tooltip text="The share of bot conversations that were passed to a person on your team." /></p>
             </div>
           </div>
         </div>
