@@ -339,7 +339,7 @@ describe('admin alert numbers (WD-S12)', () => {
 });
 
 describe('desk alerts (WD-F37, WD-S13)', () => {
-  it('each timeline event raises one alert; WhatsApp only to opted-in, verified admins on call for that city today (a release: no words yet, dashboard and email only)', async () => {
+  it('each timeline event raises one alert; WhatsApp only to opted-in, verified admins on call for that city today (a release: dashboard and email only, Owner decision 2026-12-14 option B)', async () => {
     await verifiedNumber(ADMIN, PHONE_A);   // on call today (beforeAll)
     await verifiedNumber(ADMIN2, PHONE_B);  // not on call
     const o = await released();

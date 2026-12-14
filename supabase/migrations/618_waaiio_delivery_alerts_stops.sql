@@ -237,7 +237,8 @@ BEGIN
   ON CONFLICT (dedup_key) DO NOTHING
   RETURNING id INTO v_id;
   IF v_id IS NULL THEN RETURN NULL; END IF;
-  -- W-D80 has no approved words for a release yet: the dashboard and the email show it, WhatsApp does not.
+  -- A release goes to the dashboard and the email only, never WhatsApp (Owner decision 2026-12-14, option B: WhatsApp is
+  -- for problems only).
   IF p_event = 'released' THEN RETURN v_id; END IF;
   IF p_job_id IS NOT NULL THEN
     SELECT (pg_catalog.now() AT TIME ZONE c.timezone)::date INTO v_day FROM public.delivery_cities c WHERE c.id = p_city_id;
