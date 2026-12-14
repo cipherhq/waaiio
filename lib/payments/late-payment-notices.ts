@@ -238,11 +238,11 @@ export function sendLatePaymentNoticesNow(
 ): void {
   if (!NOTIFY_KINDS.has(info.kind as LateKind)) return;
   // Promise.resolve().then(...) so even a synchronous throw inside `send` is caught here.
-  const p = Promise.resolve()
+  const dispatch = Promise.resolve()
     .then(() => send(service, info.recordId))
     .catch((err) => {
       Sentry.captureException(err, { tags: { op: 'late_payment.notice.send_now' }, extra: { record_id: info.recordId } });
       logger.error('[LATE PAYMENT] Immediate notice dispatch failed', { record_id: info.recordId, error: (err as Error).message });
     });
-  try { after(p); } catch { /* outside a request (cron, tests): p already runs on its own */ }
+  try { after(dispatch); } catch { /* outside a request (cron, tests): dispatch already runs on its own */ }
 }

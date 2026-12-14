@@ -30,9 +30,7 @@ const VERIFIED = {
   verifiedAt: new Date().toISOString(), providerStatus: 'success', providerTransactionId: 'txn-1',
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mockChain(over: Record<string, unknown> = {}): any {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const c: Record<string, any> = {};
   ['select', 'eq', 'neq', 'not', 'is', 'order', 'limit', 'like', 'update', 'in'].forEach(m => c[m] = vi.fn(() => c));
   c.single = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -53,7 +51,6 @@ function buildSupabase(paymentRow: Record<string, unknown>, rpcMap: Record<strin
       }),
     }),
   }));
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return { rpc, from } as any;
 }
 
