@@ -1,5 +1,5 @@
 /**
- * M620: customer_feedback.response_status / response_failure / response_status_at (feedback-reply fix, 2026-12-14).
+ * M621: customer_feedback.response_status / response_failure / response_status_at (feedback-reply fix, 2026-12-14).
  * Real PostgreSQL (the release oracle database, every migration applied). Runs against TEST_DATABASE_URL.
  *
  *   columns     three nullable columns, no default; existing rows NULL
@@ -19,8 +19,8 @@ const URL_DB = process.env.TEST_DATABASE_URL;
 if (!URL_DB) throw new Error('TEST_DATABASE_URL is required (real PostgreSQL); this test never skips');
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(URL_DB).hostname)) throw new Error('Disposable local PostgreSQL required');
 
-const MIGRATION = readFileSync('supabase/migrations/620_feedback_reply_status.sql', 'utf8');
-const ROLLBACK = readFileSync('docs/ops/620-feedback-reply-status-rollback.sql', 'utf8');
+const MIGRATION = readFileSync('supabase/migrations/621_feedback_reply_status.sql', 'utf8');
+const ROLLBACK = readFileSync('docs/ops/621-feedback-reply-status-rollback.sql', 'utf8');
 
 const pool = new pg.Pool({ connectionString: URL_DB, max: 4 });
 const q = async (sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows;
@@ -31,10 +31,10 @@ const errorOf = async (sql: string, args: unknown[] = []) => {
 
 async function feedback() {
   const owner = randomUUID();
-  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@m620.test`]);
+  await q('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [owner, `${owner}@m621.test`]);
   const business = randomUUID();
   await q(`INSERT INTO public.businesses (id, name, slug, owner_id, country_code, address, city, phone, status, subscription_tier, timezone)
-    VALUES ($1, 'Mama Put', $2, $3, 'NG', '1 Test Road', 'T', '+2348011111111', 'active', 'growth', 'Africa/Lagos')`, [business, `m620-${business}`, owner]);
+    VALUES ($1, 'Mama Put', $2, $3, 'NG', '1 Test Road', 'T', '+2348011111111', 'active', 'growth', 'Africa/Lagos')`, [business, `m621-${business}`, owner]);
   const [f] = await q(`INSERT INTO public.customer_feedback (business_id, customer_phone, rating, comment)
     VALUES ($1, '+2348012345678', 5, 'Lovely') RETURNING id`, [business]);
   return { business, id: f.id as string };
@@ -68,7 +68,7 @@ let accessAfter: Record<string, unknown>;
 beforeAll(async () => { accessAfter = await access(); }, 60_000);
 afterAll(async () => { await pool.end(); });
 
-describe('M620 columns and checks', () => {
+describe('M621 columns and checks', () => {
   it('three nullable columns with no default; the two named checks', async () => {
     expect(await shape()).toEqual({
       columns: [
@@ -108,7 +108,7 @@ describe('M620 columns and checks', () => {
   });
 });
 
-describe('M620 claim', () => {
+describe('M621 claim', () => {
   it('two claims at once: exactly one wins', async () => {
     const f = await feedback();
     const [a, b] = await Promise.all([claim(f.id), claim(f.id)]);
@@ -128,7 +128,7 @@ describe('M620 claim', () => {
   });
 });
 
-describe('M620 re-run, access and rollback', () => {
+describe('M621 re-run, access and rollback', () => {
   it('re-running the exact file changes nothing', async () => {
     const before = { shape: await shape(), functions: await functionCount() };
     await q(MIGRATION);

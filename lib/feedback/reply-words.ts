@@ -1,11 +1,11 @@
 /**
- * Feedback page: why a shop's reply to customer feedback was not sent (M620 `response_failure`).
+ * Feedback page: why a shop's reply to customer feedback was not sent (M621 `response_failure`).
  * Reuses the Chat inbox's wording, so a shop sees the same reason in both places.
  */
 import { NOT_MESSAGED_YET, REPLY_LIMIT_TOP_UP, SEND_FAILED, WINDOW_CLOSED } from '@/lib/own-number-words';
 import { RECIPIENT_POLICY } from '@/lib/merchants/recipient-permission';
 
-/** Must equal the CHECK customer_feedback_response_failure_valid in migration 620. */
+/** Must equal the CHECK customer_feedback_response_failure_valid in migration 621. */
 export const REPLY_FAILURES = [
   'not_permitted', 'no_channel', 'window_closed', 'not_messaged_yet', 'reply_limit', 'send_failed',
 ] as const;

@@ -1,5 +1,5 @@
--- Rollback of M620 (feedback reply send status). NOT a migration: copy into a new, reviewed migration with its
--- own number, catalog delta and Owner approval. Tested by lib/__tests__/feedback-reply-status-620.pg.test.ts.
+-- Rollback of M621 (feedback reply send status). NOT a migration: copy into a new, reviewed migration with its
+-- own number, catalog delta and Owner approval. Tested by lib/__tests__/feedback-reply-status-621.pg.test.ts.
 --
 -- READ FIRST:
 --   * Revert the app first: the Feedback page and /api/feedback/reply name these columns, and PostgREST refuses

@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════
--- Migration 620: was a shop's reply to customer feedback sent?
+-- Migration 621: was a shop's reply to customer feedback sent?
 -- (Owner 2026-12-14: "yes, start a fix task for each broken page"; feedback-reply fix)
 --
 -- Why: the Feedback page saved the shop's reply in business_response and never sent it to the customer.
@@ -22,7 +22,7 @@
 -- /api/feedback/reply): PostgREST refuses an unknown column.
 -- Idempotent: a re-run adds nothing.
 -- No BEGIN/COMMIT: applied as one whole-file statement.
--- Rollback: docs/ops/620-feedback-reply-status-rollback.sql.
+-- Rollback: docs/ops/621-feedback-reply-status-rollback.sql.
 -- ═══════════════════════════════════════════════════════
 
 ALTER TABLE public.customer_feedback

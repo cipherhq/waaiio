@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Feedback page, rendered (feedback-reply fix; M620). The Response cell tells the shop whether its reply reached
+ * Feedback page, rendered (feedback-reply fix; M621). The Response cell tells the shop whether its reply reached
  * the customer: sent, not sent with the reason, or saved before replies were sent. Reply posts to
  * /api/feedback/reply and never writes customer_feedback from the browser.
  */

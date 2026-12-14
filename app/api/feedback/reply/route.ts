@@ -21,7 +21,7 @@ const FAILURE_STATUS: Record<ReplyFailure, number> = {
 /**
  * POST /api/feedback/reply { businessId, feedbackId, reply }
  * The business owner replies to one feedback entry. The reply is sent to the customer on WhatsApp and
- * the result is recorded on the entry (M620). `delivered` says whether WhatsApp accepted it.
+ * the result is recorded on the entry (M621). `delivered` says whether WhatsApp accepted it.
  */
 export async function POST(request: NextRequest) {
   try {

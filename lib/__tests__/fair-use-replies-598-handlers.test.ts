@@ -284,7 +284,7 @@ describe('T-H2 / T-H10 source allowlist of purposes', () => {
       'lib/waaiio-delivery/refunds.ts', // M609: W-D30 Waaiio Delivery refund notice to the customer
     ],
     security: ['app/api/contracts/otp/send/route.ts'],
-    // Feedback page reply (M620): a merchant-typed reply to a customer, counted like the Chat inbox.
+    // Feedback page reply (M621): a merchant-typed reply to a customer, counted like the Chat inbox.
     staff_chat: ['app/api/chat/send/route.ts', 'lib/feedback/send-reply.ts'],
   };
 

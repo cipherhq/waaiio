@@ -1,5 +1,5 @@
 /**
- * Feedback page reply (Owner 2026-12-14, feedback-reply fix; M620). Real route and real sendFeedbackReply over an
+ * Feedback page reply (Owner 2026-12-14, feedback-reply fix; M621). Real route and real sendFeedbackReply over an
  * in-memory customer_feedback table. Stubbed: the signed-in check, the channel, the suspension and consent reads
  * (their own tests cover them), and the own-number reason helper.
  *
@@ -250,9 +250,9 @@ describe('never sent twice', () => {
 });
 
 describe('failure codes', () => {
-  it('equal the CHECK in migration 620', async () => {
+  it('equal the CHECK in migration 621', async () => {
     const { readFileSync } = await import('node:fs');
-    const sql = readFileSync('supabase/migrations/620_feedback_reply_status.sql', 'utf8');
+    const sql = readFileSync('supabase/migrations/621_feedback_reply_status.sql', 'utf8');
     const listed = /response_failure IN \(([^)]*)\)/.exec(sql)![1].match(/'([a-z_]+)'/g)!.map(s => s.slice(1, -1));
     expect(listed).toEqual([...REPLY_FAILURES]);
   });

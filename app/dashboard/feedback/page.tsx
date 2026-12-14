@@ -19,7 +19,7 @@ interface FeedbackEntry {
   service_type: string | null;
   business_response: string | null;
   responded_at: string | null;
-  /** M620: 'sending' | 'sent' | 'not_sent'; null with a response = saved before replies were sent. */
+  /** M621: 'sending' | 'sent' | 'not_sent'; null with a response = saved before replies were sent. */
   response_status: string | null;
   response_failure: string | null;
   created_at: string;

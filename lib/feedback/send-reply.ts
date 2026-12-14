@@ -1,5 +1,5 @@
 /**
- * Send a shop's reply to customer feedback on WhatsApp, and record whether it went (M620).
+ * Send a shop's reply to customer feedback on WhatsApp, and record whether it went (M621).
  * Server only. Called by POST /api/feedback/reply after the ownership check.
  *
  * Same send rules as the Chat inbox (/api/chat/send): the customer must not be suspended (#1103, fails
