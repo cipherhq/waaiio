@@ -30,7 +30,7 @@ export default function AMLKYCPage() {
             <section>
               <h2 className="text-xl font-semibold text-gray-900">1. Purpose</h2>
               <p className="mt-2 leading-relaxed">
-                CipherHQ LLC, doing business as Waaiio (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo;
+                Waaiio Inc., a Delaware corporation (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo;
                 &ldquo;us,&rdquo; or &ldquo;our&rdquo;), is committed to preventing the use of our
                 platform for money laundering, terrorist financing, fraud, or other financial crimes.
                 This Anti-Money Laundering (&ldquo;AML&rdquo;) and Know Your Customer
@@ -288,7 +288,7 @@ export default function AMLKYCPage() {
                 <li><strong>Compliance:</strong>{' '}
                   <a href="mailto:legal@waaiio.com" className="text-brand underline">legal@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Location:</strong> United States</li>
               </ul>
             </section>
