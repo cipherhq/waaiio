@@ -21,6 +21,7 @@ import { resolveTrialStatus } from '@/lib/trial-status';
 import { canonicalPublicOrigin } from '@/lib/url';
 import { encodePaymentId } from '@/lib/payments/pay-link-code';
 import { paystackSplitMarker } from '@/lib/payments/provider-split';
+import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
 import { campaignAttemptPaymentId } from '@/lib/campaigns/donation-attempt-ref';
 
 export async function initializePayment(
@@ -199,6 +200,22 @@ export async function initializePayment(
         if (quarantined) {
           logger.warn('[PAYMENT] Provider-paid quarantined payment exists for ' + entityCol + '=' + entityId + ' — blocking new charge');
           return null;
+        }
+
+        // ── Step 1b: F19 backstop (late payment part 3) ──
+        // Fail closed if this order has an unresolved late or payment-review record.
+        // "Already paid" (duplicate) and internal-review records do not block, so a
+        // requested balance link still works.
+        if (opts.orderId) {
+          const { block, error: lateErr } = await findOrderLateBlock(supabase, opts.orderId);
+          if (lateErr) {
+            logger.error('[PAYMENT] Late-record backstop lookup failed — aborting to prevent a charge on a closed order');
+            return null;
+          }
+          if (block) {
+            logger.warn('[PAYMENT] Late/review record (' + block.kind + ') blocks a new charge for order ' + opts.orderId);
+            return null;
+          }
         }
 
         // ── Step 2: Pending payment reuse ──

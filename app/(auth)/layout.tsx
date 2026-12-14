@@ -24,7 +24,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         {children}
       </main>
       <footer className="py-4 text-center text-xs text-gray-400">
-        &copy; {new Date().getFullYear()} CipherHQ LLC d/b/a Waaiio
+        &copy; {new Date().getFullYear()} Waaiio Inc.
       </footer>
     </div>
   );
