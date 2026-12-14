@@ -6,6 +6,8 @@ import type { FlowDefinition, FlowContext, PromptMessage, ValidationResult } fro
 import { getFlowCopy, fillFlowCopy } from './flow-localization';
 import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './shared/user';
 import { initializePayment } from './shared/payment';
+import { findOrderLateBlock } from '@/lib/payments/late-payment-guard';
+import { lateDueDate, noSecondChargeChatText } from '@/lib/payments/late-payment-words';
 import { paystackPayLinkTransferNote } from './shared/paystack-transfer-note';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { truncTitle } from '../utils/truncate';
@@ -3121,6 +3123,26 @@ export const orderingFlow: FlowDefinition = {
           d._wd_refused = true;
           return [{ type: 'text', text: WD_COPY.error }];
         }
+
+        // F19 (late payment part 3): no second charge. At the start: if this chat
+        // already has an order with an unresolved late or payment-review record, do
+        // not cancel, re-create, offer a saved card, make a link or take a bank
+        // transfer — tell the customer and stop. Fail closed on a lookup error.
+        // "Already paid" (duplicate) and internal-review records do not block
+        // (findOrderLateBlock). A fresh order from the menu has no order_id, so it
+        // is never blocked here.
+        if (d.order_id) {
+          const { block, error: lateErr } = await findOrderLateBlock(ctx.supabase, d.order_id as string);
+          if (lateErr) {
+            return [{ type: 'text', text: 'Something went wrong. Please try again.' }];
+          }
+          if (block) {
+            const ref = (d.reference_code as string) || '';
+            const biz = ctx.business?.name || 'the business';
+            return [{ type: 'text', text: noSecondChargeChatText(block.kind, block.reason, { ref, biz, date: lateDueDate(block.createdAt) }) }];
+          }
+        }
+
         const cart = (d.cart as CartItem[]) || [];
         const discount = (d.discount_amount as number) || 0;
 

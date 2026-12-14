@@ -165,3 +165,21 @@ describe('S8: webhook and return page on a normal order at the same time', () =>
     }
   }, 120_000);
 });
+
+describe('S8: two Stage-1 finalizes racing on one already-cancelled order', () => {
+  it('30 runs: exactly one late record (never two), no fee', async () => {
+    for (let i = 0; i < 30; i++) {
+      const o = await order(); const p = await payment(o);
+      await q(`UPDATE public.orders SET status = 'cancelled', updated_at = now() WHERE id = $1`, [o]);
+      // Two Stage-1 finalizes at once on the same payment of a closed order. The order→payment
+      // FOR UPDATE lock serialises them: the first writes the one late record, the second takes
+      // the lock after it commits, sees the record (already_recorded) and writes nothing more —
+      // so there is exactly one late record and never a fee, whichever call wins the lock first.
+      const results = await Promise.all([finalize(p, 'webhook'), finalize(p, 'return_page')]);
+      for (const r of results) expect(r.status).not.toBe('completed');
+      const res = await outcome(p, o);
+      expect(expectExactlyOneResult(res, p.id)).toBe(false); // not applied: one late record, payment failed
+      expect(res.recs[0].reason).toBe('order_closed');
+    }
+  }, 120_000);
+});

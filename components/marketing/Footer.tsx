@@ -111,7 +111,7 @@ export default function Footer() {
         {/* Bottom bar */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 sm:flex-row">
           <p className="text-sm text-gray-500">
-            &copy; {new Date().getFullYear()} Waaiio. All rights reserved.
+            &copy; {new Date().getFullYear()} Waaiio Inc. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center gap-4">
             {[

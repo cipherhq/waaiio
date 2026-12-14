@@ -103,7 +103,7 @@ ${shop ? '' : PLATFORM_EMAIL_MARKER}
   ${wl ? '' : `<tr>
     <td style="padding:18px 28px 24px;border-top:1px solid ${BRAND.line};text-align:center">
       <p style="margin:0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
-        &copy; ${new Date().getFullYear()} Waaiio. ${esc(WL.footer)}
+        &copy; ${new Date().getFullYear()} Waaiio Inc. ${esc(WL.footer)}
       </p>
       <p style="margin:4px 0 0;font-size:12px;line-height:1.5;color:${BRAND.muted}">
         ${esc(WL.tagline)}
