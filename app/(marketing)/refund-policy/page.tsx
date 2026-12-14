@@ -30,8 +30,8 @@ export default function RefundPolicyPage() {
             <section>
               <h2 className="text-xl font-semibold text-gray-900">Introduction</h2>
               <p className="mt-2 leading-relaxed">
-                This Refund Policy describes the terms under which CipherHQ LLC, doing business as
-                Waaiio (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or
+                This Refund Policy describes the terms under which Waaiio Inc., a Delaware corporation
+                (&ldquo;Waaiio,&rdquo; &ldquo;we,&rdquo; &ldquo;us,&rdquo; or
                 &ldquo;our&rdquo;), processes refunds for subscription fees, platform transaction
                 fees, and payment gateway charges. This policy applies to all users of our Services
                 across all operating countries (United States, Canada, Nigeria, Ghana, and the United
@@ -233,7 +233,7 @@ export default function RefundPolicyPage() {
                 <li><strong>Billing:</strong>{' '}
                   <a href="mailto:billing@waaiio.com" className="text-brand underline">billing@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Location:</strong> United States</li>
               </ul>
             </section>

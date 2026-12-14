@@ -229,7 +229,7 @@ export default function CookiePolicyPage() {
                 <li><strong>Privacy inquiries:</strong>{' '}
                   <a href="mailto:privacy@waaiio.com" className="text-brand underline">privacy@waaiio.com</a>
                 </li>
-                <li><strong>Company:</strong> CipherHQ LLC (d/b/a Waaiio)</li>
+                <li><strong>Company:</strong> Waaiio Inc. (Delaware)</li>
                 <li><strong>Location:</strong> United States</li>
               </ul>
             </section>
