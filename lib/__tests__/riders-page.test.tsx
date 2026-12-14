@@ -53,7 +53,9 @@ describe('Riders information page', () => {
     expect(text).toContain('some payouts will wait for a quick Waaiio check');
     expect(text).toContain('after you change your payout bank account');
     expect(text).not.toMatch(/as soon as/i);
-    // The job photo is the shop's product photo (job-view.ts loadMainItemPhoto), not a photo of the parcel.
+    // Future-section wording: the rider will see a photo of the main item on the order (the shop's
+    // product photo), not a photo of the parcel. The pool's own job view is not built yet — the similar
+    // loadMainItemPhoto in lib/rider-dispatch/job-view.ts belongs to the shops'-own-riders feature.
     expect(text).toContain('a photo of the main item');
     expect(text).not.toMatch(/photo of the parcel/i);
     // Dispatch-only mechanics must NOT appear (they belong to shops' own riders).

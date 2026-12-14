@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 // Live now: pool sign-up works on origin/main (RIDER JOIN). Present tense.
 const JOIN_STEPS = [
   {
-    title: 'Send RIDER JOIN',
+    title: 'Join on WhatsApp',
     text: 'Message Waaiio and send RIDER JOIN. Share your details and the bank account we pay you into, answer a few quick questions, and agree to the rider terms.',
   },
   {
@@ -42,7 +42,7 @@ const JOIN_STEPS = [
 const FUTURE_STEPS = [
   {
     title: 'Go on duty',
-    text: "When you're ready for jobs, you'll send On duty with your location on WhatsApp. You can send Off duty whenever you want to stop.",
+    text: "When you're ready for jobs, you'll send On duty with your location on WhatsApp. You'll send Off duty whenever you want to stop.",
   },
   {
     title: 'Get a delivery',
@@ -82,7 +82,7 @@ const FAQ = [
   },
   {
     q: 'How do I get jobs?',
-    a: "Sign-up is open now, but deliveries haven't started yet. When they do, you'll go on duty: once you're approved, send On duty with your location on WhatsApp. At launch the Waaiio team will assign deliveries by hand; later, jobs near you will be offered to on-duty riders.",
+    a: "Sign-up is open now, but deliveries haven't started yet. Once you are approved, send On duty with your location on WhatsApp. At launch the Waaiio team will assign deliveries by hand; later, jobs near you will be offered to on-duty riders.",
   },
   {
     q: 'Do I need to handle cash?',
@@ -90,7 +90,7 @@ const FAQ = [
   },
   {
     q: 'How and when am I paid?',
-    a: 'Once deliveries start, Waaiio will pay you by bank transfer when each delivery is confirmed — there is no wallet and no weekly batch. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.',
+    a: 'Waaiio will pay you by bank transfer when each delivery is confirmed — there is no wallet and no weekly batch. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.',
   },
   {
     q: 'What do I need to sign up?',
@@ -170,9 +170,6 @@ export default function RidersPage() {
       <section className="bg-gray-50 px-4 py-16">
         <div className="mx-auto max-w-4xl">
           <h2 className="text-center text-3xl font-extrabold text-gray-900">How to join</h2>
-          <p className="mx-auto mt-3 max-w-xl text-center leading-relaxed text-gray-600">
-            This part is live now. You sign up on WhatsApp in a few minutes.
-          </p>
           <ol className="mt-10 grid gap-8 sm:grid-cols-2">
             {JOIN_STEPS.map((step, index) => (
               <li key={step.title} className="rounded-2xl border border-gray-200 bg-white p-6">
@@ -203,9 +200,6 @@ export default function RidersPage() {
             <h2 className="mt-4 text-3xl font-extrabold text-gray-900">
               How it will work when deliveries start
             </h2>
-            <p className="mx-auto mt-3 max-w-xl leading-relaxed text-gray-600">
-              These steps are not live yet. Here is what will happen once Waaiio Delivery starts in Lagos.
-            </p>
           </div>
           <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
             {FUTURE_STEPS.map((step, index) => (
