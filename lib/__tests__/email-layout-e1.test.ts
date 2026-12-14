@@ -181,3 +181,11 @@ describe('layout looks', () => {
     }
   });
 });
+
+describe('copyright footer (Owner 2026-12-14)', () => {
+  it('Waaiio emails say "© {year} Waaiio Inc."', () => {
+    const html = wrap(p('x'));
+    expect(html).toContain(`&copy; ${new Date().getFullYear()} Waaiio Inc. All rights reserved.`);
+    expect(html).not.toMatch(/&copy; \d{4} Waaiio\. /);
+  });
+});
