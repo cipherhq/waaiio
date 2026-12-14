@@ -1,0 +1,9 @@
+## 2026-12-13 — "Choose your plan" checklist item explains Starter and the trial
+
+**What changed:** The merchant dashboard's "Choose your plan" checklist item used to show only a Skip button, with no explanation (the Owner saw this on production for a shop on 2026-12-13). It now shows the words the Owner approved (option A, 2026-12-13): staying on the free Starter plan is fine; while the trial runs, the shop's own Pro/Premium trial end date and how many days are left (after it ends: "Your Pro and Premium trial ended on [date]"); what Starter gives (up to 100 bookings, 50 orders and 20 invoices a month, the WhatsApp bot and the dashboard); and "Waaiio's fee on Starter is 3% of each paid sale." A new "See plans" button opens the same Settings → Account page as before, next to the unchanged Skip. Shops already on Pro or Premium get no Starter text (the item is already done for them).
+
+**Files:** `components/dashboard/OnboardingChecklist.tsx` (`planItemDescription` plus the plan item's `action` and `description`); `components/dashboard/__tests__/onboarding-checklist-plan-wording.test.tsx` (new rendered-component test).
+
+**Where the values come from:** the trial date is each business's `feature_trial_ends_at` (set at sign-up by the M525 trigger; an admin can extend it), never a hard-coded 14. The numbers come from `TIER_TRANSACTION_LIMITS.free` and `TIER_FEATURES.free.feePercentage` in `lib/constants.ts`.
+
+**What it affects / what could break:** Words only. No plan, fee, trial, limit or Skip/done-check rule changed. If the Starter limits or fee constants change, the words follow automatically, and the new test's fixed text will fail, to flag that the approved words changed. A shop with an admin-set custom fee still sees the Starter plan rate (3%), because the dashboard does not load the custom fee. The sign-up wizard's plan step (`StepPlan.tsx`) is no longer shown since #1193 and is unchanged.
