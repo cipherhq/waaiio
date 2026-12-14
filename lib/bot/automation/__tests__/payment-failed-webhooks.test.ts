@@ -196,4 +196,10 @@ describe('Square payment.updated FAILED', () => {
     expect(h.fired).toEqual([{ ids: ['pay-q'], reason: 'declined' }]);
     expect(h.tables.payments[0]).toMatchObject({ status: 'failed', gateway_status: 'failed' });
   });
+
+  it('a refunded payment fires nothing (review B P2-6: the twin excludes refunded, as PayPal\'s does)', async () => {
+    h.tables.payments.push(payment({ id: 'pay-qr', gateway: 'square', gateway_reference: 'SQ-R', status: 'refunded', metadata: { square_order_id: 'sq-o-r' } }));
+    expect((await squarePOST(squareReq('sq-er', 'sq-o-r', 'FAILED'))).status).toBe(200);
+    expect(h.fired).toEqual([]);
+  });
 });

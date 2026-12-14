@@ -23,28 +23,25 @@ export function shopUsesVisitAutomation(business: { bot_rules?: Embedded; bot_se
     || seqs.some(q => q?.is_active && q.trigger_event === VISIT_SEQUENCE_EVENT);
 }
 
-/** A bot session lives 24 hours; a session this recent means the chat is ongoing. */
-const CONVERSATION_MS = 24 * 60 * 60 * 1000;
-
 /**
- * Another bot session of this number with this shop, created BEFORE the new one and
- * active in the last 24 hours: a repeated "hi", a restart, or a re-greet after cancel,
- * menu or start over. Then this is not a conversation start. Created-before (the
- * database's insert time) makes two sessions racing each other agree: the earlier one
- * fires, the later one does not. null = could not read (callers fail closed).
+ * Record that the bot just started a new session with this customer at this shop, and
+ * say whether that is a conversation start (M625, svc_claim_bot_visit_start): true when
+ * there was no earlier start or it was more than 24 hours ago; false for a repeated "hi",
+ * a restart, or a re-greet after cancel, menu or start over. The record lives in
+ * bot_visit_starts, not bot_sessions: the bot keeps one session row per number and shop
+ * and deletes the old one before inserting the new one, so an older session is never
+ * there to look at. The row lock makes two callers agree (only one gets true).
+ * null = could not claim (callers fail closed: nothing fires).
  */
-export async function hasOngoingConversation(
-  supabase: SupabaseClient, businessId: string, phone: string, newSessionId: string,
-  newSessionCreatedAt?: string | null, now = Date.now(),
+export async function claimConversationStart(
+  supabase: SupabaseClient, businessId: string, phone: string,
 ): Promise<boolean | null> {
-  const digits = phone.replace(/^\+/, '');
-  let q = supabase.from('bot_sessions').select('id')
-    .eq('business_id', businessId).in('whatsapp_number', [digits, `+${digits}`])
-    .neq('id', newSessionId).gte('updated_at', new Date(now - CONVERSATION_MS).toISOString());
-  if (newSessionCreatedAt) q = q.lt('created_at', newSessionCreatedAt);
-  const { data, error } = await q.limit(1);
-  if (error || !data) return null;
-  return data.length > 0;
+  const digits = phone.replace(/\D/g, '');
+  const { data, error } = await supabase.rpc('svc_claim_bot_visit_start', {
+    p_business_id: businessId, p_customer_phone: digits,
+  });
+  if (error || typeof data !== 'boolean') return null;
+  return data;
 }
 
 /**
@@ -71,8 +68,8 @@ export async function everEnrolledAfterSignup(
  * Rules "Customer First Visit" / "Customer Return Visit" and Sequences "After
  * Signup" (Owner decision 2026-12-14, Q1). The bot calls this when this request
  * created a new bot session with a shop that uses one of these triggers; it fires
- * only if that is a conversation start (no other session with the shop in the
- * last 24 hours).
+ * only if that is a conversation start (claimConversationStart: no new session with
+ * the shop in the 24 hours before).
  *   - isReturning false -> customer_first_visit + after_signup
  *   - isReturning true  -> customer_return_visit
  * "Returning" is getCustomerHistory's isReturning (the welcome-back greeting's
@@ -84,16 +81,13 @@ export async function fireVisitAutomation(params: {
   businessId: string;
   businessName: string;
   customerPhone: string;
-  /** The session this request just inserted, and its insert time. */
-  newSessionId: string;
-  newSessionCreatedAt?: string | null;
   sendMessage: (phone: string, text: string) => Promise<void>;
 }): Promise<void> {
-  const { supabase, businessId, businessName, customerPhone, newSessionId, newSessionCreatedAt, sendMessage } = params;
+  const { supabase, businessId, businessName, customerPhone, sendMessage } = params;
   try {
-    const ongoing = await hasOngoingConversation(supabase, businessId, customerPhone, newSessionId, newSessionCreatedAt);
-    if (ongoing !== false) {
-      if (ongoing === null) logger.warn('[AUTOMATION] Visit automation skipped: session read failed', { businessId });
+    const start = await claimConversationStart(supabase, businessId, customerPhone);
+    if (start !== true) {
+      if (start === null) logger.warn('[AUTOMATION] Visit automation skipped: conversation-start claim failed', { businessId });
       return;
     }
     let returning: boolean;

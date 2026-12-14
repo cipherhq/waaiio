@@ -3020,8 +3020,9 @@ export class BotService {
       //  - only when THIS request inserted the session (a concurrent first message that
       //    recovered via 23505 has no newSession and does not fire again);
       //  - including directory picks and "connect" (internal calls that start a shop chat);
-      //  - fireVisitAutomation skips a re-greet inside an ongoing conversation (cancel, menu,
-      //    start over): another session with this shop active in the last 24 hours;
+      //  - fireVisitAutomation skips a re-greet inside an ongoing conversation ("hi" again,
+      //    restart, cancel, menu, start over): a new session with this shop in the 24 hours
+      //    before, recorded in bot_visit_starts (M625), which survives the session deletes;
       //  - only for a shop that uses one of these triggers, so other shops pay no extra read.
       // Not awaited (the reply is not delayed); kept alive after the webhook responds via
       // after(). Never throws.
@@ -3029,8 +3030,6 @@ export class BotService {
         const visitSender = this.messageSender;
         const visit = fireVisitAutomation({
           supabase: this.supabase, businessId, businessName: business?.name || '', customerPhone: from,
-          newSessionId: (newSession as { id: string }).id,
-          newSessionCreatedAt: (newSession as { created_at?: string | null }).created_at ?? null,
           sendMessage: async (to, txt) => { await visitSender.sendText({ to, text: txt }); },
         });
         try { after(visit); } catch { /* outside a request (tests, scripts): the work runs on its own */ }

@@ -189,6 +189,7 @@ export async function POST(request: NextRequest) {
           .eq('id', matchedPayment.id)
           .neq('status', 'failed')
           .neq('status', 'success')
+          .neq('status', 'refunded')
           .select('id'));
         await supabase
           .from('payments')

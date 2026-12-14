@@ -19,6 +19,7 @@ type Row = Record<string, any>;
 // ── In-memory table store with the PostgREST-style chain the code uses ──
 const m = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
+  visitClaimFails: false,
   sends: [] as Array<{ to: string; text: string }>,
   /** For each entry in sends, the business whose channel sent it. */
   sentVia: [] as string[],
@@ -84,6 +85,18 @@ function makeDb() {
     auth: { getUser: async () => ({ data: { user: m.user } }) },
     rpc: async (fn: string, args: Row) => {
       const bookings = m.tables.bookings || [];
+      if (fn === 'svc_claim_bot_visit_start') {
+        // M625's claim, as the SQL does it (the real one is proven in bot-visit-starts-625.pg.test.ts).
+        if (m.visitClaimFails) return { data: null, error: { message: 'claim failed' } };
+        if (!/^[0-9]{6,20}$/.test(String(args.p_customer_phone))) return { data: null, error: { message: 'visit_start_invalid' } };
+        const rows = (m.tables.bot_visit_starts ||= []);
+        const row = rows.find(r => r.business_id === args.p_business_id && r.customer_phone === args.p_customer_phone);
+        const now = Date.now();
+        if (!row) { rows.push({ business_id: args.p_business_id, customer_phone: args.p_customer_phone, last_session_at: now }); return { data: true, error: null }; }
+        const prev = row.last_session_at as number;
+        row.last_session_at = now;
+        return { data: prev < now - 24 * 3600_000, error: null };
+      }
       if (fn === 'mark_booking_no_show') {
         const b = bookings.find(r => r.id === args.p_booking_id);
         if (!b || b.no_show_at) return { data: { marked: false, reason: 'already' }, error: null };
@@ -178,6 +191,7 @@ const ruleSends = (text: string) => m.sends.filter(s => s.text === text);
 const enrollments = (seqTrigger: string) => (m.tables.bot_sequence_enrollments || []).filter(e => e.sequence_id === `seq-${seqTrigger}`);
 
 beforeEach(() => {
+  m.visitClaimFails = false;
   m.sends.length = 0;
   m.sentVia.length = 0;
   m.tables = {
@@ -199,6 +213,7 @@ beforeEach(() => {
     bot_sequence_steps: [],
     bot_sequence_enrollments: [],
     bot_sessions: [],
+    bot_visit_starts: [],
     messaging_opt_outs: [],
     // The customer wrote to the shop's own number an hour ago: the 24-hour window is open.
     whatsapp_inbound_receipts: [{ channel_id: 'ch-1', sender_phone: '2348011112222', provider_timestamp: new Date(Date.now() - 3600_000).toISOString() },
@@ -444,6 +459,8 @@ describe('order cancelled by the customer in chat (Owner Q3: only a person cance
     const exec = readFileSync(join(process.cwd(), 'lib/bot/flows/executor.ts'), 'utf8');
     expect(exec).toMatch(/recognizeNavigationCommand\(input\) === 'cancel'\) \{[\s\S]{0,200}firePersonCancelAutomation\(/);
     expect(exec.match(/firePersonCancelAutomation\(/g)).toHaveLength(1);
+    // Review B P2-5: the rule messages go through the execution's scoped sender (message counting), not this.sender.
+    expect(exec).toMatch(/firePersonCancelAutomation\([\s\S]{0,250}async \(to, txt\) => \{ await this\.sendText\(to, txt, scopedSender\); \}\);/);
   });
 });
 
@@ -587,6 +604,7 @@ describe('Payment Failed (Owner Q2)', () => {
     expect(paypal.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
     // Review B P2-2: the PayPal twin never moves a paid or refunded row.
     expect(paypal).toMatch(/\.neq\('status', 'failed'\)\s*\.neq\('status', 'success'\)\s*\.neq\('status', 'refunded'\)\s*\.select\('id'\)\)/);
+    expect(square).toMatch(/\.neq\('status', 'failed'\)\s*\.neq\('status', 'success'\)\s*\.neq\('status', 'refunded'\)\s*\.select\('id'\)\)/);
     expect(square.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
     for (const src of [stripe, paypal, square]) {
       expect(src).toMatch(/markFirstFailed\(\(\) => supabase[\s\S]{0,200}\.neq\('status', 'failed'\)[\s\S]{0,140}\.select\('id'\)\)/);
@@ -617,13 +635,13 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
   });
 
   it('a customer with no past orders or bookings: First Visit + After Signup, not Return Visit', async () => {
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
     expect(visitSends).toEqual([{ to: '2348055556666', text: 'Welcome Ada Shop' }]);
     expect(enrollments('after_signup')).toHaveLength(1);
   });
 
   it('a customer with a past order or booking: Return Visit only', async () => {
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348011112222', newSessionId: 'sess-new', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348011112222', sendMessage: send });
     expect(visitSends).toEqual([{ to: '2348011112222', text: 'Welcome back' }]);
     expect(enrollments('after_signup')).toHaveLength(0);
   });
@@ -631,7 +649,7 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
   it('a cancelled order alone does not make a returning customer', async () => {
     m.tables.bookings = [];
     m.tables.orders = [{ id: 'or-9', business_id: BIZ, delivery_phone: '+2348077778888', status: 'cancelled' }];
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348077778888', newSessionId: 'sess-new', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348077778888', sendMessage: send });
     expect(visitSends.map(s => s.text)).toEqual(['Welcome Ada Shop']);
   });
 
@@ -640,64 +658,54 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
       ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
       : () => failingChain()) });
     const failing = { ...db, from: (t: string) => (t === 'orders' ? failingChain() : db.from(t)) };
-    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
     expect(visitSends).toHaveLength(0);
     expect(enrollments('after_signup')).toHaveLength(0);
   });
 
-  it('a re-greet inside an ongoing conversation (another session with the shop in 24 hours) fires nothing; an older one does', async () => {
-    const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    m.tables.bot_sessions.push({ id: 'sess-old', business_id: BIZ, whatsapp_number: '2348055556666', updated_at: hourAgo, is_active: false });
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+  // The bot keeps one bot_sessions row per number and shop and deletes it before each new one
+  // (idx_bot_sessions_phone_business, M004), so the record of a conversation start is
+  // bot_visit_starts (M625). The real restart path on PostgreSQL: bot-visit-starts-625.pg.test.ts.
+  const fire = () => fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
+  const lastStart = (ago: number, biz = BIZ) => m.tables.bot_visit_starts.push({ business_id: biz, customer_phone: '2348055556666', last_session_at: Date.now() - ago });
+
+  it('a re-greet within 24 hours of the last conversation start fires nothing; another shop\'s start or one over 24 hours old does not count', async () => {
+    lastStart(60 * 60_000);
+    await fire();
     expect(visitSends).toHaveLength(0);
-    // Another shop's session does not count, and a session older than 24 hours does not count.
-    m.tables.bot_sessions[0].business_id = 'biz-other';
-    m.tables.bot_sessions.push({ id: 'sess-2d', business_id: BIZ, whatsapp_number: '2348055556666', updated_at: new Date(Date.now() - 48 * 3600 * 1000).toISOString() });
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    m.tables.bot_visit_starts = [];
+    lastStart(60 * 60_000, 'biz-other');
+    lastStart(48 * 3600_000);
+    await fire();
     expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
   });
 
-  it('a session read error fires nothing', async () => {
-    const failingChain = (): any => new Proxy({}, { get: (_t, p) => (p === 'then'
-      ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
-      : () => failingChain()) });
-    const failing = { ...db, from: (t: string) => (t === 'bot_sessions' ? failingChain() : db.from(t)) };
-    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
-    expect(visitSends).toHaveLength(0);
+  it('the claim is made with the digits of the number, so +234… and 234… are one customer', async () => {
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '+2348055556666', sendMessage: send });
+    await fire();
+    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
+    expect(m.tables.bot_visit_starts).toEqual([expect.objectContaining({ business_id: BIZ, customer_phone: '2348055556666' })]);
   });
 
-  it('repeated "hi" and restarts fire once: only the first session of the conversation fires (review B P1-2)', async () => {
-    const t0 = new Date(Date.now() - 10 * 60_000).toISOString();
-    const t1 = new Date(Date.now() - 5 * 60_000).toISOString();
-    const t2 = new Date(Date.now() - 1 * 60_000).toISOString();
-    const fire = (id: string, created: string) => fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop',
-      customerPhone: '2348055556666', newSessionId: id, newSessionCreatedAt: created, sendMessage: send });
-    // "Hi" → s1; "hi" again (restart deactivates s1, inserts s2); "start over" → s3.
-    m.tables.bot_sessions.push({ id: 's1', business_id: BIZ, whatsapp_number: '2348055556666', created_at: t0, updated_at: t1, is_active: false });
-    await fire('s1', t0);
-    m.tables.bot_sessions.push({ id: 's2', business_id: BIZ, whatsapp_number: '2348055556666', created_at: t1, updated_at: t2, is_active: false });
-    await fire('s2', t1);
-    m.tables.bot_sessions.push({ id: 's3', business_id: BIZ, whatsapp_number: '2348055556666', created_at: t2, updated_at: t2, is_active: true });
-    await fire('s3', t2);
+  it('a claim error fires nothing (fails closed)', async () => {
+    m.visitClaimFails = true;
+    await fire();
+    expect(visitSends).toHaveLength(0);
+    expect(enrollments('after_signup')).toHaveLength(0);
+  });
+
+  it('repeated "hi", restarts and re-greets fire once: each new session claims, only the first is a start (review A/B P1)', async () => {
+    await fire(); // "Hi"
+    await fire(); // "hi" again: restart, old row deleted, new row
+    await fire(); // "start over"
+    await fire(); // cancel, then the bot's re-greet
     expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
     expect(enrollments('after_signup')).toHaveLength(1);
   });
 
-  it('two concurrent messages: both sessions exist when the checks run, the earlier one fires and the later one does not', async () => {
-    const a = new Date(Date.now() - 2000).toISOString();
-    const b = new Date(Date.now() - 1000).toISOString();
-    m.tables.bot_sessions.push(
-      { id: 'sa', business_id: BIZ, whatsapp_number: '2348055556666', created_at: a, updated_at: b, is_active: false },
-      { id: 'sb', business_id: BIZ, whatsapp_number: '2348055556666', created_at: b, updated_at: b, is_active: true });
-    const fire = (id: string, created: string) => fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop',
-      customerPhone: '2348055556666', newSessionId: id, newSessionCreatedAt: created, sendMessage: send });
-    await Promise.all([fire('sb', b), fire('sa', a)]);
-    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
-  });
-
   it('After Signup fires only the first time ever: a later first-visit conversation sends First Visit but enrolls nothing', async () => {
     m.tables.bot_sequence_enrollments.push({ id: 'old-enr', sequence_id: 'seq-after_signup', business_id: BIZ, customer_phone: '2348055556666', status: 'completed' });
-    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
     expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
     expect(enrollments('after_signup')).toHaveLength(1); // only the old one
   });
@@ -707,7 +715,7 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
       ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
       : () => failingChain()) });
     const failing = { ...db, from: (t: string) => (t === 'bot_sequence_enrollments' ? failingChain() : db.from(t)) };
-    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', sendMessage: send });
     expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
     expect(enrollments('after_signup')).toHaveLength(0);
   });
@@ -724,6 +732,9 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
     const src = readFileSync(join(process.cwd(), 'lib/bot/bot.service.ts'), 'utf8');
     expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(1);
     expect(src).toContain('${VISIT_AUTOMATION_EMBED}`)');
-    expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\([\s\S]{0,200}newSessionId: \(newSession as \{ id: string \}\)\.id,\s*newSessionCreatedAt: \(newSession as \{ created_at\?: string \| null \}\)\.created_at \?\? null,[\s\S]{0,200}after\(visit\)/);
+    expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\(\{[\s\S]{0,300}customerPhone: from,[\s\S]{0,200}after\(visit\)/);
+    const visit = readFileSync(join(process.cwd(), 'lib/bot/automation/visit-automation.ts'), 'utf8');
+    expect(visit).toContain("supabase.rpc('svc_claim_bot_visit_start'");
+    expect(visit).not.toMatch(/from\('bot_sessions'\)/);
   });
 });

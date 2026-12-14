@@ -530,7 +530,7 @@ export class FlowExecutor {
       if (session.business_id && recognizeNavigationCommand(input) === 'cancel') {
         const { firePersonCancelAutomation } = await import('@/lib/bot/automation/booking-cancel-automation');
         await firePersonCancelAutomation(this.supabase, session.business_id, (session.session_data?.business_name as string) || '', cancelReport,
-          async (to, txt) => { await this.sender.sendText({ to, text: txt }); });
+          async (to, txt) => { await this.sendText(to, txt, scopedSender); });
       }
       return;
     }
