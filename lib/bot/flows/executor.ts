@@ -427,7 +427,10 @@ export class FlowExecutor {
             }), scopedSender);
             return;
           }
-          session.session_data._detected_language = targetLang === 'en' ? undefined : targetLang;
+          // Store 'en' (not undefined) so a switch to English is remembered for this session and
+          // payment messages do not fall back to another language (Owner decision A, 2026-12-14),
+          // as bot.service.ts does when the customer declines the remembered-language offer.
+          session.session_data._detected_language = targetLang;
           if (!await this.casUpdateSession(session, {
             current_step: session.current_step, session_data: session.session_data,
           })) return;

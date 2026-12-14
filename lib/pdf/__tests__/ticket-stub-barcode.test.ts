@@ -242,13 +242,13 @@ describe('generateTicketsPdf: ticket layout', () => {
     expect(text[0]).toContain('TK-A3F8X2C91');
   });
 
-  it('localized labels are used', async () => {
+  it('localized labels are used (printed as plain letters, Owner decision B 2026-12-14)', async () => {
     const { DEFAULT_TICKET_LABELS } = await import('../localize-pdf');
     const fr = { ...DEFAULT_TICKET_LABELS, lblVenue: 'LIEU', scanVerify: 'Scanner pour vérifier', ticketOf: 'Billet' };
     const { text } = await pdfText(await generateTicketsPdf({ ...BASE, tickets: [BASE.tickets[0]], labels: fr }));
     expectText(text[0], 'LIEU');
     expectText(text[0], 'Billet 1 / 2');
-    expectText(text[0], 'Scanner pour vérifier');
+    expectText(text[0], 'Scanner pour verifier');
   });
 
   it('minimal ticket (no type, time, price, seat, business, flyer) still renders', async () => {
