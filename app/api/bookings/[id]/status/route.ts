@@ -44,7 +44,7 @@ export async function PATCH(
     // Verify booking exists and user owns the business
     const { data: booking } = await service
       .from('bookings')
-      .select('id, business_id, service_id, user_id, guest_phone, guest_name, reference_code, date, time, status, checked_in_at, checked_out_at, no_show_at, businesses(name, country_code, owner_id, metadata)')
+      .select('id, business_id, service_id, user_id, guest_phone, guest_name, reference_code, date, time, status, total_amount, checked_in_at, checked_out_at, no_show_at, businesses(name, country_code, owner_id, metadata), services:service_id(name)')
       .eq('id', id)
       .single();
 
@@ -294,7 +294,7 @@ export async function PATCH(
 /** Fire the merchant's Rules and Sequences for a booking event. Never throws. */
 async function fireBookingAutomation(
   service: ReturnType<typeof createServiceClient>,
-  booking: { id: string; business_id: string; guest_phone: string | null; guest_name: string | null; reference_code: string | null; date: string | null; time: string | null },
+  booking: { id: string; business_id: string; guest_phone: string | null; guest_name: string | null; reference_code: string | null; date: string | null; time: string | null; total_amount?: number | null; services?: unknown },
   businessName: string,
   ruleEvent: string,
   sequenceEvent: string,
@@ -315,6 +315,9 @@ async function fireBookingAutomation(
         service_type: 'booking',
         date: booking.date || '',
         time: booking.time || '',
+        // Fields the Rules page suggests for conditions (service_name, total_amount).
+        service_name: (booking.services as { name?: string } | null)?.name || '',
+        total_amount: booking.total_amount || 0,
       },
       sendMessage: resolved?.sender
         ? async (to, text) => { await resolved.sender.sendText({ to, text }); }

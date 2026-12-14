@@ -18,6 +18,9 @@
   - Test: `lib/bot/automation/__tests__/automation-triggers-wiring.test.ts`.
 - **Affects:** only shops that have created rules or sequences on these triggers. Rule messages go through the existing rules engine. That keeps the #1103 customer-suspension block and the normal sender gates. Sequence steps are still sent by the `process-sequences` cron, which holds suspended customers.
   - The order status writes now carry a `status <> new` guard with `.select('id')`. Automation fires only for rows this request changed. The customer status message is unchanged.
+  - A customer cancelling in My Bookings may be cancelling another shop's booking. That booking's rule messages are sent on its own shop channel, resolved by the booking's business, not on the session's inbound sender.
+  - Booking events carry `service_name` and `total_amount`, the condition fields the Rules page suggests.
+  - Known limitation, as with the existing triggers: a "Send Template" rule that names a WhatsApp template is not sent by these event paths. The rules engine throws `send_template_unavailable`, which is logged. Only the sealed payment path resolves template categories.
 - **What could break:**
   - A shop with old, forgotten rules or sequences on these triggers will now see them run.
   - An automation failure is logged and never fails the status change or the payment.

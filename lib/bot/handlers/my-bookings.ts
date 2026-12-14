@@ -513,7 +513,7 @@ export async function handleModifyBooking(
     // Fetch booking details before cancelling (for staff notification)
     const { data: cancelledBooking } = await supabase
       .from('bookings')
-      .select('id, staff_id, guest_name, date, time, reference_code, business_id, service_id, status, services:service_id(name)')
+      .select('id, staff_id, guest_name, date, time, reference_code, business_id, service_id, status, total_amount, services:service_id(name)')
       .eq('id', bookingId)
       .eq('user_id', session.user_id!)
       .single();
@@ -570,6 +570,16 @@ export async function handleModifyBooking(
     // Rules "Booking Cancelled" + Sequences "After Cancellation": once, after the atomic cancel succeeded.
     if (cancelledBooking?.business_id) {
       const { fireAutomationEvent } = await import('../automation/fire-event');
+      // My Bookings lists bookings from every shop, but the inbound sender is bound to the
+      // session's business. Rule messages must go out on the booking's own shop channel.
+      let sendMessage: ((to: string, text: string) => Promise<void>) | undefined;
+      try {
+        const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
+        const resolved = await new ChannelResolver(supabase).resolveByBusinessId(cancelledBooking.business_id);
+        if (resolved?.sender) sendMessage = async (to, text) => { await resolved.sender.sendText({ to, text }); };
+      } catch (err) {
+        logger.warn('[MY-BOOKINGS] Automation sender lookup failed:', err);
+      }
       await fireAutomationEvent({
         supabase,
         businessId: cancelledBooking.business_id,
@@ -584,8 +594,9 @@ export async function handleModifyBooking(
           service_type: 'booking',
           date: cancelledBooking.date || '',
           time: cancelledBooking.time || '',
+          total_amount: (cancelledBooking as any).total_amount || 0,
         },
-        sendMessage: async (to, text) => { await messageSender.sendText({ to, text }); },
+        sendMessage,
       });
     }
     return;

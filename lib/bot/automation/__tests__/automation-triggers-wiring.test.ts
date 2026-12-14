@@ -155,7 +155,7 @@ beforeEach(() => {
     bookings: [{
       id: 'bk-1', business_id: BIZ, service_id: 'svc-1', user_id: 'cust-user', guest_phone: CUSTOMER, guest_name: 'Tola',
       reference_code: 'BK1', date: '2026-12-20', time: '10:00', status: 'confirmed', checked_in_at: null, checked_out_at: null,
-      no_show_at: null, staff_id: null, services: { name: 'Haircut' },
+      no_show_at: null, staff_id: null, services: { name: 'Haircut' }, total_amount: 8000,
       businesses: { name: 'Ada Shop', country_code: 'NG', owner_id: 'owner-1', metadata: {} },
     }],
     orders: [
@@ -198,6 +198,17 @@ describe('booking triggers from the dashboard status route', () => {
     expect(enrollments('after_cancellation')).toHaveLength(1);
   });
 
+  it('conditions on service_name and total_amount (the Rules page suggestions) match booking events', async () => {
+    m.tables.bot_rules.push({
+      ...rule('booking_no_show', 'Missed {{service_name}} worth {{total_amount}}'),
+      conditions: [{ field: 'service_name', op: 'eq', value: 'Haircut' }, { field: 'total_amount', op: 'gt', value: 5000 }],
+    });
+    m.tables.bot_rules.push({ ...rule('booking_no_show', 'never', 5), conditions: [{ field: 'total_amount', op: 'gt', value: 9000 }] });
+    await bookingStatus(req('PATCH', { action: 'no_show', notify_customer: false }), { params: Promise.resolve({ id: 'bk-1' }) });
+    expect(ruleSends('Missed Haircut worth 8000')).toHaveLength(1);
+    expect(ruleSends('never')).toHaveLength(0);
+  });
+
   it('a suspended customer gets no rule message (the #1103 block still applies)', async () => {
     m.tables.customer_suspensions.push({ id: 's-1', phone: '2348011112222' });
     m.tables.bot_rules.push(rule('booking_no_show', 'We missed you {{customer_name}}'));
@@ -228,7 +239,10 @@ describe('booking cancelled by the customer in the bot', () => {
     // A second tap on the same button: the booking is no longer cancellable.
     await handleModifyBooking(db as any, sender, sendText, {} as any, session, '2348011112222', 'cancel_booking');
 
-    expect(botSends.filter(s => s.text === 'Sorry to see you go Tola')).toEqual([{ to: '2348011112222', text: 'Sorry to see you go Tola' }]);
+    // The rule message goes out on the booking's own shop channel (ChannelResolver for
+    // bookings.business_id), never on the session-bound inbound sender.
+    expect(ruleSends('Sorry to see you go Tola')).toEqual([{ to: '2348011112222', text: 'Sorry to see you go Tola' }]);
+    expect(botSends.filter(s => s.text === 'Sorry to see you go Tola')).toHaveLength(0);
     expect(enrollments('after_cancellation')).toHaveLength(1);
   });
 });
