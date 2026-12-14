@@ -1,12 +1,13 @@
 // Waaiio Delivery PR-5a (M617): the pool sender gives back the rows it claimed but had no time to start. Run through
 // the real drainPoolOutbox with a stubbed database. Proves: each unstarted row's lease is cleared and its attempt
 // returned, fenced on (id, attempts, not done), so a backlog never uses up a row's attempts without a send; a row
-// someone else already moved (the fence matches nothing) is not counted.
+// someone else already moved (the fence matches nothing) is not counted. A No rider question with no customer phone
+// applies the default at once (svc_wdj_customer_unreachable 'no_phone'); other kinds with no phone are just done.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/auth/platform-whatsapp', () => ({ sendPlatformMessage: vi.fn() }));
 
-import { drainPoolOutbox } from '@/lib/waaiio-delivery/jobs/sender';
+import { drainPoolOutbox, poolRow } from '@/lib/waaiio-delivery/jobs/sender';
 
 type Update = { values: Record<string, unknown>; filters: [string, string, unknown][] };
 
@@ -49,5 +50,25 @@ describe('drainPoolOutbox: out of time', () => {
       { claimed_until: null, attempts: 0 },
     ]);
     expect(d.updates[1].filters).toEqual([['eq', 'id', 2], ['eq', 'attempts', 3], ['is', 'done_at', null]]);
+  });
+});
+
+describe('poolRow: no customer phone', () => {
+  const row = (kind: string) => ({ id: 9, kind, attempts: 0, business_id: 'b', order_id: 'o', job_id: 'j', recipient_phone: null, step: 'v1', payload: {} }) as any;
+  const client = (kind: string) => {
+    const rpc = vi.fn(async (fn: string) => fn === 'svc_wdj_render'
+      ? { data: { kind, job_id: 'j', business_id: 'b', still_current: true, recipient_phone: null }, error: null }
+      : { data: { ok: true, reply: 'default_applied' }, error: null });
+    return { rpc } as any;
+  };
+  it('No rider: the customer cannot be asked, so the default applies at once', async () => {
+    const c = client('wd_customer_no_rider');
+    expect(await poolRow(c, {} as any, row('wd_customer_no_rider'))).toEqual({ done: true, note: 'customer_no_phone' });
+    expect(c.rpc).toHaveBeenCalledWith('svc_wdj_customer_unreachable', { p_job_id: 'j', p_why: 'no_phone' });
+  });
+  it('another customer message with no phone is done without calling anything else', async () => {
+    const c = client('wd_customer_refund');
+    expect((await poolRow(c, {} as any, row('wd_customer_refund'))).done).toBe(true);
+    expect(c.rpc).toHaveBeenCalledTimes(1);
   });
 });

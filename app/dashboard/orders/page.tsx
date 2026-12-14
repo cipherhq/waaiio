@@ -75,6 +75,8 @@ export default function OrdersPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  // The server's refusal of a status change (e.g. W-D24: Waaiio delivers this order), shown under the buttons.
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Bulk selection
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -239,15 +241,24 @@ export default function OrdersPage() {
   }
 
   useEffect(() => { fetchOrders(); }, [business.id, filterStatus]);
+  useEffect(() => { setStatusError(null); }, [selectedOrder?.id]);
 
   async function updateOrderStatus(orderId: string, newStatus: string) {
     setUpdatingStatus(true);
+    setStatusError(null);
     try {
-      await fetch('/api/orders/update-status', {
+      const res = await fetch('/api/orders/update-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderId, businessId: business.id, status: newStatus }),
       });
+      if (res.status === 409) {
+        // Refused on purpose (pay on delivery, Waaiio Delivery): keep the current status and say why.
+        const body = await res.json().catch(() => ({}));
+        setStatusError(typeof body?.error === 'string' ? body.error : 'This status can’t be changed right now.');
+        setUpdatingStatus(false);
+        return;
+      }
     } catch {
       // Fallback to direct update if API fails
       const supabase = createClient();
@@ -466,6 +477,9 @@ export default function OrdersPage() {
                     {status.charAt(0).toUpperCase() + status.slice(1)}
                   </button>
                 ))}
+                {statusError && (
+                  <p role="alert" className="text-sm text-red-600">{statusError}</p>
+                )}
               </div>
             </div>
 

@@ -5401,7 +5401,7 @@ jobs:
           test -f lib/__tests__/payout-one-sum.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_payout_one_sum_test
           npx vitest run lib/__tests__/payout-one-sum.pg.test.ts --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=payout-one-sum.json
-          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 40 passed, 0 skipped')"
+          node -e "const r=require('./payout-one-sum.json');if(r.numTotalTests!==47||r.numPassedTests!==47||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 47 passed, 0 skipped');process.exit(1)}console.log('One sum for payouts: 40 passed, 0 skipped')"
       - name: "Refund approval routes (refund fix PR 5a, real routes, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
@@ -5974,7 +5974,7 @@ jobs:
           test -f lib/__tests__/waaiio-delivery-617.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_delivery_617_test
           npx vitest run lib/__tests__/waaiio-delivery-617.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-617.json
-          node -e "const r=require('./waaiio-delivery-617.json');if(r.numTotalTests!==40||r.numPassedTests!==40||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 40 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M617: 40 passed, 0 skipped')"
+          node -e "const r=require('./waaiio-delivery-617.json');if(r.numTotalTests!==47||r.numPassedTests!==47||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 47 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M617: 47 passed, 0 skipped')"
           # Rollback proof. The oracle replays this branch, so it already has M617.
           # before = oracle + M617 rollback; again = before + M617 + M617 rollback; redo = before + M617 + M617 (re-run).
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M617 re-applies, and a second run changes nothing).

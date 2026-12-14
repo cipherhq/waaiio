@@ -47,6 +47,16 @@
   - With several picked-up jobs, the rider's code picks its job; a code that is no job's counts on each; two jobs with the same code go to the desk.
   - The desk page: note boxes for offers and step-up actions, minutes for more wait, the courier's pickup, claims (open and decide), goods back, and held pay or courier costs (admin or finance clears); closed jobs stay for 3 days, and longer while goods are due back.
   - The shop's Ready while the switch is off is refused before the order changes; a rider who already has the job and taps Accept again is told it is theirs.
+- **Review fixes, round 3 (reviewers A and B, Codex, 2026-12-14):**
+  - The step-1 order panel (`app/api/delivery/orders/[orderId]/route.ts`) hides a pool job's proof-of-delivery field.
+  - A desk cancel applies a committed shop cancellation first, like every other event.
+  - A desk offer has its own 10-minute window: the 30-minute rule and desk close wait for it. If it runs out or is declined on a No rider job, the job goes back to No rider with no second message.
+  - A paid Waaiio order can't be moved back to pending.
+  - Clearing a hold checks the job's current admins too.
+  - The rider's cancel pay after Accept is capped at the fee.
+  - A No rider message with no customer phone applies the default at once.
+  - The orders page shows the reason when a status change is refused (409).
+  - The hand-over box takes a null staff rider.
 - **What it affects:** Waaiio Delivery jobs only. Everything stays behind the platform switch `waaiio_delivery_enabled`, which is off.
   - Shops' own riders (rider dispatch step 1) behave the same. Regression tests compare the step-1 functions with their pre-617 copies, pinned by md5.
   - Templates `waaiio_delivery_no_rider` and `waaiio_delivery_refund` are in code only and have not been submitted to Meta.

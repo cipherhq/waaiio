@@ -9,7 +9,9 @@
  * is created through public.svc_wdj_reconcile, as the per-minute cron does for the 'order' rows of public.svc_wdj_due
  * (the order watch reaches the same private.wdj_reconcile through dispatch_reconcile). Every transition goes through
  * the public.svc_wdj_* wrappers or the step 1 entry points as service_role. Time is moved by moving the stored
- * timestamps back. Nothing is mocked.
+ * timestamps back. The SQL cases mock nothing. The route cases (round 3) call the real handlers on the same database
+ * through the service_role client; mocked there: the signed-in user, the two-step check, the rate limiter, the logger,
+ * the channel lookup and the outbox drains (no message leaves the test).
  *
  *   catalog       tables deny-all, wrappers, the four step 1 functions renamed byte for byte
  *   step 1        shop jobs behave exactly as before through the wrappers (reconcile, shop actions, rider Accept, hand-over)
@@ -28,16 +30,53 @@
  *   round 2       every message renders; code-entry validation; the courier's pickup; a cancel before the job exists;
  *                 cancellation before the timers; due-list rotation; a code with several jobs; step-up coverage;
  *                 claims only on ended jobs; Ready and re-Accept while the switch is off
+ *   round 3       a desk cancel after a committed shop cancel; a desk offer's own window (No rider, no release time);
+ *                 no move back to pending; the hold's two-person rule against the job's current admins; cancel_trip
+ *                 capped at the fee; routes: the step 1 order panel hides a pool job's proof-of-delivery field, and a
+ *                 pool job goes through /api/handover (no staff rider; the shop-rider switch off)
  *   rollback      the rollback removes exactly M617; M617 re-applies
  * Fails, never skips, without its disposable local database.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
+import { NextRequest } from 'next/server';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { stableStringify } from '@/lib/admin-step-up';
 import { deskNeedsNote, deskNeedsStepUp, deskStepUpParams, type DeskAction } from '@/lib/waaiio-delivery/desk-step-up';
+import { createPgSupabase } from './helpers/pg-supabase';
+
+// Route cases only (round 3): the handlers run on this database as service_role; the signed-in user is m.user.
+const m = vi.hoisted(() => ({ service: null as unknown, user: null as null | { id: string; email?: string },
+  poolDrains: 0, dispatchDrains: 0 }));
+vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => m.service }));
+vi.mock('@supabase/ssr', () => ({
+  createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: m.user }, error: null }) } }),
+}));
+vi.mock('@/lib/auth/two-step-gate', () => ({ sessionNeedsTwoStep: async () => false, TWO_STEP_REQUIRED_CODE: 'two_step_required' }));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimitAsync: async () => ({ allowed: true, remaining: 1, resetAt: 0 }),
+  rateLimitResponseAsync: async () => null,
+  getRateLimitKey: () => 'k',
+}));
+vi.mock('@/lib/supabase/server', () => ({
+  createClient: async () => ({ auth: { getUser: async () => ({ data: { user: m.user } }) }, from: (t: string) => (m.service as any).from(t) }),
+}));
+vi.mock('@/lib/capabilities/api-guard', () => ({ requireAnyCapability: async () => ({ allowed: true }) }));
+vi.mock('@/lib/logger', () => {
+  const log = () => {};
+  const logger: Record<string, unknown> = { debug: log, info: log, warn: log, error: log };
+  logger.withContext = () => logger;
+  return { logger };
+});
+vi.mock('@/lib/channels/channel-resolver', () => ({
+  ChannelResolver: class { resolveByBusinessId = async () => ({ channel: { id: '6f1c0a52-3c55-4b8e-9d55-0d3a7d1e6b01' } }); },
+}));
+vi.mock('@/lib/waaiio-delivery/jobs/sender', () => ({ drainPoolOutbox: async () => { m.poolDrains += 1; return {}; } }));
+vi.mock('@/lib/rider-dispatch/outbox', () => ({ drainDispatchOutbox: async () => { m.dispatchDrains += 1; return {}; } }));
+import { GET as orderGet } from '@/app/api/delivery/orders/[orderId]/route';
+import { GET as handoverGet, POST as handoverPost } from '@/app/api/handover/route';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is required for the M617 tests');
@@ -214,6 +253,7 @@ async function pickedUp(o: Awaited<ReturnType<typeof paidJob>>, r: { id: string;
 
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 12 });
+  m.service = createPgSupabase(pool, []);
   await q(MIGRATION);
   await q(MIGRATION); // a re-run changes nothing
   CONFIG = (await one(`INSERT INTO public.platform_config_versions (config_snapshot, effective_from)
@@ -1024,6 +1064,151 @@ describe('round 2 review fixes (PR #1366)', () => {
     }
     expect([...kinds].sort()).toEqual(['wd_customer_accepted', 'wd_customer_fee_back', 'wd_customer_no_rider', 'wd_customer_pickup',
       'wd_rider_delivered', 'wd_rider_job', 'wd_rider_job_closed', 'wd_rider_moved', 'wd_rider_offer', 'wd_rider_picked_up']);
+  });
+});
+
+describe('round 3 review fixes (PR #1366)', () => {
+  it('a desk cancel after a committed shop cancel applies the cancellation first: "Can\'t fulfil", full fee back, no rider pay', async () => {
+    const o = await released();
+    const r = await poolRider();
+    await acceptedBy(o, r);
+    // Committed before the reconcile could see it (no trigger runs).
+    await replica(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [o.orderId]);
+    expect(await desk(o.jobId, 'cancel', { kind: 'customer_after_accept' }, 'Customer asked to cancel'))
+      .toMatchObject({ ok: false, reason: 'order_cancelled' });
+    expect(await job(o.jobId)).toMatchObject({ status: 'cancelled', outcome: 'shop_cant_fulfil', fee_refund_minor: o.feeMinor });
+    expect(await earnings(o.jobId)).toEqual([]);
+    expect(await tasks(o.jobId)).toContain('goods_refund');
+    expect(await autoRefunds(o.orderId)).toEqual([expect.objectContaining({ amount: o.feeMinor / 100, origin: 'automatic' })]);
+  });
+
+  it('a desk offer on a No rider job has its own window: the rider can Accept after the 30 minutes, and with no release time', async () => {
+    // No rider from the 30-minute rule: the offer is not bounced back by the next tick, and the rider's Accept works.
+    const a = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '31 minutes' WHERE id = $1`, [a.jobId]);
+    expect(await tick(a.jobId)).toBe('no_rider');
+    const ra = await poolRider();
+    expect(await desk(a.jobId, 'offer', { rider_id: ra.id }, 'Rider called the desk')).toMatchObject({ ok: true, reason: 'offered' });
+    expect(await tick(a.jobId)).toBe('nothing');
+    expect((await job(a.jobId)).status).toBe('offered');
+    const sa = await sentOffer(a.jobId);
+    expect(await svc('svc_wdj_rider_tap', [sa.token, ra.phone, 'accept', sa.ctx])).toMatchObject({ ok: true, reply: 'accepted' });
+    expect(await outbox(a.jobId, 'wd_customer_no_rider')).toBe(1);
+
+    // No rider from the release deadline (released_at NULL): an offer that runs out goes back to No rider, no second
+    // message, the two hours still counted from the first; the next offer is accepted.
+    const b = await paidJob();
+    await q(`UPDATE public.delivery_jobs SET release_at = now() + interval '1 hour' WHERE id = $1`, [b.jobId]);
+    await back(b.jobId, 'paid_at', '81 minutes');
+    expect(await tick(b.jobId)).toBe('no_rider');
+    const first = await job(b.jobId);
+    expect(first.released_at).toBeNull();
+    const rb = await poolRider();
+    expect(await desk(b.jobId, 'offer', { rider_id: rb.id }, 'Rider called the desk')).toMatchObject({ ok: true, reason: 'offered' });
+    await q(`UPDATE public.delivery_offers SET expires_at = now() - interval '1 second' WHERE job_id = $1 AND status = 'offered'`, [b.jobId]);
+    expect(await tick(b.jobId)).toBe('waiting_choice');
+    const again = await job(b.jobId);
+    expect(again).toMatchObject({ status: 'no_rider', choice: null, desk_offer_id: null });
+    expect(again.no_rider_at).toEqual(first.no_rider_at);
+    expect(await outbox(b.jobId, 'wd_customer_no_rider')).toBe(1);
+    expect(await desk(b.jobId, 'offer', { rider_id: rb.id }, 'Rider called the desk again')).toMatchObject({ ok: true, reason: 'offered' });
+    const sb = await sentOffer(b.jobId);
+    expect(await svc('svc_wdj_rider_tap', [sb.token, rb.phone, 'accept', sb.ctx])).toMatchObject({ ok: true, reply: 'accepted' });
+    expect((await job(b.jobId)).status).toBe('accepted');
+  });
+
+  it('a paid Waaiio order cannot be moved back to pending, with or without its job', async () => {
+    const o = await released();
+    await expect(q(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [o.orderId])).rejects.toThrow(/delivered by Waaiio/);
+    const n = await paidJob(undefined, { create: false });
+    await expect(q(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [n.orderId])).rejects.toThrow(/delivered by Waaiio/);
+    expect(await svc('svc_wdj_reconcile', [n.orderId])).toBe('created');
+  });
+
+  it('a courier-cost hold cannot be cleared by an admin who later closed the job', async () => {
+    const ADMIN3 = randomUUID();
+    await q(`INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ($1, $2, '{"role":"admin"}')`, [ADMIN3, `${ADMIN3}@m617.test`]);
+    const o = await released();
+    expect(await desk(o.jobId, 'courier_booked', COURIER(o.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
+    expect(await desk(o.jobId, 'picked_up', {}, 'Shop confirmed by phone')).toMatchObject({ ok: true, reason: 'handed_over' });
+    const dc = (await one(`SELECT delivery_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).delivery_code;
+    expect(await desk(o.jobId, 'delivered_code', { code: dc }, 'Customer read the code to the desk', ADMIN3))
+      .toMatchObject({ ok: true, reason: 'delivered' });
+    const hold = await one(`SELECT id, involved_admins FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId]);
+    expect(hold.involved_admins).not.toContain(ADMIN3);
+    expect(await desk(o.jobId, 'clear_hold', { hold_id: hold.id }, 'Paid the courier', ADMIN3))
+      .toMatchObject({ ok: false, reason: 'same_admin' });
+    expect((await one(`SELECT cleared_at FROM public.waaiio_delivery_holds WHERE id = $1`, [hold.id])).cleared_at).toBeNull();
+  });
+
+  it('a cancel after Accept never pays the rider more than the fee', async () => {
+    const o = await released();
+    const r = await poolRider();
+    await acceptedBy(o, r);
+    await q(`UPDATE public.waaiio_delivery_jobs SET fee_minor = 20000, rider_pay_minor = LEAST(rider_pay_minor, 20000) WHERE job_id = $1`, [o.jobId]);
+    expect(await desk(o.jobId, 'cancel', { kind: 'customer_after_accept' }, 'Customer asked to cancel'))
+      .toMatchObject({ ok: true, fee_refund_minor: 0 });
+    expect(await earnings(o.jobId)).toEqual([{ kind: 'cancel_trip', amount_minor: 20000, rider_id: r.id }]);
+  });
+});
+
+describe('routes for a pool job (round 3, PR #1366)', () => {
+  const BASE = 'http://localhost';
+  const get = (path: string) => new NextRequest(`${BASE}${path}`);
+  const post = (path: string, body: Row) =>
+    new NextRequest(`${BASE}${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
+  const json = async (res: Response) => ({ status: res.status, body: await res.json() as Row });
+  const riderSwitch = (on: boolean) =>
+    q(`INSERT INTO public.platform_settings (key, value) VALUES ('rider_dispatch_enabled', $1::jsonb)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [on ? 'true' : 'false']);
+  // Supabase's auth.users has email_confirmed_at; the CI stub does not (the hand-over checks a verified email, S28).
+  // The replay database has no Supabase default privileges: service_role reads orders as on Supabase (as slice B does).
+  beforeAll(async () => {
+    await q('ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz');
+    await q(`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'public' AND c.relname = 'orders' AND c.relacl IS NULL) THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON public.orders TO service_role;
+      END IF; END $$`);
+  });
+
+  it('the step 1 order panel never returns a pool job\'s proof-of-delivery field', async () => {
+    await riderSwitch(true);
+    const o = await released();
+    const r = await poolRider();
+    const dc = await pickedUp(o, r);
+    expect(dc).toMatch(/^[0-9]{4}$/);
+    m.user = { id: o.shop.owner };
+    const view = await json(await orderGet(get(`/api/delivery/orders/${o.orderId}?businessId=${o.shop.id}`),
+      { params: Promise.resolve({ orderId: o.orderId }) }));
+    expect(view.status).toBe(200);
+    expect(view.body.job).toMatchObject({ id: o.jobId, status: 'picked_up', source: 'pool_order', deliveryCode: null });
+    expect(JSON.stringify(view.body)).not.toContain(`"${dc}"`);
+  });
+
+  it('a pool job goes through /api/handover with no staff rider, while the shop-rider switch is off', async () => {
+    const o = await released();
+    const r = await poolRider();
+    await acceptedBy(o, r);
+    await riderSwitch(false);
+    m.user = { id: o.shop.owner };
+    const shops = await json(await handoverGet(get('/api/handover')));
+    expect(shops.body).toMatchObject({ enabled: true });
+    expect(shops.body.shops.map((x: Row) => x.id)).toContain(o.shop.id);
+    const listed = await json(await handoverGet(get(`/api/handover?businessId=${o.shop.id}`)));
+    expect(listed.body).toMatchObject({ enabled: true, allowed: true });
+    const item = listed.body.jobs.find((x: Row) => x.jobId === o.jobId);
+    expect(item).toMatchObject({ riderStaffId: null });
+    const code = (await one(`SELECT pickup_code FROM public.delivery_job_secrets WHERE job_id = $1`, [o.jobId])).pickup_code;
+    const drains = m.poolDrains;
+    const res = await json(await handoverPost(post('/api/handover',
+      { businessId: o.shop.id, jobId: o.jobId, riderStaffId: null, version: item.version, code })));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, reason: 'handed_over' });
+    expect((await job(o.jobId)).status).toBe('picked_up');
+    expect((await one(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [o.orderId])).s).toBe('shipped');
+    expect(m.poolDrains).toBe(drains + 1);
+    await riderSwitch(true);
   });
 });
 

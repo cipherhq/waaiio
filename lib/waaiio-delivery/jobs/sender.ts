@@ -106,7 +106,9 @@ export async function poolRow(db: SupabaseClient, resolver: ChannelResolver, row
   const { data, error } = await db.rpc('svc_wdj_render', { p_outbox_id: row.id });
   if (error) return retry('render_failed');
   const r = data as PoolRender | null;
-  if (!r || !r.still_current || !r.recipient_phone) return DONE;
+  if (!r || !r.still_current) return DONE;
+  // No customer phone for the No rider question: the customer can't be asked, so the default applies at once.
+  if (!r.recipient_phone) return r.kind === 'wd_customer_no_rider' ? unreachable(db, r.job_id, 'no_phone') : DONE;
   if (r.kind.startsWith('wd_rider_')) return sendRider(db, row, r);
   if (r.kind.startsWith('wd_customer_')) return sendCustomer(db, resolver, r);
   return retry(`unhandled:${r.kind}`);
