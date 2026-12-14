@@ -17,11 +17,22 @@
 - **Files:**
   - `supabase/migrations/617_waaiio_delivery_desk.sql` and its catalog delta, plus `docs/ops/617-waaiio-delivery-desk-rollback.sql`;
   - `lib/waaiio-delivery/jobs/*` and `lib/waaiio-delivery/desk-step-up.ts`;
+  - tests: `lib/__tests__/waaiio-delivery-617.pg.test.ts` (30), `lib/__tests__/waaiio-delivery-jobs-cron.test.ts`, `lib/__tests__/waaiio-delivery-jobs-inbound.test.ts`, `admin/src/__tests__/waaiio-delivery-desk-admin.test.tsx`;
   - `app/api/admin/waaiio-delivery/desk/route.ts` and `app/api/cron/waaiio-delivery-jobs/route.ts`;
   - `app/api/webhook/meta-cloud/route.ts`, `app/api/orders/{update-status,bulk-update-status,tracking}/route.ts` and `lib/auth/platform-whatsapp.ts` (`sendPlatformMessage`);
   - the step-up action lists, `vercel.json`, and the admin desk page, route, menu and permission;
   - `.github/workflows/ci.yml`: a new M617 real-PG step, 617 in the rollback chains, and exclusions from the main and P0 runs;
   - `docs/MIGRATION_REGISTRY.md`.
+- **Review fixes (reviewers A and B, 2026-12-14):**
+  - The platform switch: while `waaiio_delivery_enabled` is off, no new pool work starts (no release, desk offer, rider Accept, "confirmed by phone" or courier booking). Jobs that already exist finish, with their refunds and rider earnings, so the jobs cron, the pool outbox and the WhatsApp replies keep running (default awaiting the Owner's decision).
+  - The rider row is locked `FOR NO KEY UPDATE` on the rider's Accept and on "confirmed by phone", so one rider's two Accepts on two jobs take turns (M613 lock order).
+  - An order cancelled while a courier is booked is closed by the per-minute tick ("Can't fulfil", full fee back), and its pickup code is refused.
+  - Desk step-ups also cover the courier's pickup by phone and goods back. Each step-up is bound to what its action acts on: the rider, the courier cost and who paid it, the cancel kind, the customer's choice, the claim decision and the hold.
+  - Refused desk actions are audited.
+  - The automatic fee refund re-checks custody as M609 does.
+  - A courier-booked customer cancel after Accept refunds the whole fee (Owner default).
+  - The unused `svc_wdj_create_for_payment` is removed. The cron's creation path is tested.
+  - A 4-digit code is checked only with time left before the webhook deadline.
 - **What it affects:** Waaiio Delivery jobs only. Everything stays behind the platform switch `waaiio_delivery_enabled`, which is off.
   - Shops' own riders (rider dispatch step 1) behave the same. Regression tests compare the step-1 functions with their pre-617 copies, pinned by md5.
   - Templates `waaiio_delivery_no_rider` and `waaiio_delivery_refund` are in code only and have not been submitted to Meta.

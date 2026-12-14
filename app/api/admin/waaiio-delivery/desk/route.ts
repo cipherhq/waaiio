@@ -4,11 +4,16 @@
  *
  *   GET                       open desk tasks and live pool jobs (no codes, no phone numbers)
  *   POST { action, jobId, args?, note?, stepUpId? }
- *        every action goes through private.wdj_desk, which locks the job, applies one transition and audits it.
- *        confirm_by_phone, courier_booked, delivered_phone, cancel, customer_choice, claim_decide and clear_hold need a
- *        step-up bound to { action, job_id, note } and a note (lib/waaiio-delivery/desk-step-up.ts). reveal (the job's
- *        codes, for a courier or a rider on the phone) is audited. clear_hold releases held money: admin + finance.
+ *        every action goes through private.wdj_desk, which locks the job, applies one transition and audits it
+ *        (refusals too). confirm_by_phone, courier_booked, picked_up, delivered_phone, cancel, customer_choice,
+ *        goods_back, claim_decide and clear_hold need a note and a step-up bound to { action, job_id, note } plus the
+ *        arguments the action acts on (lib/waaiio-delivery/desk-step-up.ts). reveal (the job's codes, for a courier or a
+ *        rider on the phone) is audited. clear_hold releases held money: admin + finance.
  * Automatic delivery-fee refunds an outcome asks for are sent here at once (and by the per-minute timer otherwise).
+ *
+ * Switch off (waaiio_delivery_enabled): the desk stays open so live jobs can finish. The database refuses new pool
+ * work (platform_off: offer, confirmed by phone, courier booking); pickup, delivery, cancel, the customer's choice,
+ * claims, holds and the refunds and rider earnings they record go on (default awaiting the Owner's decision).
  */
 import type { NextRequest } from 'next/server';
 import { requirePlatformAdmin } from '@/lib/admin-auth';

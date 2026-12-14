@@ -133,11 +133,12 @@ async function paidJob(s?: { id: string; owner: string }, o: { goods?: number; s
   expect(claim.r.claimed).toBe(true);
   await svc('svc_wdm_record_collected', [paymentId]);
   await q(`UPDATE public.orders SET status = $2 WHERE id = $1`, [orderId, o.status ?? 'confirmed']);
-  const r = await svc('svc_wdj_create_for_payment', [paymentId]);
-  expect(r.ok).toBe(true);
+  // Created as in production: the cron reconciles the paid order (svc_wdj_due 'order' rows).
+  expect(await svc('svc_wdj_reconcile', [orderId])).toBe('created');
+  const jobId = (await one(`SELECT id FROM public.delivery_jobs WHERE order_id = $1 AND source = 'pool_order'`, [orderId])).id as string;
   const l = await one(`SELECT fee_minor, rider_pay_minor FROM public.waaiio_delivery_ledger WHERE order_id = $1`, [orderId]);
   expect(l.fee_minor).toBe(Number(qr.fee_minor));
-  return { shop: s, orderId, paymentId, jobId: r.job_id as string, customer: p, feeMinor: l.fee_minor as number,
+  return { shop: s, orderId, paymentId, jobId, customer: p, feeMinor: l.fee_minor as number,
     riderPayMinor: l.rider_pay_minor as number };
 }
 
@@ -162,7 +163,7 @@ const back = (jobId: string, col: 'paid_at' | 'no_rider_at' | 'goods_back_due_fr
   q(`UPDATE public.waaiio_delivery_jobs SET ${col} = ${col} - $2::interval WHERE job_id = $1`, [jobId, interval]);
 
 async function desk(jobId: string, action: DeskAction, args: Record<string, unknown> = {}, note = '', admin = ADMIN) {
-  const step = deskNeedsStepUp(action) ? await stepUp('delivery_desk_action', jobId, deskStepUpParams(action, jobId, note), admin) : null;
+  const step = deskNeedsStepUp(action) ? await stepUp('delivery_desk_action', jobId, deskStepUpParams(action, jobId, note, args), admin) : null;
   return svc('svc_wdj_desk', [admin, SESSION, step, jobId, action, JSON.stringify({ ...args, note })]);
 }
 

@@ -43,6 +43,8 @@ const WORDS: Record<string, string> = {
   same_admin: 'Another admin must clear this hold.', not_waiting: 'The job is not waiting for that.', invalid: 'Check what you entered.',
   damage_window_passed: 'Damage must be reported within 2 hours of delivery.', not_pool_job: 'Not a Waaiio Delivery job.',
   step_up_required: 'Confirmation expired. Please try again.',
+  platform_off: 'Waaiio Delivery is switched off: no new rider work can start.',
+  order_cancelled: 'The order was cancelled.',
 };
 const say = (code: string | undefined, fallback: string) => WORDS[code ?? ''] ?? (code || fallback);
 
@@ -103,7 +105,7 @@ export default function WaaiioDeliveryDesk() {
       if (!deskNeedsStepUp(action)) { await run(); return result; }
       const onAuthorized = async (stepUpId: string) => { await run(stepUpId); };
       callbackRef.current = onAuthorized;
-      await stepUp.execute({ actionType: 'delivery_desk_action', targetId: jobId, params: deskStepUpParams(action, jobId, note),
+      await stepUp.execute({ actionType: 'delivery_desk_action', targetId: jobId, params: deskStepUpParams(action, jobId, note, args),
         description: `${LABELS[action]} for this delivery`, onAuthorized });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The action was not saved.');

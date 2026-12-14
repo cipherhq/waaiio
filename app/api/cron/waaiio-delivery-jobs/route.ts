@@ -1,6 +1,9 @@
 /**
- * Waaiio Delivery PR-5a: the per-minute timer for pool jobs (M617). Off (one setting read) while
- * waaiio_delivery_enabled is off. Each run, inside the time budget:
+ * Waaiio Delivery PR-5a: the per-minute timer for pool jobs (M617). It keeps running while waaiio_delivery_enabled is
+ * off, so jobs that already exist finish (default awaiting the Owner's decision): the database starts no new pool work
+ * while the switch is off (no release, offer or Accept; private.wdj_on), but the deadlines, the customer's choice, the
+ * fee refunds they ask for and the messages still go. With no pool job, a run is one empty list. Each run, inside the
+ * time budget:
  *   1. ticks due pool jobs (release, release deadline, the 30-minute rule, desk close, the 2-hour choice default,
  *      goods-back waits) and creates the job of a paid order that has none yet (the order watch normally does);
  *   2. sends the automatic delivery-fee refunds the job's outcome asked for (sendDeliveryRefund: claimed once, sent
@@ -26,7 +29,7 @@ export async function GET(request: NextRequest) {
   const started = Date.now();
   try {
     const db = createServiceClient();
-    if (!(await waaiioDeliveryOn(db))) return NextResponse.json({ enabled: false });
+    const enabled = await waaiioDeliveryOn(db);
     const { data: due, error: dueErr } = await db.rpc('svc_wdj_due', { p_limit: 200 });
     if (dueErr) throw dueErr;
     let ticked = 0;
@@ -55,7 +58,7 @@ export async function GET(request: NextRequest) {
       }
     }
     const sent = await drainPoolOutbox(db, { limit: 100, budgetMs: Math.max(0, BUDGET_MS - (Date.now() - started)) });
-    return NextResponse.json({ enabled: true, ticked, tickErrors, refundsSent, ...sent });
+    return NextResponse.json({ enabled, ticked, tickErrors, refundsSent, ...sent });
   } catch (err) {
     logger.withContext({ op: 'waaiio_delivery.cron', ...safeLogErrorContext(err) }).error('[WAAIIO-DELIVERY] Timer run failed');
     return NextResponse.json({ error: 'Waaiio Delivery run could not complete' }, { status: 503 });

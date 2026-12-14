@@ -1,7 +1,10 @@
 /**
  * Waaiio Delivery PR-5b (M618): the per-minute desk timer: stop checks (SC4/SC5/SC6), the daily reconciliation (SC1),
- * WhatsApp desk alerts, their email backup and the daily Owner report (lib/waaiio-delivery/desk-alerts.ts). Off (one
- * setting read) while waaiio_delivery_enabled is off. Emails go only to the address set on the desk page.
+ * WhatsApp desk alerts, their email backup and the daily Owner report (lib/waaiio-delivery/desk-alerts.ts). It keeps
+ * running while waaiio_delivery_enabled is off, like the jobs cron: jobs that already exist still finish, so their
+ * problems still reach the desk and the money is still reconciled and reported (Owner default, awaiting decision).
+ * Nothing new can start: no order gets a Waaiio Delivery record while the switch is off. Emails go only to the address
+ * set on the desk page.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { verifyCronAuth } from '@/lib/cron-auth';
@@ -18,8 +21,8 @@ export async function GET(request: NextRequest) {
   if (authError) return authError;
   try {
     const db = createServiceClient();
-    if (!(await waaiioDeliveryOn(db))) return NextResponse.json({ enabled: false });
-    return NextResponse.json({ enabled: true, ...(await runDeskTimer(db, 40_000)) });
+    const enabled = await waaiioDeliveryOn(db);
+    return NextResponse.json({ enabled, ...(await runDeskTimer(db, 40_000)) });
   } catch (err) {
     logger.withContext({ op: 'waaiio_delivery.desk_cron', ...safeLogErrorContext(err) }).error('[WAAIIO-DELIVERY] Desk timer failed');
     return NextResponse.json({ error: 'Waaiio Delivery desk run could not complete' }, { status: 503 });

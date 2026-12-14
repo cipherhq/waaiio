@@ -9,7 +9,10 @@
  *                          button or as the template's quick reply; and W-D31 (M618): the [Report a problem] button
  *                          (wdc:<token>:r) opens the list, a list row (wdc:<token>:rnd|rdm|rwi|rot) records the report
  *                          for the desk and thanks the customer.
- * Everything else returns false and the message goes on as before. Off while waaiio_delivery_enabled is off.
+ * Everything else returns false and the message goes on as before. With waaiio_delivery_enabled off these still
+ * answer, so jobs that already exist finish (the delivery code, the customer's choice, a problem report); the
+ * database refuses an Accept
+ * (platform_off: no new pool work) and the rider is told it is too late.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
@@ -18,7 +21,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { parseWdjCustomerTap, parseWdjReportTap, parseWdjRiderTap, WDJ_COPY, wdjReportRow, type ReportKind } from './copy';
-import { drainPoolOutbox, waaiioDeliveryOn } from './sender';
+import { drainPoolOutbox } from './sender';
 
 export interface PoolJobInbound {
   supabase: SupabaseClient;
@@ -37,7 +40,6 @@ export async function handlePoolJobMessage(m: PoolJobInbound): Promise<boolean> 
   const text = (m.text ?? '').trim();
   const tap = parseWdjRiderTap(text);
   if (!tap && !CODE.test(text)) return false;
-  if (!(await waaiioDeliveryOn(m.supabase))) return false;
   try {
     if (tap) return await riderTap(m, tap);
     return await riderCode(m, text);
@@ -64,7 +66,7 @@ async function riderTap(m: PoolJobInbound, tap: { token: string; action: 'accept
     case 'accepted': case 'declined': break; // the job details (or nothing) come from the outbox
     case 'already_yours': await reply(m, RIDER_WA.alreadyAccepted); break;
     case 'busy': await reply(m, RIDER_WA.fullOwnNumber); break;
-    case 'too_late': await reply(m, RIDER_WA.tooLate); break;
+    case 'too_late': case 'platform_off': await reply(m, RIDER_WA.tooLate); break;
     default: await reply(m, RIDER_WA.invalid); break;
   }
   await drainSoon(m.supabase);
@@ -103,7 +105,6 @@ export async function handlePoolCustomerTap(db: SupabaseClient, sender: MessageS
   if (report) return handleReport(db, sender, from, report);
   const tap = parseWdjCustomerTap((text ?? '').trim());
   if (!tap) return false;
-  if (!(await waaiioDeliveryOn(db))) return false;
   try {
     const { data, error } = await db.rpc('svc_wdj_customer_tap', { p_customer_token: tap.token, p_phone: from, p_choice: tap.choice });
     if (error) throw error;
@@ -125,7 +126,7 @@ const REPORT_KINDS = Object.keys(WDJ_COPY.reportKinds) as ReportKind[];
  *  the customer's number and that the order was handed over). */
 async function handleReport(db: SupabaseClient, sender: MessageSender, from: string,
   tap: { token: string; kind: ReportKind | null }): Promise<boolean> {
-  if (!(await waaiioDeliveryOn(db))) return false;
+  // Not gated on the switch: a report is about a job that was already handed over, so it is part of finishing it.
   try {
     if (tap.kind === null) {
       await sender.sendList({ to: from, title: WDJ_COPY.reportProblem, body: WDJ_COPY.reportProblem, buttonLabel: WDJ_COPY.reportProblem,

@@ -1,8 +1,9 @@
 // Waaiio Delivery PR-5a (M617): pool job replies on WhatsApp, run through the real handlers with a stubbed database.
-// Proves: button ids round-trip and odd ids are refused; nothing is handled while the platform switch is off; a rider
-// tap goes to svc_wdj_rider_tap with the message it answers; a 4-digit code waits behind a card PIN step (step 1 F44)
+// Proves: button ids round-trip and odd ids are refused; with the platform switch off a live job still finishes (the
+// delivery code is checked) and an Accept the database refuses (platform_off) is told "too late"; a rider tap goes to svc_wdj_rider_tap with the message it answers; a 4-digit code waits behind a card PIN step (step 1 F44)
 // and falls through when no pool job awaits it; a wrong code tells the rider how many tries are left; a customer's
-// W-D20 answer goes to svc_wdj_customer_tap; the W-D24 database refusal is recognised.
+// W-D20 answer goes to svc_wdj_customer_tap; the W-D24 database refusal is recognised; M618's [Report a problem] list
+// and report (also while the switch is off).
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/waaiio-delivery/jobs/sender', () => ({
@@ -57,10 +58,15 @@ describe('button ids', () => {
 });
 
 describe('handlePoolJobMessage', () => {
-  it('handles nothing while the platform switch is off', async () => {
+  it('switch off: an Accept the database refuses (platform_off) is told "too late"; a live job\'s code is still checked', async () => {
     s.on = false;
-    expect(await handlePoolJobMessage({ supabase: db(), sender: sender(), from: '2348031234567', text: wdjRiderButton(TOKEN, 'acc'), tappedMessageId: 'wamid.1' })).toBe(false);
-    expect(s.rpc).not.toHaveBeenCalled();
+    s.rpc.mockResolvedValue({ data: { ok: false, reply: 'platform_off' }, error: null });
+    const out = sender();
+    expect(await handlePoolJobMessage({ supabase: db(), sender: out, from: '2348031234567', text: wdjRiderButton(TOKEN, 'acc'), tappedMessageId: 'wamid.1' })).toBe(true);
+    expect(out.sendPlatformText).toHaveBeenCalledWith({ to: '2348031234567', text: RIDER_WA.tooLate });
+    s.rpc.mockResolvedValue({ data: { ok: true, reply: 'delivered', job_id: 'job-1' }, error: null });
+    expect(await handlePoolJobMessage({ supabase: db(), sender: sender(), from: '2348031234567', text: '1234', tappedMessageId: null })).toBe(true);
+    expect(s.rpc).toHaveBeenLastCalledWith('svc_wdj_rider_code', { p_phone: '2348031234567', p_code: '1234' });
   });
 
   it('ignores ordinary text without touching the database', async () => {
@@ -149,11 +155,11 @@ describe('Report a problem (W-D31)', () => {
     expect(out2.sendText.mock.calls[0][0].text).toBe(RIDER_WA.invalid);
   });
 
-  it('handles nothing while the platform switch is off', async () => {
+  it('still records a report while the platform switch is off (it is about a job already handed over)', async () => {
     s.on = false;
+    s.rpc.mockResolvedValue({ data: { ok: true, reply: 'reported' }, error: null });
     const out = sender();
-    expect(await handlePoolCustomerTap(db(), out, '2348031234567', wdjReportRow(token, 'damaged'))).toBe(false);
-    expect(s.rpc).not.toHaveBeenCalled();
-    expect(out.sendList).not.toHaveBeenCalled();
+    expect(await handlePoolCustomerTap(db(), out, '2348031234567', wdjReportRow(token, 'damaged'))).toBe(true);
+    expect(s.rpc).toHaveBeenCalledWith('svc_wdj_customer_report', { p_customer_token: token, p_phone: '2348031234567', p_kind: 'damaged' });
   });
 });
