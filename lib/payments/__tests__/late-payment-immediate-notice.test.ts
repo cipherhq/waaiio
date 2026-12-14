@@ -22,7 +22,7 @@ vi.mock('@/lib/email/client', () => ({
   }),
 }));
 vi.mock('@/lib/alerts/create-alert', () => ({
-  createAlert: vi.fn(async (_s: unknown, a: Record<string, unknown>) => { alerts.push(a); }),
+  createAlert: vi.fn(async (_s: unknown, a: Record<string, unknown>) => { alerts.push(a); return { error: null }; }),
 }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));

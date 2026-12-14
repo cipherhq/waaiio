@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 const emails: Array<{ to: string; subject: string; html: string; idempotencyKey?: string }> = [];
 const alerts: Array<Record<string, unknown>> = [];
 let sendOk = true;
+let alertInsertOk = true;
 
 vi.mock('@/lib/email/client', () => ({
   sendEmail: vi.fn(async (o: { to: string; subject: string; html: string; idempotencyKey?: string }) => {
@@ -23,7 +24,11 @@ vi.mock('@/lib/email/client', () => ({
   }),
 }));
 vi.mock('@/lib/alerts/create-alert', () => ({
-  createAlert: vi.fn(async (_s: unknown, a: Record<string, unknown>) => { alerts.push(a); }),
+  // Mirrors the real contract: returns the insert error (null on success).
+  createAlert: vi.fn(async (_s: unknown, a: Record<string, unknown>) => {
+    alerts.push(a);
+    return { error: alertInsertOk ? null : { message: 'alert insert failed' } };
+  }),
 }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn() }));
 vi.mock('@/lib/logger', () => ({ logger: { error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() } }));
@@ -92,7 +97,7 @@ const baseRec: Rec = {
   kind: 'late', reason: 'order_closed', custody: 'merchant_own', amount: 10000, currency: 'NGN',
 };
 
-beforeEach(() => { emails.length = 0; alerts.length = 0; sendOk = true; });
+beforeEach(() => { emails.length = 0; alerts.length = 0; sendOk = true; alertInsertOk = true; });
 
 describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => {
   it('a closed-order own-account case: one critical alert, LW10 shop email with the Paystack sentence, LU1 admin email', async () => {
@@ -207,6 +212,20 @@ describe('L3 notices — shop alert + email (F20) and admin email (LU1)', () => 
     expect(r.shop).toBe('failed');
     // No stamp for a failed send, so the hourly sweep reclaims and resends it.
     expect(stamps.some((s) => s.which === 'shop')).toBe(false);
+  });
+
+  it('a failed alert leaves the shop mark unstamped even though the email was sent (the alert is not lost)', async () => {
+    alertInsertOk = false; // the alert row never lands
+    const { service, stamps } = makeService({ record: baseRec, existingAlerts: [] });
+    const r = await sendLatePaymentNotices(service, 'lp-1');
+    // The email went out, but the shop notice is NOT marked sent, so the cron
+    // reclaims after the hour and retries the alert (the email is idempotency-keyed).
+    expect(emails.some((e) => e.to === 'owner@shop.test')).toBe(true);
+    expect(r.shop).toBe('failed');
+    expect(stamps.some((s) => s.which === 'shop')).toBe(false);
+    // The admin notice is independent and still completes.
+    expect(r.admin).toBe('sent');
+    expect(stamps.some((s) => s.which === 'admin')).toBe(true);
   });
 
   it('a read error on the record sends nothing (fail closed)', async () => {

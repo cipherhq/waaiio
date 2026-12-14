@@ -72,7 +72,7 @@ describe('findOrderLateBlock (F19)', () => {
     expect(block).toBeNull();
   });
 
-  it('blocks when a blocking record sits alongside an already-paid one (oldest first)', async () => {
+  it('blocks when a blocking record sits alongside an already-paid one (any blocking row is enough)', async () => {
     const d = db([
       rec({ kind: 'late', reason: 'paid_online', created_at: '2026-12-09T00:00:00Z' }),
       rec({ kind: 'payment_review', reason: 'two_orders', created_at: '2026-12-10T00:00:00Z' }),

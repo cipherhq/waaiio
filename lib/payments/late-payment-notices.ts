@@ -16,11 +16,14 @@
  * claim_notice): claimed → send → stamp (svc_late_payment_stamp_notice). A failed
  * send leaves the claim unstamped, and the reconciliation job reclaims and resends
  * it an hour later. The dashboard alert is created at most once per case, deduped
- * on the stable key `metadata.late_payment_id`, and attempted on every claim until
- * it exists — so a crash or a throwing alert-create on an earlier claim cannot lose
- * it. Never throws: a case never fails because of a notice.
+ * on the stable key `metadata.late_payment_id`, and the shop notice is stamped only
+ * once the alert is confirmed present and the email accepted — so a failed alert
+ * insert leaves the claim unstamped and the cron reclaims and retries it, rather
+ * than consuming the claim and losing the alert. Never throws: a case never fails
+ * because of a notice.
  */
 import * as Sentry from '@sentry/nextjs';
+import { after } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendEmail } from '@/lib/email/client';
 import { wrap, p, esc } from '@/lib/email/templates';
@@ -124,8 +127,11 @@ export async function sendLatePaymentNotices(
         });
         // The dashboard alert is created at most once per case, deduped on the
         // stable key metadata.late_payment_id. We attempt it on every claim (first
-        // or reclaim) until it exists, so a crash or a throwing create on an earlier
-        // claim does not lose it. (The email is retried separately until accepted.)
+        // or reclaim) until it exists, and only stamp the shop notice once it is
+        // confirmed present — so a failed insert leaves the claim unstamped and the
+        // cron reclaims and retries, rather than consuming the claim and losing the
+        // alert. (The email is idempotency-keyed, so a retry never double-sends it.)
+        let alertConfirmed = false;
         try {
           const { data: existing, error: existErr } = await service
             .from('alerts')
@@ -135,8 +141,10 @@ export async function sendLatePaymentNotices(
             .contains('metadata', { late_payment_id: recordId })
             .limit(1);
           if (existErr) throw new Error(existErr.message);
-          if (!existing || (existing as unknown[]).length === 0) {
-            await createAlert(service, {
+          if (existing && (existing as unknown[]).length > 0) {
+            alertConfirmed = true;
+          } else {
+            const { error: insErr } = await createAlert(service, {
               businessId: row.business_id,
               type: 'late_payment',
               severity: 'critical',
@@ -144,11 +152,14 @@ export async function sendLatePaymentNotices(
               message: words.body,
               metadata: { late_payment_id: recordId, kind: row.kind },
             });
+            if (insErr) throw new Error(insErr.message);
+            alertConfirmed = true;
           }
         } catch (alertErr) {
           report('shop_alert', alertErr);
         }
-        // The email is retried until it is accepted (then the mark is stamped).
+        // The email is retried until it is accepted (idempotency-keyed, so a cron
+        // resend after an unstamped claim does not double-send).
         if (!ownerEmail) throw new Error('shop_owner_email_missing');
         const sent = await sendEmail({
           to: ownerEmail,
@@ -158,9 +169,16 @@ export async function sendLatePaymentNotices(
           idempotencyKey: `late-payment-shop/${recordId}`,
         });
         if (!sent.success) throw new Error('shop_email_not_sent');
-        const { error: stampErr } = await service.rpc('svc_late_payment_stamp_notice', { p_record_id: recordId, p_which: 'shop' });
-        if (stampErr) report('shop_stamp', stampErr);
-        result.shop = 'sent';
+        // Stamp only once BOTH the alert is confirmed present and the email was
+        // accepted. If the alert is not confirmed, leave the claim unstamped so the
+        // reconciliation cron reclaims (after the hour) and retries it.
+        if (alertConfirmed) {
+          const { error: stampErr } = await service.rpc('svc_late_payment_stamp_notice', { p_record_id: recordId, p_which: 'shop' });
+          if (stampErr) report('shop_stamp', stampErr);
+          result.shop = 'sent';
+        } else {
+          result.shop = 'failed';
+        }
       }
     } catch (err) {
       report('shop', err);
@@ -202,11 +220,16 @@ export async function sendLatePaymentNotices(
 
 /**
  * Send a just-committed late record's notices straight away (S11, Owner 2026-12-14),
- * off the payment hot path. Fire-and-forget: the payment handler neither waits for
- * this nor is affected if it fails — a thrown or slow send is caught here, and the
- * reconciliation cron remains the retry. The same M616 claim/stamp gates every send,
- * so this immediate pass and the cron can never both send. Internal-review records are
- * admin-list-only (r6.1 §4) and send nothing, so they are not dispatched.
+ * off the payment hot path. The payment handler neither waits for this nor is affected
+ * if it fails — a thrown or slow send is caught here, and the reconciliation cron
+ * remains the retry. The same M616 claim/stamp gates every send, so this immediate
+ * pass and the cron can never both send. Internal-review records are admin-list-only
+ * (r6.1 §4) and send nothing, so they are not dispatched.
+ *
+ * The send is started now but not awaited, and kept alive past the webhook response
+ * with `after()` (as `executor.ts` does) so a serverless runtime does not cut it off;
+ * outside a request (the reconciliation cron, tests) `after()` throws and is caught,
+ * and the already-started promise runs on its own.
  */
 export function sendLatePaymentNoticesNow(
   service: SupabaseClient,
@@ -215,10 +238,11 @@ export function sendLatePaymentNoticesNow(
 ): void {
   if (!NOTIFY_KINDS.has(info.kind as LateKind)) return;
   // Promise.resolve().then(...) so even a synchronous throw inside `send` is caught here.
-  void Promise.resolve()
+  const p = Promise.resolve()
     .then(() => send(service, info.recordId))
     .catch((err) => {
       Sentry.captureException(err, { tags: { op: 'late_payment.notice.send_now' }, extra: { record_id: info.recordId } });
       logger.error('[LATE PAYMENT] Immediate notice dispatch failed', { record_id: info.recordId, error: (err as Error).message });
     });
+  try { after(p); } catch { /* outside a request (cron, tests): p already runs on its own */ }
 }

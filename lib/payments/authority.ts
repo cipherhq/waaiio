@@ -139,6 +139,20 @@ function latePayment(info: LatePaymentInfo, providerPaid: boolean): PaymentLifec
   };
 }
 
+/**
+ * S11: fire the immediate shop/admin notices for a just-recorded late case, off the hot
+ * path. `sendLatePaymentNoticesNow` is already non-blocking and self-catching, but this
+ * extra guard makes it impossible for a notice dispatch to ever change the payment result
+ * — the reconciliation cron is the guaranteed delivery path regardless.
+ */
+function fireLateNotices(supabase: SupabaseClient, info: LatePaymentInfo): void {
+  try {
+    sendLatePaymentNoticesNow(supabase, info);
+  } catch (err) {
+    Sentry.captureException(err, { tags: { op: 'late_payment.notice.dispatch' }, extra: { record_id: info.recordId } });
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Core Authority: authorizeAndFinalize
 // ────────────────────────────────────────────────────────────────────────────
@@ -261,7 +275,7 @@ export async function authorizeAndFinalize(
       if (!info) return retryable('late_payment_stage1_unexpected', { providerPaid: false, businessFinalized: false, customerConfirmed: false });
       logger.warn(`${logPrefix} Payment ${payment.id} recorded as ${info.kind} (${info.reason || outcome})`);
       // S11: send the shop and admin notices straight away, off the hot path (cron retries).
-      sendLatePaymentNoticesNow(supabase, info);
+      fireLateNotices(supabase, info);
       return latePayment(info, false);
     }
     if (outcome === 'closed' || outcome === 'already_resolved') {
@@ -602,7 +616,7 @@ async function executeStage2Through3(
     logger.warn(`${logPrefix} Payment ${payment.id} recorded at Stage 2 as ${info.kind} (${info.reason || 'recorded'})`);
     try { await supabase.rpc('release_payment_finalization', { p_payment_id: payment.id, p_claim_token: claimToken }); } catch { /* release is best-effort */ }
     // S11: send the shop and admin notices straight away, off the hot path (cron retries).
-    sendLatePaymentNoticesNow(supabase, info);
+    fireLateNotices(supabase, info);
     return latePayment(info, info.kind === 'internal_review');
   }
 
