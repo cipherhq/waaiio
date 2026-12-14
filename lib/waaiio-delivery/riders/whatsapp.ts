@@ -2,8 +2,9 @@
  * Waaiio Delivery pool riders on Waaiio's shared numbers (WD-F46 "RIDER JOIN" sign-up, WD-F56 bank change).
  *
  * Called by the Meta webhook for every message on a shared number, before the bot. Returns true when the message
- * was a rider message and has been answered; false leaves it to the bot. While the platform switch
- * `waaiio_delivery_enabled` is off (it ships off) this reads one cached setting and returns false.
+ * was a rider message and has been answered; false leaves it to the bot. It listens when either the platform switch
+ * `waaiio_delivery_enabled` or the sign-up-only switch `waaiio_delivery_rider_signup_enabled` (M619) is on. While
+ * both are off (both ship off) this reads the two settings once (cached) and returns false.
  *
  * Messages are captured only when they are clearly for this flow: the exact words RIDER JOIN or BANK, a button
  * this flow sent, YES/NO to a waiting bank change, or any message while the rider is in a sign-up step this flow
@@ -43,10 +44,13 @@ let switchCache: { on: boolean; at: number } | null = null;
 /** Test hook. */
 export function clearRiderSwitchCache() { switchCache = null; }
 
+/** Either switch opens rider sign-up (M619); the database checks the same pair in private.wdr_platform_on(). */
+const SIGNUP_SWITCHES = ['waaiio_delivery_enabled', 'waaiio_delivery_rider_signup_enabled'];
+
 async function platformOn(db: SupabaseClient): Promise<boolean> {
   if (switchCache && Date.now() - switchCache.at < SWITCH_TTL_MS) return switchCache.on;
-  const { data, error } = await db.from('delivery_operational_settings').select('value').eq('key', 'waaiio_delivery_enabled').maybeSingle();
-  const on = !error && data?.value === true;
+  const { data, error } = await db.from('delivery_operational_settings').select('key, value').in('key', SIGNUP_SWITCHES);
+  const on = !error && Array.isArray(data) && data.some(row => SIGNUP_SWITCHES.includes(row.key) && row.value === true);
   switchCache = { on, at: Date.now() };
   return on;
 }
