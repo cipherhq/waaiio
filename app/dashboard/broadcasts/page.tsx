@@ -12,6 +12,7 @@ import { useSearchParams } from 'next/navigation';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { filterEligibleAudience, eligibleTags, keepEligible, phoneDigits, type EligibleContact } from '@/lib/broadcasts/audience-filter';
 import { SmsEstimate, formatMinor, smsSendable, type SmsEstimateData } from '@/components/dashboard/SmsEstimate';
+import { WhatsappCostEstimate } from '@/components/dashboard/WhatsappCostEstimate';
 
 interface BroadcastContact {
   phone: string;
@@ -119,6 +120,11 @@ export default function BroadcastsPage() {
   const smsMode = smsOffered && channel === 'sms';
   const smsCampaignKey = `${message.trim()}\n${contacts.map(c => c.phone).join(',')}`;
   useEffect(() => { setSmsRequestId(crypto.randomUUID()); }, [smsCampaignKey]);
+
+  // WhatsApp cost estimate uses the selected template's Meta category (marketing vs
+  // utility pick different rates); default marketing — the higher rate — when unknown.
+  const waCategory: 'marketing' | 'utility' =
+    templates.find(t => t.name === templateName)?.category?.toUpperCase() === 'UTILITY' ? 'utility' : 'marketing';
 
   const tier = business.subscription_tier || 'free';
   const isFreeTier = tier === 'free';
@@ -1050,6 +1056,10 @@ export default function BroadcastsPage() {
 
               {smsMode && (
                 <SmsEstimate businessId={business.id} message={message} phones={contacts.map(c => c.phone)} onChange={setSmsEstimate} />
+              )}
+
+              {!smsMode && (
+                <WhatsappCostEstimate businessId={business.id} phones={contacts.map(c => c.phone)} category={waCategory} ownNumber={ownNumber} />
               )}
 
               {sendError && (
