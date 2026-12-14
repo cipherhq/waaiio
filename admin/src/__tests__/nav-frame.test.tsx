@@ -44,7 +44,7 @@ const EXPECTED: Record<string, string[]> = {
   Shops: ['Accounts', 'Onboard Customer', 'WhatsApp Setup Assistance', 'Channel Changes', 'Verification', 'WhatsApp Channels', 'Category Templates', 'Demo Requests'],
   People: ['Customers', 'Users', 'Support', 'Chat History', 'Customer documents', 'Sign-in help'],
   'Sales & bookings': ['Bookings', 'Orders', 'Waaiio Delivery', 'Delivery riders', 'Class Sessions', 'Tickets', 'Events', 'Queue Mgmt', 'Surveys', 'Giving', 'Instant Win'],
-  Money: ['Payments', 'Bank Transfers', 'Payouts', 'Finance', 'Subscriptions', 'Recurring', 'Fee Invoices', 'Messaging Credits', 'Conversation Usage'],
+  Money: ['Payments', 'Bank Transfers', 'Late payments', 'Payouts', 'Finance', 'Subscriptions', 'Recurring', 'Fee Invoices', 'Messaging Credits', 'Conversation Usage'],
   'Messages & bot': ['Bot Management', 'Bot Dropoffs', 'Bot Keywords', 'Engagement', 'WA Templates', 'Notifications', 'Broadcasts', 'LLM Logs', 'AI Setup Log', 'AI Usage', 'AI Marketplace'],
   Marketing: ['Campaigns', 'Platform Campaigns', 'Launch Subscribers', 'Site Announcement', 'Content Management'],
   Resellers: ['Resellers', 'Reseller Financials', 'Reseller Payouts'],
@@ -52,7 +52,7 @@ const EXPECTED: Record<string, string[]> = {
 };
 
 /** §3.5 "What each role sees" (Dashboard included). */
-const ROLE_PAGE_COUNT: Record<AdminRole, number> = { admin: 64, operations: 25, support: 14, finance: 14 };
+const ROLE_PAGE_COUNT: Record<AdminRole, number> = { admin: 65, operations: 25, support: 14, finance: 15 };
 
 function Where() { return <p data-testid="where">{useLocation().pathname}</p>; }
 function renderAt(path: string, ui: ReactElement) {
@@ -70,18 +70,18 @@ beforeEach(() => { localStorage.clear(); });
 afterEach(() => { cleanup(); s.role = 'admin'; });
 
 describe('S1/B2: one typed map, in step with routes.tsx and §3.5', () => {
-  it('holds Dashboard plus the 64 pages in 8 groups, in the Owner\'s order', () => {
+  it('holds Dashboard plus the 65 pages in 8 groups, in the Owner\'s order', () => {
     expect(DASHBOARD_TAB).toMatchObject({ label: 'Dashboard', path: '/dashboard', permissionKey: null });
     expect(Object.fromEntries(NAV_AREAS.map(a => [a.label, a.tabs.map(t => t.label)]))).toEqual(EXPECTED);
     expect(NAV_AREAS.map(a => a.label)).toEqual(['Shops', 'People', 'Sales & bookings', 'Money', 'Messages & bot', 'Marketing', 'Resellers', 'Safety & system']);
-    expect(allTabs).toHaveLength(64);
-    expect(new Set(allTabs.map(t => t.path)).size).toBe(64);
+    expect(allTabs).toHaveLength(65);
+    expect(new Set(allTabs.map(t => t.path)).size).toBe(65);
   });
 
   it('every page in the map is a route, and every route page is in the map (no route left unread)', () => {
     const { guards, pathLines } = routeGuards();
-    expect(guards.size).toBe(64);
-    expect(pathLines).toBe(64);
+    expect(guards.size).toBe(65);
+    expect(pathLines).toBe(65);
     expect([...guards.keys()].sort()).toEqual(allTabs.map(t => t.path).sort());
   });
 

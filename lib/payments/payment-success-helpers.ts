@@ -7,9 +7,18 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ReconciliationResult, ReconciliationSource } from './reconcile';
+import type { LateReason } from './late-payment-words';
+import { returnPageTab } from './late-payment-words';
+import { resolvePaymentFromRef } from './payment-success-resolver';
 
 export interface ReconcileConfirmationResult {
   confirmed: boolean;
+  /**
+   * F17: set when the payment landed on a closed/under-review order (late payment
+   * part 3). Only `late` and `payment_review` change the page; `internal_review`
+   * leaves it unchanged, so it is never surfaced here.
+   */
+  late?: { kind: 'late' | 'payment_review'; reason: LateReason; createdAt: string };
 }
 
 /**
@@ -40,7 +49,44 @@ export async function reconcileAndConfirm(
   // Do NOT fall back to payment.status='success' as "confirmed"
   // Stage 1 (provider-paid) is not Stage 2/3 (business-finalized + customer-confirmed)
 
-  return { confirmed };
+  // F17: a payment that landed on a closed/under-review order shows LW3/LW18 instead
+  // of "Payment Received!". internal_review leaves the page unchanged.
+  let late: ReconcileConfirmationResult['late'];
+  if (!confirmed && result.lifecycle?.status === 'late_payment') {
+    const kind = result.lifecycle.latePayment?.kind;
+    if (kind === 'late' || kind === 'payment_review') {
+      const { data } = await supabase
+        .from('late_payments')
+        .select('reason, created_at')
+        .eq('payment_id', paymentId)
+        .maybeSingle();
+      if (data) late = { kind, reason: data.reason as LateReason, createdAt: data.created_at as string };
+    }
+  }
+
+  return { confirmed, ...(late ? { late } : {}) };
+}
+
+/**
+ * F17: the browser tab title for the return page when the payment is late / under
+ * review, or null when the page is unchanged. Read-only; used by generateMetadata,
+ * which has only the `ref`. Reads the existing late record (L1/L2 wrote it); never
+ * reconciles (no side effects in metadata generation).
+ */
+export async function lateReturnTab(supabase: SupabaseClient, ref: string): Promise<string | null> {
+  try {
+    const { payment } = await resolvePaymentFromRef(supabase, ref);
+    if (!payment) return null;
+    const { data } = await supabase
+      .from('late_payments')
+      .select('kind, reason')
+      .eq('payment_id', payment.id)
+      .maybeSingle();
+    if (!data || (data.kind !== 'late' && data.kind !== 'payment_review')) return null;
+    return returnPageTab(data.kind as 'late' | 'payment_review', data.reason as LateReason);
+  } catch {
+    return null;
+  }
 }
 
 /**
