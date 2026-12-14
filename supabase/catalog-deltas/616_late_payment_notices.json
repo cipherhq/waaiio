@@ -1,0 +1,150 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_which text",
+    "body_sha256": "76c3c4e07147885a5a652d74d3bd26a0514ab9f01dd13d30996942afe7dea7af",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a7ea15b424d0d68f96b96bfa5de9aadcc1df3007ad2a4bf9fb44ffad0bae96c0",
+   "identity": "function:private.late_payment_claim_notice(p_record_id uuid, p_which text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_which text",
+    "body_sha256": "14f8a218bc183fd734fde0f76b03029286338b1cc48843d4eb07f0d87122ffa9",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "cb988196c09bad46f80b5de97a6469d66a5b122be1ee09439de98cf8920daf46",
+   "identity": "function:private.late_payment_stamp_notice(p_record_id uuid, p_which text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_which text",
+    "body_sha256": "a62be3daae9f0e69918a3a3f4083f36b3f8fc5c956c9034d37cb8909cd3942b1",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "ade81dd09fca315dc960d627c3b098ef99823b94dd74dbf05a4fe0de36bf165c",
+   "identity": "function:public.svc_late_payment_claim_notice(p_record_id uuid, p_which text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_record_id uuid, p_which text",
+    "body_sha256": "45a1754a94781975f129a673a07f5b01bdeb63f9e165f5074e4a84c14306b888",
+    "config": [
+     "search_path=public, pg_temp"
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3af77333cb119ea184fe9361081eb026faf9d27a7c7888845f313cccdb11c2c9",
+   "identity": "function:public.svc_late_payment_stamp_notice(p_record_id uuid, p_which text)",
+   "operation": "add"
+  }
+ ],
+ "migration": "616_late_payment_notices.sql",
+ "migration_sha256": "c63a74de250bdf53e8bb4b5096fb66ae5f4c316c467f264768a0af3560c29f8c",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
