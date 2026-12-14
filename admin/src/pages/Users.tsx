@@ -7,6 +7,7 @@ import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { StatusBadge } from '@/components/StatusBadge';
 import { DetailModal, DetailRow } from '@/components/DetailModal';
+import { Tabs } from '@/components/Tabs';
 import { maskPhone } from '@/lib/formatters';
 import { SummaryCard } from '@/components/SummaryCard';
 import { fmtDate, fmtDateTime, fmtRelative } from '@/lib/formatters';
@@ -334,7 +335,14 @@ export default function UserManagement() {
         wide
       >
         {selected && (
-          <>
+          <Tabs
+            ariaLabel="User details"
+            tabs={[
+              {
+                id: 'details',
+                label: 'Details',
+                content: (
+                  <>
             <div className="space-y-3 text-sm">
               <DetailRow label="ID" value={selected.id} />
               <DetailRow label="Email" value={selected.email} />
@@ -359,8 +367,13 @@ export default function UserManagement() {
                 </div>
               </div>
             )}
-
-            {/* Actions */}
+                  </>
+                ),
+              },
+              {
+                id: 'actions',
+                label: 'Actions',
+                content: (
             <div className="mt-6 space-y-4 border-t border-gray-100 pt-4">
               <p className="text-xs font-semibold text-gray-500 uppercase">Actions</p>
 
@@ -418,7 +431,10 @@ export default function UserManagement() {
                 </>
               )}
             </div>
-          </>
+                ),
+              },
+            ]}
+          />
         )}
       </DetailModal>
     </div>
