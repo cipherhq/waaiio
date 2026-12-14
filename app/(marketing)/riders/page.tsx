@@ -4,9 +4,15 @@ import type { Metadata } from 'next';
  * Rider information / FAQ page: waaiio.com/riders. A plain explainer for people who
  * want to ride for Waaiio Delivery. No sign-in and no server data — it only describes
  * the program. Every fact here is drawn from the standing Owner decision in
- * docs/WAAIIO_DELIVERY_PILOT.md and the live rider copy (lib/waaiio-delivery/riders/copy.ts,
- * lib/rider-dispatch/web-copy.ts). It states no pay rate or tariff (a publishing decision
- * that is still open) and no landmark / per-zone pay (that display feature is on hold).
+ * docs/WAAIIO_DELIVERY_PILOT.md and the live pool rider copy
+ * (lib/waaiio-delivery/riders/copy.ts). It states no pay rate or tariff (a publishing
+ * decision that is still open) and no landmark / per-zone pay (that display feature is on hold).
+ *
+ * What is live on origin/main today is pool sign-up only: RIDER JOIN → details, NIN,
+ * vehicle papers, bank account, a short quiz, the rider terms, and admin approval. Going
+ * on duty, Waaiio hand-assigning jobs, job details / the delivery code, and Waaiio payouts
+ * are NOT built yet (docs/WAAIIO_DELIVERY_PILOT.md). So the page states sign-up in the
+ * present tense and puts everything downstream under "How it will work when deliveries start".
  *
  * Kept out of search and the sitemap for now: Waaiio Delivery is a Lagos pilot that is not
  * live yet, so the page is reachable by link but does not compete in search.
@@ -19,26 +25,36 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-const STEPS = [
+// Live now: pool sign-up works on origin/main (RIDER JOIN). Present tense.
+const JOIN_STEPS = [
   {
-    title: 'Join on WhatsApp',
-    text: 'Message Waaiio and send RIDER JOIN. Share your details and the bank account we pay you into, answer a few quick questions, and agree to the rider terms. A Waaiio admin approves you.',
+    title: 'Send RIDER JOIN',
+    text: 'Message Waaiio and send RIDER JOIN. Share your details and the bank account we pay you into, answer a few quick questions, and agree to the rider terms.',
   },
   {
+    title: 'Get approved',
+    text: 'A Waaiio admin checks your details and approves you. We tell you on WhatsApp when you are approved and ready for the pilot.',
+  },
+];
+
+// Not built yet. Owner-approved sentences, kept word for word with only the tense changed
+// (reviewer A/B on PR #1361, Owner decision 2026-12-14): these describe how deliveries WILL work.
+const FUTURE_STEPS = [
+  {
     title: 'Go on duty',
-    text: 'When you are ready for jobs, send On duty with your location on WhatsApp. Send Off duty whenever you want to stop.',
+    text: "When you're ready for jobs, you'll send On duty with your location on WhatsApp. You can send Off duty whenever you want to stop.",
   },
   {
     title: 'Get a delivery',
-    text: 'At launch, the Waaiio team hands out deliveries by hand. You get the pickup and drop-off, how many items, and the parcel size.',
+    text: "At launch, the Waaiio team will hand out deliveries by hand. You'll get the pickup and drop-off, how many items, and the parcel size.",
   },
   {
     title: 'Pick up and deliver',
-    text: 'Collect the parcel from the shop and take it to the customer — you’ll see their first name and a photo of the main item. Enter the customer’s code to confirm the delivery.',
+    text: "You'll collect the parcel from the shop and take it to the customer — you'll see their first name and a photo of the main item. You'll enter the customer's code to confirm the delivery.",
   },
   {
     title: 'Get paid',
-    text: 'Waaiio pays you by bank transfer once the delivery is confirmed — no wallet, no weekly batch. (See how pay works in the questions below.)',
+    text: 'Waaiio will pay you by bank transfer once the delivery is confirmed. (See how pay works in the questions below.)',
   },
 ];
 
@@ -47,11 +63,6 @@ const NEVER = [
     icon: '💵',
     title: 'You never carry cash',
     text: 'Every Waaiio Delivery order is paid online, up front, before a rider is sent. There is nothing to collect at the door.',
-  },
-  {
-    icon: '🔢',
-    title: 'A code confirms the delivery',
-    text: 'The customer gives you their code at the door. You enter it to confirm the delivery — so the right parcel reaches the right person.',
   },
   {
     icon: '🚫',
@@ -71,7 +82,7 @@ const FAQ = [
   },
   {
     q: 'How do I get jobs?',
-    a: 'Once you are approved, send On duty with your location on WhatsApp. At launch the Waaiio team assigns deliveries by hand; later, jobs near you will be offered to on-duty riders.',
+    a: "Sign-up is open now, but deliveries haven't started yet. When they do, you'll go on duty: once you're approved, send On duty with your location on WhatsApp. At launch the Waaiio team will assign deliveries by hand; later, jobs near you will be offered to on-duty riders.",
   },
   {
     q: 'Do I need to handle cash?',
@@ -79,7 +90,7 @@ const FAQ = [
   },
   {
     q: 'How and when am I paid?',
-    a: 'Waaiio pays you by bank transfer when each delivery is confirmed — there is no wallet and no weekly batch. For safety, some payouts wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay goes to the new account only after a short hold. You choose the account you are paid into when you join.',
+    a: 'Once deliveries start, Waaiio will pay you by bank transfer when each delivery is confirmed — there is no wallet and no weekly batch. For safety, some payouts will wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay will go to the new account only after a short hold. You choose the account you are paid into when you join.',
   },
   {
     q: 'What do I need to sign up?',
@@ -87,10 +98,14 @@ const FAQ = [
   },
   {
     q: 'What if the customer is not there?',
-    a: 'Call the customer and wait a short while. If you still cannot reach them, take the goods back to the shop — never leave a parcel with someone else.',
+    a: "Call the customer and wait a short while. If you still can't reach them, take the goods back to the shop — never leave a parcel with someone else.",
   },
   {
     q: 'Do I agree to anything before I ride?',
+    // The "independent rider" characterization is PROVISIONAL pending the legal review of held
+    // PR #1323 and docs/legal-drafts/DRAFT-rider-terms.md (R3 liability / R7 governing law). If the
+    // lawyer changes the independent-rider wording, this sentence changes with it. Owner decision
+    // 2026-12-14: keep the visible sentence for now.
     a: 'Yes. You read and agree to the Waaiio rider terms before your first job. They explain that you ride as an independent rider, never take cash for an order, and refuse banned items.',
   },
 ];
@@ -120,7 +135,7 @@ export default function RidersPage() {
         <div className="pointer-events-none absolute -bottom-32 right-0 h-[400px] w-[400px] rounded-full bg-accent/10 blur-3xl" />
         <div className="relative mx-auto max-w-3xl text-center">
           <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-sm font-semibold text-brand-100 ring-1 ring-inset ring-white/20">
-            🛵 Starting in Lagos
+            <span aria-hidden="true">🛵</span> Starting in Lagos
           </span>
           <h1 className="mt-5 text-balance text-4xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl">
             Ride with Waaiio Delivery
@@ -131,6 +146,7 @@ export default function RidersPage() {
           <div className="mt-8">
             <WhatsAppCta />
           </div>
+          <p className="mt-4 text-sm text-brand-100/80">Sign-up is open now. Deliveries start soon.</p>
         </div>
       </section>
 
@@ -144,17 +160,21 @@ export default function RidersPage() {
             You pick the parcel up from the shop and take it to the customer — that is the whole job.
           </p>
           <p className="mt-4 leading-relaxed text-gray-500">
-            While we pilot, a Waaiio team assigns jobs by hand and keeps an eye on every delivery.
+            Sign-up is open now. When deliveries start in Lagos, a Waaiio team will assign jobs by hand and
+            keep an eye on every delivery.
           </p>
         </div>
       </section>
 
-      {/* ── How a delivery works ─────────────────────────────── */}
+      {/* ── How to join (LIVE) ───────────────────────────────── */}
       <section className="bg-gray-50 px-4 py-16">
-        <div className="mx-auto max-w-5xl">
-          <h2 className="text-center text-3xl font-extrabold text-gray-900">How a delivery works</h2>
-          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-            {STEPS.map((step, index) => (
+        <div className="mx-auto max-w-4xl">
+          <h2 className="text-center text-3xl font-extrabold text-gray-900">How to join</h2>
+          <p className="mx-auto mt-3 max-w-xl text-center leading-relaxed text-gray-600">
+            This part is live now. You sign up on WhatsApp in a few minutes.
+          </p>
+          <ol className="mt-10 grid gap-8 sm:grid-cols-2">
+            {JOIN_STEPS.map((step, index) => (
               <li key={step.title} className="rounded-2xl border border-gray-200 bg-white p-6">
                 <span
                   aria-hidden="true"
@@ -167,14 +187,48 @@ export default function RidersPage() {
               </li>
             ))}
           </ol>
+          <div className="mt-10 text-center">
+            <WhatsAppCta />
+          </div>
+        </div>
+      </section>
+
+      {/* ── How it will work when deliveries start (NOT BUILT YET) ─ */}
+      <section className="bg-white px-4 py-16">
+        <div className="mx-auto max-w-5xl">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-2 rounded-full bg-accent/10 px-4 py-1.5 text-sm font-semibold text-accent ring-1 ring-inset ring-accent/20">
+              Coming soon
+            </span>
+            <h2 className="mt-4 text-3xl font-extrabold text-gray-900">
+              How it will work when deliveries start
+            </h2>
+            <p className="mx-auto mt-3 max-w-xl leading-relaxed text-gray-600">
+              These steps are not live yet. Here is what will happen once Waaiio Delivery starts in Lagos.
+            </p>
+          </div>
+          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+            {FUTURE_STEPS.map((step, index) => (
+              <li key={step.title} className="rounded-2xl border border-gray-200 bg-gray-50 p-6">
+                <span
+                  aria-hidden="true"
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 font-bold text-gray-700"
+                >
+                  {index + 1}
+                </span>
+                <h3 className="mt-4 text-lg font-bold text-gray-900">{step.title}</h3>
+                <p className="mt-2 leading-relaxed text-gray-600">{step.text}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
       {/* ── What stays true on every job ─────────────────────── */}
-      <section className="bg-white px-4 py-16">
-        <div className="mx-auto max-w-5xl">
+      <section className="bg-gray-50 px-4 py-16">
+        <div className="mx-auto max-w-4xl">
           <h2 className="text-center text-3xl font-extrabold text-gray-900">What stays true on every job</h2>
-          <div className="mt-10 grid gap-6 sm:grid-cols-3">
+          <div className="mt-10 grid gap-6 sm:grid-cols-2">
             {NEVER.map((item) => (
               <div key={item.title} className="rounded-2xl border border-gray-200 p-6">
                 <p aria-hidden="true" className="text-3xl">{item.icon}</p>
@@ -187,12 +241,12 @@ export default function RidersPage() {
       </section>
 
       {/* ── FAQ ──────────────────────────────────────────────── */}
-      <section className="bg-gray-50 px-4 py-16">
+      <section className="bg-white px-4 py-16">
         <div className="mx-auto max-w-2xl">
           <h2 className="text-center text-3xl font-extrabold text-gray-900">Rider questions</h2>
           <dl className="mt-10 space-y-6">
             {FAQ.map(({ q, a }) => (
-              <div key={q} className="rounded-2xl border border-gray-200 bg-white p-6">
+              <div key={q} className="rounded-2xl border border-gray-200 bg-gray-50 p-6">
                 <dt className="font-bold text-gray-900">{q}</dt>
                 <dd className="mt-2 leading-relaxed text-gray-600">{a}</dd>
               </div>
