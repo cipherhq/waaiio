@@ -1,3 +1,2335 @@
+## 2026-12-14 — Pool rider "approved" message no longer asks for "On duty"
+
+- **What changed:** `RIDER_COPY.approved` in `lib/waaiio-delivery/riders/copy.ts` now reads: "You're approved ✅ We'll message you here when Waaiio deliveries start in your area. Save this number so you don't miss it." (Owner, 2026-12-14). The old W-D62 text told newly approved pool riders to send "On duty" and their location, but going on duty, job assignment and payouts for pool riders are not built yet (planned PR-5/6/7), so "On duty" fell through to the general shared-number bot.
+- **Files:** `lib/waaiio-delivery/riders/copy.ts`, `lib/__tests__/waaiio-delivery-riders-route.test.ts` (new exact-text pin).
+- **Affects:** only the WhatsApp message sent from Waaiio's platform number when an admin approves a pool rider (`app/api/admin/waaiio-delivery/riders/route.ts`). Shop riders (`lib/rider-dispatch`) are unchanged.
+- **What could break:** nothing functional; the message text only. When pool-rider on-duty (PR-5) ships, this message must be revisited so approved riders are told how to go on duty.
+
+## 2026-12-14 — Legal pages name Waaiio Inc. instead of the old company
+
+- **What changed:** The old operating company name is replaced with "Waaiio Inc., a Delaware corporation" in the opening sentence of the Terms, Privacy, Refund, DPA, DMCA and AML/KYC pages, and every "Company:" contact line now reads "Waaiio Inc. (Delaware)" (also Cookies). The DPA "Data Processor" is Waaiio Inc. The mailing address is removed from the Privacy page, with no replacement (Owner, 2026-12-14). The sign-in/sign-up footer reads "© {year} Waaiio Inc.", `llms.txt` says "operated by Waaiio Inc.", and the BRD/PRD/TRD "Entity:" lines read "Waaiio Inc. (Delaware); Waaiio Nigeria Ltd".
+- **Files:** `app/(marketing)/{terms,privacy,refund-policy,dpa,dmca,aml-kyc,cookies}/page.tsx`, `app/(auth)/layout.tsx`, `app/llms.txt/content.ts`, `docs/BRD.md`, `docs/PRD.md`, `docs/TRD.md`, new guard test `lib/__tests__/company-name-legal-entity.test.ts`.
+- **Affects:** public legal page wording and the auth footer only. The GitHub account `cipherhq` (repo URL, `OWNER_ACTOR`, release-gate `OWNER`/`REPO`) is deliberately unchanged because the release gates depend on it. `docs/contracts/811-merchant-notifications.md` keeps "Waaiio Cipherhq Inc." because it records the name of a Meta business account.
+- **What could break:** nothing functional. The guard test fails if the old company name, "d/b/a Waaiio" or the old mailing address comes back in `app`, `components`, `lib/email`, `lib/pdf`, `admin/src` or `public`. Which entity contracts with merchants in each country is for the lawyer to confirm; Waaiio Nigeria Ltd is not added to the legal pages.
+
+## 2026-12-14 — "Add your delivery riders" on the overview checklist
+
+**What changed:** The merchant dashboard's "Getting started" checklist has a new item, "Add your delivery riders" (Owner decision 2026-12-14). It shows only for shops with the ordering capability, right after "Add your products". It has a "Set up" button that opens the Riders page (`/dashboard/riders`) and a Skip button. It is ticked once the shop has a live rider link: a rider who is invited (waiting to accept), active or paused. Declined, left and removed riders do not count. Skip is stored on the server like the other "finish later" items, so it stays hidden on every device.
+
+**Files:** `components/dashboard/OnboardingChecklist.tsx` (the new item, plus a `'hidden'` result a check can return); `lib/onboarding/checklist.ts` (`'riders'` added to `CHECKLIST_SKIPPABLE`, which the existing `/api/onboarding/checklist` route checks); `components/dashboard/__tests__/onboarding-checklist-riders.test.tsx` (new rendered test).
+
+**How done is read:** through the existing owner-only `GET /api/riders` route, which checks ownership (another shop's read is refused, proven in `rider-dispatch-slice-b-routes.pg.test.ts`) and scopes every read to this business. No new query, table, column or migration. Skip choices live in `businesses.metadata.onboarding_checklist`, so no DB constraint was involved.
+
+**What it affects / what could break:** While rider dispatch is switched off, or when the riders read is refused, the item is not shown, because the Riders page would send the user straight back (the 2026-12-08 rule that nothing about riders shows while the switch is off). It also does not block the checklist's auto-dismiss. A Starter shop after its trial still sees the item, and the Riders page shows its existing plan message. The sidebar's "Delivery riders" link keeps its own `delivery` capability gate, unchanged. Nothing else changed in other checklist items.
+
+## 2026-12-13 — Activate Hausa (ha) and apply native-reviewed copy for pcm/yo/ig
+
+**What changed:** Hausa is now a certified bot language, joining English, Nigerian Pidgin, Yoruba and Igbo (`CERTIFIED_LANGUAGES` is now `['en', 'pcm', 'yo', 'ig', 'ha']`). The four already-active languages were untouched structurally; only Hausa flips on. The activation imports the native-reviewed 2026-12-08 all-languages CSV into the `FLOW_COPY` phrase book: it fills the previously-English Hausa keys so Hausa renders fully (no English left except four allowlisted brand tokens — `menu.title`, `docs.lbl_ref`, `confirm.lbl_ref`, `rsvp.rsvp_label`), and applies the CSV's "more natural, native-speaker" wording to pcm (1 key), yo (71) and ig (49). No new mechanism was built — the phrase book, the 4-layer override resolution, the admin/merchant translation editors and the certification harness already existed; this is content plus one flag.
+
+**Nine consistency fixes** were applied on top of the raw CSV: the Hausa payment/recurring hints were aligned to quote the Hausa button labels the customer actually sees (`*Na Biya*`, `*Samu Sabon Link*`, `*Na Aika Canjin*`, `*I, Soke*`/`*Kiyaye*`, `*I, Dakatar*`/`*A'a, Ci gaba*` — the CSV had left English button names in the Hausa hints), and one Yoruba CSV value (`notification.catalog_order_confirmed`) was **reverted** to the certified wording. The CSV text "A ti fọwọ́ sí ọjà tí o rà!" reintroduced the banned singular "you" ("o rà"), which Owner decision 2026-11-18 (no singular "you") forbids; the kept wording is "A ti jẹ́rìísí pàṣẹ yín!".
+
+**Three Hausa button labels** came over the WhatsApp 20-char button limit in the native CSV and were **shortened by the coordinator at the Owner's request 2026-12-14** (meaning and natural button form kept; native-speaker check advised):
+- `payment.paid_online_btn` = "Na Biya a Yanar Gizo" (20) — was "Na Biya ta Yanar Gizo" (21); "ta" → "a"
+- `savedcard.use_different` = "Wani katin daban" (16) — was "Yi amfani da wani katin daban" (29); natural "A different card" button form
+- `cap.appointment.car_wash` = "Ajiyar Wankin Mota" (18) — was "Yi Ajiyar Wankin Mota" (21); "Car wash booking", menu-item style
+
+All three now pass the normal ≤20 button-length check, so no per-language carve-out remains: the earlier `PENDING_OWNER_HA_OVERLIMIT` list and its "pending" tracker test were removed from `certification-yo-ig.test.ts` and `slice-561a-corpus-governance.test.ts`. The three Hausa buttons run through the same button-length checks as every other language.
+
+**Files:** `lib/bot/languages.ts` (ha `certified: true`); `lib/bot/flows/flow-localization.ts` (426 value changes: ha 305, yo 71, ig 49, pcm 1 — net zero lines, 780 keys unchanged); `lib/bot/__tests__/certification-yo-ig.test.ts` (adds ha to the generic certification bar + Hausa same-as-English allowlist); `lib/bot/__tests__/slice-561a-corpus-governance.test.ts` (ha now runs through the T7 button-length check unmodified). The certified-set / uncertified-fallback assertions in these existing test files were updated to reflect the new certified set (including the `certified: true` scope-containment counts `4 → 5`): `language-catalog`, `slice-6-certification-pcm`, `cas-004-semantic-routing`, `cas-004-round6b-matrix`, `slice-2-inbound-continuity`, `slice-559-guided-reroute`, `slice-4-guided-parity`, `slice-5a-proactive-localization`, `slice-5b-email-pdf-localization`, `slice-5b-g1-executable`, `slice-561b-runtime-wiring`, `slice-561c-post-completion`, `slice-561d-secondary-flows`, `slice-561e-proactive-notifications`, `slice-561f-locale-date-time`, `slice-561g-pcm-ordering-remediation`, and `lib/__tests__/refund-request-reject-notify`. Tests that used `ha` as an *uncertified* example were switched to a still-uncertified language (`fr`/`tw`) so the opt-in/fallback invariants they guard are preserved: `phrase-book-skip-ai`, `translation-resolver`, `slice-561b-executable-runtime`, `bot/custom-flow/dates`. In `paystack-transfer-note`, `ha` moved from the English-copy-reader group to the certified group — `readsEnglishCopy('ha')` is now false, so the English pay-link transfer line is not shown to Hausa readers (there is no certified Hausa translation of that line yet), matching pcm/yo/ig.
+
+**What it affects / what could break:** Any merchant on a tier that entitles Hausa can now select it and have the bot respond in Hausa; Growth tier can configure it as one of its two additional certified languages; Business tier gets it automatically. `getFlowCopy`/`fillFlowCopy`, the proactive-notification resolver, `getCapabilityLabel` and `formatDisplayDate` all now return Hausa (and Hausa-localized dates, e.g. "Disamba") for `ha` instead of falling back to English. The uncertified languages are now exactly `tw`, `fr`, `es`; the "opt-in off by default" parity for those is unchanged. No migration, no payment/authority/entitlement-policy change — the only policy input that moved is the single `certified` flag. The three coordinator-shortened Hausa buttons and the rest of the imported Hausa (and refreshed yo/ig) strings still warrant a final fluent-speaker pass, and Hausa remains on the native-review list.
+
+## 2026-12-13 — "Choose your plan" checklist item explains Starter and the trial
+
+**What changed:** The merchant dashboard's "Choose your plan" checklist item used to show only a Skip button, with no explanation (the Owner saw this on production for a shop on 2026-12-13). It now shows the words the Owner approved (option A, 2026-12-13): staying on the free Starter plan is fine; while the trial runs, the shop's own Pro/Premium trial end date and how many days are left (after it ends: "Your Pro and Premium trial ended on [date]"); what Starter gives (up to 100 bookings, 50 orders and 20 invoices a month, the WhatsApp bot and the dashboard); and "Waaiio's fee on Starter is 3% of each paid sale." A new "See plans" button opens the same Settings → Account page as before, next to the unchanged Skip. Shops already on Pro or Premium get no Starter text (the item is already done for them).
+
+**Files:** `components/dashboard/OnboardingChecklist.tsx` (`planItemDescription` plus the plan item's `action` and `description`); `components/dashboard/__tests__/onboarding-checklist-plan-wording.test.tsx` (new rendered-component test).
+
+**Where the values come from:** the trial date is each business's `feature_trial_ends_at` (set at sign-up by the M525 trigger; an admin can extend it), never a hard-coded 14. The numbers come from `TIER_TRANSACTION_LIMITS.free` and `TIER_FEATURES.free.feePercentage` in `lib/constants.ts`.
+
+**What it affects / what could break:** Words only. No plan, fee, trial, limit or Skip/done-check rule changed. If the Starter limits or fee constants change, the words follow automatically, and the new test's fixed text will fail, to flag that the approved words changed. A shop with an admin-set custom fee still sees the Starter plan rate (3%), because the dashboard does not load the custom fee. The sign-up wizard's plan step (`StepPlan.tsx`) is no longer shown since #1193 and is unchanged.
+
+## 2026-12-13 — Broadcast page: available balance + pre-send WhatsApp cost estimate
+
+**What changed (#1358, Part B):** The broadcast compose screen now shows a shared-number merchant their available messaging balance (per currency) and an estimated cost to send to the currently selected recipients, before sending. The estimate is computed server-side at Waaiio's authoritative per-message rate — the **business-country** rate in the business's currency, one rate × recipient count, exactly what `authorize_message_send` charges (M461: billing resolves currency and rate from the business's country, **not** the recipient's) — labelled "estimated". If the estimate is more than the balance **and the financial gate is on**, it shows a warning with a Top up link but does **not** block Send (the gate enforces at send). A merchant on their own (dedicated) WhatsApp number sees a short note that Meta bills them directly and no Waaiio balance/estimate. If the business's own country has no messaging pricing, it says the estimate is unavailable rather than showing a wrong total. Recipient count is capped at 500 to match the send route's per-request limit.
+
+**Part A (dedicated double-charge) — no change needed.** Tracing at HEAD showed the dedicated own-Meta-account double-charge is already prevented: the channel-type guard lives in `check_or_authorize_send` (M564), reached before `authorize_message_send`; the app stamps `channel_id`/`phone_number_id` on each attempt (channel-resolver → message-sender → createAttempt), broadcasts included; proven by `lib/__tests__/own-number-payer-564-db.test.ts` in CI's PG job. No charge/reserve/settle path, gate, or custody rule was touched by this PR.
+
+**Files:**
+- `lib/messaging/broadcast-cost-estimate.ts` (new) — the merchant estimate `estimateBroadcastCost(pricing, businessCountry, category, recipients)`: a pure business-country calc, distinct from the admin broadcast tool's per-recipient Waaiio-paid estimate (`lib/admin-broadcast/whatsapp.ts`, unchanged).
+- `app/api/broadcasts/whatsapp-estimate/route.ts` (new) — read-only route (auth + `requireCapability('broadcast','create_new')`) returning the estimate, per-currency available balance, recipient count and the gate state; 500 when the balance read fails; recipients capped at 500.
+- `components/dashboard/WhatsappCostEstimate.tsx` (new) — the balance/estimate/own-account UI; the shortfall warning shows only when the gate is on.
+- `app/dashboard/broadcasts/page.tsx` — renders it in WhatsApp mode; derives the template's Meta category (marketing vs utility, default marketing).
+- `lib/messaging/__tests__/broadcast-cost-estimate.test.ts` (new) — unit tests for the calc (category, "*"/default fallbacks, unpriced/ambiguous/unknown country, absent pricing, zero recipients).
+- `app/api/broadcasts/whatsapp-estimate/__tests__/whatsapp-estimate-route.test.ts` (new) — route-handler tests (auth, capability denial, estimate + balance, 500 on balance read failure).
+
+**What it affects / what could break:** The broadcasts dashboard page only. Purely informational — it reads existing `messaging_allowances` (via `buildMessagingSummaries`) and the authoritative `messaging_pricing`; it introduces no client-side pricing and changes no charging. The estimate is advisory (Meta's actual rate can differ) and is labelled "estimated"; if the business country has no pricing it says so rather than guessing.
+
+## 2026-12-13 — Admin account & user detail panels: tabbed instead of one long scroll
+
+**What changed:** Reorganised the admin panel's account/user detail views from one long vertical scroll into a tabbed layout (Owner request, 2026-12-11; deferred then, authorised now). This is a **pure presentation change** — every existing field, data load, action and API call is preserved exactly; no data, business logic or network behaviour changed.
+
+- New shared `admin/src/components/Tabs.tsx`: an accessible WAI-ARIA tablist (`role="tablist"`/`tab`/`tabpanel`, `aria-selected`/`aria-controls`/`aria-labelledby`). Arrow keys, Home and End move between tabs and activate them; Enter/Space and click activate the focused tab. The tab strip scrolls horizontally on narrow screens (responsive). Every tab is an ordinary tab stop (no roving `tabindex`) so it sits cleanly inside the `SidePanel` focus trap — the first tab and the panel's own Close button stay the first/last focusables, so keyboard focus still cycles correctly.
+- Inactive panels stay **mounted** and are hidden with `hidden` (display:none). Keeping them mounted means data already loaded for the selected record (financial summary, capabilities, services, products, payout/bank, totals) stays in place when switching tabs and nothing re-fetches — switching changes only which section is on screen.
+- `Businesses.tsx` full-admin detail (the actual long scroll) is now five tabs: **Overview** (identity, admin actions, verification), **Finance** (payout account, payment configuration, financial summary, custom fee override, service stats), **Catalog** (services & products lists), **Capabilities** (the capability toggles), **Messaging** (reply fair-use panel). The shared verification/custom-fee review-and-authorize box was lifted out of the section flow to panel level (below the tabs) so it is visible no matter which tab triggered it.
+- `Users.tsx` detail is now two tabs: **Details** (profile fields + linked account) and **Actions** (role change, suspend/reactivate).
+- The read-only support/operations `StaffAccountPanel` is intentionally left flat (it is short, read-only, and `accounts-staff-f29` encodes an Owner-approved exact-field contract on it); its account window is unchanged.
+
+**Files:** `admin/src/components/Tabs.tsx` (new); `admin/src/pages/Businesses.tsx` (full-admin detail wrapped into tabs, review box lifted to panel level); `admin/src/pages/Users.tsx` (detail wrapped into tabs).
+
+**What it affects / what could break:** Only the two admin detail panels. Risk is layout/interaction, not data. The chief hazard with tabs is hiding content behind inactive panels; this is avoided by keeping all panels mounted (so every control stays in the accessibility tree and in the DOM) and by lifting the shared review box to panel level (so the verification/custom-fee confirm-and-authorize flow still works when triggered from any tab). No migration, no payment/authority change, no API change. Admin-app only; no main-app or server impact. Deploys as part of the admin build.
+
+## 2026-12-12 — Prepare business reads for private agent columns
+
+**What changed (#1353, compatibility app A):** Added one frozen 73-column pre-agent business projection and used it for 15 wildcard/default-returning reads across dashboard, account exports, reseller account/setup routes, trusted bot loads, custom-flow handoff, navigation and native registration. Existing filters, client identities and return fields remain in place. The Business type now accurately marks three derived collections as optional because legacy admin impersonation already omits them; runtime capability behavior is unchanged. Agent schema, commission and payout behavior are later build steps.
+
+**Files:** `lib/supabase/business-projection.ts`; the nine existing callers and the DashboardProvider Business type; `lib/__tests__/agent-business-compat-1353.pg.test.ts`; CI discovery guard; `docs/contracts/1353-agent-program-acceptance.md`.
+
+**Review correction (2026-12-13):** both independent reviews raised the same P1 — the projection froze the column list but the only test that could detect drift was pinned to catalog deltas `<= 614` with a hardcoded count of 73, so a future *ordinary* `businesses` column would have been silently dropped from all 15 reads while CI stayed green (TypeScript cannot catch it: no Supabase client in this repo uses a generated `Database` generic, so these rows are `any`). The test now scans every delta and subtracts an explicit `AGENT_PRIVATE_COLUMNS` classification list, so any new column fails the suite until it is classified as ordinary or private. Verified by probe: injecting a delta that adds a column makes the suite fail and name that column; removing the probe restores 12/12. The projection constant itself is unchanged.
+
+**CI correction (2026-12-13):** the exact-head CI run failed the `P0 security ACL tests (disposable PG)` job even though all 12 of this test's assertions passed — vitest reported `Errors 2 errors` from an **uncaught** `pg` exception (`FATAL 57P01`, "terminating connection due to administrator command"). Cause: neither the control client nor the pool attached an `error` listener, and node-postgres escalates an async socket error to an uncaught exception without one; this suite's own `DROP DATABASE ... WITH (FORCE)` in `afterAll` terminates any backend still attached to its disposable database, and under the parallel runner's load a socket can still be live when it runs. (An earlier version of this note blamed the runner for dropping the parent database at file end; that is wrong — `pg_test_N` is dropped only in the runner's setup loop, before any test executes, `.github/workflows/ci.yml:6487`.) Fixed by attaching no-op `error` listeners (the pattern already used by `lib/__tests__/property-stay-no-overlap-522.pg.test.ts:61`) and making `afterAll` best-effort so cleanup can never fail a passing suite and `control.end()` always runs. Mechanism proven by probe: a `pg.Client` whose backend is terminated exits 1 with that exact message without a listener and exits 0 with one. No production code touched.
+
+**What it affects / what could break:** Shared business reads and reseller create/update returning. The explicit column list must match the approved pre-agent catalog. This preparatory app must be deployed — as the server build; all fifteen converted reads are server-side (route handlers, the dashboard server component, the bot service, native registration), and no browser bundle ever selected `*`, so no client-bundle refresh is involved — before restrictive agent column ACLs; it is the rollback target for the later app. No migration or existing payment/activation authority changes.
+
+## 2026-12-11 — Assisted onboarding catalogue schema (#1352, M615)
+
+- **What changed:** `615_onboarding_catalog_import.sql` adds append-only permission/review snapshots on existing onboarding records, service-only invoker prepare/commit RPCs with stable IDs, and an imported-only service activation/provenance guard. Retail products keep existing defaults; imported services start inactive. `assisted-catalog-1352-migration.pg.test.ts` executes actual SQL/RLS/role/replay/concurrency behavior on a disposable fixture; CI runs it on PostgreSQL 17 with exact counts and no skips. No HTTP acceptance is implied by this SQL suite.
+- **What it affects:** pending admin-assisted shops and imported service activation only. Existing merchant ownership, nonimported services, payments and activation credentials/terms are preserved. The importer app is separate and needs this migration first.
+- **Could break:** apply the separately reviewed schema before the future importer app. No hosted migration/deployment is authorized here. The reviewed rollback refuses to erase populated consent/provenance; revert the app first and retain audit data.
+
+- **Independent correction evidence:** numeric JSON representation commits consistently; rehosting is bound to the immutable server-configured storage origin and exact object URL; successful outcomes remain on the onboarding record after catalogue deletion. The SQL suite now has 40 cases, including deterministic activation-lock observation and rollback preservation. Prepare keeps an explicit public, extensions path required by the unchanged release linter; other functions retain empty paths. Final exact-head CI/reviews remain required.
+
+- **Recovery correction (r5):** a service-only audited abandon RPC writes an immutable request fence before corrected submissions. Prepare and commit both refuse fenced requests, including delayed preparation; confirmed outcomes survive. All 47 local SQL cases pass. Two unrelated existing CI count guards are restored to their original29; only the new M615 guard requires47. Updated PG17 delta and exact-head CI/reviews remain pending.
+
+- **Rollback preservation:** independent disposable two-session evidence confirmed that a record-preservation check must run after acquiring its table locks. The rollback now fences invitation/service writers before checking; concurrent prepare/abandon preservation and an empty-state rollback control extend the SQL contract to50 cases. Migration SQL/catalog are unchanged by this correction. Final exact-head evidence remains required.
+
+- **Full review recovery (r7):** prepare separately binds the full reviewed rows/errors and validated write rows. A nonempty review can have zero valid rows; rejected candidates retain no write IDs. Exact identity envelopes, immutable review replay and all-rejected recovery extend the SQL contract to55 cases. Prepare now has an eighth p_review argument; fresh PG17 delta/CI/reviews are required before merge.
+
+## 2026-12-11 — Assisted onboarding website catalogue import (#1352)
+
+- **What changed:** full administrators can extract a bounded public merchant catalogue, review/edit/remove candidates, record a concrete merchant-permission reference, and import products or inactive service drafts before activation. Images use existing validation/Sharp sanitization and are rehosted under prepared entity IDs. Explicit request fencing protects correction after lost responses, including server-history recovery from fresh tabs. The full review and rejected-row errors survive recovery independently from validated write rows; exact source/operator price text is checked before floating conversion. Cross-page candidate, visible-text and AI-context bounds are disclosed, source changes clear stale review state, and active/cancelled queue records expose read-only history.
+- **What it affects:** the assisted-onboarding queue, shared narrow merchant product validation/image helpers, and setup guidance for imported services. Existing merchant gates, product defaults, service booking configuration, owner activation/terms, payment custody and governance are preserved.
+- **Could break / recovery:** requires the separately reviewed M615 schema PR #1354 first. Revert this app change first if needed; retain immutable consent/completion/fence records. Complete orphan elimination is not claimed when an upload outlives a cancelled worker.
+- **Recovery precision:** fenced prepared image rows without a committed outcome receive a truthful completion-status message after reload; original immutable validation evidence is retained. Exact failure cause/time is not inferred.
+- **Verification:** real handler/admin-gate logic plus actual disposable SQL; controlled auth-provider, network and storage boundaries. Separate real HTTP fixtures and real Sharp bytes cover source safety and image correlation; rendered admin and merchant tests cover review/recovery/reachability. A composed disposable-PostgreSQL journey invokes the actual consent, invitation acceptance and activation handlers and merchant service Save/Delete, with authenticated owner/foreign-owner checks; hosted authentication, provider, channel and trial certification remain outside that fixture. Exact execution counts, SHA, CI and remaining hosted/manual acceptance are recorded on the PR and in the acceptance ledger.
+
+## 2026-12-11 — Release lock: measured corrections after M598–M614 (seventh case)
+
+- **What changed:** `scripts/release-v3/lock.json` gets measured corrections: 2 for production (`guard_commercial_settings()`, `validate_fee_basis()`: Supabase default EXECUTE grants on trigger functions) and 15 for staging (`guard_commercial_settings()` formatting; 13 M599 tables whose server-role grants come from staging's default privileges; the `delivery_outbox_id_seq` sequence). It also gets the observation `measured_corrections_2026_12_11`, with production at 9119 objects and staging at 9140, through M614. `docs/RELEASE_V3_GATE.md` adds "Seventh case", and `scripts/__tests__/release-v3-admission.test.ts` lists the new entries and checks the new observation.
+- **Why:** Release V3 prepare run 48816767287 stopped on production's catalog. The PG17 replay does not model Supabase default privileges or environment formatting differences. Every difference was measured read-only (Owner-approved) and none changes behaviour in production.
+- **Affects:** only the Release V3 gate's expected catalog. Nothing is deployed and no database changes.
+- **Could break:** prepare fails closed if a correction's prediction or migration no longer matches. A later lock re-bootstrap drops these entries.
+
+## 2026-12-11 — Emails (E3): the remaining emails on the shared layout, and a second "why" line
+
+- **Second why line (Owner decision 2026-12-11, "Separate line"):**
+  - Platform emails to people who may have no account now end with "You get this email because you asked us to contact you or were invited to Waaiio." (`WHY_YOU_GOT_THIS_INVITED`, `wrap({ whyLine: 'invited' })`).
+  - These are the demo-request auto-reply (the white-label one), the team invite, the reseller invite and the business-notification confirmation invite.
+  - Account holders keep "You get this email because you have a Waaiio account. Security emails can't be turned off."
+  - Waaiio's own inbox (contact form, demo request, refund approvals, Waaiio Delivery refunds, own-number alerts, own-number receipt-not-sent and number-not-working alerts) gets the layout with no reason line (`whyLine: 'none'`).
+  - Shop emails never get either line.
+- **Hardening:**
+  - More shop- and customer-typed values in owner, customer and staff emails are HTML-escaped. The contact form now escapes fully, where before it escaped only `<`.
+  - A shop logo is shown only when it is an https URL, and it is escaped.
+  - A photo link in an owner email is kept only when it is https.
+- **Shop look:**
+  - The booking, booking-reminder, invoice, ticket, donation and business-notification templates pass `shopEmail: true`, as do the intake form, customer links, signed-contract copy, signed-waiver copy, recurring-charge failure, subscription-setup and invoice-overdue reminders, event invites and the form email broadcast.
+  - With an empty shop name, these never get the Waaiio logo, why line or support@ Reply-To.
+  - The customer checkout code email (email-otp) moves to the nameless shop look.
+  - Party invite emails (the guest invite in `events/invite` and `invite-optin`) keep main's rule: a business-tier shop's guests see no Waaiio header, footer or "Powered by" line (`whitelabel: tier === 'business'`, the same check the body already used). Other tiers keep "via Waaiio" and "Powered by Waaiio", as before.
+  - The overdue-invoice reminder, the subscription-setup reminders and the form email broadcast had no Waaiio branding on main. They use the same rule (`whitelabel: tier === 'business'`): a business-tier shop's customers see no Waaiio header or footer; other tiers get the shop layout with "via Waaiio".
+  - Recurring-charge failure, signed-contract and signed-waiver copies and the listed-email party invite pass `whitelabel: isWhiteLabel(tier)`. No pricing tier is white-label today, so they show "via Waaiio" and the Waaiio footer, like their bodies, which already said Waaiio.
+  - For this, `subscription_tier` is now read with the shop in the reminders and subscription-reminders crons, recurring-charge failure, and the signed-contract and signed-waiver routes; the form email broadcast takes the tier from `app/api/broadcasts/send`.
+  - A missing shop name no longer shows a placeholder ("Business", "the business") in the layout header.
+- **Layout only, words unchanged:**
+  - Owner new-order, quote, booking, ticket, donation, payment, invoice-payment, queue and generic alerts.
+  - Chat hand-off, messaging spend-cap, merchant alert notices and the WhatsApp onboarding "you're live" email.
+  - Stripe subscription failed and cancelled, low stock, platform-fee invoice and payout nudge.
+- **Not changed:** the welcome email's wording, all subjects and senders, and who gets which email.
+- **Files:**
+  - `lib/email/{layout,templates}.ts`, `lib/bot/flows/shared/notify-owner.ts`, `lib/bot/handlers/chat-handoff.ts`, `lib/channels/{own-number-waaiio-side,own-number-receipt,own-number-health-check,own-number-notice}.ts`, `lib/customer-links.ts`, `lib/intake/send.ts`.
+  - `lib/merchant-notifications/{alert-notices,enrollment}.ts`, `lib/messaging/spend-cap-alerts.ts`, `lib/payments/{notify-charge-failed,refund-approval-notify}.ts`, `lib/waaiio-delivery/refunds.ts`, `lib/whatsapp-forms/email-broadcast.ts`.
+  - `app/api/broadcasts/send/route.ts`, `app/api/{auth/email-otp,contact,contracts/submit,demo-request,events/invite,invite-optin,payments/stripe-webhook,reseller/invite,team,waivers/sign}/route.ts`, `app/api/cron/{low-stock-alerts,payout-nudge,platform-fee-invoices,reminders,subscription-reminders}/route.ts`, `app/api/whatsapp/flow-callback/onboarding.ts`.
+- **Tests:** business-tier vs growth-tier branding on the rendered HTML and plain text: party invites (`invite-optin-rsvp-lookup`, `customer-email-block-invites`), overdue-invoice and subscription-setup reminders (`customer-email-block-sends`), and the form email broadcast through the real route (`native-form-http-591`). New `lib/__tests__/email-e3-layout.test.ts` covers both why lines, the no-line inbox, the logo, shop looks with an empty name, the checkout code email, and escaping in the contact and owner quote emails.
+- **Could break:**
+  - Merchant chat hand-off and owner alert emails are now platform emails, so a merchant who presses Reply reaches support@waaiio.com, not the customer. Before, they had no Reply-To.
+  - Admin onboarding invites keep the account line on purpose: the account exists before that email is sent.
+  - The payout nudge keeps its own "You're receiving this because…" sentence, so it now shows that sentence and the account why line.
+  - An email client that blocks images shows "Waaiio" instead of the logo in these platform emails.
+  - Replies to the newly wrapped platform emails now reach support@waaiio.com.
+
+## 2026-12-10 — Rider web hardening (switched off; M611)
+
+**What changed.** Follow-up to slice D (#1334), from its final reviews. Rider dispatch stays switched off.
+- A failed session read now answers 503 and keeps the rider's cookie. Only the database's "no session" answers 401 and signs out. Files: `lib/rider-dispatch/web.ts` (`RiderSessionUnavailable`), `app/api/rider/session/route.ts`, `app/api/rider/action/route.ts`, `lib/rider-dispatch/web-http.ts`.
+- Limits: each rider gets 60 a minute, keyed by their session or sign-in cookie, so riders behind one address no longer share a bucket. Each address has a ceiling of 600 a minute. A per-minute refusal answers `slow_down`; the database's hourly sign-in limits still answer `too_many` (S-W64). File: `web-http.ts`.
+- Page (`components/rider/RiderWeb.tsx`):
+  - shows a note when a refresh fails (W1);
+  - shows a message when a tap is refused (W2);
+  - shows "wait a minute" for the per-minute limit (W3).
+  - W1–W3 wording was approved by the Owner on 2026-12-10, in English (`lib/rider-dispatch/web-copy.ts`).
+  - Sign-in polling runs one request at a time, ignores late answers, and keeps waiting on 429/5xx.
+  - Coming back to the tab reads once.
+  - Only the server-built shop link is tappable (`ActionResult.link`).
+- Block check: the page asks the database (`svc_rider_barred_shops`, the same rule as dispatch) instead of reading whole block and opt-out lists. A web invite answer for a shop that is not shown is refused (S-W46).
+- Repeat RIDER LOGIN: sending the same code again re-sends the S-W54 prompt. The newest prompt is the one that confirms (`lib/rider-dispatch/inbound.ts`).
+- M611 (`supabase/migrations/611_rider_web_hardening.sql`, rollback `docs/ops/611-rider-web-hardening-rollback.sql`):
+  - the index `messaging_opt_outs (business_id) WHERE resubscribed_at IS NULL`;
+  - `private.rider_barred_shops` and its `svc_` wrapper, service_role only;
+  - `rider_web_login_start` releases an expired code before an insert;
+  - `rider_web_login_prompt_sent` stores the newest prompt for a pending sign-in.
+- PG17 catalog delta: `supabase/catalog-deltas/611_rider_web_hardening.json` (5 changes).
+- A refused tap with no server message (any 4xx/5xx, or offline) shows W2.
+- F71 "Message shop" is deferred by the Owner (2026-12-10) and not built.
+
+**What it affects.** Only `/rider` and `/api/rider/*`, and RIDER LOGIN on Waaiio's shared numbers, all of which are behind `rider_dispatch_enabled` (off). The new index on `messaging_opt_outs` serves every reader of a shop's opt-outs.
+
+**What could break.**
+- Applying M611 takes a short write lock on `messaging_opt_outs` while the index builds.
+- Customer suspension now also hides every shop on the rider page, because the page uses dispatch's rule. Dispatch already sent no offers to a suspended number.
+- Tests: `rider-web-session.pg.test.ts` (22), `rider-web-ui.test.tsx` (29), `rider-web-gate.test.ts` (4), and the M599 rollback test, which now rolls M611 back first.
+
+## 2026-12-10 — Package size and weight per product for delivery riders (M614)
+
+**What changed.** Each product can have a package size (Small, Medium or Large) and a weight per item in kg. Both are optional. Riders see the order's size and weight before and after they accept. The Owner approved the rules (Q1–Q9) and the wording (W1–W14) on 2026-12-11. Rider dispatch itself stays switched off.
+- Database (`supabase/migrations/614_product_package_size_weight.sql`, rollback `docs/ops/614-product-package-size-weight-rollback.sql`):
+  - `products.package_size` text, CHECK small/medium/large or NULL;
+  - `products.weight_grams` integer, CHECK 100–1,000,000 (0.1–1,000 kg) or NULL;
+  - no grant, RLS, policy, trigger or function change. Existing products get NULL in both.
+- Rules (`lib/products/package.ts`, new):
+  - kg is rounded to 0.1 first, then checked against 0.1–1,000;
+  - a comma is the decimal mark only in the form, and only with exactly one digit after it (`4,5`); `1,000` is refused;
+  - the order's size is its largest item's; the total weight shows only when every item has a weight;
+  - both are read over every order line, not only the first 30.
+- Product form (`app/dashboard/products/components/PackageFields.tsx` new, `ProductForm.tsx`, `types.ts`, `page.tsx`):
+  - every shop sees the two fields;
+  - the list loads both columns, and an untouched weight box keeps the saved weight, so editing only the name keeps size and weight.
+- CSV upload (`components/types.ts` `parseCSV`/`mapCSVRow`/`importableRows`, `BulkUpload.tsx`, `app/api/products/bulk/route.ts`):
+  - optional `size` and `weight_kg` columns, for new products only;
+  - a bad value refuses that row (W11, W12);
+  - when the file has a `size` or `weight_kg` column, a row is refused (W14) unless it has exactly the header's number of fields and no double quote; a "Weight (kg)" heading reads as `weight_kg`;
+  - known limit: an unquoted comma in one value plus exactly one trailing column left off keeps the count equal and is read as written (the preview shows Size and Weight before import);
+  - refused rows show in the preview and are never sent;
+  - the route checks each row before inserting;
+  - files without the new columns behave as before; an older file whose `size` column means something else ("XL") now has those rows refused (W11).
+- Riders (`lib/rider-dispatch/job-view.ts` `loadItems`, `whatsapp-copy.ts`, `outbox.ts`, `web.ts`, `web-copy.ts`, `components/rider/RiderWeb.tsx`):
+  - a `📦 Medium · 4.5 kg` line after the items in the WhatsApp offer and job and on the web job card;
+  - size and weight in the web offer line;
+  - no line when neither is known;
+  - the kg figure is protected from translation, and the job line is inside the `fitJob` measure.
+- Tests:
+  - new `product-size-weight-614.pg.test.ts` (8, own CI step);
+  - new `product-size-weight-form.test.tsx`, `products-bulk-size-weight.test.tsx` and `rider-package-summary.test.ts`;
+  - updated `rider-offer-content.test.ts`, `rider-web-ui.test.tsx`, slice C PG (24→26, incl. the kg figure kept through translation) and slice D PG;
+  - a zero-skip pinned CI step for the UI and unit files.
+
+**Affects.** Product add/edit form, CSV bulk upload, rider offer and job messages, rider web page. Nothing for customers, and no prices or fees.
+
+**What could break.**
+- **Apply M614 in a quiet window**: each CHECK takes ACCESS EXCLUSIVE on `products` and scans it (quick, the columns are NULL, but it queues behind a long transaction).
+- **M614 must be applied before this app is deployed.** PostgREST refuses unknown columns, so without the migration every product save fails, the product list fails to load, and every rider offer and job fails after retries.
+- A product's size or weight changed after an order shows on later rider messages for that order (read live, like item names and photos).
+
+## 2026-12-10 — Riders page: country-flag number box, Copy link and Share, "sending now" wording
+
+- **What changed:**
+  - The rider's WhatsApp number on `/dashboard/riders` now uses the shared country-flag box (`components/auth/PhoneInput.tsx`). It starts on the shop's country, defaults to NG when the shop has no country, and sends the number in E.164.
+  - An incomplete number is refused on the page with the existing S-W4b words.
+  - `POST /api/riders` also refuses a number that is not a valid number for its country (`riderPhoneValid`, libphonenumber-js `isValid`), including a Nigerian number typed with its leading 0. The Owner's staging test had saved +1 with 9 digits.
+  - Under "Rider added…", and after the list's existing Copy link action, two buttons now appear:
+    - **Copy link** copies the server-built invite link and briefly says "Copied";
+    - **Share** uses the phone's share sheet, or opens WhatsApp with the link where there is none.
+- **Wording (Owner option A, 2026-12-10):** S-W3 and S-W4e no longer claim the invite was sent before the outbox has tried. On staging, an invite failed with Meta 132001 after the page had already said "sent".
+  - S-W3 now says "We're sending {name} an invite on WhatsApp now. If it doesn't arrive, use Copy link or Share below…". The link stays on screen above the buttons.
+  - S-W4e now says "Sending the invite again to {name}."
+  - There is no polling. A failed invite still shows the existing Copy link row (S-W4d) once the list loads again.
+- **Files:**
+  - `components/dashboard/delivery/RidersSection.tsx`
+  - `app/dashboard/riders/page.tsx`
+  - `components/auth/PhoneInput.tsx` (optional `inputId` and `acceptFullNumber`, both opt-in. Only the riders page uses `acceptFullNumber`: a number typed or pasted with its country code or leading 0 is kept whole, and anything still too long is refused instead of being cut into a different number.)
+  - `lib/rider-dispatch/server.ts`
+  - `app/api/riders/route.ts`
+  - `lib/rider-dispatch/copy.ts` (`copied`, `share`)
+  - tests: `lib/__tests__/rider-phone-input-share.test.tsx` (new) and `lib/__tests__/rider-dispatch-slice-b-ui.test.tsx`
+- **Affects:** only adding a rider from the dashboard. Rider sign-in and WhatsApp joins keep the old number check, and no stored rider changes.
+- **Could break:** a real number in a range newer than libphonenumber-js's data would be refused when adding a rider. The fix would be to update libphonenumber-js.
+
+## 2026-12-10 — Rider job messages: pickup and drop-off areas, map links, order note, first name, item photo
+
+- **What changed (Owner decisions and approved wording 2026-12-10, PR 1 of 4, no migration):**
+  - **Offer** (S-W10, before Accept): "📍 Pick up: {shop neighbourhood, city}" and "🏠 Drop off: {street, area} ({zone})", never a house number. It replaces the "Area: {zone}" line, and a line with no data is left out.
+  - **Job accepted** (S-W12): a 🗺️ Google Maps search link under each address, "📝 Note: …" when the order has a customer note (cut to 300 characters; the bot's "Pickup order" marker is not a note), and the customer's first name only (the phone stays).
+  - **Item photo:** one WhatsApp image of the main item (highest quantity × price) right after the job message, only when that product has an https photo. It is best effort: a failed photo never resends the job.
+  - **Picked up** (S-W13): the drop-off address and its map link are repeated.
+  - **Rider web page:** the offer line shows "pickup area → drop-off area"; the job card gets "Open map" links, the note, the first name and the photo.
+  - Translations (pcm, yo, ig) keep addresses, links, names and notes protected.
+- **Files:**
+  - `lib/rider-dispatch/places.ts` (new)
+  - `job-view.ts`, `whatsapp-copy.ts`, `outbox.ts`, `web.ts`, `web-copy.ts`
+  - `components/rider/RiderWeb.tsx`
+  - tests:
+    - `lib/__tests__/rider-offer-content.test.ts` (new), with fixtures freezing every other message as on main 81cc2bac9 and helper `lib/__tests__/helpers/render-copy.ts`
+    - `rider-dispatch-slice-c.pg.test.ts` (+1, CI pin 21 → 22)
+    - `rider-web-session.pg.test.ts`
+    - `rider-web-ui.test.tsx`
+- **Affects:** what riders see on WhatsApp and the rider web page. No other message changes (a test proves this).
+- **Privacy rule for areas (Codex P1, then reviewers A and B):** the first comma part of the address (house, name, street) is never shown, and only the last two of the other parts (area, city) are considered. A part is also dropped when, after a leading house number is removed, it still contains:
+  - a digit;
+  - a house word (flat, block, house, plot, apt, room, floor, no…);
+  - a lone house letter;
+  - a title (Mr, Mrs, Chief, Dr…);
+  - a contact word (call, gate, code, residence, compound…);
+  - a spelled-out number;
+  - "@" or "/".
+  When nothing safe is left, the zone shows alone. Right-to-left and zero-width characters are removed from areas, notes and first names.
+- **Translation hang (reviewer A):** `lib/bot/translate.ts` swaps protected values for placeholders in one pass and restores them in one pass. A protected "V", "_" or "1" used to loop forever on the `__V1__` placeholder. This affects every translated bot message, but only when a protected value collides with the placeholder text.
+- **Length after translation (reviewers):** if a translated button message is over 1,024 characters, the English text is sent instead (it fits within 880). The first name is capped at 40 characters and the shop phone at 20.
+- **Map links:** `* _ ~ ( ) ! '` are percent-encoded too.
+- **Length (Codex P1):** WhatsApp cuts a button body at 1,024 characters. The job message is kept within 880 English characters, so the ready time, shop phone and pickup code are never cut. To fit, it gives up, in order: the end of the note, the pickup map link, the drop-off map link, then the end of the items and addresses. Picked up drops its map link if it would be too long.
+- **Could break:**
+  - Areas are conservative. A single-part address, or one whose later parts all have numbers or personal words, shows only the zone. So "5 Admiralty Way, Lekki Phase 1, Lagos" shows "Lagos (Island)".
+  - A very long job loses its pickup map link or the end of the note.
+  - The photo adds 1 message per accepted job, counted toward the fair-use limit.
+
+## 2026-12-10 — Rider multi-job: max jobs per rider, My jobs, code per job (switched off; M613)
+
+**What changed.** Riders can hold more than one delivery job at once, up to a number they set themselves (1 to 10, default 1). Owner approved the rules and wording on 2026-12-10. Rider dispatch stays switched off.
+- Database (`supabase/migrations/613_rider_multi_job.sql`, rollback `docs/ops/613-rider-multi-job-rollback.sql`):
+  - `riders.max_jobs` (1..10, default 1);
+  - the one-live-job unique index is replaced by a plain index;
+  - Accept and Give to check the rider's max under a fixed lock order (order, job, rider);
+  - the delivery code names its job, and a tap that does not name one is answered with a hint;
+  - `svc_rider_set_max_jobs` saves the rider's choice;
+  - clock in/out return every live job.
+- WhatsApp (`lib/rider-dispatch/inbound.ts`, `whatsapp-copy.ts`, `ids.ts`, `outbox.ts`, new `my-jobs.ts`):
+  - new words "Max jobs" (a list of 1–10) and "My jobs" (to pick up, picked up, delivered today, cut at 10, then "+n more");
+  - "today" starts at midnight in the shop's time zone, else the last 24 hours;
+  - a full rider gets a "you're full" reply; messages about a code or pickup name the order;
+  - tighten rider replies on shop numbers;
+  - phone in job messages cut to 20 characters and order refs to 40.
+- Rider web page (`lib/rider-dispatch/web.ts`, `web-copy.ts`, `components/rider/RiderWeb.tsx`): a "My jobs" section with a "Jobs at once" picker, a card per live job, each code box sending its own job, and Delivered today.
+- Shop side: every Give to refusal now reads one generic message (`app/api/delivery/orders/[orderId]/route.ts`, `OrderDeliveryPanel.tsx`); the Riders page shows "On jobs: {refs}" for a rider with more than one job (`app/api/riders/route.ts`, `RidersSection.tsx`, `lib/rider-dispatch/copy.ts`).
+- Tests: new `lib/__tests__/rider-multi-job-613.pg.test.ts` (24, own CI step) and `rider-my-jobs.test.ts`; updated slice B/C/D, 599 rollback and offer-content tests and their CI pins.
+
+**What it affects.** Rider dispatch only, which is switched off on production. No payment, fee or customer path changes.
+
+**What could break.** A rider web page open from before this change posts a code without a job; the route now refuses that with 400, and a reload fixes it. Rolling back M613 needs every rider down to one live job first (the rollback refuses otherwise).
+
+## 2026-12-10 — Rider invite: "Deliver for {shop}" join text and short waaiio.com/m/{BOTCODE}/r/{code} link
+
+- **What changed (Owner decisions, 2026-12-10):**
+  - **Join text.** The invite link now opens WhatsApp prefilled "Deliver for {shop} — press send to accept the invitation. Code: {code}" instead of "RIDER JOIN {code}". The handler accepts both forms through the same `RIDER_JOIN_CODE`, which reads the code after "Code:". The shop name is display only and is never read, so the code alone decides. Refusals are unchanged: wrong number, expired, invalid.
+  - **Short link.** New invite links are `waaiio.com/m/{BOTCODE}/r/{code}`, built by the server from the shop's bot code. The riders page shows this link and Copy and Share use it; the WhatsApp "add rider" reply uses it too. The new route refuses, as an invalid link, a code that is not one of that bot code's shop's invites.
+  - **Saved number (reviewer P3).** Adding a rider on the dashboard now saves the number in canonical E.164 form (libphonenumber), so "+44 07911 123456" is saved as +447911123456 without the trunk 0. Numbers already saved are unchanged.
+  - **Safe links (reviewer B).** The shop name in the join text is cut at 80 whole characters, so an emoji is never split. If a name still cannot be put in the link, the link falls back to "RIDER JOIN {code}" instead of failing. A bot code that the /m links would not accept keeps the long link.
+  - **Old links.** `/m/{businessId}/rider/{code}` still works and now opens with the same join text. A shop without a bot code still gets the long link.
+- **Files:**
+  - `lib/rider-dispatch/ids.ts` (`RIDER_JOIN_CODE`, `riderJoinText`)
+  - `lib/rider-dispatch/server.ts` (`riderInviteLink` takes an optional bot code; `shopBotCode`)
+  - `app/m/[businessId]/r/[code]/route.ts` (new)
+  - `app/m/[businessId]/rider/[code]/route.ts`
+  - `app/m/resolve.ts` (returns the shop name, additive)
+  - `app/api/riders/route.ts` (short link; saves the canonical number via `canonicalRiderPhone`)
+  - `lib/rider-dispatch/inbound.ts` (the add-rider reply link)
+  - tests: `lib/__tests__/rider-join-text.test.ts` (new), `rider-dispatch-slice-c-handler.test.ts`, `rider-dispatch-slice-b-routes.pg.test.ts` (+1 test, CI pin 17 → 18), `rider-phone-input-share.test.tsx` (+1 test)
+- **Affects:** new rider invite links and what the rider's WhatsApp opens with. Invites already sent keep working.
+- **Could break:** a phone that rewrites the prefilled text beyond dash, case and spacing changes would not match. "RIDER JOIN {code}" still works as a fallback.
+
+## 2026-12-10 — Rider dispatch slice D: rider web page, platform sign-in link, outbox deadline fix (switched off)
+
+**What changed:**
+- Slice C follow-ups (#1332 review):
+  - `lib/rider-dispatch/outbox.ts`: a drain stops starting rows at the earlier of the lease deadline and the caller's own time budget (P2-1). This applies to the cron and to `drainSoon`.
+  - `lib/rider-dispatch/outbox.ts`: a failed switch read is logged. A shop alert's `dashboard_only` reason is saved on the row. A comment notes that (id, attempts) is a fence, not a unique token.
+  - `lib/rider-dispatch/server.ts`: a failed switch read in `riderDispatchOn` is logged.
+  - `app/api/cron/rider-dispatch/route.ts`: the drain gets what is left of the run's budget, with no 5-second floor.
+- Rider web (r9.1 F53–F57, F68, S23):
+  - New `app/rider/page.tsx` and `components/rider/RiderWeb.tsx`: the page at waaiio.com/rider. It shows wording S-W60 – S-W75, in English only.
+  - New `app/api/rider/login`, `login/status`, `session` and `action` routes.
+  - New `lib/rider-dispatch/web.ts`, `web-http.ts` and `web-copy.ts`.
+  - The rider signs in with a code sent to Waaiio's shared WhatsApp number and a Yes tap. The session lasts 12 hours, in a `__Host-` cookie, and no Supabase user is created.
+  - Every database step goes through the M599 `svc_rider_web_*` and rider action functions. No migration.
+- Platform sign-in link (X6): new `app/m/rider.login/[country]/[code]/route.ts`. It opens Waaiio's shared number for the country, pre-filled with `RIDER LOGIN <code>`.
+- WhatsApp side:
+  - `lib/rider-dispatch/inbound.ts`, `ids.ts` and `whatsapp-copy.ts`: `RIDER LOGIN <code>` on a shared number, the Yes/No prompt (S-W54) and Sign out all devices.
+  - `outbox.ts`: sends the `rider_web_signed_in` outbox kind (S-W53).
+- CI (`.github/workflows/ci.yml`):
+  - New pinned step for `rider-web-session.pg.test.ts` (17 passed, 0 skipped), excluded from the generic runs.
+  - The slice C pin goes from 19 to 21.
+- Tests:
+  - `rider-web-session.pg.test.ts` (real PostgreSQL) and `rider-web-ui.test.tsx` (rendered) are new.
+  - `rider-dispatch-template-tap-webhook.test.ts` (webhook, switch off and on) is new.
+  - Two new cases in `rider-dispatch-slice-c.pg.test.ts`.
+
+**What it affects:** Nothing while `rider_dispatch_enabled` is off. With the switch off:
+- every rider route answers 404;
+- `/rider` is not found;
+- `RIDER LOGIN` is left to the normal bot.
+
+**What could break:**
+- The drain now starts fewer rows when the caller's budget is short. Rows it does not start are released, with their attempt returned, for the next run.
+- Rider web pages are English only for now; pcm, yo and ig are not built yet.
+
+## 2026-12-10 — Rider dispatch slice C hardening: outbox sends each message once, narrower guard exemption, switched off
+
+**What changed:**
+- `lib/rider-dispatch/outbox.ts` (S8, sent once):
+  - A runner starts a row only while its claim has at least 30 seconds of lease left. It gives back the rows it won't start, and their attempt is returned.
+  - A row is completed only if the claim is still this runner's. The claim is identified by the row's `attempts`, which each claim raises by one. This is one conditional `UPDATE` on `delivery_outbox` with the same outcome as M599 `dispatch_outbox_complete`.
+  - The drain itself reads `rider_dispatch_enabled`, whoever calls it.
+  - Errors from `svc_dispatch_record_send` are handled. The call is tried twice, then logged. A message that is already out is never sent again. A failed "offer failed" record makes the row run again.
+- `lib/rider-dispatch/inbound.ts`:
+  - The webhook's daily-limit exemption for typed rider words and four digits now uses the handler's own claim rules on the inbound number (r9.1 S14). A `riders` row alone no longer exempts a message.
+  - S-W11e and S-W17b name the rider's live job. They now come from that job's shop, or from Waaiio, and never from another shop's number.
+- `app/api/webhook/meta-cloud/route.ts`:
+  - The inbound channel id is passed to the pre-check.
+  - Rider dispatch template taps are read only while the switch is on.
+- `app/api/cron/rider-dispatch/route.ts`:
+  - Failed job and shift ticks are logged.
+  - Check-ins get at most a third of the run.
+- `lib/rider-dispatch/customer-updates.ts`: `queueCheckIns` pages through every live job, 200 at a time, inside a time budget.
+- `lib/rider-dispatch/ready.ts`: if the batch read of jobs fails, each order is asked on its own, so one failed read no longer holds back the whole batch's "ready for pickup" text.
+- Tests:
+  - new `rider-routing-order.test.ts`: the real `BotService.handleMessage` hook order, and a customer message unchanged with dispatch on vs off.
+  - new `rider-dispatch-slice-c-hardening.test.ts`.
+  - The slice C handler and PostgreSQL tests are extended. The PostgreSQL file goes from 13 to 19 tests, and its CI pin is updated.
+
+**What it affects:** nothing while `rider_dispatch_enabled` is off. While it's on: the outbox sender, the timer, the Ready routes' dispatch step, and the webhook's guard exemption for rider messages.
+
+**What could break:**
+- A drain that runs past 30 seconds of its claim now gives rows back instead of sending them. They go out on the next drain, usually the next minute's timer.
+- An offer whose message id can't be stored still goes out once, but taps on it are refused until it times out (logged).
+- No migration. Template provisioning while the switch is off is unchanged on purpose, because the templates need Meta approval before go-live.
+
+## 2026-12-10 — Rider dispatch step 1, slice C: WhatsApp rider handler, outbox sender, timer and customer delivery updates, switched off
+
+**What changed:**
+- New `lib/rider-dispatch/` modules (no migration; everything runs through the M599 `svc_*` wrappers):
+  - `inbound.ts`: the WhatsApp handler. It covers rider words (On duty, Off duty, Leave), `rdr:` / `rdr_inv:` / `rdr_cu:` button taps, RIDER JOIN <code>, the four-digit delivery code (a card PIN step always wins), and the owner's ADD RIDER conversation. It also has the rider part of STOP.
+  - `outbox.ts`: sends what `delivery_outbox` holds to riders. Taps are recorded through `svc_dispatch_record_send`.
+  - `customer-updates.ts`: delivery updates to customers. This is the only file allowed to bill as `delivery_update`.
+  - `ids.ts`, `whatsapp-copy.ts`, `recipients.ts`, `job-view.ts`, `localize.ts`, `time.ts`, `ready.ts`: support code for the modules above.
+- New `app/api/cron/rider-dispatch/route.ts`, run every minute through `vercel.json`. It ticks due jobs and shifts, queues the customer check-in, and drains the outbox.
+- `lib/bot/bot.service.ts`: two hooks.
+  - The rider handler runs after `txupdates_` and before the updates opt-in tap.
+  - The rider STOP step runs after the existing STOP reply.
+  - Neither runs for internal calls.
+- `app/api/webhook/meta-cloud/route.ts` and `lib/messaging/customer-message-guard.ts`:
+  - Messages the rider handler claims are not limited by the customer reply guard.
+  - Rider invite and Track template buttons are now read.
+- `app/api/orders/update-status/route.ts` and `bulk-update-status/route.ts` (F39): when an order is marked Ready, dispatch runs first. An order with a dispatch job gets no "ready for pickup" text.
+- `app/api/delivery/orders/[orderId]/route.ts` and `app/api/handover/route.ts`: after a successful action, the queued messages are sent at once.
+- `lib/channels/provision-templates.ts`: three utility templates, `rider_invite`, `delivery_on_the_way` and `delivery_completed`.
+- Tests:
+  - `lib/__tests__/rider-dispatch-slice-c-handler.test.ts` (unit).
+  - `lib/__tests__/rider-dispatch-slice-c.pg.test.ts` (real PostgreSQL), with its own CI step: 13 tests, 0 skipped.
+  - The fair-use allowlist test now lists `delivery_update`.
+
+**What it affects:** Nothing while `rider_dispatch_enabled` is off.
+- Each entry point reads the setting first. The bot path keeps the answer for 30 seconds.
+- The timer returns `{enabled:false}`.
+
+**What could break:**
+- The two bot hooks, if the switch read or the rider lookup ever throws. Both are caught, and the bot then carries on unchanged.
+- F39 suppression on Ready. It only applies when the switch is on.
+
+## 2026-12-10 — New-order WhatsApp alerts show the order; no more ".." in alerts
+
+- **What changed (Owner-approved wording and data, 2026-12-10):** when the new Meta template `waaiio_order_alert_v1` is approved on the shared sending number, a new-order alert shows the customer's first name, each item with its quantity, the total, the payment state and delivery area or pickup, with a "View orders" button. Until then, or if the order cannot be read, the old alert goes out. The old alert's detail no longer ends in a second full stop.
+- **Files:** `lib/merchant-notifications/order-alert.ts` (new: definition, values, Meta rule check), `lib/merchant-notifications/delivery.ts` (template choice before the fence, v1 full-stop fix), `lib/merchant-notifications/types.ts` (`MERCHANT_ALERT_TEMPLATE_NAMES`), `app/api/settings/whatsapp-alerts/route.ts` (monthly charged count includes both templates), `docs/contracts/811-merchant-notifications.md` (Owner amendment).
+- **Unchanged:** price per alert, who receives alerts, consent, STOP, the dispatch fence, billing, payment/booking/appointment alerts (still v1), email alerts. No migration. The template is not created anywhere by this change.
+- **Tests:** `lib/__tests__/merchant-order-alert.test.ts` (new), `app/api/settings/__tests__/alert-number-validation.test.ts`.
+- **Could break:** until Meta approves the order template, each new-order alert reads every page of the account's template list (other alerts still stop at v1); an error on a later page falls back to v1. Known limits: order alerts captured from a payment row stay v1; the price-accepted alert uses the order template's wording; an order confirmed with no successful payment row reads "not paid yet". If Meta rejects the order template, alerts stay on v1.
+
+## 2026-12-10 — Payment page: Return to WhatsApp opens a left own number during its 30-day receipt window (M610)
+
+- **What changed:** for a WhatsApp payment that started on an own number the shop has since left, the payment-success page now shows the "Return to WhatsApp" button for that number while its 30-day receipt window is open. Before, the page required the number to be active, so it showed only "Please return to your WhatsApp conversation manually." even though the receipt had just arrived from that number. Owner decision 2026-12-10 (S9 staging test §28, option A): the customer lands in the same chat that got the receipt.
+- **Why a migration:** leaving clears the channel's `phone_number` (M596) and keeps the digits only in `own_number_retirements`, which no app role can read. New M610 adds `private.own_number_pass_digits` (SECURITY DEFINER, `search_path ''`) and its `public.svc_own_number_pass_digits` wrapper (SECURITY INVOKER), EXECUTE for service_role only. They return the digits only while M593's pass is `'open'` for that channel and shop, and NULL otherwise. No table, grant or existing function changes.
+- **Files:**
+  - `supabase/migrations/610_own_number_pass_digits.sql`
+  - `docs/ops/610-own-number-pass-digits-rollback.sql`
+  - `supabase/catalog-deltas/610_own_number_pass_digits.json`
+  - `docs/MIGRATION_REGISTRY.md`
+  - `app/payment-success/page.tsx`: one call for a same-shop inactive origin channel. A read error is logged as a page warning, not a receipt error.
+  - `lib/__tests__/payment-success-left-number-pass.test.tsx`: rendered page on the real post-leave row shape, with `phone_number` NULL.
+  - `lib/__tests__/own-number-pass-digits-610.pg.test.ts`: real PostgreSQL, a real M596 leave, grants, open, closed, none, another shop, NULL inputs, rollback.
+  - `.github/workflows/ci.yml`: its own step, with exactly 9 tests passed.
+- **Affects:** only WhatsApp-origin payments whose origin channel is inactive and belongs to the payment's shop. Active numbers, shared numbers, web payments and the cross-tenant guard are unchanged. No money, fee, payout or custody change. Release order: apply M610 before the app.
+- **Could break:** nothing outside that case. Without M610, or once the window is closed, the number is another shop's, or the answer can't be read, the page fails closed exactly as before.
+
+## 2026-12-10 — Own number: wait up to 60 seconds for Meta's register step
+
+- **What changed:** `MetaCloudService.registerPhoneNumber` now waits up to 60 seconds for Meta (was 8). The wait is a named constant, `MetaCloudService.REGISTER_WAIT_MS`. A comment in the Facebook callback route is updated to match.
+- **Why:** in the S9 staging test, a first connect of a new US number failed with "Meta couldn't set up this number". The attempt ran 8.1 seconds, and the log held no Meta error code. Our own 8-second wait had cut the request off while Meta was still registering.
+- **Files:** `lib/channels/meta-cloud.ts`, `app/api/auth/facebook/callback/route.ts` (comment only), new test `lib/__tests__/own-number-register-wait.test.ts`.
+- **Affects:** only the own-number connect. `registerPhoneNumber` has one caller, `register()` in `lib/channels/own-number-attempt.ts`. Own-number connecting is still switched off in production: env `ENABLE_OWN_NUMBER_CONNECT` and the connect mode row.
+- **Unchanged:** no answer after 60 seconds is still an unclear result. The attempt fails with `meta_register_failed`, keeps its PIN for the next try, and nothing half-connected is saved. The route's `maxDuration` (300 s) still covers the longer wait plus the other 8-second calls.
+- **What could break:** a connect where Meta is slow now shows the waiting screen for up to a minute longer before it reports failure.
+
+## 2026-12-10 — M612: Reconnect accepts the same own number under a new Meta account (migration only, not applied)
+
+**What changed:**
+- New `supabase/migrations/612_own_number_refresh_new_account.sql` (#1336 r9, Owner-approved 2026-12-10):
+  - `public.own_number_refresh` (M565) is replaced with the same signature, attributes and grants. The phone id and digits must still match. A different `waba_id` is now accepted only when it is 1–64 digits, no other business's number uses it (active, or left and still in its window) and no other business is connecting it. The new account is stored, and the `refresh` audit row records from/to. The same-account path is unchanged. A move takes a transaction advisory lock on the new account id first, so two shops moving onto the same account at once cannot both succeed.
+  - `native_form_publications` gets `auto_retried_at` and `claimed_at`, for the form republish retry and support's Finish tool (app PR to follow).
+  - New `private.own_number_moves` and its `public.svc_own_number_moves` wrapper: service_role only, VOLATILE, bounded to 31 days and 200 rows, oldest first. They return no tokens, digits or emails. `own_number_audit` stays closed to every app role.
+- `supabase/catalog-deltas/612_own_number_refresh_new_account.json`: the PostgreSQL 17 catalog effect.
+- `docs/ops/612-own-number-refresh-new-account-rollback.sql`: drops the new objects and restores M565's function (revert the app first).
+- `docs/MIGRATION_REGISTRY.md`: the 612 reservation.
+- New `lib/__tests__/own-number-refresh-new-account-612.pg.test.ts` (17 tests: final state, refresh paths and refusals, the leave code across a move, the moves read, both single-attempt guards under concurrency, re-apply and rollback). It runs as its own pinned CI step and is excluded from the generic runs.
+
+**What it affects:** only the own-number Reconnect function, the form publications table's two new columns, and two new read-only functions. The current app always passes the stored `waba_id`, so it behaves as before until the app PR lands.
+
+**What could break:** a shop whose Reconnect now succeeds under a new account still has its forms, templates and catalog on the old account until the app PR republishes them. Do not deploy an app that passes a new `waba_id` before M612 is applied. M612 needs the Owner's OK for each environment.
+
+## 2026-12-10 — Own number: Reconnect accepts the same number under a new Meta account, then sets the shop up again there (app, needs M612)
+
+**What changed (#1336 r9, Owner-approved 2026-12-10; needs M612, PR #1338, applied first):**
+- `app/api/auth/facebook/discover/route.ts` (S2): for a Reconnect, when the stored Meta account is not among the accounts the new key can send for, the first such account (in Meta's order) that holds the shop's own phone id and digits is used, and the sign-in is narrowed to it. The refusal log gains `own_phone_in_new_account` (yes/no only), and its can-send value is worked out inside the log's try.
+- `app/api/auth/facebook/callback/route.ts` (S2a, S11): another account passes the check before the one-use sign-in is used up only when a read-only peek (`peekSignupSession`, `lib/whatsapp/embedded-signup-session.ts`) shows discover narrowed the sign-in to exactly that account and the shop's phone. After the reply, a Reconnect that moved accounts runs `afterOwnNumberMove`. That republishes forms (none started after 200 s), then re-creates templates and syncs the catalog (only if the shop had one), both raced to 280 s.
+- New `lib/channels/own-number-forms.ts`:
+  - the "missing form" rule (S10a);
+  - the after-move work (S10, S11);
+  - the scheduled pass (S12): one automatic retry where it cannot make a duplicate, then one owner email (new notice kind `forms_missing` in `own-number-notify.ts`, Owner-approved words) and one support alert (failure area `own_number_forms`) per move.
+- The scheduled pass reads past the first 200 moves (up to 5 pages). A failure before the owner notice is recorded gives the per-move claim back (M600 `own_number_take_hit` / `own_number_give_back`), so a later pass sends it. An event form is retried and finished only while its event is upcoming and published; `finishKnownNativeForm` checks this as a fresh publish does.
+- New cron `app/api/cron/own-number-form-retry` (every 10 minutes, `vercel.json`).
+- New admin route `app/api/admin/own-number-forms` (S13 Finish tool: admin with aal2, audited, rate-limited per shop, claim-first; a "Start again" marks its fresh row as the form's one automatic retry, so the retry job never tries it twice), shown in the admin Channel Changes page (`admin/src/components/OwnNumberForms.tsx`). The admin menu is unchanged.
+- New route `app/api/whatsapp/forms-missing` (S14) and `components/dashboard/FormsMissingBanner.tsx` on the WhatsApp connect page and the Forms page, with the Owner-approved words. It checks again every 2 minutes for 30 minutes, when the tab is shown again, and right after a Reconnect on the connect page.
+- Two route bodies moved into shared functions, with no change in behaviour:
+  - `app/api/forms/native-flow/publish/route.ts` → `lib/whatsapp-forms/publish-native-form.ts`;
+  - `app/api/catalog/sync/route.ts` → `lib/channels/catalog-sync.ts`.
+
+**What it affects:** only Reconnects where Meta returns the shop's number under a new Messaging Account. A same-account Reconnect, a first connect, connect again, a change of number and leave are unchanged. Own numbers stay closed (mode off) until this passes on staging.
+
+**What could break:**
+- If this ships before M612 is applied, a move is refused by the old database function (`number_mismatch`), as today.
+- The merchant publish and catalog sync routes now run through shared functions; their existing tests cover them.
+
+## 2026-12-10 — Own number: log why a Reconnect is refused at the Facebook discover step (diagnostic only)
+
+- **What changed:** when a shop that already has its own number presses Reconnect, and `/api/auth/facebook/discover` refuses with `number_mismatch` or `number_readded`, the route now writes one warning line, `[OWN-NUMBER] refresh refused at discover`. The line holds only counts and yes/no values: how many accounts Meta's new key holds and how many can send, whether the shop's account is in the key and can send, whether that account's phone list was read and how many numbers it lists, whether the shop's phone id is listed, whether its digits match, and whether the shop's stored number is present. It holds no Meta id, phone number, key or secret.
+- **Why:** in the S9 staging test, after the Waaiio app was removed inside Meta, Reconnect was refused three times with "That isn't the number your shop uses". The code shows the refusal comes from Meta's fresh sign-in: either the new key does not hold the shop's account, or that account's phone list lacks the number. The refused key is never stored, so the cause can't be read afterwards. This line tells the two apart on the next staging retry, and then a separate fix PR follows.
+- **Files:** `app/api/auth/facebook/discover/route.ts`; new handler test `lib/__tests__/own-number-discover-refresh-diagnostic.test.ts`.
+- **Affects:** only the discover step of an own-number Reconnect (refresh). Every answer (status, code, words) is unchanged. The log line is written only on those two refusals: not on success, first connect, connect again, change, or any other refusal.
+- **What could break:** nothing a merchant sees. A wrong field in the line would only make the diagnosis harder; the tests pin every field and check that no id, number, key or secret is logged.
+
+## 2026-12-10 — Own number forms: notice not lost to one late run, safer "Use this form", nothing while forms are off
+
+**What changed (#1336 follow-up after #1339; reviewer B P2-1, A P3-3 / B P3-1, A P3-2 / B P3-5):**
+- `lib/channels/own-number-forms.ts`: the scheduled pass reads moves up to 26 h old for the owner notice. Retries still look at moves up to 24 h old only (S12 unchanged). A move held until its 23 h 50 m last call therefore still gets its notice if the next runs are late or fail, instead of only one 10-minute run. While native forms are switched off, the pass retries and announces nothing.
+- `app/api/admin/own-number-forms/route.ts` (support's "Use this form", S13 bind):
+  - refuses a Meta form id that another publication row already holds;
+  - refuses a form whose name in Meta is not the exact name this attempt used (the one support is shown);
+  - after its write, looks again: if two binds of one id raced on different rows, it takes its own bind back (row back to `needs_review`), so no two rows ever keep one id.
+  - New admin-only refusal words: "That form id is already used by another form." and "That form's name in Facebook is not "<name>"."
+- `app/api/whatsapp/forms-missing/route.ts`: while native forms are switched off, the banner route answers `{ missing: false }` after the ownership check, with no form read.
+
+**What it affects:** own-number Reconnects that moved Meta account (still closed until staging passes). No database change; still needs M600 and M612 applied before this app deploys.
+
+**What could break:** a support bind of a form Meta names differently from the shown name is now refused; support restarts the form instead.
+
+## 2026-12-10 — Own number: connect page says how Meta's window ends
+
+- **What changed:** under the "Connect with Facebook" button, the connect page now says: "When Facebook shows Finish, press it. The window will close and you'll come back here to choose your number." The line hides once the number is being chosen. It also stays hidden on Reconnect, where no chooser follows, and when Meta isn't configured, where the button is disabled. The Owner approved the wording on 2026-12-10, during the S9 staging test.
+- **Why:** Meta's sign-up window has no "Return to Waaiio" button, and we can't change Meta's window. In the S9 test the Owner wasn't sure how to get back to Waaiio.
+- **Files:** `lib/own-number-setup-words.ts` (new `finishHint`), `app/dashboard/whatsapp/connect/page.tsx` (one line), `lib/__tests__/own-number-connect-page.test.tsx` (one test).
+- **Affects:** only the Facebook panel on `/dashboard/whatsapp/connect`. Nothing else changes, and own-number connecting is still switched off in production.
+- **What could break:** nothing functional. The change is words only.
+
+## 2026-12-10 — Own number: connect again after leaving, with the emailed code (switched off)
+
+- **What changed:** a shop that left its own WhatsApp number can now connect one again (the same number or a new one). Before, the connect page refused it with "Your number can't be connected here" (M565 `step_up_required`). The existing M596 functions are now wired in. The Facebook sign-in sets the number up at Meta and stores a ready "again" attempt (`own_number_start_again`). The owner then confirms an emailed code (action `connect_again`, the S7b code box), and the number is connected in one database transaction (`own_number_connect_again`). The owner gets the usual connect email, and the same steps as after a first connect run (paid allowance, WhatsApp business profile, message templates), now one shared function `readyConnectedNumber` in new `lib/channels/after-connect.ts` that both paths call (coordinator decision 2026-12-10). The confirming route also checks the environment switch, so turning it off stops an attempt in flight. C7: the shop's own left number is registered with its stored PIN. A reload while the attempt waits shows the code step again.
+- **Files:**
+  - `lib/channels/own-number-connect.ts` (new step `again`)
+  - `app/api/auth/facebook/callback/route.ts` (`startAgain`, `pinForAgain`; `afterFirstConnect` calls the shared steps)
+  - new `lib/channels/after-connect.ts` (`readyConnectedNumber`)
+  - new `lib/channels/own-number-again.ts` (`finishAgain`)
+  - new `app/api/whatsapp/own-number-again/route.ts`
+  - `app/api/whatsapp/connection-status/route.ts` (`available` for step `again`; candidate `again`)
+  - `app/dashboard/whatsapp/connect/page.tsx` (code step)
+  - `lib/own-number-setup-words.ts` (`CONNECT_AGAIN_WORDS`)
+  - tests: `lib/__tests__/own-number-connect-routes-db.test.ts` (9 new cases × 2 databases; CI count 306 → 324), new `lib/__tests__/own-number-connect-again-page.test.tsx`
+- **Affects:** only shops that left an own number, and only while the own-number switch is on for them. With the switch off (as now on production), nothing changes: they are still refused `mode_off`. No migration.
+- **What could break:** the database refuses theft, a missing notice email and similar only after the one-use Meta sign-in has been used. An abandoned attempt blocks new tries for 15 minutes, until the clean-up job ends it. A first connect, a refresh and a change of number go through the same callback, so they are covered by the existing tests, which still pass.
+
+## 2026-12-10 — Own number: a change of number cannot finish once the environment switch is off
+
+- **What changed:** finishing a change of number (S7c, `POST /api/whatsapp/own-number-change` step `finish`) now also checks the environment switch (`ownNumberOpenFor`). Before, only the database mode was checked when finishing, so an already-confirmed code could finish a change after `ENABLE_OWN_NUMBER_CONNECT` was turned off. Cancelling a change is still allowed with the switch off. This is the same gap Codex found on #1329 (connect again); the coordinator asked for it as its own PR.
+- **Files:** `app/api/whatsapp/own-number-change/route.ts`; test `lib/__tests__/own-number-s7c-change-db.test.ts` (1 new case; CI count 21 → 22, `.github/workflows/ci.yml`).
+- **Affects:** only shops with a change of number waiting for its code. With the switch off they get the usual "coming soon" refusal, nothing changes, and the code is not used up.
+- **What could break:** nothing else reads this route. No migration.
+
+## 2026-12-10 — Emails: one branded layout, a plain-text copy and a working Reply-To (E1)
+
+- **What changed (Owner-approved design, 2026-12-10):** every email built with the shared layout (`wrap`) gets the new look: white header with the Waaiio logo (`public/email/waaiio-logo.png`) over an orange line, brand purple #6C2BD9 buttons and accents (was #7c3aed), larger body text. Waaiio's own platform emails add a plain footer line "Waaiio · waaiio.com · support@waaiio.com" (text, no links); shop-branded emails keep the earlier footer only, with the shop name and "via Waaiio" in the header; white-label emails still show no Waaiio branding.
+- **Plain-text copy:** `sendEmail` and `sendEmailToEach` now send a text part with every email, made from the HTML by `htmlToText` unless the caller gives one (`lib/email/client.ts`). Links show as "label (address)". `htmlToText` decodes decimal and hex entities, never throws, keeps a link address whole even with an apostrophe, reads tag attributes in one pass and cuts input above 200,000 characters, so malformed HTML cannot make it slow.
+- **Reply-To fix:** our code sent `reply_to`, which the Resend SDK ignores (it reads `replyTo`), so no email ever had a Reply-To. Now, per the Owner decision (support@ for Waaiio's emails; Q6, shop emails "not now"):
+  - a caller's Reply-To is sent only when it is one plain address (≤254 characters, no name, quotes, angle brackets, commas or spaces); otherwise it is dropped and the email still goes (contact and demo forms: the visitor);
+  - support@waaiio.com is opt-in: only platform emails, which `wrap()` with no business name marks with a neutral `<meta name="x-sender-kind" content="platform">` (`lib/email/sender-marker.ts`), sent from the default sender;
+  - every other email keeps no Reply-To, as before: shop-branded and white-label layouts, `businessFrom`, and raw-HTML shop emails (form broadcasts, event invites, invite opt-in, invoice-overdue and subscription reminders), so a customer's reply never lands in Waaiio support.
+- **Also:** callers can pass extra headers; the contact and demo forms refuse a non-string email with 400; the button keeps its padding on the table cell so Outlook desktop shows a full-size button.
+- **Unchanged:** every subject line and every sentence of every email, who gets which email, the senders, white-label rules and localised footer labels. A "why you got this" line and the welcome email's "it comes straight to me" wording are left for E2/E3 (new or changed sentences need Owner wording).
+- **Files:** `lib/email/templates.ts`, `lib/email/client.ts`, `lib/email/sender-marker.ts` (new), `public/email/waaiio-logo.png` (new), `app/api/contact/route.ts`, `app/api/demo-request/route.ts`, `lib/__tests__/email-layout-e1.test.ts` (new), `lib/__tests__/refund-approval-routes.test.ts` (the N24 "no links" check now allows the logo image address).
+- **Could break:** replies to Waaiio's own platform emails now reach support@waaiio.com instead of the no-reply from-address; replies to the contact and demo forms now reach the visitor. A platform email built without `wrap()` gets no Reply-To until it uses the layout or passes one. Email clients that block images show the "Waaiio" alt text instead of the logo. Tests that expect no Waaiio address in a platform email's HTML must allow the logo URL.
+
+## 2026-12-10 — Emails (E2): security, money-settings and WhatsApp-number emails on the shared layout
+
+- **Fixes first:**
+  - Only Waaiio's own layout counts as a platform email. The marker must sit in the head of a `wrap()` document, so text a shop types cannot earn the support@ Reply-To.
+  - Shop- and guest-typed values in event invites, invite opt-in, subscription-setup and invoice-overdue emails are now HTML-escaped. `esc` moves to `lib/email/escape.ts` and is still re-exported by templates.
+  - A shop email whose shop name is missing keeps the shop look and gets no Reply-To (`wrap({ shopEmail: true })`), used by the refund-request rejection notice.
+- **Layout only, approved words unchanged:**
+  - Sign-in paused (W5), two-step coming (W12), two-step removed (W13), pause cleared (W14).
+  - Two-step removal confirmation (W16); its button is now the brand button.
+  - Every own-number notice email, wrapped once in `noticeEmailAccepted`: codes, connect/reconnect, left, health, receipt and admin alerts.
+  - Admin activation and resend; the "connect your own number" hand-off.
+  - Team invite, with the shop name and role now escaped.
+  - Existing links become brand buttons with the same text.
+- **Payout account updated, disconnected, Stripe connected, Square connected:**
+  - These now come from one template, `payoutAccountNoticeEmail`, with the same subjects and first sentences.
+  - The line "If this wasn't you, contact support immediately" becomes the Owner-approved mock-up box: "Didn't do this? Change your password now, or reply to this email and we'll help." with a "Secure my account" button to /forgot-password.
+  - A new "Review payout settings" button goes to /dashboard/payouts. This label is listed for the Owner.
+- **Why line (Owner-approved 2026-12-10):** platform-layout emails now end with "You get this email because you have a Waaiio account. Security emails can't be turned off." (`WHY_YOU_GOT_THIS`). Shop-branded, white-label, nameless-shop and raw shop HTML emails never get it.
+- **Owner decisions 2026-12-10:** payout emails use the box with both buttons; the why line goes on platform emails only; the team invite tagline is replaced by the footer and replies go to support@.
+- **Not changed:**
+  - The new-device sign-in, phone-added and bank-transfer emails, which already had the layout and approved words.
+  - Who gets which email, all subjects, and the senders.
+  - The email purchase code sent to a shop's customers; it moves in E3 with a shop look, so white-label shops never show Waaiio branding.
+  - The welcome email's wording (E3).
+- **Files:** `lib/email/templates.ts`, `lib/email/client.ts`, `lib/email/escape.ts` (new), `lib/refund-requests/reject-customer-notice.ts`, `lib/auth/signin-pause-notice.ts`, `lib/auth/two-step-rollout.ts`, `lib/channels/own-number-notice.ts`, `app/api/auth/two-step-recovery/route.ts`, `app/api/admin/signin-recovery/route.ts`, `app/api/admin/onboarding/route.ts`, `app/api/admin/onboarding/[id]/route.ts`, `app/api/team/route.ts`, `app/api/payouts/{setup,disconnect,stripe-callback,square-callback}/route.ts`, `app/api/events/invite/route.ts`, `app/api/invite-optin/route.ts`, `app/api/cron/{reminders,subscription-reminders}/route.ts`.
+- **Tests:**
+  - New: `lib/__tests__/email-e2-security.test.ts`. Also `lib/__tests__/email-layout-e1.test.ts`, which covers the marker in a body and the nameless shop.
+  - Layout-only updates: `mfa-rollout-notice`, `own-number-admin-emails`, `payout-connect-callbacks`.
+- **Could break:**
+  - The team invite loses its own "WhatsApp Automation for Every Business" tagline (the layout footer replaces it), and an invitee's reply now reaches support@waaiio.com.
+  - An email client that blocks images shows "Waaiio" instead of the logo in these emails.
+  - Replies to these platform emails now reach support@waaiio.com.
+
+## 2026-12-09 — Waaiio Delivery PR-4: pool riders, sign-up, approval, bank changes and earnings ledger (M605), switched off
+
+**What changed:**
+- `supabase/migrations/605_waaiio_delivery_riders.sql`: the database part, described in full in `docs/MIGRATION_REGISTRY.md` (605).
+  - Six new tables: pool status, rider terms, applications, documents, payout accounts and an earnings ledger.
+  - A private `rider-documents` bucket.
+  - 22 checked functions with their service wrappers.
+  - Three new admin step-up actions: bank change decision, earning correction and approving a rider.
+  - ID number, NIN and bank account are stored only as their last 4 digits plus a keyed HMAC.
+- Rollback: `docs/ops/605-waaiio-delivery-riders-rollback.sql`.
+- `lib/waaiio-delivery/riders/`:
+  - identity checks and the name match;
+  - Paystack bank list, resolve account and transfer recipient, using `PAYSTACK_RIDER_PAYOUT_SECRET_KEY` and failing closed without it;
+  - photo checks and storage, retention, step-up parameters and wording;
+  - the WhatsApp handler for RIDER JOIN, its answers and photos, BANK, and YES/NO.
+- `app/api/webhook/meta-cloud/route.ts`: on Waaiio's shared numbers only, a rider message goes to that handler before the bot. While `waaiio_delivery_enabled` is off, the only cost is one cached setting read.
+- New admin route `app/api/admin/waaiio-delivery/riders/route.ts`.
+  - Admin + operations: desk sign-up, photos, NIN check, approve / ask for more / reject, pause / suspend / remove.
+  - Admin + finance: bank change decision and earning correction, both with a step-up.
+  - Admin only: rider terms, with a step-up.
+- Rider notices after a saved decision: approved (W-D62), rejected, ask for more, and bank change approved or rejected. They are sent from Waaiio's platform number by the new `sendPlatformText` in `lib/auth/platform-whatsapp.ts` (platform scope; Waaiio pays). Plain messages arrive only inside WhatsApp's 24-hour window, so the admin page tells the desk to call the rider when one fails.
+- `app/api/cron/data-retention/route.ts`: deletes rider photos when they are due. That is 30 days after a rejected or abandoned sign-up or after the photo was replaced, and 12 months after a rider is removed.
+- `lib/admin-step-up.ts` and `app/api/admin/step-up/prepare/route.ts`: the three new step-up actions.
+- Admin app:
+  - new page `admin/src/pages/WaaiioDeliveryRiders.tsx`, "Delivery riders" under Sales & bookings;
+  - `permissions.ts`, `navMap.ts` and `routes.tsx` updated;
+  - the pinned menu test now counts 64 pages.
+- CI (`.github/workflows/ci.yml`):
+  - a new M605 step with 35 pinned tests and a rollback proof;
+  - the M598 and M603 rollback proofs now roll M605 back first and reapply it last;
+  - the new pg test is excluded from the plain unit run.
+- `lib/__tests__/rider-dispatch-599.pg.test.ts`: its rollback test rolls back M605 first.
+
+- Review fixes (PR #1318, both reviewers; desk payout rule decided by the CTO):
+  - The desk cannot enter the name or the bank account of a WhatsApp sign-up. An account the desk enters for a desk sign-up is shown to the rider on WhatsApp ("Waaiio staff added GTBank ••••7890 as your payout account. Is this your account?", Yes/No) and approval waits for their YES. A NO cancels it so the rider enters their own.
+  - Approving a rider needs a step-up. Every desk answer, bank account, photo, NIN check and decision goes to `admin_audit_logs` (the field name, never an ID number).
+  - Desk photo confirm: the upload link carries a token bound to the sign-up; without it nothing in storage is touched. A photo already recorded is never deleted; confirming twice is a replay.
+  - Any error while answering a rider gets exactly "Something went wrong. Please try again." and the message never goes on to the shop bot. Only a closed pool says it isn't taking riders.
+  - A sign-up step expires after 30 minutes like BANK: later messages go to the shop bot, and RIDER JOIN resumes.
+  - Two same-key earning corrections at once return the replay instead of an error.
+
+**What it affects:** nothing for any shop, customer or rider until the Owner switches `waaiio_delivery_enabled` on and rider terms are published. Earnings are recorded only; no payout exists (PR-6).
+
+**What could break:**
+- The webhook now calls one more handler for shared-number messages. It is wrapped in try/catch, skipped for audio and when time is short, and it answers only RIDER JOIN, BANK, YES/NO to a waiting bank change, or a rider with an open sign-up.
+- Rolling back M603 now requires rolling back M605 first.
+
+## 2026-12-09 — Waaiio Delivery PR-3: money — one payment for goods and delivery, fee on goods only (M609), switched off
+
+- **What changed:** New migration `supabase/migrations/609_waaiio_delivery_money.sql` and its rollback `docs/ops/609-waaiio-delivery-money-rollback.sql`. `payments.waaiio_delivery_amount` (the delivery part, naira, pinned at creation from the order's Waaiio Delivery record, never from the client); `public.validate_fee_basis()` (M376) accepts one more optional key, `waaiio_delivery_amount`. A guard trigger on `payments` refuses any payment of an order with a Waaiio Delivery record that does not carry exactly that part, on any route other than Waaiio's own Paystack in NGN (custody route B1: no subaccount split, own gateway, Connect, Stripe, bank transfer or other currency), for another shop, for a paid record, or whose amount is not goods + delivery; the part and the payment's identity are pinned after creation. An AFTER INSERT trigger makes the payment use the order's quote (single use, so a second payment is refused, AT-16). New `public.waaiio_delivery_ledger` (Waaiio's delivery books: fee, rider pay, Waaiio's share, the delivery share of the provider fee; RLS, no policy, service_role SELECT only; append-only by a guard trigger) written by `public.svc_wdm_record_collected` when the payment succeeds, which also marks the record paid and locks the address.
+- **App:** `lib/waaiio-delivery/payment.ts` (pin read, goods fee base, B1 route check, exact fee split). `lib/bot/flows/shared/payment.ts` `initializePayment`, `lib/payments/charge-saved.ts` and `lib/payments/saved-payment-adapter.ts` (Stripe saved card: refused) pin the delivery part, charge Waaiio's fee on the goods only (WD-M3) and refuse every other route. `lib/payments/process-success.ts` `recordPlatformFee` (fee policy v1 and v0) records the fee on the goods and the goods share of the gateway fee, then writes the delivery ledger; customer spend counts goods only. `lib/bot/flows/ordering.flow.ts` attaches the quote and charges goods + delivery in one payment (no bank transfer offered). Paystack checkout shows two lines (`lib/payments/paystack.ts`), the receipt shows "Delivery service by Waaiio" (`lib/payments/send-confirmation.ts`), the shop's order page and Financials show the delivery as collected for Waaiio, not part of the shop's sales (`app/dashboard/orders/page.tsx`, `app/dashboard/financials/page.tsx`).
+- **Delivery refunds (X8 = B, CTO conditions 1–5):** new `public.waaiio_delivery_refunds` (RLS on, no policy, service_role SELECT only; forward-only status, no delete) with four `private.wdm_*` DEFINER functions (request with step-up action `delivery_refund`, claim, finish, notice claim) behind `svc_wdm_*` INVOKER wrappers. A delivery refund is Waaiio's own money: only on a B1 payment whose delivery was collected, by a Paystack partial refund, never more than the delivery part, and goods + delivery + outside refunds never exceed `payments.amount`; no merchant debt, payout line, fee return or tax. Every refund of either kind locks the payment row first. A trigger on `public.refunds` (`refunds_waaiio_delivery_goods_cap`) caps every merchant refund at goods (`amount − waaiio_delivery_amount`), so a shop's full refund never includes the delivery. M609 restates 14 existing bodies (13 refund/finance ones and M604's `private.wdq_attach_quote`, which now refuses while the platform switch is off; the payment guard refuses a delivery payment then too, re-checks the B1 route keys on every update, and the goods cap also blocks a goods refund growing or reviving while a delivery refund is in flight). Every restated body keeps its attributes and is pinned before the change. The refund/finance ones: `accounting_private.finalize_refund_accounting_modern` (the full-refund test is against the goods part, so a refund of all the goods marks the payment and fee row refunded and the line is minus the goods' provider fee), `finalize_refund_execution`, `record_outside_refund`, `claim_refund_dispatch_gated`, `refund_owed_effect`, `refund_done_effect`, `fee_only_sales`, `refund_debt_email`, `refund_preview` (goods cap), `payment_has_active_refund` (sees an in-flight delivery refund), `report_outside_refund`, `rematch_outside_events` (outside refunds matched to a delivery refund), `admin_finance_money` (new `waaiio_delivery_refunds` line). App: `lib/waaiio-delivery/refunds.ts`, `lib/waaiio-delivery/refund-step-up.ts`, admin route `app/api/admin/waaiio-delivery/refunds/route.ts` (admin/finance, step-up), the hourly refund job re-checks pending delivery refunds, `lib/payments/refund-handler.ts` caps goods, admin Finance shows "Waaiio Delivery refunds" as its own card. The customer gets a WhatsApp notice in the service window and Waaiio always gets an email copy.
+- **Not in this PR:** the scan-to-pay link page has no order and is unchanged (AT-10 pay-link part N/A, Owner: "In chat + receipt (Recommended)"); no ₦100 pool fee exists on main (WD-M4b / AT-14f N/A).
+- **Tests:** `lib/__tests__/waaiio-delivery-609.pg.test.ts` (31, real PostgreSQL, own CI step with rollback proof; includes a two-connection race of both refund kinds), `lib/__tests__/waaiio-delivery-payment.test.ts` (helpers). Pins updated for the restated bodies and the new `refunds` trigger: `refund-fix-catalog`, `admin-finance-money-catalog`, `late-payment-refund-guard-db`, `late-payments-601-db`, `step-up-refund-actions` (action list now from M609). The M604 suite writes its bare payments with triggers off and rolls back M609 before M604; the M598, M603 and M604 rollback proofs in CI roll back M609 first.
+- **What it affects:** nothing while `waaiio_delivery_enabled` is false: no order has a Waaiio Delivery record, so every other payment is unchanged (the guard only reads one indexed row).
+- **Could break:** a payment of an order with a Waaiio Delivery record written by any other path is refused by the database; `recordPlatformFee` and customer spend now read the payment's delivery part (one extra read per order payment); roll back M609 before M604; the rollback refuses while any `delivery_refund` step-up row exists (resolve or remove them first); a merchant refund above the goods part is refused (`wdm_refund_refused: goods_cap`).
+
+- **Review round (reviewers A and B on 46676a098):** the goods-cap trigger now also enforces the combined cap. When a goods refund starts, grows, moves or revives, goods + delivery refunds + provider refunds not yet recorded never pass the payment. Admin finance gains `delivery_refunds` in its per-currency totals and monthly rows. The Finance monthly table shows it in its own column, and the net reads "Gross − refunds − Waaiio Delivery refunds − fees", so it ties out. M609 refuses a changed `validate_fee_basis` or step-up action list. The shop's refund window (orders page) and admin Payments ("Full", "Half", the maximum) default to the goods only. Affects: `supabase/migrations/609_waaiio_delivery_money.sql`, `app/api/admin/finance/route.ts`, `lib/admin/platform-money.ts`, `admin/src/pages/Finance.tsx`, `admin/src/pages/Payments.tsx`, `components/dashboard/RefundModal.tsx`, `app/dashboard/orders/page.tsx`. Could break: a reader that compares finance rows exactly now sees one more key (`delivery_refunds`, 0 when none); a goods refund near the payment total with an unrecorded outside refund is now refused (`over_payment`) where it was accepted before.
+
+## 2026-12-09 — Pay on delivery stage 1: unpaid-order protection (M606), inert
+
+- **What changed:** New migration `supabase/migrations/606_pod_unpaid_order_protection.sql` (requirements r3.1 stage 1: PS1, PS4; CTO XP1 = A). Orders gain `payment_due` (`on_delivery` / `at_pickup`), `door_methods` (link and/or cash), `shop_accepted_at` and `shop_accepted_by`, tied together by one CHECK. A guard trigger stops browser and anon sessions from setting them, stops anyone changing the method after checkout, and records an acceptance once. A status guard trigger refuses any status change of an unpaid pay-on-delivery order (`pending` with `payment_due` set), service_role included, unless the transaction holds a mark in `private.pod_status_marks` written only by the restated functions. Restated in full with drift guards (DB-002; same signature, definer, search_path and ACL): `apply_order_stock_once` (marks only for a successful payment of the order), `cancel_stale_order_atomic` (refuses these orders: `pay_on_delivery`), `cancel_order_immediate` (for these orders only `customer_pod_cancel`, `shop_pod_decline`, and `pod_accept_timeout` while not accepted, and only before pickup), `update_order_tracking` (returns `payment_due_unpaid` first). The routes `app/api/orders/update-status`, `bulk-update-status`, `request-balance` and `POST /api/orders/tracking` refuse these orders with 409 before writing; `POST /api/orders/tracking` also checks its update and sends no "shipped" message when it fails. `[id]/tracking` maps the new error to 409. New helper `lib/orders/pay-on-delivery.ts`. Rollback: `docs/ops/606-pod-unpaid-order-protection-rollback.sql` (revert this PR's app code first: the routes read `payment_due`).
+- **What it affects:** nothing yet. No order has `payment_due` until stage 3, which ships behind a switch that is off. Every new branch starts with `payment_due IS NOT NULL`, so ordinary orders, payments, fees, stock and cancels behave as before.
+- **Tests:** `lib/__tests__/pod-order-state-606.pg.test.ts` (17, real PostgreSQL) and `lib/__tests__/pod-status-guard-606-routes.pg.test.ts` (8, the real routes, expire-transfers cron and navigation clean-up on real PostgreSQL), in their own CI step with a rollback proof.
+- **Could break:** the four restated functions are shared payment and cancel paths. Their behaviour for orders without `payment_due` is unchanged and covered by the existing suites. Callers that receive the new refusal reason `pay_on_delivery` keep the order (the ordering re-entry fails closed; the navigation clean-up treats it as preserved). A later migration that restates any of the four must start from the M606 text.
+
+## 2026-12-09 — Paystack Pay with Transfer: always on, honoured on pay links and recurring setup, mentioned under the bot's pay link
+
+- **What changed (Owner decisions 2026-12-09):**
+  - `lib/payments/payment-channels.ts` (new): whenever a Paystack checkout sends a channel list, `bank_transfer` is added if missing. No list (shop accepts everything) still sends no list. Used by `lib/payments/paystack.ts`, so the bot, pay-link and recurring-setup checkouts all follow it.
+  - `app/api/pay-link/pay/route.ts` and `app/api/recurring/setup/route.ts` now pass the shop's `businesses.payment_channels` to the gateway, like bot checkouts already did. Nothing else in either route changes (no routing, split, key or fee change).
+  - `app/dashboard/settings/tabs/PaymentsTab.tsx`: fixed the operator-precedence bug (`a || b || c || d && (...)`) that hid "Accepted Payment Methods" for payment, ordering and ticketing shops. Bank Transfer is now ticked, locked and marked "Always on"; saving another change always keeps `bank_transfer`.
+  - `lib/bot/flows/shared/paystack-transfer-note.ts` (new) and `lib/bot/flows/ordering.flow.ts`: under the ordering pay link (link-only, and Option 1 when direct bank transfer is also offered), English readers on a Paystack country see "Pay by card or bank transfer. Either way, it's confirmed automatically." Certified pcm/yo/ig copy is unchanged (no certified translation yet), so the line is not a `FLOW_COPY` key. Uncertified languages (ha, tw, fr, es) already read English copy and get the line.
+- **Tests:** `lib/__tests__/paystack-transfer-routes.test.ts`, `lib/__tests__/payment-methods-transfer-always-on.test.tsx`, `lib/bot/flows/__tests__/paystack-transfer-note.test.ts`, new cases in `lib/bot/flows/__tests__/order-owner-alert-routing.test.ts`, and `lib/payments/__tests__/paystack-pay-with-transfer.test.ts` (webhook and verify with `channel: 'bank_transfer'` on shared-split, own-key and Waaiio-held payments: success, `payment_method`, one fee row on the right custody, confirmation).
+- **Affects:** Paystack checkout pages for shops that had saved a channel list without transfer (transfer reappears); the settings page for shops that take payments (the section is now visible); the English ordering pay-link message for Paystack countries. Stripe ignores channel lists; Flutterwave pay links now honour the shop's list, as bot checkouts already did.
+- **Could break:** a shop that unticked Card can now be offered transfer only (allowed by design). The bot line adds one `countries` read per ordering pay link; if that read fails, the line is left out and the link is still sent.
+
+## 2026-12-09 — Late payment part 2: Stage 1 and Stage 2 record late payments; retries end once recorded (M607)
+
+- **What changed:** order payments now go through the late payment Stage 1 function from M601 (`lib/payments/authority.ts`). A payment for a closed order is recorded as a late payment instead of being marked paid. Stage 2 applies stock first and writes the Waaiio fee only after stock is applied (`lib/payments/process-success.ts`). When stock is refused, the new function `private.record_order_payment_stage2` (`supabase/migrations/607_late_payment_stage2.sql`) records a late payment or an internal review (`lib/payments/late-payment-stage2.ts`, `late-payment-custody.ts`, `late-payment-record.ts`). There is a new lifecycle outcome, `late_payment`. Reconcile never reprocesses a payment that already has a late record (`lib/payments/reconcile.ts`).
+- **Provider answers:** the six provider webhook routes (Paystack, BYO, Stripe, Square, PayPal, Flutterwave) answer retryable (5xx) while a late payment could not yet be recorded. They answer 200 once it is recorded. The cron skips payments that have a late record. On a deadlock the dashboard transfer confirm retries up to 3 times (`lib/payments/late-payment-record.ts` `rpcWithLockRetry`).
+- **Order "I've Paid" on a recorded late payment** (`lib/bot/flows/ordering.flow.ts`): answers with the existing "We're still verifying your previous payment" message, blocks a new link and hides *Get New Link*, instead of "Payment not yet received" (which invited a second charge). No new words.
+- **Custody (S4):** a Stripe "platform" payment with a stored destination account or payout connection is recorded as `unknown`, never `waaiio_held`.
+- **Not changed:** customer and shop wording, both custody routes, fee rates, refunds, payouts, tax, and `ENABLE_PAYOUTS` (still off). A balance payment on a live order keeps today's result and its own Waaiio fee row (per-payment fee, Owner 2026-12-04 #1261; confirmed 2026-12-09: "Yes, fee on each payment"), which supersedes r6.1 S15 for balances.
+- **Tests:** `late-payment-stage2-db` (29), `late-payment-race-db` (5), `late-payments-607-db` (20) and `late-payment-payout-invariance-db` (3), on real PostgreSQL. `late-payment-webhook-responses` (37), `late-payment-custody` (27) and `late-payment-cron-query` (1) are unit tests. The catalog-oracle step also runs a rollback round-trip (before / again / redo), as M602/M608 do. `reconcile.test.ts` has 2 new cases, and its mock now covers the late record lookup. `ordering-validated-path.test.ts` uses a new anchor for the confirm call.
+- **Rollback:** `docs/ops/607-late-payment-stage2-rollback.sql` (not a migration; tested). Roll back the app first.
+- **Could break:** order payment finalization now takes the order lock before the payment lock. A provider that keeps getting a retryable answer redelivers until the payment is recorded. Merging stops releases until M607 is applied in both places.
+
+## 2026-12-09 — Fair-use warnings follow the current trial; singular "1 reply"
+
+- **What changed:**
+  - M608 (`supabase/migrations/608_fair_use_trial_scope.sql`) records when each shop's current trial started (`private.feature_trial_starts`, written by a trigger on `businesses`): at sign-up, and again when an ended trial is revived (`extendFeatureTrial`). Extending a live trial keeps its start.
+  - The 80%, 100% and credit-empty warnings count only stamps from a "floor":
+    - during a trial, the floor is that trial's start, so a revived trial is warned again (review B P2-A);
+    - otherwise it is the end of a trial that already ended, so a trial ending mid-month does not silence the Free or paid plan's warnings for the rest of that month (review A/B P3-A).
+    - A claim replaces a stale lower stamp instead of keeping it. The trial's never-counted total starts at the trial's month.
+  - A revived trial keeps the trial replies already used (Owner 2026-12-09, "No, keep the old count"): with none left it warns at 100% at once, once per trial.
+  - Singular for 1 (Owner 2026-12-09) in `lib/messaging/reply-warnings.ts`: "Never counted this month: 1 reply", "Never counted during your trial: 1 reply", "(up to 1 more reply this month)", "1 of 1 free reply used during your trial." and "1 of 1 free reply used on your {Plan} plan. Resets on {date}.". Every other count stays plural. The stale "pending approval" comment there is removed (the words are approved).
+- **Files:** M608 and `docs/ops/608-fair-use-trial-scope-rollback.sql`; `lib/messaging/reply-warnings.ts`; tests `lib/__tests__/fair-use-trial-scope-608-db.test.ts` (new CI step, pinned count) and `lib/__tests__/fair-use-602-handlers.test.ts`; `.github/workflows/ci.yml` (M608 step; the M598 and M602 rollback proofs re-apply M608 last); `docs/MIGRATION_REGISTRY.md`.
+- **Affects:** only the fair-use warnings, card stamps and never-counted total, which stay off until the release flag is turned on. Nothing about prices, charges, credit, payments, fees or the trial clock itself changes.
+- **Could break:**
+  - A shop with no row in `private.feature_trial_starts` falls back to M602's behaviour (all of its stamps count).
+  - In the month a trial is revived, the trial's never-counted total also includes that month's earlier never-counted replies, because exempt_count is per month (accepted by the coordinator).
+  - Rolling back M608 restores the M602 functions.
+
+## 2026-12-09 — Waaiio Delivery PR-2: checkout quote and address lock (M604), switched off
+
+- **What changed:** New migration `supabase/migrations/604_waaiio_delivery_checkout_quotes.sql` (delivery quotes priced in SQL from the road distance, one Waaiio Delivery record per order, the address lock after payment with an audited admin correction, checkout eligibility for OL1–OL3, OL7 and the order kinds it never serves) and its rollback `docs/ops/604-waaiio-delivery-checkout-quotes-rollback.sql`. New `lib/waaiio-delivery/checkout.ts` and `lib/waaiio-delivery/bot-copy.ts` (W-D1–W-D9 wording). `lib/maps/` gains a city-biased typed-address geocode and a pin's street address. Ordering flow (`lib/bot/flows/ordering.flow.ts`): the delivery choice list shows a fee-less "Waaiio Delivery" row when the shop and order are eligible; only tapping it asks for a pin or address (W-D2 → W-D3/W-D4), then shows the quote (W-D5); the summary shows the goods, the delivery fee and one total (W-D8); an expired quote is priced again (W-D9). A location pin sent on that step reaches the flow on any number (`app/api/webhook/meta-cloud/route.ts`, `lib/bot/bot.service.ts`, `lib/bot/flows/executor.ts`); its coordinates are never stored in the session. `LOCATION_PIN_TEXT` moved to `lib/bot/handlers/location-pin.ts` (directory-search re-exports it).
+- **Owner decisions:** 2026-12-09 step order "Only if she picks it (Recommended)"; W-D9 Cancel "Back to delivery choice (Recommended)"; catalog handler A (CTO): shared eligibility and order-level guards only, the session step and held pay link move to PR-3.
+- **Payment:** unchanged. Until PR-3, a checkout with Waaiio Delivery chosen does not start a payment or create an order ("Something went wrong. Please try again."); the platform switch is off, so no customer sees the option.
+- **Tests:** `lib/__tests__/waaiio-delivery-604.pg.test.ts` (25, real PostgreSQL, own CI step with rollback proof), `lib/__tests__/waaiio-delivery-checkout-flow.test.ts` (rendered W-D1–W-D9 steps), `lib/bot/__tests__/directory-flow.test.ts` (AT-7 pin hand-off), `lib/__tests__/nearest-location-webhook-1072.test.ts` (business numbers hand the pin to the bot). The M598 and M603 rollback proofs in CI now roll back M604 first.
+- **Review fixes (reviews A and B on 8a0242ea5):** after a Waaiio Delivery notice at the summary (W-D6/W-D7), every answer, a typed "yes" included, goes back to the delivery choice instead of confirming an order with no delivery choice; "back" from the drop-off step followed by Pickup or a zone no longer asks for a drop-off and voids any open quote; a shop's zones page behind the Waaiio Delivery row instead of the 10th being dropped. Customer delete (`app/api/customers/delete/route.ts`) now first calls the new `svc_wdq_erase_customer` (M604), which erases the drop-off text, notes and point of this customer's records and quotes at this shop (final orders only; an open quote is voided); the address guard then lets the route clear `orders.delivery_address`. `wdq_attach_quote` refuses another customer's order; `wdq_quote_state` reports a quote tied to an order as not usable; the rollback header names the right function prefixes.
+- **What it affects:** nothing while `waaiio_delivery_enabled` is false. A location pin on a business number still gets the usual reply unless the customer is on the Waaiio Delivery drop-off step.
+- **Could break:** orders with a Waaiio Delivery record refuse a direct change of `delivery_address` (customer delete clears it only after `svc_wdq_erase_customer`, so the route needs M604 applied before it is deployed); the M603 rollback must now follow the M604 rollback.
+
+## 2026-12-08 — Waaiio Delivery PR-1: pickup locations, tariffs, settings and admin desk (M603), switched off
+
+- **What changed:** New migration `supabase/migrations/603_waaiio_delivery_settings.sql`: delivery cities (Lagos, inactive, no area yet), versioned tariffs (Lagos v1 = Owner Q3/Q4: ₦800 + ₦150/km, minimum ₦1,200, ₦50 steps, up to 25 km, rider 80 % with a ₦800 floor), shop pickup locations checked on the server (150 m from the server geocode, same country, admin approval), operational settings OL1–OL9 (an admin can tighten; loosening, including a longer tariff distance, needs a recorded Owner OK; every change in an append-only history), shop terms with prohibited items, the shop's own switch, the daily on-call admin and a 30-day geocode cache. New server code: `lib/maps/` (Google Geocoding + Routes behind an interface; with no `GOOGLE_MAPS_SERVER_KEY` nothing is called), `lib/waaiio-delivery/` (tariff formula, quote calculator, step-up parameters), `app/api/waaiio-delivery/shop/route.ts`, `app/api/admin/waaiio-delivery/route.ts`. New admin page **Waaiio Delivery** (Sales & bookings: pickup approvals, on-call admin, tariffs with a test calculator, settings, service area and terms). New **Waaiio Delivery** card in Settings → Payments, after Delivery Zones (`components/dashboard/WaaiioDeliveryCard.tsx`). `AddressAutocomplete` now also returns the chosen `placeId` (optional, additive). Step-up actions `delivery_tariff_create` and `delivery_setting_change` (not passkey-waivable).
+- **Owner decisions:** requirements r3.1 §10b PR-1; Q3/Q4 tariff, Q10 goods cap, Q15 150 m and first approval, OL1–OL9; coordinator option A (no Google key or billing; the Owner decides at G-PILOT).
+- **Tests:** `lib/__tests__/waaiio-delivery-603.pg.test.ts` (30, real PostgreSQL, own CI step with rollback proof), `lib/__tests__/waaiio-delivery-maps.test.ts`, `lib/__tests__/waaiio-delivery-routes.test.ts`, `lib/__tests__/waaiio-delivery-shop-card.test.tsx`, `admin/src/__tests__/waaiio-delivery-admin.test.tsx`; `step-up-refund-actions.test.ts` now reads the action list from M603; `nav-frame.test.tsx` counts the new admin page.
+- **Review fixes (2026-12-08):** a shop owner reads only the card's columns of its own pickup rows (admin ids, decision reasons, override reason and server geocode stay server-side); the shop card never shows a raw refusal code (`invalid_location`, `not_owner` and unknown codes read "Something went wrong. Please try again."; Owner approved all new shop-card wording 2026-12-08); the AT-1d check now walks the whole repository with a minimum file count and a planted-key test; the M599 rollback says to roll back M603 first.
+- **What it affects:** nothing a shop or customer sees: the platform switch is off, so the card is hidden and no quote is offered. Admins with admin, operations or finance roles see the new page.
+- **Could break:** the step-up action CHECK is restated (M598 list plus two); `AddressAutocomplete` callers get one extra optional field; the admin menu has one more page.
+
+## 2026-12-08 — Waaiio Delivery PR-0: pilot custody rules, standing order and provider checks (docs only)
+
+**What changed:**
+- `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`: a new section, "Waaiio Delivery (pilot) — new custody rules NR1–NR7", marked "pilot, re-confirm after legal answer".
+  - The rule texts are the Owner-approved words of 2026-12-08.
+  - The shop's goods money, its custody route and fee rule 4 stay unchanged outside NR2 and NR6.
+  - No existing rule was edited.
+- New `docs/WAAIIO_DELIVERY_PILOT.md`, the Owner standing order for the Lagos pilot. It covers:
+  - what the service is, the Lagos tariff v1, rider pay (an instant transfer per job from Waaiio's own float), and the pilot gates;
+  - operational limits OL1–OL7 and OL9, sourced from the industry-template research;
+  - the OL8 payout guards, recorded as engineering settings that change only with the Owner's OK (figures kept private);
+  - stop conditions SC1–SC9.
+- `RELEASE_GATE_V2.md` §4: new Paystack acceptance rows for rider payouts (resolve account number, Check Balance, one transfer per earning, transfer webhooks and routing by kind, the transfer fee). New §4.4 for Google Maps Platform (server-only key, Geocoding, Routes `computeRoutes`, safe failure, caching terms).
+- `docs/contracts/736-capability-e2e-contract.md` §5.3: a row for ordering + Waaiio Delivery (online only, quote-bound, S5 paid proof + quote lock, depends on rider dispatch step 1). The §1.2 33-capability count is unchanged.
+
+**What it affects:** documentation only. No code, migration or setting changes. Waaiio Delivery is not built and stays behind `waaiio_delivery_enabled` (default off). Migration numbers for the build are assigned at build start.
+
+**What could break:** nothing at runtime. `lib/__tests__/fee-invoice-cron-off.test.ts` reads the custody policy; the strings it checks are untouched.
+
+## 2026-12-08 — Sitemap lists active shops' booking pages again
+
+**What changed:** `app/sitemap.ts` filtered shops on `businesses.is_active`, a column the `businesses` table does not have (the migrations give it `status`: pending, active or suspended). So the shop query failed, the error was ignored, and the live sitemap.xml had no /b/<slug> booking pages at all. The query now asks for `status = 'active'` and `messaging_suspended = false`, as the Owner decided on 2026-12-08: every active shop, including shops hidden from /directory, and never a suspended shop. A failed events or shops query is now logged as `[sitemap] … query failed`, and the static pages still go out. New test: `lib/__tests__/sitemap-shops.test.ts`.
+
+**What it affects:** sitemap.xml only. Up to 500 shop booking pages are listed, newest first. The event part of the query is unchanged.
+
+**What could break:** Nothing functional. Search engines will start crawling shop booking pages. The /b page already shows only `status = 'active'` shops through `businesses_public`, so every listed URL opens a real page.
+
+## 2026-12-08 — SEO: per-page canonical links, "<Page> | Waaiio" titles, no Ghana in schema, no fixed capability count
+
+**What changed:**
+- **Canonical links:** the root layout (`app/layout.tsx`) no longer sets a site-wide canonical. Pages inherit it, so every page without its own canonical told search engines it was a copy of the home page. This was seen live on /features, /about, /help, /contact, /white-label and the legal pages. Each public marketing page now names itself: about, acceptable-use, aml-kyc, contact, cookies, dmca, do-not-sell, dpa, features, launch, privacy, refund-policy, terms (`app/(marketing)/<page>/page.tsx`), help (`help/layout.tsx`) and white-label (`generateMetadata`).
+- **Titles (Owner 2026-12-08):** every marketing page's browser/search title is now "<Page> | Waaiio", set with `title.absolute` so it never gains a second suffix. The home page is "Your Business, Running on WhatsApp | Waaiio"; it showed "Waaiio — Your Business, Running on WhatsApp | Waaiio" before. Pricing, directory, help, blog and blog posts follow the same pattern. Share-card (Open Graph / Twitter) titles are unchanged. The noindex Detty campaign page is unchanged.
+- **Schema (Owner 2026-12-08):** Ghana is removed from the home page Organization `areaServed` until Ghana launches, with a comment to restore it then.
+- **Capability count:** the /features description ("all 24 capabilities") and the llms.txt heading ("30 Capabilities") no longer state a number. `CAPABILITIES` has 33 entries, including add-ons and internal ones, and any fixed number goes stale.
+- New test: `lib/__tests__/seo-metadata.test.ts` loads each page's real metadata and checks the canonical, the title, the home schema countries and the absence of a count. `lib/__tests__/search-noindex-staging-admin.test.ts` no longer expects a root canonical; it checks that `metadataBase` is still set.
+
+**What it affects:** The `<title>` and `<link rel="canonical">` of the marketing pages, the home page JSON-LD, one /features meta description and one llms.txt heading. No page body text changes. Non-marketing pages (pay, tickets, dashboard and so on) now have no canonical tag, instead of one pointing at the home page.
+
+**What could break:** Nothing functional. Search results will show the new titles after Google recrawls. A new marketing page must set its own `alternates.canonical` and title. Without them it gets no canonical (safe) and the marketing layout's fixed title ("Waaiio — Customers Book & Pay on WhatsApp While You Sleep"): that layout sets a plain string title, which switches off the root `%s | Waaiio` template for the pages under it (/features, /about and the rest, which is why they showed no suffix). The home page sits at the layout's own level, so the root template still applied there, which is why it showed "| Waaiio" twice.
+
+## 2026-12-08 — SEO follow-ups: share cards link to their own page, sitemap logs and encodes
+
+**What changed:**
+- `app/(marketing)/layout.tsx` no longer sets `openGraph.url`. Marketing pages without their own `openGraph` inherit the layout's, so about 15 pages (/about, /features, /pricing, /terms and so on) had share cards whose link pointed at the home page. Without the fixed url, a shared link is the page's own. Pages that set their own `openGraph.url` (home, blog posts, data-deletion) are unchanged.
+- `app/sitemap.ts`: an error thrown while building the shop and event entries is now logged (`[sitemap] dynamic pages failed:`) instead of silently dropped. Shop and event slugs are URL-encoded in their `/b/` and `/e/` links.
+- `lib/__tests__/seo-metadata.test.ts` now finds the marketing pages from the files on disk instead of a hand-kept list. A new marketing page without its own canonical (unless it is noindex), or with a share-card url that is not its own, fails the test. It also checks the home, data-deletion and blog-post canonicals. `lib/__tests__/sitemap-shops.test.ts` covers the thrown-error log and the slug encoding.
+- Corrected the 2026-12-08 SEO changelog note on how titles are inherited.
+
+**What it affects:** the `og:url` tag of marketing pages without their own share-card settings (it is now absent, so sites that build share previews use the page's address), and the sitemap's shop and event links when a slug has characters that need encoding.
+
+**What could break:** Nothing functional. Encoding leaves letters, digits and hyphens as they are, so links for such slugs (event slugs are generated that way) are unchanged.
+
+## 2026-12-08 — Rider delivery dispatch, step 1, slice B: shop dashboard and hand-over (switched off)
+
+**What changed:** The shop side of rider dispatch, on top of M599 (no migration). New routes: `/api/riders` (add a rider and send the WhatsApp invite, list riders with their state, pause, resume, remove, re-invite, fresh join link), `/api/delivery/settings` (dispatch on/off, usual prep time, how early to call riders), `/api/delivery/orders/[orderId]` (the order's delivery state and the shop actions: send again, give to a rider, mark delivered, stop, wrong person, new delivery code, ready, need more time), `/api/handover` and `/api/handover/landing` (hand an order to its rider by the rider's 4-digit pickup code, for the owner or a team member the owner allowed), `/api/team/handover-grant` (the owner's "Can hand over orders to riders" switch) and `/m/[businessId]/rider/[code]` (the rider join link, which opens WhatsApp pre-filled). New UI: a new "Delivery riders" page `/dashboard/riders` (sidebar item gated by `delivery`, Owner decision 2026-12-08), `components/dashboard/delivery/` (riders section, order delivery panel, hand-over code box, Team switch) and the `/handover` page; `/handover` is protected like `/dashboard` (middleware and the two-step gate). The order panel is in `app/dashboard/orders/page.tsx`; the Team switch is in `app/dashboard/team/page.tsx`. Shop wording is in `lib/rider-dispatch/copy.ts`; hashing and links in `lib/rider-dispatch/server.ts` (HMAC with `TOKEN_ENCRYPTION_KEY`, reused by slices C and D). The `delivery` capability id is added to `shared/capabilities.ts` (Pro) and to every non-user-facing bot list; the 736 contract and `capability-index.json` gain its row (34).
+
+**Booking isolation (S19):** riders are `business_staff` rows with `is_rider = true`. Every staff read used for bookings now filters `is_rider = false`: the public slots and booking routes (auto-assign), manual booking, the scheduling flow, staff notifications, and the calendar, classes, reservations, services, appointments and staff pages. `/api/staff` GET, PUT and DELETE never return, edit or delete a rider row (riders are managed only through `/api/riders`).
+
+**What it affects:** Nothing while `rider_dispatch_enabled` is false (coordinator decision 2026-12-08): every new route answers "not available" (turning a hand-over grant off still works), every new UI piece renders nothing, `/dashboard/riders` and `/handover` send the user back to `/dashboard`, the sidebar item is hidden, and `delivery` is left out of the pricing comparison, the Account tab's upgrade lists and the capabilities count. Pages learn the switch from the new public `GET /api/rider-dispatch/status` (one boolean; browsers cannot read that setting). The booking filter is live at once: a rider row can never be offered for a booking (none exist until the switch is on). Once the switch is on, after a sign-in a user with no shop of their own who holds a hand-over grant lands on `/handover` instead of `/get-started` or `/dashboard`.
+
+**What could break:** **M599 must be applied to production before this app code is deployed** (the `is_rider` column does not exist before it). The SQL booking functions from M319/M322 that validate a staff id were not changed (owner-only API use). Tests: `lib/__tests__/rider-dispatch-slice-b-routes.pg.test.ts` (17 tests on real PostgreSQL through the real handlers; its own CI step), `lib/__tests__/rider-dispatch-slice-b-ui.test.tsx` (12 rendered tests) and `lib/__tests__/rider-dispatch-slice-b-hidden-while-off.test.tsx` (3 rendered tests: hidden while off, shown when on). The admin app's capability checkboxes list `delivery` (admin-only). Review fixes: Mark delivered shows only for a shipped order (on an open order the database would close the rider's job); hand-over checks the shop is active but not the plan, so live jobs finish after a downgrade (F6); a downgraded shop can still switch dispatch off; the order panel shows nothing when there is no job; the rider invite link answers 404 while the switch is off; the capabilities page hides the `delivery` card while off; a team member who signed in with a different email from the one the shop invited sees "Sign in with the email {shop} invited ({masked email}) to hand over orders." on `/handover` (S-W79b, Owner-approved wording); `docs/acceptance/capability-matrix.md` and the 33-capability test now count 34. `scripts/ts-rpc-linker.py` now also maps functions created by a `VALUES` + `format()` loop (M599's `svc_` wrappers; fixture test in `scripts/__tests__/ts-rpc-linker.test.ts`), so the smoke test sees slice B's RPCs as defined; `marketing-country-pricing.test.tsx` mocks the rider switch hook, because the test scripts fetch responses in order. Still open for a later migration: the class and staff-booking SQL functions do not exclude riders (owner-only API use).
+
+**Second review round (2026-12-08):** the Team "Not active yet" note now also shows for an active member whose confirmed sign-in email is not the invited one (the case the database refuses); the order panel shows S-W20d (pickup locked) and S-W20c ("Order needs you": rider paused, removed or left) on load (F91); a team member of the shop without the right is now refused by `dispatch_hand_over`, so the attempt is audited as `handover_denied` (S28/F99), while someone with no team row is still refused before the database; `/handover` shows S-W79 for each shop where the user is a team member without the right, instead of "No orders are waiting for a rider."; the owner's order-panel buttons send the job version they loaded and the route answers "This order changed" (`job_changed`) when it moved on (M599's shop action takes no version, so the route compares just before the call; a later migration can make this atomic). Owner decision 2026-12-08, "Yes, finish live jobs (Recommended)": after a plan downgrade, jobs a rider already accepted can still be handed over and delivered, and no new jobs go to riders until the shop upgrades (Give to, Send to riders again and Add rider are refused by the server); this overrides S27's plan check for live jobs and is covered by one PG test for both sides.
+
+## 2026-12-08 — Rider delivery dispatch, step 1: database core (M599), switched off
+
+**What changed:** New migration `supabase/migrations/599_rider_dispatch_core.sql` adds everything the database needs for step 1 of rider dispatch (a shop's own riders take its delivery orders over WhatsApp or the web): riders and rider links on the Team list, shop delivery settings, shifts, delivery jobs and offers, pickup and delivery codes, the message outbox, the hand-over audit log and grants, the consent log, invites, the WhatsApp ADD RIDER draft and rider web sign-in. All the rules run inside the database under one lock order (order, then job, then offers): who gets an offer, first Accept wins, one live job per rider across shops, the order must stay paid in full (by proof, not status), a job closes or goes to the shop whenever the order is cancelled, refunded or changed by hand, 5 wrong codes lock, and maintenance postpones instead of closing. Rollback: `docs/ops/599-rider-dispatch-rollback.sql`. Tests: `lib/__tests__/rider-dispatch-599.pg.test.ts` (48 real-PostgreSQL tests, including races of 2, 5 and 20 riders, the cross-shop race, hand-over races and the rollback) and `lib/__tests__/rider-dispatch-599-money.pg.test.ts` (20 tests: the order-payment and order-creation functions give the same result and the same money rows with the new orders trigger off, with its outbox insert forced to fail, and on, for Waaiio-held and merchant-connected shops, card on Paystack and Stripe, and bank transfer). CI runs each in its own step.
+
+**What it affects:** Nothing a shop, rider or customer sees yet. The platform setting `rider_dispatch_enabled` is false and no shop has dispatch on, so no job is ever created. The only live effect is a new trigger on `orders` that adds at most one small outbox row when an order's status changes; it never raises, so payments and order updates cannot fail because of it (proven for the functions listed above, not for every caller of `orders`). The dashboard, WhatsApp and web parts, and the `delivery` capability in the app, come in the next pull requests.
+
+**What could break:** An order status change now also writes one `delivery_outbox` row when the shop has dispatch on or a job exists (neither is possible while the switch is off). A rider `business_staff` row can no longer be edited from a browser session (no browser has that right today). The enum value `delivery` cannot be removed by a rollback (PostgreSQL limit); nothing uses it until the app slice ships.
+
+## 2026-12-08 — Tell the shop and the customer when a customer's refund request is rejected
+
+- **Why (Owner 2026-12-07 and Q1–Q11, 2026-12-08):** when an admin rejected a customer's refund request, nobody was told. The shop never learned the reason, and the customer was left waiting.
+- **Change:**
+  - `app/api/admin/refund-requests/[id]/decide/route.ts`: after a reject is saved and audited, the route emails the shop, then tells the customer, then writes a second audit row `refund_request_customer_notified` (`customer_notified` is `whatsapp`, `email` or `not_told`, with a `why`). Neither send can fail or undo the decision. An audit write error is reported to Sentry. The reason is no longer internal only: it goes to the shop and never to the customer.
+  - `lib/payments/refund-approval-notify.ts`: new `sendRefundRequestRejectedEmail`. It sends the shop owner one sentence: "A refund request from {name or 'a customer'} for {amount} was rejected: {reason}." The amount is in the payment's own currency, and the payment is read only for the request's own shop. It is always sent, even when the shop switched email notifications off. It is sent once, with an idempotency key, and everything is escaped.
+  - New `lib/refund-requests/reject-customer-notice.ts` sends the customer "Your refund request for {amount} at {shop} was not approved. If you have questions, please contact {shop}." with a next-steps menu (View Options, "Powered by Waaiio.com"), as a free service message when their 24-hour WhatsApp window is open. When the window has closed, it sends the same words by email if the shop has their email, and otherwise records "not told". It never sends a paid template or an SMS. It checks, in order, the shop's emergency stop, customer suspension, the channel and the window. It sits outside `lib/payments` because it checks customer email blocks: a named exception (Owner Q7 = C), noted in `lib/customer-block.ts` and `lib/channels/send-or-email.ts`.
+  - Language (named exception for this message, Owner Q9 = B and Q10 = A): the customer gets their own language within the shop's plan, including the language they picked for this shop. Opt-in options, off by default, were added to `resolveProactiveLocalization`, `getEffectiveLanguages` (Premium branch only), `getFlowCopy` and `fillFlowCopy`. No existing caller changes. `refund.rejected` was added in all 8 languages. pcm, ha, tw, fr and es were added to `OWNER_REVIEW_ITEMS`. The native-speaker check is a follow-up.
+  - `lib/bot/flows/shared/customer-email.ts`: new `lookupStoreCustomerEmail`, which says why there is no email (deleted, conflict, none, error). `resolveStoreCustomerEmail` now wraps it with the same results as before.
+- **Unchanged:** the admin page and label, who can reject, the step-up, `CERTIFIED_LANGUAGES`, the bot, the message sender, the channel resolver, RLS and grants. No migration. No money moves on either custody route.
+- **Tests:**
+  - New `lib/__tests__/refund-request-reject-notify.test.ts`: real route, notify functions, language helpers and email lookup on an in-memory client.
+  - `lib/__tests__/refund-request-decide-588.pg.test.ts`: real PostgreSQL. It gains a case for "exactly once on the winning reject, never on 409/400", and its CI pin goes from 33 to 34.
+  - `customer-block-inventory.test.ts` lists the notifier as a block-checking send.
+- **Could break:** a reject now waits for up to three provider calls: one email, one WhatsApp message and one more email. Each is sent once, with no retries. A Premium shop's customer whose stored language is ha, tw, fr or es gets this one message in that language (unchecked drafts).
+
+## 2026-12-08 — Escape user text in the refund request email
+
+**What changed:** The "New Refund Request" email to the shop owner (`lib/bot/handlers/refund-request.ts`) now HTML-escapes the customer's name, the amount text and the reason with `esc()` from `lib/email/templates.ts`, so they appear exactly as typed, as plain text. The wording is the same. New rendered test: `lib/bot/__tests__/refund-request-email-escape.test.ts`.
+
+**What it affects:** Only that one email. The dashboard notification, the customer's WhatsApp messages and the merchant alert are unchanged.
+
+**What could break:** Nothing expected. A name or reason containing `&`, `<`, `>` or quotes now shows those characters as typed instead of being read as HTML.
+
+## 2026-12-08 — Refund request amounts shown at their real value and in their own currency
+
+**What changed:** In `lib/bot/handlers/refund-request.ts`, the customer's WhatsApp list of payments and the shop owner's "New Refund Request" email (with its dashboard notice) showed a non-taxed payment at one hundredth of its value, always with the naira sign. For example, ₦5,000 showed as "₦50" and $20 as "₦0.20". `payments.amount` is stored in major units (the gateways multiply by 100 to charge, `lib/payments/paystack.ts`), and the code divided it by 100 again. It also passed a currency code to `formatCurrency`, which takes a country code, so every currency fell back to naira. Both places now show the amount as stored, in the payment's own currency, with that currency's local symbol (₦5,000, $20, £15.50). Taxed payments were already right and are unchanged.
+
+**Files:**
+- `lib/bot/handlers/refund-request.ts`
+- `lib/bot/__tests__/refund-request-amount-display.test.ts` (new)
+
+**What it affects:** display only, on both payment routes (merchant-connected and Waaiio-owned): the handler has no route-specific code. The refund request still stores the same amount, and refunds, fees and payouts are unchanged.
+
+**What could break:** a payment with no currency recorded is still shown as naira, the same fallback the handler already stores in the session. This is unchanged.
+
+## 2026-12-08 — A customer's refund request keeps pence and cents (M597)
+
+- **Why (Owner "Right after this", 2026-12-08):** `refund_requests.amount` was INTEGER (M108), but `payments.amount` has been numeric(20,2) since M529. A customer who asked for a refund of £15.50, or of what was left after a part refund, got "something went wrong". The database refused the request (22P02), so no request was saved and the shop and the admin never heard about it.
+- **Change:**
+  - New `supabase/migrations/597_refund_request_amount_cents.sql`: `amount` becomes numeric(20,2). NOT NULL is kept, and there is still no default.
+    - At the top, a snapshot records the table's ACL, RLS, policies, indexes, constraints and triggers. They must be the same after the change.
+    - A self-check also requires the type, NOT NULL, no default, RLS on and exactly the M590 policy pair. If any of these fails, the file raises and changes nothing.
+    - No function is replaced. The only database reader, `public.refund_request_link_refund_591`, is late-bound.
+    - The catalog delta is `supabase/catalog-deltas/597_refund_request_amount_cents.json`, and the reservation is in `docs/MIGRATION_REGISTRY.md`.
+  - `lib/bot/handlers/refund-request.ts`: what is left of a payment is rounded to the cent before the bot shows it, keeps it or saves it. For example, 20.15 − 5.10 is 15.049999999999999 in floats; it is now 15.05.
+  - `admin/src/pages/Payments.tsx`: three money comparisons now use whole pence or cents:
+    - "Is this request for the whole remaining amount?" decides whether to ask for item selection.
+    - "Maximum refundable" applies to manual and request refunds.
+    - "Do the chosen items match the request?" is a defensive change only.
+- **Unchanged:** the reject route, the refund route and handler, the notices, M591, RLS, grants, the release lock catalogs, and the money rules on every custody route.
+- **Tests:**
+  - New `lib/__tests__/refund-request-amount-cents-597.pg.test.ts` (17 tests, full replay on PostgreSQL 17, two clones). It covers the before/after of the file, the self-check, and the real bot.
+    - It also covers the reject route and the real admin refund route with the real `processRefund` on three routes: Waaiio-owned (instant and pending), merchant-connected `direct_split`, and Paystack split refused.
+    - It ends with the stuck-request alert.
+  - Added £15.50 and float-leftover cases to `refund-request-amount-display.test.ts`, `refund-request-reject-notify.test.ts`, `refund-request-stuck-alert.test.ts` and the admin `payments-financial-read-truth-762.test.tsx`.
+  - CI has one new pinned step, and the new file is excluded from the main run and the PG sweep.
+- **Could break:** applying M597 rewrites the small `refund_requests` table under an exclusive lock for a moment, so apply it at a quiet time. Each apply needs the Owner's OK. Until M597 is applied, requests with pence or cents keep failing as before.
+
+## 2026-12-08 — Escape user-entered text in owner notification emails
+
+**What changed:** Shop-owner notification emails sent through `notifyOwnerGeneric` now HTML-escape user-entered text with `esc()` from `lib/email/templates.ts`, the same approach as the refund request email. Covered: the review email (name and comment, `lib/bot/flows/feedback.flow.ts`), the poll vote email (name and poll question, `lib/bot/flows/poll.flow.ts`), the survey completed email (name and survey title, `lib/bot/flows/survey.flow.ts`), the RSVP response email (guest name and event name, `lib/bot/bot.service.ts`), the keyword hit email (sender and keyword, `lib/bot/handlers/keyword-actions.ts`) and both "Contract signed" emails (signer name and title, `app/api/contracts/submit/route.ts`). The wording is the same. The other `notifyOwnerGeneric` callers (refund request, contract declined, price declined) already escaped. New rendered tests: `lib/bot/__tests__/owner-notify-email-escape.test.ts`, `lib/__tests__/rsvp-owner-email-escape.test.ts`, `app/api/contracts/submit/__tests__/owner-email-escape.test.ts`.
+
+**What it affects:** Only the HTML body of those owner emails. Email subjects, dashboard notifications, WhatsApp messages and the signer's own emails are unchanged.
+
+**What could break:** Nothing expected. A name, comment, title or keyword containing `&`, `<`, `>` or quotes now shows those characters as typed instead of being read as HTML. Normal text, emoji and accents are unchanged.
+
+## 2026-12-08 — Own number S7c: change to another own number (screen, routes, email), amendments 30 and 31, S7a review follow-ups, "has moved" slot give-back (M600)
+
+**What changed.**
+- **Change of number (uses M596 and M569).**
+  - **Use a different number** (Owner-approved words, 2026-12-08), on the number card and on the connect page next to Reconnect, shows for a shop with its own number while the switch is on for it: `connection-status` now answers `change` (`available` is false for every connected shop, so it cannot gate this). A paused or inactive shop is never offered one. The button opens the Facebook sign-in in change mode (`/dashboard/whatsapp/connect?change=1`). Discover (`purpose: 'change'`) lists every number Meta shares except the one the shop uses. It refuses a shop without its own number or with connecting switched off for it.
+  - The callback (`purpose: 'change'`) starts a change attempt with `own_number_start_change` and sets the new number up at Meta as for a first connect (register, subscribe, read back). It then waits for a message to it (M569). Nothing changes for the shop yet. The number the shop uses, and a switch that closed since discover, are refused before Meta is touched and before the one-use sign-in is used up.
+  - The card shows the waiting screen (S8 words), then the emailed code, then "{number} is connected." (S8 text 6). The new route `POST /api/whatsapp/own-number-change` finishes the change with `own_number_change` (step `finish`), or gives it up (step `cancel`). Only the owner who started the change can do either. The database checks owner, session, code and proof again.
+  - The owner is emailed as for a first connect ("Your shop now uses its own WhatsApp number"), at the notice address and the account email, through the same "due" record, so a lost answer is still emailed by the daily job.
+- **Amendment 31.** A cancelled change, or one that ended (daily clean-up), has its key erased. Waaiio's app is unlinked from that Meta account first, with that key, unless a live number, a left number still holding its key, or an open attempt uses the same account. Meta refusing the unlink is reported; the key is erased anyway. The daily clean-up erases failed attempts' keys 200 at a time, so every change among them is read and unlinked first, however many there are.
+- **Amendment 30 (S7a review P3-1).** The webhook now also runs the left-number answers for a message that proves a change back to a number the shop left. Its sender gets "has moved", and a STOP or START in the same delivery is recorded.
+- **S7a review P2-2.** After a leave, the number card reads the shop again and shows the shared view with W7 (and W8). An answer that did not arrive also reads the card again.
+- **S7a review P3-2.** The leave and change screens no longer loop back to "get a new code" for refusals a code cannot fix (for example, no shared number). The server's text stays, with no way on.
+- **S7a review P3-3.** A scheduled broadcast cancelled after its last 25-recipient check now still records its sent and failed counts, and keeps its cancelled status.
+- **S7a review P2-1 (M600, CTO decision A).** A left number's "has moved" reply now uses the customer's 24-hour slot only when Meta accepts the send. New `own_number_take_hit` records the slot and returns its exact hit; when there is no sender, Meta refuses, or the send throws, `own_number_give_back` removes that one hit, only while it is inside the window and the newest on the key. A second give-back for the same send removes nothing. The slot is kept when Meta may have sent the reply: the answer was lost (`AmbiguousSendError`) or Meta accepted it and only our record failed (`WamidPersistenceError`). `own_number_take` (M565) is unchanged. The reply carries only the shop's Waaiio link (waaiio.com/m/<BOTCODE>).
+- **S7a review P3-5 (W3).** The leave screen's third sentence is now the Owner-approved text: "Customers who use your Waaiio link reach you as normal. Customers who message {number} directly get one short reply with your new Waaiio link, at most once a day, for 30 days."
+- **S7a review P3-4.** The S7a fragment no longer calls left-number answers "free" (they go on the shop's Meta account, and Meta may charge), and says "connect again" is database only so far.
+
+**Files.**
+- New: `supabase/migrations/600_own_number_give_back.sql`, `docs/ops/600-own-number-give-back-rollback.sql`, `supabase/catalog-deltas/600_own_number_give_back.json`, `app/api/whatsapp/own-number-change/route.ts`, `lib/channels/own-number-change.ts`, `components/whatsapp/OwnNumberChange.tsx`.
+- Changed: `app/api/whatsapp/connection-status/route.ts` (the `change` answer), `app/api/auth/facebook/callback/route.ts`, `app/api/auth/facebook/discover/route.ts`, `app/dashboard/whatsapp/connect/page.tsx`, `components/whatsapp/YourWhatsAppNumberCard.tsx`, `components/whatsapp/OwnNumberLeave.tsx`, `hooks/useOwnNumberInUse.ts`, `lib/channels/own-number-cleanup.ts`, `lib/channels/own-number-erase.ts` (the unlink is shared), `lib/channels/number-change-proof.ts` (comment), `app/api/webhook/meta-cloud/route.ts`, `app/api/cron/scheduled-broadcasts/route.ts`, `lib/own-number-setup-words.ts`, `lib/channels/own-number-moved.ts`, `lib/channels/own-number-left-inbound.ts`, `docs/MIGRATION_REGISTRY.md`, `changelog/unreleased/2026-12-08-claude-own-number-s7-99c2d2.md`.
+- Tests: `lib/__tests__/own-number-give-back-600.pg.test.ts` (new, real PostgreSQL), `lib/__tests__/own-number-s7c-change-db.test.ts` (new, real PostgreSQL), `lib/__tests__/own-number-s7c-change-screen.test.tsx` (new), `lib/__tests__/own-number-connect-routes-db.test.ts` (change cases, both database shapes), `lib/__tests__/scheduled-broadcast-consent.test.ts` (P3-3), `lib/__tests__/number-change-proof-569-db.test.ts`, `lib/__tests__/own-number-objects-565-db.test.ts` (M565 rollback test runs M600's rollback first, as for every later own-number migration); `.github/workflows/ci.yml`.
+
+**What it affects.** Shops with their own number (the "Use a different number" button and screens), the connection-status answer (a new `change` field), the Facebook connect routes when `purpose: 'change'` is sent (without it they behave as before), the daily clean-up, the Meta webhook for numbers with no live row, and scheduled broadcasts cancelled while sending.
+
+**What could break.**
+- Release order: M600 must be applied before this app ships (the left-number answers call `own_number_take_hit` and `own_number_give_back`). Without it, the "has moved" reply is not sent (the take fails closed). Rollback: revert the app, then `docs/ops/600-own-number-give-back-rollback.sql`.
+- A give-back that itself fails (database error) leaves the slot used, as before this change: that customer gets no "has moved" reply for up to a day.
+- A change started but never proved waits up to 24 hours (M569) before the daily clean-up ends it and unlinks its account.
+- The unlink check is not locked against a new attempt. An attempt opened on the same Meta account at that exact moment could lose its link: it then gets no messages and ends, and the owner starts again.
+- Known gaps, not in this change: a change that fails after Waaiio's app was subscribed at Meta has its key erased at once, so it is never unlinked (as for a first connect); a cancel while the callback is still setting the number up at Meta can be followed by that subscribe; a second change started while one is open still uses up the sign-in before the database refuses it; and an answer lost on "finish" can leave the screen offering a new code although the change worked.
+
+## 2026-12-08 — Own number S7a: leave an own number (screen, route, email, M596), connect again (database only), left-number answers, daily key erase, broadcast stop, S6a follow-ups
+
+**What changed.**
+- **M596** adds thirteen new functions and changes nothing that exists.
+  - **Leave.** `own_number_leave` lets the owner leave their own number with the emailed code. The shop goes back to the shared number, just as at sign-up.
+  - **Change.** `own_number_start_change` and `own_number_change` change to a new number that has proved it receives messages. Both steps happen in one transaction: the old number is retired and the new one promoted. If promote refuses, nothing changes.
+  - **Connect again.** `own_number_start_again` and `own_number_connect_again` let a shop that left connect an own number again by itself, as the first time, with the emailed code. A suspended shop, one needing support, or one whose number was stolen is still refused. A left number still in its 30 days keeps its receipt pass; the new number is a new row.
+  - **Webhook lookup.** `own_number_retired_number` tells the webhook when a message arrives on a left number.
+  - **Daily job.** `own_number_keys_to_erase`, `own_number_erase_key` and `own_number_counters_clean` support the daily clean-up.
+  - **Support way out.** `private.own_number_way_out` is support only (database owner, two named people).
+  - **Retiring a number** writes the `own_number_retirements` record. That starts 30 days in which receipts can still go out (M593) and 30 days in which no other shop can connect the number. It also starts the M595 7-day transfer hold. Retiring ends the shop's bot sessions, follow-ups and conversation bindings on that number, fails its open connect attempts, and cancels its scheduled or sending broadcasts. The number's row is kept with its key and Meta id, inactive, with its digits cleared.
+- **Leave screen and route.** WhatsApp Setup's number card gains **Leave** for an own number. The screen shows what changes (approved words W1–W9), then asks for the emailed code and leaves (`GET`/`POST /api/whatsapp/own-number-leave`). Owner only; the database checks owner, session and code again. If no shared number is available, the owner is told (W9) and nothing changes. After leaving, the owner is emailed (W12) at the notice address and the account email.
+- **A customer who messages a left number.** For 30 days, STOP and START are recorded for that shop, with the same words and rows as the bot. While the receipt window is open, they get today's STOP/START answer (W11) and any other message gets "{Shop} has moved: {link}" (W10, waaiio.com/m link) once per customer in 24 hours, sent from the left number as a service reply on the shop's Meta account (Meta may charge). Blocked or opted-out customers get no "has moved" answer. No bot or session starts.
+- **Daily job.** The cleanup cron now finds left numbers whose 30 days have ended. It unlinks Waaiio's app from that Meta account unless another Waaiio number still uses it, then erases the stored key. The key is erased even if Meta refuses the unlink. The job also removes limit counters nobody has touched for 31 days.
+- **Scheduled broadcasts.** A broadcast cancelled before it starts is no longer sent; until now a lost start lock went unnoticed. A broadcast cancelled while sending stops at its next check, every 25 recipients, keeps its "cancelled" status and records what went out.
+- **S6a follow-up 1.** A receipt that Meta rate-limits on a left number, or that the pass check blocks before sending, is now retried while delivery attempts remain. When none remain, the owner and Waaiio get the approved "receipt not sent" alert. Until now it was finalized without a receipt and without an alert.
+- **S6a follow-up 2.** Bank-transfer notices sent from a left number no longer say "Send *Hi*". That number takes no new chats.
+
+**Files.**
+- Migration and ops: `supabase/migrations/596_own_number_leave_change.sql`, `supabase/catalog-deltas/596_own_number_leave_change.json`, `docs/ops/596-own-number-leave-change-rollback.sql`, `docs/MIGRATION_REGISTRY.md`.
+- App: `lib/channels/own-number-erase.ts` (new), `lib/channels/own-number-left-inbound.ts` (new), `lib/channels/own-number-leave.ts` (new), `app/api/whatsapp/own-number-leave/route.ts` (new), `components/whatsapp/OwnNumberLeave.tsx` (new), `components/whatsapp/YourWhatsAppNumberCard.tsx`, `lib/own-number-setup-words.ts`, `lib/channels/own-number-connect.ts` (W9 refusal), `lib/channels/channel-resolver.ts` (comment), `app/api/webhook/meta-cloud/route.ts`, `app/api/cron/cleanup/route.ts`, `lib/channels/own-number-cleanup.ts` (comment), `app/api/cron/scheduled-broadcasts/route.ts`, `lib/channels/own-number-receipt.ts`, `lib/payments/send-confirmation.ts`, `app/api/dashboard/pending-transfers/[id]/route.ts`, `app/api/cron/expire-transfers/route.ts`.
+- Tests:
+  - New: `lib/__tests__/own-number-leave-change-596.pg.test.ts` (with and without M430; both custody routes) `lib/__tests__/own-number-s7-app-db.test.ts` (leave routes, left-number answers, daily job) and `lib/__tests__/own-number-s7-leave-screen.test.tsx` (rendered leave screen).
+  - Updated: the S6a receipt tests (rate limit is now retried and then alerted), the broadcast consent tests (new stop cases), the M565 rollback test (runs M596's rollback first) and the M568 test (`own_number_change` may also write a connect record).
+  - `ci.yml`.
+
+**Affects.** Leave works for any shop with an own number connected through Facebook, whatever the switch says; while the switch is off, no shop can connect one. Change (S7c) and the connect-again screens come later; their database part is here. Broadcasts and the follow-up fixes apply now. No amount, fee, payout, refund, payer or custody change on any route: leaving only lets receipts finish on the old number and starts the transfer hold.
+
+**Could break.**
+- After the 30 days, a left number's Meta account stays linked to Waaiio if Meta refuses the unlink. The refusal is reported and the key is erased anyway, so Waaiio can no longer send from it.
+- Up to 25 broadcast messages can go out on a number after its shop left, before the next check stops the broadcast.
+- A rate-limited receipt on a left number is retried up to the 3 delivery attempts, within the 30 days; after that the owner is told instead.
+- If the leave email cannot be sent, the leave still stands; the failure is reported, not retried.
+- A left number's answers are sent from that number on the shop's Meta account, as a service reply (Meta may charge).
+- Rollback cannot un-leave a shop. It drops the new functions only (see the rollback file).
+
+## 2026-12-08 — Own number S6b: 7-day hold on bank transfers made before a number change (M595)
+
+**What changed.** When a shop connects its own WhatsApp number (and, from S7, when it leaves or changes it), a bank transfer the customer started before that change is no longer ended by a timer until 7 days after the first such change (Owner Card A: "keep 7 days but add notes so business can tell when things will go away"). The date never moves. Staff can confirm or reject the transfer throughout. The 24-hour proof deadline, proof protection and "already paid" checks are unchanged and still win.
+- M595 adds one rule in the database (`private.own_number_transfer_hold_until`) and helpers (held list, a locked expiry for non-order transfers, one audit row `own_number_transfer_held` per transfer), with `svc_` wrappers for service_role only.
+- `cancel_stale_order_atomic` is restated in place with M479's attributes and ACL. The only addition is one check after proof protection and the paid gate, which returns `own_number_hold`. A drift guard is included.
+- **HIGH RISK — M595 now touches a money function.** `confirm_order_transfer_atomic` (5-argument, M532) is restated in place (CTO option A). Its only change is one extra pass condition on the 24-hour expiry gate: a transfer held under S6b (read from the same server-side hold record as the page note, never from the caller) can still be confirmed until the hold ends. `deadline_mismatch` and every other check are byte-identical; same signature, owner, SECURITY DEFINER, `search_path` and grants; M532 drift guard; rollback restores the M532 body. A held order confirmed after 24 h writes the same payment and fee as an in-time confirm (proved on both custody routes, with double-confirm and cross-business cases). Reviewers should treat this PR as a money change.
+- `expire-transfers` expires a non-order transfer through `svc_own_number_expire_transfer`: one locked step that re-checks it is still pending and not held. Bookings are cancelled and customers told only when that step really expired the transfer.
+- `cleanup` (48 h) skips bookings whose transfer is held, both for the cancel and the ticket restore. It cancels only the bookings it read and checked, in batches of 100.
+- The ordering flow treats `own_number_hold` like `bank_transfer_not_expired`: the customer's order is reused.
+- The staff list API adds `held_until`. The Pending Transfers page shows "Until {date}" (the shop's time zone, with its zone name), the approved label and the approved note.
+
+**Files.**
+- Migration and ops: `supabase/migrations/595_own_number_transfer_hold.sql`, `supabase/catalog-deltas/595_own_number_transfer_hold.json`, `docs/ops/595-own-number-transfer-hold-rollback.sql`, `docs/MIGRATION_REGISTRY.md`.
+- App: `app/api/cron/expire-transfers/route.ts`, `app/api/cron/cleanup/route.ts`, `lib/bot/flows/ordering.flow.ts`, `app/api/dashboard/pending-transfers/route.ts`, `app/dashboard/payments/pending/page.tsx`.
+- Docs: `docs/contracts/736-capability-e2e-contract.md`.
+- Tests: three new suites, three updated tests (two source tests; the M565 rollback test now runs M595's rollback first, like M593/M583/M568), and `ci.yml`.
+
+**Affects.** Only shops with an own-number connect or retirement after a transfer was made. Connect is switched off and no retirement exists until S7, so nothing changes live until then. For every other shop the timers answer exactly as before (proved against the M479 body). No amount, fee, payout, refund, payer or custody change: a held confirm produces exactly the in-time payment and fee.
+
+**Could break.**
+- A held order keeps its stock reserved for up to 7 days.
+- If the held list cannot be read, the 48 h booking cleanup cancels nothing that night.
+- A connect that commits in the milliseconds between the cleanup's held check and its cancel can still cancel that booking (accepted, CTO).
+- Reverting after the first connect ends every held transfer at the next cron run. Forward-fix instead (see the rollback file).
+
+## 2026-12-08 — Customer delete now clears order contact fields; email lookup skips orders
+
+**What changed:** The `orders` table has never had `customer_email`, `customer_phone` or `customer_name` columns (checked against 002 and every later migration). Two places used them.
+- `app/api/customers/delete/route.ts`: the orders step now sets `delivery_phone`, `delivery_address`, `pickup_address`, `dropoff_address` and `notes` to NULL on the shop's orders whose `delivery_phone` matches the customer's phone with or without "+" (Owner choice 2026-12-08). Totals, status, items, `custom_order_data`, the package fields and the `user_id` link stay. This step now runs first, and if it fails the route returns 500 instead of reporting success, before anything else changes, so the shop can try again. Before any change, the route refuses the delete with "Finish or cancel this customer's open orders first." (409) when the customer still has an open order in this business, i.e. any status other than `delivered` or `cancelled`, matched on the same business and phone (Owner choice 2026-12-08, "Block until orders finish"). The clearing update itself only touches `delivered` and `cancelled` orders, so an order that opens mid-delete is left untouched.
+- `lib/channels/send-or-email.ts`: `findCustomerEmail` no longer runs the orders query that could never find anything. It still checks customer profiles, then bookings, so its results are unchanged.
+- New test: `lib/__tests__/customer-delete-order-fields.test.ts`.
+
+**What it affects:** The shop's Customers → Delete action: after a delete, that customer's orders show no phone, address or note. Every `findCustomerEmail` caller does one less query.
+
+**What could break:** Loyalty and customer-overview lookups that fall back to `orders.delivery_phone` no longer find a deleted customer's orders, as intended. A delete where the order update fails now shows an error in the dashboard instead of silently succeeding. A shop can no longer delete a customer who has an order still pending, awaiting approval, confirmed, processing, shipped, ready or in draft; it must deliver or cancel those orders first.
+
+## 2026-12-08 — Late payment records: database part (late payment part 1, M601)
+
+- **What changed:** new tables for payments that arrive after their order was closed (`late_payments`, `late_payment_events`), the database function that will record them at Stage 1 (`private.record_order_payment_stage1` behind `public.svc_record_order_payment_stage1`), and a guard on `refunds` that refuses a refund row while such a payment is unresolved (SQLSTATE `WA601`) (`supabase/migrations/601_late_payment_records.sql`). Nothing calls the function yet; part 2 wires Stage 1 to it.
+- **Who may write:** only the database functions (service_role may read; shops read their own late and payment-review records without the custody columns; Admin will read through a service route). Requirements: late payment r6.1, CTO-16.
+- **Not changed:** every existing function, trigger, grant, policy and row; payment, refund, payout and tax behaviour; `ENABLE_PAYOUTS` off.
+- **Tests:** `lib/__tests__/late-payments-601-db.test.ts` (25) and `lib/__tests__/late-payment-refund-guard-db.test.ts` (9), catalog-oracle job; `p0-table-exposure-db.test.ts` cases 25–26; `refund-fix-catalog.pg.test.ts` expects the new guard first in the BEFORE-trigger list on `refunds` (its only change).
+- **Rollback:** `docs/ops/601-late-payment-records-rollback.sql` (not a migration; tested).
+- **Could break:** every refund insert now takes the payment row lock first (a refund and a payment update on the same payment queue on that row). Merging stops releases until M601 is applied in both places.
+
+## 2026-12-08 — Website shows Ghana as "Coming soon", not "Live"
+
+**What changed:** The Ghana launch is paused (Owner 2026-11-18), and on 2026-12-08 the Owner chose "Say 'Coming soon'" for the public website. Wording only:
+- `app/(marketing)/about/page.tsx`: the Ghana country card says "Coming soon" with a plain amber dot instead of the green pulsing "Live" dot; "Live in 4 countries, with Ghana coming soon"; "Paystack for Africa (Nigeria; Ghana coming soon)"; the countries counter and the closing line say 4. Nigeria, the US, the UK and Canada still say "Live".
+- `app/(marketing)/page.tsx`: the home payments FAQ (and its Google FAQ data) says "Paystack (Nigeria; Ghana coming soon)".
+- `app/(marketing)/features/page.tsx`: the Paystack card says "Nigeria; Ghana coming soon", and "5 payment gateways covering 4 countries, with Ghana coming soon".
+- `app/(marketing)/help/HelpClient.tsx`: the payment methods answer starts "In Nigeria: bank transfer and card payments via Paystack (Ghana coming soon)."
+- `app/(marketing)/blog/posts.ts`: the church giving post says "Paystack for Nigeria, with Ghana coming soon".
+- `app/opengraph-image.tsx`: the share image says "4 countries" and shows "Ghana (coming soon)".
+- `app/(marketing)/reseller-setup/SetupWizard.tsx`: the partner setup form's country picker no longer offers Ghana (Owner 2026-12-08: "Leave legal, hide Ghana in form (Recommended)"). Only the `COUNTRY_OPTIONS` list changed. The default stays United States. Legal pages are unchanged on purpose.
+- `app/get-started/OnboardingWizard.tsx`: the sign-up side panel title says "Join businesses across 4 countries, with Ghana coming soon" instead of "5 countries". Test: `app/get-started/steps/__tests__/short-signup.test.tsx` (signed-out case).
+- `app/dashboard/reseller/accounts/page.tsx`: the reseller dashboard's add/edit account country picker no longer offers Ghana (Owner 2026-12-08: "Yes, hide it there too (Recommended)"). Only the local `COUNTRY_OPTIONS` list changed. The default stays United States, and the API is unchanged.
+- `lib/email/templates.ts`: the welcome email sent at sign-up says "across 16 industries in 4 countries, with Ghana coming soon" instead of "5 countries".
+
+New rendered test: `lib/__tests__/ghana-coming-soon-marketing.test.tsx` (about, home, features, help, the blog text, the welcome email, the partner setup country picker and the reseller dashboard country picker).
+
+**What it affects:** Public marketing text, the welcome email text the partner setup country list and the reseller dashboard country list. A partner can no longer pick Ghana for a client account in either form. No payment, sign-up, country or database logic changed. `/llms.txt` and `/pricing` already follow the active countries in the database, so they are unchanged.
+
+**What could break:** Nothing functional. At the Ghana launch, these lines must be switched back to "Live" (and the share image, the sign-up panel, the welcome email and the counts to 5), and Ghana must be added back to both partner country lists. A partner editing an existing Ghana account sees the first listed country in the picker, but the saved country stays GH unless the partner changes it.
+
+## 2026-12-08 — Two own-number database tests stop failing at random
+
+**What changed:** Test files only. `lib/__tests__/own-number-s5-chat-timeout-db.test.ts` made its 13-digit test phones from a slice of the clock plus a counter, but the slice cut the counter off, so two chats made in the same millisecond got the same phone and the insert failed with a duplicate key. Phones now come from a random start for the run plus a counter, so each call in a run gets a different phone. `lib/__tests__/own-number-leave-change-596.pg.test.ts` ("goes back to the shared number") read `clock_timestamp()` as a JavaScript Date, which drops PostgreSQL's microseconds. A connect audit row in that same millisecond then counted as after the transfer, and the 7-day hold came out 7 ms early. The test now reads the time as text, so PostgreSQL gets back the exact microsecond value. The assertion is unchanged: the hold must end exactly 7 days after the leave.
+
+**What it affects:** CI only (the S5 chat-timeout step and the M596 leave-and-change step). No app code, migration or product behaviour changes. Test counts stay 25 and 64.
+
+**What could break:** Nothing in the app. The two tests now fail only if the code under test is wrong.
+
+## 2026-12-08 — Admin Finance page reads money from one server sum (item 2 PR-2)
+
+**What changed:** The admin Finance page (`admin/src/pages/Finance.tsx`) no longer downloads every payment, fee, payout and refund row and adds them up in the browser. It now calls `GET /api/admin/finance` (M594 `admin_finance_money`, merged in #1293) for the chosen dates and country. Every amount is shown in the money's own currency, and money with no recorded currency is shown as "Currency not recorded" instead of being guessed from the shop's country. The page opens on the last 12 months; "Clear all" still shows all dates. Labels now say what is counted: provider refunds only (refunds settled by the shop or by an admin are not included), "Outstanding (pending, approved or being sent)", and the monthly table's "Gross − refunds − fees" column with a note that each amount is counted in its own month (wording and the 12-month default approved by the Owner, option A "Approve all", 2026-12-08; counting held and review_required payouts in Outstanding: Owner "Not now", today's definition kept).
+
+**Files:** `admin/src/pages/Finance.tsx`, `admin/src/__tests__/finance-596-reconciliation.test.tsx`.
+
+**What it affects:** Admin Finance page only (admin and finance roles). The shop and plan counts, the "Owed now" summary (N10) and the Payouts page are unchanged. No SQL, no money movement, no change to either payment route.
+
+**What could break:** If `/api/admin/finance` fails or returns a malformed answer, the page shows the existing error banner and no figures (it never shows a partial total). Changing the date or country now makes one server call each time instead of filtering in the browser.
+
+## 2026-12-08 — Admin Finance page: reviewer follow-ups from #1294
+
+**What changed:** In `admin/src/pages/Finance.tsx`:
+- **Filters on the error screen:** the date and country filters now stay visible there, so an admin can change them instead of being stuck with only "Retry".
+- **Start date after end date:** the page stops this before sending any request, and shows "The start date is after the end date. Change one of the dates to see figures."
+- **Unreadable dates:** a date the browser accepts but cannot read (a year past 275760) now shows the error banner instead of leaving "Updating…" on screen forever.
+- **Monthly table:** it shows every month in the chosen window; the old cap of 24 rows is gone.
+- **Empty cards:** a money card with no money shows "—" instead of "₦0".
+- **"Currency not recorded":** it is capitalised the same way everywhere on the page.
+- **Screen readers:** the country and date inputs have labels, and "Updating…" is announced.
+
+The #1294 changelog line now records the Owner's approval of the wording and the "Not now" decision on Outstanding.
+
+**Files:**
+- `admin/src/pages/Finance.tsx`
+- `admin/src/__tests__/finance-596-reconciliation.test.tsx`
+- `changelog/unreleased/2026-12-08-claude-finance-page.md`
+
+**What it affects:** only the admin Finance page. No SQL, no route change, no money movement.
+
+**What could break:** when the shop list cannot be read, the country menu still lists the chosen country so the menu shows it truthfully. "Retry" no longer shows the full-page spinner; it shows "Updating…" next to the button.
+
+**Known gaps (recorded, not fixed here):**
+- MRR/ARR and the plan sections still treat a subscription with no currency as NGN.
+- The businesses and subscriptions reads are unpaged, so shop counts, tier shares and MRR/ARR undercount past 1,000 rows.
+
+## 2026-12-08 — Fair-use limit on WhatsApp replies: database, billing check and sender (M598)
+
+**What changed:** Meta now charges for service replies past 1,000 a number a month, so shops on a number Waaiio pays Meta for (shared or Waaiio-hosted) get a number of free replies a month per plan (requirements r4.2, Owner "build approved" 2026-12-08). This PR is the engine. **At deploy**, with no `reply_fair_use` setting saved, every business-scoped `service` reply on a Waaiio-paid number is counted as included (or exempt) and **priced 0, whatever `rates[country].service` says today**; nothing is ever refused for fair use, and an admin alert row (`config_missing`) is written once a month. Where a country's `service` rate is above 0 today, that is a live price cut for service replies (Owner rule of 16 Nov: service replies free). **Release condition:** the database refuses to save `reply_fair_use` (so no limit, start date or soft month can be set) until `private.reply_fair_use_release_ready()` returns true; M598 ships it as false. It is turned on by a one-line migration in the release that ships PR-B (warnings, emails, staff "Top up" text), with Owner approval.
+- **Database (M598, `supabase/migrations/598_fair_use_replies.sql`):**
+  - `check_or_authorize_send` counts each `service` reply of a business-scoped attempt with payer NULL: exempt (receipts, "I've paid", refunds, security, bills, delivery updates; paying customers up to 30 a day), included (up to the plan's free replies, or the trial total for a Free shop in trial, plus any admin top-up), or over the limit (priced from credit at the country's extra-reply price, or a lower per-shop price). With no credit, a transaction in progress or a staff reply uses up to the month's grace replies; anything else is refused with `reply_limit_no_credit`. The first month (`soft_until`) only counts.
+  - A released reply gives its count back in the month it was counted (`settle_message_cost`).
+  - New `authorize_message_send` overload with a price class, callable by no app role (only the 3-arg wrapper and the fair-use block, both as the owner); the 3-arg form is a wrapper with exactly today's pricing.
+  - Every fair-use number and the extra-reply price are read as whole numbers, so `100.0` or `13.0` work; a value that is not whole counts the reply as included (or, for a price, as no price: 0 and an admin alert).
+  - An admin top-up also counts for a Free shop in its trial once the trial replies are used (new `business_reply_usage.trial_included_count`).
+  - The 30-a-day payment-step key and the notice claim use the phone's digits only; the step-up reason is trimmed the same way in TypeScript and SQL.
+  - Admin functions: top-up (at most 600, this month only), per-shop price (same or lower, with an end date), each with step-up and an audit row; Meta pricing record; notice claims.
+- **App:**
+  - The sender stamps `billing_purpose` and `flow_active` on each attempt (`lib/channels/message-sender.ts`, `lib/channels/attempt-recording.ts`), from a call-site purpose or one session read per inbound message (`lib/messaging/reply-turn.ts`, installed in both webhooks).
+  - Purposes set at every receipt, ticket, bill, "I've paid", refund, bank-transfer confirmation, contract-code and staff-chat send, including the receipt PDF, the stale "I've paid" replies, the balance request, bot refund requests, the event-cancellation notice and the post-payment next-steps menu. A source test fails on an exempt purpose outside its allowlist and on an untagged send in the money files.
+  - Staff chat past grace with no credit gets HTTP 402 `reply_limit_no_credit` and the words "Top up to keep replying" (Q14).
+  - A refused reply sends no crash reply; the customer gets one free notice a day: "{Shop} can't reply on WhatsApp right now. Please try again later or contact them directly." (Q6 draft, final words at review).
+  - The status webhook stores Meta's `pricing` after settlement (admin view only).
+  - Step-up actions `reply_topup`, `reply_rate_set`, `reply_rate_remove`.
+- **Tests:** `lib/__tests__/fair-use-replies-598-db.test.ts` (real PostgreSQL, 64, CI catalog-oracle job, plus a rollback proof, including T-PG3b), `lib/__tests__/fair-use-replies-598-handlers.test.ts` (sender, turn facts, notice, allowlist, webhook, T-H11, exempt list pinned to the SQL). T-H8 through the real paths with a shop at 0 credit over its limit (`lib/__tests__/helpers/over-limit-gate.ts`): receipt PDF (`post-payment-message-order-1070`), stale "I've paid" (`slice-5a-stale-payment-recovery-runtime`), balance request (`booking-request-balance-route`); T-H9 in `chat-send-own-number`. Rollback: `docs/ops/598-fair-use-replies-rollback.sql`.
+- **Existing tests updated for the new behaviour (no assertion removed):** `own-number-payer-564-db` strips the later M598 block when comparing with M371, re-runs M598 after re-running M564, and compares a service reply without the M598 stamp (it also requires the stamp when authorized); `step-up-refund-actions` reads the action list from M598; `lane01-outbound-delivery-status` and `refund-request-reject-notify` expect the new `billingPurpose` on the bill and refund-notice sends. `messaging-paid-only-1075-db`: a GH service reply with no service rate is now an included free reply (r4.2 R-L2/T-PG3c), and the "all other" fallback is proved on authentication instead. PG17 catalog delta `supabase/catalog-deltas/598_fair_use_replies.json` added from the CI oracle. `own-number-shared-bot-db` "gains no read": each step that replies for a shop makes exactly one more call, the R-C2a `bot_sessions` read (checked call by call against main b2f74ece0); still no call to own-number records.
+
+**What it affects:** every business-scoped `service` WhatsApp send (one extra locked row per send, and one session read per inbound message per shop). Marketing, utility, authentication and SMS prices, own-number shops (payer merchant), the M536 daily limit, payments, fees and payouts are unchanged.
+
+**What could break:** at deploy, service replies on Waaiio-paid numbers cost 0 where a country's `service` rate is above 0 today (check the live rates read-only before release). After the release flag is on and the setting is saved, a shop over its free replies with no credit stops getting new-chat replies once the soft month ends (by design). Saving a future `counting_starts_at` brings back today's `service` rate until that date (open decision, recorded on the PR). A missing or malformed setting never refuses or charges. **Release steps (read-only production checks, not run in this PR):** (1) the live `messaging_pricing` `rates[country].service` values; (2) the live `messaging_financial_gate` switch. Not in this PR (later PRs): dashboard card and banners, 80%/100% emails, admin views and forms, public pricing wording, and the release-flag migration.
+
+## 2026-12-08 — Fair-use replies PR-B: warnings, emails, banners, admin top-up and price (M602)
+
+**What changed:** the shop-facing and admin parts of the fair-use limit on WhatsApp replies (requirements r4.2; follows M598 / #1307). **Nothing changes for shops at deploy:** the release flag `private.reply_fair_use_release_ready()` stays false, so no `reply_fair_use` setting can be saved, the status reads inactive, and no warning, banner, card or price email appears. They start working only after the separate, Owner-approved flag-on migration.
+- **Database (M602, `supabase/migrations/602_fair_use_warnings.sql`):**
+  - P2-2: before `counting_starts_at`, a service reply on a Waaiio-paid number is priced 0 (not today's `rates[country].service`) and is not stamped or counted.
+  - An over-limit refusal caused by a set-up problem (not credit or spend cap) is now `reply_config_fault` with the cause and a `config_fault` admin alert, not `reply_limit_no_credit`; the customer gets no "can't reply" notice for it.
+  - The billing check returns a `warn_due` hint; `svc_business_reply_status` (card and banner numbers), `svc_claim_reply_usage_warning` (one warning per level per month, under the usage row lock) and `svc_release_reply_usage_warning` (gives a claim back when its email fails).
+  - O3 price-change notices: `svc_claim_reply_price_change`, `svc_release_reply_price_change`, `svc_reply_price_notices_due` (one email per real change to the price a shop pays; shops never told a price are recorded silently by the daily job).
+  - A `reply_fair_use` setting without `soft_until` is no soft month (it was read as NULL, which skipped grace and the no-credit reason, and showed 100 instead of no_credit).
+  - "Pays Meta itself" for the card, warnings and price email now follows the per-send charge rule (T-PG9d): a shop with its own number that also had replies counted on a Waaiio-paid number this month is shown and told (an admin top-up alone is not a reply); one with only its own number stays inactive. The charge rule is unchanged.
+  - A Free shop in its trial is warned once per trial for each level (80%, 100%, no credit), not once per month, and its never-counted total covers the trial (Owner 2026-12-08). The trial clock is set only at sign-up (M525), so a stamp in any of the shop's month rows counts; no new columns.
+  - A warning claim never picks a lower level after a higher one was sent (a given-back 80% claim no longer lets an 80% email follow "used all"). The admin never-counted breakdown leaves out released (given-back) replies.
+  - The timestamp-parsing helpers are STABLE; a shop's price row may be deleted only by deleting the shop (a pending shop removed in onboarding).
+- **App:**
+  - 80%, 100% and credit-empty emails to the owner (`lib/messaging/reply-warnings.ts`), queued by the sender after Meta takes a reply whose check said `warn_due` (or after a no-credit refusal) (`lib/channels/message-sender.ts`); never delays or blocks a send. Words: the Owner-accepted R-D3 drafts, with the soft-month versions; subject "WhatsApp replies this month"; "Top up" and "Upgrade" buttons.
+  - Billing page card "WhatsApp replies this month" and the dashboard home banner (`components/dashboard/ReplyUsageCard.tsx`, `lib/messaging/reply-links.ts`, `app/dashboard/billing/page.tsx`, `app/dashboard/page.tsx`). The card lists the extra-reply price (never its source or reason), the messaging credit and the replies never counted this month (R-D1, R-P7); for a shop in its trial the title, line, warnings, email subject and never-counted row say "during your trial" instead of "this month", with no "Resets on" (Owner 2026-12-08); the credit-empty grace stays "this month" (a monthly cap). Read through the owner-only route `app/api/messaging/reply-usage/route.ts`. Hidden for shops that pay Meta themselves and while counting is off.
+  - Staff "Top up to keep replying" now links to billing in chat, customers and guests (`components/dashboard/SendFailureText.tsx`).
+  - Price-change email (O3, Owner-approved 2026-12-08, `lib/messaging/reply-price-notice.ts`): sent at once after an admin sets or removes a shop price, and by the new daily job `app/api/cron/reply-price-notices/route.ts` (`vercel.json`, 08:20 UTC) for ended shop prices, country price changes and retries (random order, stops starting new shops after 40 s; the rest wait for the next run). A failed owner-email read gives the claim back, like a failed email. Each price change has its own id from the database (new columns `change_at`, `change_minor` on `business_reply_price_notices`, kept when a failed email is given back), used as the email idempotency key, so a later change back to the same price is still emailed and a late-answered send is not repeated by the retry. In the admin panel a step-up that ends in an error stays visible with Cancel, which frees the controls.
+  - Admin (admin only, aal2 — the panel lives in the admin-only Businesses page; the role is checked in the routes because the database functions have none): `GET /api/admin/businesses/[id]/replies`, `POST …/replies/topup`, `POST …/replies/price`, `POST /api/admin/reply-prices/[id]/remove` (step-up consumed in the database; admin id and session from the token); panel in the admin Businesses side panel (`admin/src/components/ReplyFairUsePanel.tsx`), with never-counted replies by purpose and config-fault alerts.
+- **Tests:** `lib/__tests__/fair-use-warnings-602-db.test.ts` (real PostgreSQL, 36, CI catalog-oracle job step "Migration 602 …", plus a rollback proof), `lib/__tests__/fair-use-602-handlers.test.ts`, `components/dashboard/__tests__/reply-usage-card.test.tsx`, `admin/src/__tests__/reply-fair-use-panel.test.tsx`. The M598 rollback proof now re-applies M602 after M598 before comparing with the oracle. `own-number-words` C46 source check follows the new `SendFailureText` wrapper; `own-number-payer-564-db` also leaves out the new `warn_due` hint (no money) when comparing a service reply with M371.
+- **Could break:** the sender path after authorization (only a fire-and-forget call is added); the billing page and dashboard home (one extra fetch each, hidden on error); 40 Vercel crons now (the plan's limit). Before the flag-on release: the low-balance alert still says bot replies are free, and the public pricing words (R-D5) are not changed here.
+
+## 2026-12-07 — Admins are emailed about refund requests stuck "Refund in progress"
+
+- **Decisions (Owner, 2026-12-07):**
+  - D3: alert admins when a customer's refund request stays "Refund in progress" (`processing`) for more than 15 minutes.
+  - Q1 A: use the existing hourly refund job (the first email comes 15–75 minutes after the claim).
+  - Q2 A: one email, then about one a day while it stays stuck. No database change.
+  - Q3: approved words. Subject "Refund stuck in progress: <shop>". Text: 'A refund request from <shop> for <amount> has shown "Refund in progress" for more than 15 minutes. Check the payment in Admin, Payments and finish it by hand.' When the payment has no valid currency, the amount reads "<amount> (currency not recorded)".
+- **What changed:**
+  - **`lib/payments/refund-approval-notify.ts`:** new `sendStuckRefundRequestAlerts` and `stuckRequestAlert`.
+    - Reads requests with status `processing` and `reviewed_at` (the claim time) more than 15 minutes ago, oldest first, 25 at most.
+    - Sends one email each to the admin inbox (the same address and path as N24), keyed `refund-request-stuck/<request>/<claim>`. The provider keeps a key for 24 hours, so a still-stuck approval is emailed about once a day, and a new approval is a new alert.
+    - No customer data, link or token. Read only: it never changes a request, refund, fee or payout. Errors are reported to Sentry and never thrown.
+    - The currency check reuses `currencyKey` from `lib/admin/platform-money.ts`.
+  - **`app/api/cron/refund-hourly/route.ts`:** new step f, before the switch-on email run, inside the time budget. Failures count in `errors`, and the answer gains `stuck_requests_alerted`.
+  - Not used: `public.alerts`, because shop owners can read their own shop's rows there.
+- **Tests:**
+  - New `lib/__tests__/refund-request-stuck-alert.test.ts` (unit, 9).
+  - `lib/__tests__/refund-hourly-check.pg.test.ts` (real PostgreSQL, the real hourly route) goes from 29 to 32. It covers both custody routes (a Waaiio-held sale and a split shop's connected sale), with a row snapshot proving nothing changed. It also covers the 14- versus 16-minute boundary, other statuses, a repeat run, "currency not recorded", and a failed send.
+  - **CI:** that step's exact count goes from 29 to 32.
+- **What could break:** nothing in the money paths, which are untouched. If the admin inbox gets too many emails, the cause is many genuinely stuck requests; each one needs a manual fix.
+
+## 2026-12-07 — Release lock: measured corrections for M590 table permissions
+
+- **What changed:** one measured correction per environment in `scripts/release-v3/lock.json`, for `table:public.refund_requests` (M590). The lock also records the read-only readings of both environments after M583 and M588–M592 (`lock.observed.measured_corrections_2026_12_07`). `docs/RELEASE_V3_GATE.md` adds the "Sixth case", and `scripts/__tests__/release-v3-admission.test.ts` checks the new entries and the new reading.
+- **Why:** prepare run 47937508354 stopped on `table:public.refund_requests`. M590 takes away browser writes; the server role's grants come from Supabase default privileges, which the replay does not model (same cause as M549, M558 and M566). In both databases `authenticated` can only read the table, under RLS. With the corrections, production (7659 objects, `93078d02…`) and staging (7680, `156aa7cd…`) equal the lock plus reviewed deltas through M592 exactly.
+- **What it affects:** only Release V3 prepare admission. No schema, data or app change.
+- **What could break:** nothing at runtime. A later lock re-bootstrap drops these entries, and a correction naming a migration that is not admitted fails closed.
+
+## 2026-12-07 — Refund requests: approve holds the request while the refund runs
+
+- **Decisions (Owner, 2026-12-07):**
+  - D1: approving a customer's refund request first marks it `processing`, before any money moves.
+  - D2: admins see "Refund in progress" with no actions. If the payment fails, the request goes back to pending. A reject or approve meanwhile gets 409 "This refund request is already being refunded." (`refund_request_processing`).
+  - D3: no automatic retry; a request left in progress is fixed by hand.
+- **What changed:**
+  - **`app/api/admin/payments/refund/route.ts`:** after the step-up is used, the request is claimed (`pending` → `processing`, reviewer set) for this payment and shop. Only a claimed request is paid.
+    - Success: the request becomes `approved`, guarded on `processing`.
+    - Known not paid (`failed`, `declined`, `awaiting_approval`): it returns to `pending` with the reviewer cleared, and no decision is recorded.
+    - Unknown outcome (`provider_pending`, `provider_ambiguous`, `provider_success_unfinalized`, `pending`, or an error): it stays `processing`, because money may have moved. It is logged for a manual fix.
+  - **`app/api/admin/refund-requests/[id]/decide/route.ts`:** a reject while `processing` gets 409 `refund_request_processing` before the step-up is used up.
+  - **`lib/bot/handlers/refund-request.ts`:** the duplicate check treats `processing` as open, so a customer cannot file a second request mid-refund.
+  - **`app/api/admin/payments/route.ts` and `admin/src/pages/Payments.tsx`:** open requests include `processing`, shown as "Refund in progress" (existing Owner-approved words) with no Approve or Reject.
+  - **Tests:**
+    - `refund-request-decide-588.pg.test.ts` (real PostgreSQL) goes from 24 to 28. The lenient race test is replaced by a strict one: a paid refund never ends rejected, and the refund is made only after a claim.
+    - It adds two approvals at once, claim-before-pay, known-not-paid release, unknown-outcome hold, and error hold.
+    - A new bot unit test covers the open-duplicate check, and a new admin UI test covers the processing display.
+    - Mutation checks: removing the claim fails 5 tests; removing the release fails 1; releasing on every non-success fails 1.
+  - **CI:** the M588 catalog-oracle step's exact count goes from 24 to 28.
+- **No migration:** `refund_requests.status` is VARCHAR(20) with no CHECK.
+- **Not changed:** refund money logic (`processRefund`), fee and payout logic, step-up actions and binding.
+- **What could break:**
+  - A request whose refund outcome is unknown stays "Refund in progress" until fixed by hand (Owner D3). An alert for refunds stuck more than 15 minutes is a later item.
+  - Anything else that treats only `pending` as open would ignore `processing`. Checked with git grep: the bot and the admin queue are updated; other readers do not filter on status.
+
+### Follow-up, same PR: the request follows the refund to its end (M591)
+- **Decision:** Owner D4 "Wait for Paystack to finish", plus Q-D4a. A refund the provider accepted but hasn't finished (for example Paystack's normal `pending`) keeps the request "Refund in progress". The request then moves by itself:
+  - `success` or `merchant_settled` → `approved`;
+  - `failed` or `declined` → back to `pending`;
+  - any other status (`provider_ambiguous`, `provider_success_unfinalized`, `merchant_obligation`, `admin_resolved`) → stays in progress for a manual fix.
+- **`supabase/migrations/591_refund_request_follow_refund.sql`:**
+  - `refund_requests.refund_id` (FK `refunds` ON DELETE SET NULL, partial index);
+  - `private.refund_request_follow_refund_591()` (SECURITY DEFINER, `search_path=''`, no EXECUTE grants);
+  - an AFTER UPDATE OF status trigger on `refunds`, so every status writer is covered, TypeScript or SQL.
+  - It touches only a linked request that is still `processing`, and writes one `admin_audit_logs` row per change (admin-only reads).
+  - It never blocks the refund write: errors become a WARNING with the request and refund ids.
+  - Verify block; applies twice with the same result.
+- **Refund route:** for an unfinished refund, it links the request to the refund, then reads the refund once (in case it settled before the link). A thrown refund stays in progress, unlinked.
+  - The log lines now carry the request and payment ids (claim, release, approve, kept).
+- **Payments page:** pending requests are listed before ones in progress, so the top five always show the ones needing a decision. Two stale comments are fixed.
+- **Tests:**
+  - new `lib/__tests__/refund-request-follow-591.pg.test.ts` (full replay, PostgreSQL 17, 11 tests, including the real `finalize_refund_execution` path);
+  - the M588 suite goes from 28 to 30 (link, settled-before-link re-read, Q-D4a statuses, exact approve-side 409 text);
+  - an admin ordering test.
+  - Mutation checks: no link write fails 3 tests; no re-read fails 1; the old top-five slice fails the ordering test.
+- **CI:** a new catalog-oracle step with an exact count (11), excluded from the unit run and the generic pg loop. The M588 count goes from 28 to 30. The catalog delta comes from the CI oracle.
+
+### Review round 2 (reviewers A and B, Codex)
+- **Race closed:** linking and reading the refund are now one locked database call, `public.refund_request_link_refund_591` (SECURITY DEFINER, `search_path=''`, service_role only).
+  - It takes the refund row FOR SHARE, so it waits for an in-flight status write; a later write waits for the link to commit.
+  - It then applies the mapping in the same transaction. The PostgreSQL 17 test holds a status write open and shows the request ends `approved`.
+- **Only this approval's refund:** a refund is linked only if this admin made it, as admin, for the same payment and the same amount.
+  - Otherwise, for example when a shop's own open refund is resumed, the request stays "Refund in progress" for a manual decision, with a log line carrying the ids.
+- **Claim token:** a new `refund_requests.claim_token` binds every later write of an approval (approve, release, link). A stale write from an earlier approval can never release or change a newer approval's hold (Codex P1).
+- **Trigger:**
+  - it also requires the same payment;
+  - it sets `lock_timeout` for its own run only, so a lock wait becomes a caught error and never cancels the refund write;
+  - it clears the claim when it releases.
+- **Route:** a release now writes a `refund_request_released` audit row, as the trigger does.
+- **Payments page:** reloads the list when an approval gets 409 `refund_request_processing`.
+- **Tests:**
+  - M591 suite: 11 → 16 (race, link guards, payment check, claim column, link function security);
+  - M588 suite: 30 → 33 (not-this-approval's refund, stale write vs newer claim, trigger after link).
+  - Mutation checks: dropping the trigger, the actor/amount guard, the link call, or the claim-token binding each fails at least one test.
+
+## 2026-12-07 — Refund requests: decisions only through the server routes; a reason on reject (M590)
+
+- **Decisions:**
+  - Owner, 2026-12-06: a reason is required to reject a refund request ("Required"). Reject stays off until the admin types one. The reason is internal (admin_notes and the audit) and is never sent to the customer.
+  - Coordinator GO for A1–A2, 2026-12-07.
+- **What changed:**
+  - **`supabase/migrations/590_refund_requests_read_only_sessions.sql` (new):**
+    - signed-in sessions can only read `refund_requests`: admins every shop (aal2), owners their own shop;
+    - changes go through the server routes (service role), as they already do;
+    - grants are set the M585 way: anon nothing, authenticated SELECT only, service_role unchanged;
+    - it has a verify block and applies twice with the same result.
+  - **`app/api/admin/refund-requests/[id]/decide/route.ts`:** an empty or blank reason gets 400 "Rejection reason is required" (`reason_required`), before the request is read or the step-up is used. The trimmed reason is bound into the step-up and stored in admin_notes and the audit.
+  - **`admin/src/pages/Payments.tsx`:** each pending request has a "Reason for rejection (required)" box. This reuses the existing wording from Pending Transfers. Reject is disabled until a non-blank reason is typed, and the trimmed reason is sent in both the step-up and the decision.
+  - **Tests:**
+    - `lib/__tests__/refund-requests-read-only-590.pg.test.ts` (new; full replay, PostgreSQL 17) covers final policies and grants, admin, owner, staff and anon sessions, service_role writes, and convergence.
+    - `refund-request-decide-588.pg.test.ts` adds the required reason, trimming, two rejects at once (exactly one 200, one 409), and an approval racing a reject (exactly one decision recorded).
+    - The Payments UI test checks Reject stays disabled until a reason is typed.
+  - **CI:** the M588 and M590 tests each run in their own catalog-oracle step with exact counts (24 and 9 passed, 0 skipped). Both are left out of the generic pg loop and the unit run.
+- **Not changed:** the refund money path, the approve flow, step-up actions, and payout logic.
+- **What could break:**
+  - Any code writing `refund_requests` with a signed-in session would now fail. None exists (checked with git grep): the bot and both routes use the service role.
+  - A reject without a reason now gets 400.
+
+## 2026-12-07 — Own number, slice S6a: receipts after a shop leaves its own number
+
+- **What changed:** when a shop leaves its own WhatsApp number (S7, not built yet), a payment that started on that number may still get its receipt there for 30 days. New migration `supabase/migrations/593_own_number_receipt_pass.sql` adds one question the app asks the database: is this left number's receipt window open, closed, or was the number never left (`svc_own_number_pass`, service role only). Rollback: `docs/ops/593-own-number-receipt-pass-rollback.sql` (revert the app first).
+- **Which messages may use a left number (r5 §6.1):** only the WhatsApp-origin payment receipt with its ticket and receipt PDF (`lib/payments/send-confirmation.ts`), and the bank-transfer expiry and reject notices for orders (`app/api/cron/expire-transfers/route.ts`, `app/api/dashboard/pending-transfers/[id]/route.ts`). The resolver uses a left number only when the caller asks (`allowRetired`, `lib/channels/channel-resolver.ts`); every other caller is unchanged. On a left number there is no loyalty note, intake form, follow-up, saved-card offer or shop automation message: the shop's automation rules get no WhatsApp sender and no Meta client there, so no rule message, template (or template lookup) or owner ping goes out on it; an owner ping falls back to the in-app notice and a rule message is recorded as not sent (`lib/bot/flows/shared/post-completion.ts`, `send-confirmation.ts`). The window is checked again just before each send (`lib/channels/own-number-health.ts`, `lib/channels/message-sender.ts`), and a left number's failures do not count towards its health.
+- **When the receipt cannot go out there** (window over, key erased, or Meta refused every attempt for good; a rate limit is not a refusal, and an open window whose number could not be read is retried): the shop owner (notice address and account email) and Waaiio are emailed once per payment, in the Owner's words (Card B, 2026-12-08): "We couldn't send {customer}'s receipt for {amount} ({reference}) on WhatsApp because your old number was left. Please contact them." Then the confirmation ends as not deliverable instead of being retried without end (`lib/channels/own-number-receipt.ts`). It is never marked sent. If the email fails, the payment is retried later, up to 3 tries.
+- **Payment reconciliation is not changed** (coordinator decision on review A P1-2): an oldest-first read would make starvation certain, because abandoned pending rows never leave the queue. Today's read stays; a non-starving pick is a CTO follow-up.
+- **Money:** no fee, payout, charging or custody change. M564 still bills an own-number message to the merchant. Today no left numbers exist, so nothing changes for any shop until S7 ships.
+- **Tests:** new `own-number-receipt-pass-593.pg` (12, own CI step), `own-number-s6a-pass-db` (15, real PostgreSQL 17, real resolver, sender, M564 check and alert, own CI step), `own-number-s6a-money-matrix-db` (28, real PostgreSQL 17, the real confirmation handler with real rule actions: six payment routes × four number states keep payments, platform_fees and payout rows identical to a shop that never left; own CI step), `own-number-s6a-receipts` (24, send-confirmation paths, own CI step). The shared real-PG test client (`lib/__tests__/helpers/pg-supabase.ts`) now picks the overload whose argument names match, as PostgREST does. Docs: CH-003 in `RELEASE_GATE_V2.md` and the #736 §5.4 note. `m393-route-behavioral` and `issue-219-channel-preservation` now expect the opt-in on the resolver call.
+- **What could break:** a WhatsApp-origin payment whose number was left and whose window is closed now ends instead of retrying; one owner email and one Waaiio email per such payment.
+
+## 2026-12-07 — Own number, slice S5: the "chat closed" job moves into the app
+
+- **What changed:** the hourly job that closes live chats idle for 4 hours now runs in the app (`app/api/cron/chat-timeout/route.ts`, `vercel.json` at minute 30) instead of the `chat-timeout` edge function, whose folder is removed (`supabase/functions/chat-timeout/`). Same 4-hour rule and 200-chat batch; the chat is closed and the customer's bot session ended as before.
+- **Which number:** the message goes only through the app's channel resolver and sender (S3). A shop on its own number uses that number and its own key, read again just before the send; it never uses Waaiio's key or a shared number. If the own number has no usable key, is switched off, or the shop has no usable number, the chat is still closed and no message is sent. Shared-number shops: as the app resolver already does elsewhere.
+- **Billing:** the send records its channel, so M564 marks an own-number message as paid by the merchant and nothing is taken from messaging credit (O3). Shared-number messages are charged as before. No migration.
+- **Words (Owner 2026-12-07, "Use customer's language"):** the message is now the same text the Resolve button sends (`handoff.session_closed`), in the customer's language when their plan allows it, else English. This changes the wording shared-number customers see. The language is read before the session is ended, so a live session's language counts.
+- **Twice-safe:** each chat is claimed with a conditional update; a chat closed by someone else meanwhile, or by a second run at the same time, is never messaged again.
+- **Not in this change:** the deployed edge function on staging and production keeps running until it is unscheduled and deleted, each a separate step with Owner OK after release. Until then both run, at minute 0 and minute 30.
+- **Tests:** new `own-number-s5-chat-timeout-db` (real PostgreSQL 17, real resolver, sender and M564 check, Meta stubbed at fetch; own CI step, 25 tests, zero skips). `edge-attempt-recording` and `emergency-hard-stop-guard` no longer list `chat-timeout` among edge functions.
+- **What could break:** one more hourly cron entry. If the old edge function closes a chat at minute 0, the new job skips it (nothing sent twice). A customer whose language is allowed now gets the closing message in that language.
+
+## 2026-12-07 — Own number, slice S4 Part A: part 1 brought up to main, plus the Owner's 12-02 and 12-07 answers
+
+- **Branch:** part 1 (`claude/own-number-s4`, first pushed in this PR) brought up to main with a merge. No rebase.
+- **Staff send refused by WhatsApp** (Owner Q7 A; Customers, Guests and Chat). In this order: (1) the shop is on its own number, WhatsApp says the 24-hour window is closed and no message from that customer to that number is recorded: "This customer hasn't messaged your new number yet."; (2) any other closed window, shared or own number: "WhatsApp only lets you reply within 24 hours of the customer's last message. Ask them to message you again."; (3) anything else, including a failed read: "We couldn't send the message. Please try again." Files: `lib/channels/own-number-shop.ts` (`sendRefusalReason`), `lib/own-number-words.ts`, `app/api/chat/send/route.ts`, `app/dashboard/chat/page.tsx`. Chat now shows a failed reply instead of failing silently. Who may message whom is unchanged (`hasRecipientPermission`).
+- **Own-number check** (`usesOwnNumber`) now uses S3's `isOwnNumber` rule in code instead of repeating it in the query. Same answer.
+- **Repeat-payment page** (Owner Q1 B): "Return to WhatsApp" is back for every active shop, opening the shop's waaiio.com/m/CODE link. New public read `GET /api/recurring/return-link?slug=…` answers only `{ link }` (null for a shop that does not take repeat payments, is not active, has messaging paused or has no code), rate limited, never stored. The page asks only after set-up worked.
+- **"Any hidden fees?"** on Pricing and Help (Owner Q4 A, OQ2) now also says, in both states: "SMS, optional WhatsApp alerts, and marketing messages sent from Waaiio's number, are charged from your messaging credit." The own-number sentence still shows only when open.
+- **Help:** reminders are "usually 24 hours and 2 hours before" (the reminder job uses 24 and 2).
+- **llms.txt** names the active countries from the database (every active country has a Waaiio shared number, Owner 2026-12-07), in both places; a failed or slow read leaves the country lines out instead of naming a fixed list. Today that reads "4 Countries".
+- **Confirmed email** (OQ4 A): the open-state "what you need" lines on the home page FAQ (and its Google data), /detty, sign-up details, sign-up success and the admin set-up email now start with "an email you confirm with a code from us". Off texts unchanged.
+- **Party invite tick box** (C27, consent wording): unchanged from part 1; checked that the invite goes from the shop's resolved number, which for an own-number shop is that number.
+- **Not in this part:** connect surfaces (Part B), conversation limit and M583 (Part C), legal and price words and readers (Part D), deletion (with S7).
+- **No migration. No money, fee, payout, limit or charging change.** The own-number connect switch stays off; open texts show only when it is on.
+- **Tests:** new `chat-send-failure-ui` (rendered Chat) and `recurring-return-link` (route and rendered page); updated `chat-send-own-number`, `own-number-open`, `own-number-words`, `return-to-shop-link`, `own-number-warning`, `own-number-admin-emails`, `hide-inactive-countries-marketing`, `messaging-low-balance-alerts`.
+- **What could break:** /llms.txt makes one more small read per request; if that read fails, it shows no country line. The repeat-payment success screen makes one extra request.
+
+## 2026-12-07 — Own number S4 Part D: check-in shop link, legal rows and shared-shop price words
+
+- **What changed:** `app/api/checkin/route.ts` gives a shop on its own WhatsApp number its Waaiio link (`waaiio.com/m/CODE`, or `/m/<id>` with no code) instead of a direct `wa.me` link. A shop is treated as own-number when `wa_method` is `transfer` or its assigned or dedicated row is an own-number row. Other shops keep today's link. The approved legal rows G1 and G4 (Privacy), G5 (Data deletion) and G6 (Terms 5.5) are added to `lib/own-number-words.ts` and show only while own number is open to everyone. Those three pages now read that value on each request (`force-dynamic`), like Home, Help and /detty. New tests: `lib/__tests__/own-number-readers-part-d.test.tsx` (check-in, directory, `/m` link: own, blocked, no channel, shared unchanged), `lib/__tests__/own-number-readers-part-d-resolver.test.ts` (resolver deep links and Return to WhatsApp), `lib/__tests__/own-number-readers-part-d-rows.test.tsx` (property page, QR page, trial-activation cron, promotions template status), own-number cases added to `form-optin-confirmation-591`, `onboarding-655-selfheal`, `onboarding-655-stepup` and `first-shared-assignment-admission` and `lib/__tests__/own-number-legal-rows.test.tsx`. Shared-shop price words (D4, Owner-approved 2026-12-08): C28 in `app/dashboard/settings/tabs/FeaturesTab.tsx` now says "Bot replies to customers are free."; C32 (low-balance dashboard/WhatsApp alert) and C33 (low-balance email) in `lib/messaging/low-balance-alerts.ts` now say the balance pays for SMS, campaigns and WhatsApp alerts and that replies are free. Own-number shops keep their approved text. Tests: `messaging-low-balance-alerts`, `merchant-alert-notices-1193`, `business-metadata-tab-saves` (rendered C28, both shop types), `own-number-words`.
+- **Why:** Owner rule: customer links use the shop link. Before this change, check-in could send an own-number shop's customers to a shared number when the own row could not be read. Legal rows: Owner OQ1, 2026-12-07. D4: the live service-reply rate is 0 in CA, GB, GH, NG and US, so the old shared words ("every bot reply uses your messaging credit", "replies stop when it runs out") were wrong.
+- **What it affects:** the check-in success page button for own-number shops (none live while the connect switch is off), and the Privacy, Terms and Data deletion pages. The directory already used the shop link (#986), so it gets tests only. G2 and the lawyer rows are not included. D4 words show for shared shops whether the own-number switch is on or off.
+- **What could break:** a shop marked `transfer` that has an older dedicated number (not own-number sign-up) now gets the `/m` link on check-in, which opens the same number. The legal pages are no longer static. With the switch off they do no database read. The shared low-balance alert and email no longer show the "about N messages" estimate (still kept in the alert's metadata); if the service-reply rate is ever set above 0 again, these words must change too.
+
+## 2026-12-07 — Own number S4 part C: no monthly conversation limit on a shop's own number
+
+**What changed.** A shop on its own WhatsApp number has no monthly conversation limit, and conversations counted while a shop was on its own number never count toward the limit, even after it leaves the number in the same month (Owner, points 15 and 24).
+- Migration M583 (`supabase/migrations/583_own_number_conversation_count.sql`): adds `conversation_usage.own_number_conversation_count` (NOT NULL DEFAULT 0) and replaces `increment_message_usage` (same signature) so the database decides "own number" at counting time from the shop's live row (M564 rule; retired rows excluded). The rule is one function, `private.own_number_in_use`, with a service_role-only wrapper `public.svc_own_number_in_use` for the limit check, so the counter and the limit check always agree. `SECURITY DEFINER`, `search_path ''` and the service_role-only ACL are restated (DB-002). A drift guard replaces only the known earlier definition of `increment_message_usage`. Rollback: `docs/ops/583-own-number-conversation-count-rollback.sql`.
+- `lib/bot/conversation-guard.ts`: used = total minus own. Over the limit, a shop on its own number (asked of the database with `svc_own_number_in_use`) is allowed; a failed or unclear answer keeps the limit and never reaches the allow-on-error answer. A failed usage read retries the old column, so the limit is still enforced; if that fails too the message goes through, as before (Owner decision 2026-12-07, "Let it through").
+- Billing and WhatsApp usage pages: own-number shops see their count and "No monthly conversation limit on your own number." with no limit, bar or "approaching" line; credit words C34 and C36 (`lib/own-number-words.ts`). Shared shops see the limit on total minus own (same as today when they never had an own number).
+- Admin Conversation Usage: an own-number shop shows "Own number" and no over-limit flag; the percent uses total minus own.
+
+**What it affects.** Every limit caller (bot replies, broadcasts, contracts, invoices, polls, surveys, forms, booking and event reminders, scheduled form sends, sequences) through the one guard. Other limits, messaging credit, fees, payouts and charging are unchanged.
+
+**What could break.** M583 must be applied before this app is deployed. If the app arrives first, the limit check falls back to the old column (every conversation counts) and own-number shops stay limited until M583 is applied. The admin "Own number" label cannot see the row's key or retirement record (not readable by admin sessions), so a keyless or retired own row would be labelled own while the limit check still limits it. The admin "Est. Meta cost" still includes own-number conversations.
+
+**Tests.** `lib/__tests__/own-number-conversation-count-583.pg.test.ts` (real PostgreSQL 17, named CI step), `own-number-conversation-limit.test.ts`, `own-number-limit-callers-*.test.ts` (11 callers), `own-number-usage-screens.test.tsx`, `admin/src/__tests__/conversation-usage-own-number.test.tsx`.
+
+## 2026-12-07 — Own number, slice S4 Part B: WhatsApp Setup card, connect page, Account settings and route words
+
+- **"Your WhatsApp number" card** on WhatsApp Setup (C8, Owner point 14): shared, "You're on Waaiio's shared number. Your own number is coming soon." (off) or "You're on Waaiio's shared number. You can connect your own." (open to everyone); [Connect my own number] whenever connecting is on for this shop, including the one-shop live test. Own number (the shop sends from its own number with its own key, or the server offers a refresh of it): "You're on your own number, {number}." with [Reconnect] whenever the status says `refresh`, switch on or off. Any other dedicated row shows no card. Owner only: it reads `connection-status`, which answers only the owner; any other answer shows no card. Files: `components/whatsapp/YourWhatsAppNumberCard.tsx`, `app/dashboard/whatsapp/page.tsx`. Makes the S3 emails' "open WhatsApp Setup and choose Reconnect" true.
+- **Bot Code lines** (C9): when open, the link line drops "connected", and own-number shops see "Customers don't need this code on your own number."
+- **Connect page** (D2–D21, D24, `app/dashboard/whatsapp/connect/page.tsx`): approved words only once open to everyone; today's words otherwise, including during the one-shop live test (the test shop can still connect). "What you need" gains "An email you confirm with a code we send." (OQ4), the plan/fees line (D5) and "Keep a phone you use as your business phone, not this number." (D24). The old authenticator step for a replacement waiting for its code is gone (D18, I14): it now says "Please contact Waaiio support to do this." and makes no step-up call.
+- **Help button** (I5, Owner Q2 B): Nigeria opens +234 906 627 0361, every other country (Ghana included) +1 571 274 6425. Button text and prefilled text unchanged; the old shared bot number is no longer used here.
+- **Number chooser** (D12–D13, `components/whatsapp/EmbeddedSignupSelection.tsx`) and **Facebook discover** answers (D8, D11, `app/api/auth/facebook/discover/route.ts`): approved words when open. The account id shows only when two accounts share a name.
+- **Account settings, WhatsApp Number** (C10–C14, `AccountTab.tsx`): own-number shops see one [WhatsApp Setup] link; the shared-destination list, "Reconnect with new number" and Disconnect with the authenticator are removed (behind the old channel-operations flag; S7 adds change and leave). Shared shops: off shows "Your own number is coming soon." instead of the connect link.
+- **Old step-up and disconnect routes** (C15): when open, "Please contact Waaiio support to do this."; status codes unchanged.
+- **Shop link** (E8, `app/m/resolve.ts`) and **catalog sync** (C23, `app/api/catalog/sync/route.ts`): approved words when open; the open check runs only on those error answers.
+- **Growth campaigns** (I7, Owner point 26): hidden for a shop on its own number (no link; the page goes back to Growth). The page shows nothing until that answer is known; a failed read shows it as today. Shared shops unchanged. `hooks/useOwnNumberInUse.ts` gains `useOwnNumberInUseState` (null until known); `useOwnNumberInUse` answers as before.
+- All words in `lib/own-number-setup-words.ts`. "Open" for words, everywhere = the switch is open to everyone (`ownNumberOpenToEveryone` / `useOwnNumberOpen`); buttons and the Facebook flow keep their own checks.
+- **Not in this part:** E2 (welcome email link, optional) and C54/deletion (with S7); Part C (M583, conversation limit); Part D.
+- **No migration. No money, fee, payout, limit or charging change.** The connect switch stays off.
+- **Tests:** new `own-number-setup-part-b` (rendered card, connect page, help links, chooser, Growth) and `own-number-setup-routes` (discover, shop link, catalog sync, old step-up routes, off and open); `merchant-channel-rendered` rewritten for the removed Disconnect and authenticator; `own-number-warning` updated (the warning text moved to the words file).
+- **What could break:** an old replacement attempt waiting for an authenticator code can no longer be finished from the dashboard (support finishes it). WhatsApp Setup and Account settings each make one more status request. During the one-shop live test the test shop reads today's words on every surface (by design: approved S4 words, off until open to everyone).
+
+## 2026-12-07 — Admin Finance and Accounts money from one server sum, each in its own currency (M594, item 2 PR-1)
+
+**What changed.** New read-only SQL function M594 (`private.admin_finance_money` + `public.svc_admin_finance_money`, service_role only) adds up the admin Finance figures per the money's own currency: Waaiio fees (same rules as the Dashboard's M592; parity tested), fees by direct transfer, provider fees, gross, refunds, payouts paid and outstanding (by the payout's own currency), and breakdowns by month, payment status, payout status, gateway, shop category and shop country. Optional window, one shop, or the shops of one country (Owner Q2 A). New route `GET /api/admin/finance` (admin and finance only) returns them in major units. The Accounts page's shop totals (`/api/admin/accounts?id=`) now come from the same function: waived fees no longer count as Waaiio fees (Owner Q3 A) and the currency is normalised (invalid or missing = "currency not recorded").
+
+**Files.** `supabase/migrations/594_admin_finance_money.sql`, `docs/MIGRATION_REGISTRY.md`, `supabase/catalog-deltas/594_admin_finance_money.json`, `app/api/admin/finance/route.ts` (new), `app/api/admin/accounts/route.ts`, `lib/admin/platform-money.ts` (reader), tests `admin-finance-money-594.pg.test.ts`, `admin-finance-money-catalog.pg.test.ts`, `admin-finance-route.test.ts`, `admin-accounts-route.test.ts`, `.github/workflows/ci.yml`.
+
+**Affects.** Accounts shop totals (lower "Waaiio fees" for a shop with waived fees; lower-case or invalid currency codes move to their proper line). The Finance page itself is unchanged until PR-2 switches it to the new route. Dashboard money (M592), owed-now, payouts, refunds, fees and both payment routes are not changed.
+
+**Could break.** M594 must be applied before this app is deployed: without it the Accounts shop view answers 503 (generic) instead of totals. Support and operations still never receive payout figures (the route passes on only four totals).
+
+## 2026-12-07 — Bot donations: each donation attempt gets its own checkout
+
+- **What changed:** when a donor confirms a donation in the WhatsApp bot, the bot now makes a new donation attempt with its own checkout, payment and donation record. It uses the same attempt path that website donations already use. Showing the same attempt again gives the same link. The donor still sees a short reference (`DON-` plus 8 characters), and the same value is stored on the donation record and used for cancel. The bot always sends the waaiio.com `/api/pay` link. Files: `lib/bot/flows/crowdfunding.flow.ts`, `lib/bot/flows/shared/payment.ts` (optional `donationReferenceCode`; the attempt id comes from the new shared helper), `lib/campaigns/donation-attempt-ref.ts` (new: attempt id and short reference), `lib/bot/flows/__tests__/donation-attempt-checkout.test.ts` (new).
+- **What it affects:** online donations started in the bot, both with the fee policy on and off. Bookings, orders, invoices, reservations, saved cards, website donations, bank-transfer confirmation, fees and custody routing are unchanged. No migration.
+- **What could break:** a donor who changes WhatsApp number or channel partway through an attempt is asked to start the donation again. A short reference that already belongs to another payment in the same shop makes the bot choose a new attempt. Cancel also matches the donor's own payment, so another donation is never touched.
+
+## 2026-12-07 — Admin: one left side menu with 8 groups (replaces the icon rail and tabs)
+
+- **Decisions:**
+  - Owner, 2026-12-07: the menu is Option A, one left side menu with 8 groups that open and close. Every admin page stays reachable at its current address, role visibility stays the same, quick search stays, and the tab row goes.
+  - Owner answers, 2026-12-07:
+    - Q7 B: after signing in, the admin lands on the page they were opening, otherwise the Dashboard (unchanged).
+    - Q8 A: the group of the current page opens, and the other groups stay as they were last left on this computer.
+  - Coordinator GO for PR-1, 2026-12-07. Requirements are in the private admin dashboard/menu requirements r5 (§3.1, §3.2, §3.5).
+- **What changed:**
+  - **`admin/src/lib/navMap.ts`:**
+    - the Dashboard link is pinned at the top;
+    - there are 8 groups in the Owner's order: Shops, People, Sales & bookings, Money, Messages & bot, Marketing, Resellers, Safety & system;
+    - all 62 pages are mapped. The four old "Home" pages moved: Alerts to Safety & system, Reports to People, Engagement to Messages & bot. The reseller pages form the new Resellers group.
+    - Paths and permission keys are unchanged.
+  - **`admin/src/components/AdminSidebar.tsx`:**
+    - the icon rail is replaced by a left side menu;
+    - each group heading is a button (`aria-expanded`/`aria-controls`) that shows its page links underneath;
+    - the current page is marked (`aria-current`), and its group opens;
+    - open and closed groups are kept in `localStorage` (`admin-menu-groups`);
+    - the small-screen dialog shows the same menu.
+  - **`admin/src/components/AdminLayout.tsx`:** the tab row is removed. The top bar (quick search, dark mode, Sign out) and the environment bar are unchanged.
+  - **`admin/src/components/AreaTabs.tsx`:** deleted.
+  - **Tests:**
+    - `nav-frame.test.tsx` (rewritten) checks that the map matches routes.tsx and the permission keys, that each role sees exactly its pages (admin 62, operations 23, support 14, finance 12, Dashboard included), group open/close and memory, the pinned Dashboard, links and sub-paths, and the small-screen dialog.
+    - `nav-layout.test.tsx` checks the rendered layout with no tab row.
+    - `landing.test.tsx` (new) checks the landing page after sign-in.
+- **Not changed:** routes, `ADMIN_PERMISSIONS`, page guards, server routes, quick search, the sign-in landing rule, and every page's content. "Reports" keeps its name until the rename PR.
+- **What could break:**
+  - Staff who knew the rail's area names now find "Home" pages in other groups. Alerts is under Safety & system, Reports under People, and Engagement under Messages & bot.
+  - If browser storage is blocked, groups still open and close but are not remembered.
+
+## 2026-12-07 — Admin Dashboard: new page on the server summary (PR-2a-2)
+
+- **Why:** Owner mockup v2 and requirements r5 (private, `admin-dashboard-menu-requirements-r5.md`, §3.3, §3.6, §7 PR-2a-2). The server side (M592, `GET /api/admin/dashboard-summary`) merged in #1281.
+- **What changed:**
+  - **`admin/src/pages/Dashboard.tsx`** is rewritten. It reads only the dashboard-summary route; every `adminQuery` read and the country → currency guess are gone (S10, D-1).
+    - Header: greeting on the viewer's clock, the period and clock ("This month · times in Africa/Lagos"), and "Updated N min ago", which changes to "Couldn't update — showing figures from 10:42" after a failed reload (F40, F41).
+    - Period buttons: Today, Last 7 days, This month (default), Last month, This year, All time. The browser's IANA time zone is sent to the route (F13, F14).
+    - "Needs your action" strip: only items above 0, each linking to a page the role can open. "Nothing needs your action" when there are none; "250+" when the server capped the count (F37, F22).
+    - Money, for admin and finance only (Owner Q4 A):
+      - One card each for NGN, USD, GBP and CAD, always shown and 0 when empty. Each card has the trend, "Fees · Plans · Messaging: not checked yet", "Recorded reseller share (before refunds)", "Total is fees and plans" and the customer payments line.
+      - An "Other currencies" card with one line per currency, plus "Currency not recorded", and the refund note (F16, F16a, F16b, F42, F43).
+    - Key counts: shops (live, suspended), active shops, new shops, customer records (admin and finance), bookings and orders. Trends show on period counts only; snapshot counts have none (F19, F38).
+    - Payouts and refunds waiting, for admin and finance:
+      - Owed to shops now, loaded on open and on "Refresh money" only. Shops that could not be worked out are counted and linked.
+      - Payout records waiting per currency, with NULL currency on its own line. There is no "paid by hand" phrase: F20b's "otherwise dropped" branch applies, because `ENABLE_PAYOUTS` is the payouts kill switch, not an automatic/manual flag.
+      - Held and flagged counts, and refunds waiting per currency (F20, F21).
+    - The strip says "Unverified live shops" (was "Unverified active accounts").
+    - Kept sections: open tickets, active bot sessions, total users, capability overrides, booking channels, LLM intent detection, recent alerts, feature adoption and the by-category table. Category money is in the payment's own currency, and the table covers live shops only (F23). A kept section over the size cap shows "Too much to add up here — see Finance" on its own, and the others still show (F27). "Returning customers" is not kept (not in F23).
+    - Quick actions show only for pages the role can open (F23a).
+    - States: a skeleton per widget, "Couldn't load this. Try again." with Retry (never 0), and the last figures kept on a failed reload (F25–F28).
+    - Refresh cadence (F28):
+      - counts and the action strip every 60 s, and on a period change. Booking channels are exact head counts in this group, a deviation from F28's 5-minute group because they cost less;
+      - the kept sections every 5 minutes and on a period change. "Refresh money" does not reload them;
+      - money every 5 minutes, on a period change and on "Refresh money";
+      - owed now only on open and on "Refresh money", never on a timer or a period change.
+    - No "Trial" or "fees waived" wording (F29). Waaiio purple; the grids stack on phones and the period buttons scroll.
+    - Removed:
+      - the old revenue panel with the country filter;
+      - "Payment Health";
+      - "Customer Insights";
+      - "Top Accounts". Top shops, latest payments and the charts come in PR-2b.
+  - **`admin/src/lib/formatters.ts`:** `fmtCurrency` gains an optional `{ distinctSymbol: true }`, which prints CAD as "CA$5". The default is unchanged, so every existing caller still prints "$5" (F30).
+  - **`app/api/admin/dashboard-summary/route.ts`** (server gaps for the kept sections; no SQL, no migration, no grant change):
+    - `part=counts` adds open tickets and recent alerts (all roles), and booking channels (all roles; Giving bookings left out for support and operations).
+    - It also adds active bot sessions (admin and operations; crowdfunding steps left out for operations) and users (admin). The Giving services list is read once per call (was four times).
+    - A new `part=kept` (5-minute cache) returns:
+      - by category for all roles, with payments per currency for admin and finance only;
+      - feature adoption and capability overrides (admin, operations);
+      - LLM intent stats (admin): total and LLM-used are exact head counts; only the average reads rows.
+    - Each kept section reports `{ error: 'too_large' }` on its own.
+  - **Tests:**
+    - New `admin/src/__tests__/dashboard.test.tsx` (28 rendered tests) and `admin/src/lib/__tests__/formatters.test.ts` (2).
+    - `lib/__tests__/admin-dashboard-summary.test.ts` grows from 30 to 40 for the route additions.
+    - `lib/__tests__/admin-dashboard-summary-giving.pg.test.ts` (real PostgreSQL 17) grows from 5 to 8: booking channels, by category, and bot sessions leave donations out for support and operations. The exact count in its `ci.yml` step changes from 5 to 8.
+    - The #1108 Dashboard test now checks that suspended shops come from the server summary, with no direct table read.
+- **Release order:** ship together with PR-2b. This PR removes the old revenue panel, Payment Health, Customer Insights and Top Accounts, and PR-2b brings the charts, Top shops and Latest payments.
+- **What could break:**
+  - Staff who used the country filter or the removed panels lose them until PR-2b.
+  - Support and operations no longer see any money figure on the Dashboard (Owner Q4 A). Before, those reads failed and showed 0.
+  - If the route answers 503, that widget shows the error and Retry, and the rest of the page still shows.
+
+## 2026-12-07 — Admin Dashboard: weekly charts, Top shops and Latest payments (PR-2b)
+
+- **Why:** Owner mockup v2 and requirements r5 (private, `admin-dashboard-menu-requirements-r5.md`, §3.3, §3.6, §7 PR-2b: F18, F44–F47, S9, S15b, S18; CTO C4). PR-2a-2 (#1282) removed the old revenue panel, Payment Health and Top Accounts; this PR brings their replacements.
+- **What changed:**
+  - **`admin/src/pages/Dashboard.tsx`:**
+    - **Weekly revenue chart** (F44, replaces the old revenue panel), for admin and finance:
+      - Waaiio revenue (fees and plans) per week, Monday start, for one currency at a time.
+      - Buttons for NGN, USD, GBP and CAD (`aria-pressed`). NGN is first, and the choice is remembered on this computer. "Other currencies" have no chart, and their card says so.
+      - The range reads "last 12 weeks" up to "last 53 weeks". Weeks with nothing are 0. A text summary is there for screen readers.
+    - **Payments per week** (F18, replaces Payment Health): successful and failed payment counts, all currencies together, over the same weeks, with a text summary.
+    - **Top shops** (F45, replaces Top Accounts), admin and finance only:
+      - The 5 shops with the most Waaiio revenue (fees and plans) in the period, in the chart's currency, never mixed.
+      - Each row shows the shop's revenue and customer payments.
+      - Admin's shop names open the shop in Accounts. Finance sees the names without links.
+      - When empty: "No revenue in NGN this month".
+    - **Latest payments** (F46, F47), every role:
+      - Up to 10 newest payments: shop, time on the viewer's clock, status in plain words, and the amount in its own currency.
+      - A row opens that payment in Payments, and "See all payments" is always there.
+      - No customer data is shown. When nothing is found: "No recent payments to show".
+      - It refreshes every 60 s. Support and operations see it full width.
+    - Section order follows F49: header, action strip, currency cards, charts, key counts, payouts and refunds waiting, bottom row, kept sections, quick actions.
+  - **`admin/src/components/DashboardWeeklyChart.tsx` (new):** the two bar charts as plain SVG. A lazily loaded recharts chunk measured **106.07 kB gzip**, over C4's 100 kB limit, so C4's SVG fallback applies. No dependency is added or changed. The admin bundle grows by 2.64 kB gzip (378.39 → 381.03 kB), and recharts stays unused.
+    - The revenue axis labels are money in the chart's currency, through `fmtCurrency` ("₦1.2M", "CA$5K"). The payments axis stays plain numbers.
+    - Each chart is one image for screen readers (`role="img"`, a label, and `aria-describedby` pointing to its text summary).
+  - **`admin/src/lib/formatters.ts`:** `fmtCurrency` gains a `compact` option, off by default, for those axis labels. Every existing call is unchanged.
+  - **`app/api/admin/dashboard-summary/route.ts`:** `part=money` adds `weekly.payment_counts`: successful and failed payments per listed week, from exact head counts on [Monday, next Monday) on the viewer's clock. This is at most 53 × 2 counts, run 8 weeks at a time. A failed count fails the part. There is no SQL change and no migration.
+  - **`lib/admin/dashboard-periods.ts`:** `weekWindows` turns the listed weeks into those windows.
+  - **`lib/admin/payments-list.ts` + `app/api/admin/payments/route.ts`:** the Payments route's list read now goes through the same `listPayments` as the Dashboard. The new `fields` and `offset` options give one page of 999 with the Payments fields, and donations are removed for support and operations. The output is unchanged: same rows, order, fields and `truncated`.
+  - **Tests:**
+    - New `admin/src/__tests__/dashboard-charts.test.tsx` (24 rendered tests, every role, including the money axis labels) and `dashboard-weekly-chart.test.tsx` (5).
+    - In `dashboard.test.tsx`, the section-order test includes the new sections.
+    - `lib/__tests__/admin-dashboard-summary.test.ts` grows from 40 to 42 (F18 counts; a failed head count on payments, and only that, gives 503).
+    - `lib/__tests__/admin-dashboard-periods.test.ts` adds `weekWindows` tests: a non-UTC zone and both London clock-change weeks (167 h and 169 h).
+    - `lib/__tests__/admin-payments-route.test.ts` grows from 64 to 65: the Payments list output for every role, first page and `?offset=2`, is pinned to `lib/__tests__/__snapshots__/admin-payments-route-list.json`. That file was written by the route as it was on main before the move and is unchanged with the shared function.
+    - `admin-dashboard-summary-giving.pg.test.ts` (real PostgreSQL 17) grows from 8 to 10: a first page of donations makes support read page 2, and the Payments route list leaves out donations. The exact count in its `ci.yml` step changes from 8 to 10.
+- **Release order:** ship together with PR-2a-2 (#1282).
+- **What could break:**
+  - `part=money` makes up to 106 extra head counts on a cache miss. It is cached for 5 minutes per role, period and zone.
+  - If the Payments route's list read now behaved differently, the Payments page would change. The fixture snapshot, the existing Payments route tests and the new PG case pin its output.
+
+## 2026-12-07 — Admin Dashboard data, server side (PR-2a-1)
+
+- **Why:** the Owner chose Dashboard mockup v2 (revenue per currency with fees, plans, messaging and reseller share; trends; a "Needs your action" strip; weekly chart; top shops; latest payments). Requirements r5 (two independent reviews) split it into PRs. This one is the server only; the Dashboard page does not change yet (PR-2a-2).
+- **What changed:**
+  - **Migration 592 (`supabase/migrations/592_admin_platform_money.sql`):** one read-only money sum, `public.svc_admin_platform_money` (service_role only), with its body in `private`. For a time window it returns, per currency, Waaiio's fees, the recorded reseller share, plan payments and customer payments, plus optional weekly (Monday) buckets on the viewer's clock and the top shops per currency, all in whole cents. Currency is always the payment's own; a missing or invalid code is "not recorded"; nothing is added across currencies. No table, policy or data change.
+  - **`app/api/admin/dashboard-summary/route.ts` (new):** `GET ?period=&tz=&part=`. Periods: today, last 7 days, this month, last month, this year, all time, on the viewer's IANA time zone (spelling canonicalised, e.g. "europe/london"; refused if invalid). A day whose midnight is skipped by a clock change starts at its first real instant. Parts:
+    - `counts` (all staff): shops, live, suspended, new shops, bookings, orders and active shops in the period, with the previous period and trend (bookings for support and operations are exact head counts without Giving bookings); customer records for admin and finance.
+    - `action` (each item for its roles): refunds needing approval, held and flagged payouts, shops waiting for approval (demo shops left out), unverified live shops, pending verification documents, failed payments today.
+    - `money` (admin and finance only): the four currency cards (NGN, USD, GBP, CAD, shown at 0 when empty), other currencies and "not recorded" lines, revenue = fees + plans (messaging "not checked yet"), reseller share (recorded before refunds), customer payments, trends, weekly series, top shops, payout records and refunds waiting. Cached 5 minutes on the server (answering with the window it was worked out for); `refresh=1` reads again, at most every 30 seconds.
+    - `owed` (admin and finance only): owed to shops now, the same sum as Finance; cached like `money`.
+    - `latest` (all staff): up to 10 newest payments with no customer fields.
+    - Support and operations never get donations in any part.
+  - **`lib/admin/platform-money.ts`, `lib/admin/dashboard-periods.ts`, `lib/admin/dashboard-cache.ts` (new):** card shaping, period windows and trends, the short cache.
+  - **`lib/admin/payments-list.ts` (new):** the Payments route's list helpers moved here unchanged, plus a bounded newest-payments read (pages of 50, at most 5) for the Dashboard. `app/api/admin/payments/route.ts` now imports them; its output is unchanged.
+  - **`lib/payouts/owed-summary.ts` (new):** the owed-now summing moved out of `app/api/admin/payouts/owed-summary/route.ts`, unchanged, so Finance and the Dashboard use one function.
+  - **Tests:** `admin-dashboard-periods.test.ts` and `admin-dashboard-summary.test.ts` (main suite); four new real-PostgreSQL files in the catalog-oracle job, each with its own named step and exact count: `admin-platform-money.pg.test.ts` (9), `admin-platform-money-catalog.pg.test.ts` (8), `admin-dashboard-summary-giving.pg.test.ts` (5), `admin-dashboard-owed.pg.test.ts` (4). Catalog delta `supabase/catalog-deltas/592_admin_platform_money.json`; registry entry for M592.
+- **What it affects:** nothing a user sees yet. The Payments and Finance owed-now routes keep their exact output.
+- **What could break:** M592 must be applied before the Dashboard page (PR-2a-2) reads `part=money`; until then that part answers "Couldn't load this". A time zone the database does not know is refused.
+
+## 2026-12-07 — Admin: "Reports" renamed to "Customer documents"; menu review follow-ups
+
+- **Decisions:**
+  - Owner, 2026-12-07 (OD4): rename the admin "Reports" page, which lists documents shops send to customers, to "Customer documents". The empty state is "No shop has sent a document yet".
+  - Owner Q9 A: the line under the title is "Files shops have sent, or tried to send, to their customers." (the list also holds pending and failed sends).
+  - Coordinator GO for PR-3, 2026-12-07. The reviewers' P3 notes on #1278 are folded in.
+  - Requirements: private admin dashboard/menu requirements r5 (F31–F36).
+- **What changed:**
+  - **`admin/src/pages/Reports.tsx`:**
+    - title "Customer documents" with the approved line;
+    - the empty state "No shop has sent a document yet" shows only with "All Statuses". A status filter with no rows says "No documents with this status.";
+    - the error text is "Could not load customer documents: …". A failed read never shows an empty state.
+  - **`admin/src/lib/navMap.ts`:** menu label "Customer documents".
+  - **`admin/src/pages/AdminPermissions.tsx`:** label "Customer documents".
+  - **`admin/src/components/AdminSidebar.tsx`:** each group's page list is always in the page with `hidden` while closed, so `aria-controls` always points at it (review P3).
+  - **Tests:**
+    - `customer-documents.test.tsx` (new): title, line, both empty states, error, labels, and that the address, key and roles are unchanged.
+    - `landing-index.test.tsx` (new): "/" and an unknown address open the Dashboard, using the real route table.
+    - `nav-frame.test.tsx`: real Enter and Space key presses; a browser storage that throws; the hidden list.
+    - `admin-truthful-actions-1108.test.tsx`: new error wording.
+- **Not changed:**
+  - The address `/reports`, the permission key, roles (admin, operations), the `/api/admin/customer-reports` route and its error text.
+  - The merchant "Reports" capability label in `Subscriptions.tsx`.
+- **What could break:** staff who look for "Reports" now find it as "Customer documents" under People.
+
+## 2026-12-06 — Record donations from all payment paths (M589)
+
+- **Decision:** the Owner, 2026-12-06, "Yes, fix both". A bank-transfer donation that the merchant confirms counts toward the campaign straight away. M589 was reserved by the coordinator.
+- **What changed:**
+  - **Bot donations with fee policy v1:** `initializePayment` now creates the `campaign_donations` record for every campaign payment on the v1 path, before the provider is called, using `ensure_campaign_donation_intent_for_payment` (M400). Before, only the web donate route did this, so a bot v1 donation had no donation record to apply when it was paid. If the record cannot be created, no checkout link is sent. The fee-policy-off path is unchanged.
+  - **Bank-transfer donations (M589):** `confirm_nonorder_transfer_atomic` is re-declared from M532 with two additions:
+    - the campaign must belong to the confirming shop (`campaign_mismatch`);
+    - the donation record is created and applied once (`apply_campaign_donation`), so the campaign total and donor count move once, in the same transaction.
+    - A drift guard replaces only the exact M532 definition. A verify block checks the ACL (service_role only), SECURITY DEFINER, search_path and the campaign handling.
+  - **Transfer offered beside an online link:** the bot stores the online checkout's reference on the bank-transfer request (`pending_transfers.metadata.online_payment_reference`). Once that online payment succeeds for the same donor (the donation's `donor_phone` matches the transfer's phone), `processCampaignDonation` closes the transfer (`cancelled`, `paid_online`), and M589's confirm refuses it too, so the donation is never counted twice (Owner 2026-12-06, "Close the transfer option"). Another donor's transfer is never closed. A transfer with a receipt is never closed: it stays open so the shop sees the double payment and can refund, as for bookings (Owner 2026-12-06, "Same as bookings").
+  - **"Paid by"** (Owner 2026-12-06, option A): "Bank transfer" (gateway `direct`), "Online payment" (any other gateway, whatever channel the provider recorded), "—" with no linked payment. Shown in the admin Giving list and CSV and the shop's donor list (`shared/donation-paid-by.ts`).
+- **Not changed:** the 0% bank-transfer fee row; booking, reservation and invoice transfer branches; the web donate route and saved-card adapters; fee amounts; both custody routes (merchant-connected split and Waaiio-held).
+- **Files:** `lib/bot/flows/shared/payment.ts`, `lib/bot/flows/crowdfunding.flow.ts`, `lib/bot/flows/shared/bank-transfer.ts`, `lib/payments/process-success.ts`, `shared/donation-paid-by.ts`, `admin/src/pages/Giving.tsx`, `app/dashboard/campaigns/page.tsx`, `docs/MIGRATION_REGISTRY.md`, `supabase/catalog-deltas/589_bank_transfer_campaign_donations.json`, `supabase/migrations/589_bank_transfer_campaign_donations.sql`, `lib/bot/flows/shared/__tests__/payment-bot-donation-record.test.ts`, `lib/__tests__/campaign-donations-589-db.test.ts`, `.github/workflows/ci.yml` (new dedicated-database step; the DB test is excluded from the plain unit run).
+- **What could break:** a bot campaign checkout with fee policy v1 now stops, with no link sent, if the donation record cannot be written. A bank-transfer confirmation for a campaign now fails as a whole (nothing is confirmed) if the donation cannot be recorded or applied.
+
+## 2026-12-06 — Admin payment panel: "what was paid to who" (admin redesign step 6, PR-5b; r5 F22–F26)
+
+- **Decisions:**
+  - Owner Q3: a payout marked paid with no reference shows exactly "Marked paid — no reference recorded (check)".
+  - Coordinator Q4: "owed now" comes from the payout figures route, called once when the panel opens, admin and finance only, never in lists, with stale replies dropped.
+  - Coordinator D1: the fee row is the one with this payment's id. An older row with no payment id is used only when the booking, order, stay, invoice or campaign has exactly one payment and exactly one such row; otherwise "Fee not recorded".
+  - Coordinator D2: finance sees the payout reference.
+- **What changed (display only; no money, payout, refund or custody logic changes; no migration):**
+  - **`lib/payments/payment-routing.ts` (new):** `derivePaymentRouting`, extracted unchanged from `process-success.ts`, which now calls it. The admin route label uses the same helper (S7 parity test).
+  - **`lib/admin-payment-panel.ts` (new):** works out the panel from the payment's own records. Metadata, fee_basis and tax_allocation are read on the server only and never returned. It covers:
+    - who holds the money (F23 labels), from the fee row;
+    - received, Waaiio fee (or "Waived", or the old-rounding flag), provider fee, and what the shop gets (F22/F25);
+    - the tax line;
+    - refund words (F26: "Refund in progress" for admin only, "Shop to refund customer" for all roles);
+    - for admin and finance on Waaiio-held payments, the last payout line (F24).
+  - **`GET /api/admin/payments?id=`** returns `panel`. It still never calls payout figures.
+  - **`admin/src/components/PaymentPanelDetails.tsx` (new) and `Payments.tsx`:**
+    - the panel section in the payment side panel;
+    - for admin and finance, the "Shop balance (all Waaiio-held sales)" box with "owed now" and the last payout;
+    - support and operations see "Admins and finance only".
+  - **CI:** the admin field-list check now also covers the panel's four column lists (count 20 → 24).
+- **Codex review of a2fb258b6 (two P2s, fixed):**
+  - A pending or failed payment shows its approved status words ("Waiting for payment" or "Failed", the same as the payment status tag) instead of a "Received" amount. "Shop gets" then shows "—".
+  - The panel reloads when the open payment's refund amount or status changes, for example after an admin refund, so it never shows the figures from before the refund.
+  - After a reload, admin and finance fetch "owed now" again (a refund changes it).
+- **Owner, 2026-12-06:** approved the three new panel phrases: "No payout yet", "Can't be worked out: shop or currency not known" and "Couldn't load the shop balance."
+- **Known limits (recorded, not fixed):**
+  - A zero fee outside the old-rounding rule can still be an old trial waiver.
+  - A provider fee of 0 on merchant-connected routes means "not recorded".
+  - A part-refunded payment's list status still says "Paid"; the panel shows the refund.
+  - Shops on direct_split have no fee row, so their payments show "Fee not recorded".
+- **What could break:**
+  - `process-success` now calls the extracted helper. The logic is unchanged, and its tests and the parity test cover it.
+  - The panel adds up to five small reads to `?id=`.
+
+## 2026-12-06 — Donations kept from support and operations on the server; finance stay-guest search; Refunded At for staff
+
+- **Decisions:**
+  - Owner, 2026-12-06: "Yes, block on server (Recommended)". Support and operations get no Giving-category payments or donor details from any admin read route. Admin and finance are unchanged.
+  - Owner, same day: "Yes, include it". The generic `/api/admin/query` route gets the same rule.
+  - Owner, same day: "Also block those". Donations at any shop are hidden, not only at Giving-category shops. At a shop that also takes donations, only the donations are hidden, never the shop's normal records.
+  - Owner, same day: "Smart hide (Recommended)". Donations are found by how they are recorded:
+    - no `type='payment'` notice without a booking at a shop with crowdfunding on;
+    - no bot session in a crowdfunding step;
+    - pay links stay visible.
+  - Owner, same day: "No, keep tickets visible (Recommended)". On the generic query route, a Giving-category shop's operational rows stay visible to support and operations (tickets, alerts, staff, services, ordinary bookings). Only donation data is hidden there.
+  - Coordinator: fold in the two Codex P2s from #1271.
+- **What changed:**
+  - **Shared rule (`lib/admin-giving-scope.ts`).**
+    - Giving-category shops are church, mosque, ngo and crowdfunding_org, the same categories the Payments and Bookings pages already hid in the browser.
+    - Only admin and finance see them. Any other role is kept out, so the rule fails closed.
+    - For those other roles, anything whose shop can't be found is also left out. Shops are checked 100 at a time, so no server row cap (1,000 rows, or the 100-id name lookup) can let a Giving shop through. This was the fix for the review findings on the first commit: two from Codex, plus reviewer-A P2-1 and reviewer-B P2/P3.
+  - **Donations at any shop** are found by how they are recorded, never by `transaction_category`, which is NULL on older rows and 'payment' for giving:
+    - a crowdfunding payment carries `campaign_id`;
+    - a giving payment's booking is for a service with `service_type='giving'`.
+    These are applied on every route below. `campaign_id` is read but never returned.
+  - **`POST /api/admin/query`** (generic; support and operations only). Donation data only, at every shop. There is no shop-wide filter, so a church's support tickets, alerts, staff, services and ordinary bookings stay visible. Hidden:
+    - every campaign;
+    - bookings and recurring subscriptions for a giving service;
+    - at shops that have or ever had crowdfunding, `type='payment'` notifications with no booking. That means a capability row (on or off), any campaign, or a Giving-category shop, where crowdfunding is on by default. This is how donation notices are written today, and a test pins the writer. Switching crowdfunding off does not bring old notices back. Another test fails if a new notification type is ever added, so the rule gets a fresh look;
+    - notifications about a giving booking;
+    - bot sessions in a crowdfunding step.
+    It filters in the database, so counts and limits stay right; notification counts are worked out page by page. A failed Giving read is a 503.
+  - **`GET /api/admin/payments`:** for support and operations, donations are left out of the list, and a donation asked for by id answers 404.
+  - **`GET /api/admin/bookings`:** for support and operations, bookings and stays at Giving shops are left out of the list and of `?id=`. Admin is unchanged.
+  - **`GET /api/admin/customers`:** for support and operations, Giving bookings, payments, shops and donor-only accounts are left out, along with anything whose shop is unknown. A payment with no shop is checked through its booking. If the booking or shop read fails, the route returns 500 instead of a list that might hold donations. Admin is unchanged.
+  - **`POST /api/admin/paid-summaries`:** for support and operations, ids at Giving shops are left out of the reply. A failed read of the record's shop returns 503.
+  - **`POST /api/admin/search`:** for support and operations:
+    - no Giving guest, record or payment comes back; a payment with no shop is checked through its linked booking, stay or order;
+    - donations are removed before the 5-result cut, so support still gets up to 5 results;
+    - an account counts as a customer only through activity at a known non-Giving shop;
+    - shops themselves stay searchable.
+  - **Finance search** (Codex P2) now also matches stay guests' name or email (`reservations`), never their phone.
+  - **"Refunded At"** (Codex P2) now shows for staff: `refunded_at` moved into `ADMIN_PAYMENT_LIST_FIELDS`, and the detail list is the list plus `paid_at`.
+- **Files:**
+  - `lib/admin-giving-scope.ts` (new);
+  - `app/api/admin/{payments,bookings,customers,paid-summaries,search}/route.ts`;
+  - `lib/admin-staff-read-fields.ts`;
+  - tests in `lib/__tests__/admin-{payments-route,search-route,staff-read-service}.test.ts`.
+- **What could break:**
+  - Support and operations no longer see donations or donor-only accounts anywhere in the admin. That is intended.
+  - Support and operations no longer see a payment or record whose shop can't be found, such as old payments with no shop link. Admin and finance still do.
+  - **Not covered:** payments through pay links or QR codes have no field that marks a donation, so they stay visible as normal payments.
+  - **Scale limit:** the query route puts the giving-service ids (bookings and subscriptions) or the crowdfunding-shop ids (notifications) into the request. Past 300 ids it refuses with 503 for support and operations instead of filtering only part of the list. A database-side view can lift this limit later.
+  - **Unchanged:** orders, chat history and the accounts list.
+
+## 2026-12-06 — Admin: Giving-category shops' normal records visible to support and operations; only donations hidden
+
+- **Decision (Owner, 2026-12-06): "Yes, hide only donations (Recommended)".** On Payments, Bookings, Customers, paid amounts and quick search, support and operations see a church's (mosque's, NGO's, crowdfunding org's) normal records. Only donations are hidden there, using the same markers as the generic query route (#1272).
+- **What changed:**
+  - **Server routes:** `app/api/admin/{payments,bookings,customers,paid-summaries,search}/route.ts` no longer hide a Giving-category shop's records, or records whose shop is unknown, for support and operations. They hide only donations at every shop:
+    - a campaign payment (`campaign_id`);
+    - a booking for a giving service, and its payment;
+    - donor-only accounts. An account counts as a customer only through activity that is not a donation.
+  - **Unknown shops:** a record whose shop can't be found is no longer hidden. The donation markers are on the record itself, not the shop.
+  - **Pages:** the Bookings and Payments pages no longer hide Giving-category shops for support and operations, because the server already leaves donations out. Admin's Bookings page and admin's and finance's Payments pages are unchanged; they still leave those shops to the Giving page.
+  - **Helpers:** `lib/admin-giving-scope.ts` drops `hiddenShopIds` and `isGivingCategory`, which are no longer used.
+- **Codex P2s from #1272:** these were committed before #1272 merged but not pushed, so they ship here.
+  - The generic query route keeps ordinary order and invoice payment notices visible (`metadata.payment_id`). Only donation notices (type 'payment', no booking, no `metadata.payment_id`) are hidden at shops that have or had crowdfunding.
+  - Quick search's one-by-one customer check reads up to 20 pages, so a customer with many donations before a normal payment is still found.
+- **Tests:**
+  - Role tests per route: a church's normal booking, stay, payment, Paid figure and customer are visible to support and operations, and its tithe and crowdfunding gift are not. Admin and finance are unchanged.
+  - New `admin/src/__tests__/giving-shops-normal-records.test.tsx` covers the two pages.
+- **What could break:** support and operations now see Giving-category shops' normal records on these pages. Donations stay hidden, by the same markers. Pay-link and QR payments still have no donation marker, so they stay visible (already accepted).
+
+## 2026-12-05 — Refund-request decisions on a server route with step-up and audit (M588)
+
+- **Decision:** the Owner, 2026-12-04, "Yes, fix first (Recommended)". This is a step 6 prerequisite. The coordinator chose Option A and reserved M588.
+- **What changed:** a customer's refund request is now decided on the server, never written from the admin browser.
+  - **Reject:** new `POST /api/admin/refund-requests/[id]/decide` with `{ decision: 'reject', reason?, stepUpId }`.
+    - Full admins only.
+    - The request must still be pending.
+    - It needs a single-use step-up (action `refund_request_decide`) bound to the request and the decision, and the step-up is used only if the request is pending.
+    - It changes the request only while it is still pending, and writes the audit entry `refund_request_rejected`.
+  - **Approve:** the admin refund route (`POST /api/admin/payments/refund`) takes an optional `refundRequestId`, bound into its existing `refund` step-up.
+    - The request must be pending and for the same payment and shop, or the call is refused before the step-up or the refund.
+    - Only after the refund succeeds does the route mark the request approved, still only if pending, and write the audit entry `refund_request_approved`.
+    - A failed or held refund leaves the request pending.
+  - **Admin Payments page:** "Approve & Refund", the detail refund form (when approving a request) and "Reject" now use these routes. The browser no longer updates `refund_requests`.
+- **Migration M588:** `admin_step_up_authorizations_action_type_check` is re-declared as M572's full list plus `'refund_request_decide'`, with a verify block. No table, column, function, grant or RLS change.
+- **Not changed:**
+  - The refund itself (`processRefund`) and both custody routes: merchant-connected split, and Waaiio-held.
+  - Every other money route and its role gate.
+  - RLS.
+- **Files:**
+  - `supabase/migrations/588_refund_request_decide_step_up.sql`
+  - `app/api/admin/refund-requests/[id]/decide/route.ts` (new)
+  - `app/api/admin/payments/refund/route.ts`
+  - `app/api/admin/step-up/prepare/route.ts`, `lib/admin-step-up.ts`
+  - `admin/src/pages/Payments.tsx`
+  - `docs/MIGRATION_REGISTRY.md`
+  - `.github/workflows/ci.yml` (the new real-PostgreSQL test runs in the isolated-database job and is excluded from the unit job)
+  - `supabase/catalog-deltas/588_refund_request_decide_step_up.json`
+- **Tests:**
+  - `lib/__tests__/refund-request-decide-588.pg.test.ts` (20, real PostgreSQL, real `consumeStepUp`):
+    - **The migration:**
+      - M572's actions are kept in order, plus the new one;
+      - M572 was the last earlier definition;
+      - unknown actions are refused;
+      - there is one CHECK, and the table is otherwise identical;
+      - the file touches only the CHECK and its verify block;
+      - it applies twice.
+    - **Reject:**
+      - succeeds and is audited;
+      - a request that isn't pending is unchanged, and the step-up is not used;
+      - a reused or mismatched step-up (other action, other request, other reason, unverified) is refused;
+      - support, finance and operations get 403.
+    - **Approve:**
+      - marked only after success, for the same payment, and bound into the step-up;
+      - a failed or held refund leaves the request pending;
+      - a request for another payment or shop, or already decided, is refused before the step-up;
+      - both custody routes call the refund exactly as before.
+  - `step-up-refund-actions.test.ts`: the TypeScript action list matches the last DB definition (now M588).
+  - `admin-money-routes-staff-refusal.test.ts`: the new route refuses support, finance and operations.
+  - `payments-financial-read-truth-762.test.tsx` covers the request bound into the step-up, no browser writes, the Reject step-up and route, and an alert when the server did not mark the request.
+- **Could break:** the admin app needs the main app's new route and refund-route field, and the database needs M588. All three must be deployed together.
+
+## 2026-12-05 — Payments for every staff role, read-only (admin redesign step 6, PR-5a, F28)
+
+- **Decisions (2026-12-04/05):**
+  - Owner Q1: "Name+email+phone; finance no phone (Recommended)".
+  - Coordinator Q2: split step 6. This is 5a; the F22–F26 panel content is 5b.
+  - Coordinator: "Issue Refund" is hidden for non-admins, not only refused by the server.
+  - The refund-request decisions moved to the server first (#1270, M588).
+- **What changed:**
+  - **Access.** Support and operations can now open Payments; finance could already open it, but saw an empty page because the browser's table reads are admin-only. All three now load through a new read-only route, `GET /api/admin/payments`.
+  - **What staff see, every role:**
+    - the list: reference, shop, amount, currency, gateway, status, method, date, refunded amount;
+    - for one payment: its customer from the linked profile, booking or stay (name, email and phone; finance never gets a phone).
+  - **Admin only:** the raw Metadata block and every money control (Issue Refund, Approve & Refund, Reject, and the approval queue's Approve/Decline). These now render only for full admins; the server still refuses everyone else.
+  - **Refund queues** (customer requests and refunds waiting for Waaiio's approval):
+    - admin and finance only; finance views and cannot decide;
+    - finance never gets the customer's phone;
+    - support and operations don't see them;
+    - the payout figures call stays admin and finance only.
+  - **Customer details on every role's panel.** The old Customer ID, Email and Name rows read columns `payments` does not have, so they were always blank. They are replaced by the linked customer, and the always-blank Updated and Failure Reason rows are removed.
+  - **Quick search** opens the Payments group to support, operations and finance. Finance matches by provider reference or by customer name or email, never by phone or booking reference (O1).
+- **Server:**
+  - Roles: admin, support, finance, operations (aal2).
+  - Fixed field lists in `lib/admin-staff-read-fields.ts`. Never metadata, fee_basis, tax_allocation or the account id.
+  - The list returns the newest 999 with `truncated`.
+  - `?id=` returns one payment with its customer.
+  - `?queue=waiting` (admin and finance) returns refunds waiting for approval.
+  - Never calls payout figures, never writes; generic errors.
+- **Admin data path unchanged:** admin keeps its browser reads, because the refund checks depend on them.
+- **Not changed:**
+  - Every money route and its `'admin'` gate.
+  - The refund flow.
+  - Both custody routes.
+  - RLS and migrations.
+- **Files:**
+  - Server: `app/api/admin/payments/route.ts` (new), `lib/admin-staff-read-fields.ts`, `lib/admin-search.ts`, `app/api/admin/search/route.ts`.
+  - Admin app: `admin/src/lib/permissions.ts`, `admin/src/pages/Payments.tsx`, `admin/src/components/RefundApprovalQueue.tsx` (route-backed view-only mode).
+  - CI: `.github/workflows/ci.yml` (the field-list check goes from 12 to 20).
+- **Tests:**
+  - `lib/__tests__/admin-payments-route.test.ts` (33):
+    - role matrix: 4 roles allowed; non-staff, aal1 and no session refused;
+    - the queue refused for support and operations;
+    - no metadata, fee_basis, tax_allocation or account id for any role;
+    - fixed columns, no figures, no writes;
+    - the customer per role (finance: no phone);
+    - queues for admin and finance (finance: no phone);
+    - 400, 404 and 503 cases, and paging.
+  - `admin/src/__tests__/payments-all-roles-f28.test.tsx` (7), rendered per role:
+    - support and operations: rows through the route, no table reads, no queues, no figures call, the customer with phone, and no Issue Refund, Metadata or money buttons;
+    - finance: queues view-only, the customer without phone;
+    - admin unchanged.
+  - Search: support and operations get payments; finance gets payments only, by provider reference, name or email, and no phone filter is ever read.
+  - Field-list DB check: 8 new lists.
+  - Updated tests:
+    - `nav-frame`: Money now shows for support;
+    - `payments-financial-read-truth-762`: the panel's customer lookup is stubbed; finance gets no decision buttons.
+- **Could break:** the admin app needs the main app's `/api/admin/payments`. Until both are deployed, non-admin roles see "Payment data unavailable".
+
+**Follow-up commit (same PR):**
+- `admin/src/components/QuickSearch.tsx`: finance no longer gets "See all in Payments". Finance finds payments by customer name or email, which the Payments list doesn't carry, so the hand-over would have hidden the matches. Each result still opens directly.
+- `admin/src/__tests__/admin-permissions-truthful-422.test.tsx`: support can now open Payments; the "support cannot" example moves to Payouts.
+- Could break: nothing for admin, support or operations; their See-all links are unchanged.
+
+## 2026-12-04 — Platform fees recorded per payment, and stay balance payments (M586, M587)
+
+- **Owner decision 2026-12-04:**
+  - each payment on a booking, order or stay gets its own platform fee;
+  - a stay accepts a later payment only from a Waaiio balance link (the manual "Request balance", or the day-before reminder that shops can switch off), and never above the amount still owed;
+  - any other second payment on a stay, such as an accidental second deposit, stays refused (`payment_conflict`).
+- **Fees (M586):**
+  - Migration `586_platform_fees_one_row_per_payment.sql` drops the one-row-per-item indexes `idx_platform_fees_booking_unique`, `idx_platform_fees_order_unique` and `idx_platform_fees_reservation_unique`, as M310 did for invoices and campaigns. The per-payment key `idx_platform_fees_payment_unique` and the plain lookup indexes stay, and the migration checks its final state.
+  - `recordPlatformFee` (`lib/payments/process-success.ts`) treats an insert error as "already recorded" only when it is a 23505 on `idx_platform_fees_payment_unique` (the same payment finished twice), on the v1 and legacy paths. Any other error fails the fee step (`*_platform_fee_failed`) and is reported.
+- **Stay balance (M587):**
+  - **Database.** Migration `587_stay_balance_payment.sql` replaces `confirm_reservation_payment_atomic`. A payment marked `metadata.balance_request = true` is accepted when it is not above the amount still owed, in the same states as a later booking payment under #381: any status but cancelled and no_show, and a pending stay is confirmed. The amount owed is the stay's total less every other successful payment net of refunds, the same rule as the app's balance (#381). A marked payment above that amount is refused (`balance_exceeds_amount_owed`). The stay's first payment stays its `payment_id`. Signature, SECURITY DEFINER, `search_path = public`, owner and grants (EXECUTE for service_role only) are unchanged and self-checked.
+  - **Marking the link.** `initializePayment` (`lib/bot/flows/shared/payment.ts`) has a new `balanceRequest` option. It writes the mark before any link is returned, including on a reused pending checkout. If the mark cannot be saved on reuse, no link is sent.
+  - **Request balance route.** `app/api/bookings/request-balance/route.ts` now links a stay's balance through `reservationId`; before, it passed the stay id as `bookingId`, which the payments table refused. It marks its links.
+  - **Reminder cron.** The stay path of `app/api/cron/balance-reminder/route.ts` marks its link and works out the amount with `getEntityBalance`, not total less deposit. So a stay whose balance is already paid gets no reminder, and the link is never for more than is owed. The booking path of the cron is unchanged.
+- **Affects:**
+  - the fee rows of later payments on a booking, order or stay, and so platform fee totals, payout figures (`private.payout_figures`) and direct-fee invoicing;
+  - stay balance payments, which can now complete;
+  - stay balance reminders, which now show the real amount owed.
+  - Custody rules and fee rates are unchanged.
+- **Tests:**
+  - `lib/__tests__/platform-fees-per-payment-586.pg.test.ts`: real PostgreSQL 17 on a catalog oracle clone, own CI step, 19 tests, fails rather than skips, with the real stay confirmation function. It covers:
+    - deposit + balance on bookings, orders and stays on both custody routes, with payout figures, on the v1 and legacy paths;
+    - same-payment replays, a non-payment unique violation failing loudly, a refund, and two shops;
+    - for stays: a second deposit refused, an overpay refused, several balance links up to the amount owed, refunds counted, completed and checked-in/out accepted, cancelled and no-show refused, a duplicate webhook giving one fee, and the function's final state.
+  - `lib/__tests__/stay-balance-reminder-587.test.ts`: the cron sends a marked link for the amount owed and nothing for a paid stay.
+  - `booking-request-balance-route.test.ts`: a stay balance uses `reservationId` and the mark. `pay-link-exact-id.test.ts`: the mark on new and reused checkouts, and no link when it cannot be saved.
+  - `payment-idempotency`, `webhook-idempotency` and `campaign-v1-fee-authority` are updated for the strict rule. The duplicate mocks in `split-custody`, `verified-fee-persistence-762`, `fee-round-to-cent-routes`, `merchant-pays-gateway-fees` and `console-error-cleanup` now return the real error (code 23505, message naming the payment key).
+- **Order:** both migrations ship before the app change (Release V3 database first). If the app ran first, a later payment on an item with an existing fee row would fail its fee step and be reported, and a stay balance would still be refused until M587.
+- **Could break:**
+  - anything that relied on one fee row per booking, order or stay (none found: fee lookups, refunds and payouts key on `payment_id`);
+  - a stay balance link created before this release carries no mark, so it is still refused. There are no real orders yet.
+
+## 2026-12-04 — Admin Accounts: Financial Summary per currency (X3)
+
+- **Why:** the Owner chose "Yes, fix separately (Recommended)" on 2026-12-04. The admin Accounts Financial Summary added all of a shop's payments, fees and payouts into one figure and labelled it with the shop's home currency. A shop paid in two currencies showed a wrong total.
+- **What changed:**
+  - Each card now shows one line per currency, never an added figure: Collections, Platform Fees, Gateway Fees, Paid payouts and Refunds.
+  - "Processing reservations" is also per currency.
+  - Each recent payout is shown in its own currency.
+  - A fee row has no currency of its own, so it takes its payment's currency. A fee whose payment is outside the loaded list is looked up by id, in batches of up to 100 ids.
+  - Each line names its currency code ("$100 CAD", "$100 USD") whenever a currency other than the shop's home currency appears, because symbols alone can be ambiguous: CAD and USD both print "$". This came from a Codex P2. A shop with only its home currency is unlabelled, as before.
+  - Money whose currency isn't recorded shows as "(currency not recorded)": a fee with no payment, or an old payout without a currency.
+  - With no money at all, a card shows 0 in the shop's home currency, as before. A one-currency shop looks the same as before.
+  - Files: `admin/src/pages/Businesses.tsx`, `admin/src/lib/moneyByCurrency.ts` (new).
+- **Not changed:**
+  - Display only: no money moves, and no payment, fee, refund or payout logic changes.
+  - Which rows are counted is unchanged.
+  - "Owed now" and "Waiting in payouts" were already per currency.
+  - No server, database or permission change.
+  - Support and operations totals (PR-4a) were already per currency.
+- **Tests:**
+  - `admin/src/__tests__/businesses-summary-per-currency.test.tsx` (6), rendered with the real money formatter:
+    - two currencies kept apart;
+    - each fee in its payment's currency, including the by-id lookup;
+    - a fee with no payment;
+    - paid and processing payouts and recent payouts per currency, including an old payout with no currency;
+    - CAD and USD told apart by their codes;
+    - a one-currency shop as before;
+    - the helper.
+  - These fail on the old page.
+  - `businesses-paging` and `businesses-financial-capabilities-762` now read the extra columns. Their sample payments carry a currency, as the schema requires.
+- **Could break:** nothing outside the admin Accounts panel.
+
+## 2026-12-04 — Read-only staff data service for the admin panel (admin redesign step 1, PR-1a)
+
+- **What changed:** Two new read-only admin routes serve data to every staff role that may open the page, instead of the admin browser reading tables that only full admins can read (support and operations saw empty lists and "Paid 0"):
+  - `POST /api/admin/paid-summaries` (`app/api/admin/paid-summaries/route.ts`, `lib/admin-paid-summary.ts`) returns the paid amount per booking, stay or order (1–100 ids). It uses the canonical rule from `lib/payments/entity-balance.ts`: successful payments minus refunds, per currency, with fully refunded payments flagged and payments with no currency kept apart (`unknown_currency_paid`). It reads every page of payments. Roles: admin, support, operations; finance sees payments through the Payments page in a later step. It only reads `payments`, with a fixed field list (no metadata).
+  - `GET /api/admin/bookings` (`app/api/admin/bookings/route.ts`, `lib/admin-staff-read-fields.ts`) returns Bookings page rows (bookings and property stays), with fixed field lists, shop currency taken from the `countries` table, 999 rows per kind per page (`?offset=`), and a `truncated` flag that works under the database's 1,000-row cap. Roles: admin, support, operations.
+  - Operations can now read the Customers page data (`/api/admin/customers` GET and `/api/admin/customers/suspension` GET), view only, as `ADMIN_PERMISSIONS` already intended (Owner decision O3, 2026-12-04). Blocking and unblocking stay full-admin only.
+- **Not changed:** no migration, no RLS change, no admin page change (the pages switch to these routes in the next step). Every money action (refunds, payouts, subscriptions, recurring, tier, fee bank) stays full-admin only.
+- **Tests:**
+  - `lib/__tests__/admin-staff-read-service.test.ts` (61). The mock caps responses at 1,000 rows, as PostgREST does. Covers:
+    - the role matrix, with aal1, invalid and absent sessions refused;
+    - the same fixed fields for each role, and paging;
+    - limits, inherited body keys rejected, and failures;
+    - the paid rule, including multi-page reads and parity with `getEntityBalance`;
+    - a source check that the routes only read;
+    - the Customers GET role matrix (O3).
+  - `lib/__tests__/admin-money-routes-staff-refusal.test.ts` (74): support, finance and operations are refused by 16 money routes; support and operations are refused by 5 payout reads. A control check confirms a full admin gets past each role check; it was shown to fail when one route's role was broken on purpose.
+  - `lib/__tests__/admin-staff-read-columns-db.test.ts` (8): the listed columns exist in the schema built from every migration. Its own full-replay CI step (`.github/workflows/ci.yml`) requires 8 passed and 0 skipped.
+  - Customer suspension and email-block route tests: operations may now read.
+  - `admin-cors-routes.test.ts`: the new routes are added.
+- **Could break:** nothing calls the new routes yet. Operations staff can now see customer names, phones and block lists on the Customers page (view only).
+
+## 2026-12-04 — Side panel and plain-word status tags (admin redesign step 5, PR-4b-2, F12, F13)
+
+- **Decisions (2026-12-04):**
+  - **Owner, Q1:** "Approve all (Recommended)". The plain-word list below is used exactly as approved.
+  - **Owner, Q3:** "Tags only for now (Recommended)". Payouts gets plain tags only. Its money buttons stay in the table, and its panel comes with step 6.
+  - **Coordinator, Q2 and Q4:** split 4b; the panel is full width on phones.
+- **What changed:**
+  - **F13 side panel.** On Accounts, Customers, Bookings, Orders and Payments, a row opens its details in a panel on the right, and the list stays on screen. The panel is full width on phones.
+    - Esc, ✕ ("Close panel") or Close shuts it.
+    - Keyboard focus moves into the panel and stays there (Tab wraps), then returns to the row on close.
+    - Rows open with Enter or Space as well as a click (S8).
+    - When a dialog or overlay is open on top of the panel (the step-up code, Customers' suspend confirmation, the idle warning), Esc is left to that dialog. Tab from inside the panel moves into it, so it can always be reached and finished from the keyboard.
+    - With nothing on top, Esc closes the panel even after focus moved outside it (another row clicked), and focus returns to the last row used.
+    - While open, the panel keeps keyboard focus: `aria-modal`, as S8 asks. The list stays visible beside it.
+    - The panel content and every action and its gate are unchanged.
+  - **F12 plain words**, on those five pages plus Payouts. Customers' history uses the words for each record's own kind (booking, order or payment). Any value not on the list shows as before: underscores as spaces, first letter capital.
+
+    | Kind | Raw value → shown |
+    |---|---|
+    | Payments | success → Paid · pending → Waiting for payment · failed → Failed · refunded → Refunded |
+    | Bookings | pending → Waiting to confirm · confirmed → Confirmed · in_progress → In progress · completed → Done · no_show → Didn't show up · cancelled → Cancelled |
+    | Stays | the Bookings words, plus seated → Seated · checked_in → Checked in · checked_out → Checked out |
+    | Orders | draft → Draft · pending → New · paid_pending_approval → Paid, waiting for approval · confirmed → Confirmed · processing → Being prepared · ready → Ready · shipped → Sent · delivered → Delivered · cancelled → Cancelled |
+    | Accounts | active → Active · pending → Waiting for approval · suspended → Suspended |
+    | Payouts | pending → Waiting · held → On hold · review_required → Needs review · approved → Approved, not yet paid · processing → Being paid · paid → Paid · rejected → Rejected · failed → Failed |
+  - **Files:**
+    - `admin/src/components/SidePanel.tsx` (new), `admin/src/lib/plainStatus.ts` (new);
+    - `admin/src/components/StatusBadge.tsx`, which gains an optional `label`; pages that don't pass one are unchanged;
+    - the Accounts, Customers, Bookings, Orders, Payments and Payouts pages.
+- **Not changed:**
+  - The other pages keep `DetailModal` and the raw status words.
+  - Customers' suspend confirmation stays a dialog.
+  - No data, route, server, database, permission or money change.
+- **Tests:**
+  - `admin/src/__tests__/side-panel-tags-f12-f13.test.tsx` (13) covers:
+    - the exact approved word list, and the fallback for unlisted values;
+    - the panel: the list stays; focus moves in; Tab and Shift+Tab wrap; Esc, ✕ and Close close it; focus returns to the row; keys in a dialog on top are left to that dialog; Esc after focus moved outside; full width on phones;
+    - Bookings: plain tags for bookings and stays; Enter opens the panel next to the still-visible list; Esc returns focus to the row;
+    - Orders: plain tags; Space opens the panel.
+  - `customers-email-block.test.tsx` (+2, real Customers page):
+    - from the panel, Tab moves into the suspend confirmation, and Esc does not close the panel underneath;
+    - the history shows a booking's word ("Waiting to confirm") and a payment's ("Paid"), never payment words for a booking.
+  - `payouts-late-errors.test.tsx` (+1): Payouts shows "Waiting" and "Approved, not yet paid", the money buttons stay in the table, and there is no panel.
+  - Updated older tests:
+    - `businesses-save-truth`: the row now reads "Waiting for approval" or "Active".
+    - `part-paid-display`: a cancelled order row now has two "Cancelled" tags, the status tag and the payment tag.
+    - `accounts-staff-f29`: finds the panel by its dialog role.
+- **Could break:** pages or tests outside the admin app that rely on the old modal markup or the raw status words on these six pages. Inside the admin app, all the related suites pass.
+
+## 2026-12-04 — Admin quick search: "See all" and search boxes on Payments, Bookings and Orders (admin redesign step 4, second half)
+
+- **What changed:**
+  - **"See all":** the quick-search results have "See all" links, shown only for what was found:
+    - Shops → Accounts;
+    - Customers → Customers;
+    - Bookings & orders → Bookings (bookings and stays) and Orders, each shown only when that kind was found;
+    - Payments → Payments.
+  - The links are readable in dark mode, and Escape on a link closes the results.
+  - A link opens that page with the search text in the page's own search box. The text is handed over in memory, never in the address bar or browser history.
+  - **New search boxes:** each searches the rows already loaded on the page, like the Accounts and Customers boxes.
+    - Payments: the reference shown, the provider reference and the shop.
+    - Bookings: reference, customer, shop and phone.
+    - Orders: reference, customer and shop.
+  - **Accounts:** the existing box now also matches the bot code, so "See all" finds the same shops that quick search found.
+  - **Phone numbers:** the Bookings, Customers and Accounts boxes match a number typed in any form (`+234 801…`, `0801…`, with or without spaces) against any stored form, as quick search does. They compare digits only, on the last 9 digits of a full number.
+  - **Known gap:** a stay payment found in quick search by its stay reference (`WA-RS-…`) is not matched by the Payments box. The page doesn't load stay references, and adding that read is left for later.
+  - Files:
+    - `admin/src/components/QuickSearch.tsx`;
+    - `admin/src/components/ListSearchInput.tsx` (new);
+    - `admin/src/lib/searchHandoff.ts` (`requestSeeAll`/`takeSeeAll`);
+    - `admin/src/hooks/useSearchOpen.ts` (`useSeeAllText`);
+    - the Accounts, Customers, Payments, Bookings and Orders pages.
+- **Not changed:**
+  - no server, database, permission or money change;
+  - the boxes filter only what the page already shows to that role.
+- **Tests:**
+  - `admin/src/__tests__/quick-search.test.tsx` (29):
+    - which "See all" links show, per kind;
+    - none when nothing matched;
+    - dark mode and Escape;
+    - the hand-over is in memory and taken once;
+    - "See all" for the page already open;
+    - Bookings and Orders fill and filter by the box;
+    - phone forms and the reset to page 1.
+  - `admin/src/__tests__/quick-search-pages.test.tsx` (13):
+    - Accounts (including bot code), Payments and Customers take the text;
+    - a phone in another form finds the customer;
+    - text meant for another page is left alone.
+- **Could break:** nothing outside the admin app. The new boxes are one more filter; with no text they filter nothing.
+
+## 2026-12-04 — Admin quick search in the top bar (admin redesign step 4, PR-3)
+
+- **What changed:** a search box in the admin top bar on every page. Press "/" to jump to it.
+  - It finds:
+    - shops;
+    - customers (only people who have a booking or a successful payment, as on the Customers page; staff and shop-owner accounts are never returned);
+    - bookings and orders (by reference; an exact reference comes first, then matches of every kind together, newest first);
+    - payments.
+  - Results are grouped, up to 5 per group, newest first. They open with the mouse or the keyboard (arrows and Enter). Results are cleared as soon as the text changes, so Enter never opens a result of the earlier text.
+  - Picking a result opens that record's detail panel on its page, at the page's existing address. The search text and the record id are handed over in memory and never put in the address bar.
+  - Records older than a page's list:
+    - a booking older than the Bookings list (newest 999) is loaded by its id;
+    - an older shop is loaded by its id on Accounts;
+    - on Payments and Customers, a visible notice says the record isn't in the list shown, rather than doing nothing;
+    - on Bookings and Accounts, a slow by-id read never replaces a record chosen since, or reopens a panel that was closed;
+    - on Bookings, a picked booking that cannot be loaded shows the same notice.
+  - Payments uses a notice instead of loading the record, so the refund checks, which compare against the loaded list, are untouched.
+  - The box closes when focus leaves it. The highlighted row is readable in dark mode. Picking a record on the page already open adds no extra history entry. On small screens the "Dark Mode" and "Sign Out" words are hidden (still read out to screen readers) to leave room for the box.
+  - Files:
+    - `admin/src/components/QuickSearch.tsx`, `admin/src/components/SearchMissNotice.tsx`, `admin/src/lib/searchHandoff.ts`, `admin/src/hooks/useSearchOpen.ts`;
+    - the Accounts, Customers, Bookings, Orders and Payments pages, which now open a picked record;
+    - `admin/src/components/AdminLayout.tsx`, which shows the box;
+    - `admin/src/lib/adminApi.ts`, where `adminApiFetch` takes an optional abort signal.
+- **Server:**
+  - New read-only `POST /api/admin/search` (`app/api/admin/search/route.ts`, `lib/admin-search.ts`).
+  - The server decides which groups each role may search (Owner approved the staged scope):
+    - full admins: all four;
+    - support and operations: customers, and bookings & orders;
+    - shops follow for support and operations with the Accounts rows in step 5, and payments with the Payments page in step 6;
+    - finance gets nothing yet; its payment search comes with step 6, and never matches phone numbers.
+  - The search text travels only in the POST body and is never logged.
+  - Matching:
+    - `%`, `_` and `\` are escaped, and `*` is removed before the length check, so `**` is refused;
+    - every query uses `.eq`, `.like`, `.ilike` or `.in` with fixed field lists and a row limit; there are no hand-built `.or()` strings;
+    - name matches are prefix-only, except the business name; a full name ("Ada Obi") matches first and last name together;
+    - phone numbers are matched in their stored forms (`+CC…`, `CC…`, local `0…`) and shown only as their last 4 digits;
+    - payments are matched by exact provider reference or through matched bookings and orders.
+  - Customer check:
+    - up to 20 accounts per match (newest first, 40 in all) are checked for a booking (any status) or a successful payment before the 5-result cap, so other accounts don't use up result places;
+    - the check reads only `bookings.user_id` and `payments.user_id`, as the Customers page does for the same roles; if a read comes back full (999 rows), the accounts it did not show are checked one by one;
+    - payments are never searched by reference for support or operations.
+  - A guest's result id is the same key the Customers page uses: the account id; else the guest's canonical phone number; else the raw phone; else `anon-<booking id>`. For a guest that id is their phone number. It is used only to open the record on the Customers page and is not displayed; staff see the last 4 digits.
+  - `GET /api/admin/bookings` adds `?id=<uuid>&kind=booking|stay` for one record, with the same roles and fields as the list.
+- **Not changed:** no migration, RLS or permission change, and no writes or money actions.
+- **Not in this step:** "See all" and the text search boxes on the Payments, Bookings and Orders pages (F10 second half). They follow in a small next PR.
+- **Tests:**
+  - `lib/__tests__/admin-search-route.test.ts` (42) covers:
+    - the role matrix, enforced on the server even when the body asks for other groups;
+    - aal1, invalid and absent sessions refused;
+    - input limits and escaping (`50%`, `a,b`, `a)b`, `a"b`, `a.b`, `**`);
+    - no `.or()` and no writes;
+    - row limits on every read;
+    - each group's matching, including full names, exact-first references, and phone forms in both directions;
+    - customers only (a staff account is not found, including by support), other accounts not using up result places, and a customer with more rows than one read returns not crowding others out;
+    - a pending or failed payment not making an account a customer;
+    - prefix matches of all kinds sorted together, newest first;
+    - guest keys (phone, `anon-`);
+    - phone tails only, fixed fields, and no search text in logs.
+  - These are handler tests with Supabase mocked at its boundary; the escaping is proven against the mock, not a live database.
+  - `lib/__tests__/admin-staff-read-service.test.ts` (+6): bookings by id, bad ids refused, and the same roles.
+  - `admin/src/__tests__/quick-search.test.tsx` (20) covers:
+    - "/" focus, the 64-character cap, the 2-character minimum, the pause before searching, aborting the earlier request, ignoring a late reply, and Enter after new typing;
+    - closing on focus loss, the dark-mode highlight, and no extra history entry;
+    - groups shown only as returned, and the no-groups and error messages;
+    - keyboard picking, with no text or id in the address;
+    - the hand-over hook;
+    - Bookings opening a listed or older booking, a slow older-booking read not overriding a later choice, a failed read showing a notice, and Orders loading by id.
+  - `admin/src/__tests__/quick-search-pages.test.tsx` (8): Accounts, Payments and Customers open a picked record, Accounts reads an older shop by id (and a slow read does not override a later choice), and the not-in-list notice shows.
+  - `admin-cors-routes.test.ts`: the search route is added.
+- **Could break:** the admin now needs the main app's `/api/admin/search` route; until the main app is deployed with it, the box shows "Search is unavailable".
+
+## 2026-12-04 — Admin shows what was actually paid on bookings, stays and orders (admin redesign step 2, PR-1b)
+
+- **What changed:** A part payment (for example a £2 deposit on a £10 booking) no longer looks like full payment in the admin. Paid amounts come from the read-only `POST /api/admin/paid-summaries` route added in step 1, worked out on the server by the canonical rule; the screens only display them.
+  - **Bookings** (`admin/src/pages/Bookings.tsx`):
+    - Rows now load from `GET /api/admin/bookings`, so support and operations see the same list as full admins. Giving organisations are still left out.
+    - The list shows Total, Paid, Still to pay and a payment tag: No charge, Refunded, Cancelled, Covered by package, Fully paid, Part paid, Unpaid, or "Check — different currency".
+    - The detail panel's "Amount" and "Deposit Status" are replaced by "What the customer owes": the Total, each payment, Paid and Still to pay. Payments are labelled Deposit/Balance only when the deposit is more than 0 and less than the total (some flows store the full price as the deposit) and there are at most two successful payments; otherwise the successful payments are numbered, and a fully refunded payment is labelled "Refunded payment". The old "Deposit Status" line is removed on purpose: a deposit marked paid is not full payment.
+    - A failed list read shows an error with a retry, and a capped list says so. An open detail panel follows each refresh, so a booking cancelled meanwhile no longer shows a balance there. The open booking (or order) is always included in the paid-amount reads, even if a refresh moved its row off the page.
+    - The currency is the shop country's currency from the server; it is never guessed as NGN.
+  - **Orders** (`admin/src/pages/Orders.tsx`): the same Paid, Still to pay and tag columns, and the same panel section. Opening an order also updates its row in the list, so the table never mixes fresh payments with a stale status. Order payments are numbered, because the orders route does not send the order's deposit; Deposit/Balance names for custom orders are a follow-up.
+  - **Customer history** (`admin/src/pages/WhatsAppCustomers.tsx`): "Paid" appears next to "Total" for bookings and orders. A booking's Total is now its total, not its deposit when the total is 0. A shop with an unknown country shows "(currency unavailable)" instead of an NGN guess. Paid amounts are read again each time a customer's history reloads.
+  - **Shared code:**
+    - `admin/src/lib/paidStatus.ts`: tag, Paid and Still to pay rules, worked in cents, never mixing currencies.
+    - `admin/src/hooks/usePaidSummaries.ts`: fetches only the rows on screen; a failed read is kept as "Couldn't load"; results are kept even if the screen changed, so a row never stays on "Loading…". Each refresh (the Bookings list refresh, an order's details loading, a customer's history loading) marks every stored answer out of date: rows on screen are read again at once, rows off screen when they come back (showing the earlier answer meanwhile), and only the newest request's answer for a row is written (an earlier request's late answer, even from the same round, is dropped). Request numbers for every batch of more than 100 rows are reserved before any is sent, and a batch whose rows were all claimed by a newer request is not sent.
+    - `admin/src/components/PaidAmounts.tsx`: the cells, the tag and the panel section.
+- **Never shown:** 0 or "Unpaid" when the paid read failed; it says "Couldn't load".
+- **Package-covered bookings (Owner decision 2026-12-04, from a Codex finding):** a booking paid with a package session keeps its price and has no payment of its own, so it showed as Unpaid. `POST /api/admin/paid-summaries` now also reads active `package_redemptions` for bookings (`booking_id,status` only; `lib/admin-paid-summary.ts` `package_covered`), and the admin shows "Covered by package" with nothing still to pay. A failed package read is a 503, never "not covered". The full-replay column check now covers `package_redemptions` (9 tests; `.github/workflows/ci.yml` expects 9).
+- **Not changed:** no migration or RLS change in this step, and no money action anywhere. The customer history list itself is still read in the browser, so non-admin staff see it empty; that is a separate follow-up.
+- **Tests:**
+  - `lib/__tests__/admin-staff-read-service.test.ts` (+2): active redemption → covered, released → not; bookings only; a failed package read is a 503; fixed field lists.
+  - `admin/src/__tests__/part-paid-display.test.tsx` (32, including: an open panel's paid amount stays fresh after its row leaves the page; opening an order reads its paid amount again and updates its list row; an open panel follows the refreshed row). The rules cover: deposit; deposit plus balance; partial refund; full refund; cancelled with money paid; no charge; unpaid; other or unknown currency; cent rounding; Deposit/Balance labels, including a deposit equal to the price and a refunded payment mixed with successful ones; and a refunded payment with no currency. The rendered Bookings and Orders pages are tested against the routes: rows, columns, only on-screen ids asked for, a cancelled stay, Giving left out, a failed paid read showing "Couldn't load", list failure and retry, the cap notice, the panel, no NGN guess, a reply missing an id, and a row that would have stayed on "Loading…" after a filter change (this test fails on the first version of the hook).
+  - `admin/src/__tests__/paid-summaries-hook.test.tsx` (6, including an older round's second batch of over 100 rows): rows off screen during a refresh are read again; a late older answer never wins, including within one round; no stuck "Loading…"; no extra requests in the same round.
+  - `customers-suspension-1103.test.tsx` (+3: Paid next to Total; reopening a customer reads paid amounts again; a failed read says "Couldn't load").
+  - Updated to the new Bookings route: `customer-link-actions.test.tsx` and `admin-remaining-1108.test.tsx`.
+- **Could break:** the Bookings page now depends on `/api/admin/bookings` (from step 1). If the main app is behind the admin, the page shows the load error with a retry instead of a list.
+
+## 2026-12-04 — New admin menu: 8 areas with tabs (admin redesign step 3, PR-2)
+
+- **What changed:** the long admin sidebar (62 links in 9 groups) is replaced by an icon rail of 8 areas: Home, Shops, People, Sales & bookings, Money, Messages & bot, Marketing, Safety & system (Owner-approved Option B).
+  - Each area's pages show as tabs above the page. Up to 4 tabs are in the row (6 on screens at least 1,280px wide), so the row always fits, and the rest are under "More ▾"; the current page always stays in the row.
+  - Each area is a link to its first page the signed-in role can see. The rail, tabs, "More" items and menu items are real links, so pages can be opened in a new browser tab.
+  - On small screens the rail becomes a menu listing every area and its pages, and the tabs become a drop-down.
+  - Dark mode and Sign out move to a new top bar that shows on every screen size.
+  - Every page keeps its existing address.
+  - Files: `admin/src/lib/navMap.ts` (one typed map: area → pages, each with its routes.tsx address and the permission key its RoleGuard uses), `admin/src/components/AdminSidebar.tsx` (rail and small-screen menu), `admin/src/components/AreaTabs.tsx` (new), `admin/src/components/AdminLayout.tsx` (top bar and tabs).
+- **Access:** areas and pages a role cannot open are hidden, using the same `ADMIN_PERMISSIONS` keys as the page guards. Hiding is display only: page guards, RLS and server routes are unchanged. No permission, route, server or database change.
+- **Accessibility:**
+  - The rail has visible 12px text labels and marks the current area.
+  - Tabs are links marked as the current page. They are navigation links, not ARIA tabs, because they move between pages.
+  - "More" is an open/close list (`aria-expanded`, `aria-controls`) that closes with Escape and hands focus back to its button.
+  - The small-screen menu is a dialog (`aria-modal`) with headed sections. It takes focus when it opens, closes on Escape, and returns focus to "Open menu".
+  - The page content is in a `main` landmark.
+- **Tests:** `admin/src/__tests__/nav-frame.test.tsx` (26) and `admin/src/__tests__/nav-layout.test.tsx` (5):
+  - the map holds all 62 pages exactly once, in step with routes.tsx (address and permission key, parsed from the source); this was checked to fail if a page is dropped or a key changed;
+  - each of the 4 roles sees exactly the pages it can open;
+  - all 62 pages in their §5 order, and every `path:` in routes.tsx accounted for;
+  - an area links to its first allowed page;
+  - 4 or 6 tabs by screen width;
+  - keyboard: Escape and focus return for More and for the small-screen menu;
+  - the rendered layout: main landmark, dark mode saved, Sign out to `/login`, Open menu and focus return, and the menu closing on page change;
+  - More and Escape, the current page kept in the row, the small-screen drop-down and menu, and navigation to existing addresses.
+- **Could break:** staff used to scanning the old long list will find pages under their area instead. Quick search (step 4) will make jumping to a page faster.
+
+## 2026-12-04 — Bookings summary cards and "of loaded rows" labels (admin redesign step 5, PR-4b-1, F11)
+
+- **Decisions (2026-12-04):**
+  - Owner Q5 earlier: "yes", the Bookings cards.
+  - Coordinator Q2: split 4b, cards first.
+- **What changed:**
+  - **Bookings has three new cards** for the bookings on the current page, each labelled "this page":
+    - **Booked value:** the totals of rows not tagged Cancelled, Refunded or No charge.
+    - **Paid:** net paid by the canonical rule, every row, so a kept deposit on a cancelled booking still counts.
+    - **Still to pay:** the rows' Due. Rows showing "—" or "Check — different currency" have no Due and are skipped.
+    - Each card shows one line per currency and never one summed figure. When more than one currency shows, every line names its code.
+    - The cards are worked out from the same Paid and Due the rows show (the existing paid-summaries read), so there are no new reads and every role sees the same figures.
+    - A row that is still loading shows "Loading…". A row that failed to load makes the cards say "Couldn't load", never 0.
+  - **Accounts, Customers and Payments** card labels add "(of loaded rows)" when the list was cut short: the staff accounts route said `truncated`, or a read came back with the API's 1,000-row cap. Otherwise the labels are unchanged.
+  - **Files:**
+    - `admin/src/components/BookingSummaryCards.tsx` (new);
+    - `admin/src/lib/loadedRows.ts` (new);
+    - `admin/src/pages/Bookings.tsx`, `Businesses.tsx`, `WhatsAppCustomers.tsx`, `Payments.tsx`.
+- **Not changed:**
+  - **Money rules:** the cards reuse the rows' Paid and Due.
+  - **Server and data:** no route, server, database or permission change; no new reads.
+  - **Other pages:** Orders and Payouts get no cards, as F11 says.
+- **Tests:**
+  - `admin/src/__tests__/bookings-cards-f11.test.tsx` (9) covers:
+    - part paid, fully paid and unpaid rows;
+    - Cancelled (with a kept deposit), Refunded and No charge rows left out of Booked value;
+    - the different-currency row skipped;
+    - two currencies kept apart, with codes;
+    - loading and error, and an empty page;
+    - the rendered Bookings page (cards, labels, and "Couldn't load" never 0).
+  - `admin/src/__tests__/loaded-rows-labels-f11.test.tsx` (5), rendered:
+    - Accounts admin at 1,000 rows is labelled, and at 999 rows is not;
+    - Accounts support with the truncated flag is labelled;
+    - Payments at 1,000 rows is labelled, and with fewer is not;
+    - Customers with 1,000 bookings is labelled, and with fewer is not.
+  - `part-paid-display.test.tsx`: the "Still to pay" text count goes from 2 to 3, because the new card says it too.
+- **Could break:** nothing outside these four admin pages.
+
+## 2026-12-04 — Accounts for support and operations (admin redesign step 5, PR-4a, F29)
+
+- **What changed:**
+  - Support and operations staff can now use the Accounts page. Before, it was empty for them, because the browser's shop read is admin-only.
+  - They see exactly the fields the Owner approved (D3, "Yes, as listed (Recommended)"):
+    - **List:** Name, Category, Country, Tier, Verified, Status, Created. The Payout Mode column is hidden for these roles.
+    - **Panel:** Name, Bot Code, Slug, Account Type, Flow Type, Country, Phone, Business contact email, Created.
+    - **Totals, one line per currency:** Collections, Refunds, Waaiio fees, Provider fees. Never one figure summed across currencies. "Couldn't load totals" with Retry on error.
+    - **"Admins and finance only":** Payout account, Bank account, Payout mode, Payment configuration, Payout history, Paid and processing payouts, Owed now, Waiting in payouts, Custom fee.
+    - **Not shown:** owner sign-in email, ID, verification review, services, products, capabilities, and all actions.
+  - Quick search finds shops for support and operations too (the Shops group, staged for step 5). Results carry only id, name, country, status and bot code.
+  - Admins: no change. The page still reads through the browser client and keeps every action.
+- **Server:** new read-only `GET /api/admin/accounts` (`app/api/admin/accounts/route.ts`). The coordinator decided D1: S12 wins, so a route goes in the PR that first uses it.
+  - Roles admin, support and operations (as `ADMIN_PERMISSIONS.businesses`), aal2.
+  - Fixed field lists in `lib/admin-staff-read-fields.ts`.
+  - The list returns the newest 999 shops with `truncated`, and `?offset=` for more.
+  - `?id=` returns one shop plus totals. Totals page past the 1,000-row cap. A fee row takes its payment's currency; if that is unknown it shows as "currency not recorded".
+  - Never reads payout, bank or payout-account tables, and never calls payout figures. No writes. Generic errors.
+- **Files:**
+  - Server: `app/api/admin/accounts/route.ts` (new), `lib/admin-staff-read-fields.ts`, `lib/admin-search.ts`.
+  - Admin app: `admin/src/components/StaffAccountPanel.tsx` (new), `admin/src/pages/Businesses.tsx`.
+  - CI: `.github/workflows/ci.yml`. The field-list check expects 12 instead of 9.
+- **Not changed:** no migration, RLS or permission change; every write route stays admin-only; finance still has no Accounts. The admin Financial Summary's cross-currency sum (X3) is a separate PR.
+- **Tests:**
+  - `lib/__tests__/admin-accounts-route.test.ts` (23) covers:
+    - the role matrix (finance and customer refused, aal1 and no session refused);
+    - per-role field snapshots (no payout, fee-setting, channel, suspension, city or owner fields);
+    - only businesses, payments and platform_fees read, with fixed lists;
+    - a source check: no payout, bank or figures access and no writes;
+    - per-currency totals and rows past 1,000;
+    - another shop's money not counted;
+    - the 400, 404 and 503 cases, and paging.
+  - `admin/src/__tests__/accounts-staff-f29.test.tsx` (11), rendered for support and operations:
+    - rows come through the route with no browser table reads;
+    - no Payout Mode column;
+    - exactly the approved panel fields;
+    - "Admins and finance only" on every listed item;
+    - no action controls;
+    - totals per currency, and the error and retry;
+    - an older quick-search pick read through the route;
+    - admin unchanged.
+  - Search: support and operations get the Shops group, with list fields only. `admin-search-route.test.ts` has 44 tests.
+  - `admin-staff-read-columns-db.test.ts`: the three new field lists are checked on the full-replay database (12 checks).
+  - Three older Accounts tests now expect the read-only panel for support (no edit, capability, profile or figures calls).
+- **Could break:** the admin app needs the main app's `/api/admin/accounts`. Until both are deployed together, support and operations see "Couldn't load accounts".
+
+## 2026-12-03 — The hourly refund job, saved email retries and the switch-on hardening (refund fix PR 7a)
+
+- **What changed:** A new hourly job (`app/api/cron/refund-hourly`, `vercel.json` "20 * * * *") finishes refunds left unfinished: a refund pending at the provider, or whose outcome is unknown, that has a provider refund id is asked about (read only; nothing is ever sent again) and finished; one confirmed but not recorded is recorded; an approved refund not sent within 15 minutes is sent; deferred outside refund events are matched again (and reported ones rebuilt). It also claims the switch-on time, carries on an unfinished switch-on run, checks again refunds whose debt check was refused, and sends each failed email once more after an hour from its saved subject and text, to the recipient looked up then. Migration M581 adds the saved email (subject and text only, never the address), the `N14`, `payouts_on` and `debt_held` marks, `reconcile_ambiguous_refund` and `set_email_mark_payload`, and restates the mark claim, the debt email and the switch-on email (M580 bodies pinned). N14 "approved" is now sent once, through its mark, by whichever path sends an approved refund (`lib/payouts/refund-emails.ts`), not by the decide route. The switch-on email marks each refund it names; a refused figure records nothing; refunds held back by an unanswered bank payout are recorded per payout. Every refund now asks the provider for its exact amount in minor units, the last one of a part-refunded sale included (F54; `lib/payments/refund-handler.ts`, `components/dashboard/RefundModal.tsx`). Provider status checks read a non-OK or unreadable answer as unknown; Paystack sends its connected-account header as its refund request does; PayPal `FAILED` is a failure; a Stripe idempotency conflict (a refund resumed with a different body than its first send, e.g. across this deploy) is an unknown outcome, never a failure; Flutterwave sends a cent-rounded amount (`lib/payments/{paystack,stripe,paypal,flutterwave,square}.ts`). N24 saves its email for the retry (`lib/payments/refund-approval-notify.ts`). The weekly job writes its W17 list to `admin_audit_logs` (`auto_payout_run`). Review round 1: "before or after switch-on" is decided by when the provider accepted the refund (`refunds.accepted_at`), so a refund waiting for approval during the switch-on run gets its own email when it is sent; the switch-on run stays open while any shop is refused, waiting for a bank payout's answer, or in error, and carries on for those shops each hour. The hourly job sends approved refunds first, stops starting new items after 40 seconds, rotates through unresolved refunds and deferred events by when it last looked at them (`checked_at`), and matches events again only for payments with no in-app refund still active. Retries read only marks that can be sent, check the refund is still in the state the email describes, and use the mark as Resend's idempotency key; N14 is claimed before the owner is looked up; a refund of a sale Waaiio does not hold is recorded as checked. The Paystack status check falls back to the refund's own connected account. Flutterwave statuses follow its docs (only `completed-*` is done; plain `completed` is still being paid out). Review round 2: a refused or bank-waiting shop keeps the switch-on run open only while it has unmarked refunds from before the switch-on, and the run goes last in the hourly job with its own deadline (the weekly job writes its W17 list first); items come back every ~50 minutes; the debt recheck rotates on its own stamp; a cut-off approved refund whose provider id was saved becomes outcome-unknown with the id kept; unknown-outcome notes are merged into `gateway_response`; Resend's idempotency key is the mark and the attempt. Review round 3: the switch-on run reads only the shops a switch-on email could still go to (`svc_switch_on_candidates`), keeps waiting for a shop whose email is unsent while its one retry is to come, and the debt recheck has the job's deadline.
+- **Not changed:** custody routes, refund gate, figures and approved words; the admin lists (N26 and the stored W17 list) are PR 7b; Stripe's status check keeps no connected-account header (its refunds are created on the platform account); `ENABLE_PAYOUTS` stays off.
+- **Tests:** `lib/__tests__/refund-hourly-check.pg.test.ts` (9, catalog-oracle job, real routes and M581); `lib/__tests__/refund-hourly-check.test.ts` (25, main app: five providers × outcomes, read-only unknown results, repeat runs, item isolation, the job's filters); `lib/payments/__tests__/refund-status-query.test.ts` (32, main app); `refund-handler.test.ts` (+1: idempotency conflict on recovery stays unknown); `refund-fix-emails.test.ts` (+8, 20); harness case 85 and 85b (exact amounts; the sale ends at −1,600; 145); `refund-fix-catalog.pg.test.ts` (+3 for M581, 27); `refund-migration-guard.pg.test.ts` (re-runs end with M581; M580 alone over M581 refuses); `refund-fix-emails.pg.test.ts` and `refund-approval-routes.pg.test.ts` (switch-on time as M581 records it).
+- **Could break:** apply M581 before the app (the app calls the new wrappers and kinds). **M581 must be applied before `ENABLE_PAYOUTS` is first switched on anywhere** (held-back debt emails recorded under M580 are not carried over; none can exist while payouts are off). The first refund accepted right after payouts are switched on, before anything claimed the switch-on time, belongs to the switch-on email.
+
+## 2026-12-03 — Refund and payout screens: fee sentences, payouts, history, financials, admin lists (refund fix PR 6b)
+
+- **What changed:** The refund window shows the approved fee sentences before Confirm (W1, W2, W3, N2; Owner answers: a waived-fee part refund shows only the provider sentence, a full refund with no recorded provider fee shows W3 then "Waaiio's fee of {X} is returned to you."), from a new read-only route `GET /api/payments/refund/preview` over M580's `svc_refund_preview` (same checks as the refund POST; the send's amount rule) (`components/dashboard/RefundModal.tsx`, `lib/payments/refund-preview-words.ts`, `app/api/payments/refund/preview/route.ts`). No "Waiting for approval" before Confirm. Payouts says "Waiting to be paid" (N3) instead of "Pending Payouts", shows W6 when refunds left the shop owing, and labels refund rows W7; the balance leaves out refunds of dropped bookings and keeps the split available figure unchanged (`app/api/payouts/balance/route.ts`, `app/dashboard/payouts/page.tsx`). Payout history gives every stopped or unpaid payout its reason (W8, N16, W9, N4) and never "No further reason recorded." (`app/api/payouts/history/route.ts`, `app/dashboard/payouts/history/page.tsx`). Financials adds a "Provider fees" card (Waaiio-held sales only, read in pages of 1,000 so every held sale counts; a failed read shows "—" for Provider fees, Total Refunds and Net Earnings instead of a figure) and takes it out of Net Earnings (`app/dashboard/financials/page.tsx`). Admin: a read-only N25 list of shops owing money with no held sale for 90 days, from a new admin and finance route `GET /api/admin/payouts/quiet-debts` (`app/api/admin/payouts/quiet-debts/route.ts`, `admin/src/pages/Payouts.tsx`); Approve and Reject show "The decision was not saved. Please try again." on failure (W16 and Confirm Settlement unchanged); the refund queue keeps stale rows visible with buttons off, keeps read and action errors apart, and orders its notices (`admin/src/components/RefundApprovalQueue.tsx`); Businesses reads every page instead of the first 1,000 rows (`admin/src/pages/Businesses.tsx`). The refund decide route shows a failure message only when it is the provider's own reason (`providerReason`, set only in the provider terminal-failure branch); every other failure shows B11 (`lib/payments/refund-handler.ts`, `app/api/admin/refunds/[id]/decide/route.ts`). R8.1 (admin Payments outage): no change needed, because the error view hides the queue.
+- **Not changed:** custody routes, the refund gate and dispatch, every M570–M581 body, the figures, 7a's exact-amount rule, N12/N14/N22/N24/N30, `ENABLE_PAYOUTS` off. No migration.
+- **Tests:** `lib/__tests__/refund-preview-words.test.ts` (6), `lib/__tests__/refund-preview-route.test.ts` (5), `components/dashboard/__tests__/refund-modal-preview.test.tsx` (5), `app/dashboard/__tests__/refund-fix-merchant.test.tsx` (26, includes rendered 375 px checks), `lib/__tests__/quiet-debts-route.test.ts` (5), `admin/src/__tests__/quiet-debt-list.test.tsx`, `admin/src/__tests__/payouts-late-errors.test.tsx`, `admin/src/__tests__/businesses-paging.test.tsx`, updated `lib/__tests__/refund-approval-routes.test.ts`, `lib/payments/__tests__/refund-handler.test.ts`, `admin/src/__tests__/refund-fix-admin.test.tsx`, `lib/__tests__/payout-history-explanation-762.test.ts`, `app/dashboard/financials/__tests__/direct-split-plan-rate.test.tsx`, the businesses-*-762 admin tests. Staging real-browser check at 375 px: `e2e/staging/refund-fix-merchant.spec.ts` (runs on staging before release, not in PR CI).
+- **Could break:** the refund window now makes a preview request as the amount changes (debounced); a failed preview shows no sentence. Financials Net Earnings is now lower by provider fees on held sales. Admin Businesses makes one read per 1,000 shops.
+
+## 2026-12-03 — Refund and payout emails, the switch-on email and the refund preview figures (refund fix PR 6a)
+
+- **What changed:** Migration M580 adds read-only database functions (service role only): the refund preview figures (W1, W2, W3, N2), which email one refund gets (W13 when the refunded sale had been paid out, N32 when the whole debt is fee-only), and the switch-on email per shop and currency (W13, N32 or N36). `fee_only_allowance` is restated as the sum of the new `fee_only_sales`, so the refund gate and the emails read one source. Email marks gain W10 (once per stopped payout), debt_checked (a refund checked when it happened with payouts on is never emailed later) and one platform switch_on_run row (the switch-on run happens once ever); the mark claim takes an optional payout. No debt email while the debt exists only because an approved bank payout is still waiting for its W16 answer; "I already sent it" then checks those refunds again (W13/N32 once), "I have not sent it" records them as checked. W10 only for payouts stopped after the switch-on. A finished refund's effect counts the kept amount it removed (`private.refund_done_effect`). Each email is one send per claim (`noRetry`). The app sends W13 or N32 once when the provider accepts a refund that created or deepened a debt (`lib/payments/refund-handler.ts`), W10 once per stopped payout after its rebuild when the refund went through (`lib/payouts/rebuild.ts`), and the switch-on email from the first weekly job with payouts on, once ever (`app/api/cron/auto-payout`). Nothing is sent or claimed while `ENABLE_PAYOUTS` is off, and never to shops on split payments. The rejection email carries W11, or N16 when the money is withheld; the transfer-failure email carries W12; the unused older "retried in the next cycle" email and its caller are removed. The bank-account reminder of a Stripe-held shop says N11. The FIN-002 test's two parallel service mocks no longer race (`lib/payouts/refund-emails.ts`, `lib/email/templates.ts`, `app/api/admin/payouts/[id]/reject`, `app/api/cron/payout-nudge`, `supabase/migrations/580_refund_emails_and_preview.sql`).
+- **Not changed:** the refund gate's result, the figures, the custody routes, N12/N14/N22/N24/N30, the reminder's cadence and limits; the merchant screens and the preview route are PR 6b; `ENABLE_PAYOUTS` stays off.
+- **Tests:** `lib/__tests__/refund-fix-emails.pg.test.ts` (23, catalog-oracle job, real routes); `lib/__tests__/refund-fix-emails.test.ts` (12, main app); `lib/__tests__/fee-only-allowance-equivalence.pg.test.ts` (2, catalog-oracle job: M573's allowance body as a pg_temp function equals the restated one for every shop, currency and refund); `refund-fix-catalog.pg.test.ts` (+3 for M580, 24); `refund-migration-guard.pg.test.ts` (re-runs end with M580); `refund-approval-routes.pg.test.ts` (an approved paid-out refund now also gets W13).
+- **Could break:** apply M580 before the app (the app calls the new wrappers and the 5-argument claim). Shops start getting W10, W13 and N32 only when payouts are switched on.
+
+## 2026-12-03 — Admin screens for the refund approval gate and payout answers (refund fix PR 5c)
+
+- **What changed:** Admin Payments has a new section "Refunds waiting for Waaiio's approval" (N29) listing each shop refund that waits (N13, status N22) with "Approve refund" / "Decline" (reason N33); each decision needs a fresh step-up bound to the decision, the amount (approve) and the reason trimmed of spaces only. A payment's details show "Approved by {admin} on {date}" (N37). Only a finished refund (state `success`, or a 200 with no state from a main app without #1250) counts as a success in the admin refund form and in "Approve & Refund": a refund waiting for approval shows N22, one the provider has not finished W4 / W5 / N1, and neither marks the customer request approved or writes an audit entry. After "Approve refund" the queue says what happened to a refund that was not finished (W4 / W5 / N1, or the server's reason) and keeps it on screen; a failed read of the shops or currencies is shown, with no assumed currency ("—" and Approve off for that row); the decline reason is capped at 500 characters. Admin Payouts shows the W15 marks on every tab; when Confirm Settlement is refused because a refund changed the payout it asks W16 with "I already sent it" / "I have not sent it" (N5 fields, N6 after); reject asks the N15 choice; a withheld payout has "Release withheld money" (N17); after Generate the shops with no payout are listed with their reason (W17: N7 words and the seven the Owner approved on 2026-12-03, the plain code only as a fallback); a payout made without an active bank account is not listed or counted there, its row shows "no active bank account"; split shops with a balance are listed (N18), refused shops with N7's reason words, and a failed read shows its error; the reject window clears its reason when closed. Businesses shows "Owed now" and "Waiting in payouts" (r7 §6), per currency (home, then each currency with Waaiio-held sales, refunded or not, or open payouts), instead of "Net retained" and "Accounting remainder"; Finance shows "Owed now (not filtered by date)" (N10) instead of "Payouts Owed", with refused shops listed under it and a failed read's error. The admin payouts list route returns the marks (`hold_reason`, stop marks, withheld and released) and "replaces a stopped payout" (only for a payout not itself stopped, rejected or withheld) (`admin/src/pages/Payouts.tsx`, `Payments.tsx`, `Businesses.tsx`, `Finance.tsx`, `admin/src/components/RefundApprovalQueue.tsx`, `admin/src/lib/payoutWords.ts`, `app/api/admin/payouts/route.ts`).
+- **Admin wording (Owner approved 2026-12-03, "Approve all"):** the queue, the W16 window and N17 show the approved words for each refusal code (`adminRefusal`, `admin/src/lib/payoutWords.ts`), "…not saved / not released. Please try again." on a failed save, "Split shop balances could not be read." / "Owed now could not be read." on a failed read, and "Approved, not sent yet." / "Approved, but the refund failed." for an approved refund that was not finished and came with no reason. A code without words shows the route's text, then the plain code.
+- **Review fixes:** a background refresh of Admin Payments hides the page instead of unmounting it, so the approval queue keeps its step-up, decline reason and notes; the queue reads again after each successful page read (also with the decline field open, whose reason a read never touches), except while a decision request is in flight, and a stale read that finishes last is dropped; the decline field has "Cancel"; a refused decision reads the list again; on Admin Payouts, a failure after the step-up code for "I already sent it" / "I have not sent it" or "Release withheld money" reads the payouts again and shows the approved "not saved" / "not released" words; a failure after the step-up code is entered reads the queue again and shows "The decision was not saved. Please try again.".
+- **Not changed:** customer refund requests (their own section), the approve, confirm and Generate flows otherwise, every database function and grant; no migration.
+- **Tests:** `admin/src/__tests__/refund-fix-admin.test.tsx` (43, admin app); `payments-financial-read-truth-762` (every not-finished state on both refund paths); `lib/__tests__/payout-list-currency.test.ts` (+ the marks); existing admin tests changed only where they pinned the replaced labels, the payout-ID list or the exact tables read.
+- **Could break:** release the main app (#1250) before the admin app. Needs PR 5a's routes (decide, record-sent, cancel-unsent, release-withheld, split-balances, owed-summary): release 5a and 5c together, with the admin app deploy.
+
+## 2026-12-03 — Refund approval gate on, and the admin routes for it (refund fix PR 5a)
+
+- **What changed:** The shop's refund path now calls the gated `claim_refund_dispatch` (M573, 3 arguments, gate on): a shop's refund that would leave the shop owing Waaiio waits for an admin (`awaiting_approval`), nothing is sent, and admins get the N24 email once (its email mark) at hello@waaiio.com. Admin refunds and recovery sends are unchanged (the database reads the role from the row and gates only a first sending); fee-only refunds go at once. The claim's RPC error is now read (it was silently "not claimed"). Every refund status list knows `awaiting_approval` and `declined`: the refund window shows N12 / N30, the order and reservation panels N22 / N30 (from the latest refund row), the properties page alert the same. New admin routes: `POST /api/admin/refunds/[id]/decide` (approve sends at once, decline is final and rebuilds the payouts the gate stopped, N14 to the shop owner either way; the step-up is consumed inside `svc_decide_waiting_refund`), `POST /api/admin/payouts/[id]/record-sent` and `cancel-unsent` (the B9 answers to W16; cancel then rebuilds), `POST /api/admin/payouts/[id]/release-withheld`, `GET /api/admin/payouts/split-balances` (N18) and `GET /api/admin/payouts/owed-summary` (N10). Reject takes an optional `withhold` choice (N15) through `svc_reject_payout_choice`; when given, the step-up is bound to it. The admin refund route returns the refund `state`; an admin refund that meets a shop refund already waiting for approval answers 409 `refund_waiting_for_approval` ("Waiting for approval", N22) with no "refund approved" audit. A claim error reads the stored state, so a waiting or declined refund is never reported as failed. Declined refunds no longer hold back refundable taxed items (`lib/tax/refund-ui.ts`); the order panel shows the latest refund across all the order's payments. The decide route returns the reason an approved refund was not finished (`message`). The admin routes' refusals and errors use the words the Owner approved on 2026-12-03 (wording card B1–B9 and A2–A4: for example "This refund was already decided.", "This payout is no longer withheld.", "Tick the box to confirm.", "The decision was not saved. Please try again."); the codes are unchanged and an unknown refusal code shows as it is. Generate and the weekly job now list below the minimum, a shop that owes money and a payout made for a shop with no active bank account (N7; correcting PR 4). MIGRATION_REGISTRY records M579 as applied (`lib/payments/refund-handler.ts`, `lib/payments/refund-approval-notify.ts`, `lib/admin-step-up-db.ts`, `lib/payouts/changed-bank-payout.ts`, `lib/payouts/shop-figures.ts`, `lib/payouts/one-sum.ts`, `app/api/payments/refund`, `app/api/admin/payments/refund`, `app/api/admin/refunds/[id]/decide`, `app/api/admin/payouts/*`, `app/api/cron/auto-payout`, `components/dashboard/RefundModal.tsx`, `components/dashboard/RefundApprovalStatus.tsx`, order, reservation and properties pages).
+- **Not changed:** every database function and grant (no migration); custody routes; admin refunds; the 2-argument claim still exists (M-C1 revokes it, with the `refunds` status-transition guard); `ENABLE_PAYOUTS` stays off; the admin screens are PR 5c.
+- **Tests:** `lib/__tests__/refund-approval-routes.pg.test.ts` (10, catalog-oracle job: the 409 for an admin refund meeting a waiting one, the gate, N24 once, approve sends at once, a fault leaves it approved and unsent, decline rebuilds, fee-only and admin refunds go at once, the B9 answers, withhold and release, and every first send works with the 2-argument claim revoked); `lib/__tests__/refund-approval-routes.test.ts` (18, with every approved refusal text) and `app/dashboard/__tests__/refund-approval-merchant.test.tsx` (main app); `refund-handler.test.ts` grows by 7; `lib/tax/__tests__/refund-ui-lines.test.ts` (new); the refund-fix harness counts every approval its cases need; existing tests changed only where they pinned the replaced behaviour.
+- **Could break:** release 5a together with 5c (the admin screens): from 5a, shop refunds that would leave a debt wait, and only 5c shows them to admins (the N24 email and the routes work before that). The admin app sends `withhold` only from 5c; until then reject behaves as before.
+
+## 2026-12-03 — Order revenue on Payouts and Financials: every paid order once, its refunds once
+
+- **What changed:** Payouts "Total Revenue" now counts every paid order (confirmed, processing, shipped, ready, delivered) instead of only confirmed and delivered (`app/api/payouts/balance/route.ts`). On Payouts and Financials, a refund of an order that revenue does not count (for example refunded, then cancelled) is no longer taken off a second time (`app/api/payouts/balance/route.ts`, `app/dashboard/financials/page.tsx` refunds outside revenue). One shared list of paid order statuses: `lib/orders/revenue-statuses.ts`, the same five as `get_business_revenue_totals` (M529).
+- **Not changed:** payout amounts and the one sum, platform-managed `net_available`, `owed` (W6), payouts, fees, debts, booking and invoice rules, 6b's booking exclusion, `pending_order_revenue`, Total Refunds, custody routes. No migration, no new words.
+- **Tests:** `app/dashboard/__tests__/refund-fix-merchant.test.tsx` "order revenue (Payouts and Financials)" (6: A1–A6, rendered Payouts and Financials, and an unreadable order); related payout and Financials suites unchanged.
+- **Could break:** a split shop's shown available figure rises by its processing, shipped and ready orders (display, from the same total). The refunds read now embeds `payments(order_id, orders!payments_order_id_fkey(status))`, naming the M167 key because M002's `orders.payment_id` is a second link between the two tables (without the name the API refuses the whole read); orders, payments and refunds share the same owner-only read rule (M002 "Owners view business orders", M034, M244), so the shop's session reads the order's status; if an order still comes back empty, its refund comes off as before (the total can only be too low, never too high).
+
+## 2026-12-03 — Money-table grants aligned with the reviewed catalog (M585)
+
+- **What:** migration `585_money_table_grants_align.sql` sets one explicit grant state on `refunds`, `business_payouts` and `payout_adjustments`: anon has no table privileges; signed-in users (authenticated) have SELECT only; service_role keeps its reviewed table privileges (on `business_payouts`: DELETE and SELECT). Column grants and row-level security are unchanged. Every environment and a fresh database end the same.
+- **Why SELECT stays:** the merchant payout balance (`app/api/payouts/balance`) and history (`app/api/payouts/history`) routes, the dashboard financials page and the admin Finance, Businesses and System Health pages read these tables with the signed-in user's session; row-level security limits the rows to the owner's businesses or to admins. All writes already go through service_role and database functions.
+- **Catalog:** the delta for M585 records the final state and supersedes the 570/571 predictions for the two payout tables.
+- **Tests:** `lib/__tests__/money-table-grants-585.pg.test.ts` (real PostgreSQL 17, clone of the catalog oracle; own CI step, 8 tests, fails rather than skips): exact final grants, no writes or truncation for anon or authenticated, anon cannot read, convergence from wider grants, service_role column grants kept, second run is a no-op.
+- **Could break:** any code path that wrote these tables with a signed-in or anonymous session (none found; row-level security already refused such writes).
+
+## 2026-12-03 — Release gate: recover a merchant-before-admin partial deploy, readable failures, read retries
+
+- **What:** after a release deploy stops between the merchant and the admin, a reviewed lock entry `recertified_partial` can now certify "merchant at the failed release's target, admin on the last record". Prepare accepts it only after re-reading the failed gate run, its packet and every production deployment since the last release. It then releases from the older SHA with the full lane and review records required. New module `scripts/release-v3/partial.mjs`; `certifiedBaseline` and `prepare` in `scripts/release-gate-v3.mjs`; lock shape in `scripts/release-v3/admission.mjs`; `acceptPacket` gains an expiry-skip option used only for that evidence.
+- **Diagnostics:** phase markers, plus a redacted, bounded report for any non-gate error (`scripts/release-v3/diagnostics.mjs`), replacing the single generic line. If the report itself fails, the gate falls back to that line.
+- **Read retries:** GET reads in `vercelClient`/`githubClient` retry network-level exceptions only (3 attempts, 1 s/2 s); HTTP statuses, body parsing, POSTs and the CLI are never retried.
+- **Lock:** `scripts/release-v3/lock.json` adds the entry for deploy run 47127766917 (after record run 46894745505).
+- **Docs:** `docs/RELEASE_V3_GATE.md` "Recovery", "Read retries", "Diagnostics".
+- **Tests:** `scripts/__tests__/release-v3-partial.test.ts`, `scripts/__tests__/release-v3-diagnostics.test.ts`, new end-to-end cases in `scripts/__tests__/release-v3-gate.test.ts`.
+- **Could break:** a later release-deploy dispatch makes the entry stale (fails closed; replace the entry). The evidence packet artifact expires about 7 days after its prepare run.
+
+## 2026-12-03 — Two flaky database tests made steady (test files only)
+
+- **What changed:** `lib/__tests__/phase-2d-payment-authority.test.ts`: the four `create_transfer_with_reservation` calls go through a small `createTransfer` helper. If the random WA- reference code it drew repeats one already in this suite's table (UNIQUE), the helper calls it again, up to five times; any other error fails at once. The test table's default code for rows the suite inserts directly is now `TEST-` plus 12 characters, so it can never equal a WA- code. `lib/__tests__/saved-card-prompt-routing-db.test.ts`: `rowsHolding` (the "the PIN was not stored" check used by cases 1, 4, 8 and 10) counts a row only when the PIN appears as a value of its own, after UUIDs are taken out. It used to count any row whose text contained the four digits anywhere, so a random customer phone that contained the PIN made it fail (case 8 in CI run 46934041269).
+- **Not changed:** no production code, migration or SQL function; reference codes are generated exactly as before. The PIN checks still fail if the PIN is stored as its own value anywhere in the public schema.
+- **Tests:** the two files themselves (same jobs and steps in `.github/workflows/ci.yml`: "Phase 2D" in Migration validation, and "Saved-card prompt flow through the webhook and bot" in Catalog oracle).
+- **Could break:** nothing outside these two test files. A PIN written into a longer run of letters or digits would no longer be caught by `rowsHolding`.
+
+## 2026-12-02 — Saved cards: Stripe "Replace card"
+
+- **What changed (Owner decision, 2026-12-01):** a Stripe "Replace card" offer for the customer's saved Stripe card now replaces it. The existing Waaiio PIN is checked first (wrong tries count and lock the card, as for Paystack); the saved card stays unchanged until the PIN is right. The card is then updated in place (PIN kept, credential version raised), the old Stripe card is queued for detaching by the provider clean-up worker, and the existing "Card updated" confirmation is sent. No new customer wording: the Paystack replacement texts are reused.
+- **Review follow-up (PR review):** the PIN chat is taken before the card changes, so a "cancel" that went through first leaves the card as it was, and a later "cancel" finds no PIN question. If the card was changed but the offer could not be recorded, the PIN question is put back ("Something went wrong. Please try again."), and the next right PIN records the offer and confirms without changing the card again. If the old card's detach could not be queued, the replacement is not confirmed: the PIN question is put back holding the old card's id, and the next right PIN queues the detach before the offer is recorded.
+- **Files:** `lib/bot/handlers/saved-cards.ts`.
+- **Unchanged:** Stripe saving when no other Stripe card is saved, Paystack saving and replacing, PIN rules and storage, payment custody and routing, "I've Paid", no migration.
+- **Tests:** `lib/__tests__/saved-card-prompt-routing-db.test.ts` case 6 and three follow-up cases (real PostgreSQL); the CI step now expects 23 tests.
+- **Could break:** a Stripe replace offer whose new card belongs to a different Stripe customer is refused with the existing "type *remove card* first" text instead of saving a second card.
+
+## 2026-12-02 — Repo tidy: untrack admin build cache, ignore agent worktrees, pin secret-scan step keys
+
+- `admin/.next/cache/eslint/.cache_kfv2k9` was committed by mistake and held absolute local paths. It is removed from git and `admin/.next/` is now in `.gitignore`. No CI or deploy step reads it (checked in `.github/`, `scripts/`, `package.json`, `admin/package.json`, `vercel.json`).
+- `.claude/worktrees/` is now in the committed `.gitignore` (it was only in a local exclude file).
+- `lib/__tests__/secret-scan-pr.test.ts` now pins the exact keys of the "Scan what the pull request adds" step (`env`, `if`, `name`, `run`, `timeout-minutes`), requires no `continue-on-error`, and requires `timeout-minutes` 10. Before, adding `continue-on-error` to that step would have switched the check off with all tests green. No existing assertion was changed; `.github/workflows/ci.yml` is not touched.
+- Could break: nothing at run time. A future PR that adds a key to that CI step must update the pinned list in the test.
+- `lib/__tests__/secret-scan-hook.test.ts`: four new tests run the real hook on a real merge commit after a resolved conflict (clean resolution passes; a match added in the resolution blocks; a crashing scan blocks; backslashes in the text are read correctly). The committed hook and filter are unchanged: the crash seen on merge commits came from a stale local copy of the hook that worktrees were using, not from the committed code (see the PR description).
+
+## 2026-12-02 — Payouts from one sum everywhere (refund fix PR 4, M579)
+
+- **What changed:** Generate and the weekly payout job create payouts only through the database function (`svc_create_payout`), which works out every amount under the shop lock; the app no longer adds up fees, refunds or payouts itself or writes payouts directly. Every active shop with Waaiio-held sales is included (decided per sale, so a shop now on split is still paid its held money, created held). A payout covers the dates since the last payout that was not stopped, or (the first one) from local Monday 00:00 of the week of the shop's oldest held sale, so a first sale under the minimum waits and adds up. The minimum is the saved setting (a saved 0 means none; the old `|| 5000` is gone), enforced by the database (`579_payout_create_minimum.sql`: `create_payout` refuses `below_minimum`, nothing written). One shop's (or one currency's) refusal or error never stops the others, and no outcome is silent (a failed account read, a failed held-payouts read and a release the database refuses each have a reason code); each is listed with its reason (Generate keeps the `needs_attention` key, now with reason codes; the weekly job answers `listed`). The weekly job sends only payouts the database created pending; release from hold goes through the database and never releases a payout held as the first under the sum, after a payout that did not go through, for a shop on split, or for a shop whose timezone cannot be read. Approve checks the amount with the database figures before step-up, and a refused transfer claim says why (`payout_stopped` only for a payout a refund stopped, `payout_rejected`, `claim_refused_owed_now`, or already being sent); manual bank approval, both transfer webhooks (Paystack, Stripe) and release use the database functions (shop lock first). A payout a refund stopped is rebuilt when the refund finishes or fails (`lib/payouts/rebuild.ts`, called by the refund handler; it loads the country data first, so the home currency is read on a fresh worker). The merchant balance and the payout reminder use the same figures (one shop's read error in the reminder is reported and skipped); a new admin figures route (`/api/admin/payouts/figures`, admin and finance only). The force-settle route is retired (410); manual settlement stays through confirm settlement, which now answers with a code when a refund changed what the shop is owed (`confirm_refused_owed_now`) or the currency needs checking (`confirm_refused_currency`) (`app/api/admin/payouts/*`, `app/api/cron/auto-payout`, `app/api/cron/payout-nudge`, `app/api/payouts/balance`, `app/api/webhooks/*-transfer`, `lib/payouts/one-sum.ts`, `lib/payouts/create-checks.ts`, `lib/payouts/rebuild.ts`, `lib/payments/refund-handler.ts`).
+- **Not changed:** connected accounts, own keys and Paystack splits (the balance route's split branch); verification, cooling, limit, velocity, currency and account checks; the reject route; the refund gate (still the 2-argument claim); every other database function; payouts stay off (`ENABLE_PAYOUTS`).
+- **Tests:** `lib/__tests__/payout-one-sum.pg.test.ts` (39, catalog-oracle job; AT-07 checks Generate, the weekly job, approve and the payout reminder against the figures on each of 12 ledgers); `lib/__tests__/refund-fix-cases.pg.test.ts` grows to 143 (AT-30b payout outcomes over several weeks through the real routes); `refund-fix-catalog.pg.test.ts` grows to 21 (M579); `lib/__tests__/payout-one-sum.test.ts` and `lib/__tests__/admin-payout-figures-route.test.ts` (main app); existing route tests updated only where they pinned the replaced behaviour.
+- **Could break:** merging stops releases until M579 is applied in both places; the app needs M579 (`minimum_amount`). Admin screens show the new `listed` reasons only from a later step; the merchant balance answers 409 when its figures are refused (a later step shows the words); under an accounting hold the payouts page still shows its "Settlement held" banner but no longer shows provisional totals, because the database gives no figures while a shop is held.
+
+## 2026-12-02 — Refund approval, withheld payouts and debt write-offs (M573)
+
+- **What changed:** a new 3-argument `claim_refund_dispatch` (dormant until the app calls it) holds a shop's first sending of a refund of a Waaiio-held sale for an admin when the shop would owe money afterwards, unless it is a full refund of a sale never paid out and everything the shop would owe is provider fees of such refunds made since the shop's debt may last have been cleared (money paid or withheld for it, a held sale still standing, or a write-off); a held refund is held back in the payout figures and re-checks open payouts. Admins approve or decline it (decline is final); each decision consumes its step-up inside the function. A payout can be rejected to pay later (as today) or withheld until an admin releases it; withheld money is left out of the figures, and released money goes into the next payout, created held. Debt write-offs: an admin prepares one up to the shop's realized debt (refunds not yet finished and withheld money left out); only an admin on the Owner approver list approves or declines it (the Owner may do both; both recorded); approval re-checks the debt and writes one line; both steps are refused while the shop has an open payout. Email marks so each debt, waiting and switch-on email is claimed once. The payout figures gain a debt view (each unfinished refund counted by what it will change) (`supabase/migrations/573_refund_approval_withheld_write_offs.sql`).
+- **Not changed:** the 2-argument claim and every current refund path; connected accounts, own keys and Paystack splits; the settlement line and `finalize_refund_execution`; the 2-argument reject; step-up actions (added in M572); app routes and screens (they move to these functions later).
+- **Tests:** `lib/__tests__/refund-approval.pg.test.ts` (32), `lib/__tests__/step-up-hash-parity.pg.test.ts` (4), `lib/__tests__/withheld-payout.pg.test.ts` (6) and `lib/__tests__/write-off.pg.test.ts` (12) in the "Catalog oracle (PostgreSQL 17)" job; `payout-lock-order.pg.test.ts` grows to 23 (two-session races for the choice reject, the release and the approval); `refund-fix-catalog.pg.test.ts` grows to 20; `p0-table-exposure-db` covers the three new tables; `acc-232-refund-convergence-db` checks the 2-argument claim by signature. `fixtures/refund-fix-world.ts` re-applies M573's grant rules after the hosted grants.
+- **Could break:** merging stops releases until M573 is applied in both places. `service_role` keeps INSERT and UPDATE on the earlier `refunds` columns only, so an app write naming a new refund column is refused (none does today).
+
+## 2026-12-02 — Payout creation, outside refunds and step-up actions (M572)
+
+- **What changed:** a new database function creates payouts from the one sum: finished weeks only, net = what may be paid for those dates under the shop lock, a changed figure refused; a week is made once, except where a refund or outside refund stopped it and has finished; the first payout under the sum for a shop and currency, a payout carrying money from one that did not go through, and payouts for shops now on split are created held. Approved bank payouts that confirm refuses can be recorded as already sent (reference, attestation, no money line, shortfall audited) or cancelled as not sent (stopped and rebuilt). Refunds made outside Waaiio on Waaiio-held sales (by each sale's own fee row) are stored once per provider refund id: matched to the in-app refund that carries that id, deferred while an in-app refund is active, otherwise reported (held back in the payout figures and the shop's open payouts re-checked); an admin records an untaxed one (it becomes a finalized refund) or closes it; taxed ones are resolved only by an owner-run function. Eight new step-up actions (never passkey-waivable); record sent, cancel unsent, record and close consume their step-up inside the function. Every payout status change now stamps `updated_at` (a trigger), so a payout that did not go through is dated whichever writer changed it. Two new refund statuses (awaiting approval, declined) are accepted; the tax refund reservation counts declined like failed (`supabase/migrations/572_payout_create_and_outside_refunds.sql`; `lib/admin-step-up.ts`, `app/api/admin/step-up/prepare/route.ts`, `RELEASE_GATE_V2.md` §1.5).
+- **Not changed:** connected accounts, own keys and Paystack splits (no event stored, no hold-back, no stop); `finalize_refund_execution`; the settlement line; the M571 payout writers; existing step-up actions and passkey rules; app routes and screens (they move to these functions later).
+- **Tests:** `lib/__tests__/payout-create-settle.pg.test.ts` (18) and `lib/__tests__/outside-refunds.pg.test.ts` (12) in the "Catalog oracle (PostgreSQL 17)" job; `payout-lock-order.pg.test.ts` grows to 20 (two-session races for the match trigger and the owner-run resolution); `refund-fix-catalog.pg.test.ts` grows to 14; `lib/__tests__/step-up-refund-actions.test.ts` (4, main app); `p0-table-exposure-db` covers `outside_refund_events`; its full permission check runs in `refund-fix-catalog.pg.test.ts` on the clean catalog-oracle replay. `fixtures/refund-fix-world.ts` re-applies M572's grant rules after the hosted grants.
+- **Could break:** merging stops releases until M572 is applied in both places; any existing duplicate provider refund id stops the apply (counted first). No app path calls the new functions yet, so behaviour only changes for refunds whose provider refund id would duplicate another one (now refused by the unique index).
+
+## 2026-12-02 — Payout figures from one database function, and one lock order (M571)
+
+- **What changed:** new `private.payout_figures(shop, currency[, payout])` gives, per shop and currency, what is owed now, what is owed at a payout's week end and what that payout may pay, counting a sale as Waaiio-held only through its own fee row (a payment with no fee row, or a direct one, is never counted). Refunds sent and not finished are held back. When a refund of Waaiio-held money is sent, `public.claim_refund_dispatch` takes the shop lock first and stops open payouts that would pay too much (oldest first within their own payable, then newest first while owed now is below 0): a stopped payout becomes `rejected` with the new `stopped_by_refund_id`, its linked older lines are released and one audit row is written. Payout claim and confirm (restated) and the 2-argument reject (body moved to `private.reject_payout`) take the shop lock before any payout row; claim, the new manual approve and release from hold stop a payout that is more than owed now, and confirm refuses it. New writers for the Paystack and Stripe transfer status changes take the same lock, and the three claim-token marks (provider submitted, transfer failed, review required) are restated to take it before their row update. Each new private function is reached through a `public.svc_*` invoker wrapper (`supabase/migrations/571_payout_figures_and_lock_order.sql`).
+- **Also:** new column `business_payouts.hold_reason`; the service role keeps UPDATE on the earlier payout columns only, so the marks are written only by these functions.
+- **Not changed:** connected accounts, own keys and Paystack splits (no stop, no hold-back), `finalize_refund_execution`, the settlement line, tax payout functions, force-settle, the app code (the app moves to these functions later).
+- **Tests:** `lib/__tests__/payout-figures.pg.test.ts` (28, every refusal reason included) and `lib/__tests__/payout-lock-order.pg.test.ts` (16, two sessions, including the transfer-code mark against claim and the Paystack status change), `refund-fix-catalog.pg.test.ts` grows to 10, all on a clone of the catalog oracle's database in the "Catalog oracle (PostgreSQL 17)" job. `fixtures/refund-fix-world.ts` re-applies M571's column rule after the hosted grants. The FIN-002 claim fixtures (`scripts/test-fin-002-db.sql` and the two-session step in `ci.yml`) now have a held sale and an NGN currency behind their payouts.
+- **Could break:** every refund dispatch now takes the shop's lock; while payouts are switched on, a refund can stop an open payout (it is rebuilt later). Old app routes that update payouts directly (approve, both transfer webhooks, Generate, the weekly job) still lock the row before the shop until the app moves to the new functions; they run only with payouts switched on, which stay off.
+
+## 2026-12-02 — One settlement line per refund of Waaiio-held money (M570)
+
+- **What changed:** `accounting_private.finalize_refund_accounting_modern` now writes one `payout_adjustments` line for every refund of a sale whose money Waaiio holds, keyed by the new column `refund_id`, whatever the payout state. A part refund leaves the sale's lines at minus the total refunded (the fee row keeps its reduced Waaiio fee); a refund that completes the sale leaves them at minus the recorded provider fee (Waaiio's fee is given back). Each line is that target minus the sale's earlier lines, so an older period-matched line is netted once. The paid-period date match is gone. The Waaiio fee reduction of part refunds is worked out from the total refunded and rounded once to the cent. The merchant-tax branch is unchanged (`supabase/migrations/570_refund_settlement_line.sql`).
+- **Also:** a line has exactly one source (`payout_id`, `tax_refund_id` or `refund_id`); refund lines are never linked to a payout; trigger `private.guard_refund_line` checks each refund line against its refund. The service role keeps `SELECT` and `UPDATE (applied_to_payout_id)` on `payout_adjustments` and loses `INSERT` on `business_payouts`. `force_settle_executed_transfer` (staging only) is left as it is: its line has no source, so the one-source check refuses it (as M532's check already did); its grant is removed in a later migration. The migration refuses (counts only) if existing rows would be settled twice or not at all; a re-run changes nothing.
+- **Not changed:** connected accounts, own keys and Paystack splits (no line), tax refunds, `finalize_refund_execution`, refund dispatch, payout claim, confirm and reject functions, the app code.
+- **Tests:** `lib/__tests__/refund-settlement.pg.test.ts`, `refund-fix-catalog.pg.test.ts`, `refund-migration-guard.pg.test.ts`, `refund-fix-cases.pg.test.ts` (with `fixtures/refund-fix-world.ts`), all on a clone of the catalog oracle's database in the "Catalog oracle (PostgreSQL 17)" job. Updated: `acc-232-refund-convergence-db.test.ts` (finalization cases use their own sale; finalized refunds can no longer be deleted), `admin-rls-policy-inventory-db.test.ts` (service role writes payouts by UPDATE only), `fee-round-to-cent-550-db.test.ts` (M570 restated the refund function).
+- **Could break:** from this migration until the app creates payouts through database functions, the app's own payout creation (Generate and the weekly job) fails closed for period payouts, so payouts must stay switched off; tax payouts through `create_tax_refund_payout_980` still work. Any staging seed that inserts payouts or lines as the service role stops working. Balance screens may show the new lines before the app reads them through one figure.
+
+## 2026-12-02 — Own number, slice S8 (separable part): a message to the new number proves a change (M569)
+
+- **What changed:** migration 569 adds `number_change_open` (private), `number_change_message_seen`, `number_change_ready` and `number_change_returns`; `lib/channels/number-change-proof.ts`; the owner's status route `app/api/whatsapp/number-change/route.ts`; the waiting screen `components/whatsapp/NumberChangeProof.tsx` for S7. `lib/channels/inbound-receipts.ts`: the test for "a real message from a customer" became its own function; the receipt rule is unchanged.
+- **Wired into the Meta webhook** (`app/api/webhook/meta-cloud/route.ts`, after #1219 merged): only in the "no channel found" branch, after the signature check; it notes the time and the webhook carries on as before. Nothing starts a change yet (S7) and no page shows the screen, so applying M569 changes nothing for any shop.
+- **Counts only:** a real message from a person (not a status update, system notice, or the number itself), sent after the attempt began, to a Meta phone id and account of exactly one open attempt, of kind `change`, on a number that is free for that shop (the M565 rule). First connect and connect again never get a time. 24 hours, whatever end is stored. An owner transfer ends it.
+- **Written:** `own_number_attempts.inbound_seen_at`, once. No sender, message id, text, receipt, session, audit or reply. No app role can write it directly.
+- **Going back to a number this shop left** (allowed within 30 days, Owner 2026-12-01): any customer’s message counts. Only while that number’s 30-day pass is live (left or changed, pass not over, key not erased, same Meta phone id) does the sender get the "has moved" reply (once S7 wires it), so only then does the server say `returning` and the screen hide “The person who sent it won’t get a reply.” After the pass, after a theft or the support way out, with the key erased, or for the same digits on a new phone id, the line stays.
+- **Waits for S7 (Owner 2026-12-01):** a cancelled or expired change is unlinked at Meta if nothing else of the shop uses that account. Until the daily clean-up, up to a day, an ended attempt keeps its key: accepted.
+- **Ready** only after that time, for the owner who started it, while open.
+- **Status route, signed out:** answers 401 with the approved "Something went wrong. Please try again." (row 11), as the code route does; "Unauthorized" is not shown.
+- **For the wiring:** in the webhook's "no channel found" branch, so a number in use costs no extra read. The webhook makes a new resolver for each delivery, so its 5-minute cache does not hold a changed number back.
+- **For S7:** start the attempt with a 24-hour end; check kind, `inbound_seen_at` and `private.number_change_open` inside the change; cancel through `failAttempt`.
+- **Not changed:** existing tables, functions, policies and grants, the resolver, bot, payments, fees, payouts, custody, HOLD_FLAGS.
+- **Tests:** `number-change-proof-569-db.test.ts` (real functions, route, webhook and clean-up on real PostgreSQL, 129, own step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips), `number-change-proof.test.tsx` (26).
+- **Names:** `number_change_*`, not `own_number_*`, because the M565 rollback test counts that prefix and S7b edits that test. Roll back M569 before M565.
+- **Apply order:** after M565, before the release that calls it. Not applied anywhere. Rollback: `docs/ops/569-number-change-proof-rollback.sql`. The catalog delta is in the PostgreSQL 17 oracle's form (`postgres_major` 17) and is checked by CI's PostgreSQL 17 oracle; M569 creates no table, so the same file also comes out of a local PostgreSQL 16 run byte for byte.
+- **Registry:** 569's entry added to `docs/MIGRATION_REGISTRY.md` after #1219 merged.
+- **What could break:** nothing for a shop without an own number. Until M569 is applied, the route answers 503 only for a shop with an open change, and there are none.
+
+## 2026-12-02 — Account: phone confirmation needs a fresh check
+
+- **Free messaging credit claim** (`app/api/trial-credit/claim/route.ts`, `app/dashboard/claim-credit/page.tsx`): when the number would become the login's confirmed phone, the owner now also enters their current password. It is checked on the server before the WhatsApp code is used, the same way as Settings > change password (route mode: `recheckPassword` with the bot pass; before route mode: a throwaway client that keeps no session). A wrong password counts toward the existing per-user claim limit. A login that already has a confirmed phone changes nothing and is not asked.
+  - After the number is saved, the owner's real, confirmed email gets one notice with only the last 4 digits (`lib/trial-credit/phone-added-notice.ts`). Wording approved by the Owner 2026-12-02; this notice replaces the earlier plan that the credit claim sends no separate notice. Never sent to the WhatsApp sign-in placeholder address. A failed send is logged and does not fail the claim.
+  - The page reuses the existing Settings wording ("Current Password", "Enter current password", "Please enter your current password.", "Current password is incorrect.").
+- **Settings > change password with a WhatsApp code** (`app/api/account/password/route.ts`): the code counts only from a phone confirmed no later than when the current session signed in (`lib/auth/phone-confirmed-before-signin.ts`, read from the verified token's sign-in times). Otherwise the existing message asks for the current password. Fails closed if the sign-in time cannot be read.
+- Tests: `trial-credit-claim`, `claim-credit-ui`, `account-password-route`, `brute-force-shared` (its claim mock now has a login to read), `auth-captcha-callsites` (claim route added to the catalog).
+- Could break: owners claiming the credit must know their password (email sign-ups do). A WhatsApp-code password change in the same session right after a credit claim now asks for the current password instead.
+- Test only: `lib/__tests__/otp-verify-route-mode-confirmed-phone.test.ts` pins, in route mode, that WhatsApp-code sign-in picks an account only by its own confirmed auth phone (a matching profile phone is never enough). The same rule was already tested before route mode (`otp-verify-confirmed-phone`). No route code changed.
+- After #1241: `app/api/dashboard/bank-account/route.ts` now uses the same helper (`phoneConfirmedBeforeSignIn`) instead of its own copy. Same rule (whole seconds, "≤", earliest sign-in time, refused when unreadable); its tests are unchanged. The phone-added notice uses the shared `noticeEmailFor` rule, and is listed in `customer-block-inventory` as a merchant (not customer) email.
+
+## 2026-12-01 — Own number, slice S7b: emailed code before connecting again, changing or leaving (M568)
+
+- **What changed:** migration 568 adds `own_number_step_ups` and five functions; `lib/channels/own-number-step-up.ts`, `app/api/whatsapp/own-number-code/route.ts` (send, confirm) and the code box `components/whatsapp/OwnNumberCodeStep.tsx` for the S7 screens. Owner amendment 1 (2026-12-01): an emailed code replaces the authenticator, the 12-hour wait and the admin override. First connect and refresh still need no code.
+- **Nothing uses a code yet.** Leave, change and connect again come with S7, whose database functions call `private.own_number_step_up_consume` in their own transaction. `own_number_connect` still accepts no step-up.
+- **The code goes only to the stored proved address** the database returns; never the account email, a waiting address or anything in the request. The browser sees a masked address. The code is a keyed hash with its own purpose and id; it is not in the one-time-code table, so it and the S2a email code cannot stand in for each other.
+- **Bound to** owner, session, shop, action, target, what the target was, and the proved address. 5 minutes from when the code is stored, just before the email goes out (the action must finish inside them), 5 tries, used once. The try is counted under a row lock with the comparison. For one shop and action, the code whose email was accepted last replaces the others (two sends at once: not always the newer one). Not usable until the provider accepted the email.
+- **At use everything is checked again under lock:** owner, live session (`auth.sessions`), same session, same address, same target, support-only rules; for connect again and change also the switch, the mode, active and not messaging-suspended. Leave is never stopped by the switch.
+- **Support only:** no stored address; the shop's number (or, for connect again, the last one it left) has no `connect` record or was connected before the owner's address was stored; taken back after a theft; a hosted, unmarked or second number. The connect time is the `own_number_audit` `connect` record, written only by `own_number_connect`; a refresh writes `refresh`. The address time is `created_at`, set by the first proof and kept by the 7-day change.
+- **Limits** (`own_number_take`, keys hold only the owner id): 3 codes per 10 minutes and 10 a day; 10 tries per 10 minutes and 30 a day.
+- **For S7:** lock shop, attempt, number, channel and mode row, in that order (as M565), check them again, then use the code, and only then retire or promote anything, all in one transaction. The helper locks only the shop and the stored address. A number must never be connected again on its retired row. Record a connected number with audit action `connect` (the latest one counts); pass the session from `stepUpSession`. Target is the number for leave, the `ready` attempt for change and connect again. Remove the code box once it is confirmed, or remount it if the action failed.
+- **Known and safe:** if the answer to a right code is lost, a new code is needed; a refused request also counts as one of the 3 sends.
+- **Also changed:** `lib/otp-challenge.ts` exports the code maker and a purpose-bound hash (existing behaviour unchanged); `own-number-connect.ts` gains four refusals; the M565 rollback test rolls M568 back first.
+- **Not changed:** existing tables and functions, admin actions and their list, two-step sign-in, the M496 step-up routes, payments, fees, payouts, custody, bot, HOLD_FLAGS.
+- **Tests:** `own-number-step-up-568-db.test.ts` (real functions and route on real PostgreSQL, 145, own step in the PostgreSQL 17 catalog-oracle CI job, exact count, zero skips), `own-number-code-step.test.tsx` (12).
+- **Apply order:** after M565, before the release that calls it. Not applied anywhere. Rollback: `docs/ops/568-own-number-step-up-rollback.sql`, before the M565 one. The catalog delta was made on PostgreSQL 16 and converted (MAINTAIN on owner table rights); the same conversion gave all 60 other files byte for byte; the PostgreSQL 17 oracle decides.
+- **Registry:** 568 is reserved by the coordinator; entry added to `docs/MIGRATION_REGISTRY.md` after #1219 merged.
+- **What could break:** nothing for a shop without an own number. Until M568 is applied, the route answers 503.
+
+## 2026-12-01 — Own number, slice S4 part 1: approved words, Return to WhatsApp, lost-phone words
+
+- **What changed:** the Owner-approved S4 words, steps 1 to 5 and 10. Own-number lines have an off and an open text. **Off by default.**
+- **Open value** (`lib/channels/own-number-open.ts`): yes only when `ENABLE_OWN_NUMBER_CONNECT` is exactly `true` and the database mode is `everyone`. Never `one_shop`; no when missing, ended, unknown, slow (1.5 seconds) or unreadable. For words only; connecting still uses the S2 checks. `GET /api/own-number/open` answers `{ open }` and nothing else.
+- **Not cached (r5: the mode is never cached):** home, `/help`, `/detty`, `/white-label` and `/llms.txt` are now rendered on every request, and `/help` left the shared-cache header. Pricing, sign-up, dashboard and admin ask when the page opens. After a close, a tab already open keeps its words until it loads again; a page visited in the last 30 seconds can come from the browser's router cache.
+- **llms.txt** is a route (`app/llms.txt`), no longer a file in `public/`.
+- **Own-number shop lines** follow the shop's live row (`lib/channels/own-number-shop.ts`, the M564 rule), never `wa_method`. The browser asks `GET /api/own-number/in-use` (owner or active team only; one yes or no). Any failure keeps today's words.
+- **Sign-up:** two choices only; the own number is information, not a choice; an old draft no longer restores it; the never-shown own-number texts are deleted.
+- **Admin:** page words; coexistence removed from the list; the set-up email is refused while off, before the limit, email and audit.
+- **Customers and Guests:** every shop gets the message box (own-number shops had a link to the staff member's personal WhatsApp), and a failed send is shown. The failure words are in the 2026-12-07 Part A entry.
+- **Return to WhatsApp** (points 18, 23): documents, signing, stays, tickets, invoices and forms open the shop's `waaiio.com/m/CODE`, built on the server from the record already read, or show no button (shop not active, messaging paused, no usable code). Recurring: see the 2026-12-07 Part A entry. Payment success is unchanged.
+- **Lost phone** (C53): the code goes "to the phone number saved for your business".
+- **No migration. No money, fee, payout, limit or charging change.**
+- **Not in this part:** limits, billing page, campaigns, `m/resolve`, `catalog/sync` route words, connect page, WhatsApp Setup page, AccountTab, deletion.
+- **Tests:** `own-number-open`, `own-number-words`, `return-to-shop-link`, `own-number-admin-emails`, `chat-send-own-number`, admin `own-number-words`; updated where they pinned the old words.
+- **What could break:** home, help, detty and white-label cost one request each (and one small read while the env switch is on) instead of a cached page. A customer page of a paused shop loses its Return button. Anything reading `public/llms.txt` as a file.
+
+## 2026-11-19 — Account changes are checked and recorded on the server
+
+- **What changed:** Owner request 2026-11-19 ("safety first"). Builds on the #1175 sign-in protection already on main.
+  - **Password change** (`/api/account/password`, from #1176/#1175): the route now writes the audit row itself after the change, recording only the method used.
+  - **Email change** goes to a new `POST /api/account/email`. It checks the password on the server first, through the same #1175 re-check (bot pass, pause, count) in route mode.
+  - **Two-step sign-in:** turning it on or off goes to a new `POST /api/account/mfa`. Turning it off now needs a current 6-digit code.
+  - The password, email and two-step routes write the audit row themselves. `/api/account/audit` now accepts only `consent_updated` from the browser.
+  - **Bank-transfer account** (the account customers pay into by direct transfer): adding, changing or removing it now needs the owner to confirm it is them, is audited on the server, and emails the owner. The audit and the email show only the last 4 digits.
+    - Owner 2026-12-02: the main way to confirm is a WhatsApp code to the account's confirmed phone (same check and wording as Settings > change password). The password is the alternative (same re-check).
+    - The audit records which way was used.
+    - A WhatsApp code counts only from a phone confirmed no later than the current session's sign-in, compared in whole seconds (the session's sign-in time is in seconds, and a WhatsApp-code sign-in confirms the phone just before its session starts).
+    - WhatsApp-code sign-in (`lib/auth/one-time-signin.ts`, and the older path in `app/api/auth/otp/verify/route.ts`) now confirms the phone only when the account's phone is not already that number, confirmed. Before, every sign-in reset `phone_confirmed_at` to now, so a sign-in on a second device made the first device's session look older than its phone. A new or different number is still set and confirmed, and the older path still sets its temporary password.
+    - Every other reader of `phone_confirmed_at` checks only that it is set, so none relied on it changing at each sign-in: M465 `activate_trial_if_eligible`, `lib/trial-credit/verified-phone.ts`, `lib/auth/two-step-rollout.ts`, `lib/merchant-notifications/agreements.ts`, `lib/auth/signin-pause-notice.ts`, `app/api/account/password`, `app/api/admin/signin-recovery`, `app/api/settings/whatsapp-alerts`, `app/api/trial-credit/status`, the otp/verify account match, and the Settings and bank confirm boxes. Otherwise the box asks for the password, with the existing message "Your account has no confirmed WhatsApp number. Use your current password instead."
+    - The confirm box says "We'll email you about this change." only when the merchant has a real, confirmed email (Owner 2026-12-02).
+    - `PLACEHOLDER_EMAIL_DOMAIN` now lives in the browser-safe `lib/security/notice-address.ts`, and `lib/auth/signin-pause-notice.ts` re-exports it.
+  - **"New sign-in" email** now goes only for a device not seen in the last 90 days (browser version updates don't count). It no longer goes on every sign-in. It covers email, WhatsApp-code and admin-console sign-ins. It is never sent for a first-ever sign-in, but an account whose last sign-in was more than 90 days ago does get it. Both notices go only to a real, confirmed email address, never to the WhatsApp-sign-in placeholder address.
+  - **Session record fix:** sign-ins are now actually recorded in `security_sessions`. The old upsert on `session_id` could not use the only unique index, which is partial (`WHERE is_active`, M201), so the write failed silently. It is now an insert, and a repeat of the same session refreshes its active row (scoped to the user).
+  - **Older sign-in checks:** "Login from new device or location" and "Multiple active sessions" are recorded as security events only. Owner 2026-12-02: they stay off the merchant dashboard and admin Alerts until they are reworked with approved wording. Event records no longer carry a session-token fragment.
+  - **Admin console:** sign-ins and wrong sign-in codes are logged through a new `POST /api/admin/security/sign-in`. Wrong step-up codes are also logged as security events.
+- **Files:**
+  - New routes: `app/api/account/email/route.ts`, `app/api/account/mfa/route.ts`, `app/api/admin/security/sign-in/route.ts`.
+  - New UI and libraries: `components/dashboard/BankChangeConfirmModal.tsx`, `lib/security/notice-address.ts`.
+  - Changed routes: `app/api/account/password/route.ts`, `app/api/account/audit/route.ts`, `app/api/dashboard/bank-account/route.ts`, `app/api/auth/session-bind/route.ts`, `app/api/admin/step-up/verify/route.ts`.
+  - Libraries: `lib/security/session-bind.ts`, `lib/security/verify-password.ts` (new), `lib/email/templates.ts`.
+  - UI: `components/dashboard/ReAuthModal.tsx`, `app/dashboard/settings/tabs/AccountTab.tsx`, `app/dashboard/settings/tabs/PaymentsTab.tsx`, `admin/src/pages/Login.tsx`.
+  - Tests:
+    - 6 new files.
+    - Extended: `account-password-route`, `bank-accounts-route`, `session-bind-route` (the route no longer sends the email itself), `otp-verify-captcha`, `otp-verify-confirmed-phone`; new `phone-confirm-once`.
+    - Catalogs: `auth-captcha-callsites` and `customer-block-inventory` (new call sites classified).
+- **What it affects:**
+  - Merchant Settings: email, two-step and the bank-transfer account form now ask for a password or code where they didn't before.
+  - The admin console sign-in.
+  - Login emails.
+  - `security_sessions.user_agent_hash` is now stored without version numbers. Older raw hashes are still accepted as known devices.
+  - No migration, no auth setting change, no payment or payout routing change.
+- **What could break:**
+  - Merchants with no confirmed WhatsApp number confirm bank-transfer account changes with their password only.
+  - A phone-only merchant with no real email gets no email notice for bank or sign-in changes.
+  - Each owner gets one "new sign-in" email the first time they sign in after a browser update past the old raw hash.
+  - Two-step changes now return a refreshed session that the browser adopts. If that fails, the user may need to sign in again.
+  - The bank-transfer account form now cannot be saved without the password, which is the intended change.
+
+## 2026-11-18 — Reseller amounts in the right units and per currency; commission rounded to the cent and capped at the fee
+
+- **Why (#1108 follow-up, fee-units investigation):** reseller commission and payout amounts are stored in major units (naira, dollars), but the admin and reseller pages divided them by 100, so they showed 100x too small. NGN and USD commission was added together and labelled USD. The legacy (v0) commission was rounded to whole units, which can exceed the fee at a 50%+ rate. The Owner decided on 2026-11-18 that money rounds to the cent.
+- **Change:**
+  - New `shared/reseller-money.ts` (used by the main app and the admin panel): `computeResellerCommission` (rounds half-up to the cent using integer cents and caps at the fee), per-currency totals (`sumByCurrency`, `addTotals`, `subtractTotalsFloorZero`), formatting and sort keys. A fee row's currency is its payment's currency (`payments(currency)`, as M466). A fee whose currency cannot be found is shown separately as "currency unknown" and is never merged into another currency.
+  - `lib/payments/process-success.ts` `recordPlatformFee`: both the v1 pinned path and the legacy v0 path use `computeResellerCommission`. The commission rate, the suspended-reseller rule and who gets the commission are unchanged.
+  - Admin `ResellerFinancials.tsx` and `ResellerPayouts.tsx`: no more `/100`. Every amount is shown in its own currency (payouts use `reseller_payouts.currency`), summary cards show one amount per currency, and sortable money columns group by currency before amount. In the Generate Payout preview, a period with commission in more than one currency (or a fee of unknown currency) is shown per currency, and Create Payout is disabled.
+  - Admin `POST /api/admin/reseller-payouts` (coordinator decision A, 2026-12-02): reads each fee's currency from its payment. A period with commission in more than one currency, or a fee whose currency is unknown, is refused with 409 `mixed_currency` and the plain message in `MIXED_CURRENCY_PAYOUT_MESSAGE` (the same words the preview shows). Nothing is created. A single-currency payout is labelled with its real currency instead of always `USD`. A period with no commission behaves as before. Holdback, deductions, approval and mark-paid are unchanged.
+  - Migration 575 `supabase/migrations/575_reseller_payout_cents.sql` (coordinator decision A, 2026-12-02, after a Codex P1 finding): `reseller_payouts` `gross_commission`, `holdback`, `deductions`, `net_amount` go from INTEGER to `numeric(20,2)` (same change as M529 for `platform_fees`; NOT NULL and DEFAULT 0 kept). Without it, a payout whose commission total has cents (now possible on the legacy fee path) was rejected by the database. It adds a catalog delta, a registry row and a CI step. Not applied anywhere; staging and production need Owner approval after merge.
+  - Reseller-facing `GET /api/reseller/stats`, `/commissions`, `/analytics` now return per-currency totals (`{ NGN: …, USD: … }`), and each commission entry carries its own `currency`. Pages `app/dashboard/reseller/{page,billing,payouts,analytics}` show those totals with no `/100`. The billing "Your Commission" this-month figure now shows the recorded commission, not revenue × rate.
+- **Unchanged:** commission rates, holdback rules, who gets paid, payout approval and mark-paid (`mark_reseller_payout_paid` is not replaced; DB-001/002/006 not touched), RLS and grants, the custody routes in `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md`.
+- **Later (not in this PR):**
+  - A migration for one payout per currency and a per-currency balance check in `mark_reseller_payout_paid`.
+  - Reducing reseller commission in proportion when a refund lowers the fee (Owner decision; after the refund fix).
+  - Reseller access to their own commission data is parked for the Owner.
+- **Tests:** `lib/__tests__/reseller-commission-cent-cap.test.ts` covers rounding, half-cent, the cap at 100%+ rates, invalid input, per-currency totals and formatting, and both `recordPlatformFee` paths (v0 on the Waaiio-owned and merchant-connected routes, suspended reseller, and v1 at 10/70/150%). `admin/src/__tests__/reseller-amounts-per-currency-1108.test.tsx` renders both admin pages: major units, NGN and USD kept apart, and the mixed or unknown currency preview cannot be created. `app/api/reseller/__tests__/reseller-amounts-per-currency-1108.test.ts` runs the stats, commissions and analytics handlers. `lib/__tests__/reseller-payout-single-currency-1108.test.ts` runs the payout POST handler: real currency label, NGN+USD refused, unknown currency refused, zero-commission rows ignored, empty period unchanged. `lib/__tests__/reseller-payout-cents-575-db.test.ts` (real PostgreSQL, CI step "Migration 575 reseller payout cents tests", 6 tests, zero skips) checks the column types, a 2.02 payout stored exactly, mark-paid succeeding to the cent and refusing one cent over, re-running the migration, and the self-check failing closed.
+- **Changed existing tests:** `admin/src/__tests__/reseller-financials-read-state-762.test.tsx` asserted the old 100x-too-small values (`$100` and `$9` for 10000 and 900). It now expects `$10,000` and `$900`, its fixtures carry a currency, and it pins the new `payments(currency)` select. `reseller-payouts-read-state-762.test.tsx` fixtures carry a currency.
+- **Could break:** M575 rewrites `reseller_payouts` under ACCESS EXCLUSIVE at apply (a small table). An admin who used to generate a mixed-currency payout (always wrong) now gets the refusal message. The stats, commissions and analytics response shapes changed from numbers to per-currency objects. The only consumers are the reseller dashboard pages in this PR. Old fee rows with no linked payment now show as "currency unknown".
+
 ## 2026-12-13 — Dependency security bumps (two precautionary, three that close real advisories)
 
 - **What changed:** five dependency versions. Manifests and lockfiles only — no application source.
