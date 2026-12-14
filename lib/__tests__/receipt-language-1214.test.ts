@@ -110,7 +110,7 @@ describe('B) pdfSafeText (Owner decision B, 2026-12-14)', () => {
   it('gives the expected plain letters', () => {
     expect(pdfSafeText('Ẹ̀ ṣé ọ̀rẹ́ Ìsanwó')).toBe('E se ore Isanwo');
     expect(pdfSafeText('Ɛ ɛ Ɔ ɔ Ɗ ɗ Ƙ ƙ')).toBe('E e O o D d K k');
-    expect(pdfSafeText('₦5,000 GH₵120')).toBe('N5,000 GHC120');
+    expect(pdfSafeText('₦5,000 GH₵120 ₦ 300')).toBe('NGN 5,000 GHS 120 NGN 300');
   });
 
   it('English text is unchanged', () => {
@@ -151,7 +151,7 @@ describe('B) receipt render with the yo bundle', () => {
       expect(drawn).toContain(pdfSafeText(labels.title));
       expect(drawn.some(s => s.includes('Oja Ewa'))).toBe(true);
       expect(drawn.some(s => s.includes('Adeola'))).toBe(true);
-      expect(drawn.some(s => s.includes('N5,000'))).toBe(true);
+      expect(drawn.some(s => s.includes('NGN 5,000'))).toBe(true);
     } finally {
       spy.mockRestore();
     }

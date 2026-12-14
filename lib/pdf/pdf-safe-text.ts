@@ -8,7 +8,7 @@
  * pdfSafeText():
  *   1. NFD, then strip every combining mark (\p{M}):  ẹ̀ → e, ṣ → s, Ìsanwó → Isanwo
  *   2. map letters that have no base letter:          ɛ ɔ ɗ ƙ (and capitals) → e o d k
- *   3. currency signs outside cp1252:                  ₦ → N, ₵ → C (₦5,000 → N5,000, GH₵ → GHC)
+ *   3. currency signs outside cp1252 become their codes (Owner 2026-12-14): ₦5,000 → NGN 5,000, GH₵120 → GHS 120
  *   4. anything still outside cp1252 → '?'
  * Plain English text is returned unchanged.
  */
@@ -18,10 +18,15 @@ const PLAIN_LETTERS: Record<string, string> = {
   'ɔ': 'o', 'Ɔ': 'O',
   'ɗ': 'd', 'Ɗ': 'D',
   'ƙ': 'k', 'Ƙ': 'K',
-  // Currency signs the Helvetica font cannot print (Intl gives ₦ for en-NG and GH₵ for en-GH).
-  '₦': 'N',
-  '₵': 'C',
 };
+
+// Currency signs the Helvetica font cannot print (Intl gives ₦ for en-NG and GH₵ for en-GH).
+// Owner 2026-12-14: print the currency code instead.
+const CURRENCY_CODES: ReadonlyArray<[RegExp, string]> = [
+  [/GH₵\s?/g, 'GHS '],
+  [/₵\s?/g, 'GHS '],
+  [/₦\s?/g, 'NGN '],
+];
 
 // The 27 printable characters Windows-1252 places in 0x80–0x9F.
 const CP1252_EXTRA = new Set([
@@ -36,7 +41,9 @@ export function isWinAnsi(codePoint: number): boolean {
 
 export function pdfSafeText(text: string): string {
   if (!text) return text;
-  const stripped = text.normalize('NFD').replace(/\p{M}/gu, '');
+  let coded = text;
+  for (const [sign, code] of CURRENCY_CODES) coded = coded.replace(sign, code);
+  const stripped = coded.normalize('NFD').replace(/\p{M}/gu, '');
   let out = '';
   for (const ch of stripped) {
     const mapped = PLAIN_LETTERS[ch] ?? ch;
