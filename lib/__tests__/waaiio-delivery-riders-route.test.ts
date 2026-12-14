@@ -240,6 +240,13 @@ describe('decisions (OL-T4)', () => {
 });
 
 describe('rider notices after a saved decision (W-D62; best effort)', () => {
+  it('the approved notice is the Owner-approved 2026-12-14 wording and never asks for On duty (not built yet)', () => {
+    expect(RIDER_COPY.approved).toBe(
+      "You're approved ✅ We'll message you here when Waaiio deliveries start in your area. Save this number so you don't miss it.",
+    );
+    expect(RIDER_COPY.approved).not.toMatch(/on duty|location|jobs/i);
+  });
+
   it('approve sends the approved W-D62 words from the platform number; a failed send is reported, never undoes the decision', async () => {
     s.rows.riders = { phone: '2348031234567' };
     s.rpc.mockResolvedValueOnce({ data: { status: 'approved', rider_id: RIDER }, error: null });
