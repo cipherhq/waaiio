@@ -17,11 +17,13 @@ describe('paystackPayLinkTransferNote', () => {
     expect(PAYSTACK_PAY_LINK_TRANSFER_LINE).toBe("Pay by card or bank transfer. Either way, it's confirmed automatically.");
   });
 
-  it.each([[undefined], ['en'], ['ha'], ['tw'], ['fr'], ['es']])('shown for English copy readers (%s)', async lang => {
+  it.each([[undefined], ['en'], ['tw'], ['fr'], ['es']])('shown for English copy readers (%s)', async lang => {
     expect(await paystackPayLinkTransferNote(db, 'NG', lang)).toBe(PAYSTACK_PAY_LINK_TRANSFER_LINE);
   });
 
-  it.each(['pcm', 'yo', 'ig'])('not shown in certified %s copy', async lang => {
+  // ha is now certified (no certified Hausa transfer-note translation yet), so like pcm/yo/ig it reads
+  // its own copy and the English line is not shown — readsEnglishCopy('ha') is false.
+  it.each(['pcm', 'yo', 'ig', 'ha'])('not shown in certified %s copy', async lang => {
     expect(await paystackPayLinkTransferNote(db, 'NG', lang)).toBe('');
     expect(resolve).not.toHaveBeenCalled();
   });

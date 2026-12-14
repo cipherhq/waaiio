@@ -297,7 +297,7 @@ describe('561-E: production language-authority fallback for notifications', () =
     'notification.booking_cancelled', 'notification.catalog_order_received',
     'handoff.session_closed', 'notification.receipt_caption',
   ];
-  const uncertifiedLangs = ['ha', 'tw', 'fr', 'es'];
+  const uncertifiedLangs = ['tw', 'fr', 'es'];
 
   for (const lang of uncertifiedLangs) {
     it(`${lang} (uncertified) falls back to English for notification keys`, () => {
@@ -328,6 +328,6 @@ describe('561-E: production language-authority fallback for notifications', () =
 
 describe('561-E: CERTIFIED_LANGUAGES unchanged', () => {
   it('only en, pcm, yo and ig are certified', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 });

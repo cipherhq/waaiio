@@ -358,7 +358,7 @@ describe('561-G: capability menu labels', () => {
 
   it('uncertified language falls back to English', () => {
     expect(getCapabilityLabel('ordering', 'shop', null, 'fr')).toBe('Place an Order');
-    expect(getCapabilityLabel('chat', 'shop', null, 'ha')).toBe('Chat with Us');
+    expect(getCapabilityLabel('chat', 'shop', null, 'tw')).toBe('Chat with Us');
   });
 
   it('no lang argument defaults to English (backward compat)', () => {
@@ -470,6 +470,6 @@ describe('561-G: ordering flow runtime', () => {
 
 describe('561-G: CERTIFIED_LANGUAGES unchanged', () => {
   it('only en, pcm, yo and ig are certified', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 });

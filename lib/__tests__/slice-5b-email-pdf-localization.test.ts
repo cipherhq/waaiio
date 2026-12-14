@@ -198,9 +198,9 @@ describe('Slice 5B — email localization helper', () => {
 });
 
 describe('Slice 5B — scope containment', () => {
-  it('CERTIFIED_LANGUAGES includes only English, Pidgin, Yoruba and Igbo', () => {
+  it('CERTIFIED_LANGUAGES includes only English, Pidgin, Yoruba, Igbo and Hausa', () => {
     const catalog = readFileSync(resolve(ROOT, 'lib/bot/languages.ts'), 'utf-8');
-    expect((catalog.match(/certified:\s*true/g) || []).length).toBe(4);
+    expect((catalog.match(/certified:\s*true/g) || []).length).toBe(5);
   });
 
   it('contract/legal PDF generators not modified', () => {

@@ -30,20 +30,21 @@ describe('canonical language catalog', () => {
     expect(new Set(catalogCodes).size).toBe(catalogCodes.length);
   });
 
-  it('certifies English, Nigerian Pidgin, Yoruba and Igbo', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+  it('certifies English, Nigerian Pidgin, Yoruba, Igbo and Hausa', () => {
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
     expect(
       LANGUAGE_CATALOG.filter(language => language.certified).map(language => language.code),
-    ).toEqual(['en', 'pcm', 'yo', 'ig']);
+    ).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
     expect(CERTIFIED_LANGUAGE_OPTIONS).toEqual([
       expect.objectContaining({ code: 'en', displayName: 'English' }),
       expect.objectContaining({ code: 'pcm', displayName: 'Nigerian Pidgin' }),
       expect.objectContaining({ code: 'yo', displayName: 'Yoruba' }),
       expect.objectContaining({ code: 'ig', displayName: 'Igbo' }),
+      expect.objectContaining({ code: 'ha', displayName: 'Hausa' }),
     ]);
     expect(
       LANGUAGE_CATALOG.filter(language => !language.certified).map(language => language.code),
-    ).toEqual(['ha', 'tw', 'fr', 'es']);
+    ).toEqual(['tw', 'fr', 'es']);
   });
 
   it('provides non-empty English display names and native names', () => {
