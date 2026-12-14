@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
+import { isUpdateStatusBlocked } from './rule-action-policy';
 import { RULE_PRIORITY_RUNS_HIGHEST_FIRST } from './rule-priority';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { enrollInSequence } from './sequence-service';
@@ -208,6 +209,13 @@ export async function executeRuleAction(
     }
 
     case 'update_status': {
+      // Owner 2026-12-14: never on payment failed / cancelled / no-show / delivered.
+      if (isUpdateStatusBlocked(rule.trigger_event)) {
+        logger.info('[RULES-ENGINE] update_status skipped: blocked for this trigger', {
+          rule: rule.id, trigger: rule.trigger_event, outcome: 'skipped',
+        });
+        break;
+      }
       // Update a booking/order status — payload contains { table, id_field, status }
       const inferredTable = context.service_type === 'order' ? 'orders' : 'bookings';
       const table = (payload.table as string) || inferredTable;

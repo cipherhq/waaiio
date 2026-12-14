@@ -365,6 +365,8 @@ export async function POST(request: NextRequest) {
             .update({ status: 'failed', gateway_status: 'denied' })
             .eq('id', failedPayment.id)
             .neq('status', 'failed')
+            .neq('status', 'success')
+            .neq('status', 'refunded')
             .select('id'));
           await supabase
             .from('payments')

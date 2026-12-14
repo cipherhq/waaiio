@@ -43,6 +43,7 @@ function makeDb() {
     in(c: string, vs: unknown[]) { this.filters.push(r => vs.includes(r[c])); return this; }
     gte(c: string, v: any) { this.filters.push(r => r[c] >= v); return this; }
     lte(c: string, v: any) { this.filters.push(r => r[c] <= v); return this; }
+    lt(c: string, v: any) { this.filters.push(r => r[c] < v); return this; }
     is(c: string, v: unknown) { this.filters.push(r => (r[c] ?? null) === v); return this; }
     or() { return this; }
     order(c: string, o: { ascending?: boolean } = {}) { this.sortKey = c; this.asc = o.ascending !== false; return this; }
@@ -347,6 +348,21 @@ describe('order triggers from the dashboard status routes', () => {
     expect(enrollments('after_cancellation').map(e => e.customer_phone).sort()).toEqual(['2348011112222', '2348033334444']);
   });
 
+  it('bulk: past the time limit the rest is logged as not reached, never dropped silently; the route runs it via after()', async () => {
+    m.tables.bot_rules.push(rule('order_cancelled', 'Order {{reference_code}} cancelled'));
+    const { fireOrderStatusAutomation } = await import('../order-status-automation');
+    const { logger } = await import('@/lib/logger');
+    const spy = vi.spyOn(logger, 'error');
+    await fireOrderStatusAutomation(db as any, BIZ, 'Ada Shop', 'cancelled',
+      [{ id: 'or-1', reference_code: 'OR1', delivery_phone: CUSTOMER }, { id: 'or-2', reference_code: 'OR2', delivery_phone: '+2348033334444' }],
+      Date.now() - 1);
+    expect(m.sends).toHaveLength(0);
+    expect(spy).toHaveBeenCalledWith(expect.stringContaining('orders not reached'), expect.objectContaining({ notReached: ['or-1', 'or-2'] }));
+    spy.mockRestore();
+    const src = readFileSync(join(process.cwd(), 'app/api/orders/bulk-update-status/route.ts'), 'utf8');
+    expect(src).toMatch(/startedAt \+ AUTOMATION_BUDGET_MS\);\s*try \{ after\(work\); \} catch \{ await work;/);
+  });
+
   it('bulk: every customer\'s status text goes out before any rule message', async () => {
     m.tables.bot_rules.push(rule('order_cancelled', 'Rule for {{reference_code}}'));
     await orderBulkStatus(req('POST', { orderIds: ['or-1', 'or-2'], businessId: BIZ, status: 'cancelled' }));
@@ -492,6 +508,39 @@ describe('rule messages sent outside a live chat respect STOP and the 24-hour wi
 });
 
 describe('Payment Failed (Owner Q2)', () => {
+  beforeEach(() => {
+    // Awaiting payment: Payment Failed only fires while the order or booking is still pending.
+    m.tables.orders.find(o => o.id === 'or-1').status = 'pending';
+    m.tables.bookings.find(b => b.id === 'bk-1').status = 'pending';
+  });
+
+  it('a stale attempt never fires: the order is no longer pending, or it already has a success payment (review B P1-3)', async () => {
+    m.tables.bot_rules.push(rule('payment_failed', 'Payment for {{reference_code}} failed'));
+    m.tables.orders.find(o => o.id === 'or-1').status = 'confirmed';
+    await firePaymentFailedAutomation(db as any, 'pay-or', 'expired');
+    m.tables.orders.find(o => o.id === 'or-1').status = 'pending';
+    m.tables.payments.push({ id: 'pay-or-new', business_id: BIZ, order_id: 'or-1', booking_id: null, amount: 5000, status: 'success' });
+    await firePaymentFailedAutomation(db as any, 'pay-or', 'expired');
+    m.tables.bookings.find(b => b.id === 'bk-1').status = 'confirmed';
+    await firePaymentFailedAutomation(db as any, 'pay-bk', 'expired');
+    expect(m.sends).toHaveLength(0);
+    // Still pending and no success: it fires.
+    m.tables.payments = m.tables.payments.filter(p => p.id !== 'pay-or-new');
+    await firePaymentFailedAutomation(db as any, 'pay-or', 'expired');
+    expect(ruleSends('Payment for OR1 failed')).toHaveLength(1);
+  });
+
+  it('a read error on the success check fires nothing (fails closed)', async () => {
+    m.tables.bot_rules.push(rule('payment_failed', 'x'));
+    const failingChain = (): any => new Proxy({}, { get: (_t, p) => (p === 'then'
+      ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
+      : () => failingChain()) });
+    let paymentReads = 0;
+    const failing = { ...db, from: (t: string) => (t === 'payments' && ++paymentReads === 2 ? failingChain() : db.from(t)) };
+    await firePaymentFailedAutomation(failing as any, 'pay-or', 'expired');
+    expect(m.sends).toHaveLength(0);
+  });
+
   it('Paystack charge.failed (platform webhook path) fires once, on the first move into failed', async () => {
     m.tables.bot_rules.push(rule('payment_failed', 'Payment for {{reference_code}} failed'));
     await processPaystackChargeFailed({ gateway_response: 'Declined' }, 'ref-or', db as any);
@@ -536,9 +585,11 @@ describe('Payment Failed (Owner Q2)', () => {
     expect(stripe.match(/firePaymentFailedOnce\(/g)).toHaveLength(2);
     expect(stripe).toContain("if (released && expiredPayment.status === 'pending') await firePaymentFailedOnce(supabase, [expiredPayment.id], 'expired');");
     expect(paypal.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
+    // Review B P2-2: the PayPal twin never moves a paid or refunded row.
+    expect(paypal).toMatch(/\.neq\('status', 'failed'\)\s*\.neq\('status', 'success'\)\s*\.neq\('status', 'refunded'\)\s*\.select\('id'\)\)/);
     expect(square.match(/firePaymentFailedOnce\(/g)).toHaveLength(1);
     for (const src of [stripe, paypal, square]) {
-      expect(src).toMatch(/markFirstFailed\(\(\) => supabase[\s\S]{0,200}\.neq\('status', 'failed'\)[\s\S]{0,60}\.select\('id'\)\)/);
+      expect(src).toMatch(/markFirstFailed\(\(\) => supabase[\s\S]{0,200}\.neq\('status', 'failed'\)[\s\S]{0,140}\.select\('id'\)\)/);
       const mismatch = src.indexOf('amount_mismatch');
       if (mismatch >= 0) expect(src.slice(mismatch, mismatch + 300)).not.toContain('firePaymentFailed');
     }
@@ -615,6 +666,52 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
     expect(visitSends).toHaveLength(0);
   });
 
+  it('repeated "hi" and restarts fire once: only the first session of the conversation fires (review B P1-2)', async () => {
+    const t0 = new Date(Date.now() - 10 * 60_000).toISOString();
+    const t1 = new Date(Date.now() - 5 * 60_000).toISOString();
+    const t2 = new Date(Date.now() - 1 * 60_000).toISOString();
+    const fire = (id: string, created: string) => fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop',
+      customerPhone: '2348055556666', newSessionId: id, newSessionCreatedAt: created, sendMessage: send });
+    // "Hi" → s1; "hi" again (restart deactivates s1, inserts s2); "start over" → s3.
+    m.tables.bot_sessions.push({ id: 's1', business_id: BIZ, whatsapp_number: '2348055556666', created_at: t0, updated_at: t1, is_active: false });
+    await fire('s1', t0);
+    m.tables.bot_sessions.push({ id: 's2', business_id: BIZ, whatsapp_number: '2348055556666', created_at: t1, updated_at: t2, is_active: false });
+    await fire('s2', t1);
+    m.tables.bot_sessions.push({ id: 's3', business_id: BIZ, whatsapp_number: '2348055556666', created_at: t2, updated_at: t2, is_active: true });
+    await fire('s3', t2);
+    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
+    expect(enrollments('after_signup')).toHaveLength(1);
+  });
+
+  it('two concurrent messages: both sessions exist when the checks run, the earlier one fires and the later one does not', async () => {
+    const a = new Date(Date.now() - 2000).toISOString();
+    const b = new Date(Date.now() - 1000).toISOString();
+    m.tables.bot_sessions.push(
+      { id: 'sa', business_id: BIZ, whatsapp_number: '2348055556666', created_at: a, updated_at: b, is_active: false },
+      { id: 'sb', business_id: BIZ, whatsapp_number: '2348055556666', created_at: b, updated_at: b, is_active: true });
+    const fire = (id: string, created: string) => fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop',
+      customerPhone: '2348055556666', newSessionId: id, newSessionCreatedAt: created, sendMessage: send });
+    await Promise.all([fire('sb', b), fire('sa', a)]);
+    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
+  });
+
+  it('After Signup fires only the first time ever: a later first-visit conversation sends First Visit but enrolls nothing', async () => {
+    m.tables.bot_sequence_enrollments.push({ id: 'old-enr', sequence_id: 'seq-after_signup', business_id: BIZ, customer_phone: '2348055556666', status: 'completed' });
+    await fireVisitAutomation({ supabase: db as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
+    expect(enrollments('after_signup')).toHaveLength(1); // only the old one
+  });
+
+  it('an enrollment read error skips After Signup (fails closed) but still sends First Visit', async () => {
+    const failingChain = (): any => new Proxy({}, { get: (_t, p) => (p === 'then'
+      ? (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'x' } }).then(res)
+      : () => failingChain()) });
+    const failing = { ...db, from: (t: string) => (t === 'bot_sequence_enrollments' ? failingChain() : db.from(t)) };
+    await fireVisitAutomation({ supabase: failing as any, businessId: BIZ, businessName: 'Ada Shop', customerPhone: '2348055556666', newSessionId: 'sess-new', sendMessage: send });
+    expect(visitSends.map(x => x.text)).toEqual(['Welcome Ada Shop']);
+    expect(enrollments('after_signup')).toHaveLength(0);
+  });
+
   it('only a shop with an active visit rule or After Signup sequence pays for the history read', () => {
     expect(shopUsesVisitAutomation({ bot_rules: [], bot_sequences: [] })).toBe(false);
     expect(shopUsesVisitAutomation({ bot_rules: [{ trigger_event: 'customer_first_visit', is_active: false }], bot_sequences: [{ trigger_event: 'after_order', is_active: true }] })).toBe(false);
@@ -627,6 +724,6 @@ describe('Customer First Visit / Return Visit / After Signup (Owner Q1)', () => 
     const src = readFileSync(join(process.cwd(), 'lib/bot/bot.service.ts'), 'utf8');
     expect(src.match(/fireVisitAutomation\(/g)).toHaveLength(1);
     expect(src).toContain('${VISIT_AUTOMATION_EMBED}`)');
-    expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\([\s\S]{0,200}newSessionId: \(newSession as \{ id: string \}\)\.id,[\s\S]{0,200}after\(visit\)/);
+    expect(src).toMatch(/if \(businessId && newSession && usesVisitAutomation\) \{[\s\S]{0,300}fireVisitAutomation\([\s\S]{0,200}newSessionId: \(newSession as \{ id: string \}\)\.id,\s*newSessionCreatedAt: \(newSession as \{ created_at\?: string \| null \}\)\.created_at \?\? null,[\s\S]{0,200}after\(visit\)/);
   });
 });

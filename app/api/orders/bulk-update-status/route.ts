@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, after, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { createClient } from '@/lib/supabase/server';
 import { requireCapability } from '@/lib/capabilities/api-guard';
@@ -19,8 +19,11 @@ const STATUS_MESSAGES: Record<string, string> = {
 };
 
 export const maxDuration = 60;
+/** Rule automation must finish inside maxDuration, with room to log what it did not reach. */
+const AUTOMATION_BUDGET_MS = 50_000;
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     const rateLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'order-bulk-status'), 10, 60_000);
     if (rateLimit) return rateLimit;
@@ -95,8 +98,13 @@ export async function POST(request: NextRequest) {
     // once per order this request changed. Runs after the customers' status texts,
     // so those go out first and a slow rule never delays them.
     const changedIds = new Set((changedRows || []).map(r => r.id));
+    // Bulk can be many orders: the automation runs after the response (after()), so a slow
+    // run never delays or fails the request, with a time limit inside maxDuration that logs
+    // any orders not reached instead of losing them silently.
     const respond = async (body: { success: true; updated: number; notified: number }) => {
-      await fireOrderStatusAutomation(supabase, businessId, bizName, status, toUpdate.filter(o => changedIds.has(o.id)));
+      const work = fireOrderStatusAutomation(supabase, businessId, bizName, status,
+        toUpdate.filter(o => changedIds.has(o.id)), startedAt + AUTOMATION_BUDGET_MS);
+      try { after(work); } catch { await work; /* outside a request (tests, scripts) */ }
       return NextResponse.json(body);
     };
 

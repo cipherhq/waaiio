@@ -20,13 +20,22 @@ export async function fireOrderStatusAutomation(
   businessName: string,
   status: string,
   orders: Array<{ id: string; reference_code: string | null; delivery_phone: string | null; total_amount?: number | null }>,
+  /** Stop before this time (ms epoch) and log the orders not reached, rather than be cut off silently. */
+  deadline?: number,
 ): Promise<void> {
   const events = ORDER_STATUS_AUTOMATION[status];
   if (!events || orders.length === 0) return;
   try {
     // Outside a chat: STOP opt-out and the 24-hour window apply (fail closed).
     const sendMessage = proactiveRuleSender(supabase, businessId);
-    for (const order of orders) {
+    for (let i = 0; i < orders.length; i++) {
+      const order = orders[i];
+      if (deadline && Date.now() > deadline) {
+        logger.error('[ORDER-STATUS] Automation stopped at the time limit; orders not reached', {
+          businessId, status, notReached: orders.slice(i).map(o => o.id),
+        });
+        return;
+      }
       await fireAutomationEvent({
         supabase,
         businessId,
