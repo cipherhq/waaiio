@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
+import { RULE_PRIORITY_HINT } from '@/lib/bot/automation/rule-priority';
 
 // ── Types ──
 
@@ -561,7 +562,7 @@ export default function RulesPage() {
                   onChange={(e) => setForm({ ...form, priority: Number(e.target.value) || 0 })}
                   className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand"
                 />
-                <p className="mt-1 text-xs text-gray-400">Lower number = higher priority</p>
+                <p className="mt-1 text-xs text-gray-400">{RULE_PRIORITY_HINT}</p>
               </div>
               <div className="flex items-center">
                 <ToggleRow

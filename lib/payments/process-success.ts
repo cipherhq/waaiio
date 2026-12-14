@@ -446,6 +446,16 @@ export async function processSuccessfulPayment(
       if (spendErr) {
         criticalErrors.push('customer_spend_failed');
         logger.withContext({ op: 'process-success.customer-spend', ...safeLogErrorContext(spendErr) }).error('[PROCESS-SUCCESS] Customer spend RPC error');
+      } else {
+        // Sequences "After Payment": once per order (see enrollAfterPaymentOnce). Non-critical.
+        // Own try: an automation failure must never be counted as a spend failure.
+        try {
+          const { enrollAfterPaymentOnce } = await import('@/lib/bot/automation/after-payment');
+          await enrollAfterPaymentOnce(supabase, orderId, spendResult);
+        } catch (seqErr) {
+          logger.withContext({ op: 'process-success.after-payment-sequence', ...safeLogErrorContext(seqErr) })
+            .error('[PROCESS-SUCCESS] after_payment sequence error (non-critical)');
+        }
       }
     } catch (spendThrow) {
       criticalErrors.push('customer_spend_threw');

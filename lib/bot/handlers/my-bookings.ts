@@ -566,6 +566,28 @@ export async function handleModifyBooking(
 
     await sendText(from, '❌ Booking cancelled.\n\nSend *Hi* to start over or *my bookings* to manage others.');
     await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
+
+    // Rules "Booking Cancelled" + Sequences "After Cancellation": once, after the atomic cancel succeeded.
+    if (cancelledBooking?.business_id) {
+      const { fireAutomationEvent } = await import('../automation/fire-event');
+      await fireAutomationEvent({
+        supabase,
+        businessId: cancelledBooking.business_id,
+        ruleEvent: 'booking_cancelled',
+        sequenceEvent: 'after_cancellation',
+        context: {
+          customer_phone: from,
+          customer_name: cancelledBooking.guest_name || '',
+          service_name: ((cancelledBooking as any).services as { name: string } | null)?.name || '',
+          reference_code: cancelledBooking.reference_code || '',
+          reference_id: cancelledBooking.id,
+          service_type: 'booking',
+          date: cancelledBooking.date || '',
+          time: cancelledBooking.time || '',
+        },
+        sendMessage: async (to, text) => { await messageSender.sendText({ to, text }); },
+      });
+    }
     return;
   }
 

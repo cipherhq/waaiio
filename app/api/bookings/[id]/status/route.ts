@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { notifyWaitlistOnSlotOpen } from '@/lib/waitlist/auto-notify';
 import type { CountryCode } from '@/lib/constants';
+import { fireAutomationEvent } from '@/lib/bot/automation/fire-event';
 
 export const maxDuration = 30;
 
@@ -188,6 +189,9 @@ export async function PATCH(
         }
       }
 
+      // Rules "No-Show" + Sequences "After No-Show": once, after the atomic no-show succeeded.
+      await fireBookingAutomation(service, booking, biz.name, 'booking_no_show', 'after_no_show');
+
       return NextResponse.json({ success: true, action, slot_released: noShowResult.slot_released });
     } else if (action === 'cancel') {
       // Atomic cancellation + package session release via RPC
@@ -247,6 +251,9 @@ export async function PATCH(
         }
       }
 
+      // Rules "Booking Cancelled" + Sequences "After Cancellation": once, after the atomic cancel succeeded.
+      await fireBookingAutomation(service, booking, biz.name, 'booking_cancelled', 'after_cancellation');
+
       return NextResponse.json({ success: true, action, session_released: cancelResult.session_released });
     }
 
@@ -281,5 +288,39 @@ export async function PATCH(
   } catch (error) {
     logger.error('[BOOKING-STATUS] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+/** Fire the merchant's Rules and Sequences for a booking event. Never throws. */
+async function fireBookingAutomation(
+  service: ReturnType<typeof createServiceClient>,
+  booking: { id: string; business_id: string; guest_phone: string | null; guest_name: string | null; reference_code: string | null; date: string | null; time: string | null },
+  businessName: string,
+  ruleEvent: string,
+  sequenceEvent: string,
+): Promise<void> {
+  try {
+    const resolved = await new ChannelResolver(service).resolveByBusinessId(booking.business_id);
+    await fireAutomationEvent({
+      supabase: service,
+      businessId: booking.business_id,
+      ruleEvent,
+      sequenceEvent,
+      context: {
+        customer_phone: booking.guest_phone || undefined,
+        customer_name: booking.guest_name || '',
+        business_name: businessName,
+        reference_code: booking.reference_code || '',
+        reference_id: booking.id,
+        service_type: 'booking',
+        date: booking.date || '',
+        time: booking.time || '',
+      },
+      sendMessage: resolved?.sender
+        ? async (to, text) => { await resolved.sender.sendText({ to, text }); }
+        : undefined,
+    });
+  } catch (err) {
+    logger.error('[BOOKING-STATUS] Automation error:', err);
   }
 }

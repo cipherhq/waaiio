@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
+import { RULE_PRIORITY_RUNS_HIGHEST_FIRST } from './rule-priority';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { enrollInSequence } from './sequence-service';
 
@@ -44,7 +45,7 @@ export async function evaluateRules(
     .eq('business_id', businessId)
     .eq('trigger_event', event)
     .eq('is_active', true)
-    .order('priority', { ascending: false });
+    .order('priority', { ascending: !RULE_PRIORITY_RUNS_HIGHEST_FIRST });
 
   if (rulesError) throw new Error(`rule_discovery_failed:${rulesError.message}`);
   if (!rules || rules.length === 0) return;

@@ -1,0 +1,23 @@
+## 2026-12-14 — Rules and Sequences: more triggers now fire, and the priority hint is correct
+
+- **What changed:**
+  - The Rules page priority hint said "Lower number = higher priority", but the engine runs the highest number first. It now reads "Higher number runs first". The engine and the hint share one constant (`lib/bot/automation/rule-priority.ts`), so they cannot disagree again.
+  - These triggers had no caller and never fired. They now fire once, after the event really happens:
+    - Rules "No-Show" and Sequences "After No-Show", when the shop marks a no-show in the dashboard.
+    - Rules "Booking Cancelled" and Sequences "After Cancellation", when the shop cancels a booking in the dashboard or the customer cancels it in the bot (My bookings → Cancel).
+    - Rules "Order Delivered", "Order Cancelled" and Sequences "After Cancellation", when the shop sets that status on the order page (single or bulk).
+    - Sequences "After Payment", once per paid order, when Stage 2 first applies the customer's spend (`apply_customer_spend_once` already_applied=false). A webhook replay or "I've Paid" never enrolls twice.
+  - Not wired, pending Owner product decisions:
+    - Rules "Customer First Visit", "Customer Return Visit" and "Payment Failed".
+    - Sequences "After Signup".
+    - Automatic system cancellations (unpaid or expired orders, navigation clean-up of pending bookings) do not fire "Order Cancelled" or "After Cancellation".
+- **Files:**
+  - New: `lib/bot/automation/fire-event.ts`, `order-status-automation.ts`, `after-payment.ts`, `rule-priority.ts`.
+  - Changed: `rules-engine.ts`, `sealed-rule-actions.ts` (order constant only), `app/api/bookings/[id]/status/route.ts`, `app/api/orders/update-status/route.ts`, `app/api/orders/bulk-update-status/route.ts`, `lib/bot/handlers/my-bookings.ts`, `lib/payments/process-success.ts`, `app/dashboard/rules/page.tsx`.
+  - Test: `lib/bot/automation/__tests__/automation-triggers-wiring.test.ts`.
+- **Affects:** only shops that have created rules or sequences on these triggers. Rule messages go through the existing rules engine. That keeps the #1103 customer-suspension block and the normal sender gates. Sequence steps are still sent by the `process-sequences` cron, which holds suspended customers.
+  - The order status writes now carry a `status <> new` guard with `.select('id')`. Automation fires only for rows this request changed. The customer status message is unchanged.
+- **What could break:**
+  - A shop with old, forgotten rules or sequences on these triggers will now see them run.
+  - An automation failure is logged and never fails the status change or the payment.
+  - In `process-success`, the After Payment hook runs only after a successful spend RPC, in its own try, so it can never add a spend error.

@@ -8,6 +8,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
     // Fetch all orders in one query — validate they belong to this business
     const { data: orders, error: fetchError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, status, payment_due')
+      .select('id, reference_code, delivery_phone, status, payment_due, total_amount')
       .in('id', orderIds)
       .eq('business_id', businessId);
 
@@ -75,7 +76,10 @@ export async function POST(request: NextRequest) {
 
     // Bulk update all orders in one query (business_id filter for defense-in-depth)
     const updateIds = toUpdate.map(o => o.id);
-    const { error: updateError } = await supabase.from('orders').update({ status }).in('id', updateIds).eq('business_id', businessId);
+    // The status guard returns only the rows this request really changed, so
+    // automation below fires once per order change.
+    const { data: changedRows, error: updateError } = await supabase.from('orders').update({ status })
+      .in('id', updateIds).eq('business_id', businessId).neq('status', status).select('id');
     if (updateError) {
       logger.error('[ORDER-BULK-STATUS] Update failed:', updateError);
       return NextResponse.json({ error: 'Failed to update orders' }, { status: 500 });
@@ -86,6 +90,10 @@ export async function POST(request: NextRequest) {
       .from('businesses').select('name').eq('id', businessId).single();
     const bizName = biz?.name || 'your store';
     const messageTemplate = STATUS_MESSAGES[status];
+
+    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation".
+    const changedIds = new Set((changedRows || []).map(r => r.id));
+    await fireOrderStatusAutomation(supabase, businessId, bizName, status, toUpdate.filter(o => changedIds.has(o.id)));
 
     // Rider dispatch (F39): Ready releases the delivery jobs; orders with a live job get no "ready for pickup" text.
     const dispatched = status === 'ready' ? await dispatchAfterReady(supabase, businessId, updateIds) : new Set<string>();

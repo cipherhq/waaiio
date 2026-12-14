@@ -10,6 +10,7 @@ import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
     // Validate order belongs to business
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, business_id, status, payment_due')
+      .select('id, reference_code, delivery_phone, business_id, status, payment_due, total_amount')
       .eq('id', orderId)
       .eq('business_id', businessId)
       .single();
@@ -71,11 +72,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, notified: false });
     }
 
-    // Update order status
-    await supabase
+    // Update order status. The status guard returns the row only to the request
+    // that really changed it, so automation below fires once per change.
+    const { data: changedRows } = await supabase
       .from('orders')
       .update({ status })
-      .eq('id', orderId);
+      .eq('id', orderId)
+      .neq('status', status)
+      .select('id');
 
     // Fetch business name for notification
     const { data: biz } = await supabase
@@ -84,6 +88,11 @@ export async function POST(request: NextRequest) {
       .eq('id', businessId)
       .single();
     const bizName = biz?.name || 'your store';
+
+    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation".
+    if (changedRows && changedRows.length > 0) {
+      await fireOrderStatusAutomation(supabase, businessId, bizName, status, [order]);
+    }
 
     // Rider dispatch (F39): Ready releases the delivery job; an order with a live job gets no "ready for pickup" text.
     if (status === 'ready' && (await dispatchAfterReady(supabase, businessId, [orderId])).has(orderId)) {
