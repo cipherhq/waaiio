@@ -16,7 +16,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { CountryCode } from 'libphonenumber-js';
 import { canonicalCustomerPhone } from '@/lib/customer-suspension';
 import { resolveRecipientCountry } from '@/lib/channels/phone-country';
-import { billingCurrencyAndRate } from '@/lib/messaging/low-balance-alerts';
 import { SHARED_CHANNEL_FALLBACK_COUNTRIES } from '@/lib/onboarding/whatsapp-readiness';
 import { AmbiguousSendError, WamidPersistenceError } from '@/lib/channels/attempt-recording';
 import type { MessageTemplate, MetaCloudService } from '@/lib/channels/meta-cloud';
@@ -322,38 +321,10 @@ export async function assertTemplateOnSenders(
 }
 
 // ── Cost estimate ──
-
-export interface CostEstimate {
-  byCurrency: Array<{ currency: string; amountMinor: number; recipients: number }>;
-  unpriced: number;
-}
-
-/**
- * Estimate at Waaiio's own per-message rates for the template's category and
- * each recipient's country (the newest effective messaging_pricing). Waaiio
- * pays; no merchant is charged. Null when the pricing cannot be read.
- */
-export async function estimateCost(db: SupabaseClient, phones: string[], category: 'marketing' | 'utility', now = new Date()): Promise<CostEstimate | null> {
-  const { data, error } = await db.from('platform_config_versions').select('config_snapshot')
-    .lte('effective_from', now.toISOString()).order('effective_from', { ascending: false }).limit(1).maybeSingle();
-  if (error) return null;
-  const pricing = ((data as { config_snapshot?: Record<string, unknown> } | null)?.config_snapshot?.messaging_pricing || {}) as Parameters<typeof billingCurrencyAndRate>[0];
-  const totals = new Map<string, { amountMinor: number; recipients: number }>();
-  let unpriced = 0;
-  for (const phone of phones) {
-    const country = resolveRecipientCountry(phone);
-    const rate = country ? billingCurrencyAndRate(pricing, country, category) : null;
-    if (!rate || rate.cost === null) { unpriced++; continue; }
-    const t = totals.get(rate.currency) ?? { amountMinor: 0, recipients: 0 };
-    t.amountMinor += rate.cost;
-    t.recipients++;
-    totals.set(rate.currency, t);
-  }
-  return {
-    byCurrency: [...totals.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, t]) => ({ currency, ...t })),
-    unpriced,
-  };
-}
+// The per-recipient estimate now lives in lib/messaging so the merchant
+// broadcast page (#1358) shares the one authoritative calc. Re-exported here
+// under the name the admin route has always imported; behavior is unchanged.
+export { estimateBroadcastCost as estimateCost, type CostEstimate } from '@/lib/messaging/broadcast-cost-estimate';
 
 // ── Delivery ──
 
