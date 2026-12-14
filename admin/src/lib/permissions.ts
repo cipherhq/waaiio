@@ -80,6 +80,7 @@ export const ADMIN_PERMISSIONS: Record<string, AdminRole[]> = {
   'waaiio-delivery-riders': ['admin', 'operations', 'finance'],
   // Waaiio Delivery dispatch desk (M617): jobs and tasks (desk), hold clears (finance); the server narrows each action
   'waaiio-delivery-desk': ['admin', 'operations', 'finance'],
+  'waaiio-delivery-payouts': ['admin', 'operations', 'finance'],
   // Every admin manages their own passkeys
   'passkeys': ['admin', 'support', 'finance', 'operations'],
 };
