@@ -159,17 +159,20 @@ function BusinessOnboardingChecklist() {
   // "Set up" (the Riders page) and Skip. Done once the shop has a live rider link: invited (waiting to
   // accept), active or paused; declined, left and removed riders do not count. Read through the
   // owner-only /api/riders route (ownership checked, every read scoped to this business). While rider
-  // dispatch is switched off (or the read is refused) the Riders page sends the user back, so the item is
-  // not shown (the 2026-12-08 rule: nothing about riders shows while the switch is off).
+  // dispatch is switched off (enabled: false) or the read is refused (403) the Riders page sends the user
+  // back, so the item is not shown (the 2026-12-08 rule: nothing about riders shows while the switch is
+  // off). Any other failed read (5xx, network) counts as not done, never hidden, so one bad read cannot
+  // auto-dismiss the checklist for good. A skipped item is not read at all.
   const ridersStep: ChecklistItem[] = hasCapability('ordering') ? [{
     key: 'riders', skippable: 'riders', action: 'Set up',
     label: 'Add your delivery riders',
     description: '',
     href: '/dashboard/riders',
     check: async () => {
+      if (checklistState.skipped?.riders) return false;
       const res = await fetch(`/api/riders?businessId=${encodeURIComponent(business.id)}`);
-      // Like the Riders page itself (RidersSection), a refused or failed read means the page is closed.
-      if (!res.ok) return 'hidden';
+      if (res.status === 403) return 'hidden';
+      if (!res.ok) return false;
       const data = await res.json() as { enabled?: unknown; riders?: Array<{ status?: unknown }> };
       if (data.enabled !== true) return 'hidden';
       return (data.riders || []).some(rider => LIVE_RIDER_STATUSES.includes(String(rider.status)));
