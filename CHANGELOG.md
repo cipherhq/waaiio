@@ -1,3 +1,12 @@
+## 2026-12-12 — Bump vite and @upstash/redis to clear Aikido security flags
+
+- **What changed:** `vite` in the admin panel 6.4.5 → 6.4.6, and `@upstash/redis` in the main app `^1.38.0` → `^1.41.1`. Version bumps only — no application source changed.
+- **Why:** Aikido flagged `vite` (Critical) and `@upstash/redis` (High) on the waaiio repo. `npm audit` confirmed only the vite advisory — it is flagged through a transitive `launch-editor` dependency, and `vite@6.4.6` pulls the patched copy. `@upstash/redis` is not flagged by npm audit at 1.38.0 but is bumped to the latest 1.x as a precaution. A third Aikido flag, `set-cookie-parser` prototype pollution, is a false positive: the installed 2.7.2 is already past the 2.4.0 fix and npm audit does not flag it, so it is left unchanged (the latest 4.0.0 is a breaking major with no security gain).
+- **Files:** `package.json`, `package-lock.json`, `admin/package.json`, `admin/package-lock.json`.
+- **Unchanged:** all application source. The `@upstash/redis` call sites (`lib/rate-limit.ts`, `lib/brute-force.ts`, `lib/auth/two-step-recovery.ts`, `lib/auth/signin-pause.ts`) use only stable `new Redis()`, `.set` and `.get` APIs unaffected by the minor bump.
+- **Tests:** admin `npm run build` passes on vite 6.4.6 (1,837 modules); root `tsc --noEmit` reports no production-code errors (pre-existing test-file errors only); `npm audit` flags none of the three packages after the bump.
+- **Could break:** nothing expected — patch/minor dependency bumps with no API change in the used surface.
+
 ## 2026-12-01 — Welcome-back order message is spaced out, with emojis
 
 - **What changed (Owner-approved text, 2026-12-01):** the message a returning customer gets about their last order is now spaced over several lines, with the shop name in bold and one "•" line per item (up to two, "×qty" when more than one, then "• + N more"), instead of one block of text. With no date it says "🛍️ Last time:". When no item names can be read, the order-reference wording is kept, spaced the same way.
