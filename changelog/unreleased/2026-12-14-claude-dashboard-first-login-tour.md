@@ -1,0 +1,21 @@
+## 2026-12-14 — First-login dashboard tour, restartable from Help
+
+- **What changed:** a short tour now opens on the dashboard home the first time a new shop arrives (Owner 2026-12-14: "Short: 5–6 stops", "Skippable, restart from Help"). It has six stops: the setup checklist, the menu, Get your shop link, Test your bot, Get paid, and the Help button.
+  - **Controls:** every stop has Skip tour, plus Next (or Done on the last stop) and Back. Escape closes it.
+  - **Accessibility:** focus moves to each stop's title for screen readers. The tour is a bottom sheet on phones and has dark-mode styles.
+  - **Help restart:** a new "Take the tour" button on the Help page opens it again (`/dashboard?tour=1`).
+  - **Skipped stops:** a stop is skipped when the shop doesn't have it. The Sidebar only links features the shop has, so a booking-only shop gets no "Get paid" stop, and a finished or dismissed checklist is skipped. The menu stop names the shop's own Sidebar labels.
+- **Who sees it:**
+  - Every shop, existing ones included, sees it by itself once, on its next visit to the dashboard home. After that it only opens from Help → "Take the tour" (Owner decision 2026-12-14, "Every shop, once"). `TOUR_AUTO_START_FROM` is `null`; it remains as an optional sign-up cut-off if one is ever wanted.
+  - It never opens during admin impersonation. The impersonation layout doesn't mount it, and the component checks too.
+  - The dashboard is owner-only (the layout loads `businesses.owner_id = user`), so there is no staff session to exclude.
+- **Where "seen" is kept:** `businesses.metadata.dashboard_tour = { shown_at }`, written once when the tour first opens, through the existing owner-only `/api/business/metadata` route. `dashboard_tour` is added to `OWNER_EDITABLE_METADATA_KEYS`. A copy is also kept in localStorage, so a failed save never shows it twice in that browser. No migration and no new dependency; it's a small in-house component, since no tour library was installed.
+- **Files:**
+  - New: `components/dashboard/DashboardTour.tsx`, `lib/dashboard-tour.ts`, `lib/__tests__/dashboard-tour.test.tsx`.
+  - `app/dashboard/layout.tsx`: mounts the tour, owner flow only.
+  - `app/dashboard/page.tsx`: three `data-tour` anchors; the checklist gets a wrapper `div`, and `OnboardingChecklist.tsx` is untouched.
+  - `components/dashboard/Sidebar.tsx`: a `data-tour` attribute on main links.
+  - `components/dashboard/FloatingHelp.tsx`: a `data-tour` attribute.
+  - `app/dashboard/help/page.tsx`: the "Take the tour" button.
+  - `lib/business-metadata/merge.ts`: one allowed key.
+- **What could break:** the dim overlay sits above the page while the tour is open, but clicks pass through it. If a Sidebar link's `href` changes, its stop silently drops out, and the tests pin the six stops. The metadata key is new, so no existing data is affected.

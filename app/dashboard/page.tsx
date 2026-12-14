@@ -323,6 +323,7 @@ export default function DashboardOverview() {
         {whatsappLink && (
           <button
             onClick={copyLink}
+            data-tour="shop-link"
             className="flex items-center gap-2 rounded-lg bg-whatsapp px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-600 transition"
           >
             <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
@@ -333,8 +334,10 @@ export default function DashboardOverview() {
         )}
       </div>
 
-      {/* Onboarding checklist (dismissible) */}
-      <OnboardingChecklist />
+      {/* Onboarding checklist (dismissible). The wrapper is the tour's first stop. */}
+      <div data-tour="checklist">
+        <OnboardingChecklist />
+      </div>
 
       {/* Payment readiness: canonical country configuration is the authority.
            Dashboard does not use raw business.payment_gateway for readiness (#493).
@@ -476,7 +479,7 @@ export default function DashboardOverview() {
       {/* WhatsApp Link Card */}
       <div className="mt-8 grid gap-6 lg:grid-cols-3">
         <div className={allComplete ? "lg:col-span-2" : "lg:col-span-3"}>
-          <div className="rounded-xl border border-gray-100 dark:border-gray-700 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-800 p-6">
+          <div data-tour="test-bot" className="rounded-xl border border-gray-100 dark:border-gray-700 bg-gradient-to-br from-green-50 to-white dark:from-green-900/20 dark:to-gray-800 p-6">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-whatsapp/10">
                 <svg aria-hidden="true" className="h-5 w-5 text-whatsapp" viewBox="0 0 24 24" fill="currentColor">

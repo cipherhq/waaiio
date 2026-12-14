@@ -13,6 +13,7 @@ import { CAPABILITY_TIER_REQUIREMENTS, type CapabilityId } from '@/lib/capabilit
 import { ThemeToggle } from './ThemeToggle';
 import { useChatUnreadCount } from '@/hooks/useChatUnreadCount';
 import { useAlertUnreadCount } from '@/hooks/useAlertUnreadCount';
+import { sidebarTourTarget } from '@/lib/dashboard-tour';
 import { PAGE_TOOLTIPS } from '@/lib/tooltips';
 import { useRiderDispatchOn } from '@/lib/rider-dispatch/visibility';
 
@@ -901,6 +902,7 @@ export function Sidebar() {
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
                   title={PAGE_TOOLTIPS[item.href.split('/dashboard/')[1] || 'overview'] || ''}
+                  data-tour={sidebarTourTarget(item.href)}
                   className={`flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${
                     isActive(item.href)
                       ? 'bg-brand text-white'

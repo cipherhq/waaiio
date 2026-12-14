@@ -37,6 +37,8 @@ export const OWNER_EDITABLE_METADATA_KEYS = [
   // Loyalty page
   'loyalty_earning_enabled', 'loyalty_points_mode', 'loyalty_points_per_visit', 'loyalty_points_per_currency',
   'loyalty_reward_threshold', 'loyalty_reward_description',
+  // Dashboard first-login tour: when it was shown (lib/dashboard-tour.ts)
+  'dashboard_tour',
 ] as const;
 
 export type OwnerEditableMetadataKey = typeof OWNER_EDITABLE_METADATA_KEYS[number];
