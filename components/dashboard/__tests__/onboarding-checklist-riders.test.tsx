@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
   updates: [] as unknown[],
   metadata: {} as Record<string, unknown>,
+  /** Row count every browser-client count query answers (1 makes the other items done). */
+  count: 0,
 }));
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useBusiness: () => h.business,
@@ -28,7 +30,7 @@ vi.mock('@/lib/supabase/client', () => ({
     from: () => {
       const q: any = {};
       for (const m of ['select', 'eq', 'is', 'gt']) q[m] = () => q;
-      q.then = (r: (v: unknown) => unknown) => r({ count: 0, error: null });
+      q.then = (r: (v: unknown) => unknown) => r({ count: h.count, error: null });
       q.maybeSingle = async () => ({ data: null, error: null });
       return q;
     },
@@ -58,20 +60,25 @@ const biz = '11111111-1111-4111-8111-111111111111';
 // The other "finish later" items are skipped so only the riders item carries a Skip button here.
 const OTHERS_SKIPPED = { alerts: 'x', address: 'x', plan: 'x', features: 'x', greeting: 'x' };
 const fetcher = vi.fn();
-const json = (data: unknown, ok = true) => Promise.resolve({ ok, json: async () => data });
-let riders: { enabled: boolean; riders?: Array<{ status: string }> } | null;
+const json = (data: unknown, ok = true, status = ok ? 200 : 500) => Promise.resolve({ ok, status, json: async () => data });
+type RidersAnswer = { enabled: boolean; riders?: Array<{ status: string }> } | { failStatus: number } | 'throw';
+let riders: RidersAnswer;
 
 beforeEach(() => {
   vi.clearAllMocks(); localStorage.clear();
   h.business = { id: biz, bot_code: 'MAMA', address: '', subscription_tier: 'free', metadata: { onboarding_checklist: { skipped: { ...OTHERS_SKIPPED } } } };
   h.capabilities = ['ordering'];
-  h.updates = []; h.metadata = { other: 1 };
+  h.updates = []; h.metadata = { other: 1 }; h.count = 0;
   riders = { enabled: true, riders: [] };
   vi.stubGlobal('fetch', fetcher);
   fetcher.mockImplementation((url: string) => {
     const u = String(url);
     if (u.startsWith('/api/trial-credit')) return json({ phone_verified: false });
-    if (u.startsWith('/api/riders')) return riders ? json(riders) : json({ error: 'Forbidden' }, false);
+    if (u.startsWith('/api/riders')) {
+      if (riders === 'throw') return Promise.reject(new TypeError('Failed to fetch'));
+      if ('failStatus' in riders) return json({ error: 'x' }, false, riders.failStatus);
+      return json(riders);
+    }
     return json({ saved: true });
   });
 });
@@ -127,16 +134,35 @@ describe('Owner 2026-12-14: "Add your delivery riders" checklist item', () => {
     expect(isDone(LABEL)).toBe(false);
   });
 
-  it('is not shown while rider dispatch is switched off, or when the riders read is refused', async () => {
+  it('is not shown while rider dispatch is switched off, or when the riders read is refused (403)', async () => {
     riders = { enabled: false };
     render(<OnboardingChecklist />);
     await settled();
     expect(screen.queryByText(LABEL)).toBeNull();
     cleanup(); localStorage.clear();
-    riders = null;
+    riders = { failStatus: 403 };
     render(<OnboardingChecklist />);
     await settled();
     expect(screen.queryByText(LABEL)).toBeNull();
+  });
+
+  it.each([
+    ['a 5xx answer', { failStatus: 500 } as RidersAnswer],
+    ['a thrown fetch', 'throw' as RidersAnswer],
+  ])('%s from the riders read shows the item as not done (never hidden)', async (_name, answer) => {
+    riders = answer;
+    render(<OnboardingChecklist />);
+    expect(await screen.findByText(LABEL)).toBeTruthy();
+    expect(isDone(LABEL)).toBe(false);
+    expect(screen.getByRole('button', { name: `Skip: ${LABEL}` })).toBeTruthy();
+  });
+
+  it('a skipped item is not read at all', async () => {
+    h.business = { ...h.business, metadata: { onboarding_checklist: { skipped: { ...OTHERS_SKIPPED, riders: '2026-12-14' } } } };
+    render(<OnboardingChecklist />);
+    await settled();
+    expect(screen.queryByText(LABEL)).toBeNull();
+    expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/riders'))).toBe(false);
   });
 
   it('Skip is saved on the server, hides the item, and it stays hidden on the next load', async () => {
@@ -169,5 +195,62 @@ describe('Owner 2026-12-14: "Add your delivery riders" checklist item', () => {
     render(<OnboardingChecklist />);
     await settled();
     expect(screen.queryByText(LABEL)).toBeNull();
+  });
+});
+
+describe('auto-dismiss with the riders item in each state (every other item done or skipped)', () => {
+  const dismissKey = `waaiio-checklist-dismissed-${biz}`;
+  beforeEach(() => {
+    // Claim credit verified, products/test/payout counts 1, bot_code set, the five finish-later items skipped.
+    h.count = 1;
+    fetcher.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.startsWith('/api/trial-credit')) return json({ phone_verified: true });
+      if (u.startsWith('/api/riders')) {
+        if (riders === 'throw') return Promise.reject(new TypeError('Failed to fetch'));
+        if ('failStatus' in riders) return json({ error: 'x' }, false, riders.failStatus);
+        return json(riders);
+      }
+      return json({ saved: true });
+    });
+  });
+  async function checksDone() {
+    await waitFor(() => expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/trial-credit'))).toBe(true));
+    // Let every check settle before reading the outcome.
+    await waitFor(() => expect(localStorage.getItem(dismissKey) === 'true' || !!screen.queryByRole('heading', { name: 'Getting started with Waaiio' })).toBe(true));
+  }
+
+  it.each([
+    ['done (one invited rider)', { enabled: true, riders: [{ status: 'invited' }] } as RidersAnswer],
+    ['hidden (dispatch switched off)', { enabled: false } as RidersAnswer],
+    ['hidden (read refused, 403)', { failStatus: 403 } as RidersAnswer],
+  ])('dismisses when the item is %s', async (_name, answer) => {
+    riders = answer;
+    render(<OnboardingChecklist />);
+    await checksDone();
+    expect(localStorage.getItem(dismissKey)).toBe('true');
+    expect(screen.queryByRole('heading', { name: 'Getting started with Waaiio' })).toBeNull();
+  });
+
+  it('dismisses when the item is skipped, without reading riders', async () => {
+    h.business = { ...h.business, metadata: { onboarding_checklist: { skipped: { ...OTHERS_SKIPPED, riders: '2026-12-14' } } } };
+    riders = { failStatus: 500 };
+    render(<OnboardingChecklist />);
+    await checksDone();
+    expect(localStorage.getItem(dismissKey)).toBe('true');
+    expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/riders'))).toBe(false);
+  });
+
+  it.each([
+    ['not done (no riders)', { enabled: true, riders: [] } as RidersAnswer],
+    ['not done after a 5xx read', { failStatus: 500 } as RidersAnswer],
+    ['not done after a thrown fetch', 'throw' as RidersAnswer],
+  ])('does not dismiss when the item is %s', async (_name, answer) => {
+    riders = answer;
+    render(<OnboardingChecklist />);
+    expect(await screen.findByText(LABEL)).toBeTruthy();
+    expect(isDone(LABEL)).toBe(false);
+    expect(localStorage.getItem(dismissKey)).toBeNull();
+    expect(screen.getByText('5 of 6 steps completed')).toBeTruthy();
   });
 });

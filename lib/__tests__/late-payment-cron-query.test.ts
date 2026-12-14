@@ -33,12 +33,16 @@ describe('S15d: reconciliation job query', () => {
     const { GET } = await import('@/app/api/cron/payment-reconciliation/route');
     const res = await GET(new NextRequest('https://example.test/api/cron/payment-reconciliation'));
     expect(res.status).toBe(200);
-    expect(calls[0]).toEqual(['from', ['payments']]);
-    const select = calls.find(([m]) => m === 'select')![1][0] as string;
+    // The L3 notice sweep (from 'late_payments') runs first; scope to the reconciliation
+    // query, which reads 'payments'.
+    const fromPayments = calls.findIndex(([m, args]) => m === 'from' && (args as unknown[])[0] === 'payments');
+    expect(fromPayments).toBeGreaterThanOrEqual(0);
+    const q = calls.slice(fromPayments);
+    const select = q.find(([m]) => m === 'select')![1][0] as string;
     expect(select.split(',').map(s => s.trim())).toContain('late_payments!left(id)');
-    const names = calls.map(([m]) => m);
-    expect(calls).toContainEqual(['is', ['late_payments', null]]);
+    const names = q.map(([m]) => m);
+    expect(q).toContainEqual(['is', ['late_payments', null]]);
     expect(names.indexOf('is')).toBeLessThan(names.indexOf('limit'));
     expect(calls.at(-1)).toEqual(['limit', [50]]);
-  });
+  }, 30000); // the route's dynamic import pulls a large module graph on a cold run
 });
