@@ -321,7 +321,14 @@ describe('customer notice claim (F16, S11): once, retried once, never after 24 h
 
   it('older than 24 hours: expired; internal review or a closed case: not eligible', async () => {
     const { id } = await lateCase();
-    await q(`UPDATE public.late_payments SET created_at = now() - interval '25 hours' WHERE id = $1`, [id]);
+    // Test setup only: the M601 record guard (rightly) refuses any change to created_at, so the
+    // superuser test connection backdates the case with triggers skipped for this one write.
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN'); await c.query('SET LOCAL session_replication_role = replica');
+      await c.query(`UPDATE public.late_payments SET created_at = now() - interval '25 hours' WHERE id = $1`, [id]);
+      await c.query('COMMIT');
+    } finally { c.release(); }
     expect(await claim(id)).toEqual({ status: 'expired' });
     const internal = await directCase('internal_review', 'two_orders');
     expect(await claim(internal.id)).toEqual({ status: 'not_eligible' });
