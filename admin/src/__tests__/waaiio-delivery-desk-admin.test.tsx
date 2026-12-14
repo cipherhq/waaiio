@@ -14,6 +14,7 @@ const RIDER = '44444444-4444-4444-8444-444444444444';
 const JOB3 = '55555555-5555-4555-8555-555555555555';
 const CLAIM = '66666666-6666-4666-8666-666666666666';
 const HOLD = '77777777-7777-4777-8777-777777777777';
+const HOLD2 = '77777777-7777-4777-8777-777777777778';
 
 const m = vi.hoisted(() => ({ role: 'admin', fetch: vi.fn(), directWrites: [] as string[] }));
 
@@ -44,7 +45,8 @@ const DESK = {
       waaiio: { fee_minor: 145000, rider_pay_minor: 116000, no_rider_reason: null, assignment: 'courier' } },
   ],
   claims: [{ id: CLAIM, job_id: JOB2, kind: 'damaged', reported_by: 'customer', goods_value_minor: 500000, created_at: '2026-12-14T11:00:00Z' }],
-  holds: [{ id: HOLD, job_id: JOB3, kind: 'courier_cost', reason: 'courier', created_at: '2026-12-14T11:00:00Z' }],
+  holds: [{ id: HOLD, job_id: JOB3, kind: 'courier_cost', reason: 'courier', created_at: '2026-12-14T11:00:00Z' },
+    { id: HOLD2, job_id: JOB2, kind: 'rider_pay', reason: 'claim_not_delivered', created_at: '2026-12-14T12:00:00Z' }],
 };
 
 const API = '/api/admin/waaiio-delivery/desk';
@@ -132,6 +134,23 @@ describe('Waaiio Delivery desk admin page', () => {
     render(<WaaiioDeliveryDesk />);
     const h2 = await screen.findByLabelText(`Hold ${HOLD}`);
     expect(within(h2).queryByRole('button', { name: 'Clear hold' })).toBeNull();
+  });
+
+  it('a "not delivered" claim\'s pay hold: release or cancel the pay, each bound to the decision', async () => {
+    m.role = 'finance';
+    render(<WaaiioDeliveryDesk />);
+    const h = await screen.findByLabelText(`Hold ${HOLD2}`);
+    expect(within(h).getByRole('button', { name: 'Release pay' })).toBeTruthy();
+    fireEvent.change(within(h).getByLabelText('Clear note'), { target: { value: 'Rider left it at the wrong gate' } });
+    fireEvent.click(within(h).getByRole('button', { name: 'Cancel pay' }));
+    await waitFor(() => expect(prepares()).toHaveLength(1));
+    expect(prepares()[0].params).toEqual(deskStepUpParams('clear_hold', JOB2, 'Rider left it at the wrong gate',
+      { hold_id: HOLD2, decision: 'cancel_pay' }));
+    authorize();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0]).toMatchObject({ action: 'clear_hold', jobId: JOB2, args: { hold_id: HOLD2, decision: 'cancel_pay' } });
+    // A courier cost has no "Cancel pay".
+    expect(within(await screen.findByLabelText(`Hold ${HOLD}`)).queryByRole('button', { name: 'Cancel pay' })).toBeNull();
   });
 
   it('reveal shows phones and a courier\'s pickup code, never a delivery code', async () => {

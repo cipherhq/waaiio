@@ -282,13 +282,18 @@ CREATE TABLE IF NOT EXISTS public.waaiio_delivery_holds (
   kind text NOT NULL CHECK (kind IN ('rider_pay', 'courier_cost')),
   earning_id uuid REFERENCES public.rider_earnings(id) ON DELETE RESTRICT,
   courier_id uuid REFERENCES public.waaiio_delivery_couriers(id) ON DELETE RESTRICT,
-  reason text NOT NULL CHECK (reason IN ('confirmed_by_phone', 'delivered_by_phone', 'courier')),
+  -- claim_not_delivered: an accepted "not delivered" claim holds the rider's job pay until the desk decides who was at
+  -- fault (Owner decided 2026-12-14): released, or the pay cancelled by an adjustment that brings it to zero.
+  reason text NOT NULL CHECK (reason IN ('confirmed_by_phone', 'delivered_by_phone', 'courier', 'claim_not_delivered')),
   involved_admins uuid[] NOT NULL CHECK (cardinality(involved_admins) > 0),
   created_at timestamptz NOT NULL DEFAULT now(),
   cleared_by uuid,
   cleared_at timestamptz,
   clear_note text,
   clear_step_up_id uuid UNIQUE,
+  outcome text CHECK (outcome IS NULL OR outcome IN ('released', 'pay_cancelled')),
+  CONSTRAINT waaiio_delivery_holds_outcome CHECK ((cleared_at IS NULL) = (outcome IS NULL)
+    AND (outcome IS DISTINCT FROM 'pay_cancelled' OR reason = 'claim_not_delivered')),
   CONSTRAINT waaiio_delivery_holds_target CHECK ((kind = 'rider_pay') = (earning_id IS NOT NULL)
     AND (kind = 'courier_cost') = (courier_id IS NOT NULL)),
   CONSTRAINT waaiio_delivery_holds_cleared CHECK ((cleared_at IS NULL) = (cleared_by IS NULL)
@@ -297,7 +302,7 @@ CREATE TABLE IF NOT EXISTS public.waaiio_delivery_holds (
   CONSTRAINT waaiio_delivery_holds_two_people CHECK (cleared_by IS NULL OR NOT (cleared_by = ANY (involved_admins)))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS waaiio_delivery_holds_one_per_target ON public.waaiio_delivery_holds
-  (kind, COALESCE(earning_id, courier_id));
+  (kind, reason, COALESCE(earning_id, courier_id));
 COMMENT ON TABLE public.waaiio_delivery_holds IS
   'M617 WD-F30: pay or courier cost held until a different admin clears it (PR-6 pays only cleared earnings).';
 
@@ -475,7 +480,7 @@ BEGIN
   IF v_reason IS NOT NULL AND cardinality(s.involved_admins) > 0 THEN
     INSERT INTO public.waaiio_delivery_holds (job_id, kind, earning_id, reason, involved_admins)
     VALUES (p_job_id, 'rider_pay', (v ->> 'id')::uuid, v_reason, s.involved_admins)
-    ON CONFLICT (kind, COALESCE(earning_id, courier_id)) DO NOTHING;
+    ON CONFLICT (kind, reason, COALESCE(earning_id, courier_id)) DO NOTHING;
   END IF;
 END;
 $$;
@@ -1363,7 +1368,7 @@ RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = '' AS $$
                                 WHEN 'customer_choice' THEN ARRAY['choice']
                                 WHEN 'claim_open' THEN ARRAY['kind', 'reported_by', 'goods_value_minor']
                                 WHEN 'claim_decide' THEN ARRAY['claim_id', 'decision']
-                                WHEN 'clear_hold' THEN ARRAY['hold_id']
+                                WHEN 'clear_hold' THEN ARRAY['hold_id', 'decision']
                                 WHEN 'task_done' THEN ARRAY['task_id']
                                 ELSE ARRAY[]::text[] END)) x
 $$;
@@ -1386,6 +1391,10 @@ DECLARE
   v_task public.waaiio_delivery_desk_tasks%ROWTYPE;
   v_id uuid;
   v_s public.waaiio_delivery_jobs%ROWTYPE;
+  v_earning uuid;
+  v_total bigint;
+  v_rider uuid;
+  v_currency text;
 BEGIN
   IF p_admin_id IS NULL OR p_job_id IS NULL OR p_action IS NULL OR p_action NOT IN ('offer', 'confirm_by_phone', 'courier_booked',
        'picked_up', 'delivered_code', 'delivered_phone', 'no_rider', 'customer_choice', 'cancel', 'goods_back', 'reoffer',
@@ -1476,6 +1485,19 @@ BEGIN
       SELECT * INTO v_s FROM public.waaiio_delivery_jobs WHERE job_id = p_job_id;
       PERFORM private.wdj_auto_refund(p_job_id, v_s.fee_minor, 'Waaiio Delivery claim accepted: ' || v_claim.kind);
       PERFORM private.wdj_task(p_job_id, 'goods_refund', pg_catalog.jsonb_build_object('goods', 'full', 'why', 'claim_' || v_claim.kind));
+      -- "Not delivered": the rider's job pay is held until the desk decides who was at fault (Owner decided 2026-12-14);
+      -- a different admin releases it or cancels it (clear_hold). The two-person list adds the admin who decided.
+      IF v_claim.kind = 'not_delivered' THEN
+        SELECT e.id INTO v_earning FROM public.rider_earnings e WHERE e.job_id = p_job_id AND e.kind = 'job';
+        IF v_earning IS NOT NULL THEN
+          INSERT INTO public.waaiio_delivery_holds (job_id, kind, earning_id, reason, involved_admins)
+          VALUES (p_job_id, 'rider_pay', v_earning, 'claim_not_delivered',
+            ARRAY(SELECT DISTINCT x FROM pg_catalog.unnest(pg_catalog.array_append(v_s.involved_admins, p_admin_id)) x))
+          ON CONFLICT (kind, reason, COALESCE(earning_id, courier_id)) DO NOTHING;
+          PERFORM private.wdj_event(p_job_id, 'rider_pay_held', 'admin', p_admin_id,
+            pg_catalog.jsonb_build_object('claim_id', v_claim.id, 'earning_id', v_earning));
+        END IF;
+      END IF;
       IF v_claim.kind IN ('damaged', 'lost') THEN
         PERFORM private.wdj_task(p_job_id, 'shop_compensation', pg_catalog.jsonb_build_object('claim_id', v_claim.id,
           'status', 'awaiting_owner_decision'));
@@ -1492,9 +1514,29 @@ BEGIN
        OR p_admin_id = ANY (COALESCE((SELECT w.involved_admins FROM public.waaiio_delivery_jobs w WHERE w.job_id = p_job_id), '{}'::uuid[])) THEN
       RETURN '{"ok":false,"reason":"same_admin"}'::jsonb;
     END IF;
-    UPDATE public.waaiio_delivery_holds SET cleared_by = p_admin_id, cleared_at = now(), clear_note = v_note, clear_step_up_id = p_step_up_id
+    -- release (default) or, for a "not delivered" claim's hold, cancel_pay: an adjustment brings the job pay to zero
+    -- (rider_earnings is append-only; the adjustment is bound to this hold, this admin and this step-up).
+    IF COALESCE(v_args ->> 'decision', 'release') NOT IN ('release', 'cancel_pay')
+       OR (v_args ->> 'decision' = 'cancel_pay' AND v_hold.reason <> 'claim_not_delivered') THEN
+      RETURN '{"ok":false,"reason":"invalid"}'::jsonb;
+    END IF;
+    IF v_args ->> 'decision' = 'cancel_pay' THEN
+      SELECT e.amount_minor + COALESCE((SELECT sum(x.amount_minor) FROM public.rider_earnings x WHERE x.corrects_earning_id = e.id), 0),
+             e.rider_id, e.currency
+        INTO v_total, v_rider, v_currency
+        FROM public.rider_earnings e WHERE e.id = v_hold.earning_id FOR UPDATE;
+      IF v_total > 0 THEN
+        INSERT INTO public.rider_earnings (rider_id, job_id, amount_minor, currency, kind, corrects_earning_id, idempotency_key,
+          reason, created_by, step_up_id)
+        VALUES (v_rider, p_job_id, -v_total, v_currency, 'adjustment', v_hold.earning_id, 'wdj-hold:' || v_hold.id::text,
+          pg_catalog.left('Not delivered claim, pay cancelled: ' || v_note, 500), p_admin_id, p_step_up_id);
+      END IF;
+    END IF;
+    UPDATE public.waaiio_delivery_holds SET cleared_by = p_admin_id, cleared_at = now(), clear_note = v_note, clear_step_up_id = p_step_up_id,
+           outcome = CASE WHEN v_args ->> 'decision' = 'cancel_pay' THEN 'pay_cancelled' ELSE 'released' END
      WHERE id = v_hold.id;
-    PERFORM private.wdj_event(p_job_id, 'hold_cleared', 'admin', p_admin_id, pg_catalog.jsonb_build_object('hold_id', v_hold.id, 'kind', v_hold.kind));
+    PERFORM private.wdj_event(p_job_id, 'hold_cleared', 'admin', p_admin_id, pg_catalog.jsonb_build_object('hold_id', v_hold.id, 'kind', v_hold.kind,
+      'outcome', CASE WHEN v_args ->> 'decision' = 'cancel_pay' THEN 'pay_cancelled' ELSE 'released' END));
     v_r := pg_catalog.jsonb_build_object('ok', true, 'reason', 'cleared');
   ELSIF p_action = 'task_done' THEN
     SELECT * INTO v_task FROM public.waaiio_delivery_desk_tasks WHERE id = (v_args ->> 'task_id')::uuid AND job_id = p_job_id FOR UPDATE;

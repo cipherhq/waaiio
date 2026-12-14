@@ -9,7 +9,8 @@
  *        (refusals too). The actions in DESK_STEP_UP_ACTIONS need a note and a step-up bound to { action, job_id, note }
  *        plus the arguments the action acts on (lib/waaiio-delivery/desk-step-up.ts); offer and reoffer need a note.
  *        delivered_code takes exactly 4 digits (code-entry validation, here and in the database). reveal (phones, or a
- *        courier's pickup code; never the delivery code) is audited. clear_hold releases held money: admin + finance.
+ *        courier's pickup code; never the delivery code) is audited. clear_hold releases held money (or, for an accepted "not
+ *        delivered" claim, cancels the rider's pay: decision 'cancel_pay', Owner decided 2026-12-14): admin + finance.
  * Automatic delivery-fee refunds an outcome asks for are sent here at once (and by the per-minute timer otherwise).
  *
  * Switch off (waaiio_delivery_enabled): the desk stays open so live jobs can finish. The database refuses new pool

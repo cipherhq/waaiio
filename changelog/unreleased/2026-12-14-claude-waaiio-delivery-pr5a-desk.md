@@ -57,6 +57,7 @@
   - A No rider message with no customer phone applies the default at once.
   - The orders page shows the reason when a status change is refused (409).
   - The hand-over box takes a null staff rider.
+  - An accepted "not delivered" claim holds the rider's job pay until a different admin releases it or cancels it (an adjustment brings it to zero), through the existing two-admin hold (Owner decided 2026-12-14). The desk page has Release pay / Cancel pay.
 - **What it affects:** Waaiio Delivery jobs only. Everything stays behind the platform switch `waaiio_delivery_enabled`, which is off.
   - Shops' own riders (rider dispatch step 1) behave the same. Regression tests compare the step-1 functions with their pre-617 copies, pinned by md5.
   - Templates `waaiio_delivery_no_rider` and `waaiio_delivery_refund` are in code only and have not been submitted to Meta.

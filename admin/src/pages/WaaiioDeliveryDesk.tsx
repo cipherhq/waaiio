@@ -233,7 +233,13 @@ function Hold({ hold, send, canClear }: { hold: Row; send: Send; canClear: boole
         <>
           <input aria-label="Clear note" className={input} style={{ maxWidth: 260 }} placeholder="Note (checked what)" value={note} onChange={e => setNote(e.target.value)} />
           <button type="button" className={secondary} disabled={note.trim().length < 3}
-            onClick={() => void send(hold.job_id, 'clear_hold', { hold_id: hold.id }, note)}>Clear hold</button>
+            onClick={() => void send(hold.job_id, 'clear_hold', { hold_id: hold.id }, note)}>
+            {hold.reason === 'claim_not_delivered' ? 'Release pay' : 'Clear hold'}</button>
+          {/* An accepted "not delivered" claim: the desk decides who was at fault (Owner decided 2026-12-14). */}
+          {hold.reason === 'claim_not_delivered' && (
+            <button type="button" className={secondary} disabled={note.trim().length < 3}
+              onClick={() => void send(hold.job_id, 'clear_hold', { hold_id: hold.id, decision: 'cancel_pay' }, note)}>Cancel pay</button>
+          )}
         </>
       )}
     </li>

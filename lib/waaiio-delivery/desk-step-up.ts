@@ -38,7 +38,7 @@ export const DESK_STEP_UP_ARGS: Record<DeskStepUpAction, readonly string[]> = {
   goods_back: [],
   claim_open: ['kind', 'reported_by', 'goods_value_minor'],
   claim_decide: ['claim_id', 'decision'],
-  clear_hold: ['hold_id'],
+  clear_hold: ['hold_id', 'decision'],
   task_done: ['task_id'],
 };
 

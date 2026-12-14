@@ -32,7 +32,7 @@
  *                 claims only on ended jobs; Ready and re-Accept while the switch is off
  *   round 3       a desk cancel after a committed shop cancel; a desk offer's own window (No rider, no release time);
  *                 no move back to pending; the hold's two-person rule against the job's current admins; cancel_trip
- *                 capped at the fee; routes: the step 1 order panel hides a pool job's proof-of-delivery field, and a
+ *                 capped at the fee; a "not delivered" claim holds the rider's pay (released or cancelled); routes: the step 1 order panel hides a pool job's proof-of-delivery field, and a
  *                 pool job goes through /api/handover (no staff rider; the shop-rider switch off)
  *   rollback      the rollback removes exactly M617; M617 re-applies
  * Fails, never skips, without its disposable local database.
@@ -1139,6 +1139,47 @@ describe('round 3 review fixes (PR #1366)', () => {
     expect(await desk(o.jobId, 'clear_hold', { hold_id: hold.id }, 'Paid the courier', ADMIN3))
       .toMatchObject({ ok: false, reason: 'same_admin' });
     expect((await one(`SELECT cleared_at FROM public.waaiio_delivery_holds WHERE id = $1`, [hold.id])).cleared_at).toBeNull();
+  });
+
+  it('an accepted "not delivered" claim holds the rider\'s pay until a different admin releases or cancels it (Owner 2026-12-14)', async () => {
+    const delivered = async () => {
+      const o = await released();
+      const r = await poolRider();
+      const dc = await pickedUp(o, r);
+      expect(await svc('svc_wdj_rider_code', [r.phone, dc])).toMatchObject({ ok: true });
+      expect(await earnings(o.jobId)).toEqual([{ kind: 'job', amount_minor: o.riderPayMinor, rider_id: r.id }]);
+      const c = await desk(o.jobId, 'claim_open', { kind: 'not_delivered', reported_by: 'customer' }, 'Customer says nothing came');
+      expect(await desk(o.jobId, 'claim_decide', { claim_id: c.claim_id, decision: 'accepted' }, 'No proof of the drop-off'))
+        .toMatchObject({ ok: true, reason: 'claim_accepted' });
+      const hold = await one(`SELECT id, kind, reason, involved_admins, earning_id FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId]);
+      expect(hold).toMatchObject({ kind: 'rider_pay', reason: 'claim_not_delivered', involved_admins: [ADMIN] });
+      expect(await autoRefunds(o.orderId)).toEqual([expect.objectContaining({ amount: o.feeMinor / 100, origin: 'automatic' })]);
+      return { o, r, hold };
+    };
+    const total = async (jobId: string) => (await one(`SELECT COALESCE(sum(amount_minor), 0)::bigint AS t FROM public.rider_earnings WHERE job_id = $1`, [jobId])).t;
+
+    // Cancelled by a second admin: an adjustment brings the job pay to zero; the admin who decided can't clear it.
+    const a = await delivered();
+    expect(await desk(a.o.jobId, 'clear_hold', { hold_id: a.hold.id, decision: 'cancel_pay' }, 'Rider was at fault')).toMatchObject({ ok: false, reason: 'same_admin' });
+    expect(await desk(a.o.jobId, 'clear_hold', { hold_id: a.hold.id, decision: 'cancel_pay' }, 'Rider left it at the wrong gate', ADMIN2))
+      .toMatchObject({ ok: true, reason: 'cleared' });
+    expect(await total(a.o.jobId)).toBe(0);
+    expect(await one(`SELECT outcome, cleared_by FROM public.waaiio_delivery_holds WHERE id = $1`, [a.hold.id])).toEqual({ outcome: 'pay_cancelled', cleared_by: ADMIN2 });
+    expect(await desk(a.o.jobId, 'clear_hold', { hold_id: a.hold.id }, 'Again', ADMIN2)).toMatchObject({ ok: false, reason: 'not_held' });
+
+    // Released by a second admin: the pay stands.
+    const b = await delivered();
+    expect(await desk(b.o.jobId, 'clear_hold', { hold_id: b.hold.id }, 'Customer found it with the gateman', ADMIN2)).toMatchObject({ ok: true });
+    expect(await total(b.o.jobId)).toBe(b.o.riderPayMinor);
+    expect((await one(`SELECT outcome FROM public.waaiio_delivery_holds WHERE id = $1`, [b.hold.id])).outcome).toBe('released');
+
+    // "Cancel pay" is only for this hold: a courier cost can't be cancelled that way.
+    const c = await released();
+    expect(await desk(c.jobId, 'courier_booked', COURIER(c.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
+    const ch = await one(`SELECT id FROM public.waaiio_delivery_holds WHERE job_id = $1`, [c.jobId]);
+    const ADMIN4 = randomUUID();
+    await q(`INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ($1, $2, '{"role":"admin"}')`, [ADMIN4, `${ADMIN4}@m617.test`]);
+    expect(await desk(c.jobId, 'clear_hold', { hold_id: ch.id, decision: 'cancel_pay' }, 'Not this one', ADMIN4)).toMatchObject({ ok: false, reason: 'invalid' });
   });
 
   it('a cancel after Accept never pays the rider more than the fee', async () => {
