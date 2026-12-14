@@ -232,11 +232,11 @@ describe('G1 — atomic email localization failure', () => {
 // ═══════════════════════════════════════════════════════════════
 
 describe('G1 — scope containment', () => {
-  it('CERTIFIED_LANGUAGES includes English, Pidgin, Yoruba and Igbo', async () => {
+  it('CERTIFIED_LANGUAGES includes English, Pidgin, Yoruba, Igbo and Hausa', async () => {
     const { readFileSync } = await import('fs');
     const { resolve } = await import('path');
     const catalog = readFileSync(resolve(__dirname, '../bot/languages.ts'), 'utf-8');
-    expect((catalog.match(/certified:\s*true/g) || []).length).toBe(4);
+    expect((catalog.match(/certified:\s*true/g) || []).length).toBe(5);
   });
 
   it('contract/legal PDFs are untouched', async () => {

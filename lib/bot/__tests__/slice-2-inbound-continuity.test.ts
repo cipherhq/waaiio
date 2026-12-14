@@ -110,7 +110,7 @@ describe('Slice 2 deterministic commerce continuity', () => {
   });
 
   it('production certification includes English, Pidgin, Yoruba and Igbo', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
   });
 });
 

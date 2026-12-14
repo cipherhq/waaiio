@@ -697,11 +697,11 @@ describe('CAS-004 LLM tier authority', () => {
 
   it('Q: uncertified language cannot activate', async () => {
     const { CERTIFIED_LANGUAGES, getEffectiveLanguages } = await import('../language-policy');
-    // English, Pidgin, Yoruba and Igbo are certified (yo/ig 2026-11-18)
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
+    // en, pcm, yo, ig and ha are certified (ha 2026-12-13)
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
     // Business tier gets all certified languages
     const ent = getEffectiveLanguages('business');
-    expect(ent.allowedLanguages).toEqual(['en', 'pcm', 'yo', 'ig']);
-    expect(ent.allowedLanguages).not.toContain('ha');
+    expect(ent.allowedLanguages).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
+    expect(ent.allowedLanguages).not.toContain('fr');
   });
 });

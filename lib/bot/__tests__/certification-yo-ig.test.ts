@@ -1,5 +1,8 @@
 /**
- * Yoruba (yo) and Igbo (ig) certification (Owner decision 2026-11-18: "Fix, test, then turn on").
+ * Yoruba (yo), Igbo (ig) and Hausa (ha) certification.
+ * yo/ig: Owner decision 2026-11-18 ("Fix, test, then turn on").
+ * ha: activated 2026-12-13 from the native-reviewed 2026-12-08 corpus (Owner: "make
+ *     English, Pidgin, Yoruba, Igbo and Hausa active"). Held to the identical bar below.
  *
  * Certified means the deterministic phrase book is served as written, so the
  * bar here is the same as the corpus governance tests plus:
@@ -33,7 +36,7 @@ import { formatBankTransferBlock, getBankOnlyButtons, getDualOptionButtons } fro
 import { matchBookForAnswer } from '../flows/shared/book-for-answer';
 import { schedulingFlow } from '../flows/scheduling.flow';
 
-const LANGS = ['yo', 'ig'] as const;
+const LANGS = ['yo', 'ig', 'ha'] as const;
 
 /**
  * Keys whose wording is legitimately the same as English in a language
@@ -42,6 +45,9 @@ const LANGS = ['yo', 'ig'] as const;
 const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]> = {
   yo: [],
   ig: [],
+  // Hausa keeps these universal/loanword labels as written (native reviewers' choice,
+  // 2026-12-08 corpus): "Menu", "Ref:" (x2) and "RSVP:".
+  ha: ['menu.title', 'docs.lbl_ref', 'confirm.lbl_ref', 'rsvp.rsvp_label'],
 };
 
 /** Keys rendered by each customer journey named in the certification brief. */
@@ -58,21 +64,22 @@ const JOURNEYS: Record<string, readonly string[]> = {
 const sampleValues = (key: string): Record<string, string> =>
   Object.fromEntries((PLACEHOLDER_SCHEMA.get(key) ?? []).map(p => [p, `<${p}>`]));
 
-describe('yo/ig are certified; other languages unchanged', () => {
-  it('certifies exactly en, pcm, yo and ig', () => {
-    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig']);
-    for (const lang of ['ha', 'tw', 'fr', 'es']) expect(CERTIFIED_LANGUAGES).not.toContain(lang);
+describe('en/pcm/yo/ig/ha are certified; tw/fr/es are not', () => {
+  it('certifies exactly en, pcm, yo, ig and ha', () => {
+    expect(CERTIFIED_LANGUAGES).toEqual(['en', 'pcm', 'yo', 'ig', 'ha']);
+    for (const lang of ['tw', 'fr', 'es']) expect(CERTIFIED_LANGUAGES).not.toContain(lang);
   });
 
-  it('merchants can select Yorùbá and Igbo', () => {
+  it('merchants can select Yorùbá, Igbo and Hausa', () => {
     const names = CERTIFIED_LANGUAGE_OPTIONS.map(l => l.nativeName);
     expect(names).toContain('Yorùbá');
     expect(names).toContain('Igbo');
+    expect(names).toContain('Hausa');
   });
 
-  it('Business tier entitles yo and ig; Growth can configure them', () => {
-    expect(getEffectiveLanguages('business', []).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ig']));
-    expect(getEffectiveLanguages('growth', ['en', 'yo', 'ig']).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ig']));
+  it('Business tier entitles yo, ig and ha; Growth can configure them', () => {
+    expect(getEffectiveLanguages('business', []).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ig', 'ha']));
+    expect(getEffectiveLanguages('growth', ['en', 'yo', 'ha']).allowedLanguages).toEqual(expect.arrayContaining(['yo', 'ha']));
   });
 });
 
@@ -162,7 +169,11 @@ for (const lang of LANGS) {
           expect(COPY.en[key], `unknown key ${key}`).toBeDefined();
           const text = fillFlowCopy(lang, key, sampleValues(key));
           expect(getFlowCopy(lang, key), `${lang}.${key} served`).toBe(COPY[lang][key]);
-          expect(getFlowCopy(lang, key), `${lang}.${key} is English`).not.toBe(COPY.en[key]);
+          // A key legitimately identical to English (SAME_AS_ENGLISH_ALLOWED, e.g. Hausa "Menu")
+          // is not an English fallback — same exception the phrase-book-complete check uses.
+          if (!SAME_AS_ENGLISH_ALLOWED[lang].includes(key)) {
+            expect(getFlowCopy(lang, key), `${lang}.${key} is English`).not.toBe(COPY.en[key]);
+          }
           for (const ph of PLACEHOLDER_SCHEMA.get(key) ?? []) expect(text).not.toContain(`{${ph}}`);
         }
       });
