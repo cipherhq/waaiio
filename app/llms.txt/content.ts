@@ -110,7 +110,7 @@ ${countries.length ? `- **${countryCount(countries)}**: ${countries.join(', ')}
 
 ## Company
 
-- **Name**: Waaiio (operated by CipherHQ LLC)
+- **Name**: Waaiio (operated by Waaiio Inc.)
 - **Contact**: hello@waaiio.com
 - **Privacy**: privacy@waaiio.com
 - **WhatsApp**: +1 (202) 922-6251

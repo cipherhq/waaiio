@@ -15,6 +15,9 @@ const TABLE_NUDGE_CATEGORIES: readonly BusinessCategoryKey[] = ['restaurant', 'c
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** business_staff.rider_status values of a live rider link (M599): the shop has added this rider. */
+const LIVE_RIDER_STATUSES: readonly string[] = ['invited', 'active', 'paused'];
+
 /**
  * Owner-approved words (option A, 2026-12-13) for the "Choose your plan" item: staying on Starter
  * is fine, the shop's own Pro/Premium trial end date, and what Starter gives. Every number is read
@@ -43,7 +46,8 @@ interface ChecklistItem {
   label: string;
   description: string;
   href: string;
-  check: () => Promise<boolean>;
+  /** Done or not; 'hidden' drops the item (e.g. rider dispatch is switched off, so its page is closed). */
+  check: () => Promise<boolean | 'hidden'>;
   /** #1193 F24/F25: a "finish later" item with its own Skip (stored on the server). */
   skippable?: ChecklistSkippable;
   /** Approved W7 label of the item's main link ("Set up"); default: the label is the link. */
@@ -61,6 +65,7 @@ function BusinessOnboardingChecklist() {
   const ownNumberOpen = useOwnNumberOpen();
   const capabilities = useCapabilities();
   const [completed, setCompleted] = useState<Record<string, boolean>>({});
+  const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [dismissed, setDismissed] = useState(false);
   const [skipped, setSkipped] = useState<Partial<Record<ChecklistSkippable, string>>>(() => readChecklistState(business.metadata).skipped || {});
@@ -150,6 +155,27 @@ function BusinessOnboardingChecklist() {
     };
   };
 
+  // Owner decision 2026-12-14: shops that take orders are asked to add their own delivery riders, with
+  // "Set up" (the Riders page) and Skip. Done once the shop has a live rider link: invited (waiting to
+  // accept), active or paused; declined, left and removed riders do not count. Read through the
+  // owner-only /api/riders route (ownership checked, every read scoped to this business). While rider
+  // dispatch is switched off (or the read is refused) the Riders page sends the user back, so the item is
+  // not shown (the 2026-12-08 rule: nothing about riders shows while the switch is off).
+  const ridersStep: ChecklistItem[] = hasCapability('ordering') ? [{
+    key: 'riders', skippable: 'riders', action: 'Set up',
+    label: 'Add your delivery riders',
+    description: '',
+    href: '/dashboard/riders',
+    check: async () => {
+      const res = await fetch(`/api/riders?businessId=${encodeURIComponent(business.id)}`);
+      // Like the Riders page itself (RidersSection), a refused or failed read means the page is closed.
+      if (!res.ok) return 'hidden';
+      const data = await res.json() as { enabled?: unknown; riders?: Array<{ status?: unknown }> };
+      if (data.enabled !== true) return 'hidden';
+      return (data.riders || []).some(rider => LIVE_RIDER_STATUSES.includes(String(rider.status)));
+    },
+  }] : [];
+
   // Owner decisions 2026-11-04: nudge Tables & Sections businesses that have
   // not added a table yet, food & drink categories only. Hidden once one
   // active seating resource exists.
@@ -217,6 +243,7 @@ function BusinessOnboardingChecklist() {
   const items: ChecklistItem[] = [
     claimCreditStep,
     setupStep(),
+    ...ridersStep,
     ...tablesStep,
     {
       key: 'whatsapp',
@@ -301,17 +328,23 @@ function BusinessOnboardingChecklist() {
 
     async function checkAll() {
       const results: Record<string, boolean> = {};
+      const hiddenNow: Record<string, boolean> = {};
       await Promise.all(
         items.map(async (item) => {
-          try { results[item.key] = await item.check(); } catch { results[item.key] = false; }
+          try {
+            const result = await item.check();
+            if (result === 'hidden') hiddenNow[item.key] = true;
+            results[item.key] = result === true;
+          } catch { results[item.key] = false; }
         })
       );
       if (cancelled) return;
       setCompleted(results);
+      setHidden(hiddenNow);
       setLoading(false);
 
-      // Auto-dismiss if all complete; a skipped item never blocks "all complete" (F25).
-      if (items.every(item => results[item.key] || (item.skippable && skipped[item.skippable]))) {
+      // Auto-dismiss if all complete; a skipped or hidden item never blocks "all complete" (F25).
+      if (items.every(item => results[item.key] || hiddenNow[item.key] || (item.skippable && skipped[item.skippable]))) {
         localStorage.setItem(key, 'true');
         setDismissed(true);
       }
@@ -325,7 +358,7 @@ function BusinessOnboardingChecklist() {
 
   // The tables nudge disappears (rather than showing as done) once a table exists.
   // Skipped "finish later" items stay hidden on every device (server-stored, Q9b = A).
-  const visibleItems = items.filter(item => !(item.key === 'tables' && completed[item.key]) && !(item.skippable && skipped[item.skippable]));
+  const visibleItems = items.filter(item => !hidden[item.key] && !(item.key === 'tables' && completed[item.key]) && !(item.skippable && skipped[item.skippable]));
   const completedCount = visibleItems.filter(item => completed[item.key]).length;
   const progress = Math.round((completedCount / visibleItems.length) * 100);
 
