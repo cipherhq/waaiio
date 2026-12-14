@@ -50,21 +50,6 @@ const SAME_AS_ENGLISH_ALLOWED: Record<(typeof LANGS)[number], readonly string[]>
   ha: ['menu.title', 'docs.lbl_ref', 'confirm.lbl_ref', 'rsvp.rsvp_label'],
 };
 
-/**
- * Owner 2026-12-14 ("Build it; I'll fix the labels"): these Hausa button labels came
- * OVER the WhatsApp 20-char button limit in the native-reviewed 2026-12-08 corpus and
- * are kept AS WRITTEN for the Owner / a native speaker to shorten — we do NOT invent
- * replacements. THIS PR MUST NOT MERGE until compliant wording is supplied.
- *   payment.paid_online_btn   "Na Biya ta Yanar Gizo"         (21)
- *   savedcard.use_different   "Yi amfani da wani katin daban" (29)
- *   cap.appointment.car_wash  "Yi Ajiyar Wankin Mota"         (21)
- * They are carved out of the length checks below ONLY for ha. The dedicated "pending"
- * test asserts each is STILL over the limit, so the day a compliant value lands that
- * test fails and forces this carve-out to be removed. Nothing is masked: any OTHER
- * over-limit ha button still fails the main button/cap-label checks.
- */
-const PENDING_OWNER_HA_OVERLIMIT = ['payment.paid_online_btn', 'savedcard.use_different', 'cap.appointment.car_wash'];
-
 /** Keys rendered by each customer journey named in the certification brief. */
 const JOURNEYS: Record<string, readonly string[]> = {
   menu: ['menu.title', 'menu.what_to_do', 'nav.footer', 'nav.back', 'nav.back_to_menu', 'nav.more_options', 'greeting.welcome_default', 'greeting.cancel_hint', 'greeting.welcome_back_named', 'cap.scheduling', 'cap.appointment', 'cap.ordering', 'cap.payment', 'cap.ticketing', 'cap.table_reservation', 'cap.my_account'],
@@ -137,8 +122,7 @@ for (const lang of LANGS) {
 
   describe(`${lang}: WhatsApp limits (UTF-16 length of NFC text)`, () => {
     const fits = (keys: readonly string[], max: number) =>
-      keys.filter(k => !(lang === 'ha' && PENDING_OWNER_HA_OVERLIMIT.includes(k)))
-        .filter(k => COPY[lang][k] && COPY[lang][k].normalize('NFC').length > max)
+      keys.filter(k => COPY[lang][k] && COPY[lang][k].normalize('NFC').length > max)
         .map(k => `${k} = "${COPY[lang][k]}" (${COPY[lang][k].length})`);
 
     it('button titles are 20 or fewer', () => expect(fits(BUTTON_TITLE_KEYS, 20)).toEqual([]));
@@ -205,11 +189,7 @@ for (const lang of LANGS) {
       const block = formatBankTransferBlock({ bank_name: 'First Bank', account_number: '0123456789', account_name: 'Bukka Hut Ltd' }, '₦5,000', 'WA-A1B2', lang);
       for (const value of ['First Bank', '0123456789', 'Bukka Hut Ltd', '₦5,000', '*WA-A1B2*']) expect(block).toContain(value);
       for (const english of ['Bank:', 'Account:', 'Name:', 'Amount:', 'Use reference', 'After transferring']) expect(block).not.toContain(english);
-      // ha: payment.paid_online_btn is a known Owner-pending over-limit label (see
-      // PENDING_OWNER_HA_OVERLIMIT); skip only that title here, still check the rest.
-      const pendingTitles = lang === 'ha' ? PENDING_OWNER_HA_OVERLIMIT.map(k => COPY.ha[k]) : [];
       for (const btn of [...getDualOptionButtons(lang), ...getBankOnlyButtons(lang)]) {
-        if (pendingTitles.includes(btn.title)) continue;
         expect(btn.title.length).toBeLessThanOrEqual(20);
       }
       expect(getDualOptionButtons(lang)[0].title).toBe(COPY[lang]['payment.paid_online_btn']);
@@ -221,18 +201,6 @@ for (const lang of LANGS) {
     });
   });
 }
-
-describe('Hausa labels pending Owner wording (Owner 2026-12-14 — PR MUST NOT MERGE until supplied)', () => {
-  it.each(PENDING_OWNER_HA_OVERLIMIT)(
-    '%s is still over the 20-char button limit — Owner/native speaker to supply',
-    key => {
-      const len = COPY.ha[key].normalize('NFC').length;
-      // When this fails, the Owner has supplied a compliant value: remove the key from
-      // PENDING_OWNER_HA_OVERLIMIT and the length-check carve-outs, then this PR can merge.
-      expect(len, `ha.${key} = "${COPY.ha[key]}" is now ${len} chars`).toBeGreaterThan(20);
-    },
-  );
-});
 
 describe('Owner native-speaker corrections (yo, 2026-11-18)', () => {
   const yo = (k: string) => getFlowCopy('yo', k);
