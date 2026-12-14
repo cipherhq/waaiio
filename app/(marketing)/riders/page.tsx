@@ -21,24 +21,24 @@ export const metadata: Metadata = {
 
 const STEPS = [
   {
+    title: 'Join on WhatsApp',
+    text: 'Message Waaiio and send RIDER JOIN. Share your details and the bank account we pay you into, answer a few quick questions, and agree to the rider terms. A Waaiio admin approves you.',
+  },
+  {
     title: 'Go on duty',
-    text: 'Sign in on your phone and tap On duty when you are ready for jobs. Tap Off duty any time you want to stop.',
+    text: 'When you are ready for jobs, send On duty with your location on WhatsApp. Send Off duty whenever you want to stop.',
   },
   {
-    title: 'Accept a job',
-    text: 'You will see new jobs with the pickup and drop-off area, how many items, the parcel size, and a note if the shop left one. Accept the ones that suit you.',
+    title: 'Get a delivery',
+    text: 'At launch, the Waaiio team hands out deliveries by hand. You get the pickup and drop-off, how many items, and the parcel size.',
   },
   {
-    title: 'Pick up',
-    text: 'Open the map to the shop, show your pickup code, and collect the parcel.',
-  },
-  {
-    title: 'Deliver',
-    text: 'Follow the map to the customer. You will see their first name and a photo of the parcel. Enter the customer’s 4-digit code to confirm the delivery.',
+    title: 'Pick up and deliver',
+    text: 'Collect the parcel from the shop and take it to the customer — you’ll see their first name and a photo of the main item. Enter the customer’s code to confirm the delivery.',
   },
   {
     title: 'Get paid',
-    text: 'Waaiio pays you by bank transfer as soon as the delivery is confirmed — no wallet, no weekly batch. You add your bank account when you join.',
+    text: 'Waaiio pays you by bank transfer once the delivery is confirmed — no wallet, no weekly batch. (See how pay works in the questions below.)',
   },
 ];
 
@@ -46,12 +46,12 @@ const NEVER = [
   {
     icon: '💵',
     title: 'You never carry cash',
-    text: 'Every Waaiio Delivery order is paid online, up front, before you are sent. There is nothing to collect at the door.',
+    text: 'Every Waaiio Delivery order is paid online, up front, before a rider is sent. There is nothing to collect at the door.',
   },
   {
     icon: '🔢',
-    title: 'You deliver with a code',
-    text: 'The customer gives you a 4-digit code at the door. That code confirms the delivery — so the right parcel reaches the right person.',
+    title: 'A code confirms the delivery',
+    text: 'The customer gives you their code at the door. You enter it to confirm the delivery — so the right parcel reaches the right person.',
   },
   {
     icon: '🚫',
@@ -63,23 +63,23 @@ const NEVER = [
 const FAQ = [
   {
     q: 'How do I join?',
-    a: 'Message Waaiio on WhatsApp to start. We ask for your name, your ID (we check your NIN), the papers for your bike, keke or car, and the bank account we should pay you into. You answer a few quick questions about how deliveries work, and a Waaiio admin approves you.',
+    a: 'Message Waaiio on WhatsApp and send RIDER JOIN. We ask for your name, your ID (we check your NIN), the papers for your bike, keke or car, and the bank account we should pay you into. You answer a few quick questions about how deliveries work and agree to the Waaiio rider terms, then a Waaiio admin approves you.',
   },
   {
     q: 'Where does Waaiio Delivery work?',
     a: 'Lagos first, while we run the pilot. We will open more cities later.',
   },
   {
+    q: 'How do I get jobs?',
+    a: 'Once you are approved, send On duty with your location on WhatsApp. At launch the Waaiio team assigns deliveries by hand; later, jobs near you will be offered to on-duty riders.',
+  },
+  {
     q: 'Do I need to handle cash?',
-    a: 'No. Every Waaiio Delivery order is paid online before you are sent, so you never collect cash at the door.',
+    a: 'No. Every Waaiio Delivery order is paid online before a rider is sent, so you never collect cash at the door.',
   },
   {
     q: 'How and when am I paid?',
-    a: 'Waaiio pays you by bank transfer as soon as each delivery is confirmed — there is no wallet and no weekly batch. You choose the bank account you are paid into when you join, and you can change it from WhatsApp.',
-  },
-  {
-    q: 'Can I carry more than one job at a time?',
-    a: 'Yes. You can set how many jobs you want to hold at once, and take on another while you finish the first.',
+    a: 'Waaiio pays you by bank transfer when each delivery is confirmed — there is no wallet and no weekly batch. For safety, some payouts wait for a quick Waaiio check first — for example your first jobs, a job confirmed by phone, or an unusually busy day — and after you change your payout bank account, your pay goes to the new account only after a short hold. You choose the account you are paid into when you join.',
   },
   {
     q: 'What do I need to sign up?',
@@ -98,7 +98,7 @@ const FAQ = [
 function WhatsAppCta() {
   return (
     <a
-      href="https://wa.me/12029226251?text=Hi%2C%20I%20want%20to%20ride%20with%20Waaiio%20Delivery"
+      href="https://wa.me/2349066270361?text=RIDER%20JOIN"
       target="_blank"
       rel="noopener noreferrer"
       className="inline-flex items-center gap-2 rounded-2xl bg-brand px-8 py-4 text-base font-bold text-white shadow-xl shadow-brand/20 transition hover:bg-brand-600"
@@ -106,7 +106,7 @@ function WhatsAppCta() {
       <svg aria-hidden="true" className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
         <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
       </svg>
-      Message us to ride
+      Join on WhatsApp
     </a>
   );
 }

@@ -2,9 +2,14 @@
 
 - **What changed:** A new public rider information / FAQ page at `/riders`
   (`app/(marketing)/riders/page.tsx`) explaining the Waaiio Delivery program for people who want to ride —
-  how a delivery works (on duty → accept → pick up with a code → deliver with the customer's 4-digit code →
-  paid by transfer on confirmation), what stays true on every job (online-paid only, never carry cash, a
-  code confirms delivery, refuse banned items), and a rider FAQ. A render test is added
+  how a delivery works for the Waaiio Delivery pool as shipped (join on WhatsApp with RIDER JOIN → send
+  On duty with your location → the Waaiio team assigns the delivery by hand at launch → pick up and deliver,
+  confirming with the customer's code → paid by bank transfer on confirmation, with safety holds on some
+  payouts), what stays true on every job (online-paid only, never carry cash, a code confirms delivery,
+  refuse banned items), and a rider FAQ. The CTA prefills RIDER JOIN so it actually starts pool sign-up, and
+  points at Waaiio's Nigerian shared number (`wa.me/2349066270361`, Owner choice 2026-12-14) — inbound to that
+  number reaches the pool sign-up through the Meta webhook (`handlePoolRiderMessage`), gated by the
+  `waaiio_delivery_enabled` switch. A render test is added
   (`lib/__tests__/riders-page.test.tsx`). Two **DRAFT** legal documents are added under `docs/legal-drafts/`
   — `DRAFT-waaiio-terms-delivery-update.md` and `DRAFT-rider-terms.md` — both clearly marked
   "DRAFT — FOR OWNER/LEGAL REVIEW" and not binding.
