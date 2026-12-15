@@ -335,6 +335,59 @@ describe('one transfer per earning (WD-M11, AT-26)', () => {
     expect(await evaluate(c.payoutId)).toEqual({ ok: true, parked: 'adjusted_down' });
   });
 
+  it('cancel_pay on a job also stops its earlier positive corrections: none is checked or sent, even mid-transfer', async () => {
+    await topUp(1_000_000);
+    const r = await seasoned();
+    const adjust = (p: { jobId: string; earningId: string }, amount: number) => one(`INSERT INTO public.rider_earnings (rider_id, job_id,
+      amount_minor, currency, kind, corrects_earning_id, idempotency_key, reason, created_by, step_up_id)
+      VALUES ($1, $2, $3, 'NGN', 'adjustment', $4, $5, 'Desk correction for this job', $6, $7) RETURNING id`,
+    [r.id, p.jobId, amount, p.earningId, `adj-${alnum()}`, ADMIN, randomUUID()]);
+    const payoutOf = async (earningId: string) => (await one(`SELECT id FROM public.rider_payouts WHERE earning_id = $1`, [earningId])).id as string;
+
+    // A +₦500 correction still waiting for its check, then cancel_pay brings the job's net pay to ₦0.
+    const a = await earn(r);
+    const xa = await payoutOf((await adjust(a, 50000)).id);
+    await adjust(a, -166000);
+    expect(await payout(xa)).toMatchObject({ status: 'waiting_check', wait_reason: 'adjusted_down' });
+    expect(await admin(xa, 'check', ADMIN2)).toMatchObject({ ok: false, reason: 'not_checkable' });
+    expect(await payout(a.payoutId)).toMatchObject({ status: 'waiting_check', wait_reason: 'adjusted_down' });
+
+    // The +₦500 is already checked and sending when cancel_pay comes; its transfer fails: parked, no retry, no W-D68.
+    const b = await earn(r);
+    const xb = await payoutOf((await adjust(b, 50000)).id);
+    expect(await admin(xb, 'check', ADMIN2)).toEqual({ ok: true, status: 'queued' });
+    const sb = (await evaluate(xb)).send;
+    expect(sb).toBeTruthy();
+    await adjust(b, -166000);
+    expect((await payout(xb)).status).toBe('sending');
+    expect((await failed(sb.reference, 50000)).outcome).toBe('applied');
+    expect(await payout(xb)).toMatchObject({ status: 'waiting_check', wait_reason: 'adjusted_down' });
+    expect(await svc('svc_wdp_claim_notice', [xb, 'failed'])).toBeNull();
+    expect(await attempts(xb)).toHaveLength(1);
+
+    // Corrected down first and up afterwards: the later +₦200 is a new decision and is paid after its check.
+    const c = await earn(r);
+    await adjust(c, -16000);
+    const xc = await payoutOf((await adjust(c, 20000)).id);
+    expect(await admin(xc, 'check', ADMIN2)).toEqual({ ok: true, status: 'queued' });
+    expect((await evaluate(xc)).send).toMatchObject({ amount_minor: 20000 });
+  });
+
+  it('a missing payout setting stops every send (fails closed)', async () => {
+    await topUp(1_000_000);
+    const p = await earn(await seasoned());
+    const row = await one(`SELECT * FROM public.delivery_operational_settings WHERE key = 'payout_max_transfer_minor'`);
+    await replica(`DELETE FROM public.delivery_operational_settings WHERE key = 'payout_max_transfer_minor'`);
+    try {
+      expect(await evaluate(p.payoutId)).toEqual({ ok: false, reason: 'settings_missing' });
+      expect(await attempts(p.payoutId)).toHaveLength(0);
+    } finally {
+      await replica(`INSERT INTO public.delivery_operational_settings (key, value, rule, description) VALUES ($1, $2, $3, $4)`,
+        [row.key, row.value, row.rule, row.description]);
+    }
+    expect((await evaluate(p.payoutId)).send).toBeTruthy();
+  });
+
   it('five parallel sends of one payout open exactly one transfer and reserve the float once', async () => {
     await topUp(2_000_000);
     const r = await seasoned();

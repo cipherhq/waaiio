@@ -13,16 +13,17 @@
 const BASE = 'https://api.paystack.co';
 
 /**
- * The rider-payout key, or null (nothing runs: fail closed). Refused when it is the main account's key (merchant
- * transfer events would then be read as rider events), and refused when it is a test key while the main account's
- * key is live (production must never send riders' pay from a test account).
+ * The rider-payout key, or null (nothing runs: fail closed). The main account's key must be set; the rider key must
+ * be a different key in the same mode (test with test, live with live), so merchant transfer events are never read
+ * as rider events and production never pays riders from a test account (nor a test setup from a live one).
  */
+const KEY_MODE = /^sk_(test|live)_/;
 export function riderPayoutKey(): string | null {
   const k = process.env.PAYSTACK_RIDER_PAYOUT_SECRET_KEY;
-  if (!k || !/^sk_(test|live)_/.test(k)) return null;
   const main = process.env.PAYSTACK_SECRET_KEY;
-  if (main && k === main) return null;
-  if (main?.startsWith('sk_live_') && !k.startsWith('sk_live_')) return null;
+  const mode = k ? KEY_MODE.exec(k)?.[1] : undefined;
+  if (!k || !mode || !main || k === main) return null;
+  if (KEY_MODE.exec(main)?.[1] !== mode) return null;
   return k;
 }
 

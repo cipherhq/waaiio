@@ -134,7 +134,7 @@ describe('Paystack answers', () => {
     expect(riderPayoutKey()).toBe(RIDER);
   });
 
-  it('the rider-payout key is refused when it is the main key, or a test key while the main key is live', () => {
+  it('the rider-payout key is refused when it is the main key, when the main key is missing, or when its mode differs from the main key', () => {
     // The same key would make merchant transfer events look like rider events.
     vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', MAIN);
     expect(riderPayoutKey()).toBeNull();
@@ -144,6 +144,13 @@ describe('Paystack answers', () => {
     expect(riderPayoutKey()).toBeNull();
     vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', live('rider_payout_account_key'));
     expect(riderPayoutKey()).toBe(live('rider_payout_account_key'));
+    // A live rider key with a test main key, or with no main key: refused (the modes must match).
+    vi.stubEnv('PAYSTACK_SECRET_KEY', MAIN);
+    expect(riderPayoutKey()).toBeNull();
+    vi.stubEnv('PAYSTACK_SECRET_KEY', '');
+    expect(riderPayoutKey()).toBeNull();
+    vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', RIDER);
+    expect(riderPayoutKey()).toBeNull();
   });
 });
 

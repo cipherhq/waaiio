@@ -6118,7 +6118,7 @@ jobs:
           test -f lib/__tests__/waaiio-delivery-624.pg.test.ts
           createdb --template=waaiio_release_oracle waaiio_delivery_624_test
           npx vitest run lib/__tests__/waaiio-delivery-624.pg.test.ts --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=waaiio-delivery-624.json
-          node -e "const r=require('./waaiio-delivery-624.json');if(r.numTotalTests!==25||r.numPassedTests!==25||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 25 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M624: 25 passed, 0 skipped')"
+          node -e "const r=require('./waaiio-delivery-624.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 27 passed, 0 skipped');process.exit(1)}console.log('Waaiio Delivery M624: 27 passed, 0 skipped')"
           # Rollback proof. The oracle replays this branch, so it already has M624.
           # before = oracle + M624 rollback; again = before + M624 + M624 rollback; redo = before + M624 + M624 (re-run).
           # Required: again equals before (the rollback is exact) and redo equals the oracle (M624 re-applies, and a second run changes nothing).

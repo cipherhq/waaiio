@@ -345,6 +345,18 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
      AND (a.sent_at AT TIME ZONE 'Africa/Lagos')::date = (now() AT TIME ZONE 'Africa/Lagos')::date
 $$;
 
+-- True when the pay a payout carries was corrected down (a negative adjustment or the desk's cancel_pay on the base
+-- earning): for a job or cancelled-trip payout, any negative correction of its earning; for a positive adjustment,
+-- a negative correction of the same base earning made at or after it (a correction down then up pays the "up").
+CREATE OR REPLACE FUNCTION private.wdp_corrected_down(p_payout_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.rider_payouts p
+      JOIN public.rider_earnings e ON e.id = p.earning_id
+      JOIN public.rider_earnings c ON c.corrects_earning_id = CASE WHEN p.kind = 'adjustment' THEN e.corrects_earning_id ELSE p.earning_id END
+     WHERE p.id = p_payout_id AND c.amount_minor < 0 AND (p.kind <> 'adjustment' OR c.created_at >= e.created_at))
+$$;
+
 CREATE OR REPLACE FUNCTION private.wdp_log(p_payout_id uuid, p_action text, p_from text, p_to text, p_reason text,
   p_actor_kind text, p_actor_id uuid, p_details jsonb) RETURNS void
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$
@@ -397,16 +409,20 @@ BEGIN
   ELSIF NEW.kind = 'adjustment' AND NEW.amount_minor < 0 THEN
     -- A payout that is sending or unknown is left alone here: if its transfer then fails, wdp_fail_attempt parks it
     -- (adjusted_down) instead of retrying, and wdp_evaluate never sends a payout whose earning was corrected down.
+    -- The base earning's payout and every earlier positive adjustment of the same base earning are parked.
     PERFORM private.wdp_lock();
-    SELECT id INTO v_id FROM public.rider_payouts WHERE earning_id = NEW.corrects_earning_id
-       AND status IN ('queued', 'waiting_check', 'waiting_float', 'waiting_cap', 'retry_wait', 'failed_final') FOR UPDATE;
-    IF v_id IS NOT NULL THEN
+    FOR v_id IN SELECT p.id FROM public.rider_payouts p
+                 WHERE (p.earning_id = NEW.corrects_earning_id
+                        OR p.earning_id IN (SELECT x.id FROM public.rider_earnings x
+                                             WHERE x.corrects_earning_id = NEW.corrects_earning_id AND x.amount_minor > 0))
+                   AND p.status IN ('queued', 'waiting_check', 'waiting_float', 'waiting_cap', 'retry_wait', 'failed_final')
+                 ORDER BY p.id FOR UPDATE OF p LOOP
       UPDATE public.rider_payouts SET status = 'waiting_check', wait_reason = 'adjusted_down', next_attempt_at = NULL,
         waiting_since = COALESCE(waiting_since, now()), checked_by = NULL, checked_at = NULL, check_note = NULL, updated_at = now()
        WHERE id = v_id AND status IN ('queued', 'waiting_check', 'waiting_float', 'waiting_cap', 'retry_wait', 'failed_final');
       PERFORM private.wdp_log(v_id, 'adjusted_down', NULL, 'waiting_check', 'adjusted_down', 'system', NULL,
         jsonb_build_object('adjustment_id', NEW.id, 'amount_minor', NEW.amount_minor));
-    END IF;
+    END LOOP;
   END IF;
   RETURN NULL;
 END;
@@ -436,10 +452,16 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'not_due', 'status', p.status);
   END IF;
   UPDATE public.rider_payouts SET last_evaluated_at = now() WHERE id = p.id;
+  -- Fail closed: a missing payout setting stops every send (a NULL would make the cap and limit checks pass).
+  IF private.wdp_num('payout_platform_daily_cap_minor') IS NULL OR private.wdp_num('payout_max_transfer_minor') IS NULL
+     OR private.wdp_num('payout_first_jobs_checked') IS NULL OR private.wdp_num('payout_daily_auto_cap_minor') IS NULL
+     OR private.wdp_num('payout_transfer_fee_minor') IS NULL THEN
+    RETURN '{"ok":false,"reason":"settings_missing"}'::jsonb;
+  END IF;
 
   -- A negative correction of this earning (an adjustment or the desk's cancel_pay): never sent by this path again,
   -- whatever state it was in when the correction came; a person settles it.
-  IF EXISTS (SELECT 1 FROM public.rider_earnings c WHERE c.corrects_earning_id = p.earning_id AND c.amount_minor < 0) THEN
+  IF private.wdp_corrected_down(p.id) THEN
     PERFORM private.wdp_set(p.id, 'waiting_check', 'adjusted_down', 'wait', 'system', NULL, '{}'::jsonb);
     RETURN '{"ok":true,"parked":"adjusted_down"}'::jsonb;
   END IF;
@@ -557,7 +579,7 @@ BEGIN
   -- A cap release is for one send: a failed transfer passes the daily cap again on its next try (P3-2).
   UPDATE public.rider_payouts SET failed_attempts = v_n, cap_released_by = NULL, cap_released_at = NULL WHERE id = p.id;
   -- Corrected down while this attempt was open: no retry, a person settles it.
-  IF EXISTS (SELECT 1 FROM public.rider_earnings c WHERE c.corrects_earning_id = p.earning_id AND c.amount_minor < 0) THEN
+  IF private.wdp_corrected_down(p.id) THEN
     PERFORM private.wdp_set(p.id, 'waiting_check', 'adjusted_down', 'failed', p_actor_kind, NULL,
       jsonb_build_object('attempt_no', a.attempt_no, 'reason', left(p_reason, 300)));
     RETURN 'waiting_check';
@@ -906,7 +928,8 @@ BEGIN
   IF NOT FOUND OR p_kind NOT IN ('paid', 'waiting', 'failed') THEN RETURN NULL; END IF;
   SELECT * INTO a FROM public.rider_payout_attempts WHERE payout_id = p.id ORDER BY attempt_no DESC LIMIT 1;
   IF p_kind = 'paid' AND (p.status <> 'paid' OR a.status IS DISTINCT FROM 'success') THEN RETURN NULL; END IF;
-  IF p_kind = 'failed' AND a.status IS DISTINCT FROM 'failed' THEN RETURN NULL; END IF;
+  -- W-D68 says "We'll try again": never for a payout parked because its pay was corrected down.
+  IF p_kind = 'failed' AND (a.status IS DISTINCT FROM 'failed' OR p.wait_reason IS NOT DISTINCT FROM 'adjusted_down') THEN RETURN NULL; END IF;
   IF p_kind = 'waiting' AND NOT (p.status IN ('waiting_check', 'waiting_cap')
        AND COALESCE(p.wait_reason, '') IN ('two_person', 'first_jobs', 'rider_daily_cap', 'adjustment', 'reversed')) THEN
     RETURN NULL;
@@ -942,7 +965,7 @@ $$;
 -- Grants and service_role wrappers
 -- ════════════════════════════════════════════════════════════════════════════
 REVOKE ALL ON FUNCTION private.wd_setting_problem(text, jsonb), private.wdp_frozen(), private.wdp_row_guard(), private.wdp_lock(),
-  private.wdp_num(text), private.wdp_on(), private.wdp_float_available(), private.wdp_platform_today(),
+  private.wdp_num(text), private.wdp_on(), private.wdp_float_available(), private.wdp_platform_today(), private.wdp_corrected_down(uuid),
   private.wdp_log(uuid, text, text, text, text, text, uuid, jsonb), private.wdp_set(uuid, text, text, text, text, uuid, jsonb),
   private.wdp_on_earning(), private.wdp_fail_attempt(uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
