@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from 'next/server';
+import { NextResponse, after, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { createClient } from '@/lib/supabase/server';
 import { requireCapability } from '@/lib/capabilities/api-guard';
@@ -9,6 +9,7 @@ import { logger } from '@/lib/logger';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
 import { isWaaiioDeliveryRefusal, waaiioDeliveryRefusalMessage } from '@/lib/waaiio-delivery/jobs/copy';
+import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -19,8 +20,11 @@ const STATUS_MESSAGES: Record<string, string> = {
 };
 
 export const maxDuration = 60;
+/** Rule automation must finish inside maxDuration, with room to log what it did not reach. */
+const AUTOMATION_BUDGET_MS = 50_000;
 
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     const rateLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'order-bulk-status'), 10, 60_000);
     if (rateLimit) return rateLimit;
@@ -56,7 +60,7 @@ export async function POST(request: NextRequest) {
     // Fetch all orders in one query — validate they belong to this business
     const { data: orders, error: fetchError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, status, payment_due')
+      .select('id, reference_code, delivery_phone, status, payment_due, total_amount')
       .in('id', orderIds)
       .eq('business_id', businessId);
 
@@ -76,7 +80,10 @@ export async function POST(request: NextRequest) {
 
     // Bulk update all orders in one query (business_id filter for defense-in-depth)
     const updateIds = toUpdate.map(o => o.id);
-    const { error: updateError } = await supabase.from('orders').update({ status }).in('id', updateIds).eq('business_id', businessId);
+    // The status guard returns only the rows this request really changed, so
+    // automation below fires once per order change.
+    const { data: changedRows, error: updateError } = await supabase.from('orders').update({ status })
+      .in('id', updateIds).eq('business_id', businessId).neq('status', status).select('id');
     if (isWaaiioDeliveryRefusal(updateError)) {
       // W-D24 (M617): one order of the batch is delivered by Waaiio; nothing in the batch was changed.
       return NextResponse.json({ error: waaiioDeliveryRefusalMessage(updateError), code: 'waaiio_delivery' }, { status: 409 });
@@ -92,6 +99,20 @@ export async function POST(request: NextRequest) {
     const bizName = biz?.name || 'your store';
     const messageTemplate = STATUS_MESSAGES[status];
 
+    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation",
+    // once per order this request changed. Runs after the customers' status texts,
+    // so those go out first and a slow rule never delays them.
+    const changedIds = new Set((changedRows || []).map(r => r.id));
+    // Bulk can be many orders: the automation runs after the response (after()), so a slow
+    // run never delays or fails the request, with a time limit inside maxDuration that logs
+    // any orders not reached instead of losing them silently.
+    const respond = async (body: { success: true; updated: number; notified: number }) => {
+      const work = fireOrderStatusAutomation(supabase, businessId, bizName, status,
+        toUpdate.filter(o => changedIds.has(o.id)), startedAt + AUTOMATION_BUDGET_MS);
+      try { after(work); } catch { await work; /* outside a request (tests, scripts) */ }
+      return NextResponse.json(body);
+    };
+
     // Rider dispatch (F39): Ready releases the delivery jobs; orders with a live job get no "ready for pickup" text.
     const dispatched = status === 'ready' ? await dispatchAfterReady(supabase, businessId, updateIds) : new Set<string>();
 
@@ -101,7 +122,7 @@ export async function POST(request: NextRequest) {
       const resolved = await resolver.resolveByBusinessId(businessId);
       if (!resolved?.sender) {
         logger.warn('[ORDER-BULK-STATUS] No messaging channel configured for business', businessId);
-        return NextResponse.json({ success: true, updated: toUpdate.length, notified: 0 });
+        return respond({ success: true, updated: toUpdate.length, notified: 0 });
       }
       const sender = resolved.sender;
 
@@ -119,7 +140,7 @@ export async function POST(request: NextRequest) {
       notified = results.filter(r => r.status === 'fulfilled').length;
     }
 
-    return NextResponse.json({ success: true, updated: toUpdate.length, notified });
+    return respond({ success: true, updated: toUpdate.length, notified });
   } catch (error) {
     logger.error('[ORDER-BULK-STATUS] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

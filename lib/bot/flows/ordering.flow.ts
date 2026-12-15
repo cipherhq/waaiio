@@ -3849,11 +3849,18 @@ export const orderingFlow: FlowDefinition = {
         }
         if (input === 'cancel_order') {
           const orderId = ctx.session.session_data.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancelled' } };
         }
         // ACC-008: Fail closed — do not accept unrecognized input
@@ -3889,11 +3896,18 @@ export const orderingFlow: FlowDefinition = {
         }
         if (d._saved_card_cancelled) {
           const orderId = d.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'saved_card_cancelled' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return null;
         }
         if (d._skip_saved_card && d._saved_method_id) {
@@ -3972,11 +3986,18 @@ export const orderingFlow: FlowDefinition = {
 
         if ((text === 'cancel' || text === 'go_back' || text === 'cancel_order')) {
           const orderId = ctx.session.session_data.order_id as string;
+          let cancelResult: { cancelled?: boolean } | null = null;
           if (orderId) {
             // M393: Atomic cancel with stock restore + promo release + linked transfer closure
-            await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' });
+            ({ data: cancelResult } = await ctx.supabase.rpc('cancel_order_immediate', { p_order_id: orderId, p_reason: 'customer_cancel' }));
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Order from *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`) });
+          // Rules "Order Cancelled" + Sequences "After Cancellation" (Owner Q3, 2026-12-14: a person cancels).
+          if (orderId && ctx.business?.id) {
+            const { fireCustomerOrderCancelled } = await import('@/lib/bot/automation/order-status-automation');
+            await fireCustomerOrderCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', orderId, cancelResult,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
 

@@ -103,6 +103,14 @@ describe('rules engine supported action semantics', () => {
     expect(db.notificationInsert).toHaveBeenCalledOnce();
   });
 
+  it('notify_owner still creates the in-app notification when the owner WhatsApp send is refused', async () => {
+    const db = actionSupabase();
+    const sendMessage = vi.fn().mockRejectedValue(new Error('outside_service_window'));
+    await executeRuleAction(db.supabase, 'business-1', rule('notify_owner', { message: 'Paid' }), context, sendMessage);
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(db.notificationInsert).toHaveBeenCalledOnce();
+  });
+
   it('enroll_sequence invokes the durable enrollment implementation', async () => {
     mocks.enroll.mockResolvedValue(undefined);
     const db = actionSupabase();
@@ -114,6 +122,22 @@ describe('rules engine supported action semantics', () => {
     const db = actionSupabase();
     await executeRuleAction(db.supabase, 'business-1', rule('update_status', { status: 'confirmed' }), context);
     expect(db.statusUpdate).toHaveBeenCalledWith('bookings', { status: 'confirmed' });
+  });
+
+  it.each(['payment_failed', 'order_cancelled', 'booking_cancelled', 'booking_no_show', 'order_delivered'])(
+    'update_status is skipped (not run, not failed) when the trigger is %s (Owner 2026-12-14)', async (trigger) => {
+      const db = actionSupabase();
+      await expect(executeRuleAction(db.supabase, 'business-1',
+        { ...rule('update_status', { status: 'confirmed' }), trigger_event: trigger }, context)).resolves.toBeUndefined();
+      expect(db.statusUpdate).not.toHaveBeenCalled();
+    });
+
+  it('the block is only for Update Status: a message rule on a blocked trigger still sends', async () => {
+    const db = actionSupabase();
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    await executeRuleAction(db.supabase, 'business-1',
+      { ...rule('send_message', { message: 'Sorry {{customer_name}}' }), trigger_event: 'payment_failed' }, context, sendMessage);
+    expect(sendMessage).toHaveBeenCalledOnce();
   });
 
   it('rejects unsupported actions instead of completing a no-op', async () => {

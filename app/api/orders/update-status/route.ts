@@ -11,6 +11,7 @@ import { businessNotificationEmail } from '@/lib/email/templates';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
 import { isWaaiioDeliveryRefusal, waaiioDeliveryRefusalMessage } from '@/lib/waaiio-delivery/jobs/copy';
+import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
 const STATUS_MESSAGES: Record<string, string> = {
   processing: 'Your order *{ref}* from *{biz}* is now being prepared.',
@@ -53,7 +54,7 @@ export async function POST(request: NextRequest) {
     // Validate order belongs to business
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, reference_code, delivery_phone, business_id, status, payment_due')
+      .select('id, reference_code, delivery_phone, business_id, status, payment_due, total_amount')
       .eq('id', orderId)
       .eq('business_id', businessId)
       .single();
@@ -72,11 +73,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, notified: false });
     }
 
-    // Update order status
-    const { error: updateError } = await supabase
+    // Update order status. The status guard returns the row only to the request
+    // that really changed it, so automation below fires once per change.
+    const { data: changedRows, error: updateError } = await supabase
       .from('orders')
       .update({ status })
-      .eq('id', orderId);
+      .eq('id', orderId)
+      .neq('status', status)
+      .select('id');
     // W-D24 (M617): Waaiio delivers this order; the shop can't mark it shipped or delivered, or cancel it after pickup.
     if (isWaaiioDeliveryRefusal(updateError)) {
       return NextResponse.json({ error: waaiioDeliveryRefusalMessage(updateError), code: 'waaiio_delivery' }, { status: 409 });
@@ -90,9 +94,19 @@ export async function POST(request: NextRequest) {
       .single();
     const bizName = biz?.name || 'your store';
 
+    // Rules "Order Delivered" / "Order Cancelled" + Sequences "After Cancellation",
+    // only for the request that really changed the status. Runs after the customer's
+    // own status text, so a rule message never arrives before it.
+    const respond = async (body: { success: true; notified: boolean }) => {
+      if (changedRows && changedRows.length > 0) {
+        await fireOrderStatusAutomation(supabase, businessId, bizName, status, [order]);
+      }
+      return NextResponse.json(body);
+    };
+
     // Rider dispatch (F39): Ready releases the delivery job; an order with a live job gets no "ready for pickup" text.
     if (status === 'ready' && (await dispatchAfterReady(supabase, businessId, [orderId])).has(orderId)) {
-      return NextResponse.json({ success: true, notified: false });
+      return respond({ success: true, notified: false });
     }
 
     // Send WhatsApp notification to customer
@@ -104,7 +118,7 @@ export async function POST(request: NextRequest) {
         const resolved = await resolver.resolveByBusinessId(businessId);
         if (!resolved?.sender) {
           logger.warn('[ORDER-STATUS] No messaging channel configured for business', businessId);
-          return NextResponse.json({ success: true, notified: false });
+          return respond({ success: true, notified: false });
         }
         const sender = resolved.sender;
 
@@ -150,7 +164,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, notified });
+    return respond({ success: true, notified });
   } catch (error) {
     logger.error('[ORDER-STATUS] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
