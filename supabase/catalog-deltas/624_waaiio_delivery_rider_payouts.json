@@ -1909,7 +1909,7 @@
      }
     ],
     "arguments": "p_payout_id uuid, p_kind text",
-    "body_sha256": "03ef4f3713257bd64eb3370b2502aaaff04a38c07026234a19afe8dc9b63e0ed",
+    "body_sha256": "ddac6a564d66c620a3fbba07450bf6139bb8b8b5c5c177a730d06f77e85b11f3",
     "config": [
      "search_path=\"\""
     ],
@@ -1923,8 +1923,37 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "d8a395ad1aa5d390d8eaa6788311ec032eaa33626bbd7f57df19f47009825801",
+   "after_sha256": "7b7d995243bc98102f02c4f9c6b3ed2ca636203c6404c84dd47b4313ca9c3e30",
    "identity": "function:private.wdp_claim_notice(p_payout_id uuid, p_kind text)",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_payout_id uuid",
+    "body_sha256": "1e5100c95b9c5fa96d55c27bf9191475fcac3118d73a226128fa0279975e4f8e",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "92b0196984c95ecbd5018291ef6be4a44f1a44ceaaa140cb9bc36880af4190d5",
+   "identity": "function:private.wdp_corrected_down(p_payout_id uuid)",
    "operation": "add"
   },
   {
@@ -1979,7 +2008,7 @@
      }
     ],
     "arguments": "p_payout_id uuid, p_balance_minor bigint",
-    "body_sha256": "16b6c2e3c68ba81f52047c814a5afb88ec64856581df8ce922a516760cf70b82",
+    "body_sha256": "3a73bbd9c0cbad1712f165e4ca853484dd345a0fcce8ce008d6523b724e5a03c",
     "config": [
      "search_path=\"\""
     ],
@@ -1993,7 +2022,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "f43c4d9d4407b1b8e1b919e6829c882f418e04b62303a68340d6cbb41954aca6",
+   "after_sha256": "2495dc49cc495d1cf90961ef4641b6166d88128c36d5c227f1ca354b9837bddd",
    "identity": "function:private.wdp_evaluate(p_payout_id uuid, p_balance_minor bigint)",
    "operation": "add"
   },
@@ -2008,7 +2037,7 @@
      }
     ],
     "arguments": "p_attempt_id uuid, p_reason text, p_actor_kind text",
-    "body_sha256": "d78394334a618b08dac635685813ceb95b6d3ded04a236f2fee37a6dffbafa3e",
+    "body_sha256": "5999474bf6005ae24ea62c4ccd99def5e7364f609297a2a357ffb865ebfb1769",
     "config": [
      "search_path=\"\""
     ],
@@ -2022,7 +2051,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "5f6fad02b15ac46bd039e4ada040cfc4e5eb370fe4d78098775c1bf92e2e02d4",
+   "after_sha256": "fda946859c2eacb4ea77ef98b47d5c63ddfa1fc553bdf988e90885c2d6b922d1",
    "identity": "function:private.wdp_fail_attempt(p_attempt_id uuid, p_reason text, p_actor_kind text)",
    "operation": "add"
   },
@@ -2211,7 +2240,7 @@
      }
     ],
     "arguments": "",
-    "body_sha256": "588d5f3cc00bd48939b6d5fbf87c24513836b30952c4b74af6cb66a677695aa7",
+    "body_sha256": "673e81b58ed02a87adc2c1c86fd8d58920d80a55a29072a1d6fba05690e69910",
     "config": [
      "search_path=\"\""
     ],
@@ -2225,7 +2254,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "eb0da43a8a5c6979e323860015c4d855b89c1d182bca40b3fe1158a679adac88",
+   "after_sha256": "af9b97da0f02b2eb318bd388d963673979a5989a7fb9eb49edfc09a83154c662",
    "identity": "function:private.wdp_on_earning()",
    "operation": "add"
   },
@@ -4031,7 +4060,7 @@
   }
  ],
  "migration": "624_waaiio_delivery_rider_payouts.sql",
- "migration_sha256": "8a6804010425a8c559579dd2d755724a96abdc9e049e8f3b9ee53b30c543b09e",
+ "migration_sha256": "1074ddf6cf6ee840781ff82805932c586380995505f8b88f098137d000a6ab1a",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
