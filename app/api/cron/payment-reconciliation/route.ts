@@ -13,6 +13,7 @@ function isValidCheckoutUrl(v: unknown): v is string {
 }
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
 import { sendLatePaymentNotices } from '@/lib/payments/late-payment-notices';
+import { CUSTOMER_NOTICE_APPROVED } from '@/lib/payments/late-payment-customer-notice';
 import { logger } from '@/lib/logger';
 import { createCronLogger } from '@/lib/observability/cron';
 
@@ -31,7 +32,11 @@ async function sweepLatePaymentNotices(supabase: ReturnType<typeof createService
       .select('id')
       .in('kind', ['late', 'payment_review'])
       .in('state', ['open', 'refund_started'])
-      .or('shop_notice_sent_at.is.null,admin_email_sent_at.is.null')
+      // L4 (F16, S11): also a customer notice still due (a case younger than 24 hours),
+      // only once the customer notice is approved (held rows must not crowd the sweep).
+      .or(CUSTOMER_NOTICE_APPROVED
+        ? `shop_notice_sent_at.is.null,admin_email_sent_at.is.null,and(customer_notice_sent_at.is.null,created_at.gt.${new Date(Date.now() - 24 * 3600 * 1000).toISOString()})`
+        : 'shop_notice_sent_at.is.null,admin_email_sent_at.is.null')
       .order('created_at', { ascending: true })
       .limit(50);
     if (error) throw new Error(`late_notice_sweep_read_failed: ${error.message}`);

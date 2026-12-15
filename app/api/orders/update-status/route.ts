@@ -10,6 +10,7 @@ import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { reopenRefusal } from '@/lib/payments/late-payment-words';
 import { isWaaiioDeliveryRefusal, waaiioDeliveryRefusalMessage } from '@/lib/waaiio-delivery/jobs/copy';
 import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
@@ -84,6 +85,14 @@ export async function POST(request: NextRequest) {
     // W-D24 (M617): Waaiio delivers this order; the shop can't mark it shipped or delivered, or cancel it after pickup.
     if (isWaaiioDeliveryRefusal(updateError)) {
       return NextResponse.json({ error: waaiioDeliveryRefusalMessage(updateError), code: 'waaiio_delivery' }, { status: 409 });
+    }
+    // L4 (S25/F23): a cancelled order with an unresolved late payment cannot be reopened
+    // (M622 trigger); the shop gets LW13 / LW13r and the customer gets no message.
+    if (updateError) {
+      const refused = reopenRefusal(updateError);
+      if (refused) return NextResponse.json({ error: refused, code: 'late_payment' }, { status: 409 });
+      logger.error('[ORDER-STATUS] Status update failed', { orderId, code: updateError.code });
+      return NextResponse.json({ error: 'Could not update the order. Please try again.' }, { status: 500 });
     }
 
     // Fetch business name for notification

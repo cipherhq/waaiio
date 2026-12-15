@@ -46,3 +46,16 @@ describe('S15d: reconciliation job query', () => {
     expect(calls.at(-1)).toEqual(['limit', [50]]);
   }, 30000); // the route's dynamic import pulls a large module graph on a cold run
 });
+
+describe('L4: the notice sweep while the customer notice is held', () => {
+  it('asks only for an unsent shop or admin notice (no customer clause), so held cases never crowd the sweep', async () => {
+    calls.length = 0;
+    const { GET } = await import('@/app/api/cron/payment-reconciliation/route');
+    await GET(new NextRequest('https://example.test/api/cron/payment-reconciliation'));
+    const fromLate = calls.findIndex(([m, args]) => m === 'from' && (args as unknown[])[0] === 'late_payments');
+    expect(fromLate).toBeGreaterThanOrEqual(0);
+    const orCall = calls.slice(fromLate).find(([m]) => m === 'or')!;
+    expect(orCall[1][0]).toBe('shop_notice_sent_at.is.null,admin_email_sent_at.is.null');
+  }, 30000);
+});
+

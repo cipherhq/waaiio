@@ -121,9 +121,9 @@ describe('immediate send + reconciliation cron share the M616 claim/stamp (no do
     const clock = { now: 1_000_000 };
     const svc = statefulService(clock);
     const immediate = await sendLatePaymentNotices(svc, 'lp-1'); // the straight-away send after commit
-    expect(immediate).toEqual({ shop: 'sent', admin: 'sent' });
+    expect(immediate).toEqual({ shop: 'sent', admin: 'sent', customer: 'n/a' });
     const cron = await sendLatePaymentNotices(svc, 'lp-1');       // the sweep moments later
-    expect(cron).toEqual({ shop: 'skipped', admin: 'skipped' });  // already_sent on both marks
+    expect(cron).toEqual({ shop: 'skipped', admin: 'skipped', customer: 'n/a' });  // already_sent on both marks; customer held (CUSTOMER_NOTICE_APPROVED = false)
     expect(shopMails()).toHaveLength(1);  // exactly one shop email overall
     expect(adminMails()).toHaveLength(1); // exactly one admin email overall
   });
@@ -133,13 +133,13 @@ describe('immediate send + reconciliation cron share the M616 claim/stamp (no do
     const svc = statefulService(clock);
     sendOk = false;
     const immediate = await sendLatePaymentNotices(svc, 'lp-1'); // claims, email fails, nothing stamped
-    expect(immediate).toEqual({ shop: 'failed', admin: 'failed' });
+    expect(immediate).toEqual({ shop: 'failed', admin: 'failed', customer: 'n/a' });
     sendOk = true;
     const tooSoon = await sendLatePaymentNotices(svc, 'lp-1');   // within the hour: in_progress, no resend
-    expect(tooSoon).toEqual({ shop: 'skipped', admin: 'skipped' });
+    expect(tooSoon).toEqual({ shop: 'skipped', admin: 'skipped', customer: 'n/a' });
     clock.now += 3_600_001;                                       // an hour later, the cron reclaims
     const retried = await sendLatePaymentNotices(svc, 'lp-1');
-    expect(retried).toEqual({ shop: 'sent', admin: 'sent' });
+    expect(retried).toEqual({ shop: 'sent', admin: 'sent', customer: 'n/a' });
     expect(shopMails().length).toBeGreaterThanOrEqual(1);
     expect(adminMails().length).toBeGreaterThanOrEqual(1);
   });

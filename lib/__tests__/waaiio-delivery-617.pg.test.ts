@@ -260,6 +260,11 @@ async function pickedUp(o: Awaited<ReturnType<typeof paidJob>>, r: { id: string;
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 12 });
   m.service = createPgSupabase(pool, []);
+  // M622 (late payment L4) restates the step-up list M617 sets: it is rolled back first (no late-payment data exists
+  // in this disposable database), so M617 is tested alone.
+  if ((await one(`SELECT to_regprocedure('private.late_payment_hand_close(uuid,text,text,date,text,uuid,text,uuid)') IS NOT NULL AS m622`)).m622) {
+    await q(readFileSync(join(process.cwd(), 'docs/ops/622-late-payment-tell-and-close-rollback.sql'), 'utf8'));
+  }
   await q(MIGRATION);
   await q(MIGRATION); // a re-run changes nothing
   CONFIG = (await one(`INSERT INTO public.platform_config_versions (config_snapshot, effective_from)

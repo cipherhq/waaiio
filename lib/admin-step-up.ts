@@ -80,7 +80,11 @@ export type StepUpAction =
   // Waaiio Delivery refund of the delivery part (M609 X8 = B): consumed inside its database function; never passkey-waivable
   | 'delivery_refund'
   // Waaiio Delivery desk (M617): consumed inside private.wdj_desk; never passkey-waivable
-  | 'delivery_desk_action';
+  | 'delivery_desk_action'
+  // Late payment part 4 (M622): consumed inside their database functions; never passkey-waivable
+  | 'late_payment_hand_close'
+  | 'late_payment_reclassify'
+  | 'late_payment_custody_correct';
 
 const STEP_UP_MAX_AGE_SECONDS = 300; // 5 minutes
 

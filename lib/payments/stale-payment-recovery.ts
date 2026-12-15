@@ -14,6 +14,7 @@
  * This module NEVER calls sendProactiveConfirmation or replays
  * post-completion/loyalty/fee/ticket/owner effects.
  */
+import { lateIvePaidForPayment, lateIvePaidForOrder, LATE_IVE_PAID_RETRY } from './late-payment-ive-paid';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
@@ -124,7 +125,7 @@ export async function recoverByPaymentReference(
 
   const { data: payment, error: payErr } = await supabase
     .from('payments')
-    .select('id, status, gateway_reference, user_id, amount, business_id, booking_id, order_id, invoice_id, campaign_id, reservation_id')
+    .select('id, status, gateway_reference, user_id, amount, business_id, booking_id, order_id, invoice_id, campaign_id, reservation_id, metadata')
     .eq('gateway_reference', gatewayReference)
     .eq('business_id', businessId)
     .maybeSingle();
@@ -162,6 +163,21 @@ export async function recoverByPaymentReference(
     }
   }
 
+  // Late payment part 4 (F18): an order payment held by a late / payment-review record
+  // gets LW5 / LW18, never "Payment Confirmed", "Get New Link" or "Type *order*".
+  // An order payment is linked by its column or, like Stage 1 (M601) links it, only by
+  // `metadata.order_id` (r6.1 §6.1 P1; test matrix "only metadata.order_id").
+  const metaOrderId = (payment.metadata as { order_id?: unknown } | null)?.order_id;
+  const isOrderPayment = !!payment.order_id || (typeof metaOrderId === 'string' && metaOrderId !== '');
+  const lateAnswer = async (): Promise<StaleRecoveryOutcome | null> => {
+    if (!isOrderPayment) return null;
+    const answer = await lateIvePaidForPayment(supabase, payment.id);
+    if (!answer) return null;
+    return 'text' in answer ? { type: 'not_found', message: answer.text } : { type: 'error', message: LATE_IVE_PAID_RETRY };
+  };
+  const recordedLate = await lateAnswer();
+  if (recordedLate) return recordedLate;
+
   // Resolve purpose for copy
   const { purpose, referenceCode } = await resolvePaymentPurpose(supabase, payment);
   const amount = payment.amount || 0;
@@ -184,6 +200,10 @@ export async function recoverByPaymentReference(
       const result = await reconcilePayment(supabase, payment.id, 'ive_paid');
       const lifecycle = result.lifecycle;
       const isComplete = lifecycle?.status === 'completed' || lifecycle?.status === 'already_completed' || lifecycle?.status === 'not_deliverable';
+      if (lifecycle?.status === 'late_payment') {
+        const late = await lateAnswer();
+        if (late) return late;
+      }
 
       if (result.providerOutcome === 'verified' && isComplete) {
         return {
@@ -205,6 +225,20 @@ export async function recoverByPaymentReference(
     }
 
     case 'failed':
+      // Late payment part 4 (F18): "A closed payment not yet recorded is checked with the
+      // provider first." In r6.1 §6.1 a "closed" payment is any order payment with
+      // payments.status = 'failed' (whatever the order's state), so this runs for every
+      // failed order payment. Stage 1 (M601) never turns failed into success: it records a
+      // late, payment-review or internal-review case, or nothing. Late / payment review →
+      // LW5 / LW18; anything else (internal review, not paid) keeps today's answer below.
+      if (isOrderPayment) {
+        const { reconcilePayment } = await import('./reconcile');
+        const result = await reconcilePayment(supabase, payment.id, 'ive_paid');
+        if (result.lifecycle?.status === 'late_payment') {
+          const late = await lateAnswer();
+          if (late) return late;
+        }
+      }
       // #219: No implicit fresh-charge encouragement — local 'failed' does not prove
       // the customer was not charged. Direct to support only.
       return { type: 'not_found', message: `Your ${purposeLabel(purpose)} payment could not be confirmed. Please contact the business or support for assistance.` };
@@ -383,6 +417,11 @@ async function inspectOrderPayments(
 ): Promise<StaleRecoveryOutcome> {
   const { supabase, businessId, userId, countryCode } = ctx;
   const logPrefix = '[STALE-RECOVERY inspect]';
+
+  // Late payment part 4 (F18): an order with an unresolved late / payment-review case
+  // gets LW5 / LW18 first, never "Type *order* to start a new order".
+  const late = await lateIvePaidForOrder(supabase, orderId);
+  if (late) return 'text' in late ? { type: 'not_found', message: late.text } : { type: 'error', message: LATE_IVE_PAID_RETRY };
 
   const { data: payments, error: payErr } = await supabase
     .from('payments')
