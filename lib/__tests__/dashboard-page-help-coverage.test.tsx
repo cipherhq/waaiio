@@ -177,6 +177,21 @@ describe('every dashboard page has a help banner (PageHelp) or a reasoned exclus
     }
   });
 
+  it('the riders banner is not shown when the plan does not allow riders', async () => {
+    const saved = API_JSON['/api/riders'];
+    API_JSON['/api/riders'] = { ...(saved as object), planOk: false };
+    try {
+      nav.pathname = '/dashboard/riders';
+      db.tables = {};
+      const mod: any = await pages['../../app/dashboard/riders/page.tsx']();
+      const { container } = render(<DashboardProvider business={BUSINESS} userId="user-1"><mod.default /></DashboardProvider>);
+      await waitFor(() => expect(container.querySelector('section[aria-label]')).not.toBeNull(), { timeout: 8000 });
+      expect(screen.queryByTestId('page-help')).toBeNull();
+    } finally {
+      API_JSON['/api/riders'] = saved;
+    }
+  });
+
   it.each(routes.filter(r => !(r.route in PAGE_HELP_EXCLUSIONS)))('$route renders PageHelp', async ({ file, route }) => {
     nav.pathname = `/dashboard${route === '/' ? '' : route}`;
     db.tables = PAGE_TABLES[route] ?? {};
