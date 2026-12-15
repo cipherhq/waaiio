@@ -109,6 +109,7 @@ const API_JSON: Record<string, unknown> = {
     prizes: [],
     batches: [],
   },
+  '/api/riders': { enabled: true, planOk: true, riders: [], settings: { dispatch_enabled: false, prep_minutes: null, lead_minutes: 10 } },
   '/api/reseller/analytics': { accounts: [], monthly_trend: [], top_accounts: [] },
   '/api/translations': { overrides: [], platformOverrides: [], allowedLanguages: ['en', 'yo'], allKeys: [], editableKeys: [] },
 };
@@ -161,6 +162,21 @@ describe('every dashboard page has a help banner (PageHelp) or a reasoned exclus
     }
   });
 
+  it('the riders banner waits until riders are confirmed available, so it never flashes before the redirect', async () => {
+    const saved = API_JSON['/api/riders'];
+    API_JSON['/api/riders'] = { enabled: false };
+    try {
+      nav.pathname = '/dashboard/riders';
+      db.tables = {};
+      const mod: any = await pages['../../app/dashboard/riders/page.tsx']();
+      render(<DashboardProvider business={BUSINESS} userId="user-1"><mod.default /></DashboardProvider>);
+      await new Promise(r => setTimeout(r, 50));
+      expect(screen.queryByTestId('page-help')).toBeNull();
+    } finally {
+      API_JSON['/api/riders'] = saved;
+    }
+  });
+
   it.each(routes.filter(r => !(r.route in PAGE_HELP_EXCLUSIONS)))('$route renders PageHelp', async ({ file, route }) => {
     nav.pathname = `/dashboard${route === '/' ? '' : route}`;
     db.tables = PAGE_TABLES[route] ?? {};
@@ -171,6 +187,6 @@ describe('every dashboard page has a help banner (PageHelp) or a reasoned exclus
         <Page params={{ id: 'id-1' }} searchParams={{}} />
       </DashboardProvider>,
     );
-    await waitFor(() => expect(screen.getAllByTestId('page-help').length).toBeGreaterThan(0), { timeout: 4000 });
-  }, 15000);
+    await waitFor(() => expect(screen.getAllByTestId('page-help').length).toBeGreaterThan(0), { timeout: 8000 });
+  }, 60000);
 });

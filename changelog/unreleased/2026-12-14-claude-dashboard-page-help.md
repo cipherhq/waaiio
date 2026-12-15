@@ -18,6 +18,9 @@
     - integrations (currently not working end to end; recorded as a separate finding)
     - Site Pages (admin-only)
     - whatsapp/connect (an own-number setup flow that explains each step in place)
-- **Files:** 33 `app/dashboard/**/page.tsx` files (banner plus import; seven also get a tooltip), `lib/__tests__/dashboard-page-help-coverage.test.tsx` (new).
+- **Files:**
+  - 33 `app/dashboard/**/page.tsx` files: a banner and its import; seven also get a tooltip.
+  - `components/dashboard/delivery/RidersSection.tsx`: a new optional `banner` prop, rendered only once riders are confirmed available, so the riders banner never flashes before the redirect away.
+  - `lib/__tests__/dashboard-page-help-coverage.test.tsx` (new).
 - **Affects:** what merchants see at the top of those pages. Banners can be dismissed per page and per browser, as before (`waaiio_page_help_dismissed_<pageKey>` in localStorage). No data, API, bot or money behaviour changes.
 - **What could break:** layout spacing near the page headings only. The test renders every page, so a page that starts crashing on empty data would fail it. Fixtures for the few pages that only show their main view with data live at the top of the test.
