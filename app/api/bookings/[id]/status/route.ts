@@ -8,6 +8,8 @@ import { logger } from '@/lib/logger';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { notifyWaitlistOnSlotOpen } from '@/lib/waitlist/auto-notify';
 import type { CountryCode } from '@/lib/constants';
+import { fireAutomationEvent } from '@/lib/bot/automation/fire-event';
+import { proactiveRuleSender } from '@/lib/bot/automation/proactive-sender';
 
 export const maxDuration = 30;
 
@@ -43,7 +45,7 @@ export async function PATCH(
     // Verify booking exists and user owns the business
     const { data: booking } = await service
       .from('bookings')
-      .select('id, business_id, service_id, user_id, guest_phone, guest_name, reference_code, date, time, status, checked_in_at, checked_out_at, no_show_at, businesses(name, country_code, owner_id, metadata)')
+      .select('id, business_id, service_id, user_id, guest_phone, guest_name, reference_code, date, time, status, total_amount, checked_in_at, checked_out_at, no_show_at, businesses(name, country_code, owner_id, metadata), services:service_id(name)')
       .eq('id', id)
       .single();
 
@@ -188,6 +190,9 @@ export async function PATCH(
         }
       }
 
+      // Rules "No-Show" + Sequences "After No-Show": once, after the atomic no-show succeeded.
+      await fireBookingAutomation(service, booking, biz.name, 'booking_no_show', 'after_no_show');
+
       return NextResponse.json({ success: true, action, slot_released: noShowResult.slot_released });
     } else if (action === 'cancel') {
       // Atomic cancellation + package session release via RPC
@@ -247,6 +252,9 @@ export async function PATCH(
         }
       }
 
+      // Rules "Booking Cancelled" + Sequences "After Cancellation": once, after the atomic cancel succeeded.
+      await fireBookingAutomation(service, booking, biz.name, 'booking_cancelled', 'after_cancellation');
+
       return NextResponse.json({ success: true, action, session_released: cancelResult.session_released });
     }
 
@@ -281,5 +289,40 @@ export async function PATCH(
   } catch (error) {
     logger.error('[BOOKING-STATUS] Error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+/** Fire the merchant's Rules and Sequences for a booking event. Never throws. */
+async function fireBookingAutomation(
+  service: ReturnType<typeof createServiceClient>,
+  booking: { id: string; business_id: string; guest_phone: string | null; guest_name: string | null; reference_code: string | null; date: string | null; time: string | null; total_amount?: number | null; services?: unknown },
+  businessName: string,
+  ruleEvent: string,
+  sequenceEvent: string,
+): Promise<void> {
+  try {
+    await fireAutomationEvent({
+      supabase: service,
+      businessId: booking.business_id,
+      ruleEvent,
+      sequenceEvent,
+      context: {
+        customer_phone: booking.guest_phone || undefined,
+        customer_name: booking.guest_name || '',
+        business_name: businessName,
+        reference_code: booking.reference_code || '',
+        reference_id: booking.id,
+        service_type: 'booking',
+        date: booking.date || '',
+        time: booking.time || '',
+        // Fields the Rules page suggests for conditions (service_name, total_amount).
+        service_name: (booking.services as { name?: string } | null)?.name || '',
+        total_amount: booking.total_amount || 0,
+      },
+      // Outside a chat: STOP opt-out and the 24-hour window apply (fail closed).
+      sendMessage: proactiveRuleSender(service, booking.business_id),
+    });
+  } catch (err) {
+    logger.error('[BOOKING-STATUS] Automation error:', err);
   }
 }

@@ -141,6 +141,16 @@ describe('customer delete clears order contact fields (item 42)', () => {
     expect(m.calls.find((c) => c.table === 'rpc')!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
   });
 
+  it('forgets this customer\'s last chat start at this shop (M625 bot_visit_starts, digits only)', async () => {
+    m.results['bot_visit_starts.delete'] = { data: [{ business_id: 'biz-1' }], error: null };
+    const res = await post('+2348031234567');
+    expect(res.status).toBe(200);
+    const call = m.calls.find((c) => c.table === 'bot_visit_starts')!;
+    expect(call.op).toBe('delete');
+    expect(call.filters).toEqual([['eq', 'business_id', 'biz-1'], ['eq', 'customer_phone', '2348031234567']]);
+    expect((await res.json()).anonymized.bot_visit_starts).toBe(1);
+  });
+
   it('reports a failure, and clears no order, when the Waaiio Delivery erase errors', async () => {
     m.results['rpc.svc_wdq_erase_customer'] = { data: null, error: { message: 'boom' } };
     const res = await post('2348031234567');
