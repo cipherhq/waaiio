@@ -84,6 +84,8 @@ export default function DashboardOverview() {
   const [monthlyOrders, setMonthlyOrders] = useState(0);
   const [webBookings, setWebBookings] = useState(0);
   const [loading, setLoading] = useState(true);
+  // The checklist loads on its own; the tour waits for both it and this page.
+  const [checklistSettled, setChecklistSettled] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [bookingLinkCopied, setBookingLinkCopied] = useState(false);
 
@@ -334,9 +336,11 @@ export default function DashboardOverview() {
         )}
       </div>
 
-      {/* Onboarding checklist (dismissible). The wrapper is the tour's first stop. */}
-      <div data-tour="checklist">
-        <OnboardingChecklist />
+      {/* Onboarding checklist (dismissible). The wrapper is the tour's first stop, and
+          data-tour-ready tells the tour the page has finished loading (it is only
+          rendered after this page's own loading spinner). */}
+      <div data-tour="checklist" data-tour-ready={checklistSettled ? 'true' : undefined}>
+        <OnboardingChecklist onSettled={() => setChecklistSettled(true)} />
       </div>
 
       {/* Payment readiness: canonical country configuration is the authority.

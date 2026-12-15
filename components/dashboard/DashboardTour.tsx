@@ -5,17 +5,26 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useDashboard } from './DashboardProvider';
 import {
   buildTourStops,
+  isTourPageReady,
   recordTourShown,
   shouldAutoStartTour,
+  TOUR_PHONE_MAX_WIDTH,
   tourSeenStorageKey,
   type TourStop,
 } from '@/lib/dashboard-tour';
 
-/** How long to wait for the setup checklist to finish loading before starting. */
-const START_WAIT_MS = 1500;
+/**
+ * How long to wait for the dashboard home (and its checklist) to finish loading.
+ * If it never settles, the tour does not open and is not recorded as shown, so
+ * it simply tries again on the next visit.
+ */
+export const TOUR_START_WAIT_MS = 20000;
 const START_POLL_MS = 150;
 
 interface Rect { top: number; left: number; width: number; height: number }
+
+const sameRect = (a: Rect | null, b: Rect | null) =>
+  a === b || (!!a && !!b && a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height);
 
 function visibleRect(el: Element): Rect | null {
   const r = el.getBoundingClientRect();
@@ -28,7 +37,7 @@ function visibleRect(el: Element): Rect | null {
  * new shop, and again whenever the shop picks "Take the tour" on the Help page
  * (which links to /dashboard?tour=1). Never during admin impersonation.
  */
-export function DashboardTour() {
+export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitMs?: number } = {}) {
   const { business, isImpersonating } = useDashboard();
   const pathname = usePathname();
   const router = useRouter();
@@ -41,7 +50,7 @@ export function DashboardTour() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const returnFocus = useRef<Element | null>(null);
 
-  // Decide whether to open, once the page (and the checklist) has rendered.
+  // Decide whether to open, once the page and its checklist have finished loading.
   useEffect(() => {
     if (isImpersonating || pathname !== '/dashboard') return;
     const restart = new URLSearchParams(window.location.search).get('tour') === '1';
@@ -54,13 +63,12 @@ export function DashboardTour() {
     const started = Date.now();
     const tryStart = () => {
       if (cancelled) return;
-      const checklist = document.querySelector('[data-tour="checklist"]');
-      const checklistReady = !checklist || checklist.childElementCount > 0;
-      if (!checklistReady && Date.now() - started < START_WAIT_MS) {
-        timer = window.setTimeout(tryStart, START_POLL_MS);
+      if (!isTourPageReady(document)) {
+        // Still a spinner: keep waiting. Gave up: open nothing and record nothing.
+        if (Date.now() - started < startWaitMs) timer = window.setTimeout(tryStart, START_POLL_MS);
         return;
       }
-      const found = buildTourStops(document);
+      const found = buildTourStops(document, { phone: window.innerWidth < TOUR_PHONE_MAX_WIDTH });
       if (found.length === 0) return;
       returnFocus.current = document.activeElement;
       setIndex(0);
@@ -72,7 +80,7 @@ export function DashboardTour() {
     return () => { cancelled = true; window.clearTimeout(timer); };
     // business.id identifies the shop; the rest of business is read once per visit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [business.id, isImpersonating, pathname]);
+  }, [business.id, isImpersonating, pathname, startWaitMs]);
 
   const stop = stops?.[index] ?? null;
 
@@ -86,41 +94,54 @@ export function DashboardTour() {
   // Leaving the dashboard home ends the tour.
   useEffect(() => { if (pathname !== '/dashboard') close(); }, [pathname, close]);
 
-  // Highlight the current stop and keep the highlight in place on scroll/resize.
+  // Highlight the current stop, and keep it in place on scroll, resize and when the
+  // page's layout shifts (for example a banner appearing above the target).
   useLayoutEffect(() => {
     if (!stop) return;
     const measure = () => {
-      setWide(window.innerWidth >= 768);
-      setRect(visibleRect(stop.target));
+      setWide(window.innerWidth >= TOUR_PHONE_MAX_WIDTH);
+      const next = visibleRect(stop.target);
+      setRect(prev => (sameRect(prev, next) ? prev : next));
     };
     const el = stop.target as HTMLElement;
     if (typeof el.scrollIntoView === 'function' && visibleRect(el)) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
     measure();
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
-    return () => { window.removeEventListener('resize', measure); window.removeEventListener('scroll', measure, true); };
+    // Only added/removed nodes are watched, never attributes, so the highlight's own
+    // style changes cannot set off another measurement.
+    const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(measure) : null;
+    mutations?.observe(document.body, { childList: true, subtree: true });
+    const resizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    resizes?.observe(el);
+    resizes?.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+      mutations?.disconnect();
+      resizes?.disconnect();
+    };
   }, [stop]);
 
   // Move focus to the stop's title so screen readers read each stop.
   useEffect(() => { if (stop) titleRef.current?.focus(); }, [stop]);
 
-  useEffect(() => {
-    if (!stops) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [stops, close]);
-
   if (!stops || !stop) return null;
 
   const last = index === stops.length - 1;
   const pad = 6;
+  // Keep the card off the highlighted part: below it when it is in the top half of
+  // the screen, above it when it is in the bottom half (like the Help button).
+  const inBottomHalf = !!rect && rect.top + rect.height / 2 > window.innerHeight / 2;
   const card = rect && wide
     ? {
-        top: Math.min(rect.top + rect.height + 12, window.innerHeight - 220),
+        ...(inBottomHalf
+          ? { bottom: window.innerHeight - rect.top + pad + 12 }
+          : { top: rect.top + rect.height + pad + 12 }),
         left: Math.max(12, Math.min(rect.left, window.innerWidth - 352)),
       }
     : null;
+  const sheet = inBottomHalf ? 'top-3' : 'bottom-3';
 
   return (
     <>
@@ -144,8 +165,10 @@ export function DashboardTour() {
         aria-modal="false"
         aria-labelledby={titleId}
         aria-describedby={bodyId}
+        data-placement={card ? (inBottomHalf ? 'above' : 'below') : sheet === 'top-3' ? 'top' : 'bottom'}
+        onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
         className={`fixed z-[61] rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-800 ${
-          card ? 'w-[340px]' : 'inset-x-3 bottom-3 sm:inset-x-auto sm:left-1/2 sm:w-[380px] sm:-translate-x-1/2'
+          card ? 'w-[340px]' : `inset-x-3 ${sheet} sm:inset-x-auto sm:left-1/2 sm:w-[380px] sm:-translate-x-1/2`
         }`}
         style={card ?? undefined}
       >

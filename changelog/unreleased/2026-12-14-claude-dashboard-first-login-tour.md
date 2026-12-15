@@ -5,6 +5,9 @@
   - **Accessibility:** focus moves to each stop's title for screen readers. The tour is a bottom sheet on phones and has dark-mode styles.
   - **Help restart:** a new "Take the tour" button on the Help page opens it again (`/dashboard?tour=1`).
   - **Skipped stops:** a stop is skipped when the shop doesn't have it. The Sidebar only links features the shop has, so a booking-only shop gets no "Get paid" stop, and a finished or dismissed checklist is skipped. The menu stop names the shop's own Sidebar labels.
+- **Waits for the page (review fix):** the tour starts, and records itself as shown, only once the dashboard home and its setup checklist have finished loading. The checklist calls a new optional `onSettled` prop, and the home page then sets `data-tour-ready` on the checklist wrapper. If the page has not settled after 20 seconds, the tour does not open and is not recorded, so it tries again on the next visit. Help → "Take the tour" waits the same way. While the tour is open, the highlight re-measures when the layout shifts.
+- **Phones (review fix):** the desktop sidebar is hidden on phones, so the Menu and Get paid stops point at the ☰ button instead. Their phone wording is "Tap ☰ to open the menu. Everything for your shop is there." and "Open the menu ☰, then Payouts, to set up your payout details." The card moves to the top of the screen when the highlighted part is in the bottom half, and on a computer it sits above the Help button instead of covering it.
+- **Smaller fixes:** a save the server refuses (non-2xx) counts as not saved, menu names leave out unread-count badges, and Escape closes the tour only when focus is inside it.
 - **Who sees it:**
   - Every shop, existing ones included, sees it by itself once, on its next visit to the dashboard home. After that it only opens from Help → "Take the tour" (Owner decision 2026-12-14, "Every shop, once"). `TOUR_AUTO_START_FROM` is `null`; it remains as an optional sign-up cut-off if one is ever wanted.
   - It never opens during admin impersonation. The impersonation layout doesn't mount it, and the component checks too.
@@ -13,8 +16,9 @@
 - **Files:**
   - New: `components/dashboard/DashboardTour.tsx`, `lib/dashboard-tour.ts`, `lib/__tests__/dashboard-tour.test.tsx`.
   - `app/dashboard/layout.tsx`: mounts the tour, owner flow only.
-  - `app/dashboard/page.tsx`: three `data-tour` anchors; the checklist gets a wrapper `div`, and `OnboardingChecklist.tsx` is untouched.
-  - `components/dashboard/Sidebar.tsx`: a `data-tour` attribute on main links.
+  - `app/dashboard/page.tsx`: three `data-tour` anchors; the checklist gets a wrapper `div` that carries `data-tour-ready`.
+  - `components/dashboard/OnboardingChecklist.tsx`: an optional `onSettled` prop, called once loading ends. Nothing else changes.
+  - `components/dashboard/Sidebar.tsx`: `data-tour` attributes on main links and on the phone ☰ button, plus a `data-tour-label` on each link's name.
   - `components/dashboard/FloatingHelp.tsx`: a `data-tour` attribute.
   - `app/dashboard/help/page.tsx`: the "Take the tour" button.
   - `lib/business-metadata/merge.ts`: one allowed key.

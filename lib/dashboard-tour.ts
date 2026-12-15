@@ -25,6 +25,13 @@ export const TOUR_METADATA_KEY = 'dashboard_tour';
 export const tourSeenStorageKey = (businessId: string) => `waaiio_dashboard_tour_seen_${businessId}`;
 /** The Help page's "Take the tour" link opens the dashboard with this query. */
 export const TOUR_RESTART_HREF = '/dashboard?tour=1';
+/**
+ * Set by the dashboard home once it and its setup checklist have finished
+ * loading. The tour waits for it, so it never starts over a loading spinner.
+ */
+export const TOUR_READY_SELECTOR = '[data-tour-ready="true"]';
+/** Below this width the desktop sidebar is hidden (`hidden md:flex`) and the ☰ menu button shows. */
+export const TOUR_PHONE_MAX_WIDTH = 768;
 
 /**
  * Optional sign-up cut-off for the automatic tour. null = every shop, existing
@@ -47,6 +54,11 @@ export function sidebarTourTarget(href: string): string | undefined {
   if ((MENU_TOUR_HREFS as readonly string[]).includes(href)) return 'menu-item';
   if (href === '/dashboard/payouts') return 'get-paid';
   return undefined;
+}
+
+/** Has the dashboard home finished loading, so every stop that will appear is on the page? */
+export function isTourPageReady(root: ParentNode = document): boolean {
+  return !!root.querySelector(TOUR_READY_SELECTOR);
 }
 
 interface TourBusiness {
@@ -75,8 +87,11 @@ export function shouldAutoStartTour(input: {
   return true;
 }
 
+/** A menu link's name, without any unread-count badge. */
 function labelOf(el: Element): string {
-  return (el.textContent || '').replace(/\s+/g, ' ').trim();
+  const named = el.querySelector('[data-tour-label]');
+  const text = (named ?? el).textContent || '';
+  return text.replace(/(^|\s)\d+\+?(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function listWords(words: string[]): string {
@@ -85,9 +100,11 @@ function listWords(words: string[]): string {
 }
 
 /** The stops this shop has, in order, read from what is on the page now. */
-export function buildTourStops(root: ParentNode = document): TourStop[] {
+export function buildTourStops(root: ParentNode = document, opts: { phone?: boolean } = {}): TourStop[] {
   const stops: TourStop[] = [];
   const one = (name: string) => root.querySelector(`[data-tour="${name}"]`);
+  // On a phone the sidebar is hidden, so the menu stops point at the ☰ button instead.
+  const menuButton = opts.phone ? one('menu-button') : null;
 
   const checklist = one('checklist');
   // The checklist hides itself once it is finished or dismissed.
@@ -99,8 +116,13 @@ export function buildTourStops(root: ParentNode = document): TourStop[] {
   }
 
   const menuItems = Array.from(root.querySelectorAll('[data-tour="menu-item"]'));
-  if (menuItems.length > 0) {
-    const names = menuItems.map(labelOf).filter(Boolean);
+  if (menuItems.length > 0 && menuButton) {
+    stops.push({
+      id: 'menu', target: menuButton, title: 'Your menu',
+      body: 'Tap ☰ to open the menu. Everything for your shop is there.',
+    });
+  } else if (menuItems.length > 0) {
+    const names = Array.from(new Set(menuItems.map(labelOf).filter(Boolean)));
     stops.push({
       id: 'menu', target: menuItems[0], title: 'Your menu',
       body: `Use the menu to manage your shop. ${names.length ? `${listWords(names)} ${names.length === 1 ? 'is' : 'are'} where you'll spend most of your time.` : ''}`.trim(),
@@ -124,7 +146,12 @@ export function buildTourStops(root: ParentNode = document): TourStop[] {
   }
 
   const getPaid = one('get-paid');
-  if (getPaid) {
+  if (getPaid && menuButton) {
+    stops.push({
+      id: 'get-paid', target: menuButton, title: 'Get paid',
+      body: `Open the menu ☰, then ${labelOf(getPaid) || 'Payouts'}, to set up your payout details.`,
+    });
+  } else if (getPaid) {
     stops.push({
       id: 'get-paid', target: getPaid, title: 'Get paid',
       body: 'Set up your payout details here so you receive the money customers pay you.',
@@ -142,15 +169,22 @@ export function buildTourStops(root: ParentNode = document): TourStop[] {
   return stops;
 }
 
-/** Records that the tour was shown, on the server and in this browser. Never throws. */
-export async function recordTourShown(businessId: string, now: Date = new Date()): Promise<void> {
+/**
+ * Records that the tour was shown, on the server and in this browser. Never throws.
+ * Resolves true only when the server saved it (a 2xx reply); the browser record
+ * is kept either way, so a failed save never shows the tour twice here.
+ */
+export async function recordTourShown(businessId: string, now: Date = new Date()): Promise<boolean> {
   try { localStorage.setItem(tourSeenStorageKey(businessId), now.toISOString()); } catch { /* private mode */ }
   try {
-    await fetch('/api/business/metadata', {
+    const res = await fetch('/api/business/metadata', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ business_id: businessId, set: { [TOUR_METADATA_KEY]: { shown_at: now.toISOString() } } }),
     });
-  } catch { /* the browser record still stops a repeat here */ }
+    return !!res && res.ok;
+  } catch {
+    return false; // the browser record still stops a repeat here
+  }
 }
