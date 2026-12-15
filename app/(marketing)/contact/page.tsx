@@ -131,7 +131,7 @@ export default function ContactPage() {
               </li>
               <li>
                 <strong>Abuse reports:</strong>{' '}
-                <a href="mailto:abuse@waaiio.com" className="text-brand hover:underline">abuse@waaiio.com</a>
+                <a href="mailto:waaiioabuse@waaiio.com" className="text-brand hover:underline">waaiioabuse@waaiio.com</a>
               </li>
               <li>
                 <strong>Partnerships:</strong>{' '}
