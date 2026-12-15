@@ -56,6 +56,15 @@ export default function AddressAutocomplete({
   const availabilityRef = useRef(onAvailabilityChange);
   availabilityRef.current = onAvailabilityChange;
 
+  // Google loaded but its calls fail (key not allowed for this site, API off, billing, quota,
+  // network): stop using it and tell the caller, so manual entry opens. Not for ZERO_RESULTS,
+  // which means Google works but doesn't know the address.
+  function markUnavailable() {
+    autocompleteServiceRef.current = null;
+    placesServiceRef.current = null;
+    if (mountedRef.current) availabilityRef.current?.(false);
+  }
+
   function dismiss() {
     requestRef.current++;
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
@@ -120,13 +129,16 @@ export default function AddressAutocomplete({
       if (!autocompleteServiceRef.current || request !== requestRef.current) return;
       try {
         autocompleteServiceRef.current.getPlacePredictions({ input, ...(countryCode ? { componentRestrictions: { country: countryCode.toLowerCase() } } : {}) }, (results, status) => {
-          if (!mountedRef.current || request !== requestRef.current) return;
+          if (!mountedRef.current) return;
+          if (status !== 'OK' && status !== 'ZERO_RESULTS') { markUnavailable(); return; }
+          if (request !== requestRef.current) return;
           setPredictions(status === 'OK' && results
             ? results : []);
           setActiveIndex(-1);
         });
       } catch {
         if (mountedRef.current && request === requestRef.current) setPredictions([]);
+        markUnavailable();
       }
     }, 300);
   }
@@ -145,8 +157,9 @@ export default function AddressAutocomplete({
         fields: ['formatted_address', 'address_components'],
         _raw: prediction._raw,
       }, (place, status) => {
-        if (!mountedRef.current || request !== detailsRequestRef.current) return;
-        if (status !== 'OK' || !place?.formatted_address) return;
+        if (!mountedRef.current) return;
+        if (status !== 'OK' || !place?.formatted_address) { markUnavailable(); return; }
+        if (request !== detailsRequestRef.current) return;
         valueRef.current = place.formatted_address;
         const findType = (type: string) => place.address_components?.find(c => c.types.includes(type))?.long_name || '';
         const address = [findType('street_number'), findType('route')].filter(Boolean).join(' ') || place.formatted_address;
@@ -159,6 +172,7 @@ export default function AddressAutocomplete({
       });
     } catch {
       // The selected description remains editable; no fields are fabricated.
+      markUnavailable();
     }
   }
 

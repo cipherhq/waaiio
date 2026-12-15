@@ -101,6 +101,8 @@ describe('GET /api/admin/onboarding?whatsapp_name= (the form\'s availability che
   it('needs a platform admin', async () => {
     m.admin.mockResolvedValueOnce(null);
     expect((await get('LOLAH')).status).toBe(403);
+    // Same role as create: a platform admin with the admin role, not a weaker one.
+    expect(m.admin).toHaveBeenCalledWith(expect.anything(), { requiredRole: 'admin' });
   });
 
   it('normalises the name and says when it is free', async () => {

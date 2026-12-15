@@ -11,8 +11,15 @@ vi.mock('@/lib/supabase', () => ({ adminDb: { from: (t: string) => {
   return q;
 } }, supabase: {} }));
 vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => ({ role: 'admin' }) }));
-// A plain box stands in for Google address search; Address is a required field.
-vi.mock('@/components/AddressAutocomplete', () => ({ default: (p: { id?: string; value: string; onChange: (v: string) => void }) => <input id={p.id} aria-label="Address" value={p.value} onChange={e => p.onChange(e.target.value)} /> }));
+// A plain box stands in for Google address search, reporting Google as unavailable so typed
+// entry is allowed; Address is a required field.
+vi.mock('@/components/AddressAutocomplete', async () => {
+  const { useEffect } = await import('react');
+  return { default: (p: { id?: string; value: string; onChange: (v: string) => void; onAvailabilityChange?: (available: boolean) => void }) => {
+    useEffect(() => { p.onAvailabilityChange?.(false); }, []);
+    return <input id={p.id} aria-label="Address" value={p.value} onChange={e => p.onChange(e.target.value)} />;
+  } };
+});
 vi.mock('@/components/StyledQRCode', () => ({ StyledQRCode: () => null }));
 vi.mock('@/components/StepUpDialog', () => ({ StepUpDialog: () => null }));
 vi.mock('@/hooks/useStepUp', () => ({ useStepUp: () => ({ state: { phase: 'idle' }, execute: vi.fn(), reset: vi.fn(), submitCode: vi.fn() }) }));

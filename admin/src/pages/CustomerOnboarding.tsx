@@ -169,6 +169,8 @@ export default function CustomerOnboarding() {
       // Owner decision 2026-12-15 ("Google when available"): when Google address search loaded,
       // the address must be picked from a suggestion; otherwise manual entry is allowed. City stays required.
       if (cleanText(form.address) && placesAvailable === true && !addressPicked) found.push(['address', 'Pick the address from the Google suggestions']);
+      // Still loading (the loader gives up after 15 seconds): don't accept a typed address yet.
+      else if (cleanText(form.address) && placesAvailable === null && !addressPicked) found.push(['address', 'Google address search is still loading. Wait a moment, then pick the address from the suggestions']);
       requireText('city');
       if (!form.bot_code) found.push(['bot_code', WHATSAPP_NAME_REQUIRED]);
       else if (form.bot_code.length < 2) found.push(['bot_code', WHATSAPP_NAME_TOO_SHORT]);

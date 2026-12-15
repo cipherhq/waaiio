@@ -50,3 +50,14 @@ Owner request 2026-12-15: "on the onboading, lets make sure we know what is requ
 - The server is unchanged.
 - The coordinator added `VITE_GOOGLE_MAPS_API_KEY` to the production `admin` Vercel project, with the Owner's OK.
 - Tests: `customer-onboarding-marks-phone-address` (typed address refused, accepted once picked) and `customer-onboarding-551`. In the 551 suite, a typed address is refused when Google loaded, and goes through when Google is unavailable. The address-capabilities test now picks the address.
+
+**Review round 1 fixes:**
+- `admin/src/components/AddressAutocomplete.tsx`:
+  - Google can load but then fail on its calls (key not allowed for the site, API off, billing, quota, network). A suggestions call returning `ERROR`, or a details call returning `ERROR` or `NOT_FOUND` after a pick, now stops Google for that field and reports it unavailable. The form then allows a typed address with City required, under the existing "isn't available right now" hint.
+  - `ZERO_RESULTS` does not count. An address Google doesn't know stays refused while Google works, per the Owner rule.
+  - The Events page uses the same component; after such an error it simply stops showing suggestions.
+- `admin/src/pages/CustomerOnboarding.tsx`: while Google is still loading, a typed address is refused next to the field with "still loading". The loader gives up after 15 seconds, after which typed entry opens.
+- Tests:
+  - 4 new rendered tests: suggestions error, details error after a pick, ZERO_RESULTS still refused, and the still-loading case.
+  - The GET check's auth test now asserts `requiredRole: 'admin'`.
+  - The `own-number-words` stand-in for the address box reports Google as unavailable.

@@ -208,6 +208,65 @@ describe('Google address search', () => {
     expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '10 Main Street', city: 'Lagos' }));
   });
 
+  const places = () => provider.create.mockResolvedValue({ predictions: { getPlacePredictions: provider.predict }, details: { getDetails: provider.details }, reset: vi.fn() });
+  const suggestion = [{ place_id: 'one', description: '10 Main Street, Lagos', structured_formatting: { main_text: '10 Main Street', secondary_text: 'Lagos' } }];
+
+  it('opens manual entry when Google loads but its suggestions call fails', async () => {
+    places();
+    provider.predict.mockImplementation((_request, callback) => callback(null, 'ERROR'));
+    await openBusiness();
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/pick the address from the Google suggestions/));
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: '1 Typed Street' } });
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google address search isn't available right now/));
+    fillBusiness({ Address: '1 Typed Street', City: 'Lagos' });
+    await finish();
+    expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '1 Typed Street', city: 'Lagos' }));
+  });
+
+  it('opens manual entry when the details call fails after a pick', async () => {
+    places();
+    provider.predict.mockImplementation((_request, callback) => callback(suggestion, 'OK'));
+    provider.details.mockImplementation((_request, callback) => callback(null, 'NOT_FOUND'));
+    await openBusiness();
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'Main' } });
+    fireEvent.click(await screen.findByRole('option', { name: /10 Main Street/ }));
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google address search isn't available right now/));
+    expect(screen.getByLabelText('Address')).toHaveValue('10 Main Street, Lagos');
+    for (const [label, value] of Object.entries({ 'Business name': 'Lagos Kitchen', 'Business phone': '08031234567', City: 'Lagos', 'Your WhatsApp Name': 'LAGOS-KITCHEN' })) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    await finish();
+    expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '10 Main Street, Lagos', city: 'Lagos' }));
+  });
+
+  it('keeps refusing a typed address Google does not know (ZERO_RESULTS) while Google works', async () => {
+    places();
+    provider.predict.mockImplementation((_request, callback) => callback(null, 'ZERO_RESULTS'));
+    await openBusiness();
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/pick the address from the Google suggestions/));
+    fillBusiness({ Address: '1 Unknown Street' });
+    await waitFor(() => expect(provider.predict).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Pick the address from the Google suggestions$/));
+    expect(screen.queryByRole('group', { name: /Capabilities/ })).not.toBeInTheDocument();
+  });
+
+  it('does not accept a typed address while Google is still loading, and moves on once it resolves', async () => {
+    let settle: (error: Error) => void = () => {};
+    provider.create.mockImplementation(() => new Promise((_resolve, reject) => { settle = reject; }));
+    await openBusiness();
+    fillBusiness({ Address: '1 Typed Street' });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const address = screen.getByLabelText('Address');
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(address).toHaveAccessibleDescription(/Google address search is still loading/);
+    expect(screen.queryByRole('group', { name: /Capabilities/ })).not.toBeInTheDocument();
+    settle(new Error('Places unavailable'));
+    await waitFor(() => expect(address).toHaveAccessibleDescription(/Google address search isn't available right now/));
+    await finish();
+    expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '1 Typed Street' }));
+  });
+
   it('says so beside the field when Google address search cannot load', async () => {
     await openBusiness();
     await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google address search isn't available right now/));
