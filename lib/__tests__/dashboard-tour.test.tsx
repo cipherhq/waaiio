@@ -34,7 +34,7 @@ vi.mock('@/lib/supabase/client', () => {
   return { createClient: () => ({ from: () => q, rpc: () => q, channel: () => channel, removeChannel: () => undefined }) };
 });
 
-import { DashboardProvider, type Business } from '@/components/dashboard/DashboardProvider';
+import { DashboardProvider, useBusiness, type Business } from '@/components/dashboard/DashboardProvider';
 import { Sidebar } from '@/components/dashboard/Sidebar';
 import { FloatingHelp } from '@/components/dashboard/FloatingHelp';
 import { DashboardTour } from '@/components/dashboard/DashboardTour';
@@ -119,6 +119,37 @@ function SlowDashboard({ biz, checklistAfter, startWaitMs }: { biz: Business; ch
         <SlowHome checklistAfter={checklistAfter} />
         <FloatingHelp />
         <DashboardTour startWaitMs={startWaitMs} />
+      </main>
+    </DashboardProvider>
+  );
+}
+
+/**
+ * The home page's readiness as app/dashboard/page.tsx keeps it: per shop, with a
+ * checklist that remounts (and loads again) when the shop changes.
+ */
+function SwitchingHome({ checklistAfter }: { checklistAfter: number }) {
+  const biz = useBusiness();
+  const [settledFor, setSettledFor] = React.useState<string | null>(null);
+  const onSettled = React.useCallback(() => setSettledFor(biz.id), [biz.id]);
+  return (
+    <>
+      <button data-tour="shop-link">Share WhatsApp Link</button>
+      <div data-tour="checklist" data-tour-ready={settledFor === biz.id ? 'true' : undefined}>
+        <SlowChecklist key={biz.id} onSettled={onSettled} after={checklistAfter} />
+      </div>
+      <div data-tour="test-bot">Your WhatsApp Bot</div>
+    </>
+  );
+}
+function SwitchingDashboard({ biz, checklistAfter }: { biz: Business; checklistAfter: number }) {
+  return (
+    <DashboardProvider business={biz} userId="user-1">
+      <Sidebar />
+      <main>
+        <SwitchingHome checklistAfter={checklistAfter} />
+        <FloatingHelp />
+        <DashboardTour />
       </main>
     </DashboardProvider>
   );
@@ -304,6 +335,30 @@ describe('first-login dashboard tour', () => {
     await waitFor(() => expect(tourSaves()).toHaveLength(1));
     await act(() => new Promise(r => setTimeout(r, 300)));
     expect(tourSaves()).toHaveLength(1);
+  });
+
+  it('switching to a shop that has not seen the tour waits for that shop\'s checklist, and saves once', async () => {
+    // Shop A has seen the tour; its checklist settles quickly.
+    const seenA = business({ id: 'biz-a', metadata: { [TOUR_METADATA_KEY]: { shown_at: '2026-12-01T00:00:00Z' } } });
+    const view = render(<SwitchingDashboard biz={seenA} checklistAfter={50} />);
+    await waitFor(() => expect(document.querySelector('[data-tour-ready="true"]')).not.toBeNull());
+    expect(dialog()).toBeNull();
+
+    // Still on /dashboard, the owner switches to shop B, whose checklist is slow.
+    const unseenB = business({ id: 'biz-b' });
+    view.rerender(<SwitchingDashboard biz={unseenB} checklistAfter={1800} />);
+    // Shop A's "ready" is not carried over: no tour and no save before B's checklist settles.
+    expect(document.querySelector('[data-tour-ready="true"]')).toBeNull();
+    await act(() => new Promise(r => setTimeout(r, 1000)));
+    expect(dialog()).toBeNull();
+    expect(tourSaves()).toHaveLength(0);
+
+    expect(await screen.findByText('Step 1 of 6', undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('h2')!.textContent).toBe('Your setup checklist');
+    await waitFor(() => expect(tourSaves()).toHaveLength(1));
+    await act(() => new Promise(r => setTimeout(r, 300)));
+    expect(tourSaves()).toHaveLength(1);
+    expect(JSON.parse(String((tourSaves()[0][1] as RequestInit).body)).business_id).toBe('biz-b');
   });
 
   it('a page that never settles opens no tour and records nothing, so it tries again next visit', async () => {

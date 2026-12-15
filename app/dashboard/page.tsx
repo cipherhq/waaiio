@@ -85,7 +85,8 @@ export default function DashboardOverview() {
   const [webBookings, setWebBookings] = useState(0);
   const [loading, setLoading] = useState(true);
   // The checklist loads on its own; the tour waits for both it and this page.
-  const [checklistSettled, setChecklistSettled] = useState(false);
+  // Kept per shop, so switching shop never carries the last shop's "ready" over.
+  const [checklistSettledFor, setChecklistSettledFor] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const [bookingLinkCopied, setBookingLinkCopied] = useState(false);
 
@@ -339,8 +340,8 @@ export default function DashboardOverview() {
       {/* Onboarding checklist (dismissible). The wrapper is the tour's first stop, and
           data-tour-ready tells the tour the page has finished loading (it is only
           rendered after this page's own loading spinner). */}
-      <div data-tour="checklist" data-tour-ready={checklistSettled ? 'true' : undefined}>
-        <OnboardingChecklist onSettled={() => setChecklistSettled(true)} />
+      <div data-tour="checklist" data-tour-ready={checklistSettledFor === business.id ? 'true' : undefined}>
+        <OnboardingChecklist onSettled={() => setChecklistSettledFor(business.id)} />
       </div>
 
       {/* Payment readiness: canonical country configuration is the authority.

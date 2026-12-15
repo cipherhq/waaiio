@@ -110,7 +110,13 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
     window.addEventListener('scroll', measure, true);
     // Only added/removed nodes are watched, never attributes, so the highlight's own
     // style changes cannot set off another measurement.
-    const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(measure) : null;
+    // Page changes can come in bursts; measure at most once per frame for them.
+    let frame = 0;
+    const measureSoon = () => {
+      if (frame || typeof requestAnimationFrame === 'undefined') { if (!frame) measure(); return; }
+      frame = requestAnimationFrame(() => { frame = 0; measure(); });
+    };
+    const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(measureSoon) : null;
     mutations?.observe(document.body, { childList: true, subtree: true });
     const resizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     resizes?.observe(el);
@@ -120,6 +126,7 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
       window.removeEventListener('scroll', measure, true);
       mutations?.disconnect();
       resizes?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
     };
   }, [stop]);
 
