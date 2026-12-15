@@ -36,6 +36,7 @@ Late payment requirements r6.1 part L4 (Owner approved the start on 2026-12-14 a
 - M622 `private.late_payment_reclassify` locks the order row first (order → payment → record, like Stage 1), so a staff reopen and a reclassify are serialised. The catalog delta was regenerated.
 - The admin route refuses impossible refund dates (e.g. 2026-02-30) with a 400.
 - The orders page keeps main's 409 fallback text.
+- `docs/MIGRATION_REGISTRY.md` records the 622 reservation.
 - New tests: the LW3d return page and tab; the tracking route's LW13/LW13r refusal; the cron filter with the customer notice switched on (`lib/__tests__/late-payment-cron-query-approved.test.ts`, added to the pinned L2 step, 66 → 68); the closed-state panel text; impossible dates; the reclassify/reopen race on real PostgreSQL (hand-close step, 26 → 28); exact `customer: 'n/a'` assertions.
 
 **What it affects**: the order status routes and the orders page, the WhatsApp "I've Paid" answer, the payment return page, the admin Late payments page and the reconciliation cron. Ordinary orders, both custody routes, fees, refunds and payouts are unchanged.
