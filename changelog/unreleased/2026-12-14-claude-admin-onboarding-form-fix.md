@@ -42,3 +42,11 @@ Owner request 2026-12-15: "on the onboading, lets make sure we know what is requ
   - `lib/__tests__/admin-onboarding-clean-data.test.ts` (17, server and shared rules).
   - `admin/src/__tests__/customer-onboarding-clean-data.test.tsx` (14, form).
   - `customer-onboarding-551` and `address-capabilities` now wait for the asynchronous step-2 Continue.
+
+**Address rule — Owner decision 2026-12-15 ("Google when available"):**
+- When Google address search loads, the address must be picked from a suggestion; a typed address is refused next to the field with "Pick the address from the Google suggestions". City, filled from the pick, stays required.
+- When Google can't load, the form says so and allows manual entry with City required.
+- Changing the country clears an earlier pick.
+- The server is unchanged.
+- The coordinator added `VITE_GOOGLE_MAPS_API_KEY` to the production `admin` Vercel project, with the Owner's OK.
+- Tests: `customer-onboarding-marks-phone-address` (typed address refused, accepted once picked) and `customer-onboarding-551`. In the 551 suite, a typed address is refused when Google loaded, and goes through when Google is unavailable. The address-capabilities test now picks the address.

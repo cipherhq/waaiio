@@ -89,8 +89,9 @@ describe('Onboard Customer: address directly under Country', () => {
 describe('Onboard Customer: every capability on every plan', () => {
   async function openSetup() {
     await openBusiness();
-    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Lagos' } });
-    fireEvent.change(screen.getByLabelText('Address'), { target: { value: '1 Test Street' } });
+    // Google search is available here, so the address is picked from a suggestion (Owner decision 2026-12-15).
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'Main' } });
+    fireEvent.click(await screen.findByRole('option', { name: /10 Main Street/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('group', { name: 'Capabilities' });
   }

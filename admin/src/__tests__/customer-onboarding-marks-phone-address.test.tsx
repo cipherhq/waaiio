@@ -185,6 +185,29 @@ describe('Google address search', () => {
     expect(screen.getByLabelText('Postcode')).toHaveValue('100001');
   });
 
+  it('when Google loaded, refuses a typed address next to the field and accepts it once picked', async () => {
+    provider.create.mockResolvedValue({ predictions: { getPlacePredictions: provider.predict }, details: { getDetails: provider.details }, reset: vi.fn() });
+    provider.predict.mockImplementation((_request, callback) => callback([{
+      place_id: 'one', description: '10 Main Street, Lagos', structured_formatting: { main_text: '10 Main Street', secondary_text: 'Lagos' },
+    }], 'OK'));
+    provider.details.mockImplementation((_request, callback) => callback({ formatted_address: '10 Main Street, Lagos', address_components: [
+      { long_name: '10 Main Street', short_name: '10 Main Street', types: ['route'] }, { long_name: 'Lagos', short_name: 'Lagos', types: ['locality'] },
+    ] }, 'OK'));
+    await openBusiness();
+    await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google suggestions/));
+    fillBusiness({ Address: '1 Typed Street' });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const address = screen.getByLabelText('Address');
+    await waitFor(() => expect(address).toHaveFocus());
+    expect(address).toHaveAccessibleDescription(/Pick the address from the Google suggestions$/);
+    expect(screen.queryByRole('group', { name: /Capabilities/ })).not.toBeInTheDocument();
+    fireEvent.change(address, { target: { value: 'Main' } });
+    fireEvent.click(await screen.findByRole('option', { name: /10 Main Street/ }));
+    expect(screen.getByLabelText('City')).toHaveValue('Lagos');
+    await finish();
+    expect(api.post).toHaveBeenCalledWith('/api/admin/onboarding', expect.objectContaining({ address: '10 Main Street', city: 'Lagos' }));
+  });
+
   it('says so beside the field when Google address search cannot load', async () => {
     await openBusiness();
     await waitFor(() => expect(screen.getByLabelText('Address')).toHaveAccessibleDescription(/Google address search isn't available right now/));
