@@ -43,7 +43,7 @@ const STATUS_WORDS: Record<string, string> = {
   retry_wait: "didn't go through, trying again",
   failed_final: "didn't go through, the desk will call you",
   waiting_float: 'sending soon',
-  waiting_cap: 'sending after midnight',
+  waiting_cap: 'being checked',
   reversed: 'returned by the bank, being checked',
 };
 const WAIT_WORDS: Record<string, string> = {

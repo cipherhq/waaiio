@@ -54,7 +54,7 @@ END $m624_pins$;
 -- ════════════════════════════════════════════════════════════════════════════
 INSERT INTO public.delivery_operational_settings (key, value, rule, description) VALUES
   ('payout_platform_daily_cap_minor', '100000000', 'owner_only',
-   'Owner 2026-12-14: all rider payouts together per Lagos day, kobo (₦1,000,000). Payouts past it wait for the next day.'),
+   'Owner 2026-12-14: all rider payouts together per Lagos day, kobo (₦1,000,000). Payouts past it wait until a second admin releases them (step-up).'),
   ('float_low_water_minor', '5000000', 'owner_only', 'Q19: payout float low-water mark, kobo (₦50,000); the desk tops up below it.'),
   ('payout_max_transfer_minor', '364000', 'owner_only', 'G-PILOT: largest single rider transfer, kobo (₦3,640, the 25 km job pay).'),
   ('payout_transfer_fee_minor', '1000', 'owner_only', 'WD-M13: Paystack fee per rider transfer, kobo (₦10), paid by Waaiio.')
@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS public.rider_payouts (
   -- a released payout may go over the cap. Cleared when the transfer is reversed (it then passes the cap again).
   cap_released_by uuid,
   cap_released_at timestamptz,
+  -- When the worker last looked at it (a balance_short payout is looked at again at most every 5 minutes).
+  last_evaluated_at timestamptz,
   paid_at timestamptz,
   earned_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -145,6 +147,8 @@ CREATE TABLE IF NOT EXISTS public.rider_payout_attempts (
   status text NOT NULL DEFAULT 'sending' CHECK (status IN ('sending', 'success', 'failed', 'reversed', 'unknown')),
   sent_at timestamptz NOT NULL DEFAULT now(),
   unknown_since timestamptz,
+  -- When it was last handed out for a verify-by-reference (wdp_stale rotates through unknown attempts).
+  verify_checked_at timestamptz,
   result_at timestamptz,
   failure_reason text CHECK (failure_reason IS NULL OR length(failure_reason) <= 300),
   provider_event_id text UNIQUE,
@@ -391,12 +395,15 @@ BEGIN
         NULL, 'system', NULL, jsonb_build_object('earning_id', NEW.id, 'kind', NEW.kind, 'amount_minor', NEW.amount_minor));
     END IF;
   ELSIF NEW.kind = 'adjustment' AND NEW.amount_minor < 0 THEN
+    -- A payout that is sending or unknown is left alone here: if its transfer then fails, wdp_fail_attempt parks it
+    -- (adjusted_down) instead of retrying, and wdp_evaluate never sends a payout whose earning was corrected down.
+    PERFORM private.wdp_lock();
     SELECT id INTO v_id FROM public.rider_payouts WHERE earning_id = NEW.corrects_earning_id
-       AND status IN ('queued', 'waiting_check', 'waiting_float', 'waiting_cap', 'retry_wait', 'failed_final');
+       AND status IN ('queued', 'waiting_check', 'waiting_float', 'waiting_cap', 'retry_wait', 'failed_final') FOR UPDATE;
     IF v_id IS NOT NULL THEN
       UPDATE public.rider_payouts SET status = 'waiting_check', wait_reason = 'adjusted_down', next_attempt_at = NULL,
         waiting_since = COALESCE(waiting_since, now()), checked_by = NULL, checked_at = NULL, check_note = NULL, updated_at = now()
-       WHERE id = v_id;
+       WHERE id = v_id AND status IN ('queued', 'waiting_check', 'waiting_float', 'waiting_cap', 'retry_wait', 'failed_final');
       PERFORM private.wdp_log(v_id, 'adjusted_down', NULL, 'waiting_check', 'adjusted_down', 'system', NULL,
         jsonb_build_object('adjustment_id', NEW.id, 'amount_minor', NEW.amount_minor));
     END IF;
@@ -427,6 +434,14 @@ BEGIN
           OR (p.status = 'retry_wait' AND p.next_attempt_at <= now())
           OR (p.status = 'waiting_check' AND p.wait_reason IN ('two_person', 'no_account', 'bank_hold'))) THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'not_due', 'status', p.status);
+  END IF;
+  UPDATE public.rider_payouts SET last_evaluated_at = now() WHERE id = p.id;
+
+  -- A negative correction of this earning (an adjustment or the desk's cancel_pay): never sent by this path again,
+  -- whatever state it was in when the correction came; a person settles it.
+  IF EXISTS (SELECT 1 FROM public.rider_earnings c WHERE c.corrects_earning_id = p.earning_id AND c.amount_minor < 0) THEN
+    PERFORM private.wdp_set(p.id, 'waiting_check', 'adjusted_down', 'wait', 'system', NULL, '{}'::jsonb);
+    RETURN '{"ok":true,"parked":"adjusted_down"}'::jsonb;
   END IF;
 
   -- Two-person rule (M617 WD-F30): pay from a phone-confirmed job waits until a different admin clears the hold.
@@ -539,7 +554,14 @@ BEGIN
   INSERT INTO public.delivery_float_ledger (kind, amount_minor, attempt_id) VALUES ('release', a.amount_minor + a.fee_minor, a.id);
   SELECT * INTO p FROM public.rider_payouts WHERE id = a.payout_id;
   v_n := p.failed_attempts + 1;
-  UPDATE public.rider_payouts SET failed_attempts = v_n WHERE id = p.id;
+  -- A cap release is for one send: a failed transfer passes the daily cap again on its next try (P3-2).
+  UPDATE public.rider_payouts SET failed_attempts = v_n, cap_released_by = NULL, cap_released_at = NULL WHERE id = p.id;
+  -- Corrected down while this attempt was open: no retry, a person settles it.
+  IF EXISTS (SELECT 1 FROM public.rider_earnings c WHERE c.corrects_earning_id = p.earning_id AND c.amount_minor < 0) THEN
+    PERFORM private.wdp_set(p.id, 'waiting_check', 'adjusted_down', 'failed', p_actor_kind, NULL,
+      jsonb_build_object('attempt_no', a.attempt_no, 'reason', left(p_reason, 300)));
+    RETURN 'waiting_check';
+  END IF;
   -- WD-F55 / WD-M11: retried after 5 min, then 30 min; after the 3rd failed attempt the desk takes over.
   IF v_n >= 3 THEN
     PERFORM private.wdp_set(p.id, 'failed_final', NULL, 'failed', p_actor_kind, NULL,
@@ -672,20 +694,39 @@ BEGIN
       failure_reason = 'no result within 10 minutes' WHERE id = r.id AND status = 'sending';
     PERFORM private.wdp_set(r.payout_id, 'unknown', NULL, 'no_result', 'system', NULL, jsonb_build_object('attempt_no', r.attempt_no));
   END LOOP;
-  RETURN QUERY SELECT a.id, a.reference FROM public.rider_payout_attempts a WHERE a.status = 'unknown'
-    ORDER BY a.unknown_since LIMIT p_limit;
+  -- Rotate: an attempt handed out in the last 5 minutes waits, and the least recently checked go first, so a few
+  -- attempts Paystack cannot answer never hide the others.
+  RETURN QUERY WITH picked AS (
+      SELECT a.id FROM public.rider_payout_attempts a
+       WHERE a.status = 'unknown' AND (a.verify_checked_at IS NULL OR a.verify_checked_at <= now() - interval '5 minutes')
+       ORDER BY a.verify_checked_at NULLS FIRST, a.unknown_since, a.id LIMIT p_limit)
+    UPDATE public.rider_payout_attempts u SET verify_checked_at = now() FROM picked WHERE u.id = picked.id
+    RETURNING u.id, u.reference;
 END;
 $$;
 
--- Payouts the worker should look at, oldest first (after a top-up the oldest waiting payout goes first).
+-- Payouts the worker should look at, oldest first (after a top-up the oldest waiting payout goes first). A parked
+-- payout comes back only once what parked it may have changed, so parked payouts never fill the batch and starve
+-- newer ones: the hold is cleared, an account exists, the bank-change hold is over, the float now covers it, or
+-- (balance_short, which only the live balance can answer) 5 minutes have passed since it was last looked at.
 CREATE OR REPLACE FUNCTION private.wdp_due(p_limit integer) RETURNS SETOF uuid
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT id FROM public.rider_payouts
+  SELECT p.id FROM public.rider_payouts p
    WHERE private.wdp_on()
-     AND (status IN ('queued', 'waiting_float')
-          OR (status = 'retry_wait' AND next_attempt_at <= now())
-          OR (status = 'waiting_check' AND wait_reason IN ('two_person', 'no_account', 'bank_hold')))
-   ORDER BY earned_at, id LIMIT p_limit
+     AND (p.status = 'queued'
+          OR (p.status = 'retry_wait' AND p.next_attempt_at <= now())
+          OR (p.status = 'waiting_float' AND p.wait_reason = 'float_short'
+              AND private.wdp_float_available() >= p.amount_minor + private.wdp_num('payout_transfer_fee_minor'))
+          OR (p.status = 'waiting_float' AND p.wait_reason = 'balance_short'
+              AND (p.last_evaluated_at IS NULL OR p.last_evaluated_at <= now() - interval '5 minutes'))
+          OR (p.status = 'waiting_check' AND p.wait_reason = 'two_person'
+              AND NOT EXISTS (SELECT 1 FROM public.waaiio_delivery_holds h WHERE h.earning_id = p.earning_id AND h.cleared_at IS NULL))
+          OR (p.status = 'waiting_check' AND p.wait_reason = 'no_account'
+              AND EXISTS (SELECT 1 FROM public.rider_payout_accounts c WHERE c.rider_id = p.rider_id AND c.status IN ('active', 'on_hold')))
+          OR (p.status = 'waiting_check' AND p.wait_reason = 'bank_hold'
+              AND EXISTS (SELECT 1 FROM public.rider_payout_accounts c WHERE c.rider_id = p.rider_id
+                            AND (c.status = 'active' OR (c.status = 'on_hold' AND c.hold_until <= now())))))
+   ORDER BY p.earned_at, p.id LIMIT p_limit
 $$;
 
 -- ════════════════════════════════════════════════════════════════════════════
@@ -855,7 +896,7 @@ END;
 $$;
 
 -- Claim one rider notice (W-D67 paid / W-D67a waiting / W-D68 failed) and return what it needs; NULL when already
--- claimed or not applicable. 'waiting' is sent once per payout, and only for a desk check (W-D67a says "by 9am").
+-- claimed or not applicable. 'waiting' is sent once per payout, and only for a desk check (W-D67a says "by 9am"), never for the daily cap (an admin's release has no time).
 CREATE OR REPLACE FUNCTION private.wdp_claim_notice(p_payout_id uuid, p_kind text) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE p public.rider_payouts%ROWTYPE; a public.rider_payout_attempts%ROWTYPE; acc public.rider_payout_accounts%ROWTYPE;
@@ -867,7 +908,7 @@ BEGIN
   IF p_kind = 'paid' AND (p.status <> 'paid' OR a.status IS DISTINCT FROM 'success') THEN RETURN NULL; END IF;
   IF p_kind = 'failed' AND a.status IS DISTINCT FROM 'failed' THEN RETURN NULL; END IF;
   IF p_kind = 'waiting' AND NOT (p.status IN ('waiting_check', 'waiting_cap')
-       AND COALESCE(p.wait_reason, '') IN ('two_person', 'first_jobs', 'rider_daily_cap', 'adjustment', 'reversed', 'platform_daily_cap')) THEN
+       AND COALESCE(p.wait_reason, '') IN ('two_person', 'first_jobs', 'rider_daily_cap', 'adjustment', 'reversed')) THEN
     RETURN NULL;
   END IF;
   v_no := CASE WHEN p_kind = 'waiting' THEN 0 ELSE a.attempt_no END;

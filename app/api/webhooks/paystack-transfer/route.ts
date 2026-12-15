@@ -43,10 +43,12 @@ export async function POST(request: NextRequest) {
     const rawBody = await request.text();
     const signature = request.headers.get('x-paystack-signature') || '';
 
-    // Rider-payout account first: only its own key can sign these.
+    // Rider-payout account first: only its own key can sign these, and only rdrpay_ references take this branch, so a
+    // merchant transfer event is never read as a rider event (riderPayoutKey() also refuses the main account's key).
     const riderKey = riderPayoutKey();
     if (riderKey && signedWith(riderKey, rawBody, signature)) {
-      return handleRiderTransferEvent(supabase, rawBody);
+      if (isRiderPayoutReference(referenceOf(rawBody))) return handleRiderTransferEvent(supabase, rawBody);
+      return NextResponse.json({ received: true, ignored: 'not_a_rider_payout' });
     }
 
     const paystackKey = process.env.PAYSTACK_SECRET_KEY;
@@ -191,6 +193,10 @@ export async function POST(request: NextRequest) {
 }
 
 /** HMAC-SHA512 of the raw body with this key equals the signature (constant time). */
+function referenceOf(rawBody: string): unknown {
+  try { return JSON.parse(rawBody)?.data?.reference; } catch { return undefined; }
+}
+
 function signedWith(key: string, rawBody: string, signature: string): boolean {
   const hash = createHmac('sha512', key).update(rawBody).digest('hex');
   try {

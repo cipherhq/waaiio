@@ -133,6 +133,18 @@ describe('Paystack answers', () => {
     vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', RIDER);
     expect(riderPayoutKey()).toBe(RIDER);
   });
+
+  it('the rider-payout key is refused when it is the main key, or a test key while the main key is live', () => {
+    // The same key would make merchant transfer events look like rider events.
+    vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', MAIN);
+    expect(riderPayoutKey()).toBeNull();
+    const live = (name: string) => ['sk', 'live', name].join('_');
+    vi.stubEnv('PAYSTACK_SECRET_KEY', live('main_account_key'));
+    vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', RIDER);
+    expect(riderPayoutKey()).toBeNull();
+    vi.stubEnv('PAYSTACK_RIDER_PAYOUT_SECRET_KEY', live('rider_payout_account_key'));
+    expect(riderPayoutKey()).toBe(live('rider_payout_account_key'));
+  });
 });
 
 describe('worker fails closed', () => {
@@ -195,6 +207,10 @@ describe('rider messages', () => {
       'Your pay', 'Paid to: GTBank ••••1234. Reply BANK to change it.', 'Today:',
       `• ₦1,160 order AB12: sent. Ref ${REF}`, 'Earlier this week:', '• ₦500 order CD34 (cancelled trip): being checked (first jobs).',
     ].join('\n'));
+    // Held at the daily cap: a staff member releases it, so no time is promised.
+    expect(statementText([{ amount_minor: 116000, kind: 'job', status: 'waiting_cap', wait_reason: 'platform_daily_cap', order_ref: 'EF56',
+      earned_at: '', today: true, reference: null }], { bank_name: 'GTBank', last4: '1234', status: 'active', hold_until: null }))
+      .toContain('• ₦1,160 order EF56: being checked');
     expect(statementText([], null)).toBe('Your pay\nNo pay yet this week.\nWe have no bank account for you yet. Reply BANK to add one.');
   });
 });

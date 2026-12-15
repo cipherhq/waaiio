@@ -6,6 +6,10 @@
   - Fails closed: no key, no balance reading, switch off, float short or cap reached means nothing is sent and the payout waits.
   - Exactly once: one open attempt per payout, a reference per attempt (`rdrpay_<payout>_<n>`), `paid` only on `transfer.success`, an unclear answer is verified by reference and never re-sent blindly; retries after 5 and 30 minutes, then the desk takes over.
   - A reversal credits the float back and sends the payout to a desk check. A negative correction is never clawed back.
+  - A negative correction (or the desk's cancel_pay) that comes while a transfer is open never leads to a re-send: if that transfer fails, the payout waits for a person (adjusted_down), and a payout whose earning was corrected down is never sent automatically again.
+  - Parked payouts come back to the worker only once what parked them may have changed (hold cleared, account added, bank-change hold over, float now enough, or 5 minutes for a short live balance), so they never fill the batch and hold up newer payouts. Unknown transfers are verified in rotation.
+  - A cap release is for one send: a failed or reversed transfer meets the cap again. A payout held at the cap shows "being checked" in MY PAY and gets no "by 9am" message.
+  - The rider-payout key is refused if it equals the main Paystack key, or if it is a test key while the main key is live; only `rdrpay_` references take the rider branch of the webhook.
   - The float: two admins (record, then a different admin approves) with step-up and the bank reference; each send reserves amount + fee; a failure releases it.
   - Rider messages W-D67, W-D67a and W-D68, each sent once; **MY PAY** on WhatsApp shows the rider's own pay this week and the bank in force (last 4 digits only).
   - New admin page **Rider payouts** (`/waaiio-delivery/payouts`): float, today against the cap, payouts waiting for a person ("Checked, send it" / "Try again" / "Release over the cap", each with step-up, never by an admin involved in the job), top-ups.

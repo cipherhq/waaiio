@@ -3,6 +3,8 @@
 -- the CI rollback proof in the "M619" step.
 --
 -- READ FIRST:
+--   * Run the M624 rollback (docs/ops/624-waaiio-delivery-rider-payouts-rollback.sql) first: M624 restates
+--     private.wd_setting_problem on top of M619 and adds the four payout settings it checks.
 --   * Revert the app first: the WhatsApp rider handler and the admin settings page read the new key.
 --   * If the sign-up switch is on, rolling back closes rider sign-up at once (only the main switch is read again).
 --     Applications, members and bank changes already recorded stay as they are.

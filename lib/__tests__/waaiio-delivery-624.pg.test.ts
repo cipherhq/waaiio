@@ -292,6 +292,49 @@ describe('one transfer per earning (WD-M11, AT-26)', () => {
     expect(await admin(p.payoutId, 'check')).toMatchObject({ ok: false, reason: 'not_checkable' });
   });
 
+  it('a negative correction (or cancel_pay) while a transfer is open: the payout is never re-sent when that transfer fails', async () => {
+    await topUp(1_000_000);
+    const r = await seasoned();
+    const correct = (p: { jobId: string; earningId: string }) => q(`INSERT INTO public.rider_earnings (rider_id, job_id, amount_minor,
+      currency, kind, corrects_earning_id, idempotency_key, reason, created_by, step_up_id)
+      VALUES ($1, $2, -116000, 'NGN', 'adjustment', $3, $4, 'Not delivered: pay cancelled', $5, $6)`,
+    [r.id, p.jobId, p.earningId, `adj-${alnum()}`, ADMIN, randomUUID()]);
+
+    // unknown → cancel_pay → verify says failed: parked for a person, no new attempt.
+    const a = await earn(r);
+    const sa = (await evaluate(a.payoutId)).send;
+    expect(await svc('svc_wdp_record_initiate', [sa.attempt_id, 'unknown', null, 'timeout'])).toEqual({ ok: true, status: 'unknown' });
+    await correct(a);
+    expect((await payout(a.payoutId)).status).toBe('unknown'); // the correction never moves an open payout
+    expect((await svc('svc_wdp_apply_result', [sa.reference, null, 'failed', 116000, `verify:failed:${sa.reference}`, 'verify',
+      'Transfer failed'])).outcome).toBe('applied');
+    expect(await payout(a.payoutId)).toMatchObject({ status: 'waiting_check', wait_reason: 'adjusted_down' });
+    expect(await evaluate(a.payoutId)).toMatchObject({ ok: false, reason: 'not_due' });
+    expect(await attempts(a.payoutId)).toHaveLength(1);
+
+    // sending → negative correction → the transfer fails: parked, no retry.
+    const b = await earn(r);
+    const sb = (await evaluate(b.payoutId)).send;
+    await correct(b);
+    expect((await payout(b.payoutId)).status).toBe('sending');
+    expect((await failed(sb.reference, 116000)).outcome).toBe('applied');
+    expect(await payout(b.payoutId)).toMatchObject({ status: 'waiting_check', wait_reason: 'adjusted_down', next_attempt_at: null });
+    expect(await evaluate(b.payoutId)).toMatchObject({ ok: false, reason: 'not_due' });
+    expect(await attempts(b.payoutId)).toHaveLength(1);
+    const dueNow = (await asRole('service_role', `SELECT * FROM public.svc_wdp_due(500)`)).map(x => Object.values(x)[0]);
+    expect(dueNow).not.toContain(a.payoutId);
+    expect(dueNow).not.toContain(b.payoutId);
+
+    // A reversed payout whose earning was corrected down: a desk check puts it back in the queue, and it still waits.
+    const c = await earn(r);
+    const sc = (await evaluate(c.payoutId)).send;
+    await success(sc.reference, 116000);
+    await correct(c);
+    await svc('svc_wdp_apply_result', [sc.reference, null, 'reversed', 116000, `evt_${randomUUID()}`, 'webhook', 'Bank returned it']);
+    expect(await admin(c.payoutId, 'check')).toEqual({ ok: true, status: 'queued' });
+    expect(await evaluate(c.payoutId)).toEqual({ ok: true, parked: 'adjusted_down' });
+  });
+
   it('five parallel sends of one payout open exactly one transfer and reserve the float once', async () => {
     await topUp(2_000_000);
     const r = await seasoned();
@@ -352,6 +395,8 @@ describe('daily cap for all riders (Owner 2026-12-14)', () => {
       expect((await evaluate(a.payoutId)).send).toBeTruthy();
       expect(await evaluate(b.payoutId)).toEqual({ ok: true, parked: 'platform_daily_cap' });
       expect(await payout(b.payoutId)).toMatchObject({ status: 'waiting_cap', wait_reason: 'platform_daily_cap', cap_released_by: null });
+      // No "by 9am" notice: a release has no time.
+      expect(await svc('svc_wdp_claim_notice', [b.payoutId, 'waiting'])).toBeNull();
       // A failed transfer gives its amount back to the day, but a capped payout never goes by itself.
       const ref = (await attempts(a.payoutId))[0].reference;
       expect((await failed(ref, 200000)).outcome).toBe('applied');
@@ -377,7 +422,7 @@ describe('daily cap for all riders (Owner 2026-12-14)', () => {
     });
   });
 
-  it('a reversal clears the release: the payout passes the cap again', async () => {
+  it('a failure or a reversal clears the release: the payout passes the cap again', async () => {
     await topUp(1_000_000);
     const r = await seasoned();
     const p = await earn(r, 5000);
@@ -390,6 +435,15 @@ describe('daily cap for all riders (Owner 2026-12-14)', () => {
       expect(await payout(p.payoutId)).toMatchObject({ status: 'waiting_check', wait_reason: 'reversed', cap_released_by: null });
       expect(await admin(p.payoutId, 'check')).toEqual({ ok: true, status: 'queued' });
       expect(await evaluate(p.payoutId)).toEqual({ ok: true, parked: 'platform_daily_cap' });
+      // A release is for one send: after a failed transfer the retry meets the cap again (P3-2).
+      const f = await earn(r, 5000);
+      expect(await evaluate(f.payoutId)).toEqual({ ok: true, parked: 'platform_daily_cap' });
+      expect(await admin(f.payoutId, 'release_cap')).toEqual({ ok: true, status: 'queued' });
+      const sf = (await evaluate(f.payoutId)).send;
+      expect(await svc('svc_wdp_record_initiate', [sf.attempt_id, 'rejected', null, 'Invalid recipient'])).toEqual({ ok: true, status: 'retry_wait' });
+      expect(await payout(f.payoutId)).toMatchObject({ status: 'retry_wait', cap_released_by: null, cap_released_at: null });
+      await due(f.payoutId);
+      expect(await evaluate(f.payoutId)).toEqual({ ok: true, parked: 'platform_daily_cap' });
     });
   });
 
@@ -445,10 +499,32 @@ describe('desk checks (WD-F54)', () => {
     expect(await evaluate(p.payoutId)).toEqual({ ok: true, parked: 'two_person' });
     expect(await svc('svc_wdp_claim_notice', [p.payoutId, 'waiting'])).toMatchObject({ phone: r.phone, amount_minor: 116000 });
     expect(await svc('svc_wdp_claim_notice', [p.payoutId, 'waiting'])).toBeNull();
-    await replica(`UPDATE public.waaiio_delivery_holds SET cleared_by = $2, cleared_at = now(), clear_step_up_id = $3 WHERE earning_id = $1`,
+    await replica(`UPDATE public.waaiio_delivery_holds SET cleared_by = $2, cleared_at = now(), clear_step_up_id = $3, outcome = 'released' WHERE earning_id = $1`,
       [p.earningId, ADMIN2, randomUUID()]);
     expect((await asRole('service_role', `SELECT * FROM public.svc_wdp_due(500)`)).map(x => Object.values(x)[0])).toContain(p.payoutId);
     expect((await evaluate(p.payoutId)).send).toBeTruthy();
+  });
+
+  it('parked payouts never fill the batch: 25 waiting for a bank hold or an account do not hide a new payout', async () => {
+    await topUp(1_000_000);
+    const held = await rider({ account: 'on_hold' });
+    const none = await rider({ account: 'none' });
+    const parked: string[] = [];
+    for (let i = 0; i < 25; i++) {
+      const p = await earn(i % 2 ? held : none);
+      expect((await evaluate(p.payoutId)).parked).toBe(i % 2 ? 'bank_hold' : 'no_account');
+      parked.push(p.payoutId);
+    }
+    const fresh = await earn(await seasoned());
+    const listed = async (n: number) => (await asRole('service_role', `SELECT * FROM public.svc_wdp_due(${n})`)).map(x => Object.values(x)[0]);
+    let ids = await listed(500);
+    expect(ids).toContain(fresh.payoutId);
+    expect(ids.filter(id => parked.includes(id as string))).toEqual([]);
+    // They come back once what parked them changed: the hold is over, an account exists.
+    await replica(`UPDATE public.rider_payout_accounts SET hold_until = now() - interval '1 minute' WHERE id = $1`, [held.account]);
+    ids = await listed(500);
+    expect(parked.filter((_, i) => i % 2).every(id => ids.includes(id))).toBe(true);
+    expect(parked.filter((_, i) => !(i % 2)).some(id => ids.includes(id))).toBe(false);
   });
 
   it('no account, a new account in its 48-hour hold, and a transfer over the largest job pay all wait', async () => {
@@ -504,6 +580,8 @@ describe('results (WD-F55)', () => {
     expect(await evaluate(p.payoutId)).toMatchObject({ ok: false, reason: 'not_due' });
     const stale = await asRole('service_role', `SELECT * FROM public.svc_wdp_stale(500)`);
     expect(stale.map(x => x.reference)).toContain(s.reference);
+    // Rotation: handed out once, it waits 5 minutes before it is handed out again.
+    expect((await asRole('service_role', `SELECT * FROM public.svc_wdp_stale(500)`)).map(x => x.reference)).not.toContain(s.reference);
     expect((await success(s.reference, 116000, `verify:${s.reference}:success`, 'verify')).outcome).toBe('applied');
     expect((await payout(p.payoutId)).status).toBe('paid');
     // A send with no answer for 10 minutes becomes unknown.
