@@ -8,6 +8,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { isWaaiioDeliveryRefusal, waaiioDeliveryRefusalMessage } from '@/lib/waaiio-delivery/jobs/copy';
 import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
 const STATUS_MESSAGES: Record<string, string> = {
@@ -83,6 +84,10 @@ export async function POST(request: NextRequest) {
     // automation below fires once per order change.
     const { data: changedRows, error: updateError } = await supabase.from('orders').update({ status })
       .in('id', updateIds).eq('business_id', businessId).neq('status', status).select('id');
+    if (isWaaiioDeliveryRefusal(updateError)) {
+      // W-D24 (M617): one order of the batch is delivered by Waaiio; nothing in the batch was changed.
+      return NextResponse.json({ error: waaiioDeliveryRefusalMessage(updateError), code: 'waaiio_delivery' }, { status: 409 });
+    }
     if (updateError) {
       logger.error('[ORDER-BULK-STATUS] Update failed:', updateError);
       return NextResponse.json({ error: 'Failed to update orders' }, { status: 500 });
