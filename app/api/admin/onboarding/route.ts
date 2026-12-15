@@ -12,6 +12,7 @@ import { buildVerifiedWhatsAppLink, isAssignedWhatsAppChannelReady } from '@/lib
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { buildMerchantLink } from '@/lib/url';
 import { btn, h, wrap } from '@/lib/email/templates';
+import { WHATSAPP_NAME_TOO_SHORT, normalizeWhatsAppName } from '@/shared/onboarding-fields';
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
@@ -21,6 +22,23 @@ export async function GET(request: NextRequest) {
   const admin = await requirePlatformAdmin(request, { requiredRole: 'admin' });
   if (!admin) return NextResponse.json({ error: request.headers.get('authorization') ? 'Forbidden' : 'Unauthorized' }, { status: request.headers.get('authorization') ? 403 : 401 });
   const service = createServiceClient({ noStore: true });
+
+  // WhatsApp Name check for the form, with the same normaliser and the same
+  // availability check that create uses (Get Started's check-name route is
+  // not reachable from the admin origin).
+  const whatsappName = request.nextUrl.searchParams.get('whatsapp_name');
+  if (whatsappName !== null) {
+    const botCode = normalizeWhatsAppName(whatsappName);
+    if (botCode.length < 2) return NextResponse.json({ error: WHATSAPP_NAME_TOO_SHORT }, { status: 400 });
+    try {
+      await assertWhatsAppNameAvailable(service, botCode);
+      return NextResponse.json({ whatsapp_name: botCode, available: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to check the WhatsApp Name. Please try again.';
+      const taken = message.startsWith('Bot code is already taken');
+      return NextResponse.json(taken ? { whatsapp_name: botCode, available: false, error: message } : { error: message }, { status: taken ? 200 : 503 });
+    }
+  }
 
   // Actionable-first queue with deterministic pagination.
   // PostgREST caps results at max-rows (typically 1000). We paginate
@@ -47,7 +65,7 @@ export async function GET(request: NextRequest) {
       .in('status', ['active', 'cancelled', 'completed'])
       .order('created_at', { ascending: false })
       .limit(100),
-    service.from('countries').select('code, name, dialing_code, phone_digits').eq('is_active', true).order('sort_order'),
+    service.from('countries').select('code, name, dialing_code, phone_digits, phone_placeholder').eq('is_active', true).order('sort_order'),
     service.from('category_templates').select('key, name:label').eq('is_active', true).order('label'),
   ]);
   if (actionableError || terminalResult.error || countriesResult.error || categoriesResult.error) {
