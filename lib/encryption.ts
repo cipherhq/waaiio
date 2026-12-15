@@ -3,6 +3,11 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 const ALGORITHM = 'aes-256-gcm';
 const KEY = process.env.TOKEN_ENCRYPTION_KEY || '';
 
+/** Only an explicit local development or test run may fall back to plaintext. */
+function localOnlyEnvironment(): boolean {
+  return process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+}
+
 function getKey(): Buffer {
   if (!KEY) {
     // In development, return tokens unencrypted
@@ -26,11 +31,11 @@ export function encryptToken(plaintext: string): string {
     const authTag = cipher.getAuthTag().toString('hex');
     return `${iv.toString('hex')}:${authTag}:${encrypted}`;
   } catch (err) {
-    // In production, never fall back to plaintext — fail closed
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Encryption failed: TOKEN_ENCRYPTION_KEY must be configured in production');
+    // Fail closed everywhere except local development and tests
+    if (!localOnlyEnvironment()) {
+      throw new Error('Encryption failed: TOKEN_ENCRYPTION_KEY must be configured');
     }
-    // In development, return plaintext for convenience
+    // In local development and tests, return plaintext for convenience
     return plaintext;
   }
 }
@@ -48,11 +53,11 @@ export function decryptToken(stored: string): string {
   try {
     return decryptStoredToken(stored);
   } catch (err) {
-    // In production, decryption failure is a real error — don't silently return ciphertext
-    if (process.env.NODE_ENV === 'production') {
+    // A decryption failure is a real error everywhere except local development and tests
+    if (!localOnlyEnvironment()) {
       throw new Error('Decryption failed: TOKEN_ENCRYPTION_KEY may be incorrect or data is corrupted');
     }
-    // In development, assume it's plaintext (migration period)
+    // In local development and tests, assume it's plaintext (migration period)
     return stored;
   }
 }
