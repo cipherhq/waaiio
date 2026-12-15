@@ -15,6 +15,17 @@ export const LATE_ACK_ROLES = ['admin', 'finance'];
 /** The database trims exactly these; the step-up is bound to the trimmed text. */
 const trim = (s: string) => s.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, '');
 
+/**
+ * Admin words for who holds the money (Owner, 2026-12-15: "Approve + fix the 2"). The shop's
+ * LU2 labels ("Held by you") read wrongly to staff, so admin uses its own plain words.
+ * 'unknown' is never a correction target, so it has no option here.
+ */
+export const ADMIN_CUSTODY_WORDS: Record<string, string> = {
+  merchant_own: "Shop's own account",
+  merchant_split: 'Split payment',
+  waaiio_held: 'Waaiio holds it',
+};
+
 export type LateCase = { id: string; kind: string; reason: string; state: string; custody_label: string | null };
 
 export function LatePaymentActions({ row, role, onChanged }: { row: LateCase; role?: string; onChanged: () => void }) {
@@ -92,7 +103,7 @@ export function LatePaymentActions({ row, role, onChanged }: { row: LateCase; ro
     if (!ref) { setMessage("Enter the provider's reference."); return; }
     if (reason.length < 3) { setMessage('Enter a reason of 3 to 500 characters.'); return; }
     void change('late_payment_custody_correct', { custody, provider_reference: ref, reason },
-      `Set who holds the money: ${custody}, provider reference ${ref}: ${reason}`,
+      `Set who holds the money: ${ADMIN_CUSTODY_WORDS[custody]}, provider reference ${ref}: ${reason}`,
       { action: 'correct_custody', custody, providerReference: ref, reason });
   }
 
@@ -141,9 +152,9 @@ export function LatePaymentActions({ row, role, onChanged }: { row: LateCase; ro
             <fieldset className="space-y-1">
               <legend className="text-xs font-semibold text-gray-600">Who holds the money</legend>
               <select aria-label="Custody" className={input} value={custody} onChange={e => setCustody(e.target.value)}>
-                <option value="merchant_own">Held by you</option>
-                <option value="merchant_split">Shared by the payment company</option>
-                <option value="waaiio_held">Held by Waaiio</option>
+                {Object.entries(ADMIN_CUSTODY_WORDS).map(([value, words]) => (
+                  <option key={value} value={value}>{words}</option>
+                ))}
               </select>
               <input aria-label="Provider reference" className={input} placeholder="Provider's reference" value={providerRef} onChange={e => setProviderRef(e.target.value)} />
               <input aria-label="Custody reason" className={input} placeholder="Reason" value={custodyReason} onChange={e => setCustodyReason(e.target.value)} />

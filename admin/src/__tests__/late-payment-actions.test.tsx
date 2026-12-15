@@ -180,10 +180,34 @@ describe('LatePaymentActions — reclassify and custody', () => {
     expect(m.execute).toHaveBeenCalledWith(expect.objectContaining({
       actionType: 'late_payment_custody_correct', targetId: ID,
       params: { custody: 'waaiio_held', provider_reference: 'PSK-9', reason: 'Checked Paystack' },
+      description: 'Set who holds the money: Waaiio holds it, provider reference PSK-9: Checked Paystack',
     }));
     expect(m.post).toHaveBeenCalledWith(PATH, {
       action: 'correct_custody', custody: 'waaiio_held', providerReference: 'PSK-9', reason: 'Checked Paystack', stepUpId: 'qa-step-up',
     });
+  });
+
+  it('custody options use the admin words, never the shop labels or raw codes', () => {
+    render(<LatePaymentActions row={row({ custody_label: 'Not known' })} role="admin" onChanged={onChanged} />);
+    const options = Array.from((screen.getByLabelText('Custody') as HTMLSelectElement).options).map(o => [o.value, o.textContent]);
+    expect(options).toEqual([
+      ['merchant_own', "Shop's own account"], ['merchant_split', 'Split payment'], ['waaiio_held', 'Waaiio holds it'],
+    ]);
+    expect(screen.queryByText(/Held by you|Shared by the payment company|Held by Waaiio/)).toBeNull();
+  });
+
+  it.each([
+    ['merchant_own', "Shop's own account"], ['merchant_split', 'Split payment'], ['waaiio_held', 'Waaiio holds it'],
+  ])('the step-up description for %s shows "%s", not the code', async (value, words) => {
+    render(<LatePaymentActions row={row({ custody_label: 'Not known' })} role="admin" onChanged={onChanged} />);
+    fireEvent.change(screen.getByLabelText('Custody'), { target: { value } });
+    fireEvent.change(screen.getByLabelText('Provider reference'), { target: { value: 'REF-1' } });
+    fireEvent.change(screen.getByLabelText('Custody reason'), { target: { value: 'Checked' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(m.execute).toHaveBeenCalled());
+    const description = m.execute.mock.calls.at(-1)[0].description as string;
+    expect(description).toBe(`Set who holds the money: ${words}, provider reference REF-1: Checked`);
+    expect(description).not.toContain(value);
   });
 
   it('custody fields are hidden for a known custody', () => {
