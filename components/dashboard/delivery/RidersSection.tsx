@@ -62,8 +62,10 @@ function LinkActions({ link, showLink }: { link: string; showLink?: boolean }) {
   );
 }
 
-export function RidersSection({ businessId, timeZone, countryCode, onUnavailable }: {
+export function RidersSection({ businessId, timeZone, countryCode, onUnavailable, banner }: {
   businessId: string; timeZone?: string | null; countryCode?: string | null; onUnavailable?: () => void;
+  /** Shown above the section only once riders are confirmed available (and the plan allows them), so it never flashes before a redirect. */
+  banner?: React.ReactNode;
 }) {
   const [data, setData] = useState<Data | null>(null);
   const [name, setName] = useState('');
@@ -177,6 +179,7 @@ export function RidersSection({ businessId, timeZone, countryCode, onUnavailable
 
   return (
     <section className="space-y-4" aria-label={C.title}>
+      {data.planOk !== false && banner}
       <div className="rounded-lg border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
         <h3 className="mb-3 text-sm font-semibold text-gray-900 dark:text-gray-100">{C.title}</h3>
         {data.planOk === false ? (

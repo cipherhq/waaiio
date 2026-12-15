@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState, useCallback } from 'react';
@@ -742,6 +743,12 @@ export default function SequencesPage() {
           + New Sequence
         </button>
       </div>
+
+      <PageHelp
+        pageKey="sequences"
+        title="Message Sequences"
+        description="Send a series of WhatsApp messages over time after a customer books or orders, such as a thank-you now and a review request one day later. Add the steps and the wait before each one, then switch the sequence on."
+      />
 
       {sequences.length === 0 ? (
         <div className="mt-8 rounded-xl border border-dashed border-gray-200 p-12 text-center">

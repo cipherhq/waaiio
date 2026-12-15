@@ -1,5 +1,7 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
+import { Tooltip } from '@/components/dashboard/Tooltip';
 import { useEffect, useState, useCallback } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -162,6 +164,12 @@ export default function QuotesPage() {
         Manage pricing for custom orders and items with negotiable prices.
       </p>
 
+      <PageHelp
+        pageKey="orders-quotes"
+        title="Price Requests"
+        description="When a customer orders an item with a negotiable price, the request comes here. Open it, set your price, check the total with tax, then send it to the customer on WhatsApp."
+      />
+
       {/* Stat Cards */}
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl border border-gray-100 bg-white p-4">
@@ -169,7 +177,7 @@ export default function QuotesPage() {
           <p className="mt-1 text-2xl font-bold text-gray-900">{totalQuotes}</p>
         </div>
         <div className="rounded-xl border border-gray-100 bg-white p-4">
-          <p className="text-xs font-medium text-gray-500">Conversion Rate</p>
+          <p className="text-xs font-medium text-gray-500">Conversion Rate <Tooltip text="Accepted requests out of the requests shown on this tab (up to the latest 50)." /></p>
           <p className="mt-1 text-2xl font-bold text-green-600">{conversionRate}%</p>
         </div>
         <div className="rounded-xl border border-gray-100 bg-white p-4">
