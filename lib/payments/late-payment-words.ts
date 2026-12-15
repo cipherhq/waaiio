@@ -269,7 +269,10 @@ export function shopCustodySentence(custody: LateCustody): string {
   return 'Waaiio will contact you to arrange the refund.';
 }
 
-/** LW11: the order panel for the shop (F37). `date` is the case's creation date, formatted. */
+/**
+ * LW11: the order panel for the shop (F37). `date` is r6.1 §7's `{date}`, "the B13 date":
+ * `lateDueDate(record.created_at)`, five working days after the case, as the customer is told.
+ */
 export function orderPanelText(
   kind: 'late' | 'payment_review',
   reason: LateReason,

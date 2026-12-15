@@ -41,8 +41,11 @@ export function LatePaymentPanel({ businessId, orderId }: { businessId: string; 
         body: JSON.stringify({ businessId }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) setError(typeof data?.error === 'string' ? data.error : 'Could not acknowledge. Please try again.');
-      await load();
+      // Reload only after a success: a reload would clear the refusal before the shop sees it.
+      if (res.ok) await load();
+      else setError(typeof data?.error === 'string' ? data.error : 'Could not acknowledge. Please try again.');
+    } catch {
+      setError('Could not acknowledge. Please try again.');
     } finally {
       setBusy(false);
     }

@@ -57,8 +57,21 @@ describe('LatePaymentPanel', () => {
     });
     render(<LatePaymentPanel businessId={BIZ} orderId={ORDER} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    // The refusal stays on screen: no reload clears it (GET, POST only).
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not acknowledge. Please try again.');
+    expect(fetchMock.mock.calls.map(c => c[0])).toEqual([GET_URL, POST_URL]);
     expect(screen.getByText(TEXT)).toBeTruthy();
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Acknowledge' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('a network failure on Acknowledge shows the error and keeps the button', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') throw new Error('offline');
+      return json({ panel: { text: TEXT, status: null, canAcknowledge: true, acknowledged: false } });
+    });
+    render(<LatePaymentPanel businessId={BIZ} orderId={ORDER} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not acknowledge. Please try again.');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Acknowledge' }) as HTMLButtonElement).disabled).toBe(false));
   });
 
