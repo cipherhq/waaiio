@@ -1,0 +1,37 @@
+-- Rollback of M627 (Waaiio Verify genuine check phase 1 tables). NOT a migration: copy into a new, reviewed
+-- migration with its own number, catalog delta and Owner approval. Tested by
+-- lib/__tests__/genuine-check-tables-627.pg.test.ts.
+--
+-- READ FIRST:
+--   * Revert the genuine-check app first (and any later genuine-check migration, M628 onward, that uses these
+--     tables). The feature ships switched off.
+--   * Refused while any genuine-check table holds a row: dropping them would lose brands' codes, checks and
+--     customers' reports. Removing data is a separate Owner decision; this file never deletes a row.
+BEGIN;
+
+DO $m627_rollback_guard$
+DECLARE v_table text; v_has boolean;
+BEGIN
+  FOREACH v_table IN ARRAY ARRAY['genuine_product_lines', 'genuine_upload_batches', 'genuine_item_codes',
+    'genuine_checker_records', 'genuine_check_events', 'genuine_reports', 'genuine_age_confirmations',
+    'genuine_line_daily_counts', 'genuine_business_daily_counts'] LOOP
+    IF to_regclass(format('public.%I', v_table)) IS NOT NULL THEN
+      EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I)', v_table) INTO v_has;
+      IF v_has THEN
+        RAISE EXCEPTION 'M627 rollback refused: public.% has rows', v_table;
+      END IF;
+    END IF;
+  END LOOP;
+END $m627_rollback_guard$;
+
+DROP TABLE IF EXISTS public.genuine_business_daily_counts;
+DROP TABLE IF EXISTS public.genuine_line_daily_counts;
+DROP TABLE IF EXISTS public.genuine_age_confirmations;
+DROP TABLE IF EXISTS public.genuine_reports;
+DROP TABLE IF EXISTS public.genuine_check_events;
+DROP TABLE IF EXISTS public.genuine_checker_records;
+DROP TABLE IF EXISTS public.genuine_item_codes;
+DROP TABLE IF EXISTS public.genuine_upload_batches;
+DROP TABLE IF EXISTS public.genuine_product_lines;
+
+COMMIT;
