@@ -3,6 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
+import { RULE_PRIORITY_HINT } from '@/lib/bot/automation/rule-priority';
+import { isUpdateStatusBlocked, UPDATE_STATUS_BLOCKED_REASON } from '@/lib/bot/automation/rule-action-policy';
 
 // ── Types ──
 
@@ -194,6 +196,7 @@ export default function RulesPage() {
 
   async function handleSave() {
     if (!form.name.trim()) return;
+    if (form.action_type === 'update_status' && isUpdateStatusBlocked(form.trigger_event)) return;
     setSaving(true);
     const supabase = createClient();
 
@@ -326,7 +329,13 @@ export default function RulesPage() {
             <p className="mt-0.5 text-xs text-gray-400">Choose the event that triggers this rule</p>
             <select
               value={form.trigger_event}
-              onChange={(e) => setForm({ ...form, trigger_event: e.target.value })}
+              onChange={(e) => {
+                const trigger_event = e.target.value;
+                // Update Status is blocked for some triggers (Owner 2026-12-14): drop it if now blocked.
+                setForm(isUpdateStatusBlocked(trigger_event) && form.action_type === 'update_status'
+                  ? { ...form, trigger_event, action_type: 'send_message', action_payload: {} }
+                  : { ...form, trigger_event });
+              }}
               className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand"
             >
               {TRIGGER_EVENTS.map((t) => (
@@ -436,12 +445,21 @@ export default function RulesPage() {
               }
               className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand"
             >
-              {ACTION_TYPES.map((a) => (
-                <option key={a.value} value={a.value}>
-                  {a.label}
-                </option>
-              ))}
+              {ACTION_TYPES.map((a) => {
+                const blocked = a.value === 'update_status' && isUpdateStatusBlocked(form.trigger_event);
+                return (
+                  <option key={a.value} value={a.value} disabled={blocked}>
+                    {blocked ? `${a.label} (not available for this trigger)` : a.label}
+                  </option>
+                );
+              })}
             </select>
+            {isUpdateStatusBlocked(form.trigger_event) && (
+              <p className={`mt-1 text-xs ${form.action_type === 'update_status' ? 'text-red-600' : 'text-gray-400'}`}>
+                Update Status: {UPDATE_STATUS_BLOCKED_REASON}
+                {form.action_type === 'update_status' ? ' Choose another action to save this rule.' : ''}
+              </p>
+            )}
 
             {/* Action payload fields */}
             <div className="mt-4">
@@ -561,7 +579,7 @@ export default function RulesPage() {
                   onChange={(e) => setForm({ ...form, priority: Number(e.target.value) || 0 })}
                   className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-brand"
                 />
-                <p className="mt-1 text-xs text-gray-400">Lower number = higher priority</p>
+                <p className="mt-1 text-xs text-gray-400">{RULE_PRIORITY_HINT}</p>
               </div>
               <div className="flex items-center">
                 <ToggleRow
@@ -578,7 +596,7 @@ export default function RulesPage() {
           <div className="flex gap-3 border-t border-gray-100 pt-4">
             <button
               onClick={handleSave}
-              disabled={saving || !form.name.trim()}
+              disabled={saving || !form.name.trim() || (form.action_type === 'update_status' && isUpdateStatusBlocked(form.trigger_event))}
               className="rounded-lg bg-brand px-6 py-2.5 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-50"
             >
               {saving ? 'Saving...' : view === 'add' ? 'Create Rule' : 'Save Changes'}

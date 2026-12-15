@@ -4420,6 +4420,7 @@ export const schedulingFlow: FlowDefinition = {
           // Cancel only if booking is still pending/unpaid — CAS-style guard
           // prevents overwriting a booking that Payment Authority already confirmed.
           const d = ctx.session.session_data;
+          let bookingCancelledNow = false;
           if (d.booking_id) {
             const { data: cancelResult } = await ctx.supabase
               .from('bookings')
@@ -4427,6 +4428,7 @@ export const schedulingFlow: FlowDefinition = {
               .eq('id', d.booking_id as string)
               .in('status', ['pending'])
               .select('id');
+            bookingCancelledNow = (cancelResult?.length ?? 0) > 0;
 
             if (!cancelResult?.length) {
               // Booking is no longer pending — payment may have confirmed it
@@ -4439,6 +4441,13 @@ export const schedulingFlow: FlowDefinition = {
             }
           }
           await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Booking cancelled. Send *Hi* to start over.') });
+          // Rules "Booking Cancelled" + Sequences "After Cancellation" (Owner Q3): only when the
+          // guarded update above really cancelled it, so a repeat tap fires nothing.
+          if (bookingCancelledNow && ctx.business?.id) {
+            const { fireCustomerBookingCancelled } = await import('@/lib/bot/automation/booking-cancel-automation');
+            await fireCustomerBookingCancelled(ctx.supabase, ctx.business.id, ctx.business.name || '', d.booking_id as string, true,
+              async (to, text) => { await ctx.sender.sendText({ to, text }); });
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
         return { valid: true };
