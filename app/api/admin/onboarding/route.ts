@@ -12,6 +12,7 @@ import { buildVerifiedWhatsAppLink, isAssignedWhatsAppChannelReady } from '@/lib
 import { ownNumberOpenToEveryone } from '@/lib/channels/own-number-open';
 import { buildMerchantLink } from '@/lib/url';
 import { btn, h, wrap } from '@/lib/email/templates';
+import { activationLink } from '@/lib/onboarding/activation-link';
 import { WHATSAPP_NAME_TOO_SHORT, normalizeWhatsAppName } from '@/shared/onboarding-fields';
 
 function escapeHtml(value: string) {
@@ -199,7 +200,7 @@ export async function POST(request: NextRequest) {
       email: input.owner_email,
       options: { data: { first_name: input.owner_first_name, last_name: input.owner_last_name }, redirectTo: `${appUrl}/auth/callback?next=/activate` },
     });
-    if (linkError || !linkData.user || !linkData.properties?.action_link) throw new Error(linkError?.message || 'Invite creation failed');
+    if (linkError || !linkData.user || !linkData.properties?.hashed_token) throw new Error(linkError?.message || 'Invite creation failed');
     userId = linkData.user.id;
     const business = await provisionAdminBusiness(service, input, userId, onboarding.id);
     businessId = business.id;
@@ -210,7 +211,7 @@ export async function POST(request: NextRequest) {
     const email = await sendEmail({
       to: input.owner_email,
       subject: `Activate your Waaiio account for ${input.business_name}`,
-      html: wrap(`${h('Your business is ready to activate')}<p>A Waaiio administrator prepared <strong>${escapeHtml(input.business_name)}</strong> for you.</p><p>You must set your own password and accept Waaiio's terms and privacy policy. ${ownership}</p>${btn('Activate my account', linkData.properties.action_link)}`),
+      html: wrap(`${h('Your business is ready to activate')}<p>A Waaiio administrator prepared <strong>${escapeHtml(input.business_name)}</strong> for you.</p><p>You must set your own password and accept Waaiio's terms and privacy policy. ${ownership}</p>${btn('Activate my account', activationLink(appUrl, linkData.properties.hashed_token, 'invite'))}`),
     });
     if (!email.success) throw new Error('Activation email delivery failed');
 
