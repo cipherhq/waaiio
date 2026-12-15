@@ -35,6 +35,7 @@ export const TASK_LABELS: Record<string, string> = {
   goods_back_overdue: 'Goods not back at the shop', goods_back_decide: 'Decide on returned goods', claim: 'Lost or damaged claim',
   refund_blocked: 'Fee refund could not start', customer_unreachable: 'Customer could not be asked', proof_gone: 'Proof missing',
   cancelled_after_pickup: 'Cancelled after pickup', shop_compensation: 'Shop compensation (waits for the Owner)',
+  rider_not_told: 'Rider did not get the pickup message (call them)',
 };
 
 /** Plain words for the server's refusal codes. An unknown code shows as it is. */

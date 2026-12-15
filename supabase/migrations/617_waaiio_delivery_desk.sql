@@ -242,7 +242,7 @@ CREATE TABLE IF NOT EXISTS public.waaiio_delivery_desk_tasks (
   business_id uuid NOT NULL,
   kind text NOT NULL CHECK (kind IN ('goods_refund', 'release_late', 'rider_no_show', 'shop_request', 'pickup_locked',
     'code_locked', 'goods_back_overdue', 'goods_back_decide', 'claim', 'refund_blocked', 'customer_unreachable',
-    'proof_gone', 'cancelled_after_pickup', 'shop_compensation')),
+    'proof_gone', 'cancelled_after_pickup', 'shop_compensation', 'rider_not_told')),
   status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
   details jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(details) = 'object'),
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -527,6 +527,18 @@ BEGIN
 END;
 $$;
 
+-- A desk offer made on a No rider job ends (taken back by the desk, or the desk sets No rider): open offers withdrawn,
+-- the job back to No rider, still waiting for the customer's choice. No message; no_rider_at unchanged (WD-F31).
+CREATE OR REPLACE FUNCTION private.wdj_back_to_no_rider(p_job_id uuid, p_why text, p_actor_kind text, p_actor_id uuid)
+RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+BEGIN
+  UPDATE public.delivery_offers SET status = 'withdrawn', responded_at = now() WHERE job_id = p_job_id AND status = 'offered';
+  UPDATE public.delivery_jobs SET status = 'no_rider', version = version + 1, updated_at = now() WHERE id = p_job_id AND status = 'offered';
+  UPDATE public.waaiio_delivery_jobs SET desk_offer_id = NULL, desk_offer_from = NULL, updated_at = now() WHERE job_id = p_job_id;
+  PERFORM private.wdj_event(p_job_id, 'back_to_no_rider', p_actor_kind, p_actor_id, pg_catalog.jsonb_build_object('why', p_why));
+END;
+$$;
+
 -- Release to the desk (WD-F25): the job is now searching for a rider.
 CREATE OR REPLACE FUNCTION private.wdj_release(p_job_id uuid, p_source text)
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
@@ -628,8 +640,9 @@ BEGIN
   v_desk_offer := j.status = 'offered' AND s.desk_offer_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.delivery_offers o
     WHERE o.id = s.desk_offer_id AND o.job_id = p_job_id AND o.status = 'offered' AND o.expires_at > now());
 
-  -- Desk close (OL2, WD-F25a): a job nobody has taken goes to No rider at close.
-  IF j.status IN ('scheduled', 'searching', 'offered') AND NOT v_desk_offer THEN
+  -- Desk close (OL2, WD-F25a): a job nobody has taken goes to No rider at close. A desk offer made on a No rider job is
+  -- left to the offer expiry below, which takes it back to No rider silently whatever the hour.
+  IF j.status IN ('scheduled', 'searching', 'offered') AND NOT v_desk_offer AND s.desk_offer_from IS DISTINCT FROM 'no_rider' THEN
     SELECT c.timezone INTO v_tz FROM public.delivery_cities c WHERE c.id = s.city_id;
     v_minute := EXTRACT(HOUR FROM (now() AT TIME ZONE v_tz))::integer * 60 + EXTRACT(MINUTE FROM (now() AT TIME ZONE v_tz))::integer;
     IF v_minute >= (private.wd_setting('desk_close_minute') #>> '{}')::integer
@@ -678,7 +691,7 @@ BEGIN
   END IF;
 
   -- The 30-minute rule (D6, Q5): counted from release; maintenance and desk "extend wait" add to it.
-  IF j.status IN ('searching', 'offered') AND NOT v_desk_offer
+  IF j.status IN ('searching', 'offered') AND NOT v_desk_offer AND s.desk_offer_from IS DISTINCT FROM 'no_rider'
      AND now() >= j.released_at + pg_catalog.make_interval(mins => 30 + s.desk_extra_minutes, secs => s.paused_after_release) THEN
     PERFORM private.wdj_no_rider(p_job_id, 'no_rider_30', 'timer', NULL);
     RETURN 'no_rider';
@@ -806,6 +819,10 @@ BEGIN
     IF NOT (j.status IN ('searching', 'offered') OR (j.status = 'no_rider' AND s.choice IS NULL)) THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'not_assignable', 'status', j.status);
     END IF;
+    -- The shop already sent or delivered the order itself (allowed while No rider): nothing for a rider to pick up.
+    IF v_order_status IN ('shipped', 'delivered') THEN
+      RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'order_status', 'status', v_order_status);
+    END IF;
     v_rider := (v_args ->> 'rider_id')::uuid;
     IF v_rider IS NULL OR NOT private.wdr_pool_rider_offerable(v_rider) THEN RETURN '{"ok":false,"reason":"rider_not_approved"}'::jsonb; END IF;
     -- The rider row is locked after the order and the job (the M613 order), so two claims for one rider on two jobs
@@ -905,6 +922,9 @@ BEGIN
     IF NOT (j.status IN ('searching', 'offered') OR (j.status = 'no_rider' AND s.choice IS NULL)) THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'not_assignable', 'status', j.status);
     END IF;
+    IF v_order_status IN ('shipped', 'delivered') THEN
+      RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'order_status', 'status', v_order_status);
+    END IF;
     IF (v_args ->> 'paid_by') IS NULL OR (v_args ->> 'step_up_id') IS NULL OR (v_args ->> 'company') IS NULL
        OR (v_args ->> 'booking_ref') IS NULL OR (v_args ->> 'courier_phone') IS NULL OR (v_args ->> 'receipt_path') IS NULL
        OR (v_args ->> 'cost_minor') IS NULL THEN
@@ -979,6 +999,11 @@ BEGIN
   IF p_event = 'no_rider' THEN
     IF j.status NOT IN ('scheduled', 'searching', 'offered') THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'job_changed', 'status', j.status);
+    END IF;
+    -- A desk offer made on a No rider job: back to No rider silently (the customer was already asked; no_rider_at kept).
+    IF j.status = 'offered' AND s.desk_offer_from = 'no_rider' THEN
+      PERFORM private.wdj_back_to_no_rider(j.id, 'desk_no_rider', p_actor_kind, p_actor_id);
+      RETURN pg_catalog.jsonb_build_object('ok', true, 'reason', 'no_rider', 'job_id', j.id);
     END IF;
     PERFORM private.wdj_no_rider(j.id, 'desk', p_actor_kind, p_actor_id);
     RETURN pg_catalog.jsonb_build_object('ok', true, 'reason', 'no_rider', 'job_id', j.id);
@@ -1083,6 +1108,12 @@ BEGIN
     -- WD-F32: the desk takes the job back from a rider who did not come; the rider is told (W-D65).
     IF j.status NOT IN ('accepted', 'offered') THEN
       RETURN pg_catalog.jsonb_build_object('ok', false, 'reason', 'job_changed', 'status', j.status);
+    END IF;
+    -- Taking back a desk offer made on a No rider job returns it to No rider, like a decline or an expiry: the
+    -- customer's question stays open, no second message, no_rider_at kept.
+    IF j.status = 'offered' AND s.desk_offer_from = 'no_rider' THEN
+      PERFORM private.wdj_back_to_no_rider(j.id, 'reoffer', p_actor_kind, p_actor_id);
+      RETURN pg_catalog.jsonb_build_object('ok', true, 'reason', 'no_rider', 'job_id', j.id);
     END IF;
     UPDATE public.delivery_offers SET status = 'withdrawn', responded_at = now()
      WHERE job_id = j.id AND status IN ('offered', 'accepted');
@@ -1678,6 +1709,11 @@ BEGIN
        WHERE job_id = x.job_id AND desk_offer_id = v_offer;
       PERFORM private.wdj_event(x.job_id, 'offer_not_delivered', 'system', NULL, pg_catalog.jsonb_build_object('offer_id', v_offer));
     END IF;
+  ELSIF p_failed AND x.kind = 'wd_rider_job' THEN
+    -- The sender gave up on the rider's job message (pickup details and code): the desk is told, to call the rider.
+    IF NOT private.wdj_lock(x.job_id) THEN RETURN; END IF;
+    PERFORM private.wdj_task(x.job_id, 'rider_not_told', pg_catalog.jsonb_build_object('outbox_id', x.id));
+    PERFORM private.wdj_event(x.job_id, 'rider_job_not_sent', 'system', NULL, pg_catalog.jsonb_build_object('outbox_id', x.id));
   END IF;
 END;
 $$;
@@ -1929,6 +1965,7 @@ CREATE TRIGGER orders_waaiio_delivery_phone_guard BEFORE UPDATE OF delivery_phon
 -- §6. Grants and svc_ wrappers
 -- ════════════════════════════════════════════════════════════════════════════
 REVOKE ALL ON FUNCTION private.wdj_events_frozen(), private.wdj_event(uuid, text, text, uuid, jsonb), private.wdj_task(uuid, text, jsonb),
+  private.wdj_back_to_no_rider(uuid, text, text, uuid),
   private.wdj_customer_phone(uuid), private.wdj_rider_first_name(uuid), private.wdj_add_admin(uuid, uuid),
   private.wdj_auto_refund(uuid, bigint, text), private.wdj_earn(uuid, uuid, text, bigint), private.wdj_close(uuid, text, text, bigint),
   private.wdj_no_rider(uuid, text, text, uuid), private.wdj_release(uuid, text), private.wdj_choose(uuid, text, text, text, uuid),

@@ -3,10 +3,13 @@
 // returned, fenced on (id, attempts, not done), so a backlog never uses up a row's attempts without a send; a row
 // someone else already moved (the fence matches nothing) is not counted. A No rider question with no customer phone
 // applies the default at once (svc_wdj_customer_unreachable 'no_phone'); other kinds with no phone are just done.
+// A rider's job message that can't be sent is retried, and on the last attempt the desk is told (record_send failed).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/auth/platform-whatsapp', () => ({ sendPlatformMessage: vi.fn() }));
+vi.mock('@/lib/rider-dispatch/job-view', () => ({ loadItems: vi.fn(async () => ({ lines: ['1 x Cake'], pkg: null })) }));
 
+import { sendPlatformMessage } from '@/lib/auth/platform-whatsapp';
 import { drainPoolOutbox, poolRow } from '@/lib/waaiio-delivery/jobs/sender';
 
 type Update = { values: Record<string, unknown>; filters: [string, string, unknown][] };
@@ -70,5 +73,27 @@ describe('poolRow: no customer phone', () => {
     const c = client('wd_customer_refund');
     expect((await poolRow(c, {} as any, row('wd_customer_refund'))).done).toBe(true);
     expect(c.rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('poolRow: the rider\'s job message cannot be sent', () => {
+  const REVEAL = { pickup_address: '12 Allen Avenue', pickup_notes: null, pickup_phone: null, pickup_lat: 0, pickup_lng: 0,
+    dropoff_address: '5 Bode Thomas Street', dropoff_notes: null, dropoff_lat: 0, dropoff_lng: 0, customer_phone: '2348011112222', pickup_code: '1234' };
+  const row = (attempts: number) => ({ id: 7, kind: 'wd_rider_job', attempts, business_id: 'b', order_id: 'o', job_id: 'j', recipient_phone: '2348000000001', step: 'v1', payload: {} }) as any;
+  const client = () => {
+    const rpc = vi.fn(async (fn: string) => fn === 'svc_wdj_render'
+      ? { data: { kind: 'wd_rider_job', job_id: 'j', order_id: 'o', business_id: 'b', still_current: true, recipient_phone: '2348000000001',
+          shop_name: 'Shop', order_ref: 'ORD-1', ready_at: null, reveal: REVEAL }, error: null }
+      : { data: null, error: null });
+    return { rpc } as any;
+  };
+  it('retries before the last attempt, then tells the desk on the last one', async () => {
+    vi.mocked(sendPlatformMessage).mockResolvedValue(null);
+    const early = client();
+    expect(await poolRow(early, {} as any, row(3))).toEqual({ done: false, error: 'send_failed' });
+    expect(early.rpc).not.toHaveBeenCalledWith('svc_wdj_record_send', expect.anything());
+    const last = client();
+    expect(await poolRow(last, {} as any, row(5))).toEqual({ done: true, note: 'rider_not_told' });
+    expect(last.rpc).toHaveBeenCalledWith('svc_wdj_record_send', { p_outbox_id: 7, p_meta_message_id: null, p_failed: true });
   });
 });

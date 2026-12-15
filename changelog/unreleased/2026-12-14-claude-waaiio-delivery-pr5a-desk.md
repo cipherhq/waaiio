@@ -47,6 +47,11 @@
   - With several picked-up jobs, the rider's code picks its job; a code that is no job's counts on each; two jobs with the same code go to the desk.
   - The desk page: note boxes for offers and step-up actions, minutes for more wait, the courier's pickup, claims (open and decide), goods back, and held pay or courier costs (admin or finance clears); closed jobs stay for 3 days, and longer while goods are due back.
   - The shop's Ready while the switch is off is refused before the order changes; a rider who already has the job and taps Accept again is told it is theirs.
+- **Review fixes, round 5 (reviewers A and B, 2026-12-14):**
+  - A desk offer made on a No rider job goes back to No rider silently (no second message, `no_rider_at` kept) when it runs out after desk close, or when the desk takes it back (reoffer) or sets No rider (new helper `private.wdj_back_to_no_rider`).
+  - The desk can't offer, confirm by phone or book a courier for an order the shop already marked shipped or delivered (refused `order_status`).
+  - When the sender gives up on the rider's job message (last attempt), the desk gets a task "Rider did not get the pickup message" (`rider_not_told`; `lib/waaiio-delivery/jobs/sender.ts`, `wdj_record_send`, admin desk label).
+  - What could break: nothing outside Waaiio Delivery; the new task kind is added to the desk-task CHECK.
 - **Review fixes, round 4 (reviewers A and B, 2026-12-14):**
   - The customer phone of a Waaiio Delivery order can't be changed once its record exists (new trigger `orders_waaiio_delivery_phone_guard`, `private.wdj_orders_phone_guard`); only the customer delete route may clear it, after `wdq_erase_customer`. Customer messages and the customer's own replies are bound to it.
   - During a desk offer made on a No rider job, the No rider message stays current (it is sent, not dropped) and the customer's choice stays open; an answer closes the job and withdraws that offer, so the two-hour default never overrides it.

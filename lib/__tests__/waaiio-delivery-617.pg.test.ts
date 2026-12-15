@@ -30,6 +30,9 @@
  *   round 2       every message renders; code-entry validation; the courier's pickup; a cancel before the job exists;
  *                 cancellation before the timers; due-list rotation; a code with several jobs; step-up coverage;
  *                 claims only on ended jobs; Ready and re-Accept while the switch is off
+ *   round 5       a desk offer from No rider runs out after desk close, or is taken back (reoffer, desk No rider),
+ *                 back to No rider silently; no desk assignment once the shop sent the order; a rider job message the
+ *                 sender gave up on opens a desk task; the claim pay hold on a cancelled job
  *   round 4       the pool customer contact can't be changed by the shop; the No rider message and choice stay open during
  *                 a desk offer; a desk offer that fails to send goes back to No rider; one hold log per hold
  *   round 3       a desk cancel after a committed shop cancel; a desk offer's own window (No rider, no release time);
@@ -1294,6 +1297,95 @@ describe('round 4 review fixes (PR #1366)', () => {
     expect(await desk(o.jobId, 'claim_decide', { claim_id: c2.claim_id, decision: 'accepted' }, 'Second report checked')).toMatchObject({ ok: true });
     expect((await one(`SELECT count(*)::int AS n FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId])).n).toBe(1);
     expect((await one(`SELECT count(*)::int AS n FROM public.waaiio_delivery_job_events WHERE job_id = $1 AND kind = 'rider_pay_held'`, [o.jobId])).n).toBe(1);
+  });
+});
+
+describe('round 5 review fixes (PR #1366)', () => {
+  /** A job at No rider from the 30-minute rule, with a desk offer open on it. */
+  async function deskOfferOnNoRider() {
+    const o = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '31 minutes' WHERE id = $1`, [o.jobId]);
+    expect(await tick(o.jobId)).toBe('no_rider');
+    const first = await job(o.jobId);
+    const r = await poolRider();
+    expect(await desk(o.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk')).toMatchObject({ ok: true, reason: 'offered' });
+    return { o, r, first };
+  }
+  async function stillAsked(o: Awaited<ReturnType<typeof paidJob>>, first: Row) {
+    const now = await job(o.jobId);
+    expect(now).toMatchObject({ status: 'no_rider', choice: null, desk_offer_id: null, desk_offer_from: null });
+    expect(now.no_rider_at).toEqual(first.no_rider_at);
+    expect(await outbox(o.jobId, 'wd_customer_no_rider')).toBe(1);
+    expect((await q(`SELECT status FROM public.delivery_offers WHERE job_id = $1 AND status = 'offered'`, [o.jobId]))).toEqual([]);
+  }
+
+  it('a desk offer on a No rider job that runs out after desk close goes back to No rider silently', async () => {
+    const { o, first } = await deskOfferOnNoRider();
+    await q(`UPDATE public.delivery_offers SET expires_at = now() - interval '1 second' WHERE job_id = $1 AND status = 'offered'`, [o.jobId]);
+    await setCityHour(21);
+    try { expect(await tick(o.jobId)).toBe('waiting_choice'); } finally { await setCityHour(12); }
+    await stillAsked(o, first);
+    // The desk can still offer it (no desk-hours check on a desk offer); it runs out again after close, silently.
+    const r2 = await poolRider();
+    expect(await desk(o.jobId, 'offer', { rider_id: r2.id }, 'Second rider called the desk')).toMatchObject({ ok: true });
+    await setCityHour(21);
+    try {
+      expect(await tick(o.jobId)).toBe('nothing');
+      await q(`UPDATE public.delivery_offers SET expires_at = now() - interval '1 second' WHERE job_id = $1 AND status = 'offered'`, [o.jobId]);
+      expect(await tick(o.jobId)).toBe('waiting_choice');
+    } finally { await setCityHour(12); }
+    await stillAsked(o, first);
+  });
+
+  it('desk reoffer or desk No rider on a desk offer from No rider goes back to No rider; the customer can still answer', async () => {
+    const a = await deskOfferOnNoRider();
+    expect(await desk(a.o.jobId, 'reoffer', {}, 'Rider stopped answering the phone')).toMatchObject({ ok: true, reason: 'no_rider' });
+    await stillAsked(a.o, a.first);
+    expect(await tick(a.o.jobId)).toBe('waiting_choice');
+    const tok = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [a.o.jobId])).customer_token;
+    expect(await svc('svc_wdj_customer_tap', [tok, a.o.customer, 'pickup'])).toMatchObject({ ok: true, reply: 'pickup' });
+
+    const b = await deskOfferOnNoRider();
+    expect(await desk(b.o.jobId, 'no_rider', {}, 'No rider can take it')).toMatchObject({ ok: true, reason: 'no_rider' });
+    await stillAsked(b.o, b.first);
+  });
+
+  it('the desk cannot assign an order the shop already sent itself', async () => {
+    const o = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '31 minutes' WHERE id = $1`, [o.jobId]);
+    expect(await tick(o.jobId)).toBe('no_rider');
+    await q(`UPDATE public.orders SET status = 'shipped' WHERE id = $1`, [o.orderId]);
+    const r = await poolRider();
+    expect(await desk(o.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk')).toMatchObject({ ok: false, reason: 'order_status' });
+    expect(await desk(o.jobId, 'confirm_by_phone', { rider_id: r.id }, 'Rider confirmed by phone call')).toMatchObject({ ok: false, reason: 'order_status' });
+    expect(await desk(o.jobId, 'courier_booked', COURIER(o.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: false, reason: 'order_status' });
+    expect((await job(o.jobId)).status).toBe('no_rider');
+  });
+
+  it('a rider job message the sender gave up on opens a desk task', async () => {
+    const o = await released();
+    const r = await poolRider();
+    await acceptedBy(o, r);
+    const ob = await one(`SELECT id FROM public.delivery_outbox WHERE job_id = $1 AND kind = 'wd_rider_job' ORDER BY id DESC LIMIT 1`, [o.jobId]);
+    await svc('svc_wdj_record_send', [ob.id, null, true]);
+    expect(await tasks(o.jobId)).toEqual(['rider_not_told']);
+    expect((await job(o.jobId)).status).toBe('accepted');
+  });
+
+  it('an accepted "not delivered" claim on a cancelled job holds the rider\'s job pay too', async () => {
+    const c = await released();
+    const rc = await poolRider();
+    await pickedUp(c, rc);
+    expect(await desk(c.jobId, 'cancel', { kind: 'door_refused' }, 'Customer refused at the door')).toMatchObject({ ok: true });
+    await back(c.jobId, 'goods_back_due_from', '4 hours 1 minute');
+    await tick(c.jobId);
+    expect(await desk(c.jobId, 'goods_back', {}, 'Goods back at the shop')).toMatchObject({ ok: true, reason: 'goods_back' });
+    const e = await one(`SELECT id FROM public.rider_earnings WHERE job_id = $1 AND kind = 'job'`, [c.jobId]);
+    const cl = await desk(c.jobId, 'claim_open', { kind: 'not_delivered', reported_by: 'customer' }, 'Customer says the rider never came');
+    expect(await desk(c.jobId, 'claim_decide', { claim_id: cl.claim_id, decision: 'accepted' }, 'No proof the rider came'))
+      .toMatchObject({ ok: true, reason: 'claim_accepted' });
+    expect(await one(`SELECT kind, reason, earning_id FROM public.waaiio_delivery_holds WHERE job_id = $1 AND reason = 'claim_not_delivered'`, [c.jobId]))
+      .toEqual({ kind: 'rider_pay', reason: 'claim_not_delivered', earning_id: e.id });
   });
 });
 

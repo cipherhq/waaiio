@@ -154,7 +154,14 @@ async function sendRider(db: SupabaseClient, row: OutboxRow, r: PoolRender): Pro
         ready: readyText(r) === 'now' ? RIDER_WA.readyNow : RIDER_WA.readyAt(readyText(r)),
         shopPhone: v.pickup_phone, code: v.pickup_code });
       const id = await sendPlatformMessage(to, body, [], flow);
-      if (!id) return retry('send_failed');
+      if (!id) {
+        // Last attempt (the claim allows 5): the desk is told, to call the rider with the pickup details.
+        if (row.attempts >= 5) {
+          await recordSend(db, row.id, null, true);
+          return { done: true, note: 'rider_not_told' };
+        }
+        return retry('send_failed');
+      }
       await recordSend(db, row.id, id, false);
       return DONE;
     }
