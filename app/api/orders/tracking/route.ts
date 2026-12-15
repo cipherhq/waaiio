@@ -8,6 +8,7 @@ import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { reopenRefusal } from '@/lib/payments/late-payment-words';
+import { WDJ_COPY, isWaaiioDeliveryRefusal } from '@/lib/waaiio-delivery/jobs/copy';
 
 export async function POST(request: NextRequest) {
   try {
@@ -66,6 +67,9 @@ export async function POST(request: NextRequest) {
     // Nothing is sent unless the order was actually marked shipped. The database guard
     // (orders_pod_status_guard_606) also refuses an order that became pay-on-delivery in between.
     if (updateError) {
+      if (isWaaiioDeliveryRefusal(updateError)) {
+        return NextResponse.json({ error: WDJ_COPY.deliveredByWaaiio, code: 'waaiio_delivery' }, { status: 409 });
+      }
       if (updateError.message?.includes('pod_status_locked')) {
         return NextResponse.json({ error: POD_STATUS_REFUSED_MESSAGE, code: 'pay_on_delivery' }, { status: 409 });
       }

@@ -76,7 +76,8 @@ export default function OrdersPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
-  // L4 (S25/F23): a refused status change (e.g. LW13 / LW13r) is shown, never hidden.
+  // A refused status change is shown, never hidden: L4 (S25/F23) LW13 / LW13r, W-D24 (Waaiio delivers
+  // this order), pay on delivery.
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // Bulk selection
@@ -242,6 +243,7 @@ export default function OrdersPage() {
   }
 
   useEffect(() => { fetchOrders(); }, [business.id, filterStatus]);
+  useEffect(() => { setStatusMessage(null); }, [selectedOrder?.id]);
 
   async function updateOrderStatus(orderId: string, newStatus: string): Promise<boolean> {
     setUpdatingStatus(true);
@@ -256,6 +258,7 @@ export default function OrdersPage() {
       });
       ok = res.ok;
       if (!ok) {
+        // Refused on purpose (late payment, pay on delivery, Waaiio Delivery) or failed: keep the current status and say why.
         const data = await res.json().catch(() => ({}));
         setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not update the order. Please try again.');
       }

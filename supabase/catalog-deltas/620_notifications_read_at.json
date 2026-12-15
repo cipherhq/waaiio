@@ -1,0 +1,23 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.notifications.read_at",
+   "operation": "add"
+  }
+ ],
+ "migration": "620_notifications_read_at.sql",
+ "migration_sha256": "fb24ed0c9e27fb09bcf25c7391f48df2ab6838ab46890522975f2353bc42a24e",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

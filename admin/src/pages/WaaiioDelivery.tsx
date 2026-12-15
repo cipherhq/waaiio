@@ -104,6 +104,8 @@ export default function WaaiioDelivery() {
   const desk = role === 'admin' || role === 'operations';
   const tariffs = role === 'admin' || role === 'finance';
   const platformOn = data?.settings.find(s => s.key === 'waaiio_delivery_enabled')?.value === true;
+  // M619: the sign-up-only switch opens rider sign-up while customers still can't order.
+  const signupOnly = !platformOn && data?.settings.find(s => s.key === 'waaiio_delivery_rider_signup_enabled')?.value === true;
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -113,8 +115,8 @@ export default function WaaiioDelivery() {
           Pickup approvals, the on-call admin, tariffs and delivery settings. Customers see nothing yet.
         </p>
         {data && (
-          <p className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-semibold ${platformOn ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-700'}`}>
-            {platformOn ? 'Waaiio Delivery is ON' : 'Waaiio Delivery is OFF'}
+          <p className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-semibold ${platformOn ? 'bg-green-100 text-green-800' : signupOnly ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700'}`}>
+            {platformOn ? 'Waaiio Delivery is ON' : signupOnly ? 'Rider sign-up only (customers can’t order yet)' : 'Waaiio Delivery is OFF'}
           </p>
         )}
       </div>

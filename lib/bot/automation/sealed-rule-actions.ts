@@ -19,6 +19,7 @@ import {
 } from './rules-engine';
 import type { MetaCloudService } from '@/lib/channels/meta-cloud';
 import { logger } from '@/lib/logger';
+import { RULE_PRIORITY_RUNS_HIGHEST_FIRST } from './rule-priority';
 
 const EXTERNAL_ACTIONS = new Set(['send_message', 'send_template', 'notify_owner']);
 const TERMINAL_ACTION_STATES = new Set(['completed', 'failed', 'indeterminate']);
@@ -261,7 +262,7 @@ export async function runSealedRuleActions(params: {
       .eq('business_id', businessId)
       .eq('trigger_event', event)
       .eq('is_active', true)
-      .order('priority', { ascending: false });
+      .order('priority', { ascending: !RULE_PRIORITY_RUNS_HIGHEST_FIRST });
     if (rulesError) throw new Error(`rule_discovery_failed:${rulesError.message}`);
 
     const matched = ((rules || []) as BotRule[]).filter(rule => {

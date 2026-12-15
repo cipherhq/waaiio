@@ -1,0 +1,6 @@
+## 2026-12-14 — Copyright footers say "Waaiio Inc."
+
+- **What changed:** the copyright line now reads "© {year} Waaiio Inc." instead of "© {year} Waaiio." in the marketing site footer and in the footer of every Waaiio-branded email (Owner, 2026-12-14: "Yes, add Inc."). The auth pages already said "Waaiio Inc." (#1367). PDFs (invoices, receipts, tickets) and the admin app have no © line, so nothing changed there. Shop-branded emails show no Waaiio footer and partner emails show the partner's name; both are unchanged.
+- **Files:** `components/marketing/Footer.tsx`, `lib/email/layout.ts`, `lib/__tests__/company-name-legal-entity.test.ts` (every © line that names Waaiio must say "Waaiio Inc."), `lib/__tests__/email-layout-e1.test.ts` (rendered email footer pin).
+- **Affects:** footer text only, on the public website and on platform emails.
+- **What could break:** nothing functional. A new © line naming Waaiio without "Inc." will now fail the legal-entity test. The stored Pidgin QA evidence fixture (`lib/bot/__tests__/fixtures/pcm-qa-evidence-snapshot.json`) still holds the old footer in its `bodyExcerpt` text; that field is not compared by the test, so it was left as recorded evidence.

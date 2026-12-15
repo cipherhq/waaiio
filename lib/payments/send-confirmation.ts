@@ -17,6 +17,7 @@ import { getEntityBalance } from '@/lib/payments/entity-balance';
 import { loadInvoiceLineItems, loadTicketLine, ORDER_ITEMS_SELECT, toOrderLineItems } from '@/lib/receipts/line-items';
 import type { ReceiptLineItem } from '@/lib/pdf/receipt-generator';
 import { resolveProactiveLocalization } from '@/lib/payments/proactive-localization';
+import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
 import { awaitWhatsAppDelivery, CONFIRMATION_DELIVERY_BUDGET_MS, DeliveryWaitBudget, trackMediaDeliveries } from '@/lib/channels/delivery-wait';
 
 /** Log a non-fatal error with safe structured metadata. */
@@ -595,21 +596,21 @@ export async function sendProactiveConfirmation(
   logger.info(`${logPrefix} Sending proactive confirmation for ${businessName}`);
 
   // ── 4. Build confirmation message (local string work — no external calls) ──
-  // #389: Capability-aware Stage-3 confirmation title
-  let confirmationTitle = 'Payment';
+  // #389: Capability-aware Stage-3 confirmation title (phrase-book key, Owner decision C 2026-12-14)
+  let confirmationTitleKey = 'confirm.payment_confirmed';
   if (payment.booking_id && bookingFlowType) {
-    if (bookingFlowType === 'scheduling' || bookingFlowType === 'appointment') confirmationTitle = 'Appointment';
-    else if (bookingFlowType === 'ticketing') confirmationTitle = 'Ticket';
-    else if (bookingFlowType === 'payment' && bookingServiceType === 'giving') confirmationTitle = 'Donation';
-    else confirmationTitle = 'Payment';
+    if (bookingFlowType === 'scheduling' || bookingFlowType === 'appointment') confirmationTitleKey = 'confirm.appointment_confirmed';
+    else if (bookingFlowType === 'ticketing') confirmationTitleKey = 'confirm.ticket_confirmed';
+    else if (bookingFlowType === 'payment' && bookingServiceType === 'giving') confirmationTitleKey = 'confirm.donation_confirmed';
+    else confirmationTitleKey = 'confirm.payment_confirmed';
   } else if (payment.order_id) {
-    confirmationTitle = 'Order';
+    confirmationTitleKey = 'confirm.order_confirmed';
   } else if (payment.reservation_id) {
-    confirmationTitle = 'Reservation';
+    confirmationTitleKey = 'confirm.reservation_confirmed';
   } else if (payment.campaign_id) {
-    confirmationTitle = 'Donation';
+    confirmationTitleKey = 'confirm.donation_confirmed';
   } else if (payment.invoice_id) {
-    confirmationTitle = 'Invoice Payment';
+    confirmationTitleKey = 'confirm.invoice_payment_confirmed';
   }
 
   // Slice 5A: Resolve proactive localization once for reuse in confirmation + post-completion
@@ -627,16 +628,20 @@ export async function sendProactiveConfirmation(
     }
   }
 
+  // Owner decision C (2026-12-14): the confirmation uses reviewed phrase-book wording in the
+  // customer's language at this shop. getFlowCopy gives English for a language that is not
+  // certified; this message is never machine-translated.
+  const copy = (key: string) => getFlowCopy(proactiveLanguage, key);
   const lines = [
-    `✅ *${confirmationTitle} Confirmed!*`,
+    copy(confirmationTitleKey),
     '',
     `🏢 ${businessName}`,
     `📋 ${serviceName}`,
     ...tableOfferText,
-    `💰 Amount: ${formatCurrency(payment.amount, countryCode)}`,
-    referenceCode ? `🔑 Ref: *${referenceCode}*` : '',
+    `💰 ${copy('confirm.lbl_amount')} ${formatCurrency(payment.amount, countryCode)}`,
+    referenceCode ? `🔑 ${copy('confirm.lbl_ref')} *${referenceCode}*` : '',
     '',
-    'Thank you for your payment! 🙏',
+    copy('confirm.thank_payment'),
   ].filter(Boolean);
 
   // ── CHECKPOINT 1: Renew ownership before ANY external/non-idempotent operation ──
@@ -819,13 +824,13 @@ export async function sendProactiveConfirmation(
   // Checkout as a side effect of confirming the deposit. Balance collection is
   // a separate explicit action (for example, the dashboard Request Balance flow).
   if (balanceRemaining > 0) {
-    lines.push('', `💳 Remaining balance: *${formatCurrency(balanceRemaining, countryCode)}*`);
+    lines.push('', `💳 ${copy('confirm.lbl_remaining_balance')} *${formatCurrency(balanceRemaining, countryCode)}*`);
   }
 
   const nextStepsKind = payment.order_id ? 'ordering' : payment.campaign_id ? 'crowdfunding' : payment.invoice_id ? 'invoice' : bookingFlowType || 'payment';
   // #1070: this text only reaches WhatsApp with a resolved sender, and then
   // post-completion sends the receipt PDF itself for any amount above zero.
-  if (!(payment.amount > 0)) lines.push('', 'Type *receipt* to get your receipt');
+  if (!(payment.amount > 0)) lines.push('', copy('post.receipt_hint'));
 
   // Add calendar links for bookings with specific date+time (not orders, invoices, donations)
   if (bookingDate && bookingTime && referenceCode) {
@@ -887,33 +892,9 @@ export async function sendProactiveConfirmation(
   // Save/Replace Card CTA is now a separate button message sent AFTER finalization.
   // See checkAndOfferSavedCard() called after finalizeConfirmationClaim.
 
-  // ── 4b. Localize the FULLY ASSEMBLED confirmation message (Slice 5A) ──
-  // Translation happens AFTER all customer-facing content is assembled (balance,
-  // guidance, calendar) and BEFORE the delivery claim/send. Protected values
-  // preserve all authoritative financial/merchant/reference data byte-for-byte.
-  let localizedText = lines.join('\n');
-  if (proactiveTranslate) {
-    try {
-      const protectedValues: string[] = [
-        businessName,
-        serviceName,
-        formatCurrency(payment.amount, countryCode),
-        referenceCode,
-      ].filter(Boolean);
-      if (balanceRemaining > 0) protectedValues.push(formatCurrency(balanceRemaining, countryCode));
-      if (bookingDate) protectedValues.push(bookingDate);
-      if (bookingTime) protectedValues.push(bookingTime);
-      if (bookingAddress) protectedValues.push(bookingAddress);
-      // B1: Extract and protect ALL URLs in the final message (calendar links, etc.)
-      const urlMatches = localizedText.match(/https?:\/\/[^\s)]+/g);
-      if (urlMatches) protectedValues.push(...urlMatches);
-
-      localizedText = await proactiveTranslate(localizedText, protectedValues);
-    } catch (err) {
-      // Fail closed to English — no state change, no retry disruption
-      logger.warn(`${logPrefix} Proactive localization failed (non-fatal):`, err);
-    }
-  }
+  // ── 4b. The confirmation text is already in the customer's language (phrase book above). ──
+  // Owner decision C (2026-12-14): no runtime AI translation for this message.
+  const localizedText = lines.join('\n');
 
   // ── PRE-DELIVERY RENEWAL: Revalidate claim after translation, before delivery claim/send ──
   // This is additive to existing CHECKPOINT 1 — if ownership was lost during translation,

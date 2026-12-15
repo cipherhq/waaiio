@@ -247,7 +247,7 @@ describe('dates and phones', () => {
 type App = { id: string; status: string; step: string | null; step_data: Record<string, any>; full_name: string | null; id_type: string | null;
   emergency_name: string | null; decision_reason: string | null; missing: string[]; channel: string };
 
-function riderWorld(o: { on?: boolean; member?: string | null; app?: Partial<App> | null; bankChange?: boolean; memberStep?: any } = {}) {
+function riderWorld(o: { on?: boolean; signup?: boolean; member?: string | null; app?: Partial<App> | null; bankChange?: boolean; memberStep?: any } = {}) {
   const app: App | null = o.app === null ? null : { id: APP, status: 'in_progress', step: null, step_data: {}, full_name: null, id_type: null,
     emergency_name: null, decision_reason: null, channel: 'whatsapp', missing: ['full_name', 'date_of_birth', 'city'], ...(o.app ?? {}) };
   const sent: string[] = [];
@@ -274,7 +274,10 @@ function riderWorld(o: { on?: boolean; member?: string | null; app?: Partial<App
       default: throw new Error(`unexpected ${fn}`);
     }
   });
-  f.tables.delivery_operational_settings = { value: o.on ?? true };
+  f.tables['delivery_operational_settings[]'] = [
+    { key: 'waaiio_delivery_enabled', value: o.on ?? true },
+    { key: 'waaiio_delivery_rider_signup_enabled', value: o.signup ?? false },
+  ];
   f.tables.riders = { id: RIDER };
   f.tables['delivery_cities[]'] = [{ id: CITY, name: 'Lagos' }];
   f.tables.rider_terms = { version: 1, body: 'Rider terms text.' };
@@ -299,6 +302,27 @@ describe('WhatsApp RIDER JOIN (WD-F46, AT-23)', () => {
     expect(await w.say('hello')).toBe(false);
     expect(w.f.rpc).not.toHaveBeenCalled();
     expect(w.sent).toEqual([]);
+  });
+
+  it('M619: both switches off is the same as before — the bot answers', async () => {
+    const w = riderWorld({ on: false, signup: false });
+    expect(await w.say('RIDER JOIN')).toBe(false);
+    expect(w.f.rpc).not.toHaveBeenCalled();
+    expect(w.sent).toEqual([]);
+  });
+
+  it('M619: the sign-up-only switch alone opens RIDER JOIN and BANK; a garbage setting value does not', async () => {
+    const w = riderWorld({ on: false, signup: true, app: { step: null } });
+    expect(await w.say('RIDER JOIN')).toBe(true);
+    expect(w.sent).toEqual([RIDER_COPY.welcome]);
+    clearRiderSwitchCache();
+    const member = riderWorld({ on: false, signup: true, member: 'approved', app: null });
+    expect(await member.say('BANK')).toBe(true);
+    expect(member.sent.length).toBeGreaterThan(0);
+    clearRiderSwitchCache();
+    const odd = riderWorld({ on: false, app: { step: null } });
+    odd.f.tables['delivery_operational_settings[]'] = [{ key: 'waaiio_delivery_rider_signup_enabled', value: 'true' }, { key: 'other', value: true }];
+    expect(await odd.say('RIDER JOIN')).toBe(false);
   });
 
   it('ordinary messages from someone with no sign-up go to the bot', async () => {
