@@ -75,7 +75,8 @@ describe('Onboard Customer: address directly under Country', () => {
     fireEvent.change(screen.getByLabelText('State'), { target: { value: 'Lagos' } });
     fireEvent.change(screen.getByLabelText('Postcode'), { target: { value: '100271' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Online Store' }));
+    // Continue waits for the WhatsApp Name check.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Online Store' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create and send invite' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
@@ -97,7 +98,7 @@ describe('Onboard Customer: every capability on every plan', () => {
   it('shows all capabilities on Free with the real plan tag, and keeps them ticked across plan changes', async () => {
     await openSetup();
     expect(screen.getAllByRole('checkbox')).toHaveLength(CAPABILITIES.length);
-    const broadcast = screen.getByRole('checkbox', { name: /^Broadcasts/ });
+    const broadcast = await screen.findByRole('checkbox', { name: /^Broadcasts/ });
     const documents = screen.getByRole('checkbox', { name: /^Documents/ });
     expect(broadcast).toHaveAccessibleName('Broadcasts Pro — included in 14-day trial');
     expect(documents).toHaveAccessibleName('Documents Premium — included in 14-day trial');

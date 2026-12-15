@@ -53,9 +53,10 @@ interface PhoneNumberInputProps {
   required?: boolean;
   invalid?: boolean;
   describedBy?: string;
+  placeholder?: string;
 }
 
-export default function PhoneNumberInput({ id, label, countries, value, onChange, required = false, invalid = false, describedBy }: PhoneNumberInputProps) {
+export default function PhoneNumberInput({ id, label, countries, value, onChange, required = false, invalid = false, describedBy, placeholder }: PhoneNumberInputProps) {
   return (
     <div className={`mt-1 flex rounded-lg border ${invalid ? 'border-red-500' : 'border-gray-300'} focus-within:border-brand focus-within:ring-1 focus-within:ring-brand`}>
       <select
@@ -74,6 +75,7 @@ export default function PhoneNumberInput({ id, label, countries, value, onChange
         inputMode="tel"
         autoComplete="tel-national"
         maxLength={20}
+        placeholder={placeholder}
         value={value.national}
         onChange={event => onChange({ country: value.country, national: event.target.value })}
         required={required}

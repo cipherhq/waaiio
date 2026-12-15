@@ -22,3 +22,23 @@ Owner request 2026-12-15: "on the onboading, lets make sure we know what is requ
 **What it affects:** only the admin Onboard Customer form. The server route, its validation and the request it receives are unchanged, except that phones now always arrive as E.164.
 
 **What could break / needs the Owner:** the production admin Vercel project (`admin`) has no Google key. Google address search works on `admin-staging`, which has `VITE_GOOGLE_MAPS_API_KEY`, but in production it falls back to manual entry until the Owner adds `VITE_GOOGLE_MAPS_API_KEY` to the `admin` project. The key's allowed websites must include the production admin domain, and production admin must be redeployed afterwards. The client now refuses an incomplete optional owner phone. Before, it went to the server unchecked.
+
+**Added scope — clean data on every field (Owner request 2026-12-15: "make sure the data request fields are proper"):**
+- `shared/onboarding-fields.ts` holds one set of rules, used by the Admin form and the server alike:
+  - `cleanText` trims and single-spaces text.
+  - Owner first and last name: 1–100 characters, with at least one letter.
+  - Business name: up to 200 characters (the admin profile-edit limit), with at least one letter or number.
+  - Owner email: trimmed, lower-cased, at most 254 characters, with the server's existing format check.
+- Server (`lib/onboarding/admin-assisted.ts`): new requests are refused with the same messages, and names, city, address, state and postcode are stored cleaned. Retries of older stored requests keep their original checks, as before.
+- Server (`app/api/admin/onboarding/route.ts`):
+  - New admin-only `GET ?whatsapp_name=` check. It uses the same normaliser and the same `assertWhatsAppNameAvailable` check as create. Get Started's `/api/onboarding/check-name` can't be called from the admin origin, because CORS covers `/api/admin/*` only.
+  - The options now include each country's `phone_placeholder`, used as the phone example.
+- Admin form:
+  - Every text input has a `type`, `autocomplete`, length limit and an "e.g." example.
+  - Values are sent cleaned.
+  - Step 2 checks the WhatsApp Name with the server before moving on, and shows "taken" next to the field. If the check can't run, the form moves on and create checks again. Continue and Back are held while it runs.
+- No postcode format rules were added, because the repo has none. Which fields are required has not changed.
+- Tests:
+  - `lib/__tests__/admin-onboarding-clean-data.test.ts` (17, server and shared rules).
+  - `admin/src/__tests__/customer-onboarding-clean-data.test.tsx` (14, form).
+  - `customer-onboarding-551` and `address-capabilities` now wait for the asynchronous step-2 Continue.

@@ -40,7 +40,8 @@ describe('#551 Admin customer onboarding journey', () => {
     };
     for (const [label, value] of Object.entries(businessFields)) fireEvent.change(screen.getByLabelText(label), { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Online Store' }));
+    // Continue waits for the WhatsApp Name check.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Online Store' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
     expect(screen.getByText('Review before creation')).toBeInTheDocument();
     expect(screen.getByText(/Exact Business/)).toBeInTheDocument();
@@ -119,10 +120,12 @@ describe('#551 Admin customer onboarding journey', () => {
     expect(screen.getByLabelText('Postcode')).toHaveValue('100001');
     expect(screen.getByLabelText('Country code')).toHaveValue('NG');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('group', { name: 'Capabilities' });
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByLabelText('Address')).toHaveValue('10 Main Street');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Online Store' }));
+    // Continue waits for the WhatsApp Name check.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Online Store' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Create and send invite' }));
@@ -153,7 +156,8 @@ describe('#551 Admin customer onboarding journey', () => {
     fireEvent.change(screen.getByLabelText('City'), { target: { value: 'London' } });
     fireEvent.change(screen.getByLabelText('Business phone'), { target: { value: '+447911123456' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Online Store' }));
+    // Continue waits for the WhatsApp Name check.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Online Store' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create and send invite' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledOnce());

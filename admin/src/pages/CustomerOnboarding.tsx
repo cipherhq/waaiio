@@ -7,13 +7,13 @@ import { useOwnNumberOpen } from '@/hooks/useOwnNumberOpen';
 import { SortableTh } from '@/components/SortableTh';
 import { sortTime, useTableSort } from '@/lib/tableSort';
 import { resolveOnboardingSelection } from '@/lib/onboardingOptions';
-import { FEATURES_REQUIRED, WHATSAPP_NAME_REQUIRED, WHATSAPP_NAME_TOO_SHORT, fullPhoneNumberMessage, normalizeWhatsAppName } from '@shared/onboarding-fields';
+import { BUSINESS_NAME_MAX, EMAIL_MAX, FEATURES_REQUIRED, PERSON_NAME_MAX, WHATSAPP_NAME_REQUIRED, WHATSAPP_NAME_TOO_SHORT, businessNameProblem, cleanText, emailProblem, fullPhoneNumberMessage, normalizeEmail, normalizeWhatsAppName, personNameProblem } from '@shared/onboarding-fields';
 import { CAPABILITIES, CAPABILITY_TIER_REQUIREMENTS, PLAN_LABELS, tierMeetsRequirement, type CapabilityId, type SubscriptionTier } from '@shared/capabilities';
 
 type Stage = 'form' | 'review';
 interface QueueItem { id: string; target_email: string; business_id: string | null; status: string; intended_plan: SubscriptionTier; whatsapp_method: string; invite_sent_at: string | null; created_at: string; last_error: string | null }
 interface AuthorityOptions {
-  countries: Array<{ code: string; name: string; dialing_code: string; phone_digits?: number }>;
+  countries: Array<{ code: string; name: string; dialing_code: string; phone_digits?: number; phone_placeholder?: string }>;
   categories: Array<{ key: string; name: string }>;
 }
 interface FormState {
@@ -30,8 +30,16 @@ type FieldErrors = Partial<Record<FieldKey, string>>;
 // WhatsApp Name and a feature for every new request). Owner phone, state and postcode stay optional.
 const REQUIRED: ReadonlySet<FieldKey> = new Set<FieldKey>(['owner_first_name', 'owner_last_name', 'owner_email', 'business_name', 'business_phone', 'country', 'address', 'category', 'city', 'bot_code', 'capabilities']);
 const LABELS: Record<FieldKey, string> = { owner_first_name: 'Owner first name', owner_last_name: 'Owner last name', owner_email: 'Owner email', owner_phone: 'Owner phone', business_name: 'Business name', business_phone: 'Business phone', country: 'Country', address: 'Address', category: 'Category', city: 'City', state: 'State', postcode: 'Postcode', bot_code: 'WhatsApp Name', capabilities: 'Capabilities' };
-// Same pattern as the server's owner email check.
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Browser autofill hints and format examples for each text field.
+const TEXT_INPUTS: Record<TextKey, { type: string; autoComplete: string; placeholder: string; maxLength?: number }> = {
+  owner_first_name: { type: 'text', autoComplete: 'given-name', placeholder: 'e.g. Ada', maxLength: PERSON_NAME_MAX },
+  owner_last_name: { type: 'text', autoComplete: 'family-name', placeholder: 'e.g. Okafor', maxLength: PERSON_NAME_MAX },
+  owner_email: { type: 'email', autoComplete: 'email', placeholder: 'e.g. ada@example.com', maxLength: EMAIL_MAX },
+  business_name: { type: 'text', autoComplete: 'organization', placeholder: "e.g. Lolah's Kitchen", maxLength: BUSINESS_NAME_MAX },
+  city: { type: 'text', autoComplete: 'address-level2', placeholder: 'e.g. Lagos' },
+  state: { type: 'text', autoComplete: 'address-level1', placeholder: 'e.g. Lagos State' },
+  postcode: { type: 'text', autoComplete: 'postal-code', placeholder: 'e.g. 100001' },
+};
 const fieldId = (key: FieldKey) => key === 'bot_code' ? 'whatsapp-name' : key === 'capabilities' ? `capability-${CAPABILITIES[0].id}` : `onboarding-${key.replace(/_/g, '-')}`;
 const errorId = (key: FieldKey) => `onboarding-${key.replace(/_/g, '-')}-error`;
 function RequiredMark() { return <span aria-hidden="true" data-required-mark className="ml-0.5 text-red-600">*</span>; }
@@ -139,15 +147,18 @@ export default function CustomerOnboarding() {
   }
   function validatePage(page: typeof formPage): Array<[FieldKey, string]> {
     const found: Array<[FieldKey, string]> = [];
-    const requireText = (key: TextKey | 'address') => { if (!String(form[key]).trim()) found.push([key, `${LABELS[key]} is required`]); };
+    const requireText = (key: TextKey | 'address') => { if (!cleanText(form[key])) found.push([key, `${LABELS[key]} is required`]); };
+    const check = (key: FieldKey, problem: string | null) => { if (problem) found.push([key, problem]); };
     if (page === 'owner') {
-      requireText('owner_first_name'); requireText('owner_last_name'); requireText('owner_email');
-      if (form.owner_email.trim() && !EMAIL_PATTERN.test(form.owner_email.trim())) found.push(['owner_email', 'Owner email is invalid']);
+      // The same rules the server applies (shared/onboarding-fields).
+      check('owner_first_name', personNameProblem(form.owner_first_name, LABELS.owner_first_name));
+      check('owner_last_name', personNameProblem(form.owner_last_name, LABELS.owner_last_name));
+      check('owner_email', emailProblem(form.owner_email));
       const ownerPhone = phoneError('owner_phone', form.owner_phone);
       if (ownerPhone) found.push(['owner_phone', ownerPhone]);
     } else if (page === 'business') {
       // Same required fields and rules as Get Started (Owner request 2026-11-18), in page order.
-      requireText('business_name');
+      check('business_name', businessNameProblem(form.business_name));
       const businessPhone = phoneError('business_phone', form.business_phone);
       if (businessPhone) found.push(['business_phone', businessPhone]);
       requireText('address'); requireText('city');
@@ -162,7 +173,22 @@ export default function CustomerOnboarding() {
     setErrors(Object.fromEntries(found));
     setFocusRequest(current => ({ key: found[0][0], tick: (current?.tick || 0) + 1 }));
   }
-  function review(event: FormEvent) {
+  const [checkingName, setCheckingName] = useState(false);
+  /** Same availability check as create (GET /api/admin/onboarding?whatsapp_name=). Returns the "taken" message, if any. */
+  async function whatsappNameTaken(): Promise<string | undefined> {
+    setCheckingName(true);
+    try {
+      const response = await adminApiGet(`/api/admin/onboarding?whatsapp_name=${encodeURIComponent(form.bot_code)}`);
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.available === false) return result.error || 'This WhatsApp Name is already taken';
+      return undefined; // Unreachable check: create checks again and refuses a taken name.
+    } catch {
+      return undefined;
+    } finally {
+      setCheckingName(false);
+    }
+  }
+  async function review(event: FormEvent) {
     event.preventDefault();
     setMessage('');
     if (optionsLoading || optionsError || !options.countries.some(c => c.code === form.country) || !options.categories.some(c => c.key === form.category)) {
@@ -177,6 +203,8 @@ export default function CustomerOnboarding() {
       // The owner phone's country is checked once the business's country is known.
       const ownerCountry = ownerPhoneCountryError();
       if (ownerCountry) { setFormPage('owner'); showErrors([['owner_phone', ownerCountry]]); return; }
+      const taken = await whatsappNameTaken();
+      if (taken) { showErrors([['bot_code', taken]]); return; }
       setFormPage('setup'); return;
     }
     setStage('review');
@@ -185,8 +213,17 @@ export default function CustomerOnboarding() {
     setBusy(true); setMessage('');
     try {
       const { owner_phone, business_phone, ...rest } = form;
+      // Sent cleaned, as the server stores it.
       const payload = {
         ...rest,
+        owner_first_name: cleanText(rest.owner_first_name),
+        owner_last_name: cleanText(rest.owner_last_name),
+        owner_email: normalizeEmail(rest.owner_email),
+        business_name: cleanText(rest.business_name),
+        city: cleanText(rest.city),
+        state: cleanText(rest.state),
+        postcode: cleanText(rest.postcode),
+        address: cleanText(rest.address),
         owner_phone: phoneToE164(owner_phone.national, countryOf(owner_phone.country)) || '',
         business_phone: phoneToE164(business_phone.national, countryOf(business_phone.country)) || '',
         request_key: requestKey,
@@ -214,8 +251,8 @@ export default function CustomerOnboarding() {
   const describe = (key: FieldKey, helpId?: string) => [helpId, errors[key] ? errorId(key) : undefined].filter(Boolean).join(' ') || undefined;
   const labelRow = (key: FieldKey) => <div className="flex items-baseline"><label htmlFor={fieldId(key)} className="block text-sm font-medium text-gray-700">{LABELS[key]}</label>{REQUIRED.has(key) && <RequiredMark />}</div>;
   const inputClass = (key: FieldKey, extra = '') => `mt-1 w-full rounded-lg border ${errors[key] ? 'border-red-500' : 'border-gray-300'} px-3 py-2 ${extra}`.trim();
-  const field = (key: TextKey, type = 'text') => <div>{labelRow(key)}<input id={fieldId(key)} className={inputClass(key)} type={type} value={form[key]} onChange={event => set(key, event.target.value)} required={REQUIRED.has(key)} aria-invalid={errors[key] ? true : undefined} aria-describedby={describe(key)} />{errorText(key)}</div>;
-  const phoneField = (key: 'owner_phone' | 'business_phone', helpId: string, help: string) => <div>{labelRow(key)}<PhoneNumberInput id={fieldId(key)} label={LABELS[key]} countries={options.countries} value={form[key]} required={REQUIRED.has(key)} invalid={!!errors[key]} describedBy={describe(key, helpId)} onChange={value => { if (key === 'business_phone' && value.country !== form.business_phone.country) setCountry(value.country); else set(key, value); }} /><span id={helpId} className="block pt-1 text-xs text-gray-500">{help}</span>{errorText(key)}</div>;
+  const field = (key: TextKey) => <div>{labelRow(key)}<input id={fieldId(key)} className={inputClass(key)} {...TEXT_INPUTS[key]} value={form[key]} onChange={event => set(key, event.target.value)} required={REQUIRED.has(key)} aria-invalid={errors[key] ? true : undefined} aria-describedby={describe(key)} />{errorText(key)}</div>;
+  const phoneField = (key: 'owner_phone' | 'business_phone', helpId: string, help: string) => <div>{labelRow(key)}<PhoneNumberInput id={fieldId(key)} label={LABELS[key]} countries={options.countries} value={form[key]} placeholder={countryOf(form[key].country)?.phone_placeholder ? `e.g. ${countryOf(form[key].country)!.phone_placeholder}` : undefined} required={REQUIRED.has(key)} invalid={!!errors[key]} describedBy={describe(key, helpId)} onChange={value => { if (key === 'business_phone' && value.country !== form.business_phone.country) setCountry(value.country); else set(key, value); }} /><span id={helpId} className="block pt-1 text-xs text-gray-500">{help}</span>{errorText(key)}</div>;
   return <div className="space-y-8">
     <div><h1 className="text-2xl font-bold text-gray-900">Customer onboarding</h1><p className="mt-1 text-sm text-gray-500">The same business setup as Get Started, prepared by an admin. The customer retains control of credentials, consent, billing, and Meta authorization.</p></div>
     <div className="flex flex-wrap gap-2" aria-label="Onboarding steps">
@@ -233,14 +270,14 @@ export default function CustomerOnboarding() {
     </section>}
     <section className="rounded-xl border border-gray-200 bg-white p-6">
       {(optionsLoading || optionsError || !options.countries.length || !options.categories.length) ? <p className="text-sm text-gray-600">Onboarding is unavailable until the supported country and category options load successfully.</p> : stage === 'form' ? <form onSubmit={review} noValidate className="space-y-6">
-        {formPage === 'owner' && <><h2 className="text-lg font-semibold text-gray-900">Business owner</h2><p className="text-sm text-gray-500">We will invite the owner to set their own password and complete consent.</p><RequiredNote /><div className="grid gap-4 md:grid-cols-2">{field('owner_first_name')}{field('owner_last_name')}{field('owner_email', 'email')}{phoneField('owner_phone', 'owner-phone-help', `Optional. Full number: ${ownerPhoneCountry?.dialing_code || '—'} followed by ${Number(ownerPhoneCountry?.phone_digits) || 10} digits`)}</div></>}
+        {formPage === 'owner' && <><h2 className="text-lg font-semibold text-gray-900">Business owner</h2><p className="text-sm text-gray-500">We will invite the owner to set their own password and complete consent.</p><RequiredNote /><div className="grid gap-4 md:grid-cols-2">{field('owner_first_name')}{field('owner_last_name')}{field('owner_email')}{phoneField('owner_phone', 'owner-phone-help', `Optional. Full number: ${ownerPhoneCountry?.dialing_code || '—'} followed by ${Number(ownerPhoneCountry?.phone_digits) || 10} digits`)}</div></>}
         {formPage === 'business' && <><h2 className="text-lg font-semibold text-gray-900">Business details</h2><RequiredNote /><div className="grid gap-4 md:grid-cols-2">{field('business_name')}{phoneField('business_phone', 'business-phone-help', `Full number: ${businessCountry?.dialing_code || '—'} followed by ${Number(businessCountry?.phone_digits) || 10} digits`)}<div className="md:col-span-2">{labelRow('country')}<select id={fieldId('country')} aria-label="Country code" className={inputClass('country')} value={form.country} onChange={event => setCountry(event.target.value)} required>{options.countries.map(country => <option key={country.code} value={country.code}>{country.name} ({country.code})</option>)}</select><span className="block pt-1 text-xs text-gray-500">Country dialing code: {businessCountry?.dialing_code || '—'}</span>{errorText('country')}</div><div className="md:col-span-2">{labelRow('address')}<AddressAutocomplete id={fieldId('address')} ariaLabel="Address" value={form.address} countryCode={form.country} required ariaInvalid={!!errors.address} ariaDescribedBy={describe('address', 'address-help')} onAvailabilityChange={setPlacesAvailable} className={inputClass('address')} onChange={(address, fields) => { setForm(current => ({ ...current, address: fields?.address || address, ...(fields ? { city: fields.city, state: fields.state, postcode: fields.postcode } : {}) })); clearError('address'); if (fields?.city) clearError('city'); }} /><span id="address-help" className="block pt-1 text-xs text-gray-500">{placesAvailable === false ? "Google address search isn't available right now. Type the address, then fill in City (and State and Postcode if you know them)." : 'Start typing and pick the address from the Google suggestions. City, State and Postcode fill in for you.'}</span>{errorText('address')}</div><div>{labelRow('category')}<select id={fieldId('category')} aria-label="Category key" className={inputClass('category')} value={form.category} onChange={event => set('category', event.target.value)} required>{options.categories.map(category => <option key={category.key} value={category.key}>{category.name}</option>)}</select>{errorText('category')}</div>{field('city')}{field('state')}{field('postcode')}<div className="md:col-span-2"><div className="flex items-baseline"><label htmlFor="whatsapp-name" className="block text-sm font-medium text-gray-700">Your WhatsApp Name</label><RequiredMark /></div><p id="whatsapp-name-help" className="mt-1 text-xs text-gray-500">This is the name people will text to the Waaiio WhatsApp number to find and interact with the business. It also appears in their WhatsApp link. Pick something short, memorable, and easy to spell.</p><input id="whatsapp-name" aria-describedby={describe('bot_code', 'whatsapp-name-help')} aria-invalid={errors.bot_code ? true : undefined} className={inputClass('bot_code', 'font-mono uppercase')} type="text" placeholder="e.g. LOLAH-BEAUTY" value={form.bot_code} onChange={event => set('bot_code', normalizeWhatsAppName(event.target.value))} required minLength={2} />{errorText('bot_code')}</div></div></>}
         {formPage === 'setup' && <><h2 className="text-lg font-semibold text-gray-900">Capabilities, plan, and WhatsApp</h2><div className="grid gap-4 md:grid-cols-2"><label className="text-sm font-medium text-gray-700">Starting plan<select className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" value={form.intended_plan} onChange={event => set('intended_plan', event.target.value as SubscriptionTier)}>{Object.entries(PLAN_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="mt-1 block text-xs text-gray-500">Paid selection records intent only; checkout remains customer-owned.</span></label><label className="text-sm font-medium text-gray-700">WhatsApp method<select className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" value={form.whatsapp_method} onChange={event => set('whatsapp_method', event.target.value as FormState['whatsapp_method'])}><option value="shared">Shared number</option><option value="dedicated" disabled={!ownNumberOpen}>{ownNumberOpen ? "Business's own number (the owner connects it with Facebook)" : "Business's own number — coming soon"}</option></select></label></div>
         <RequiredNote /><fieldset aria-describedby={form.capabilities.length === 0 ? errorId('capabilities') : undefined}><legend className="text-sm font-semibold text-gray-800">Capabilities<RequiredMark /></legend><div className="mt-2 grid gap-2 md:grid-cols-3">{CAPABILITIES.map(cap => { const tier = CAPABILITY_TIER_REQUIREMENTS[cap.id]; return <label key={cap.id} className="flex gap-2 rounded-lg border border-gray-200 p-3 text-sm"><input id={`capability-${cap.id}`} type="checkbox" checked={form.capabilities.includes(cap.id)} onChange={event => set('capabilities', event.target.checked ? [...form.capabilities, cap.id] : form.capabilities.filter(item => item !== cap.id))} /><span>{cap.label}{!tierMeetsRequirement(form.intended_plan, tier) && <>{' '}<span className="inline-block rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800">{PLAN_LABELS[tier]} — included in 14-day trial</span></>}</span></label>; })}</div>{form.capabilities.length === 0 && <p id={errorId('capabilities')} className={`mt-2 text-xs ${errors.capabilities ? 'font-medium text-red-600' : 'text-red-500'}`}>{FEATURES_REQUIRED}</p>}</fieldset>
         <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{ownNumberOpen ? "Every shop starts on the shared number where its country has one. The owner connects their own number later, with their own Meta account and card. This choice doesn't connect anything." : "A business's own number is coming soon and can't be connected yet."}</p></>}
         <div className="flex gap-3">
-          {formPage !== 'owner' && <button type="button" onClick={() => setFormPage(formPage === 'setup' ? 'business' : 'owner')} className="rounded-lg border border-gray-300 px-5 py-2.5 font-semibold">Back</button>}
-          <button className="rounded-lg bg-brand px-5 py-2.5 font-semibold text-white">{formPage === 'setup' ? 'Review onboarding' : 'Continue'}</button>
+          {formPage !== 'owner' && <button type="button" disabled={checkingName} onClick={() => setFormPage(formPage === 'setup' ? 'business' : 'owner')} className="rounded-lg border border-gray-300 px-5 py-2.5 font-semibold">Back</button>}
+          <button disabled={checkingName} aria-busy={checkingName || undefined} className="rounded-lg bg-brand px-5 py-2.5 font-semibold text-white disabled:opacity-50">{formPage === 'setup' ? 'Review onboarding' : 'Continue'}</button>
         </div>
       </form> : <div className="space-y-5"><div><h2 className="text-lg font-semibold">Review before creation</h2><p className="text-sm text-amber-700">This sends a one-time activation link. No temporary password, paid entitlement, consent, or Meta connection will be created.</p></div><dl className="grid gap-3 rounded-lg bg-gray-50 p-4 text-sm md:grid-cols-2"><div><dt className="text-gray-500">Owner</dt><dd>{form.owner_first_name} {form.owner_last_name} · {form.owner_email}</dd></div><div><dt className="text-gray-500">Business</dt><dd>{form.business_name} · {form.city}, {form.country}</dd></div><div><dt className="text-gray-500">Plan intent</dt><dd>{PLAN_LABELS[form.intended_plan]}</dd></div><div><dt className="text-gray-500">WhatsApp</dt><dd>{form.whatsapp_method}</dd></div><div className="md:col-span-2"><dt className="text-gray-500">Capabilities</dt><dd>{form.capabilities.join(', ')}</dd></div><div><dt className="text-gray-500">WhatsApp Name</dt><dd>{form.bot_code}</dd></div></dl><div className="flex gap-3"><button disabled={busy} onClick={create} className="rounded-lg bg-brand px-5 py-2.5 font-semibold text-white disabled:opacity-50">{busy ? 'Creating…' : 'Create and send invite'}</button><button disabled={busy} onClick={() => { setStage('form'); setFormPage('setup'); }} className="rounded-lg border border-gray-300 px-5 py-2.5">Back</button></div></div>}
     </section>
