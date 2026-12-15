@@ -114,6 +114,24 @@ describe('booking alert values', () => {
   ])('payment: %s', (_label, row, netPaid, history, want) => {
     expect(bookingPaymentWords(row as any, netPaid, history)).toBe(want);
   });
+  it('package-covered booking (no payment of its own): paid, never "not paid yet" (Codex P2)', async () => {
+    seed({ total_amount: 5000, deposit_amount: 0, deposit_status: 'none' });
+    tables.payments = [];
+    tables.package_redemptions = [{ id: 'pr', booking_id: BOOKING, business_id: BIZ, status: 'active' }];
+    expect((await load())![5]).toBe('paid ✅');
+    tables.package_redemptions = [{ id: 'pr', booking_id: BOOKING, business_id: BIZ, status: 'released' }];
+    expect((await load())![5]).toBe('not paid yet');
+    tables.package_redemptions = [{ id: 'pr', booking_id: BOOKING, business_id: OTHER, status: 'active' }];
+    expect((await load())![5]).toBe('not paid yet');
+  });
+  it('drop-off service: placeholder date and time are never shown (Codex P2)', async () => {
+    seed({ time: '00:00' });
+    tables.services = [{ id: 's1', business_id: BIZ, name: 'Wig revamp', metadata: { is_dropoff: true } }];
+    expect((await load())!.slice(3, 5)).toEqual(['Wig revamp', 'see your dashboard']);
+    seed({ service_id: null, appointment_id: 'a1', time: '00:00' });
+    tables.appointments = [{ id: 'a1', business_id: BIZ, name: 'Styling', metadata: { is_dropoff: true } }];
+    expect((await load())![4]).toBe('see your dashboard');
+  });
   it('partial refund before delivery: read from payment history, never "paid ✅"', async () => {
     seed({ total_amount: 5000, deposit_amount: 5000 });
     tables.payments = [{ id: 'p', booking_id: BOOKING, business_id: BIZ, status: 'success', amount: 5000, refund_amount: 1000 }];

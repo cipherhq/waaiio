@@ -71,7 +71,11 @@ interface BookingRow {
  */
 export function bookingPaymentWords(
   b: Pick<BookingRow, 'total_amount' | 'deposit_amount' | 'deposit_status'>, netPaid: number, hasPaymentHistory: boolean,
+  packageCovered = false,
 ): string {
+  // A package session covers the booking: it keeps its price but has no payment of its own, and
+  // nothing is left to pay (Owner 2026-12-04, as the admin's "Covered by package").
+  if (packageCovered && !hasPaymentHistory) return 'paid ✅';
   const total = Number(b.total_amount) || 0;
   const deposit = Number(b.deposit_amount) || 0;
   // A deposit the shop confirmed by hand counts only when there is no payment history at all:
@@ -100,25 +104,29 @@ export async function loadBookingAlertParams(
     if (error || !booking) return null;
     const b = booking as BookingRow;
     const none = Promise.resolve({ data: null, error: null });
-    const [serviceRes, balance, historyRes, profileRes] = await Promise.all([
+    const [serviceRes, balance, historyRes, packageRes, profileRes] = await Promise.all([
       // Appointment bookings keep their catalog entry in appointment_id (service_id is null).
-      b.service_id ? db.from('services').select('name').eq('id', b.service_id).eq('business_id', businessId).maybeSingle()
-        : b.appointment_id ? db.from('appointments').select('name').eq('id', b.appointment_id).eq('business_id', businessId).maybeSingle()
+      b.service_id ? db.from('services').select('name,metadata').eq('id', b.service_id).eq('business_id', businessId).maybeSingle()
+        : b.appointment_id ? db.from('appointments').select('name,metadata').eq('id', b.appointment_id).eq('business_id', businessId).maybeSingle()
         : none,
       // The booking is already business-checked; payments.business_id is null on older rows.
       getEntityBalance(db, { bookingId: b.id, totalAmount: Number(b.total_amount) || 0 }),
       db.from('payments').select('id').eq('booking_id', b.id).eq('status', 'success').limit(1),
+      db.from('package_redemptions').select('id').eq('booking_id', b.id).eq('business_id', businessId).eq('status', 'active').limit(1),
       b.user_id ? db.from('profiles').select('first_name').eq('id', b.user_id).maybeSingle() : none,
     ]);
-    if (serviceRes.error || !balance || historyRes.error || profileRes.error) return null;
+    if (serviceRes.error || !balance || historyRes.error || packageRes.error || profileRes.error) return null;
+    const item = serviceRes.data as { name?: string; metadata?: Record<string, unknown> | null } | null;
+    // Drop-off services skip date and time in the bot and store today + 00:00 as placeholders
+    // (scheduling.flow select_date/select_time), so there is no agreed time to show.
     const firstName = (profileRes.data as { first_name?: string } | null)?.first_name || b.guest_name;
     const values = [
       shopNameForHeading(businessName),
       oneLine(b.reference_code, BOOKING_ALERT_PARAM_MAX[1]),
       customerFirstName(firstName),
-      oneLine((serviceRes.data as { name?: string } | null)?.name, BOOKING_ALERT_PARAM_MAX[3]) || 'see your dashboard',
-      whenWords(b.date, b.time),
-      bookingPaymentWords(b, balance.netPaid, (historyRes.data ?? []).length > 0),
+      oneLine(item?.name, BOOKING_ALERT_PARAM_MAX[3]) || 'see your dashboard',
+      item?.metadata?.is_dropoff ? 'see your dashboard' : whenWords(b.date, b.time),
+      bookingPaymentWords(b, balance.netPaid, (historyRes.data ?? []).length > 0, (packageRes.data ?? []).length > 0),
     ];
     return values.every(v => v.length > 0) ? values : null;
   } catch {
