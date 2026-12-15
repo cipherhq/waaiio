@@ -5370,7 +5370,7 @@ jobs:
           test -f lib/payments/__tests__/late-payment-custody.test.ts
           test -f lib/__tests__/late-payment-cron-query.test.ts
           npx vitest run lib/__tests__/late-payment-webhook-responses.test.ts lib/payments/__tests__/late-payment-custody.test.ts lib/__tests__/late-payment-cron-query.test.ts --reporter=verbose --reporter=json --outputFile.json=late-payment-l2-unit.json
-          node -e "const r=require('./late-payment-l2-unit.json');if(r.numTotalTests!==65||r.numPassedTests!==65||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 65 passed, 0 skipped');process.exit(1)}console.log('Late payment webhook answers and custody: 65 passed, 0 skipped')"
+          node -e "const r=require('./late-payment-l2-unit.json');if(r.numTotalTests!==66||r.numPassedTests!==66||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('Expected 66 passed, 0 skipped');process.exit(1)}console.log('Late payment webhook answers and custody: 66 passed, 0 skipped')"
       - name: "Refund approval gate (M573, full replay, real PostgreSQL 17)"
         env:
           PGHOST: localhost
