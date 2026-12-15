@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { OFFICIAL_WHATSAPP_NUMBERS } from '@/lib/official-whatsapp-numbers';
+import { OFFICIAL_WHATSAPP_NUMBERS, WAAIIO_TEAM_WHATSAPP_LINES } from '@/lib/official-whatsapp-numbers';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/official-numbers' },
@@ -21,6 +21,17 @@ export default function OfficialNumbersPage() {
 
       <ul className="mt-8 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
         {OFFICIAL_WHATSAPP_NUMBERS.map((n) => (
+          <li key={n.country} className="flex items-center gap-4 px-5 py-4">
+            <span aria-hidden="true" className="text-2xl">{n.flag}</span>
+            <span className="flex-1 font-medium text-gray-900">{n.country}</span>
+            <span className="font-semibold tabular-nums text-gray-900">{n.display}</span>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="mt-10 text-xl font-semibold text-gray-900">Waaiio team (support chat)</h2>
+      <ul className="mt-4 divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
+        {WAAIIO_TEAM_WHATSAPP_LINES.map((n) => (
           <li key={n.country} className="flex items-center gap-4 px-5 py-4">
             <span aria-hidden="true" className="text-2xl">{n.flag}</span>
             <span className="flex-1 font-medium text-gray-900">{n.country}</span>

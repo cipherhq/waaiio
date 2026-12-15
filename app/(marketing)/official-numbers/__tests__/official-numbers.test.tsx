@@ -20,11 +20,25 @@ describe('Official numbers page', { timeout: 20_000 }, () => {
       expect(screen.getByText(n)).toBeTruthy();
     }
     for (const c of ['Nigeria', 'United Kingdom', 'United States', 'Canada']) {
-      expect(screen.getByText(c)).toBeTruthy();
+      expect(screen.getAllByText(c).length).toBeGreaterThan(0);
     }
-    expect(container.querySelectorAll('li')).toHaveLength(4);
+    expect(container.querySelectorAll('li')).toHaveLength(6);
     expect(container.textContent).toContain("don't share codes or payment details");
     expect(screen.getByRole('link', { name: 'support@waaiio.com' }).getAttribute('href')).toBe('mailto:support@waaiio.com');
+  });
+
+  it('shows the team support-chat section with both team numbers', () => {
+    render(<OfficialNumbersPage />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Waaiio team (support chat)' })).toBeTruthy();
+    expect(screen.getByText('+1 571 274 6425')).toBeTruthy();
+    expect(screen.getByText('+234 906 627 0361')).toBeTruthy();
+  });
+
+  it('keeps the approved intro and closing sentences verbatim', () => {
+    const { container } = render(<OfficialNumbersPage />);
+    const text = (container.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain("Waaiio only messages you from the numbers below. Shops on Waaiio can also use their own WhatsApp number \u2014 you'll reach them through a waaiio.com link.");
+    expect(text).toContain("If someone contacts you from another number claiming to be Waaiio, don't share codes or payment details. Email support@waaiio.com.");
   });
 
   it('lists no Ghana number and no wa.me link', () => {
@@ -33,6 +47,7 @@ describe('Official numbers page', { timeout: 20_000 }, () => {
     expect(container.textContent).not.toContain('+233');
     expect(container.innerHTML).not.toContain('wa.me');
     expect(OFFICIAL_WHATSAPP_NUMBERS).toHaveLength(4);
+    expect(container.querySelectorAll('li')).toHaveLength(6);
   });
 
   it('is linked from the site footer', () => {
