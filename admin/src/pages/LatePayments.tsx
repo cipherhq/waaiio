@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState } from 'react';
 import { adminApiGet } from '@/lib/adminApi';
 import { AlertTriangle, RefreshCw, Wallet } from 'lucide-react';
+import { useAdminSession } from '@/components/AdminLayout';
+import { LatePaymentActions } from '@/components/LatePaymentActions';
 
 /**
  * Admin read-only "Late payments" list (late payment part 3, F21/F24/F22).
@@ -8,8 +10,11 @@ import { AlertTriangle, RefreshCw, Wallet } from 'lucide-react';
  * A payment the provider says was paid but whose order could not use it
  * (late), that needs a person to check it (payment_review), or that only
  * Waaiio staff should see (internal_review). Every label is rendered by the
- * server route (/api/admin/late-payments) — custody (LU2) and kind (LU5); this
- * page only displays them and never writes, moves money, or offers an action.
+ * server route (/api/admin/late-payments) — custody (LU2) and kind (LU5).
+ *
+ * Part 4 (L4) adds the actions on an open case (LatePaymentActions): hand-close,
+ * review -> late, custody correction and acknowledge, each checked again by the
+ * server; none moves customer money.
  */
 
 interface LatePaymentEvent {
@@ -19,6 +24,7 @@ interface LatePaymentEvent {
   to_state: string;
   reference: string | null;
   reason: string | null;
+  evidence_date?: string | null;
 }
 
 interface LatePaymentRow {
@@ -70,6 +76,7 @@ export default function LatePayments() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const adminSession = useAdminSession();
 
   async function load() {
     setLoading(true);
@@ -108,7 +115,7 @@ export default function LatePayments() {
             Late payments
           </h1>
           <p className="mt-1 text-sm text-gray-500">
-            Payments that arrived after an order closed, or that need a person to check them. Read-only.
+            Payments that arrived after an order closed, or that need a person to check them.
           </p>
         </div>
         <button
@@ -216,12 +223,13 @@ export default function LatePayments() {
                                 {r.history.map((e, i) => (
                                   <li key={i}>
                                     {new Date(e.at).toLocaleString()} — {e.from_state ? `${e.from_state} → ` : ''}{e.to_state}
-                                    {e.role ? ` (${e.role})` : ''}{e.reference ? ` · ${e.reference}` : ''}{e.reason ? ` · ${e.reason}` : ''}
+                                    {e.role ? ` (${e.role})` : ''}{e.reference ? ` · ${e.reference}` : ''}{e.evidence_date ? ` · ${e.evidence_date}` : ''}{e.reason ? ` · ${e.reason}` : ''}
                                   </li>
                                 ))}
                               </ul>
                             </div>
                           )}
+                          <LatePaymentActions row={r} role={adminSession?.role} onChanged={load} />
                         </td>
                       </tr>
                     )}

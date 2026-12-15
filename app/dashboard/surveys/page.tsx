@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHeader } from '@/components/dashboard/PageHeader';
@@ -652,6 +653,12 @@ export default function SurveysPage() {
           New Survey
         </button>
       </PageHeader>
+
+      <PageHelp
+        pageKey="surveys"
+        title="Surveys"
+        description="Ask customers several questions at once. Create a survey, activate it, then send it on WhatsApp to up to 500 customers who agreed to receive messages. Open a survey to see the answers."
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

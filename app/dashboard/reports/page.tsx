@@ -1,4 +1,5 @@
 'use client';
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
 import { useEffect, useState } from 'react';
@@ -199,6 +200,12 @@ export default function DocumentSharePage() {
       <p className="mt-1 text-sm text-gray-500">
         Upload documents and share them with customers via WhatsApp.
       </p>
+
+      <PageHelp
+        pageKey="reports"
+        title="Document Share"
+        description="Upload a PDF or image for a customer and send it on WhatsApp. They get a secure link and enter the last 4 digits of their phone number to open it."
+      />
 
       <p className="mt-3 text-sm text-amber-700">{RECIPIENT_POLICY}</p>
       {/* Storage Usage */}

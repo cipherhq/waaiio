@@ -329,7 +329,7 @@ function buildRouteService(opts: {
         generateLink: async () => opts.generateLinkResult ?? ({
           data: {
             user: { id: 'user-new' },
-            properties: { action_link: 'https://example.com/activate' },
+            properties: { action_link: 'https://example.com/activate', hashed_token: 'hash-test-1' },
           },
           error: null,
         }),

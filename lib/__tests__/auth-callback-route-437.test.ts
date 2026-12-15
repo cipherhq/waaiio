@@ -222,3 +222,30 @@ describe('Auth callback GET() — executable route tests (#437)', () => {
   // Full session-establishment proof requires the #401 live staging E2E gate
   // (browser-level confirmation click → authenticated session → onboarding).
 });
+
+// Admin onboarding activation link (2026-12-15): the emailed link is
+// /auth/callback?token_hash=…&type=invite|recovery&next=%2Factivate.
+describe('Auth callback GET() — admin onboarding activation link', () => {
+  beforeEach(() => {
+    mockExchangeCodeForSession.mockReset();
+    mockVerifyOtp.mockReset();
+  });
+
+  it.each(['invite', 'recovery'] as const)('token_hash + type=%s verifies with that type and lands on /activate', async (type) => {
+    mockVerifyOtp.mockResolvedValue({ data: { user: null, session: {} }, error: null });
+    const url = new URL(`https://staging.waaiio.com/auth/callback?token_hash=a1b2c3&type=${type}&next=%2Factivate`);
+    const dest = redirectUrl(await GET(new NextRequest(url)));
+    expect(mockVerifyOtp).toHaveBeenCalledWith({ token_hash: 'a1b2c3', type });
+    expect(dest.pathname).toBe('/activate');
+    expect(dest.origin).toBe('https://staging.waaiio.com');
+    expect(dest.searchParams.has('error')).toBe(false);
+    expect(mockExchangeCodeForSession).not.toHaveBeenCalled();
+  });
+
+  it('an expired or used invite token goes to /login with the invalid-or-expired message', async () => {
+    mockVerifyOtp.mockResolvedValue({ data: { user: null, session: null }, error: { message: 'Token has expired or is invalid' } });
+    const dest = redirectUrl(await GET(new NextRequest(new URL('https://staging.waaiio.com/auth/callback?token_hash=old&type=invite&next=%2Factivate'))));
+    expect(dest.pathname).toBe('/login');
+    expect(dest.searchParams.get('error')).toMatch(/invalid or has expired/);
+  });
+});

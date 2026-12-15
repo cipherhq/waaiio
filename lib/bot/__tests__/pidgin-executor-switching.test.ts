@@ -425,7 +425,7 @@ describe('Pidgin executor switching — executable tests', () => {
     // Confirm with YES
     await executor.execute('+2348001234567', 'yes', session, BIZ);
     expect(session.session_data._pending_language_switch).toBeUndefined();
-    expect(session.session_data._detected_language).toBeUndefined(); // English = undefined
+    expect(session.session_data._detected_language).toBe('en'); // English is stored as 'en' (Owner decision A, 2026-12-14)
     // Persistent switch writes profile
     expect(mockWritePref).toHaveBeenCalledWith(expect.anything(), 'profile-123', 'en');
   });
@@ -446,7 +446,7 @@ describe('Pidgin executor switching — executable tests', () => {
     );
 
     await executor.execute('+2348001234567', 'yes', session, BIZ);
-    expect(session.session_data._detected_language).toBeUndefined();
+    expect(session.session_data._detected_language).toBe('en'); // stored as 'en' (Owner decision A, 2026-12-14)
     // Session-only switch does NOT write profile
     expect(mockWritePref).not.toHaveBeenCalled();
   });

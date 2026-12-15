@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { useParams, useRouter } from 'next/navigation';
@@ -924,6 +925,12 @@ export default function PromotionDetailPage() {
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">{campaign.description}</p>
         )}
       </div>
+
+      <PageHelp
+        pageKey="promotions-detail"
+        title="Your Campaign"
+        description="Manage this Instant Win campaign. Use the buttons at the top to start, pause or end it, and the tabs to see its codes, winners and results. Once codes have been redeemed, some settings lock to keep the campaign fair."
+      />
 
       {/* ---- Tab navigation ---- */}
       <div className="mb-6 border-b border-gray-200 dark:border-gray-700">

@@ -58,8 +58,8 @@ describe('Onboard Customer: address directly under Country', () => {
       expect(follows(address, screen.getByLabelText(label))).toBe(true);
     }
     // Both span the full row so Address sits under Country on wide screens too.
-    expect(country.closest('label')).toHaveClass('md:col-span-2');
-    expect(address.closest('label')).toHaveClass('md:col-span-2');
+    expect(country.closest('div.md\\:col-span-2')).not.toBeNull();
+    expect(address.closest('div.md\\:col-span-2')).not.toBeNull();
   });
 
   it('picking an address fills City, State and Postcode, which stay editable', async () => {
@@ -75,7 +75,8 @@ describe('Onboard Customer: address directly under Country', () => {
     fireEvent.change(screen.getByLabelText('State'), { target: { value: 'Lagos' } });
     fireEvent.change(screen.getByLabelText('Postcode'), { target: { value: '100271' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Online Store' }));
+    // Continue waits for the WhatsApp Name check.
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Online Store' }));
     fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create and send invite' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
@@ -88,8 +89,9 @@ describe('Onboard Customer: address directly under Country', () => {
 describe('Onboard Customer: every capability on every plan', () => {
   async function openSetup() {
     await openBusiness();
-    fireEvent.change(screen.getByLabelText('City'), { target: { value: 'Lagos' } });
-    fireEvent.change(screen.getByLabelText('Address'), { target: { value: '1 Test Street' } });
+    // Google search is available here, so the address is picked from a suggestion (Owner decision 2026-12-15).
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'Main' } });
+    fireEvent.click(await screen.findByRole('option', { name: /10 Main Street/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('group', { name: 'Capabilities' });
   }
@@ -97,7 +99,7 @@ describe('Onboard Customer: every capability on every plan', () => {
   it('shows all capabilities on Free with the real plan tag, and keeps them ticked across plan changes', async () => {
     await openSetup();
     expect(screen.getAllByRole('checkbox')).toHaveLength(CAPABILITIES.length);
-    const broadcast = screen.getByRole('checkbox', { name: /^Broadcasts/ });
+    const broadcast = await screen.findByRole('checkbox', { name: /^Broadcasts/ });
     const documents = screen.getByRole('checkbox', { name: /^Documents/ });
     expect(broadcast).toHaveAccessibleName('Broadcasts Pro — included in 14-day trial');
     expect(documents).toHaveAccessibleName('Documents Premium — included in 14-day trial');

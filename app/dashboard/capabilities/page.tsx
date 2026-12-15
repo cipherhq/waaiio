@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { RIDER_DISPATCH_CAPABILITIES, useRiderDispatchOn, visibleCapabilities } from '@/lib/rider-dispatch/visibility';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
@@ -302,6 +303,12 @@ export default function CapabilitiesPage() {
           )}
         </div>
       </div>
+
+      <PageHelp
+        pageKey="capabilities"
+        title="Choose Your Features"
+        description="Switch on the features your business uses. Each one adds options to your WhatsApp bot and to your dashboard menu. Nothing changes until you click Save Changes."
+      />
 
       {/* Counter + Search */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

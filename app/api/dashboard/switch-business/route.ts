@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   response.cookies.set('waaiio_business_id', businessId, {
     path: '/',
     maxAge: 60 * 60 * 24 * 365, // 1 year
-    httpOnly: false, // Client needs to read it for optimistic UI
+    httpOnly: true, // Read only by the server-side dashboard layout
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
   });

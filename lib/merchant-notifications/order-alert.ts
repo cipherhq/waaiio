@@ -96,7 +96,7 @@ export function cutChars(value: string, max: number): string {
   return chars.length <= max ? value : chars.slice(0, max).join('');
 }
 /** One line of plain text: no control characters, single spaces, at most `max` characters. */
-function oneLine(value: unknown, max: number): string {
+export function oneLine(value: unknown, max: number): string {
   return cutChars(String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim(), max).trim();
 }
 

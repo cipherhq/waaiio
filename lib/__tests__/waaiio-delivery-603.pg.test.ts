@@ -197,7 +197,9 @@ describe('catalog and ships switched off', () => {
       door_wait_minutes: 10,
       // M624 (replayed in the oracle): the rider payout settings, all owner_only.
       payout_platform_daily_cap_minor: 100000000, float_low_water_minor: 5000000, payout_max_transfer_minor: 364000,
-      payout_transfer_fee_minor: 1000 });
+      payout_transfer_fee_minor: 1000,
+      // M619 (replayed in the oracle): the rider sign-up only switch, also shipped off.
+      waaiio_delivery_rider_signup_enabled: false });
   });
 
   it('while off, a shop cannot submit a pickup location or turn Waaiio Delivery on', async () => {

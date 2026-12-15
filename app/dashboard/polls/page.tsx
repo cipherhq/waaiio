@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHelp } from '@/components/dashboard/PageHelp';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { PageHeader } from '@/components/dashboard/PageHeader';
@@ -300,6 +301,12 @@ export default function PollsPage() {
           New Poll
         </button>
       </PageHeader>
+
+      <PageHelp
+        pageKey="polls"
+        title="Polls"
+        description="Ask customers a quick question with 2 to 10 answers. Create a poll, activate it, then send it on WhatsApp to customers who agreed to receive messages. Open a poll to see the results."
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">

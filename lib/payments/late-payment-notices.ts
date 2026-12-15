@@ -1,6 +1,8 @@
 /**
  * Late payment part 3 (L3): the shop alert and email (F20) and the admin email
  * (LU1), sent once per case through the M616 claim/stamp marks (S11).
+ * Part 4 (L4) adds the customer notice (F16, late-payment-customer-notice.ts),
+ * sent once after the shop's alert, through the M622 claim/stamp marks.
  *
  * For a late or payment-review case this sends, at most once:
  *  - a critical dashboard alert to the shop and the LW10 / LW10r email to the shop owner;
@@ -31,10 +33,12 @@ import { COUNTRIES, formatCurrencyCode } from '@/lib/constants';
 import { logger } from '@/lib/logger';
 import { createAlert } from '@/lib/alerts/create-alert';
 import { ADMIN_ALERT_ADDRESS } from './refund-approval-notify';
-import { shopNoticeWords, adminEmailWords, type LateKind, type LateReason, type LateCustody } from './late-payment-words';
+import { shopNoticeWords, adminEmailWords, lateDueDate, LW10O, type LateKind, type LateReason, type LateCustody } from './late-payment-words';
+import { readCustomerContact, sendCustomerNotice, CUSTOMER_NOTICE_APPROVED, type CustomerContact } from './late-payment-customer-notice';
 
 type LateNoticeRow = {
   id: string;
+  payment_id: string;
   business_id: string;
   order_id: string | null;
   kind: LateKind;
@@ -42,6 +46,8 @@ type LateNoticeRow = {
   custody: LateCustody;
   amount: number | string;
   currency: string;
+  created_at: string;
+  shop_notice_sent_at: string | null;
 };
 
 /** Only a late or payment-review case is notified; internal review is admin-list-only (r6.1 §4). */
@@ -63,8 +69,8 @@ type NoticeOutcome = 'sent' | 'skipped' | 'failed' | 'n/a';
 export async function sendLatePaymentNotices(
   service: SupabaseClient,
   recordId: string,
-): Promise<{ shop: NoticeOutcome; admin: NoticeOutcome }> {
-  const result: { shop: NoticeOutcome; admin: NoticeOutcome } = { shop: 'n/a', admin: 'n/a' };
+): Promise<{ shop: NoticeOutcome; admin: NoticeOutcome; customer: NoticeOutcome }> {
+  const result: { shop: NoticeOutcome; admin: NoticeOutcome; customer: NoticeOutcome } = { shop: 'n/a', admin: 'n/a', customer: 'n/a' };
   const report = (op: string, err: unknown) => {
     Sentry.captureException(err, { tags: { op: `late_payment.notice.${op}` }, extra: { record_id: recordId } });
     logger.error(`[LATE PAYMENT] Notice (${op}) not sent`, { record_id: recordId, error: (err as Error).message });
@@ -78,7 +84,7 @@ export async function sendLatePaymentNotices(
   try {
     const { data, error } = await service
       .from('late_payments')
-      .select('id, business_id, order_id, kind, reason, custody, amount, currency')
+      .select('id, payment_id, business_id, order_id, kind, reason, custody, amount, currency, created_at, shop_notice_sent_at')
       .eq('id', recordId)
       .maybeSingle();
     if (error) throw new Error(`late_record_unreadable: ${error.message}`);
@@ -108,6 +114,16 @@ export async function sendLatePaymentNotices(
   // Internal review (P2) is admin-list-only: no shop text, no admin email (r6.1 §4).
   if (!NOTIFY_KINDS.has(row.kind)) return result;
 
+  // L4 (F16a, Q13 = A): who the customer is and whether they sent STOP, read before the
+  // shop alert so a STOP adds LW10o to it. On a read error the customer notice waits for
+  // the next pass (nothing claimed); the shop alert still goes.
+  let contact: CustomerContact | null = null;
+  try {
+    contact = await readCustomerContact(service, row);
+  } catch (err) {
+    report('customer_read', err);
+  }
+
   // ── Shop notice (F20): the critical alert (once) and the LW10 / LW10r email ──
   {
     result.shop = 'failed';
@@ -125,6 +141,8 @@ export async function sendLatePaymentNotices(
           ref: orderRef,
           amount: amountText,
         });
+        // LW10o (Q13 = A): the customer sent STOP, so the shop is asked to contact them.
+        if (contact?.optedOut) words.body = `${words.body} ${LW10O}`;
         // The dashboard alert is created at most once per case, deduped on the
         // stable key metadata.late_payment_id. We attempt it on every claim (first
         // or reclaim) until it exists, and only stamp the shop notice once it is
@@ -183,6 +201,19 @@ export async function sendLatePaymentNotices(
     } catch (err) {
       report('shop', err);
       result.shop = 'failed';
+    }
+  }
+
+  // ── Customer notice (L4, F16): once, only after the shop's alert is saved ──
+  // Held until the Owner approves the translated words (CUSTOMER_NOTICE_APPROVED).
+  if (CUSTOMER_NOTICE_APPROVED && contact && (result.shop === 'sent' || row.shop_notice_sent_at)) {
+    try {
+      result.customer = await sendCustomerNotice(service, row as LateNoticeRow & { kind: 'late' | 'payment_review' }, {
+        shopName, orderRef, amountText, dueDate: lateDueDate(row.created_at),
+      }, contact);
+    } catch (err) {
+      report('customer', err);
+      result.customer = 'failed';
     }
   }
 

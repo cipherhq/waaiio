@@ -22,6 +22,7 @@ export function FloatingHelp() {
       {/* Floating button */}
       <button
         onClick={() => setOpen(!open)}
+        data-tour="help"
         className="fixed bottom-20 right-4 z-40 flex h-10 w-10 items-center justify-center rounded-full bg-brand text-white shadow-lg transition hover:bg-brand-600 sm:bottom-6"
         aria-label="Help"
       >

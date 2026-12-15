@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger';
 import { isWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
 import { reconcileAndConfirm, getConfirmationMessage, lateReturnTab } from '@/lib/payments/payment-success-helpers';
-import { returnPageContent, lateDueDate } from '@/lib/payments/late-payment-words';
+import { returnPageContent, lateDueDate, resolvedReturnPage } from '@/lib/payments/late-payment-words';
 
 type ReturnParams = { ref?: string; type?: string; error?: string };
 
@@ -182,11 +182,13 @@ export default async function PaymentSuccessPage({
               .maybeSingle();
             ref = (orderRow?.reference_code as string | undefined) || '';
           }
-          lateRender = returnPageContent(late.kind, late.reason, {
-            ref,
-            biz: biz?.name || '',
-            date: lateDueDate(late.createdAt),
-          });
+          lateRender = late.resolved
+            ? { mark: '', ...resolvedReturnPage(biz?.name || 'the business') }
+            : returnPageContent(late.kind, late.reason, {
+              ref,
+              biz: biz?.name || '',
+              date: lateDueDate(late.createdAt),
+            });
         }
 
         // Fetch booking channel and ticket info for UI rendering

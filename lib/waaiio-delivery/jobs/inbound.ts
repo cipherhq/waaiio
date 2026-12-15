@@ -3,11 +3,13 @@
  *
  *   handlePoolJobMessage   on Waaiio's own numbers, from a pool rider: Accept / No thanks on an offer (button id
  *                          wdj:<offer token>:acc|dec, checked against the message it answers), and the customer's
- *                          4-digit delivery code while exactly one of their pool jobs waits for it. A card PIN step
- *                          wins over the code (step 1 F44).
+ *                          4-digit delivery code while their pool jobs wait for one (with several, the code picks the
+ *                          job: private.wdj_rider_code). A card PIN step wins over the code (step 1 F44).
  *   handlePoolCustomerTap  on the shop's number, from the order's customer: the W-D20 answer (wdc:<token>:p|f), as a
  *                          button or as the template's quick reply.
- * Everything else returns false and the message goes on as before. Off while waaiio_delivery_enabled is off.
+ * Everything else returns false and the message goes on as before. With waaiio_delivery_enabled off these still
+ * answer, so jobs that already exist finish (the delivery code, the customer's choice); the database refuses an Accept
+ * (platform_off: no new pool work) and the rider is told it is too late.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MessageSender } from '@/lib/channels/message-sender';
@@ -16,7 +18,7 @@ import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { RIDER_WA } from '@/lib/rider-dispatch/whatsapp-copy';
 import { parseWdjCustomerTap, parseWdjRiderTap } from './copy';
-import { drainPoolOutbox, waaiioDeliveryOn } from './sender';
+import { drainPoolOutbox } from './sender';
 
 export interface PoolJobInbound {
   supabase: SupabaseClient;
@@ -35,7 +37,6 @@ export async function handlePoolJobMessage(m: PoolJobInbound): Promise<boolean> 
   const text = (m.text ?? '').trim();
   const tap = parseWdjRiderTap(text);
   if (!tap && !CODE.test(text)) return false;
-  if (!(await waaiioDeliveryOn(m.supabase))) return false;
   try {
     if (tap) return await riderTap(m, tap);
     return await riderCode(m, text);
@@ -62,7 +63,7 @@ async function riderTap(m: PoolJobInbound, tap: { token: string; action: 'accept
     case 'accepted': case 'declined': break; // the job details (or nothing) come from the outbox
     case 'already_yours': await reply(m, RIDER_WA.alreadyAccepted); break;
     case 'busy': await reply(m, RIDER_WA.fullOwnNumber); break;
-    case 'too_late': await reply(m, RIDER_WA.tooLate); break;
+    case 'too_late': case 'platform_off': await reply(m, RIDER_WA.tooLate); break;
     default: await reply(m, RIDER_WA.invalid); break;
   }
   await drainSoon(m.supabase);
@@ -80,9 +81,12 @@ async function riderCode(m: PoolJobInbound, code: string): Promise<boolean> {
   if (await awaitingCardPin(m.supabase, m.from)) return false;
   const { data, error } = await m.supabase.rpc('svc_wdj_rider_code', { p_phone: m.from, p_code: code });
   if (error) throw error;
-  const r = (data ?? {}) as { reply?: string; tries_left?: number; job_id?: string };
-  if (r.reply === 'not_awaiting' || r.reply === 'several_jobs') return false;
-  const ref = r.job_id ? await orderRef(m.supabase, r.job_id) : '';
+  const r = (data ?? {}) as { reply?: string; tries_left?: number; job_id?: string; job_ids?: string[] };
+  // several_jobs: two of the rider's jobs share the code (rare); the desk has a task for each, the message goes on.
+  if (r.reply === 'not_awaiting' || r.reply === 'invalid_code' || r.reply === 'several_jobs') return false;
+  // With several jobs the answer names them all (job_ids); with one, that job.
+  const ids = r.job_id ? [r.job_id] : (r.job_ids ?? []);
+  const ref = (await Promise.all(ids.map(id => orderRef(m.supabase, id)))).filter(Boolean).join(', ');
   if (r.reply === 'code_wrong') await reply(m, RIDER_WA.codeWrong(ref, Number(r.tries_left ?? 0)));
   else if (r.reply === 'code_locked') await reply(m, RIDER_WA.codeLocked(ref, 'Waaiio'));
   await drainSoon(m.supabase);
@@ -99,7 +103,6 @@ async function orderRef(db: SupabaseClient, jobId: string): Promise<string> {
 export async function handlePoolCustomerTap(db: SupabaseClient, sender: MessageSender, from: string, text: string): Promise<boolean> {
   const tap = parseWdjCustomerTap((text ?? '').trim());
   if (!tap) return false;
-  if (!(await waaiioDeliveryOn(db))) return false;
   try {
     const { data, error } = await db.rpc('svc_wdj_customer_tap', { p_customer_token: tap.token, p_phone: from, p_choice: tap.choice });
     if (error) throw error;

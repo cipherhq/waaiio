@@ -84,7 +84,7 @@ export async function notifyCustomerOfRejectedRequest(
   const resolved = await new ChannelResolver(service).resolveByBusinessId(request.business_id);
   if (!resolved) return notTold('no_channel');
 
-  const l10n = await resolveProactiveLocalization(service, digits, request.business_id, { allowUncertified: true, readShopLanguage: true });
+  const l10n = await resolveProactiveLocalization(service, digits, request.business_id, { allowUncertified: true });
   const lang = l10n.language;
   const shopName = shop.name ?? '';
   const sentence = fillFlowCopy(lang, 'refund.rejected', { amount: amountText, shop: shopName }, COPY);

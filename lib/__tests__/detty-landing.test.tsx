@@ -78,9 +78,14 @@ describe('Detty December landing page', () => {
     const confirmation = phone('4. They get confirmation');
     // Pinned to the message send-confirmation.ts builds once payment succeeds.
     const source = readFileSync('lib/payments/send-confirmation.ts', 'utf8');
-    for (const line of ['✅ *${confirmationTitle} Confirmed!*', '🏢 ${businessName}', '📋 ${serviceName}', '💰 Amount: ${formatCurrency(payment.amount, countryCode)}', '🔑 Ref: *${referenceCode}*', 'Thank you for your payment! 🙏']) {
+    // Since 2026-12-14 (Owner decision C) its wording comes from the phrase book; English is unchanged.
+    for (const line of ["confirmationTitleKey = 'confirm.order_confirmed'", 'copy(confirmationTitleKey)', '🏢 ${businessName}', '📋 ${serviceName}', "💰 ${copy('confirm.lbl_amount')} ${formatCurrency(payment.amount, countryCode)}", "🔑 ${copy('confirm.lbl_ref')} *${referenceCode}*", "copy('confirm.thank_payment')"]) {
       expect(source).toContain(line);
     }
+    expect(getFlowCopy('en', 'confirm.order_confirmed')).toBe('✅ *Order Confirmed!*');
+    expect(getFlowCopy('en', 'confirm.lbl_amount')).toBe('Amount:');
+    expect(getFlowCopy('en', 'confirm.lbl_ref')).toBe('Ref:');
+    expect(getFlowCopy('en', 'confirm.thank_payment')).toBe('Thank you for your payment! 🙏');
     expect(confirmation).toContain(flat('✅ Order Confirmed! 🏢 Example Kitchen 📋 Order WA-OR-0000 💰 Amount: ₦5,000 🔑 Ref: WA-OR-0000 Thank you for your payment! 🙏'));
     expect(confirmation).not.toMatch(/Thankyouforyourorder|Items:|PoweredbyWaaiio/);
     expect(container.textContent!.match(/Order Confirmed!/g)).toHaveLength(1);

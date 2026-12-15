@@ -18,6 +18,13 @@ export function escapeCsvField(value: string | null | undefined): string {
   return safe;
 }
 
+/** Same phone mask as the promotions analytics and admin views: first 4 + •••• + last 4. */
+export function maskClaimPhone(phone: string | null | undefined): string {
+  if (!phone) return '';
+  if (phone.length <= 8) return '••••';
+  return phone.slice(0, 4) + '••••' + phone.slice(-4);
+}
+
 export function buildPromoMaskedCsvRow(code: {
   display_suffix: string;
   outcome?: string;
@@ -31,7 +38,7 @@ export function buildPromoMaskedCsvRow(code: {
     escapeCsvField(isClaimed ? (code.outcome ?? '') : ''),
     escapeCsvField(code.status),
     escapeCsvField(code.claimed_at),
-    escapeCsvField(code.claimed_by_phone),
+    escapeCsvField(maskClaimPhone(code.claimed_by_phone)),
   ].join(',');
 }
 

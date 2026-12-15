@@ -22,6 +22,8 @@ export const WDJ_COPY = {
     `Your ${naira(feeMinor)} delivery fee is being refunded. ${shop} will keep your order for you to collect, or will message you if it has to cancel it.`,
   /** W-D24 (the shop sets delivered/shipped on a Waaiio job; the database refuses with this text). */
   deliveredByWaaiio: 'This order is being delivered by Waaiio.',
+  /** The shop moves a paid Waaiio Delivery order back to pending (the database refuses with this text). */
+  noBackToPending: 'A paid Waaiio Delivery order can\u2019t go back to pending.',
   /** W-D64 (offer). */
   offer: (o: { pickupArea: string; dropoffArea: string; tenths: number; ready: string; riderPayMinor: number }) =>
     `New delivery near you\nPickup: ${o.pickupArea}\nDrop-off: ${o.dropoffArea} (${km(o.tenths)} km)\nReady: ${o.ready}\nYour pay: ${naira(o.riderPayMinor)}`,
@@ -58,5 +60,12 @@ export function parseWdjCustomerTap(id: string): { token: string; choice: 'picku
 
 /** The database's W-D24 refusal (M617 orders_waaiio_delivery_guard), from a Supabase error. */
 export function isWaaiioDeliveryRefusal(err: { message?: string | null } | null | undefined): boolean {
-  return !!err?.message?.includes(WDJ_COPY.deliveredByWaaiio);
+  return waaiioDeliveryRefusalMessage(err) !== null;
+}
+
+/** The shop-facing text for a Waaiio Delivery refusal from the orders guards, or null for any other error. */
+export function waaiioDeliveryRefusalMessage(err: { message?: string | null } | null | undefined): string | null {
+  const m = err?.message ?? '';
+  if (m.includes("A paid Waaiio Delivery order can't go back to pending.")) return WDJ_COPY.noBackToPending;
+  return m.includes(WDJ_COPY.deliveredByWaaiio) ? WDJ_COPY.deliveredByWaaiio : null;
 }

@@ -14,6 +14,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const f = vi.hoisted(() => ({ get: vi.fn(), fetch: vi.fn() }));
 vi.mock('@/lib/adminApi', () => ({ adminApiGet: f.get, adminApiFetch: f.fetch }));
+// L4 adds actions on an open case, shown only to admin roles (late-payment-actions.test.tsx proves
+// them). This file proves the list itself, so the session here has no role and no action renders.
+vi.mock('@/components/AdminLayout', () => ({ useAdminSession: () => null }));
+vi.mock('@/hooks/useStepUp', () => ({ useStepUp: () => ({ execute: vi.fn(), reset: vi.fn(), submitCode: vi.fn(), isPending: false, state: { phase: 'idle' } }) }));
+vi.mock('@/components/StepUpDialog', () => ({ StepUpDialog: () => null }));
 
 import LatePayments from '@/pages/LatePayments';
 

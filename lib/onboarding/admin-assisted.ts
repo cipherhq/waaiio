@@ -3,7 +3,7 @@ import type { CountryCode } from '@/lib/constants';
 import { validateBusinessAuthorityInputs } from '@/lib/onboarding/validation';
 import { OnboardingProvisionError, provisionPendingBusiness } from '@/lib/onboarding/provision-business';
 import { CAPABILITY_IDS, type CapabilityId, type SubscriptionTier } from '@/shared/capabilities';
-import { FEATURES_REQUIRED, WHATSAPP_NAME_TOO_SHORT, fullPhoneNumberMessage, normalizeFullPhoneNumber, normalizeWhatsAppName } from '@/shared/onboarding-fields';
+import { EMAIL_PATTERN, FEATURES_REQUIRED, WHATSAPP_NAME_TOO_SHORT, businessNameProblem, cleanText, emailProblem, fullPhoneNumberMessage, normalizeFullPhoneNumber, normalizeWhatsAppName, personNameProblem } from '@/shared/onboarding-fields';
 
 export interface AdminOnboardingInput {
   request_key: string;
@@ -59,7 +59,7 @@ export async function validateAdminOnboardingInput(service: SupabaseClient, raw:
     whatsapp_method: raw.whatsapp_method || 'shared',
   };
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.owner_email)) throw new Error('Owner email is invalid');
+  if (!EMAIL_PATTERN.test(input.owner_email)) throw new Error('Owner email is invalid');
   if (!['free', 'growth', 'business'].includes(input.intended_plan)) throw new Error('Starting plan is invalid');
   if (!['shared', 'dedicated', 'coexistence'].includes(input.whatsapp_method)) throw new Error('WhatsApp method is invalid');
   if (input.capabilities.some(capability => !CAPABILITY_IDS.includes(capability))) throw new Error('A capability is invalid');
@@ -72,6 +72,17 @@ export async function validateAdminOnboardingInput(service: SupabaseClient, raw:
 }
 
 async function applyGetStartedRequiredFields(service: SupabaseClient, input: AdminOnboardingInput, raw: Partial<AdminOnboardingInput>) {
+  // Clean-data rules shared with the Admin form (Owner request 2026-12-15). Required/optional is unchanged.
+  const problem = personNameProblem(raw.owner_first_name, 'Owner first name') || personNameProblem(raw.owner_last_name, 'Owner last name')
+    || emailProblem(raw.owner_email) || businessNameProblem(raw.business_name);
+  if (problem) throw new Error(problem);
+  input.owner_first_name = cleanText(raw.owner_first_name);
+  input.owner_last_name = cleanText(raw.owner_last_name);
+  input.business_name = cleanText(raw.business_name);
+  input.city = cleanText(raw.city);
+  input.address = cleanText(raw.address);
+  input.state = cleanText(raw.state) || undefined;
+  input.postcode = cleanText(raw.postcode) || undefined;
   required(raw.bot_code, 'WhatsApp Name');
   const botCode = normalizeWhatsAppName(raw.bot_code);
   if (botCode.length < 2) throw new Error(WHATSAPP_NAME_TOO_SHORT);

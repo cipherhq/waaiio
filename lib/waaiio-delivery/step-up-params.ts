@@ -86,7 +86,7 @@ export function termsStepUpParams(body: string, items: string[], ownerOkRef: str
 
 /** Operational setting keys an admin may change (M603 §3). */
 export const DELIVERY_SETTING_KEYS = [
-  'waaiio_delivery_enabled', 'desk_open_minute', 'desk_close_minute', 'max_goods_value_minor',
+  'waaiio_delivery_enabled', 'waaiio_delivery_rider_signup_enabled', 'desk_open_minute', 'desk_close_minute', 'max_goods_value_minor',
   'offer_radius_start_km', 'offer_radius_max_km', 'offer_widen_after_minutes', 'min_rider_age',
   'payout_first_jobs_checked', 'payout_daily_auto_cap_minor', 'bank_change_hold_hours', 'door_wait_minutes',
 ] as const;

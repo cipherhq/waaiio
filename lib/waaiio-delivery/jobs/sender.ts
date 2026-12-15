@@ -10,7 +10,8 @@
  *                  at once and the desk is told (svc_wdj_customer_unreachable).
  *   anything else  (customer_on_the_way, customer_delivered, shop_*) the step 1 row sender, unchanged (r3.1 §6: on the
  *                  way / delivered / code are step 1's messages).
- * Off while waaiio_delivery_enabled is off. Never throws.
+ * Runs whatever waaiio_delivery_enabled says: the outbox only holds messages of jobs that exist, and those finish after
+ * the switch goes off (an offer is no longer current while it is off: private.wdj_render). Never throws.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
@@ -48,20 +49,24 @@ export async function waaiioDeliveryOn(db: SupabaseClient): Promise<boolean> {
   return !error && data?.value === true;
 }
 
-export interface PoolDrainResult { claimed: number; done: number; retried: number }
+export interface PoolDrainResult { claimed: number; done: number; retried: number; released: number }
+
+/**
+ * Gives a claimed row back unstarted: the lease cleared and the attempt returned (wdj_outbox_claim counted it), so a
+ * backlog never uses up a row's five attempts without a send. Fenced on (id, attempts), as step 1's sender.
+ */
+async function releaseRow(db: SupabaseClient, row: OutboxRow): Promise<boolean> {
+  const { data, error } = await db.from('delivery_outbox').update({ claimed_until: null, attempts: Math.max(0, row.attempts - 1) })
+    .eq('id', row.id).eq('attempts', row.attempts).is('done_at', null).select('id');
+  return !error && (data || []).length === 1;
+}
 
 export async function drainPoolOutbox(db: SupabaseClient, opts: { limit?: number; budgetMs?: number; resolver?: ChannelResolver } = {})
   : Promise<PoolDrainResult> {
   const started = Date.now();
   const budget = opts.budgetMs ?? 20_000;
   const leaseMs = 60_000;
-  const result: PoolDrainResult = { claimed: 0, done: 0, retried: 0 };
-  try {
-    if (!(await waaiioDeliveryOn(db))) return result;
-  } catch (err) {
-    logger.withContext({ op: 'waaiio_delivery.outbox_switch', ...safeLogErrorContext(err) }).warn('[WAAIIO-DELIVERY] Switch read failed; outbox not drained');
-    return result;
-  }
+  const result: PoolDrainResult = { claimed: 0, done: 0, retried: 0, released: 0 };
   const resolver = opts.resolver ?? new ChannelResolver(db);
   for (let round = 0; round < 3 && Date.now() - started < budget; round++) {
     const claimedAt = Date.now();
@@ -74,9 +79,13 @@ export async function drainPoolOutbox(db: SupabaseClient, opts: { limit?: number
     if (rows.length === 0) break;
     result.claimed += rows.length;
     const startBy = Math.min(claimedAt + leaseMs - LEASE_SAFETY_MS / 2, started + budget);
-    for (const row of rows) {
-      // A row not started is left to its lease: the next run claims it again.
-      if (Date.now() > startBy) return result;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      // Out of time: the rows not started are given back with their attempt (the next run claims them again).
+      if (Date.now() > startBy) {
+        for (const rest of rows.slice(i)) if (await releaseRow(db, rest)) result.released += 1;
+        return result;
+      }
       let outcome: RowOutcome;
       try {
         outcome = await poolRow(db, resolver, row);
@@ -97,7 +106,9 @@ export async function poolRow(db: SupabaseClient, resolver: ChannelResolver, row
   const { data, error } = await db.rpc('svc_wdj_render', { p_outbox_id: row.id });
   if (error) return retry('render_failed');
   const r = data as PoolRender | null;
-  if (!r || !r.still_current || !r.recipient_phone) return DONE;
+  if (!r || !r.still_current) return DONE;
+  // No customer phone for the No rider question: the customer can't be asked, so the default applies at once.
+  if (!r.recipient_phone) return r.kind === 'wd_customer_no_rider' ? unreachable(db, r.job_id, 'no_phone') : DONE;
   if (r.kind.startsWith('wd_rider_')) return sendRider(db, row, r);
   if (r.kind.startsWith('wd_customer_')) return sendCustomer(db, resolver, r);
   return retry(`unhandled:${r.kind}`);
@@ -143,7 +154,14 @@ async function sendRider(db: SupabaseClient, row: OutboxRow, r: PoolRender): Pro
         ready: readyText(r) === 'now' ? RIDER_WA.readyNow : RIDER_WA.readyAt(readyText(r)),
         shopPhone: v.pickup_phone, code: v.pickup_code });
       const id = await sendPlatformMessage(to, body, [], flow);
-      if (!id) return retry('send_failed');
+      if (!id) {
+        // Last attempt (the claim allows 5): the desk is told, to call the rider with the pickup details.
+        if (row.attempts >= 5) {
+          await recordSend(db, row.id, null, true);
+          return { done: true, note: 'rider_not_told' };
+        }
+        return retry('send_failed');
+      }
       await recordSend(db, row.id, id, false);
       return DONE;
     }
