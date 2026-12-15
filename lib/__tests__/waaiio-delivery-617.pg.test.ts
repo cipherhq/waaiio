@@ -30,6 +30,8 @@
  *   round 2       every message renders; code-entry validation; the courier's pickup; a cancel before the job exists;
  *                 cancellation before the timers; due-list rotation; a code with several jobs; step-up coverage;
  *                 claims only on ended jobs; Ready and re-Accept while the switch is off
+ *   round 4       the pool customer contact can't be changed by the shop; the No rider message and choice stay open during
+ *                 a desk offer; a desk offer that fails to send goes back to No rider; one hold log per hold
  *   round 3       a desk cancel after a committed shop cancel; a desk offer's own window (No rider, no release time);
  *                 no move back to pending; the hold's two-person rule against the job's current admins; cancel_trip
  *                 capped at the fee; a "not delivered" claim holds the rider's pay (released or cancelled); routes: the step 1 order panel hides a pool job's proof-of-delivery field, and a
@@ -91,10 +93,11 @@ type Row = Record<string, any>;
 const q = async <T = Row>(sql: string, args: unknown[] = []) => (await pool.query(sql, args)).rows as T[];
 const one = async (sql: string, args: unknown[] = []) => (await q(sql, args))[0];
 
-async function asRole<T = Row>(role: 'service_role' | 'authenticated' | 'anon', sql: string, args: unknown[] = []): Promise<T[]> {
+async function asRole<T = Row>(role: 'service_role' | 'authenticated' | 'anon', sql: string, args: unknown[] = [], sub?: string): Promise<T[]> {
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
+    if (sub) await c.query(`SELECT set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub, role })]);
     await c.query(`SET LOCAL ROLE ${role}`);
     const { rows } = await c.query(sql, args);
     await c.query('COMMIT');
@@ -1119,9 +1122,9 @@ describe('round 3 review fixes (PR #1366)', () => {
 
   it('a paid Waaiio order cannot be moved back to pending, with or without its job', async () => {
     const o = await released();
-    await expect(q(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [o.orderId])).rejects.toThrow(/delivered by Waaiio/);
+    await expect(q(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [o.orderId])).rejects.toThrow("A paid Waaiio Delivery order can't go back to pending.");
     const n = await paidJob(undefined, { create: false });
-    await expect(q(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [n.orderId])).rejects.toThrow(/delivered by Waaiio/);
+    await expect(q(`UPDATE public.orders SET status = 'pending' WHERE id = $1`, [n.orderId])).rejects.toThrow("A paid Waaiio Delivery order can't go back to pending.");
     expect(await svc('svc_wdj_reconcile', [n.orderId])).toBe('created');
   });
 
@@ -1190,6 +1193,107 @@ describe('round 3 review fixes (PR #1366)', () => {
     expect(await desk(o.jobId, 'cancel', { kind: 'customer_after_accept' }, 'Customer asked to cancel'))
       .toMatchObject({ ok: true, fee_refund_minor: 0 });
     expect(await earnings(o.jobId)).toEqual([{ kind: 'cancel_trip', amount_minor: 20000, rider_id: r.id }]);
+  });
+});
+
+describe('round 4 review fixes (PR #1366)', () => {
+  // CI's stub database gives app roles no default rights on public.orders (Supabase does): stand them in, as the
+  // round 3 route tests do, so the owner session reaches the row and only RLS and the guards decide.
+  beforeAll(async () => {
+    await q(`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                 WHERE n.nspname = 'public' AND c.relname = 'orders' AND c.relacl IS NULL) THEN
+        GRANT SELECT, INSERT, UPDATE, DELETE ON public.orders TO service_role, authenticated;
+      END IF; END $$`);
+  });
+
+  it('protect the pool customer contact: the shop (owner session) cannot change it; same digits and the delete route still work', async () => {
+    const o = await released();
+    const original = `+${o.customer}`;
+    await expect(asRole('authenticated', `UPDATE public.orders SET delivery_phone = '+2348099999999' WHERE id = $1`, [o.orderId], o.shop.owner))
+      .rejects.toThrow("the customer phone of this Waaiio Delivery order can't be changed");
+    await expect(q(`UPDATE public.orders SET delivery_phone = '+2348099999999' WHERE id = $1`, [o.orderId]))
+      .rejects.toThrow("the customer phone of this Waaiio Delivery order can't be changed");
+    // The owner session reaches the row (other fields still save), so the refusal is the guard, not RLS.
+    await asRole('authenticated', `UPDATE public.orders SET notes = 'Ring twice' WHERE id = $1`, [o.orderId], o.shop.owner);
+    expect(await one(`SELECT delivery_phone, notes FROM public.orders WHERE id = $1`, [o.orderId])).toEqual({ delivery_phone: original, notes: 'Ring twice' });
+    // The same number written another way is not a change.
+    await q(`UPDATE public.orders SET delivery_phone = $2 WHERE id = $1`, [o.orderId, o.customer]);
+    await q(`UPDATE public.orders SET delivery_phone = $2 WHERE id = $1`, [o.orderId, original]);
+    // An order with no Waaiio Delivery record is untouched by the guard.
+    const plain = randomUUID();
+    await q(`INSERT INTO public.orders (id, reference_code, business_id, user_id, status, total_amount, delivery_phone)
+      VALUES ($1, $2, $3, $4, 'pending', 100, '+2348011110000')`, [plain, `M7${plain.slice(0, 8)}`, o.shop.id, o.shop.owner]);
+    await asRole('authenticated', `UPDATE public.orders SET delivery_phone = '+2348011110001' WHERE id = $1`, [plain], o.shop.owner);
+    // Customer delete: after wdq_erase_customer (closed order) the route clears it.
+    expect(await desk(o.jobId, 'cancel', { kind: 'shop_cant_fulfil' }, 'Shop has run out of the cake')).toMatchObject({ ok: true });
+    await q(`UPDATE public.orders SET status = 'cancelled' WHERE id = $1`, [o.orderId]);
+    await expect(q(`UPDATE public.orders SET delivery_phone = NULL WHERE id = $1`, [o.orderId])).rejects.toThrow(/customer phone/);
+    expect((await svc('svc_wdq_erase_customer', [o.shop.id, original])).records).toBe(1);
+    await q(`UPDATE public.orders SET delivery_phone = NULL, delivery_address = NULL WHERE id = $1`, [o.orderId]);
+    expect((await one(`SELECT delivery_phone FROM public.orders WHERE id = $1`, [o.orderId])).delivery_phone).toBeNull();
+  });
+
+  it('a desk offer on a No rider job keeps the No rider message current and the customer\'s choice open; a tap closes the job', async () => {
+    const a = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '31 minutes' WHERE id = $1`, [a.jobId]);
+    expect(await tick(a.jobId)).toBe('no_rider');
+    const ob = await one(`SELECT id FROM public.delivery_outbox WHERE job_id = $1 AND kind = 'wd_customer_no_rider'`, [a.jobId]);
+    const r = await poolRider();
+    expect(await desk(a.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk')).toMatchObject({ ok: true, reason: 'offered' });
+    // Rendered during the window: still current, so it is sent (not dropped).
+    expect((await svc('svc_wdj_render', [ob.id])).still_current).toBe(true);
+    const so = await sentOffer(a.jobId);
+    const tok = (await one(`SELECT customer_token FROM public.delivery_job_secrets WHERE job_id = $1`, [a.jobId])).customer_token;
+    expect(await svc('svc_wdj_customer_tap', [tok, a.customer, 'fee_back'])).toMatchObject({ ok: true, reply: 'fee_back' });
+    expect(await job(a.jobId)).toMatchObject({ status: 'cancelled', choice: 'fee_back', choice_source: 'customer', outcome: 'no_rider_fee_back' });
+    expect((await q(`SELECT status FROM public.delivery_offers WHERE job_id = $1`, [a.jobId])).map(x => x.status)).toEqual(['withdrawn']);
+    expect(await svc('svc_wdj_rider_tap', [so.token, r.phone, 'accept', so.ctx])).toMatchObject({ ok: false });
+    // The two-hour default never overrides the answer.
+    await back(a.jobId, 'no_rider_at', '3 hours');
+    await tick(a.jobId);
+    expect(await job(a.jobId)).toMatchObject({ choice: 'fee_back', choice_source: 'customer' });
+    expect(await outbox(a.jobId, 'wd_customer_pickup')).toBe(0);
+    expect(await autoRefunds(a.orderId)).toEqual([expect.objectContaining({ amount: a.feeMinor / 100, origin: 'automatic' })]);
+  });
+
+  it('a desk offer on a No rider job that fails to send goes back to No rider: no second message, same no_rider_at', async () => {
+    const b = await released();
+    await q(`UPDATE public.delivery_jobs SET released_at = now() - interval '31 minutes' WHERE id = $1`, [b.jobId]);
+    expect(await tick(b.jobId)).toBe('no_rider');
+    const first = await job(b.jobId);
+    const r = await poolRider();
+    expect(await desk(b.jobId, 'offer', { rider_id: r.id }, 'Rider called the desk')).toMatchObject({ ok: true, reason: 'offered' });
+    const ob = await one(`SELECT id FROM public.delivery_outbox WHERE job_id = $1 AND kind = 'wd_rider_offer' ORDER BY id DESC LIMIT 1`, [b.jobId]);
+    await svc('svc_wdj_record_send', [ob.id, null, true]);
+    const after = await job(b.jobId);
+    expect(after).toMatchObject({ status: 'no_rider', desk_offer_id: null, desk_offer_from: null, choice: null });
+    expect(after.no_rider_at).toEqual(first.no_rider_at);
+    expect(await tick(b.jobId)).toBe('waiting_choice');
+    expect(await outbox(b.jobId, 'wd_customer_no_rider')).toBe(1);
+
+    // A courier booked while a desk offer is open clears the desk offer.
+    const c = await released();
+    const rc = await poolRider();
+    expect(await desk(c.jobId, 'offer', { rider_id: rc.id }, 'Rider called the desk')).toMatchObject({ ok: true });
+    expect((await job(c.jobId)).desk_offer_id).not.toBeNull();
+    expect(await desk(c.jobId, 'courier_booked', COURIER(c.jobId), 'Booked Gokada for the order')).toMatchObject({ ok: true });
+    expect(await job(c.jobId)).toMatchObject({ status: 'courier_booked', desk_offer_id: null, desk_offer_from: null });
+  });
+
+  it('a second accepted "not delivered" claim after a cleared hold logs no second hold', async () => {
+    const o = await released();
+    const r = await poolRider();
+    const dc = await pickedUp(o, r);
+    expect(await svc('svc_wdj_rider_code', [r.phone, dc])).toMatchObject({ ok: true });
+    const c1 = await desk(o.jobId, 'claim_open', { kind: 'not_delivered', reported_by: 'customer' }, 'Customer says nothing came');
+    expect(await desk(o.jobId, 'claim_decide', { claim_id: c1.claim_id, decision: 'accepted' }, 'No proof of the drop-off')).toMatchObject({ ok: true });
+    const h = await one(`SELECT id FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId]);
+    expect(await desk(o.jobId, 'clear_hold', { hold_id: h.id }, 'Customer found it with the gateman', ADMIN2)).toMatchObject({ ok: true });
+    const c2 = await desk(o.jobId, 'claim_open', { kind: 'not_delivered', reported_by: 'shop' }, 'Shop reports it again');
+    expect(await desk(o.jobId, 'claim_decide', { claim_id: c2.claim_id, decision: 'accepted' }, 'Second report checked')).toMatchObject({ ok: true });
+    expect((await one(`SELECT count(*)::int AS n FROM public.waaiio_delivery_holds WHERE job_id = $1`, [o.jobId])).n).toBe(1);
+    expect((await one(`SELECT count(*)::int AS n FROM public.waaiio_delivery_job_events WHERE job_id = $1 AND kind = 'rider_pay_held'`, [o.jobId])).n).toBe(1);
   });
 });
 

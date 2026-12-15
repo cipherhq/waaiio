@@ -27,6 +27,7 @@ BEGIN
 END $r617$;
 
 DROP TRIGGER IF EXISTS orders_waaiio_delivery_guard ON public.orders;
+DROP TRIGGER IF EXISTS orders_waaiio_delivery_phone_guard ON public.orders;
 
 -- The svc_ wrappers and every wdj_ function.
 DO $r617_drop$

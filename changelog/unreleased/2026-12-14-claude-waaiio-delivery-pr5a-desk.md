@@ -47,6 +47,14 @@
   - With several picked-up jobs, the rider's code picks its job; a code that is no job's counts on each; two jobs with the same code go to the desk.
   - The desk page: note boxes for offers and step-up actions, minutes for more wait, the courier's pickup, claims (open and decide), goods back, and held pay or courier costs (admin or finance clears); closed jobs stay for 3 days, and longer while goods are due back.
   - The shop's Ready while the switch is off is refused before the order changes; a rider who already has the job and taps Accept again is told it is theirs.
+- **Review fixes, round 4 (reviewers A and B, 2026-12-14):**
+  - The customer phone of a Waaiio Delivery order can't be changed once its record exists (new trigger `orders_waaiio_delivery_phone_guard`, `private.wdj_orders_phone_guard`); only the customer delete route may clear it, after `wdq_erase_customer`. Customer messages and the customer's own replies are bound to it.
+  - During a desk offer made on a No rider job, the No rider message stays current (it is sent, not dropped) and the customer's choice stays open; an answer closes the job and withdraws that offer, so the two-hour default never overrides it.
+  - A desk offer that fails to send on a No rider job goes back to No rider (no second message, `no_rider_at` unchanged); booking a courier clears an open desk offer.
+  - A second accepted "not delivered" claim after a cleared hold no longer logs a hold that wasn't put on.
+  - The claim pay hold applies on cancelled jobs too, where the rider has job pay (Owner decided 2026-12-14, "Cancelled jobs too").
+  - Moving a paid Waaiio Delivery order back to pending gets its own words: "A paid Waaiio Delivery order can't go back to pending." (`lib/waaiio-delivery/jobs/copy.ts`, `app/api/orders/update-status`, `bulk-update-status`). A rendered test covers the orders page's 409 message.
+  - What could break: a flow that rewrites `orders.delivery_phone` on a Waaiio Delivery order is now refused (none found in the app; order creation sets it before the record exists).
 - **Review fixes, round 3 (reviewers A and B, Codex, 2026-12-14):**
   - The step-1 order panel (`app/api/delivery/orders/[orderId]/route.ts`) hides a pool job's proof-of-delivery field.
   - A desk cancel applies a committed shop cancellation first, like every other event.
