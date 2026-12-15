@@ -69,11 +69,15 @@ interface BookingRow {
  * `netPaid` is the canonical #381 balance figure (successful payments minus refunds), never the
  * configured deposit, so a booking whose balance was paid later reads "paid ✅".
  */
-export function bookingPaymentWords(b: Pick<BookingRow, 'total_amount' | 'deposit_amount' | 'deposit_status'>, netPaid: number): string {
+export function bookingPaymentWords(
+  b: Pick<BookingRow, 'total_amount' | 'deposit_amount' | 'deposit_status'>, netPaid: number, hasPaymentHistory: boolean,
+): string {
   const total = Number(b.total_amount) || 0;
   const deposit = Number(b.deposit_amount) || 0;
-  // A deposit the shop confirmed by hand (no payments row) still counts as paid.
-  const paid = Math.max(netPaid, b.deposit_status === 'paid' ? deposit : 0);
+  // A deposit the shop confirmed by hand counts only when there is no payment history at all:
+  // once payments exist, their net (after refunds) is the truth, because a partial refund leaves
+  // deposit_status 'paid' (M609).
+  const paid = hasPaymentHistory ? netPaid : (b.deposit_status === 'paid' ? deposit : 0);
   if (total > 0) {
     if (paid >= total) return 'paid ✅';
     return paid > 0 ? 'deposit paid, balance due' : 'not paid yet';
@@ -96,16 +100,17 @@ export async function loadBookingAlertParams(
     if (error || !booking) return null;
     const b = booking as BookingRow;
     const none = Promise.resolve({ data: null, error: null });
-    const [serviceRes, balance, profileRes] = await Promise.all([
+    const [serviceRes, balance, historyRes, profileRes] = await Promise.all([
       // Appointment bookings keep their catalog entry in appointment_id (service_id is null).
       b.service_id ? db.from('services').select('name').eq('id', b.service_id).eq('business_id', businessId).maybeSingle()
         : b.appointment_id ? db.from('appointments').select('name').eq('id', b.appointment_id).eq('business_id', businessId).maybeSingle()
         : none,
       // The booking is already business-checked; payments.business_id is null on older rows.
       getEntityBalance(db, { bookingId: b.id, totalAmount: Number(b.total_amount) || 0 }),
+      db.from('payments').select('id').eq('booking_id', b.id).eq('status', 'success').limit(1),
       b.user_id ? db.from('profiles').select('first_name').eq('id', b.user_id).maybeSingle() : none,
     ]);
-    if (serviceRes.error || !balance || profileRes.error) return null;
+    if (serviceRes.error || !balance || historyRes.error || profileRes.error) return null;
     const firstName = (profileRes.data as { first_name?: string } | null)?.first_name || b.guest_name;
     const values = [
       shopNameForHeading(businessName),
@@ -113,7 +118,7 @@ export async function loadBookingAlertParams(
       customerFirstName(firstName),
       oneLine((serviceRes.data as { name?: string } | null)?.name, BOOKING_ALERT_PARAM_MAX[3]) || 'see your dashboard',
       whenWords(b.date, b.time),
-      bookingPaymentWords(b, balance.netPaid),
+      bookingPaymentWords(b, balance.netPaid, (historyRes.data ?? []).length > 0),
     ];
     return values.every(v => v.length > 0) ? values : null;
   } catch {

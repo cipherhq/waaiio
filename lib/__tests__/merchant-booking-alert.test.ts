@@ -100,17 +100,24 @@ describe('booking alert values', () => {
     expect(whenWords(date, time)).toBe(want);
   });
   it.each([
-    ['deposit then balance paid (Codex P2)', { total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid' }, 20000, 'paid ✅'],
-    ['deposit paid only', { total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid' }, 5000, 'deposit paid, balance due'],
-    ['deposit confirmed by hand, no payment row', { total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid' }, 0, 'deposit paid, balance due'],
-    ['paid in full online, no deposit', { total_amount: 5000, deposit_amount: 0, deposit_status: 'none' }, 5000, 'paid ✅'],
-    ['fully refunded', { total_amount: 5000, deposit_amount: 0, deposit_status: 'refunded' }, 0, 'not paid yet'],
-    ['priced, nothing paid', { total_amount: 5000, deposit_amount: 0, deposit_status: 'none' }, 0, 'not paid yet'],
-    ['deposit pending', { total_amount: 5000, deposit_amount: 1000, deposit_status: 'pending' }, 0, 'not paid yet'],
-    ['no price known, something paid', { total_amount: null, deposit_amount: null, deposit_status: 'none' }, 3000, 'paid ✅'],
-    ['no price known', { total_amount: null, deposit_amount: null, deposit_status: 'none' }, 0, 'see your dashboard'],
-  ])('payment: %s', (_label, row, netPaid, want) => {
-    expect(bookingPaymentWords(row as any, netPaid)).toBe(want);
+    ['deposit then balance paid (Codex P2)', { total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid' }, 20000, true, 'paid ✅'],
+    ['deposit paid only', { total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid' }, 5000, true, 'deposit paid, balance due'],
+    ['deposit confirmed by hand, no payment row', { total_amount: 20000, deposit_amount: 5000, deposit_status: 'paid' }, 0, false, 'deposit paid, balance due'],
+    ['partial refund keeps deposit_status paid (Codex P2)', { total_amount: 5000, deposit_amount: 5000, deposit_status: 'paid' }, 4000, true, 'deposit paid, balance due'],
+    ['full refund keeps deposit_status paid', { total_amount: 5000, deposit_amount: 5000, deposit_status: 'paid' }, 0, true, 'not paid yet'],
+    ['paid in full online, no deposit', { total_amount: 5000, deposit_amount: 0, deposit_status: 'none' }, 5000, true, 'paid ✅'],
+    ['fully refunded', { total_amount: 5000, deposit_amount: 0, deposit_status: 'refunded' }, 0, true, 'not paid yet'],
+    ['priced, nothing paid', { total_amount: 5000, deposit_amount: 0, deposit_status: 'none' }, 0, false, 'not paid yet'],
+    ['deposit pending', { total_amount: 5000, deposit_amount: 1000, deposit_status: 'pending' }, 0, false, 'not paid yet'],
+    ['no price known, something paid', { total_amount: null, deposit_amount: null, deposit_status: 'none' }, 3000, true, 'paid ✅'],
+    ['no price known', { total_amount: null, deposit_amount: null, deposit_status: 'none' }, 0, false, 'see your dashboard'],
+  ])('payment: %s', (_label, row, netPaid, history, want) => {
+    expect(bookingPaymentWords(row as any, netPaid, history)).toBe(want);
+  });
+  it('partial refund before delivery: read from payment history, never "paid ✅"', async () => {
+    seed({ total_amount: 5000, deposit_amount: 5000 });
+    tables.payments = [{ id: 'p', booking_id: BOOKING, business_id: BIZ, status: 'success', amount: 5000, refund_amount: 1000 }];
+    expect((await load())![5]).toBe('deposit paid, balance due');
   });
   it('balance paid later: reads "paid ✅" from the payment history, not the configured deposit', async () => {
     tables.payments.push({ id: 'pay2', booking_id: BOOKING, business_id: BIZ, status: 'success', amount: 15000, refund_amount: 0 });
