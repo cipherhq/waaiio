@@ -8,7 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ReconciliationResult, ReconciliationSource } from './reconcile';
 import type { LateReason } from './late-payment-words';
-import { returnPageTab, resolvedReturnPage } from './late-payment-words';
+import { returnPageTab, resolvedReturnPage, isResolvedLateState } from './late-payment-words';
 import { resolvePaymentFromRef } from './payment-success-resolver';
 
 export interface ReconcileConfirmationResult {
@@ -64,7 +64,7 @@ export async function reconcileAndConfirm(
       if (data) {
         late = {
           kind, reason: data.reason as LateReason, createdAt: data.created_at as string,
-          resolved: data.state === 'refunded' || data.state === 'closed_by_hand',
+          resolved: isResolvedLateState(data.state as string),
         };
       }
     }
@@ -89,7 +89,7 @@ export async function lateReturnTab(supabase: SupabaseClient, ref: string): Prom
       .eq('payment_id', payment.id)
       .maybeSingle();
     if (!data || (data.kind !== 'late' && data.kind !== 'payment_review')) return null;
-    if (data.state === 'refunded' || data.state === 'closed_by_hand') return resolvedReturnPage('').tab;
+    if (isResolvedLateState(data.state as string)) return resolvedReturnPage('').tab;
     return returnPageTab(data.kind as 'late' | 'payment_review', data.reason as LateReason);
   } catch {
     return null;

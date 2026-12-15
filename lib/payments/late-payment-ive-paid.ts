@@ -5,6 +5,8 @@
  * payment reference and by order reference).
  *
  * - late → LW5 by reason and custody; payment review → LW18.
+ * - a resolved late / payment-review case (refunded or closed by hand) → LW3d's words
+ *   ("This payment has been settled…"): no refund promise, no "Tap I've Paid" loop.
  * - internal review or no record → null: the caller gives today's answer.
  * - a read error → { error: true }: the caller answers "try again", never
  *   "Get New Link", "Type *order*" or "Payment Confirmed".
@@ -15,7 +17,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
-import { ivePaidText, lateDueDate, type LateCustody, type LateReason } from './late-payment-words';
+import { ivePaidText, lateDueDate, resolvedChatText, isResolvedLateState, type LateCustody, type LateReason } from './late-payment-words';
 
 export type LateIvePaidAnswer = { text: string } | { error: true } | null;
 
@@ -26,8 +28,8 @@ type Row = { kind: string; state: string; reason: LateReason; custody: LateCusto
 
 async function answerFor(supabase: SupabaseClient, row: Row): Promise<LateIvePaidAnswer> {
   if (row.kind !== 'late' && row.kind !== 'payment_review') return null;
-  // A resolved case (refunded or closed by hand) gets today's answer: LW5 promises a refund.
-  if (row.state !== 'open' && row.state !== 'refund_started') return null;
+  const resolved = isResolvedLateState(row.state);
+  if (!resolved && row.state !== 'open' && row.state !== 'refund_started') return null;
   const [biz, ord] = await Promise.all([
     supabase.from('businesses').select('name').eq('id', row.business_id).maybeSingle(),
     row.order_id
@@ -36,6 +38,8 @@ async function answerFor(supabase: SupabaseClient, row: Row): Promise<LateIvePai
   ]);
   if (biz.error || ord.error) return { error: true };
   const name = ((biz.data as { name?: string } | null)?.name || '').trim() || 'the business';
+  // LW5 promises a refund; once the case is settled, say so instead (LW3d).
+  if (resolved) return { text: resolvedChatText(name) };
   const ref = (ord.data as { reference_code?: string } | null)?.reference_code || '';
   return {
     text: ivePaidText(row.kind, row.reason, row.custody, { ref, biz: name, date: lateDueDate(row.created_at) }),

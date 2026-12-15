@@ -21,8 +21,8 @@ vi.mock('@/lib/payments/reconcile', () => ({ reconcilePayment: H.reconcile }));
 const BIZ = '11111111-1111-4111-8111-111111111111';
 const REF = 'WA-OR-7777';
 
-/** Seed a payment on an order with a late record of the given kind/reason. */
-function seed(kind: string, reason: string): MemoryDb {
+/** Seed a payment on an order with a late record of the given kind/reason/state. */
+function seed(kind: string, reason: string, state = 'open'): MemoryDb {
   const db = createMemoryDb({
     payments: [{
       id: 'p1', gateway: 'paystack', gateway_reference: REF, status: 'failed', amount: 5000,
@@ -30,7 +30,7 @@ function seed(kind: string, reason: string): MemoryDb {
       businesses: { phone: '2348099999999', name: 'Mama Put', country_code: 'NG', subscription_tier: 'free' },
     }],
     orders: [{ id: 'o1', reference_code: REF }],
-    late_payments: [{ payment_id: 'p1', order_id: 'o1', kind, reason, created_at: '2026-12-10T00:00:00Z' }],
+    late_payments: [{ payment_id: 'p1', order_id: 'o1', kind, reason, state, created_at: '2026-12-10T00:00:00Z' }],
     businesses: [{ id: BIZ, assigned_channel_id: null, whatsapp_channel_id: null }],
     whatsapp_channels: [{ id: 'c1', phone_number: '2348000000000', channel_type: 'shared', country_code: 'NG', is_active: true, business_id: null }],
   });
@@ -105,6 +105,48 @@ describe('F17 return page — payment review (LW18)', () => {
     seed('payment_review', 'two_orders');
     expect(await title(REF)).toBe('Payment received — being checked');
   });
+});
+
+describe('F17 return page — resolved case (LW3d, L4)', () => {
+  for (const state of ['refunded', 'closed_by_hand']) {
+    for (const [kind, reason] of [['late', 'order_closed'], ['late', 'paid_online'], ['payment_review', 'two_orders']]) {
+      it(`${kind}/${reason} ${state}: "settled" page and tab, no refund promise`, async () => {
+        seed(kind, reason, state);
+        late(kind);
+        const html = await render(REF);
+        expect(html).toContain('This payment has been settled.');
+        expect(html).toContain('If you have a question, contact Mama Put.');
+        expect(html).not.toContain('order is closed');
+        expect(html).not.toContain('already paid');
+        expect(html).not.toContain('being checked');
+        expect(html).not.toContain('arrange your refund');
+        expect(html).not.toContain('Please don&#x27;t pay again');
+        expect(html).not.toContain('⚠');
+        expect(html).not.toContain('Payment Received!');
+        expect(await title(REF)).toBe('This payment has been settled.');
+      });
+    }
+  }
+
+  for (const state of ['open', 'refund_started']) {
+    it(`late/order_closed ${state}: still LW3 and its tab`, async () => {
+      seed('late', 'order_closed', state);
+      late('late');
+      const html = await render(REF);
+      expect(html).toContain('We got your payment, but this order is closed');
+      expect(html).not.toContain('This payment has been settled.');
+      expect(await title(REF)).toBe('Payment received — order closed');
+    });
+
+    it(`payment_review ${state}: still LW18 and its tab`, async () => {
+      seed('payment_review', 'two_orders', state);
+      late('payment_review');
+      const html = await render(REF);
+      expect(html).toContain('being checked by a person');
+      expect(html).not.toContain('This payment has been settled.');
+      expect(await title(REF)).toBe('Payment received — being checked');
+    });
+  }
 });
 
 describe('F17 return page — unchanged cases', () => {

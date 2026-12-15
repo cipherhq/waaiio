@@ -1,8 +1,10 @@
 /**
  * Late payment part 4 (L4), F18: "I've Paid" for an order payment held by a late or
  * payment-review record answers LW5 / LW18 — never "Payment Confirmed", "Get New Link"
- * or "Type *order*". Internal review and resolved cases give today's answer; a read
- * error gives "try again". Runs the real lookups and the real stale-button recovery
+ * or "Type *order*". A resolved case (refunded / closed by hand) gets LW3d's words, so
+ * the customer is not looped back to "Tap I've Paid". Internal review gives today's
+ * answer; a read error gives "try again". A payment linked only by metadata.order_id
+ * is an order payment, as in Stage 1. Runs the real lookups and the real stale-button recovery
  * (by payment reference and by order reference) against a mocked database.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -72,12 +74,24 @@ describe('late-payment-ive-paid lookups', () => {
     expect(a && 'text' in a && a.text).not.toContain('order is closed');
   });
 
+  it('internal review: today\'s answer (null)', async () => {
+    const { client } = db({ ...base, late_payments: { data: { ...lateRow, kind: 'internal_review', reason: 'two_orders' } } });
+    expect(await lateIvePaidForPayment(client, 'pay-1')).toBeNull();
+  });
+
   it.each([
-    ['internal review', { kind: 'internal_review', reason: 'two_orders' }],
-    ['refunded', { state: 'refunded' }],
-    ['closed by hand', { state: 'closed_by_hand' }],
-  ])('%s: today\'s answer (null)', async (_n, patch) => {
+    ['late refunded', { state: 'refunded' }],
+    ['late closed by hand', { state: 'closed_by_hand' }],
+    ['payment review closed by hand', { kind: 'payment_review', state: 'closed_by_hand' }],
+  ])('%s: "settled" (LW3d words), no refund promise, no "Tap I\'ve Paid"', async (_n, patch) => {
     const { client } = db({ ...base, late_payments: { data: { ...lateRow, ...patch } } });
+    expect(await lateIvePaidForPayment(client, 'pay-1')).toEqual({
+      text: 'This payment has been settled. If you have a question, contact *Jollof Palace*.',
+    });
+  });
+
+  it('internal review stays null even once closed by hand', async () => {
+    const { client } = db({ ...base, late_payments: { data: { ...lateRow, kind: 'internal_review', state: 'closed_by_hand' } } });
     expect(await lateIvePaidForPayment(client, 'pay-1')).toBeNull();
   });
 
@@ -133,6 +147,56 @@ describe('stale "I\'ve Paid" recovery', () => {
     const out = await recoverByPaymentReference(ctx(wrapped), 'ref-1');
     expect(reconcilePayment).toHaveBeenCalledWith(wrapped, 'pay-1', 'ive_paid');
     expect(out.message).toContain('but the order is closed');
+  });
+
+  it('by payment reference, a closed-by-hand case: "settled", no reconcile', async () => {
+    const { client } = db({
+      ...base,
+      payments: { data: { id: 'pay-1', status: 'failed', user_id: 'u-1', amount: 10000, business_id: 'biz-1', order_id: 'ord-1' } },
+      late_payments: { data: { ...lateRow, state: 'closed_by_hand' } },
+    });
+    const out = await recoverByPaymentReference(ctx(client), 'ref-1');
+    expect(out).toEqual({ type: 'not_found', message: 'This payment has been settled. If you have a question, contact *Jollof Palace*.' });
+    expect(reconcilePayment).not.toHaveBeenCalled();
+  });
+
+  it('by payment reference, linked only by metadata.order_id: LW5 like a column-linked payment (B P3-2)', async () => {
+    const { client } = db({
+      ...base,
+      payments: { data: { id: 'pay-1', status: 'failed', user_id: 'u-1', amount: 10000, business_id: 'biz-1', order_id: null, metadata: { order_id: 'ord-1' } } },
+      late_payments: { data: lateRow },
+    });
+    const out = await recoverByPaymentReference(ctx(client), 'ref-1');
+    expect(out.type).toBe('not_found');
+    expect(out.message).toContain('but the order is closed');
+    expect(out.message).not.toMatch(/Payment Confirmed|Get New Link|Type \*order\*/);
+  });
+
+  it('by payment reference, metadata-only failed payment the provider says was paid: checked, recorded, then LW5', async () => {
+    let recorded = false;
+    reconcilePayment.mockImplementation(async () => { recorded = true; return { providerOutcome: 'verified', lifecycle: { status: 'late_payment' } }; });
+    const { client } = db({
+      ...base,
+      payments: { data: { id: 'pay-1', status: 'failed', user_id: 'u-1', amount: 10000, business_id: 'biz-1', order_id: null, metadata: { order_id: 'ord-1' } } },
+    });
+    const real = client as unknown as { from: (t: string) => unknown };
+    const wrapped = {
+      from: (t: string) => (t === 'late_payments' ? db({ late_payments: { data: recorded ? lateRow : null } }).client : real).from(t),
+    } as never;
+    const out = await recoverByPaymentReference(ctx(wrapped), 'ref-1');
+    expect(reconcilePayment).toHaveBeenCalledWith(wrapped, 'pay-1', 'ive_paid');
+    expect(out.message).toContain('but the order is closed');
+  });
+
+  it('a failed payment that is not an order payment (no column, no metadata link): no provider check, today\'s answer', async () => {
+    const { client, reads } = db({
+      ...base,
+      payments: { data: { id: 'pay-1', status: 'failed', user_id: 'u-1', amount: 10000, business_id: 'biz-1', order_id: null, metadata: {} } },
+    });
+    const out = await recoverByPaymentReference(ctx(client), 'ref-1');
+    expect(reconcilePayment).not.toHaveBeenCalled();
+    expect(reads.some(r => r.table === 'late_payments')).toBe(false);
+    expect(out.message).toContain('could not be confirmed');
   });
 
   it('by payment reference, a late-record read error: try again', async () => {

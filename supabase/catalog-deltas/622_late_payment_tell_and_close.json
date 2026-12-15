@@ -195,7 +195,7 @@
      }
     ],
     "arguments": "p_record_id uuid, p_new_kind text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid",
-    "body_sha256": "97877f7df36aa318b9be33cc724b93fb38da06ae029ae520defe839ffe1f72f7",
+    "body_sha256": "92ad07bd40438f207a1fd33bfb57cac380df33445c08975f0f7f79f806dbd6c0",
     "config": [
      "search_path=\"\""
     ],
@@ -209,7 +209,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "3adbd600a9d8f1e462a96b9cdb869c314940eea1a946fe80498a10a161b2f22b",
+   "after_sha256": "830e624d8a3d4126c3363302d7d07dc06b88e516d7da7118258f806644bca14c",
    "identity": "function:private.late_payment_reclassify(p_record_id uuid, p_new_kind text, p_reason text, p_admin_id uuid, p_session_id text, p_step_up_id uuid)",
    "operation": "add"
   },
@@ -498,7 +498,7 @@
   }
  ],
  "migration": "622_late_payment_tell_and_close.sql",
- "migration_sha256": "33222e43ff62f052097fedcb7ea0e6417580fe3b9d8704b74959730817c62f2f",
+ "migration_sha256": "68552b51a830f2b94c28de4aad0c16ee67de81653a73801ea2259c728514b25d",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

@@ -5,7 +5,7 @@ import { requireCapability } from '@/lib/capabilities/api-guard';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { COUNTRIES, formatCurrencyCode } from '@/lib/constants';
-import { orderPanelText, lateDueDate, LU6, type LateCustody, type LateReason } from '@/lib/payments/late-payment-words';
+import { orderPanelText, lateDueDate, LU6, REFUNDED_STATUS, isResolvedLateState, type LateCustody, type LateReason } from '@/lib/payments/late-payment-words';
 
 /**
  * Late payment part 4 (L4): the shop's order panel (F37, LW11) and Acknowledge (F38).
@@ -17,6 +17,10 @@ import { orderPanelText, lateDueDate, LU6, type LateCustody, type LateReason } f
  *      shop (svc_late_payment_acknowledge, audited event; the case stays open).
  *
  * Internal review (P2) is admins only and never shown here.
+ *
+ * A resolved case (closed by hand or refunded) shows only its status (LU6 or
+ * "Refunded", F30), never LW11's custody sentence: telling the shop to refund after
+ * the case is settled could cause a second refund on the shop's own account.
  */
 type Row = {
   id: string; kind: 'late' | 'payment_review'; reason: LateReason; custody: LateCustody;
@@ -67,10 +71,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const locale = Object.values(COUNTRIES).find((c) => c.currencyCode === row.currency)?.currencyLocale;
     const amount = formatCurrencyCode(Number(row.amount), row.currency, locale);
     const open = row.state === 'open' || row.state === 'refund_started';
+    const resolved = isResolvedLateState(row.state);
     return NextResponse.json({
       panel: {
-        text: orderPanelText(row.kind, row.reason, row.custody, { amount, date: lateDueDate(row.created_at) }),
-        status: row.state === 'closed_by_hand' ? LU6 : null,
+        text: resolved ? null : orderPanelText(row.kind, row.reason, row.custody, { amount, date: lateDueDate(row.created_at) }),
+        status: row.state === 'closed_by_hand' ? LU6 : row.state === 'refunded' ? REFUNDED_STATUS : null,
         canAcknowledge: open && ((ack as unknown[] | null)?.length ?? 0) === 0,
         acknowledged: ((ack as unknown[] | null)?.length ?? 0) > 0,
       },

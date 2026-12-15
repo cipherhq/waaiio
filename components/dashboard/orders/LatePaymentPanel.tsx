@@ -5,9 +5,10 @@ import { useCallback, useEffect, useState } from 'react';
 /**
  * Late payment part 4 (L4): the order panel (F37, LW11) with Acknowledge (F38).
  * Renders nothing when the order has no late or payment-review case. The text comes
- * from the server, so the custody never reaches the browser.
+ * from the server, so the custody never reaches the browser. A resolved case has no
+ * text, only its status.
  */
-type Panel = { text: string; status: string | null; canAcknowledge: boolean; acknowledged: boolean };
+type Panel = { text: string | null; status: string | null; canAcknowledge: boolean; acknowledged: boolean };
 
 export function LatePaymentPanel({ businessId, orderId }: { businessId: string; orderId: string }) {
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -51,7 +52,7 @@ export function LatePaymentPanel({ businessId, orderId }: { businessId: string; 
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-6" data-testid="late-payment-panel">
       <h2 className="text-sm font-semibold text-gray-900">Payment</h2>
-      {panel && <p className="mt-2 text-sm text-gray-800">{panel.text}</p>}
+      {panel?.text && <p className="mt-2 text-sm text-gray-800">{panel.text}</p>}
       {panel?.status && (
         <span className="mt-3 inline-flex rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-700">{panel.status}</span>
       )}

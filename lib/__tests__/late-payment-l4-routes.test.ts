@@ -8,6 +8,7 @@
  *  2. orders/bulk-update-status: cancelled orders with an open late / review case are
  *     skipped and listed in `refused`; a race (WA622) is a 409; a read error is a 500.
  *  3. orders/request-balance: WA622 → 409, no payment link, no WhatsApp.
+ *  3b. orders/tracking: WA622 → 409 with LW13 / LW13r, no "shipped" message.
  *  4. orders/[id]/late-payment GET/POST: the shop panel (LW11) without raw custody,
  *     Acknowledge through svc_late_payment_acknowledge as role 'shop'.
  *  5. admin/late-payments/[id]: role per action, step-up, rpc args from the admin
@@ -101,10 +102,11 @@ vi.mock('@/lib/admin-cors', () => ({ adminCorsHeaders: () => ({}) }));
 import { POST as updateStatus } from '@/app/api/orders/update-status/route';
 import { POST as bulkUpdate } from '@/app/api/orders/bulk-update-status/route';
 import { POST as requestBalance } from '@/app/api/orders/request-balance/route';
+import { POST as tracking } from '@/app/api/orders/tracking/route';
 import { GET as panelGet, POST as panelPost } from '@/app/api/orders/[id]/late-payment/route';
 import { POST as adminPost } from '@/app/api/admin/late-payments/[id]/route';
 import { lateAdminDbError, withLockRetry } from '@/lib/payments/late-payment-admin';
-import { orderPanelText, lateDueDate, reopenRefusedText, LU6 } from '@/lib/payments/late-payment-words';
+import { orderPanelText, lateDueDate, reopenRefusedText, LU6, REFUNDED_STATUS } from '@/lib/payments/late-payment-words';
 import { formatCurrencyCode } from '@/lib/constants';
 
 const LW13 = reopenRefusedText('late');
@@ -345,6 +347,55 @@ describe('POST /api/orders/request-balance — L4 reopen refusal', () => {
   });
 });
 
+// ── 3b. tracking (A P3-1) ─────────────────────────────────────────────────────
+describe('POST /api/orders/tracking — L4 reopen refusal', () => {
+  const order = { id: 'o1', reference_code: 'WA-OR-1', delivery_phone: '+2348011111111', business_id: 'biz-1', status: 'cancelled', payment_due: null };
+  const script = (updateError: Res['error']) => {
+    h.handler = (table, ops) => {
+      if (table === 'orders' && isUpdate(ops)) return { data: null, error: updateError };
+      if (table === 'orders') return { data: order, error: null };
+      if (table === 'businesses') return { data: { name: 'Mama Put' }, error: null };
+      return { data: null, error: null };
+    };
+  };
+  const call = () => tracking(post('/api/orders/tracking', { orderId: 'o1', businessId: 'biz-1', shippingCarrier: 'GIG', trackingNumber: 'T1' }));
+
+  it('WA622 (late) → 409 with LW13 and code late_payment; no "shipped" message', async () => {
+    script(WA622);
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: LW13, code: 'late_payment' });
+    expect(updates()).toHaveLength(1);
+    expect(has(updates()[0].ops, 'eq', 'business_id', 'biz-1')).toBe(true);
+    noMessageSent();
+  });
+
+  it('WA622 (payment_review) → 409 with LW13r; no message', async () => {
+    script(WA622R);
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: LW13R, code: 'late_payment' });
+    noMessageSent();
+  });
+
+  it('any other update error → 500, no message', async () => {
+    script({ code: '23514', message: 'check violation' });
+    const res = await call();
+    expect(res.status).toBe(500);
+    expect((await res.json()).code).toBeUndefined();
+    noMessageSent();
+  });
+
+  it('success still marks it shipped and tells the customer', async () => {
+    script(null);
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true });
+    expect(updates()[0].ops.some(o => o.m === 'update' && (o.a[0] as { status?: string }).status === 'shipped')).toBe(true);
+    expect(h.sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: '2348011111111', templateName: 'order_status_update' }));
+  });
+});
+
 // ── 4. orders/[id]/late-payment ───────────────────────────────────────────────
 describe('/api/orders/[id]/late-payment — shop panel and Acknowledge', () => {
   const ORDER = 'order-77';
@@ -423,19 +474,36 @@ describe('/api/orders/[id]/late-payment — shop panel and Acknowledge', () => {
     expect(body.panel).toMatchObject({ canAcknowledge: false, acknowledged: true });
   });
 
-  it('GET: refund_started is still open; refunded is not', async () => {
+  it('GET: refund_started is still open, with the full LW11 text', async () => {
     script({ ...base, state: 'refund_started' });
-    expect((await (await get()).json()).panel.canAcknowledge).toBe(true);
-    script({ ...base, state: 'refunded' });
-    expect((await (await get()).json()).panel).toMatchObject({ canAcknowledge: false, status: null });
+    const body = (await (await get()).json()).panel;
+    expect(body).toMatchObject({ canAcknowledge: true, status: null });
+    expect(body.text).toBe(expectedText('late', 'order_closed', 'merchant_own'));
   });
 
-  it('GET: closed_by_hand shows "Closed by hand" and no Acknowledge', async () => {
-    script({ ...base, state: 'closed_by_hand' });
-    const body = await (await get()).json();
-    expect(body.panel.status).toBe(LU6);
+  // B P2 / A P3-4: a settled case must never tell the shop to refund (again).
+  it.each([
+    ['closed_by_hand', 'Closed by hand'],
+    ['refunded', 'Refunded'],
+  ] as const)('GET %s: status line only, no LW11 text and no refund advice', async (state, statusText) => {
+    for (const [kind, reason, custody] of [
+      ['late', 'order_closed', 'merchant_own'],
+      ['late', 'paid_by_transfer', 'merchant_own'],
+      ['late', 'paid_online', 'merchant_split'],
+      ['late', 'order_closed', 'waaiio_held'],
+      ['late', 'order_closed', 'unknown'],
+      ['payment_review', 'two_orders', 'unknown'],
+    ] as const) {
+      script({ ...base, state, kind, reason, custody }, [{ id: 'ev-1' }]);
+      const raw = await (await get()).text();
+      const panel = JSON.parse(raw).panel;
+      expect(panel).toEqual({ text: null, status: statusText, canAcknowledge: false, acknowledged: true });
+      for (const words of ['Paystack', 'refund', 'Refund it', 'Waaiio will contact you', 'Waaiio holds', 'being checked', 'Not a sale', 'not a sale']) {
+        expect(raw).not.toContain(words);
+      }
+    }
     expect(LU6).toBe('Closed by hand');
-    expect(body.panel.canAcknowledge).toBe(false);
+    expect(REFUNDED_STATUS).toBe('Refunded');
   });
 
   it('GET: a read error is a 500, not an empty panel', async () => {
@@ -543,10 +611,17 @@ describe('POST /api/admin/late-payments/[id] — admin actions', () => {
     });
   });
 
-  it('hand_close: refundDate not YYYY-MM-DD → 400, no rpc', async () => {
-    const res = await call({ action: 'hand_close', result: 'money_returned', reference: 'RF', refundDate: '12/12/2026', reason: 'xyz', stepUpId: STEP });
-    expect(res.status).toBe(400);
-    expect(h.rpc).not.toHaveBeenCalled();
+  it.each(['12/12/2026', '2026-02-30', '2026-13-01', '2026-00-10', '2025-02-29', '2026-04-31', '2026-12-1'])(
+    'hand_close: refundDate %s (not a real YYYY-MM-DD day) → 400, no rpc', async (refundDate) => {
+      const res = await call({ action: 'hand_close', result: 'money_returned', reference: 'RF', refundDate, reason: 'xyz', stepUpId: STEP });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('Enter the refund date as YYYY-MM-DD.');
+      expect(h.rpc).not.toHaveBeenCalled();
+    });
+
+  it.each(['2028-02-29', '2026-12-31', '2026-01-01'])('hand_close: real day %s is passed to the database', async (refundDate) => {
+    await call({ action: 'hand_close', result: 'money_returned', reference: 'RF', refundDate, reason: 'xyz', stepUpId: STEP });
+    expect(h.rpc).toHaveBeenCalledWith('svc_late_payment_hand_close', expect.objectContaining({ p_refund_date: refundDate }));
   });
 
   it('reclassify: rpc name and args', async () => {

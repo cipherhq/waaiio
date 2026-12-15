@@ -198,15 +198,21 @@ CREATE OR REPLACE FUNCTION private.late_payment_reclassify(
  SET search_path TO ''
 AS $function$
 -- M622 (S6a): payment_review -> late once; a P2 internal_review -> payment_review
--- or late once. Payment -> record. Refused while the payment is a sale (success).
-DECLARE v_reason text := btrim(COALESCE(p_reason, ''), E' \t\n\r\f\013'); v_pay uuid; pay record; rec record;
+-- or late once. Order -> payment -> record, like Stage 1 (S8): the order row lock
+-- serialises this with the reopen guard (a staff reopen waits, then sees the new
+-- kind). Refused while the payment is a sale (success).
+DECLARE v_reason text := btrim(COALESCE(p_reason, ''), E' \t\n\r\f\013'); v_pay uuid; v_order uuid; pay record; rec record;
 BEGIN
   IF p_record_id IS NULL OR p_admin_id IS NULL OR p_step_up_id IS NULL
      OR p_new_kind IS NULL OR p_new_kind NOT IN ('late', 'payment_review') OR length(v_reason) NOT BETWEEN 3 AND 500 THEN
     RAISE EXCEPTION 'late_reclassify_refused: invalid' USING ERRCODE = '22023';
   END IF;
-  SELECT r.payment_id INTO v_pay FROM public.late_payments r WHERE r.id = p_record_id;
+  SELECT r.payment_id, r.order_id INTO v_pay, v_order FROM public.late_payments r WHERE r.id = p_record_id;
   IF NOT FOUND THEN RAISE EXCEPTION 'late_reclassify_refused: not_found' USING ERRCODE = 'P0002'; END IF;
+  -- The record's order is the one the reopen guard checks (r.order_id); it never changes.
+  IF v_order IS NOT NULL THEN
+    PERFORM 1 FROM public.orders o WHERE o.id = v_order FOR UPDATE;
+  END IF;
   SELECT x.id, x.status::text AS status INTO pay FROM public.payments x WHERE x.id = v_pay FOR UPDATE;
   SELECT r.* INTO rec FROM public.late_payments r WHERE r.id = p_record_id FOR UPDATE;
   IF rec.state <> 'open' THEN RAISE EXCEPTION 'late_reclassify_refused: not_open' USING ERRCODE = 'P0001'; END IF;

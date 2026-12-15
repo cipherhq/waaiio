@@ -266,6 +266,51 @@ describe('review -> late (S6a)', () => {
     expect(await reclassify(admin, id, 'payment_review', 'needs the shop')).toMatchObject({ ok: true });
   });
 
+  // Reviewer A (r1): the reclassify takes the order row first, like Stage 1, so it is
+  // serialised with the M622 reopen guard on that order.
+  const REOPEN = `UPDATE public.orders SET status = 'confirmed' WHERE id = $1`;
+
+  it('reclassify first: a staff reopen waits on the order row and is refused once the new kind commits', async () => {
+    const admin = await user(); const { id, o } = await directCase('internal_review', 'two_orders');
+    const su = await stepUp(admin, 'late_payment_reclassify', id, { new_kind: 'payment_review', reason: 'needs the shop' });
+    const a = await pool.connect(); const b = await pool.connect();
+    try {
+      await a.query('BEGIN'); await a.query('SET LOCAL ROLE service_role');
+      const r = await a.query(RECLASSIFY, [id, 'payment_review', 'needs the shop', admin, SESSION, su]);
+      expect(r.rows[0].r).toEqual({ kind: 'payment_review' });
+      await b.query('BEGIN');
+      let settled = false;
+      const reopening = b.query(REOPEN, [o]).then(
+        () => { settled = true; return { ok: true }; },
+        (e: { code: string }) => { settled = true; return { ok: false, code: e.code }; });
+      await new Promise((res) => setTimeout(res, 300));
+      expect(settled).toBe(false); // waiting on the order row the reclassify holds
+      await a.query('COMMIT');
+      expect(await reopening).toEqual({ ok: false, code: 'WA622' });
+      await b.query('ROLLBACK');
+    } finally { a.release(); b.release(); }
+    expect((await q(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [o]))[0].s).toBe('cancelled');
+    expect((await rec(id)).kind).toBe('payment_review');
+  });
+
+  it('reopen first: the reclassify waits for the reopen to commit (serialised, never interleaved)', async () => {
+    const admin = await user(); const { id, o } = await directCase('internal_review', 'two_orders');
+    const su = await stepUp(admin, 'late_payment_reclassify', id, { new_kind: 'late', reason: 'it was late' });
+    const a = await pool.connect();
+    try {
+      await a.query('BEGIN');
+      await a.query(REOPEN, [o]); // internal review never blocks a reopen (S25)
+      let settled = false;
+      const moving = as('service_role', RECLASSIFY, [id, 'late', 'it was late', admin, SESSION, su])
+        .then((v) => { settled = true; return v; });
+      await new Promise((res) => setTimeout(res, 300));
+      expect(settled).toBe(false); // waiting on the order row the reopen holds
+      await a.query('COMMIT');
+      expect(await moving).toMatchObject({ ok: true, rows: [{ r: { kind: 'late' } }] });
+    } finally { a.release(); }
+    expect((await q(`SELECT status::text AS s FROM public.orders WHERE id = $1`, [o]))[0].s).toBe('confirmed');
+  });
+
   it('refused while the payment counts as a sale', async () => {
     const admin = await user(); const { id, p } = await directCase('internal_review', 'business_mismatch');
     await q(`UPDATE public.payments SET status = 'success' WHERE id = $1`, [p]);

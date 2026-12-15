@@ -28,6 +28,16 @@ Late payment requirements r6.1 part L4 (Owner approved the start on 2026-12-14 a
   - The orders page shows that error and no longer falls back to a browser write.
 - **Admin side.** `app/api/admin/late-payments/[id]/route.ts`, `lib/payments/late-payment-admin.ts` and `admin/src/components/LatePaymentActions.tsx` add hand-close, review → late, custody correction and acknowledge, with step-up. The list shows the evidence date.
 
+**Review round 1 fixes (reviewers A and B, CHANGES_REQUESTED on `4e3d6bf2`)**
+
+- The shop panel no longer shows the custody sentence ("Please refund it in your Paystack dashboard…") once a case is closed by hand or refunded. It shows only the status: LU6 "Closed by hand", or "Refunded" (r6.1 F30). Files: `app/api/orders/[id]/late-payment/route.ts`, `components/dashboard/orders/LatePaymentPanel.tsx`.
+- "I've Paid" on a resolved case answers with LW3d's words ("This payment has been settled. If you have a question, contact *{biz}*."). It no longer loops back to "still verifying… Tap *I've Paid*".
+- An order payment linked only through `metadata.order_id` gets LW5/LW18, as Stage 1 links it (`lib/payments/stale-payment-recovery.ts`, `lib/payments/late-payment-ive-paid.ts`).
+- M622 `private.late_payment_reclassify` locks the order row first (order → payment → record, like Stage 1), so a staff reopen and a reclassify are serialised. The catalog delta was regenerated.
+- The admin route refuses impossible refund dates (e.g. 2026-02-30) with a 400.
+- The orders page keeps main's 409 fallback text.
+- New tests: the LW3d return page and tab; the tracking route's LW13/LW13r refusal; the cron filter with the customer notice switched on (`lib/__tests__/late-payment-cron-query-approved.test.ts`, added to the pinned L2 step, 66 → 68); the closed-state panel text; impossible dates; the reclassify/reopen race on real PostgreSQL (hand-close step, 26 → 28); exact `customer: 'n/a'` assertions.
+
 **What it affects**: the order status routes and the orders page, the WhatsApp "I've Paid" answer, the payment return page, the admin Late payments page and the reconciliation cron. Ordinary orders, both custody routes, fees, refunds and payouts are unchanged.
 
 **What could break**:

@@ -12,7 +12,16 @@ import {
 export const dynamic = 'force-dynamic';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real calendar day as YYYY-MM-DD (2026-02-30 is refused here, not by a database cast error). */
+function isCalendarDate(v: string): boolean {
+  const m = DATE.exec(v);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
 
 /**
  * POST /api/admin/late-payments/[id]  — late payment part 4 (L4), one case.
@@ -59,7 +68,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const common = { p_record_id: id, p_admin_id: admin.userId, p_session_id: admin.sessionId, p_step_up_id: body.stepUpId };
     if (action === 'hand_close') {
       const refundDate = str(body.refundDate);
-      if (refundDate !== null && !DATE.test(refundDate)) {
+      if (refundDate !== null && !isCalendarDate(refundDate)) {
         return withCors(NextResponse.json({ error: 'Enter the refund date as YYYY-MM-DD.' }, { status: 400 }));
       }
       call = () => service.rpc('svc_late_payment_hand_close', {

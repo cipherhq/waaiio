@@ -62,10 +62,13 @@ describe('LatePaymentPanel', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: 'Acknowledge' }) as HTMLButtonElement).disabled).toBe(false));
   });
 
-  it('shows "Closed by hand" and no Acknowledge for a hand-closed case', async () => {
-    fetchMock.mockResolvedValue(json({ panel: { text: TEXT, status: 'Closed by hand', canAcknowledge: false, acknowledged: false } }));
+  it.each(['Closed by hand', 'Refunded'])('a resolved case shows only "%s": no text, no Acknowledge', async (status) => {
+    fetchMock.mockResolvedValue(json({ panel: { text: null, status, canAcknowledge: false, acknowledged: false } }));
     render(<LatePaymentPanel businessId={BIZ} orderId={ORDER} />);
-    expect(await screen.findByText('Closed by hand')).toBeTruthy();
+    const panel = await screen.findByTestId('late-payment-panel');
+    expect(await screen.findByText(status)).toBeTruthy();
+    expect(panel.textContent).toBe(`Payment${status}`);
+    expect(panel.textContent).not.toContain('Paystack');
     expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   });
 

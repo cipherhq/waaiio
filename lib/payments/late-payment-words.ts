@@ -240,9 +240,23 @@ export function ivePaidText(
   return `Order *${p.ref}* was already paid and is not affected. We also found a second payment. Please don't pay again. ${c} ${d}`;
 }
 
+/** True once a case is resolved: nothing leaves `refunded` or `closed_by_hand` (S6a). */
+export function isResolvedLateState(state: string): boolean {
+  return state === 'refunded' || state === 'closed_by_hand';
+}
+
 /** LW3d: the return page once the case is resolved (refunded or closed by hand). */
 export function resolvedReturnPage(biz: string): { heading: string; body: string; tab: string } {
   return { heading: 'This payment has been settled.', body: `If you have a question, contact ${biz}.`, tab: 'This payment has been settled.' };
+}
+
+/**
+ * LW3d's words in chat: the answer to "I've Paid" once the case is resolved (refunded or
+ * closed by hand), so the customer is not told to tap "I've Paid" again or promised a
+ * refund that is already settled. Bold business name as in the r6.1 word table.
+ */
+export function resolvedChatText(biz: string): string {
+  return `This payment has been settled. If you have a question, contact *${biz}*.`;
 }
 
 /** LW10o: added to the shop alert and email when the customer sent STOP (Q13 = A). */
@@ -277,6 +291,13 @@ export function reopenRefusedText(kind: 'late' | 'payment_review'): string {
 
 /** LU6: the status after a hand-close. */
 export const LU6 = 'Closed by hand';
+
+/**
+ * The status of a case the provider confirmed refunded (r6.1 F30: "Refunded" only when
+ * the provider confirmed it; a hand-close shows LU6, never "Refunded"). Same word as the
+ * existing refunded payment status label.
+ */
+export const REFUNDED_STATUS = 'Refunded';
 
 /** The reopen guard's database error (M622, SQLSTATE WA622), mapped to LW13 / LW13r; null otherwise. */
 export function reopenRefusal(err: { code?: string; message?: string } | null | undefined): string | null {

@@ -260,7 +260,8 @@ export default function OrdersPage() {
       if (!ok) {
         // Refused on purpose (late payment, pay on delivery, Waaiio Delivery) or failed: keep the current status and say why.
         const data = await res.json().catch(() => ({}));
-        setStatusMessage(typeof data?.error === 'string' ? data.error : 'Could not update the order. Please try again.');
+        const fallback = res.status === 409 ? 'This status can’t be changed right now.' : 'Could not update the order. Please try again.';
+        setStatusMessage(typeof data?.error === 'string' ? data.error : fallback);
       }
     } catch {
       setStatusMessage('Could not update the order. Please try again.');

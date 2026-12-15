@@ -125,7 +125,7 @@ export async function recoverByPaymentReference(
 
   const { data: payment, error: payErr } = await supabase
     .from('payments')
-    .select('id, status, gateway_reference, user_id, amount, business_id, booking_id, order_id, invoice_id, campaign_id, reservation_id')
+    .select('id, status, gateway_reference, user_id, amount, business_id, booking_id, order_id, invoice_id, campaign_id, reservation_id, metadata')
     .eq('gateway_reference', gatewayReference)
     .eq('business_id', businessId)
     .maybeSingle();
@@ -165,7 +165,10 @@ export async function recoverByPaymentReference(
 
   // Late payment part 4 (F18): an order payment held by a late / payment-review record
   // gets LW5 / LW18, never "Payment Confirmed", "Get New Link" or "Type *order*".
-  const isOrderPayment = !!payment.order_id;
+  // An order payment is linked by its column or, like Stage 1 (M601) links it, only by
+  // `metadata.order_id` (r6.1 §6.1 P1; test matrix "only metadata.order_id").
+  const metaOrderId = (payment.metadata as { order_id?: unknown } | null)?.order_id;
+  const isOrderPayment = !!payment.order_id || (typeof metaOrderId === 'string' && metaOrderId !== '');
   const lateAnswer = async (): Promise<StaleRecoveryOutcome | null> => {
     if (!isOrderPayment) return null;
     const answer = await lateIvePaidForPayment(supabase, payment.id);
@@ -222,8 +225,12 @@ export async function recoverByPaymentReference(
     }
 
     case 'failed':
-      // Late payment part 4 (F18): a closed order payment not yet recorded is checked
-      // with the provider first; if it was paid it is recorded and answered LW5 / LW18.
+      // Late payment part 4 (F18): "A closed payment not yet recorded is checked with the
+      // provider first." In r6.1 §6.1 a "closed" payment is any order payment with
+      // payments.status = 'failed' (whatever the order's state), so this runs for every
+      // failed order payment. Stage 1 (M601) never turns failed into success: it records a
+      // late, payment-review or internal-review case, or nothing. Late / payment review →
+      // LW5 / LW18; anything else (internal review, not paid) keeps today's answer below.
       if (isOrderPayment) {
         const { reconcilePayment } = await import('./reconcile');
         const result = await reconcilePayment(supabase, payment.id, 'ive_paid');
