@@ -2,7 +2,7 @@
  * Rider dispatch step 1, slice B: the order panel's delivery part (F31, F43, F81, F90–F93, F99, S-W6).
  *
  * Owner only. GET returns this order's latest job, its hand-over events and, once picked up, the customer's
- * delivery code (F43: always shown to the shop). The pickup code is never read here (S27). POST runs one shop
+ * delivery code (F43: always shown to the shop; never for a Waaiio Delivery pool job). The pickup code is never read here (S27). POST runs one shop
  * action through svc_dispatch_shop_action, which locks the order, then the job, and re-checks everything.
  */
 import { NextRequest, NextResponse } from 'next/server';
@@ -16,7 +16,7 @@ type Row = Record<string, unknown>;
 interface Ctx { params: Promise<{ orderId: string }> }
 
 const JOB_COLS = 'id, status, rider_staff_id, rider_name, ready_at, release_at, released_at, accepted_at, arrived_at, '
-  + 'picked_up_at, delivered_at, wait_minutes, needs_attention, running_late, extensions, version, closed_at, close_reason, created_at';
+  + 'picked_up_at, delivered_at, wait_minutes, needs_attention, running_late, extensions, version, closed_at, close_reason, created_at, source';
 
 /** Give refusals that say something about the rider (F25): sent to the browser as 'give_refused'. */
 const GIVE_REFUSALS = new Set(['rider_busy', 'rider_unavailable', 'no_channel', 'not_eligible']);
@@ -65,7 +65,8 @@ export async function GET(request: NextRequest, ctx: Ctx) {
       ...job,
       pickupLocked: !!s.pickup_locked_at,
       pickupTriesLeft: Math.max(0, 5 - Number(s.pickup_attempts ?? 0)),
-      deliveryCode: pickedUp ? (s.delivery_code ?? null) : null,
+      // A Waaiio Delivery (pool) job's proof of delivery stays with the customer: never shown here (M617).
+      deliveryCode: pickedUp && job.source !== 'pool_order' ? (s.delivery_code ?? null) : null,
     },
     events: (events.data || []).filter(e => ['handover_ok', 'wrong_person', 'give_to'].includes((e as Row).kind as string)),
     riders: riders || [],

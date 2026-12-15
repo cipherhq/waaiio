@@ -159,6 +159,8 @@ afterAll(async () => { await pool?.end(); });
 // First: it rolls M613 back and forward again, which needs every rider at one live job at most (a fresh database).
 describe('migration window (S10, S1i)', () => {
   it('a job waiting for a code before M613 takes its code after it: old WhatsApp call and old web call; never tap_delivered', async () => {
+    // M617 (Waaiio Delivery desk) wraps M613's functions: rolled back first, re-applied after M613.
+    await q(strip('docs/ops/617-waaiio-delivery-desk-rollback.sql'));
     await q(strip('docs/ops/613-rider-multi-job-rollback.sql'));
     try {
       const s = await shop();
@@ -169,6 +171,7 @@ describe('migration window (S10, S1i)', () => {
       expect((await delivered(p2, r2)).reply).toBe('code_prompt');
     } finally {
       await q(strip('supabase/migrations/613_rider_multi_job.sql'));
+      await q(strip('supabase/migrations/617_waaiio_delivery_desk.sql'));
     }
     // Both riders point at their waiting job (backfill); the codes go through as today.
     const waiting = await q(`SELECT j.id, j.rider_id, j.rider_phone, r.code_job_id FROM public.delivery_jobs j
@@ -191,6 +194,8 @@ describe('migration window (S10, S1i)', () => {
     await q(`UPDATE public.delivery_jobs SET status = 'awaiting_code' WHERE id = $1`, [p.jobId]);
     await q('UPDATE public.riders SET code_job_id = NULL');
     await q(strip('supabase/migrations/613_rider_multi_job.sql'));
+    // Re-running M613 restates two functions M617 wraps: M617 is re-applied after it.
+    await q(strip('supabase/migrations/617_waaiio_delivery_desk.sql'));
     expect(await pointer(waiting)).toBe(p.jobId);
     expect(await pointer(holding)).toBeNull();
     expect(await pointer(idle)).toBeNull();

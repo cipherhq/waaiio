@@ -10,6 +10,7 @@ import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { isUnpaidPayOnDelivery, POD_STATUS_REFUSED_MESSAGE } from '@/lib/orders/pay-on-delivery';
 import { dispatchAfterReady } from '@/lib/rider-dispatch/ready';
+import { isWaaiioDeliveryRefusal, waaiioDeliveryRefusalMessage } from '@/lib/waaiio-delivery/jobs/copy';
 import { fireOrderStatusAutomation } from '@/lib/bot/automation/order-status-automation';
 
 const STATUS_MESSAGES: Record<string, string> = {
@@ -74,12 +75,16 @@ export async function POST(request: NextRequest) {
 
     // Update order status. The status guard returns the row only to the request
     // that really changed it, so automation below fires once per change.
-    const { data: changedRows } = await supabase
+    const { data: changedRows, error: updateError } = await supabase
       .from('orders')
       .update({ status })
       .eq('id', orderId)
       .neq('status', status)
       .select('id');
+    // W-D24 (M617): Waaiio delivers this order; the shop can't mark it shipped or delivered, or cancel it after pickup.
+    if (isWaaiioDeliveryRefusal(updateError)) {
+      return NextResponse.json({ error: waaiioDeliveryRefusalMessage(updateError), code: 'waaiio_delivery' }, { status: 409 });
+    }
 
     // Fetch business name for notification
     const { data: biz } = await supabase

@@ -11,7 +11,8 @@ import { RIDER_COPY as C } from '@/lib/rider-dispatch/copy';
 export interface HandoverJob {
   jobId: string;
   referenceCode: string;
-  riderStaffId: string;
+  /** The shop's own rider; null for a Waaiio Delivery (pool) job, whose rider is not shop staff. */
+  riderStaffId: string | null;
   riderName: string;
   version: number;
   pickupLocked: boolean;

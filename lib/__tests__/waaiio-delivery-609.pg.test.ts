@@ -145,6 +145,11 @@ async function succeed(paymentId: string, fee: number | null) {
 
 beforeAll(async () => {
   pool = new pg.Pool({ connectionString: url, max: 10 });
+  // M617 (the desk) is built on the ledger and the refunds table and restates the step-up list M609 pins: it is
+  // rolled back first, as its rollback header says, so M609 is tested alone.
+  if ((await one(`SELECT to_regclass('public.waaiio_delivery_jobs') IS NOT NULL AS m617`)).m617) {
+    await q(read('docs/ops/617-waaiio-delivery-desk-rollback.sql'));
+  }
   await q(MIGRATION);
   await q(MIGRATION); // a re-run changes nothing
   CONFIG = (await one(`INSERT INTO public.platform_config_versions (config_snapshot, effective_from)
