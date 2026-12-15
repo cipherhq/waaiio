@@ -4,11 +4,13 @@
  * Resolves the customer's response language and builds a TranslationContext
  * for proactive/webhook-triggered sends that occur outside the live bot session.
  *
- * Language precedence (via existing resolveEffectiveResponseLanguage):
+ * Language precedence (Owner decision A, 2026-12-14 — the same order the live bot uses):
  *   1. sessionLanguage: _detected_language from an active, non-expired session
- *      matching the EXACT (whatsapp_number, business_id) pair
- *   2. rememberedLanguage: profiles.preferred_response_language
+ *      matching the EXACT (whatsapp_number, business_id) pair ('en' after a switch to English)
+ *   2. the customer's pick at this shop: customer_profiles.preferred_language
  *   3. Fallback: English (zero LLM calls)
+ * The customer-wide profiles.preferred_response_language never selects the language here:
+ * a pick at another shop must not change what this shop sends.
  *
  * Every candidate must pass:
  *   - current business subscription tier entitlement
@@ -17,24 +19,20 @@
  *
  * Language never selects/disambiguates a business.
  *
- * Options (off by default; used only by the refund-request rejection notice,
- * Owner Q9 = B and Q10 = A, 2026-12-08):
+ * Option (off by default; used only by the refund-request rejection notice,
+ * Owner Q9 = B, 2026-12-08):
  *   - allowUncertified: a Premium shop may use all 8 languages (plan limits stay).
- *   - readShopLanguage: the language the customer picked for this shop
- *     (customer_profiles.preferred_language) comes before the customer-wide
- *     preference when the plan allows it, as the live bot does.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { translateBotResponse, type TranslationContext, type TranslateOptions } from '@/lib/bot/translate';
 import { getEffectiveLanguages, loadBusinessLanguages, CERTIFIED_LANGUAGES, SUPPORTED_LANGUAGES } from '@/lib/bot/language-policy';
-import { resolveEffectiveResponseLanguage, readPreferredResponseLanguage } from '@/lib/bot/language-preference';
+import { resolveEffectiveResponseLanguage } from '@/lib/bot/language-preference';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 import { logger } from '@/lib/logger';
 
 export interface ProactiveLocalizationOptions {
   allowUncertified?: boolean;
-  readShopLanguage?: boolean;
 }
 
 export interface ProactiveLocalization {
@@ -100,29 +98,8 @@ export async function resolveProactiveLocalization(
     logger.warn('[PROACTIVE-L10N] Session language lookup failed (non-fatal):', err);
   }
 
-  // 3. The language picked for this shop (option), else the customer-wide one from profiles
-  let rememberedLanguage: string | null = null;
-  if (opts.readShopLanguage) {
-    const pick = await readShopLanguage(supabase, customerPhone, businessId);
-    if (pick && resolveEffectiveResponseLanguage({
-      explicitLanguage: null, sessionLanguage: null, rememberedLanguage: pick, entitlement, certifiedLanguages: allowedSet,
-    }).source === 'remembered') rememberedLanguage = pick;
-  }
-  if (!rememberedLanguage) try {
-    const phoneP = customerPhone.startsWith('+') ? customerPhone : `+${customerPhone}`;
-    const phoneN = customerPhone.startsWith('+') ? customerPhone.slice(1) : customerPhone;
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('id')
-      .or(`phone.eq.${sanitizeFilterValue(phoneP)},phone.eq.${sanitizeFilterValue(phoneN)}`)
-      .limit(1)
-      .maybeSingle();
-    if (profile?.id) {
-      rememberedLanguage = await readPreferredResponseLanguage(supabase as never, profile.id);
-    }
-  } catch (err) {
-    logger.warn('[PROACTIVE-L10N] Remembered language lookup failed (non-fatal):', err);
-  }
+  // 3. The language the customer picked at this shop (always read; Owner decision A, 2026-12-14)
+  const rememberedLanguage = await readShopLanguage(supabase, customerPhone, businessId);
 
   // 4. Resolve effective language via existing precedence engine
   const resolved = resolveEffectiveResponseLanguage({

@@ -389,7 +389,7 @@ describe('P0-CONFIRM-1: Control-flow tests', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../payments/send-confirmation.ts'), 'utf-8');
     expect(src).not.toContain("import('@/lib/bot/flows/shared/payment')");
     expect(src).not.toContain('initializePayment(supabase');
-    expect(src).toContain('Remaining balance');
+    expect(src).toContain("copy('confirm.lbl_remaining_balance')");
   });
 
   it('26. no balance (fully paid) → no initializePayment, normal 5-checkpoint flow', async () => {
@@ -557,16 +557,14 @@ describe('B4: Slice 5A translation + claim fencing', () => {
     expect(renewCount).toBeGreaterThanOrEqual(2);
   });
 
-  it('non-English translate() is called, then pre-delivery renewal, then delivery claim (exact ordering)', async () => {
+  it('non-English: the confirmation is never sent to translate() (Owner decision C, 2026-12-14); renewal still precedes the rest of the flow', async () => {
     const eventLog: string[] = [];
+    const translate = vi.fn().mockImplementation(async (text: string) => { eventLog.push('translate'); return text; });
     const { resolveProactiveLocalization } = await import('../payments/proactive-localization');
     (resolveProactiveLocalization as any).mockResolvedValueOnce({
       language: 'fr',
       translationContext: { entitlement: { allowedLanguages: ['en', 'fr'], llmAllowed: true, translationAllowed: true }, businessId: 'b1', supabase: {} },
-      translate: vi.fn().mockImplementation(async (text: string) => {
-        eventLog.push('translate');
-        return text; // pass through
-      }),
+      translate,
     });
 
     const s = buildMock({ claim_payment_confirmation: CLAIM_OK, finalize_payment_confirmation: FIN_OK });
@@ -580,20 +578,17 @@ describe('B4: Slice 5A translation + claim fencing', () => {
     const { sendProactiveConfirmation } = await import('../payments/send-confirmation');
     await sendProactiveConfirmation(s, pay);
 
-    // Prove exact ordering: translate → renew (pre-delivery) → rest of flow
-    const translateIdx = eventLog.indexOf('translate');
-    const renewAfterTranslate = eventLog.indexOf('renew_payment_confirmation_claim', translateIdx + 1);
-    expect(translateIdx).toBeGreaterThan(-1);
-    expect(renewAfterTranslate).toBeGreaterThan(translateIdx);
+    expect(translate).not.toHaveBeenCalledWith(expect.stringContaining('Confirmed!'), expect.anything());
+    expect(eventLog.filter(e => e === 'renew_payment_confirmation_claim').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('translate() receives full confirmation including balance and calendar, without premature navigation', async () => {
-    let capturedText = '';
+  it('the confirmation with balance and calendar is never given to translate() (content is proven in slice-5a-delivery-sequence)', async () => {
+    const translate = vi.fn().mockImplementation(async (text: string) => text);
     const { resolveProactiveLocalization } = await import('../payments/proactive-localization');
     (resolveProactiveLocalization as any).mockResolvedValueOnce({
       language: 'fr',
       translationContext: { entitlement: { allowedLanguages: ['en', 'fr'], llmAllowed: true, translationAllowed: true }, businessId: 'b1', supabase: {} },
-      translate: vi.fn().mockImplementation(async (text: string) => { capturedText = text; return text; }),
+      translate,
     });
     mockCalendarLinks.mockReturnValue('\n📅 Add to calendar: https://calendar.google.com/test-cal-url');
 
@@ -607,15 +602,11 @@ describe('B4: Slice 5A translation + claim fencing', () => {
     const { sendProactiveConfirmation } = await import('../payments/send-confirmation');
     await sendProactiveConfirmation(s, pay);
 
-    // Confirmation retains balance/calendar details; navigation belongs after card/consent.
-    // #1070: the receipt PDF follows automatically, so no "Type receipt" line.
-    expect(capturedText).not.toContain('Type *receipt*');
-    expect(capturedText).toContain('Remaining balance');
-    expect(capturedText).not.toContain('my bookings');
-    expect(capturedText).toContain('calendar.google.com');
+    expect(translate).not.toHaveBeenCalledWith(expect.stringContaining('calendar.google.com'), expect.anything());
+    expect(translate).not.toHaveBeenCalledWith(expect.stringContaining('Remaining balance'), expect.anything());
   });
 
-  it('ownership loss AFTER translate → no delivery claim, no send, no finalize', async () => {
+  it('ownership loss after assembly, before delivery → no delivery claim, no send, no finalize', async () => {
     let translateCalled = false;
     const { resolveProactiveLocalization } = await import('../payments/proactive-localization');
     (resolveProactiveLocalization as any).mockResolvedValueOnce({
@@ -641,9 +632,9 @@ describe('B4: Slice 5A translation + claim fencing', () => {
     const { sendProactiveConfirmation } = await import('../payments/send-confirmation');
     const result = await sendProactiveConfirmation(s, pay);
 
-    // Translate was called
-    expect(translateCalled).toBe(true);
-    // But delivery was prevented by ownership loss
+    // Owner decision C (2026-12-14): the confirmation is never translated at runtime
+    expect(translateCalled).toBe(false);
+    // Delivery was prevented by ownership loss
     expect(rpcLog).not.toContain('claim_confirmation_delivery');
     expect(rpcLog).not.toContain('begin_confirmation_send');
     expect(rpcLog).not.toContain('finalize_payment_confirmation');
