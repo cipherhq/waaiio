@@ -42,6 +42,8 @@ const SEQ_A = '00000000-0000-4426-d000-000000000001';
 const SEQ_A_INACTIVE = '00000000-0000-4426-d000-000000000002';
 const SEQ_B = '00000000-0000-4426-d000-000000000003';
 const CUSTOMER = '+2348000004260';
+/** enrollInSequence stores the phone as digits only (#1396), the form bot_sessions and messaging_opt_outs use. */
+const CUSTOMER_STORED = '2348000004260';
 
 // ─── psql helpers ───────────────────────────────────────────────────────────
 
@@ -480,9 +482,9 @@ describe.skipIf(!canRun)('#527 / M426 staging payment setup parity (role-faithfu
       const svc = pgRoleClient('service_role');
       await triggerSequences(svc, BIZ_A, 'after_order', CUSTOMER, { customer_name: 'Ada' });
       await triggerSequences(svc, BIZ_A, 'after_order', CUSTOMER, { customer_name: 'Ada' });
-      const rows = JSON.parse(psql(`SELECT coalesce(json_agg(t), '[]') FROM (SELECT sequence_id, business_id, status, current_step FROM bot_sequence_enrollments WHERE customer_phone = '${CUSTOMER}') t;`));
+      const rows = JSON.parse(psql(`SELECT coalesce(json_agg(t), '[]') FROM (SELECT sequence_id, business_id, status, current_step FROM bot_sequence_enrollments WHERE customer_phone = '${CUSTOMER_STORED}') t;`));
       expect(rows).toEqual([{ sequence_id: SEQ_A, business_id: BIZ_A, status: 'active', current_step: 0 }]);
-      const delay = psql(`SELECT round(extract(epoch FROM next_send_at - created_at) / 60) FROM bot_sequence_enrollments WHERE customer_phone = '${CUSTOMER}';`);
+      const delay = psql(`SELECT round(extract(epoch FROM next_send_at - created_at) / 60) FROM bot_sequence_enrollments WHERE customer_phone = '${CUSTOMER_STORED}';`);
       expect(Number(delay)).toBe(30);
     });
 
@@ -491,16 +493,36 @@ describe.skipIf(!canRun)('#527 / M426 staging payment setup parity (role-faithfu
       await expect(triggerSequences(staging, BIZ_A, 'after_order', CUSTOMER)).rejects.toThrow(/sequence_discovery_failed:.*permission denied/);
     });
 
-    it('process-sequences cron shape: due scan, step read, advance/complete update', () => {
+    it('process-sequences cron shape (app route, #1396): due scan, ownership read, conditional claim, advance and cancel', () => {
+      // The statements app/api/cron/process-sequences/route.ts and sequence-service.ts send, as service_role.
       const res = runAs('service_role', `
-        UPDATE bot_sequence_enrollments SET next_send_at = now() - interval '1 minute' WHERE customer_phone = '${CUSTOMER}';
-        UPDATE bot_sequence_enrollments SET status = 'completed', current_step = 1
-          WHERE id IN (SELECT e.id FROM bot_sequence_enrollments e
-                       JOIN bot_sequence_steps s ON s.sequence_id = e.sequence_id
-                       WHERE e.status = 'active' AND e.next_send_at <= now() AND e.customer_phone = '${CUSTOMER}');
-        SELECT json_agg(t) FROM (SELECT status, current_step FROM bot_sequence_enrollments WHERE customer_phone = '${CUSTOMER}') t`, { rollback: true });
+        UPDATE bot_sequence_enrollments SET next_send_at = now() - interval '1 minute' WHERE customer_phone = '${CUSTOMER_STORED}';
+        CREATE TEMP TABLE due ON COMMIT DROP AS
+          SELECT id, sequence_id, business_id, current_step, next_send_at FROM bot_sequence_enrollments
+          WHERE status = 'active' AND next_send_at <= now() AND customer_phone = '${CUSTOMER_STORED}' ORDER BY next_send_at LIMIT 50;
+        CREATE TEMP TABLE owned ON COMMIT DROP AS SELECT id, business_id FROM bot_sequences WHERE id IN (SELECT sequence_id FROM due);
+        -- claim: conditional on status and the next_send_at that was read; a second claim on the same read wins nothing
+        CREATE TEMP TABLE claim1 ON COMMIT DROP AS WITH u AS (
+          UPDATE bot_sequence_enrollments e SET next_send_at = now() + interval '10 minutes',
+            context = coalesce(e.context, '{}'::jsonb) || jsonb_build_object('_sending_step', e.current_step)
+          FROM due d WHERE e.id = d.id AND e.status = 'active' AND e.next_send_at = d.next_send_at RETURNING e.id) SELECT * FROM u;
+        CREATE TEMP TABLE claim2 ON COMMIT DROP AS WITH u AS (
+          UPDATE bot_sequence_enrollments e SET next_send_at = now() + interval '10 minutes'
+          FROM due d WHERE e.id = d.id AND e.status = 'active' AND e.next_send_at = d.next_send_at RETURNING e.id) SELECT * FROM u;
+        -- advance past the last step: completed, marker removed, only while still active
+        UPDATE bot_sequence_enrollments SET status = 'completed', current_step = 1, context = context - '_sending_step'
+          WHERE id IN (SELECT id FROM due) AND status = 'active';
+        -- a cancel after completion changes nothing (conditional on active)
+        CREATE TEMP TABLE cancelled ON COMMIT DROP AS WITH u AS (
+          UPDATE bot_sequence_enrollments SET status = 'cancelled' WHERE id IN (SELECT id FROM due) AND status = 'active' RETURNING id) SELECT * FROM u;
+        SELECT json_build_object(
+          'due', (SELECT count(*) FROM due), 'owned_by', (SELECT business_id FROM owned LIMIT 1),
+          'claim1', (SELECT count(*) FROM claim1), 'claim2', (SELECT count(*) FROM claim2), 'cancelled', (SELECT count(*) FROM cancelled),
+          'rows', (SELECT json_agg(json_build_object('status', status, 'current_step', current_step, 'marker', context ? '_sending_step'))
+                   FROM bot_sequence_enrollments WHERE customer_phone = '${CUSTOMER_STORED}'))`, { rollback: true });
       expect(res.error).toBeNull();
-      expect(res.data).toEqual([{ status: 'completed', current_step: 1 }]);
+      expect(res.data).toEqual({ due: 1, owned_by: BIZ_A, claim1: 1, claim2: 0, cancelled: 0,
+        rows: [{ status: 'completed', current_step: 1, marker: false }] });
     });
 
     it('service_role has no DELETE on sequence tables', async () => {

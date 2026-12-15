@@ -9,6 +9,7 @@ import {
   type FrozenRuleAction,
 } from '@/lib/payments/terminal-effects';
 import { blocksReminder } from '@/lib/customer-suspension';
+import { ruleOptOutState } from './opt-out-state';
 import {
   CUSTOMER_MESSAGE_ACTIONS,
   evaluateConditions,
@@ -141,6 +142,14 @@ async function executeFrozenAction(
   // fence, so the skip is recorded as pre-emission rather than indeterminate.
   const customerPhone = context.customer_phone?.replace(/^\+/, '');
   if (customerPhone && CUSTOMER_MESSAGE_ACTIONS.has(row.action_type) && await blocksReminder(supabase, customerPhone)) {
+    const failed = await advanceRuleAction(supabase, paymentId, row.rule_id, 'failed');
+    if (!failed.ok) throw new Error(`rule_action_fail_transition_failed:${row.rule_id}:${failed.error}`);
+    return;
+  }
+  // #1396: a number that sent STOP to this shop, or an unreadable opt-out state,
+  // is settled as failed before the sending fence too (pre-emission, never indeterminate).
+  if (customerPhone && CUSTOMER_MESSAGE_ACTIONS.has(row.action_type)
+    && await ruleOptOutState(supabase, customerPhone, businessId) !== 'none') {
     const failed = await advanceRuleAction(supabase, paymentId, row.rule_id, 'failed');
     if (!failed.ok) throw new Error(`rule_action_fail_transition_failed:${row.rule_id}:${failed.error}`);
     return;

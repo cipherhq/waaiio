@@ -45,7 +45,8 @@ describe('S-1 Egress Inventory (#256)', () => {
       'booking-reminders', 'abandoned-cart-reminder', 'birthday-campaign',
       'noshow-reschedule', 'contract-reminders', 'low-stock-alerts',
       'recurring-reminder', 'customer-reengagement', 'waitlist-expiration',
-      'process-sequences', 'generate-sign-link',
+      // process-sequences retired (#1396): it sends nothing; the app cron sends through MessageSender.
+      'generate-sign-link',
     ];
     for (const fn of sendingFunctions) {
       const fnPath = resolve(EDGE_FN_DIR, fn, 'index.ts');
@@ -131,7 +132,6 @@ describe('S-1 Egress Inventory (#256)', () => {
       'supabase/functions/recurring-reminder/index.ts',
       'supabase/functions/customer-reengagement/index.ts',
       'supabase/functions/waitlist-expiration/index.ts',
-      'supabase/functions/process-sequences/index.ts',
       'supabase/functions/generate-sign-link/index.ts',
     ]);
 
@@ -470,7 +470,8 @@ describe('S-1 Edge Canonical Guard Pattern (#256)', () => {
       'booking-reminders', 'abandoned-cart-reminder', 'birthday-campaign',
       'noshow-reschedule', 'contract-reminders', 'low-stock-alerts',
       'recurring-reminder', 'customer-reengagement', 'waitlist-expiration',
-      'process-sequences', 'generate-sign-link',
+      // process-sequences retired (#1396): it sends nothing; the app cron sends through MessageSender.
+      'generate-sign-link',
     ];
     for (const fn of sendingFunctions) {
       const fnPath = resolve(EDGE_FN_DIR, fn, 'index.ts');

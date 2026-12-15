@@ -4,6 +4,7 @@ import { isUpdateStatusBlocked } from './rule-action-policy';
 import { RULE_PRIORITY_RUNS_HIGHEST_FIRST } from './rule-priority';
 import { blocksReminder } from '@/lib/customer-suspension';
 import { enrollInSequence } from './sequence-service';
+import { ruleOptOutState } from './opt-out-state';
 
 export interface BotRule {
   id: string;
@@ -102,6 +103,9 @@ export function evaluateConditions(
 /** Rule actions that message the customer (notify_owner messages the business). */
 export const CUSTOMER_MESSAGE_ACTIONS = new Set(['send_message', 'send_template']);
 
+/** #1396: actions refused for a number that sent STOP to this shop. */
+export const OPT_OUT_BLOCKED_ACTIONS = new Set(['send_message', 'send_template', 'enroll_sequence']);
+
 export async function executeRuleAction(
   supabase: SupabaseClient,
   businessId: string,
@@ -115,6 +119,12 @@ export async function executeRuleAction(
   // #1103: automation messages never reach a suspended customer (fails closed).
   if (phone && CUSTOMER_MESSAGE_ACTIONS.has(rule.action_type) && await blocksReminder(supabase, phone)) {
     throw new Error('customer_suspended');
+  }
+  // #1396: a customer who sent STOP to this shop (or to every shop) gets no
+  // automated Rules message and no sequence enrolment. A failed read refuses too.
+  if (phone && OPT_OUT_BLOCKED_ACTIONS.has(rule.action_type)) {
+    const optOut = await ruleOptOutState(supabase, phone, businessId);
+    if (optOut !== 'none') throw new Error(optOut === 'opted_out' ? 'customer_opted_out' : 'opt_out_check_failed');
   }
 
   switch (rule.action_type) {
