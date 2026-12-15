@@ -87,6 +87,13 @@ export default function DashboardOverview() {
   // The checklist loads on its own; the tour waits for both it and this page.
   // Kept per shop, so switching shop never carries the last shop's "ready" over.
   const [checklistSettledFor, setChecklistSettledFor] = useState<string | null>(null);
+  // On a switch, forget the last "ready" at once (during render), so a quick switch
+  // back (A → B → A) never reuses A's old signal before A's checklist reloads.
+  const [readyShop, setReadyShop] = useState(business.id);
+  if (readyShop !== business.id) {
+    setReadyShop(business.id);
+    setChecklistSettledFor(null);
+  }
   const [linkCopied, setLinkCopied] = useState(false);
   const [bookingLinkCopied, setBookingLinkCopied] = useState(false);
 

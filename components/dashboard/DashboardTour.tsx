@@ -6,6 +6,7 @@ import { useDashboard } from './DashboardProvider';
 import {
   buildTourStops,
   isTourPageReady,
+  placeTourCard,
   recordTourShown,
   shouldAutoStartTour,
   TOUR_PHONE_MAX_WIDTH,
@@ -45,6 +46,8 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
   const [index, setIndex] = useState(0);
   const [rect, setRect] = useState<Rect | null>(null);
   const [wide, setWide] = useState(false);
+  const [cardHeight, setCardHeight] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const bodyId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -94,6 +97,13 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
   // Leaving the dashboard home ends the tour.
   useEffect(() => { if (pathname !== '/dashboard') close(); }, [pathname, close]);
 
+  // Switching shop ends the tour: its stops belong to the shop it opened for.
+  // The start check above then runs again for the new shop.
+  const shownFor = useRef(business.id);
+  useEffect(() => {
+    if (shownFor.current !== business.id) { shownFor.current = business.id; close(); }
+  }, [business.id, close]);
+
   // Highlight the current stop, and keep it in place on scroll, resize and when the
   // page's layout shifts (for example a banner appearing above the target).
   useLayoutEffect(() => {
@@ -102,6 +112,8 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
       setWide(window.innerWidth >= TOUR_PHONE_MAX_WIDTH);
       const next = visibleRect(stop.target);
       setRect(prev => (sameRect(prev, next) ? prev : next));
+      const h = dialogRef.current?.getBoundingClientRect().height ?? 0;
+      setCardHeight(prev => (prev === h ? prev : h));
     };
     const el = stop.target as HTMLElement;
     if (typeof el.scrollIntoView === 'function' && visibleRect(el)) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -121,6 +133,7 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
     const resizes = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     resizes?.observe(el);
     resizes?.observe(document.body);
+    if (dialogRef.current) resizes?.observe(dialogRef.current);
     return () => {
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
@@ -137,17 +150,16 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
 
   const last = index === stops.length - 1;
   const pad = 6;
-  // Keep the card off the highlighted part: below it when it is in the top half of
-  // the screen, above it when it is in the bottom half (like the Help button).
+  // On a computer the card sits next to the highlighted part and always stays fully
+  // on screen (placeTourCard). On a phone it is a sheet at the bottom, or at the top
+  // when the highlighted part is in the bottom half (like the Help button).
   const inBottomHalf = !!rect && rect.top + rect.height / 2 > window.innerHeight / 2;
-  const card = rect && wide
-    ? {
-        ...(inBottomHalf
-          ? { bottom: window.innerHeight - rect.top + pad + 12 }
-          : { top: rect.top + rect.height + pad + 12 }),
-        left: Math.max(12, Math.min(rect.left, window.innerWidth - 352)),
-      }
+  const placed = rect && wide
+    ? placeTourCard({
+        rect, cardHeight: cardHeight || 220, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, gap: pad + 12,
+      })
     : null;
+  const card = placed ? { top: placed.top, left: placed.left } : null;
   const sheet = inBottomHalf ? 'top-3' : 'bottom-3';
 
   return (
@@ -168,11 +180,12 @@ export function DashboardTour({ startWaitMs = TOUR_START_WAIT_MS }: { startWaitM
       )}
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="false"
         aria-labelledby={titleId}
         aria-describedby={bodyId}
-        data-placement={card ? (inBottomHalf ? 'above' : 'below') : sheet === 'top-3' ? 'top' : 'bottom'}
+        data-placement={placed ? placed.placement : sheet === 'top-3' ? 'top' : 'bottom'}
         onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}
         className={`fixed z-[61] rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-800 ${
           card ? 'w-[340px]' : `inset-x-3 ${sheet} sm:inset-x-auto sm:left-1/2 sm:w-[380px] sm:-translate-x-1/2`

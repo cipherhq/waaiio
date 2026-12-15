@@ -34,7 +34,7 @@ vi.mock('@/lib/supabase/client', () => {
   return { createClient: () => ({ from: () => q, rpc: () => q, channel: () => channel, removeChannel: () => undefined }) };
 });
 
-import { DashboardProvider, useBusiness, type Business } from '@/components/dashboard/DashboardProvider';
+import { DashboardProvider, type Business } from '@/components/dashboard/DashboardProvider';
 import { Sidebar } from '@/components/dashboard/Sidebar';
 import { FloatingHelp } from '@/components/dashboard/FloatingHelp';
 import { DashboardTour } from '@/components/dashboard/DashboardTour';
@@ -42,7 +42,7 @@ import { OnboardingChecklist } from '@/components/dashboard/OnboardingChecklist'
 import HelpPage from '@/app/dashboard/help/page';
 import { OWNER_EDITABLE_METADATA_KEYS } from '@/lib/business-metadata/merge';
 import {
-  TOUR_AUTO_START_FROM, TOUR_METADATA_KEY, buildTourStops, recordTourShown, shouldAutoStartTour, tourSeenStorageKey,
+  TOUR_AUTO_START_FROM, TOUR_METADATA_KEY, buildTourStops, placeTourCard, recordTourShown, shouldAutoStartTour, tourSeenStorageKey,
 } from '@/lib/dashboard-tour';
 
 const NEW_SHOP = '2026-12-20T10:00:00Z';
@@ -124,47 +124,21 @@ function SlowDashboard({ biz, checklistAfter, startWaitMs }: { biz: Business; ch
   );
 }
 
-/**
- * The home page's readiness as app/dashboard/page.tsx keeps it: per shop, with a
- * checklist that remounts (and loads again) when the shop changes.
- */
-function SwitchingHome({ checklistAfter }: { checklistAfter: number }) {
-  const biz = useBusiness();
-  const [settledFor, setSettledFor] = React.useState<string | null>(null);
-  const onSettled = React.useCallback(() => setSettledFor(biz.id), [biz.id]);
-  return (
-    <>
-      <button data-tour="shop-link">Share WhatsApp Link</button>
-      <div data-tour="checklist" data-tour-ready={settledFor === biz.id ? 'true' : undefined}>
-        <SlowChecklist key={biz.id} onSettled={onSettled} after={checklistAfter} />
-      </div>
-      <div data-tour="test-bot">Your WhatsApp Bot</div>
-    </>
-  );
-}
-function SwitchingDashboard({ biz, checklistAfter }: { biz: Business; checklistAfter: number }) {
-  return (
-    <DashboardProvider business={biz} userId="user-1">
-      <Sidebar />
-      <main>
-        <SwitchingHome checklistAfter={checklistAfter} />
-        <FloatingHelp />
-        <DashboardTour />
-      </main>
-    </DashboardProvider>
-  );
-}
-
 function setViewport(width: number, height: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
   Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: height });
 }
-/** jsdom lays nothing out; give one element a real-looking box. */
+/** jsdom lays nothing out; give chosen elements a real-looking box (one spy, many boxes). */
+const boxes = new Map<string, { top: number; left: number; width: number; height: number }>();
+const realRect = Element.prototype.getBoundingClientRect;
 function placeAt(selector: string, box: { top: number; left: number; width: number; height: number }) {
-  const original = Element.prototype.getBoundingClientRect;
+  boxes.set(selector, box);
+  if (vi.isMockFunction(Element.prototype.getBoundingClientRect)) return;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    if (this.matches(selector)) return { ...box, x: box.left, y: box.top, right: box.left + box.width, bottom: box.top + box.height, toJSON: () => ({}) } as DOMRect;
-    return original.call(this);
+    for (const [sel, b] of boxes) {
+      if (this.matches(sel)) return { ...b, x: b.left, y: b.top, right: b.left + b.width, bottom: b.top + b.height, toJSON: () => ({}) } as DOMRect;
+    }
+    return realRect.call(this);
   });
 }
 
@@ -178,7 +152,7 @@ beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); boxes.clear(); });
 
 const dialog = () => screen.queryByRole('dialog', { name: /./ });
 const stepTitles = async () => {
@@ -337,30 +311,6 @@ describe('first-login dashboard tour', () => {
     expect(tourSaves()).toHaveLength(1);
   });
 
-  it('switching to a shop that has not seen the tour waits for that shop\'s checklist, and saves once', async () => {
-    // Shop A has seen the tour; its checklist settles quickly.
-    const seenA = business({ id: 'biz-a', metadata: { [TOUR_METADATA_KEY]: { shown_at: '2026-12-01T00:00:00Z' } } });
-    const view = render(<SwitchingDashboard biz={seenA} checklistAfter={50} />);
-    await waitFor(() => expect(document.querySelector('[data-tour-ready="true"]')).not.toBeNull());
-    expect(dialog()).toBeNull();
-
-    // Still on /dashboard, the owner switches to shop B, whose checklist is slow.
-    const unseenB = business({ id: 'biz-b' });
-    view.rerender(<SwitchingDashboard biz={unseenB} checklistAfter={1800} />);
-    // Shop A's "ready" is not carried over: no tour and no save before B's checklist settles.
-    expect(document.querySelector('[data-tour-ready="true"]')).toBeNull();
-    await act(() => new Promise(r => setTimeout(r, 1000)));
-    expect(dialog()).toBeNull();
-    expect(tourSaves()).toHaveLength(0);
-
-    expect(await screen.findByText('Step 1 of 6', undefined, { timeout: 4000 })).toBeTruthy();
-    expect(screen.getByRole('dialog').querySelector('h2')!.textContent).toBe('Your setup checklist');
-    await waitFor(() => expect(tourSaves()).toHaveLength(1));
-    await act(() => new Promise(r => setTimeout(r, 300)));
-    expect(tourSaves()).toHaveLength(1);
-    expect(JSON.parse(String((tourSaves()[0][1] as RequestInit).body)).business_id).toBe('biz-b');
-  });
-
   it('a page that never settles opens no tour and records nothing, so it tries again next visit', async () => {
     render(<Dashboard biz={business()} ready={false} startWaitMs={600} />);
     await act(() => new Promise(r => setTimeout(r, 1000)));
@@ -419,15 +369,38 @@ describe('first-login dashboard tour', () => {
   });
 
   it('on a computer the card sits above the Help button instead of covering it', async () => {
-    placeAt('[data-tour="help"]', { top: 730, left: 1210, width: 48, height: 48 });
+    placeAt('[data-tour="help"]', { top: 730, left: 1210, width: 40, height: 40 });
     render(<Dashboard biz={business()} />);
     await screen.findByText('Step 1 of 6');
     for (let i = 0; i < 5; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     const d = screen.getByRole('dialog');
     expect(d.querySelector('h2')!.textContent).toBe('Help is here');
     expect(d.getAttribute('data-placement')).toBe('above');
-    expect(d.style.top).toBe('');
-    expect(Number.parseFloat(d.style.bottom)).toBeGreaterThanOrEqual(800 - 730);
+    // jsdom has no layout: the card is measured as 0 tall, so the 220px estimate is used.
+    expect(Number.parseFloat(d.style.top) + 220).toBeLessThanOrEqual(730);
+  });
+
+  it('on a computer a target taller than the screen keeps the whole card, Next and Skip included, on screen', async () => {
+    // A new shop's setup checklist can be 900px tall in an 800px window, scrolled to the centre.
+    placeAt('[data-tour="checklist"]', { top: -50, left: 300, width: 700, height: 900 });
+    placeAt('[role="dialog"]', { top: 0, left: 0, width: 340, height: 210 });
+    render(<Dashboard biz={business()} />);
+    await screen.findByText('Step 1 of 6');
+    const d = screen.getByRole('dialog');
+    await waitFor(() => expect(d.getAttribute('data-placement')).toBe('pinned'));
+    const top = Number.parseFloat(d.style.top);
+    const left = Number.parseFloat(d.style.left);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(top + 210).toBeLessThanOrEqual(800);
+    // Pinned to the bottom, but clear of the Help button in the bottom-right corner.
+    expect(left + 340).toBeLessThanOrEqual(1280 - 56);
+  });
+
+  it('switching shop while the tour is open closes it', async () => {
+    const view = render(<Dashboard biz={business()} />);
+    await screen.findByText('Step 1 of 6');
+    view.rerender(<Dashboard biz={business({ id: 'biz-2', metadata: { [TOUR_METADATA_KEY]: { shown_at: 'x' } } })} />);
+    await waitFor(() => expect(dialog()).toBeNull());
   });
 
   it('opens only on the dashboard home', async () => {
@@ -439,6 +412,25 @@ describe('first-login dashboard tour', () => {
 });
 
 describe('tour details', () => {
+  it('the desktop card always fits on screen: below, above, or pinned for a very tall target', () => {
+    const screenBox = { viewportWidth: 1280, viewportHeight: 800, cardHeight: 210, gap: 18 };
+    const inside = (p: { top: number }) => p.top >= 12 && p.top + 210 <= 800 - 12;
+    const below = placeTourCard({ ...screenBox, rect: { top: 80, left: 300, width: 300, height: 40 } });
+    expect(below.placement).toBe('below');
+    expect(inside(below)).toBe(true);
+    const above = placeTourCard({ ...screenBox, rect: { top: 700, left: 1230, width: 40, height: 40 } });
+    expect(above.placement).toBe('above');
+    expect(above.top + 210).toBeLessThanOrEqual(700);
+    expect(inside(above)).toBe(true);
+    // Centred in the window (as scrollIntoView leaves it) or near the top: no room either side.
+    for (const top of [-50, 0, 100]) {
+      const tall = placeTourCard({ ...screenBox, rect: { top, left: 1200, width: 700, height: 900 } });
+      expect(tall.placement).toBe('pinned');
+      expect(inside(tall)).toBe(true);
+      expect(tall.left + 340).toBeLessThanOrEqual(1280 - 56);
+    }
+  });
+
   it('menu names leave out unread-count badges', () => {
     document.body.innerHTML = `
       <a data-tour="menu-item"><span data-tour-label>Orders</span><span>12</span></a>

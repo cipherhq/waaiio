@@ -188,3 +188,39 @@ export async function recordTourShown(businessId: string, now: Date = new Date()
     return false; // the browser record still stops a repeat here
   }
 }
+
+export interface TourRect { top: number; left: number; width: number; height: number }
+export type TourCardPlacement = 'below' | 'above' | 'pinned';
+
+/** Desktop tour card width (matches `w-[340px]`). */
+export const TOUR_CARD_WIDTH = 340;
+const SCREEN_MARGIN = 12;
+/** Room kept clear at the bottom-right for the Help button (fixed bottom-6 right-4, 40px). */
+const HELP_BUTTON_CLEARANCE = 16 + 40 + 12;
+
+/**
+ * Where the desktop tour card goes, so all of it (with Next and Skip) stays on
+ * screen. Below the highlighted part if it fits, else above it; if neither fits
+ * (a target taller than the screen, like a long setup checklist), it is pinned to
+ * the bottom of the screen, kept clear of the Help button.
+ */
+export function placeTourCard(input: { rect: TourRect; cardHeight: number; viewportWidth: number; viewportHeight: number; gap?: number }): {
+  top: number; left: number; placement: TourCardPlacement;
+} {
+  const { rect, viewportWidth: vw, viewportHeight: vh } = input;
+  const gap = input.gap ?? 18;
+  const h = Math.max(0, input.cardHeight);
+  const fitsBelow = rect.top + rect.height + gap + h <= vh - SCREEN_MARGIN;
+  const fitsAbove = rect.top - gap - h >= SCREEN_MARGIN;
+  let placement: TourCardPlacement;
+  let top: number;
+  if (fitsBelow) { placement = 'below'; top = rect.top + rect.height + gap; }
+  else if (fitsAbove) { placement = 'above'; top = rect.top - gap - h; }
+  else { placement = 'pinned'; top = vh - SCREEN_MARGIN - h; }
+  top = Math.max(SCREEN_MARGIN, Math.min(top, vh - SCREEN_MARGIN - h));
+  const maxLeft = placement === 'pinned'
+    ? vw - TOUR_CARD_WIDTH - HELP_BUTTON_CLEARANCE
+    : vw - TOUR_CARD_WIDTH - SCREEN_MARGIN;
+  const left = Math.max(SCREEN_MARGIN, Math.min(rect.left, maxLeft));
+  return { top, left, placement };
+}
