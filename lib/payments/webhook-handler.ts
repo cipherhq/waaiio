@@ -211,6 +211,8 @@ export async function processPaystackChargeFailed(
   const TERMINAL_STATES = new Set(['success', 'failed', 'refunded']);
   if (TERMINAL_STATES.has(existingPayment.status as string)) return;
 
+  // Rows this call moved pending → failed (the first transition), for Rules "Payment Failed".
+  let firstFailedIds: string[] = [];
   if (scope) {
     const { data: updated, error } = await supabase
       .from('payments')
@@ -240,15 +242,19 @@ export async function processPaystackChargeFailed(
       // Payment confirmed terminal — return normally so caller can dedup
       return;
     }
+    firstFailedIds = updated.map(r => r.id as string);
   } else {
-    await supabase
+    // .select('id') only reports which rows this update moved; the write is unchanged.
+    const { data: updated } = await supabase
       .from('payments')
       .update({
         status: 'failed',
         gateway_status: (data.gateway_response as string) || 'failed',
       })
       .eq('gateway_reference', reference)
-      .eq('status', 'pending');
+      .eq('status', 'pending')
+      .select('id');
+    firstFailedIds = (updated || []).map(r => r.id as string);
   }
 
   const posthog = getServerPostHog();
@@ -264,5 +270,13 @@ export async function processPaystackChargeFailed(
       message: `A payment of ${existingPayment.amount} failed: ${reason}`,
       metadata: { paymentId: existingPayment.id, amount: existingPayment.amount, gateway: 'paystack', reference, reason },
     });
+  }
+
+  // Rules "Payment Failed" (Owner Q2, 2026-12-14): only rows this call moved into failed.
+  // Never throws, so it cannot change the webhook result.
+  if (firstFailedIds.length > 0) {
+    const { firePaymentFailedOnce } = await import('@/lib/bot/automation/payment-failed-automation')
+      .catch(() => ({ firePaymentFailedOnce: null }));
+    await firePaymentFailedOnce?.(supabase, firstFailedIds, (data.gateway_response as string) || 'failed');
   }
 }

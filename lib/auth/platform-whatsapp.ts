@@ -76,6 +76,33 @@ export async function sendPlatformText(phone: string, text: string, flowType: st
   }
 }
 
+/**
+ * Text or reply buttons from the platform number (Waaiio Delivery pool job messages, PR-5a), returning WhatsApp's
+ * message id (a tap is checked against it). Null when not sent (no platform number, outside the 24-hour window, or
+ * any error). Never throws.
+ */
+export async function sendPlatformMessage(phone: string, body: string, buttons: Array<{ id: string; title: string }>,
+  flowType: string): Promise<string | null> {
+  try {
+    const platform = await platformCloud();
+    if (!platform) return null;
+    const to = phone.replace(/\D/g, '');
+    let messageId: string | null = null;
+    const result = await withDirectRouteAttempt(platform.supabase, {
+      businessId: null, attemptScope: 'platform', recipientPhone: to, flowType,
+    }, async () => {
+      const sent = buttons.length
+        ? await platform.cloud.sendButtons({ to, bodyText: body, buttons })
+        : await platform.cloud.sendText({ to, text: body });
+      messageId = sent.messageId;
+      return new Response(JSON.stringify({ messages: [{ id: sent.messageId }] }), { status: 200 });
+    });
+    return result.ok ? messageId : null;
+  } catch {
+    return null;
+  }
+}
+
 /** W15: a code with WhatsApp's authentication template (Meta's fixed wording), as the sign-in code. */
 export const AUTH_CODE_TEMPLATE = 'waaiio_login_otp';
 

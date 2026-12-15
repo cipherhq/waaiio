@@ -1,0 +1,68 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_key text, p_value jsonb",
+    "body_sha256": "5ae21543484834759212da4082e844de25692093043ef7bd002f28eca28ea639",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "text",
+    "strict": false,
+    "volatility": "i"
+   },
+   "after_sha256": "98f4de8cfdefd62929b1b735c98f31cbd7a4c249e2529b29d82d69d88d03fb86",
+   "identity": "function:private.wd_setting_problem(p_key text, p_value jsonb)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "538dd2f20c975a687a9a50e82a3a46c4e79ae9d0b42cc9125491a708bb3a240b",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "sql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "boolean",
+    "strict": false,
+    "volatility": "s"
+   },
+   "after_sha256": "b42b043a5ff5331da2f8df9f97b1fef1c0e411f37302546ef7e81eb10f948c65",
+   "identity": "function:private.wdr_platform_on()",
+   "operation": "modify"
+  }
+ ],
+ "migration": "619_waaiio_delivery_rider_signup_switch.sql",
+ "migration_sha256": "d4764b6c9141c1a1e79dab97a0f7cdf14976d4b8d0301790ed8a6466b8e05a62",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

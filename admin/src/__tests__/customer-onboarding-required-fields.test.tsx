@@ -76,7 +76,8 @@ describe('Onboard Customer: full business phone number, as in Get Started', () =
     expect(screen.getByLabelText('Business phone')).toHaveAccessibleDescription('Full number: +234 followed by 10 digits');
   });
 
-  it.each(['08012345678', '+234801234567', '+23480123456789'])('stops on %s', async phone => {
+  // A local number with its leading 0 (08012345678) is accepted: customer-onboarding-step2-continue.test.tsx.
+  it.each(['80123', '+234801234567', '+23480123456789'])('stops on %s', async phone => {
     await openBusiness({ 'Business phone': phone });
     fireEvent.click(continueButton());
     expect(await screen.findByText('Business phone must be the full number: +234 followed by 10 digits')).toBeInTheDocument();
@@ -101,7 +102,9 @@ describe('Onboard Customer: at least one feature, as in Get Started', () => {
     await screen.findByRole('group', { name: 'Capabilities' });
     expect(screen.getByText('Please select at least one feature to continue')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Please select at least one feature to continue');
+    // The error stays next to the features and the first one gets focus.
+    expect(screen.getByRole('group', { name: 'Capabilities' })).toHaveAccessibleDescription('Please select at least one feature to continue');
+    await waitFor(() => expect(screen.getAllByRole('checkbox')[0]).toHaveFocus());
     expect(screen.queryByText('Review before creation')).not.toBeInTheDocument();
     expect(api.post).not.toHaveBeenCalled();
   });

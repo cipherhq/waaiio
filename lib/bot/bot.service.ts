@@ -36,6 +36,8 @@ import { createAiConfigReader, type AiConfigReader } from './ai-config-reader';
 import { loadPlatformSettings, getPlatformSettingsSync } from '@/lib/platformSettings';
 import { checkAIFeature, isLanguageAllowed } from './ai-tier-guard';
 import { getCustomerHistory, buildReturnGreeting, buildDefaultWelcomeLine } from './customer-intelligence';
+import { fireVisitAutomation, shopUsesVisitAutomation, VISIT_AUTOMATION_EMBED } from './automation/visit-automation';
+import { after } from 'next/server';
 import { buildLastOrderGreeting, describeTableRebook } from './welcome-back-wording';
 // fuzzy-match utils moved to handlers/bot-code-detection.ts
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
@@ -2242,12 +2244,16 @@ export class BotService {
 
       // Load business info
       let business: BusinessRecord | null = null;
+      let usesVisitAutomation = false;
       if (businessId) {
         const { data: biz } = await this.supabase
           .from('businesses')
-          .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, is_whitelabel, status, messaging_suspended, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id')
+          // VISIT_AUTOMATION_EMBED: the shop's rule and sequence triggers, read in this same call
+          // so the visit triggers below cost no extra database read (Owner Q1, 2026-12-14).
+          .select(`id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, is_whitelabel, status, messaging_suspended, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id, ${VISIT_AUTOMATION_EMBED}`)
           .eq('id', businessId)
           .single();
+        usesVisitAutomation = shopUsesVisitAutomation(biz as Parameters<typeof shopUsesVisitAutomation>[0]);
         // Reject suspended/deactivated businesses
         if (biz && (biz as Record<string, unknown>).status !== 'active') {
           await this.sendPlatformText(from, 'This business is currently unavailable. Please try again later.');
@@ -3007,6 +3013,26 @@ export class BotService {
       if (businessId && !_internalProvenance && !_menuPostbackRedispatch) {
         trackInboundMessage(this.supabase, businessId, null)
           .catch(err => logger.warn('[BOT] Inbound tracking failed (non-critical):', err));
+      }
+
+      // Rules "Customer First/Return Visit" and Sequences "After Signup" (Owner Q1, 2026-12-14),
+      // once per conversation start:
+      //  - only when THIS request inserted the session (a concurrent first message that
+      //    recovered via 23505 has no newSession and does not fire again);
+      //  - including directory picks and "connect" (internal calls that start a shop chat);
+      //  - fireVisitAutomation skips a re-greet inside an ongoing conversation ("hi" again,
+      //    restart, cancel, menu, start over): a new session with this shop in the 24 hours
+      //    before, recorded in bot_visit_starts (M625), which survives the session deletes;
+      //  - only for a shop that uses one of these triggers, so other shops pay no extra read.
+      // Not awaited (the reply is not delayed); kept alive after the webhook responds via
+      // after(). Never throws.
+      if (businessId && newSession && usesVisitAutomation) {
+        const visitSender = this.messageSender;
+        const visit = fireVisitAutomation({
+          supabase: this.supabase, businessId, businessName: business?.name || '', customerPhone: from,
+          sendMessage: async (to, txt) => { await visitSender.sendText({ to, text: txt }); },
+        });
+        try { after(visit); } catch { /* outside a request (tests, scripts): the work runs on its own */ }
       }
 
       // ACC-180: If promo was handled on first message, the canonical session has been created

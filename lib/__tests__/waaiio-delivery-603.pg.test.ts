@@ -194,7 +194,9 @@ describe('catalog and ships switched off', () => {
     expect(settings).toEqual({ waaiio_delivery_enabled: false, desk_open_minute: 480, desk_close_minute: 1200,
       max_goods_value_minor: 10000000, offer_radius_start_km: 5, offer_radius_max_km: 8, offer_widen_after_minutes: 10,
       min_rider_age: 18, payout_first_jobs_checked: 3, payout_daily_auto_cap_minor: 4000000, bank_change_hold_hours: 48,
-      door_wait_minutes: 10 });
+      door_wait_minutes: 10,
+      // M619 (replayed in the oracle): the rider sign-up only switch, also shipped off.
+      waaiio_delivery_rider_signup_enabled: false });
   });
 
   it('while off, a shop cannot submit a pickup location or turn Waaiio Delivery on', async () => {

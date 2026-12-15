@@ -12,8 +12,42 @@ function isValidCheckoutUrl(v: unknown): v is string {
   catch { return false; }
 }
 import { sendProactiveConfirmation } from '@/lib/payments/send-confirmation';
+import { sendLatePaymentNotices } from '@/lib/payments/late-payment-notices';
+import { CUSTOMER_NOTICE_APPROVED } from '@/lib/payments/late-payment-customer-notice';
 import { logger } from '@/lib/logger';
 import { createCronLogger } from '@/lib/observability/cron';
+
+/**
+ * Late payment part 3 (L3, S11): send the outstanding shop (F20) and admin (LU1)
+ * notices for open late or payment-review cases. An internal-review case is admin-
+ * list-only (r6.1 §4), so it is never swept. A record matches while its shop or admin
+ * notice is unsent. Bounded; late cases are rare so this is usually empty. Each notice
+ * is idempotent at the database (M616), so a concurrent run never double-sends. Never
+ * throws.
+ */
+async function sweepLatePaymentNotices(supabase: ReturnType<typeof createServiceClient>): Promise<void> {
+  try {
+    const { data, error } = await supabase
+      .from('late_payments')
+      .select('id')
+      .in('kind', ['late', 'payment_review'])
+      .in('state', ['open', 'refund_started'])
+      // L4 (F16, S11): also a customer notice still due (a case younger than 24 hours),
+      // only once the customer notice is approved (held rows must not crowd the sweep).
+      .or(CUSTOMER_NOTICE_APPROVED
+        ? `shop_notice_sent_at.is.null,admin_email_sent_at.is.null,and(customer_notice_sent_at.is.null,created_at.gt.${new Date(Date.now() - 24 * 3600 * 1000).toISOString()})`
+        : 'shop_notice_sent_at.is.null,admin_email_sent_at.is.null')
+      .order('created_at', { ascending: true })
+      .limit(50);
+    if (error) throw new Error(`late_notice_sweep_read_failed: ${error.message}`);
+    for (const r of (data ?? []) as { id: string }[]) {
+      await sendLatePaymentNotices(supabase, r.id);
+    }
+  } catch (err) {
+    Sentry.captureException(err, { tags: { op: 'late_payment.notice_sweep' } });
+    logger.error('[LATE PAYMENT] Notice sweep failed', { error: (err as Error).message });
+  }
+}
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,6 +71,12 @@ export async function GET(request: NextRequest) {
 
   try {
   const supabase = createServiceClient();
+
+  // Late payment part 3 (L3, S11): send any outstanding shop/admin notices for open
+  // late cases. Independent of reconciliation (those payments are excluded below) and
+  // idempotent — each notice is claimed, sent once, then stamped (M616). Runs first so
+  // the early "no stale payments" return below does not skip it. Never throws.
+  await sweepLatePaymentNotices(supabase);
 
   const twoHoursAgo = new Date();
   twoHoursAgo.setHours(twoHoursAgo.getHours() - 2);

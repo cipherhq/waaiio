@@ -152,4 +152,27 @@ describe('Waaiio Delivery admin page', () => {
       reason: 'Pilot start test run', ownerOkRef: null, stepUpId: 'grant-1' }]));
     expect(await screen.findByText(/Record the Owner’s OK/)).toBeTruthy();
   });
+
+  it('M619: the sign-up-only switch shows in the header and saves step-up bound to its own key', async () => {
+    const signup = { key: 'waaiio_delivery_rider_signup_enabled', value: true, rule: 'true_is_looser',
+      description: 'Rider sign-up only (customers can\'t order yet).' };
+    const overview = { ...OVERVIEW, settings: [OVERVIEW.settings[0], signup, OVERVIEW.settings[1]] };
+    const base = m.fetch.getMockImplementation()!;
+    m.fetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      (url.endsWith('/api/admin/waaiio-delivery') && (init?.method || 'GET') === 'GET' ? json(overview) : base(url, init)));
+    render(<WaaiioDelivery />);
+    expect(await screen.findByText('Rider sign-up only (customers can’t order yet)')).toBeTruthy();
+    expect(screen.queryByText('Waaiio Delivery is OFF')).toBeNull();
+    const region = screen.getByRole('region', { name: 'Delivery settings' });
+    expect(within(region).getByText(/Rider sign-up only \(customers can't order yet\)/)).toBeTruthy();
+    fireEvent.change(within(region).getByLabelText('Reason'), { target: { value: 'Close sign-up for a check' } });
+    fireEvent.change(within(region).getByLabelText('waaiio_delivery_rider_signup_enabled'), { target: { value: 'false' } });
+    fireEvent.click(within(region).getAllByRole('button', { name: 'Save' })[1]);
+    await screen.findByPlaceholderText('000000');
+    expect(prepares()).toEqual([{ actionType: 'delivery_setting_change', targetId: 'waaiio_delivery_rider_signup_enabled',
+      params: settingStepUpParams(false, 'Close sign-up for a check', null) }]);
+    authorize();
+    await waitFor(() => expect(posts()).toEqual([{ action: 'set_setting', key: 'waaiio_delivery_rider_signup_enabled', value: false,
+      reason: 'Close sign-up for a check', ownerOkRef: null, stepUpId: 'grant-1' }]));
+  });
 });

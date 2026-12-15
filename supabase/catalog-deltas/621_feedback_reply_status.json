@@ -1,0 +1,71 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.customer_feedback.response_failure",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.customer_feedback.response_status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.customer_feedback.response_status_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (response_failure IS NULL OR (response_failure = ANY (ARRAY['not_permitted'::text, 'no_channel'::text, 'window_closed'::text, 'not_messaged_yet'::text, 'reply_limit'::text, 'send_failed'::text])))",
+    "validated": true
+   },
+   "after_sha256": "0f4b3a486b529c7f6e92bd96e5b9068ba0455854c0b283c6c72f5d993df890fe",
+   "identity": "constraint:public.customer_feedback.customer_feedback_response_failure_valid",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (response_status IS NULL OR (response_status = ANY (ARRAY['sending'::text, 'sent'::text, 'not_sent'::text])))",
+    "validated": true
+   },
+   "after_sha256": "5d48090dc44a8d72b924f68a45257dee8bd20316a0acce94743c6c9ad9a2dcd1",
+   "identity": "constraint:public.customer_feedback.customer_feedback_response_status_valid",
+   "operation": "add"
+  }
+ ],
+ "migration": "621_feedback_reply_status.sql",
+ "migration_sha256": "6d9f7afde577bf552ae47ccc0fb02a6231ba1de757852067e45f7edf0289ea83",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

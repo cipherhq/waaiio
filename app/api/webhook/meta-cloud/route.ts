@@ -26,6 +26,7 @@ import { getCurrencyForCountry } from '@/lib/channels/catalog';
 import { handleCatalogOrder } from '@/lib/channels/catalog-order-handler';
 import { handleCustomFlowFile, inboundMedia } from '@/lib/bot/custom-flow/file-intake';
 import { handlePoolRiderMessage } from '@/lib/waaiio-delivery/riders/whatsapp';
+import { handlePoolCustomerTap, handlePoolJobMessage, isWdjCustomerPayload } from '@/lib/waaiio-delivery/jobs/inbound';
 import { isRiderDispatchInbound } from '@/lib/rider-dispatch/inbound';
 import { isDispatchTemplatePayload } from '@/lib/rider-dispatch/ids';
 import { LOCATION_PIN_TEXT, UNSUPPORTED_MEDIA_TEXT, validLocationPin } from '@/lib/bot/handlers/directory-search';
@@ -715,7 +716,8 @@ export async function POST(request: NextRequest) {
                   msgType = 'list';
                 }
               } else if (msg.type === 'button' && (isOptInPayload(msg.button?.payload) || isRsvpButtonPayload(msg.button?.payload)
-                || (isDispatchTemplatePayload(msg.button?.payload) && riderDispatchOwned))) {
+                || (isDispatchTemplatePayload(msg.button?.payload) && riderDispatchOwned)
+                || isWdjCustomerPayload(msg.button?.payload))) {
                 // Template quick-reply tap. Only opt-in confirmation (#591), party invite RSVP (#1005) and
                 // rider dispatch template (rdr_inv:, rdr_cu: Track; T36) payloads are read; every other template button keeps being dropped below.
                 // Dispatch payloads only while rider_dispatch_enabled is on (riderDispatchOwned reads the switch for a
@@ -733,9 +735,25 @@ export async function POST(request: NextRequest) {
                 if (locationPin) text = LOCATION_PIN_TEXT;
               }
 
+              // Waaiio Delivery pool jobs (M617, PR-5a): the customer's W-D20 answer (wdc:, any number), and a pool
+              // rider's Accept / No thanks (wdj:) or delivery code on Waaiio's own numbers. The database decides (it
+              // starts no new pool work while waaiio_delivery_enabled is off); anything that is not one of these goes
+              // on unchanged. A 4-digit code is checked only with time left before the side-effect deadline.
+              if (source && msgType === 'button' && text.startsWith('wdc:')
+                && await handlePoolCustomerTap(supabase, guardedSender, source, text)) {
+                await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
+                continue;
+              }
+              if (!preResolvedBusinessId && source
+                && (text.startsWith('wdj:') || (/^\d{4}$/.test(text.trim()) && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000))
+                && await handlePoolJobMessage({ supabase, sender: guardedSender, from: source, text, tappedMessageId: msg.context?.id ?? null })) {
+                await supabase.rpc('complete_webhook_event', { p_event_id: eventId, p_claim_token: claimToken });
+                continue;
+              }
+
               // Waaiio Delivery pool riders (M605, PR-4): RIDER JOIN sign-up, its answers and photos (private bucket,
-              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached setting
-              // read, nothing else — while the platform switch waaiio_delivery_enabled is off (it ships off).
+              // never chat storage), and the BANK change, on Waaiio's shared numbers only. Off — one cached settings
+              // read, nothing else — while waaiio_delivery_enabled and the sign-up-only switch (M619) are both off.
               if (!preResolvedBusinessId && source && msg.type !== 'audio' && Date.now() - t0 < SIDE_EFFECT_DEADLINE_MS - 30_000) {
                 const cloud = resolved.cloud;
                 let riderHandled = false;
